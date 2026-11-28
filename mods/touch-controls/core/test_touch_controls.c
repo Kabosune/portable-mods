@@ -1,0 +1,735 @@
+/*
+ * test_touch_controls.c - Standalone pure-C11 unit tests for touch_controls.
+ */
+
+#include "touch_controls.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static int g_failures = 0;
+
+#define CHECK(cond, msg)                                                       \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg));  \
+            g_failures++;                                                      \
+        }                                                                      \
+    } while (0)
+
+#define DT (1.0f / 60.0f)
+
+/* 20:9 landscape phone: 1 normalized x unit = 2.222 ss units */
+#define SCR_W 2400.0f
+#define SCR_H 1080.0f
+
+static int approx(float a, float b, float eps) {
+    return fabsf(a - b) <= eps;
+}
+
+static float sx_of(const tc_ctx_t* ctx) {
+    return ctx->sx;
+}
+
+static void phone_ctx(tc_ctx_t* ctx, tc_preset_t preset) {
+    tc_init(ctx, preset);
+    tc_set_screen(ctx, SCR_W, SCR_H);
+}
+
+static int find_btn(const tc_ctx_t* ctx, tc_action_t a) {
+    return tc_layout_find_button(&ctx->eff, a);
+}
+
+static void test_multitouch_isolation(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx = sx_of(&ctx);
+
+    int fire = find_btn(&ctx, TC_ACTION_FIRE);
+    int jump = find_btn(&ctx, TC_ACTION_JUMP);
+    CHECK(fire >= 0 && jump >= 0, "Two-thumb preset has Fire and Jump");
+    const float* fp = ctx.eff.buttons[fire].pos;
+    const float* jp = ctx.eff.buttons[jump].pos;
+
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 101, 0.20f, 0.70f) == TC_CLAIM_STICK, "Finger 1 claims move stick");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 202, 0.60f, 0.30f) == TC_CLAIM_LOOK, "Finger 2 claims look pad");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 303, fp[0], fp[1]) == TC_CLAIM_BUTTON, "Finger 3 claims Fire");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 404, jp[0], jp[1]) == TC_CLAIM_BUTTON, "Finger 4 claims Jump");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 505, 0.62f, 0.32f) == TC_CLAIM_NONE,
+          "Second finger on an occupied look pad is not consumed");
+
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->active_pointers == 5, "Five tracked pointers");
+    CHECK(o->held[TC_ACTION_FIRE] && o->held[TC_ACTION_JUMP], "Fire and Jump held simultaneously");
+    CHECK(o->stick[0].active && approx(o->stick[0].x, 0.0f, 1e-5f), "Floating stick spawns centered");
+    CHECK(approx(o->look_dx, 0.0f, 1e-6f), "No look before movement");
+
+    /* Move the stick finger right, look finger left: outputs must not bleed */
+    tc_touch(&ctx, TC_TOUCH_MOVE, 101, 0.20f + 0.16f / sx, 0.70f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 202, 0.60f - 0.05f / sx, 0.30f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 404, jp[0] + 0.02f / sx, jp[1]); /* Jump is not drag-to-aim */
+    tc_touch(&ctx, TC_TOUCH_MOVE, 505, 0.9f, 0.9f);                 /* Unclaimed finger ignored */
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].x, 1.0f, 1e-4f) && approx(o->stick[0].y, 0.0f, 1e-4f), "Stick full right");
+    CHECK(approx(o->look_dx, -0.05f * ctx.eff.look.sens_x, 1e-4f), "Look delta only from look finger");
+    CHECK(approx(o->look_dy, 0.0f, 1e-5f), "No vertical look");
+    CHECK(!o->stick[1].active, "Unused stick inactive");
+
+    /* Lift look finger: stick still held, look stops */
+    tc_touch(&ctx, TC_TOUCH_UP, 202, 0.60f - 0.05f / sx, 0.30f);
+    o = tc_update(&ctx, DT);
+    CHECK(o->stick[0].active && approx(o->stick[0].x, 1.0f, 1e-4f), "Stick unaffected by look finger lift");
+    CHECK(o->look_active, "Look still active through Fire drag finger");
+    CHECK(o->held[TC_ACTION_FIRE] && o->held[TC_ACTION_JUMP], "Buttons unaffected by look finger lift");
+
+    tc_touch(&ctx, TC_TOUCH_UP, 101, 0.0f, 0.0f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->stick[0].active && approx(o->stick[0].x, 0.0f, 1e-6f), "Stick recenters on release");
+}
+
+static void test_stick_math(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx = sx_of(&ctx);
+    const tc_stick_cfg_t* s = &ctx.eff.sticks[0];
+    CHECK(s->mode == TC_STICK_FLOATING && approx(s->radius, 0.16f, 1e-6f), "Floating 0.16 move stick");
+
+    /* Floating: anchor under finger */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, 0.30f, 0.60f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].anchor[0], 0.30f, 1e-6f) && approx(o->stick[0].anchor[1], 0.60f, 1e-6f),
+          "Floating anchor spawns under finger");
+
+    /* Deadzone */
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, 0.30f + 0.01f / sx, 0.60f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].x, 0.0f, 1e-6f), "Inside radial deadzone gives zero");
+
+    /* Half deflection with deadzone remap */
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, 0.30f + 0.08f / sx, 0.60f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].x, (0.5f - 0.08f) / 0.92f, 1e-4f), "Half deflection remapped past deadzone");
+    CHECK(approx(o->stick[0].deflection, 0.5f, 1e-4f), "Raw deflection 0.5");
+
+    /* Clamp + outer ring (sprint) */
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, 0.30f, 0.60f - 0.32f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, 1.0f, 1e-4f) && approx(o->stick[0].x, 0.0f, 1e-4f), "Full up, clamped");
+    CHECK(approx(o->stick[0].knob[1], 0.60f - 0.16f, 1e-4f), "Knob clamped to base radius");
+    CHECK(o->stick[0].in_ring && o->held[TC_ACTION_SPRINT] && o->just_pressed[TC_ACTION_SPRINT],
+          "Outer ring holds Sprint");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, 0.30f, 0.60f - 0.10f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_SPRINT] && o->just_released[TC_ACTION_SPRINT], "Leaving ring releases Sprint");
+    tc_touch(&ctx, TC_TOUCH_UP, 1, 0.30f, 0.50f);
+
+    /* Floating anchor clamps so the base fits on screen */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 2, 0.0f, 0.99f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].anchor[0], 0.16f / sx, 1e-4f) && approx(o->stick[0].anchor[1], 1.0f - 0.16f, 1e-4f),
+          "Floating anchor clamped inside screen edges");
+    tc_touch(&ctx, TC_TOUCH_UP, 2, 0.0f, 0.99f);
+
+    /* Fixed stick with outer clamp and response curve */
+    tc_layout_t l;
+    tc_layout_preset(TC_PRESET_CUSTOM, &l);
+    l.sticks[0].enabled   = 1;
+    l.sticks[0].mode      = TC_STICK_FIXED;
+    l.sticks[0].region    = (tc_rect_t){ 0.0f, 0.0f, 0.5f, 1.0f };
+    l.sticks[0].center[0] = 0.25f;
+    l.sticks[0].center[1] = 0.5f;
+    l.sticks[0].radius    = 0.2f;
+    l.sticks[0].deadzone  = 0.0f;
+    l.sticks[0].outer     = 0.5f;
+    tc_set_layout(&ctx, &l);
+
+    tc_touch(&ctx, TC_TOUCH_DOWN, 3, 0.25f + 0.05f / sx, 0.5f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].anchor[0], 0.25f, 1e-6f), "Fixed anchor stays at center");
+    CHECK(approx(o->stick[0].x, 0.5f, 1e-4f), "Fixed stick deflects immediately (outer = 0.5)");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 3, 0.25f + 0.1f / sx, 0.5f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].x, 1.0f, 1e-4f), "Outer clamp saturates at half radius");
+    CHECK(approx(o->stick[0].knob[0], 0.25f + 0.1f / sx, 1e-4f), "Knob still travels to full radius visually");
+    tc_touch(&ctx, TC_TOUCH_UP, 3, 0.0f, 0.0f);
+
+    ctx.layout.sticks[0].curve = 2.0f;
+    tc_rebuild(&ctx);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 4, 0.25f, 0.5f - 0.05f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, 0.25f, 1e-4f), "Curve exponent 2: 0.5 -> 0.25 (up positive)");
+    tc_touch(&ctx, TC_TOUCH_UP, 4, 0.0f, 0.0f);
+
+    tc_touch(&ctx, TC_TOUCH_DOWN, 5, 0.75f, 0.5f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->stick[0].active, "Touch outside fixed region does not grab the stick");
+}
+
+static void test_fpv_throttle(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPV_MODE_2);
+    const float sx = sx_of(&ctx);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(!ctx.eff.look.enabled, "FPV preset has no look pad");
+    CHECK(approx(o->stick[0].y, -1.0f, 1e-6f), "Throttle rests at -1 (idle)");
+    CHECK(find_btn(&ctx, TC_ACTION_ARM) >= 0 && find_btn(&ctx, TC_ACTION_FLIGHT_MODE) >= 0 &&
+              find_btn(&ctx, TC_ACTION_RESET) >= 0 && find_btn(&ctx, TC_ACTION_MENU) >= 0,
+          "FPV has Arm, Flight Mode, Reset, Menu");
+
+    const float cx = ctx.eff.sticks[0].center[0];
+    /* Touch anywhere: throttle does not jump */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 7, cx, 0.75f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, -1.0f, 1e-5f), "Throttle unchanged on touch-down (no jump)");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 7, cx, 0.75f - 0.20f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, 0.0f, 1e-4f), "Dragging up one radius raises throttle to 0");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 7, cx + 0.10f / sx, 0.75f - 0.20f);
+    o = tc_update(&ctx, DT);
+    CHECK(o->stick[0].x > 0.4f && approx(o->stick[0].y, 0.0f, 1e-4f), "Yaw independent of throttle");
+    tc_touch(&ctx, TC_TOUCH_UP, 7, cx + 0.10f / sx, 0.75f - 0.20f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, 0.0f, 1e-4f), "Throttle holds after release (non-centering)");
+    CHECK(approx(o->stick[0].x, 0.0f, 1e-6f), "Yaw self-centers on release");
+    CHECK(approx(o->stick[0].knob[1], ctx.eff.sticks[0].center[1], 1e-4f), "Knob drawn at held throttle");
+
+    /* Re-grab elsewhere: continues from held value */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 8, cx, 0.40f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 8, cx, 0.40f + 0.10f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, -0.5f, 1e-4f), "Relative throttle drag continues from held value");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 8, cx, 0.05f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, 1.0f, 1e-5f), "Throttle clamps at +1");
+
+    /* Right stick: self-centering pitch / roll */
+    const float rcx = ctx.eff.sticks[1].center[0];
+    const float rcy = ctx.eff.sticks[1].center[1];
+    tc_touch(&ctx, TC_TOUCH_DOWN, 9, rcx, rcy + 0.10f);
+    o = tc_update(&ctx, DT);
+    CHECK(o->stick[1].active && o->stick[1].y < -0.4f, "Right stick pitch down");
+    CHECK(approx(o->stick[0].y, 1.0f, 1e-5f), "Throttle isolated from right stick");
+    tc_touch(&ctx, TC_TOUCH_UP, 9, rcx, rcy + 0.10f);
+    tc_touch(&ctx, TC_TOUCH_UP, 8, cx, 0.05f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[1].y, 0.0f, 1e-6f), "Right stick recenters");
+    CHECK(approx(o->stick[0].y, 1.0f, 1e-5f), "Throttle still held");
+
+    tc_reset_all(&ctx);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, 1.0f, 1e-5f), "reset_all keeps latched throttle");
+    tc_reset_latched(&ctx);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, -1.0f, 1e-6f), "reset_latched returns throttle to rest");
+
+    /* Floating non-centering: knob lands under the finger */
+    ctx.layout.sticks[0].mode = TC_STICK_FLOATING;
+    tc_rebuild(&ctx);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 10, 0.25f, 0.40f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, -1.0f, 1e-5f), "Floating throttle preserves value");
+    CHECK(approx(o->stick[0].knob[1], 0.40f, 1e-4f), "Floating throttle knob spawns under finger");
+}
+
+static void test_drag_to_aim(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx = sx_of(&ctx);
+    int fire = find_btn(&ctx, TC_ACTION_FIRE);
+    const float fx = ctx.eff.buttons[fire].pos[0];
+    const float fy = ctx.eff.buttons[fire].pos[1];
+    CHECK(ctx.eff.buttons[fire].drag_look, "Fire is drag-to-aim");
+
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, fx, fy);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, fx + 0.04f / sx, fy - 0.02f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_FIRE], "Fire held while dragging");
+    CHECK(approx(o->look_dx, 0.04f * ctx.eff.look.sens_x, 1e-4f), "Fire drag emits look_dx");
+    CHECK(approx(o->look_dy, 0.02f * ctx.eff.look.sens_y, 1e-4f), "Fire drag emits look_dy (+up)");
+    CHECK(o->look_active, "look_active while drag-aiming");
+
+    /* Dragging far off the button keeps it held (claimed for life) */
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, 0.55f, 0.20f);
+    o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_FIRE], "Fire stays held after dragging off the button");
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->look_dx, 0.0f, 1e-6f), "Look delta consumed each frame");
+
+    /* drag_scale and invert */
+    ctx.layout.buttons[fire].drag_scale = 0.5f;
+    ctx.layout.look.invert_y            = 1;
+    tc_rebuild(&ctx);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, 0.55f, 0.20f - 0.1f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->look_dy, -0.05f * ctx.eff.look.sens_y, 1e-4f), "drag_scale 0.5 with invert_y");
+    tc_touch(&ctx, TC_TOUCH_UP, 1, 0.55f, 0.10f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_FIRE] && o->just_released[TC_ACTION_FIRE] && !o->look_active, "Fire released");
+}
+
+static void test_edge_flags(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    int jump = find_btn(&ctx, TC_ACTION_JUMP);
+    int ads  = find_btn(&ctx, TC_ACTION_ALT_FIRE);
+    const float* jp = ctx.eff.buttons[jump].pos;
+    const float* ap = ctx.eff.buttons[ads].pos;
+
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, jp[0], jp[1]);
+    tc_update(&ctx, DT);
+    CHECK(tc_action_held(&ctx, TC_ACTION_JUMP) && tc_action_pressed(&ctx, TC_ACTION_JUMP), "Jump pressed");
+    tc_update(&ctx, DT);
+    CHECK(tc_action_held(&ctx, TC_ACTION_JUMP) && !tc_action_pressed(&ctx, TC_ACTION_JUMP),
+          "just_pressed clears next frame; held persists (bhop hold)");
+    tc_touch(&ctx, TC_TOUCH_UP, 1, jp[0], jp[1]);
+    tc_update(&ctx, DT);
+    CHECK(!tc_action_held(&ctx, TC_ACTION_JUMP) && tc_action_released(&ctx, TC_ACTION_JUMP), "Jump released");
+    tc_update(&ctx, DT);
+    CHECK(!tc_action_released(&ctx, TC_ACTION_JUMP), "just_released clears next frame");
+
+    /* Sub-frame tap still registers for one frame */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 2, jp[0], jp[1]);
+    tc_touch(&ctx, TC_TOUCH_UP, 2, jp[0], jp[1]);
+    tc_update(&ctx, DT);
+    CHECK(tc_action_held(&ctx, TC_ACTION_JUMP) && tc_action_pressed(&ctx, TC_ACTION_JUMP),
+          "Sub-frame tap held for one frame");
+    tc_update(&ctx, DT);
+    CHECK(!tc_action_held(&ctx, TC_ACTION_JUMP) && tc_action_released(&ctx, TC_ACTION_JUMP),
+          "Sub-frame tap released next frame");
+
+    /* Release + re-press within one frame while held reports a new press */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 3, jp[0], jp[1]);
+    tc_update(&ctx, DT);
+    tc_touch(&ctx, TC_TOUCH_UP, 3, jp[0], jp[1]);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 4, jp[0], jp[1]);
+    tc_update(&ctx, DT);
+    CHECK(tc_action_held(&ctx, TC_ACTION_JUMP) && tc_action_pressed(&ctx, TC_ACTION_JUMP), "Re-press detected");
+    tc_touch(&ctx, TC_TOUCH_UP, 4, jp[0], jp[1]);
+    tc_update(&ctx, DT);
+
+    /* Two fingers on one button: released only when both lift */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 5, jp[0], jp[1]);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 6, jp[0], jp[1]);
+    tc_update(&ctx, DT);
+    tc_touch(&ctx, TC_TOUCH_UP, 5, jp[0], jp[1]);
+    tc_update(&ctx, DT);
+    CHECK(tc_action_held(&ctx, TC_ACTION_JUMP) && !tc_action_released(&ctx, TC_ACTION_JUMP),
+          "Still held with second finger");
+    tc_touch(&ctx, TC_TOUCH_UP, 6, jp[0], jp[1]);
+    tc_update(&ctx, DT);
+    CHECK(tc_action_released(&ctx, TC_ACTION_JUMP), "Released after both fingers lift");
+
+    /* Toggle ADS */
+    CHECK(ctx.eff.buttons[ads].behavior == TC_BEHAVIOR_TOGGLE, "ADS is a toggle");
+    tc_touch(&ctx, TC_TOUCH_DOWN, 7, ap[0], ap[1]);
+    tc_touch(&ctx, TC_TOUCH_UP, 7, ap[0], ap[1]);
+    tc_update(&ctx, DT);
+    CHECK(tc_action_held(&ctx, TC_ACTION_ALT_FIRE) && tc_action_pressed(&ctx, TC_ACTION_ALT_FIRE), "Toggle on");
+    tc_update(&ctx, DT);
+    CHECK(tc_action_held(&ctx, TC_ACTION_ALT_FIRE) && !tc_action_pressed(&ctx, TC_ACTION_ALT_FIRE), "Toggle latched");
+    tc_touch(&ctx, TC_TOUCH_DOWN, 8, ap[0], ap[1]);
+    tc_update(&ctx, DT);
+    CHECK(!tc_action_held(&ctx, TC_ACTION_ALT_FIRE) && tc_action_released(&ctx, TC_ACTION_ALT_FIRE),
+          "Second press toggles off");
+    tc_touch(&ctx, TC_TOUCH_UP, 8, ap[0], ap[1]);
+    tc_update(&ctx, DT);
+    CHECK(!tc_action_held(&ctx, TC_ACTION_ALT_FIRE) && !tc_action_released(&ctx, TC_ACTION_ALT_FIRE),
+          "Lifting after toggle-off emits nothing");
+
+    /* Pause frame: no edges consumed */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 9, jp[0], jp[1]);
+    tc_update(&ctx, 0.0f);
+    CHECK(!tc_action_pressed(&ctx, TC_ACTION_JUMP), "dt = 0 emits no edges");
+    tc_update(&ctx, DT);
+    CHECK(tc_action_pressed(&ctx, TC_ACTION_JUMP), "Press delivered on next valid frame");
+    tc_touch(&ctx, TC_TOUCH_UP, 9, jp[0], jp[1]);
+    tc_update(&ctx, DT);
+}
+
+static void test_safe_area_and_customization(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx = sx_of(&ctx);
+    int jump = find_btn(&ctx, TC_ACTION_JUMP);
+
+    tc_settings_t st = ctx.settings;
+    st.safe_right    = 0.10f;
+    st.safe_bottom   = 0.10f;
+    st.safe_left     = 0.05f;
+    tc_set_settings(&ctx, &st);
+    const tc_button_cfg_t* b = &ctx.eff.buttons[jump];
+    CHECK(b->pos[0] + b->radius / sx <= 0.90f + 1e-5f, "Jump clamped left of right inset");
+    CHECK(b->pos[1] + b->radius <= 0.90f + 1e-5f, "Jump clamped above bottom inset");
+
+    /* Floating stick anchor respects left inset */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, 0.01f, 0.6f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].anchor[0], 0.05f + 0.16f / sx, 1e-4f), "Floating anchor respects safe_left");
+    tc_reset_all(&ctx);
+
+    /* Rounded-rect top-bar button clamps with its half-width */
+    int menu = find_btn(&ctx, TC_ACTION_MENU);
+    tc_override_button(&ctx, menu, 0.99f, 0.0f, -1.0f);
+    b = &ctx.eff.buttons[menu];
+    CHECK(approx(b->pos[0] + b->half_w / sx, 0.90f, 1e-4f), "Rounded rect clamped by half-width");
+    CHECK(approx(b->pos[1] - b->radius, 0.0f, 1e-4f), "Rounded rect clamped to top");
+
+    /* Global scale */
+    tc_settings_defaults(&st);
+    st.scale = 1.5f;
+    tc_set_settings(&ctx, &st);
+    CHECK(approx(ctx.eff.sticks[0].radius, 0.24f, 1e-5f), "Scale enlarges stick radius");
+    CHECK(approx(ctx.eff.buttons[jump].radius, 0.085f * 1.5f, 1e-5f), "Scale enlarges buttons");
+    CHECK(approx(ctx.layout.buttons[jump].radius, 0.085f, 1e-6f), "Base layout untouched by scale");
+
+    /* Left-handed mirror */
+    tc_settings_defaults(&st);
+    st.left_handed = 1;
+    tc_set_settings(&ctx, &st);
+    CHECK(approx(ctx.eff.buttons[jump].pos[0], 1.0f - 0.92f, 1e-5f), "Mirror moves Jump to the left");
+    CHECK(approx(ctx.eff.look.region.x0, 0.0f, 1e-6f) && approx(ctx.eff.look.region.x1, 0.55f, 1e-6f),
+          "Mirror flips look region");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 2, 0.8f, 0.7f) == TC_CLAIM_STICK, "Move stick now on the right");
+    tc_reset_all(&ctx);
+
+    /* Per-control overrides & opacity */
+    tc_settings_defaults(&st);
+    st.opacity = 0.5f;
+    tc_set_settings(&ctx, &st);
+    CHECK(tc_override_button(&ctx, jump, 0.70f, 0.30f, 0.12f), "Override Jump");
+    CHECK(approx(ctx.eff.buttons[jump].pos[0], 0.70f, 1e-6f) && approx(ctx.eff.buttons[jump].radius, 0.12f, 1e-6f),
+          "Override applied");
+    CHECK(tc_override_stick(&ctx, 0, 0.2f, -1.0f, 0.2f) && approx(ctx.eff.sticks[0].radius, 0.2f, 1e-6f),
+          "Stick override applied");
+    CHECK(!tc_override_button(&ctx, 99, 0.5f, 0.5f, 0.1f), "Bad override index rejected");
+    tc_draw_list_t dl;
+    tc_build_draw_list(&ctx, &dl);
+    int ok = 1;
+    for (int i = 0; i < dl.count; ++i) {
+        if (dl.items[i].alpha > 0.5f + 1e-6f) {
+            ok = 0;
+        }
+    }
+    CHECK(ok, "Opacity caps all draw alphas");
+}
+
+static void test_cancel_and_reset(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    int fire = find_btn(&ctx, TC_ACTION_FIRE);
+    int jump = find_btn(&ctx, TC_ACTION_JUMP);
+    const float* fp = ctx.eff.buttons[fire].pos;
+    const float* jp = ctx.eff.buttons[jump].pos;
+
+    /* CANCEL releases without applying the final position */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, fp[0], fp[1]);
+    tc_update(&ctx, DT);
+    CHECK(tc_touch(&ctx, TC_TOUCH_CANCEL, 1, 0.5f, 0.1f) == TC_CLAIM_BUTTON, "Cancel returns prior claim");
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_FIRE] && o->just_released[TC_ACTION_FIRE], "Cancel releases Fire");
+    CHECK(approx(o->look_dx, 0.0f, 1e-6f), "Cancel does not apply drag movement");
+
+    /* Everything held, then focus loss */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 10, 0.2f, 0.7f);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 11, 0.6f, 0.3f);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 12, fp[0], fp[1]);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 13, jp[0], jp[1]);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 10, 0.3f, 0.7f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 11, 0.7f, 0.3f);
+    o = tc_update(&ctx, DT);
+    CHECK(o->active_pointers == 4 && o->held[TC_ACTION_FIRE] && o->stick[0].x > 0.5f, "All held");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 11, 0.8f, 0.3f); /* Pending look travel discarded by reset */
+    tc_reset_all(&ctx);
+    o = tc_update(&ctx, DT);
+    CHECK(o->active_pointers == 0, "No pointers after reset_all");
+    CHECK(!o->held[TC_ACTION_FIRE] && !o->held[TC_ACTION_JUMP], "No stuck buttons");
+    CHECK(o->just_released[TC_ACTION_FIRE] && o->just_released[TC_ACTION_JUMP], "Releases reported once");
+    CHECK(!o->stick[0].active && approx(o->stick[0].x, 0.0f, 1e-6f), "Stick recentered");
+    CHECK(approx(o->look_dx, 0.0f, 1e-6f) && !o->look_active, "Look cleared");
+
+    /* Late events for dead ids are ignored */
+    CHECK(tc_touch(&ctx, TC_TOUCH_MOVE, 12, 0.5f, 0.5f) == TC_CLAIM_NONE, "Stale MOVE ignored");
+    CHECK(tc_touch(&ctx, TC_TOUCH_UP, 13, 0.5f, 0.5f) == TC_CLAIM_NONE, "Stale UP ignored");
+    o = tc_update(&ctx, DT);
+    CHECK(!o->just_released[TC_ACTION_JUMP] && !o->held[TC_ACTION_JUMP], "No duplicate release");
+
+    /* Press then reset before any update: no phantom press */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 14, jp[0], jp[1]);
+    tc_reset_all(&ctx);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_JUMP] && !o->just_pressed[TC_ACTION_JUMP], "No phantom press after reset");
+
+    /* Duplicate DOWN for the same id restarts cleanly */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 20, jp[0], jp[1]);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 20, 0.6f, 0.3f);
+    o = tc_update(&ctx, DT);
+    CHECK(o->active_pointers == 1 && o->look_active, "Duplicate DOWN re-claims");
+    tc_touch(&ctx, TC_TOUCH_UP, 20, 0.6f, 0.3f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_JUMP], "Jump not stuck after duplicate DOWN");
+
+    /* Non-finite input */
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 30, NAN, 0.5f) == TC_CLAIM_NONE, "NaN DOWN ignored");
+    tc_touch(&ctx, TC_TOUCH_DOWN, 31, 0.6f, 0.3f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 31, INFINITY, 0.3f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->look_dx, 0.0f, 1e-6f) && isfinite(o->look_dy), "Inf MOVE ignored");
+    tc_reset_all(&ctx);
+
+    /* Pointer capacity: more than 10 fingers, overflow ignored */
+    int claimed = 0;
+    for (int i = 0; i < TC_MAX_POINTERS + 4; ++i) {
+        tc_touch(&ctx, TC_TOUCH_DOWN, (int64_t)1000000000000LL + i, 0.05f + 0.02f * (float)i, 0.05f);
+    }
+    o = tc_update(&ctx, DT);
+    claimed = o->active_pointers;
+    CHECK(TC_MAX_POINTERS >= 10 && claimed == TC_MAX_POINTERS, "Tracks TC_MAX_POINTERS fingers, ignores overflow");
+    tc_reset_all(&ctx);
+    o = tc_update(&ctx, DT);
+    CHECK(o->active_pointers == 0, "Capacity freed after reset");
+}
+
+static void test_aspect_hit_testing(void) {
+    tc_ctx_t ctx;
+    tc_layout_t l;
+    tc_init(&ctx, TC_PRESET_CUSTOM);
+    tc_set_screen(&ctx, SCR_W, SCR_H);
+    tc_layout_preset(TC_PRESET_CUSTOM, &l);
+    tc_button_cfg_t b;
+    tc_button_cfg_defaults(&b);
+    b.action    = TC_ACTION_USE;
+    b.pos[0]    = 0.5f;
+    b.pos[1]    = 0.5f;
+    b.radius    = 0.1f;
+    b.hit_scale = 1.0f;
+    CHECK(tc_layout_add_button(&l, &b) == 0, "Add custom button");
+    b.action = TC_ACTION_RELOAD;
+    b.shape  = TC_SHAPE_RRECT;
+    b.pos[0] = 0.2f;
+    b.pos[1] = 0.2f;
+    b.radius = 0.05f;
+    b.half_w = 0.15f;
+    b.corner = 0.05f;
+    CHECK(tc_layout_add_button(&l, &b) == 1, "Add rounded rect");
+    tc_set_layout(&ctx, &l);
+    const float sx = sx_of(&ctx);
+
+    CHECK(approx(sx, 2400.0f / 1080.0f, 1e-5f) && approx(ctx.sy, 1.0f, 1e-6f), "Landscape ss scale");
+    CHECK(tc_button_hit(&ctx, 0, 0.5f + 0.095f / sx, 0.5f), "Hit just inside horizontally (aspect corrected)");
+    CHECK(!tc_button_hit(&ctx, 0, 0.5f + 0.105f / sx, 0.5f), "Miss just outside horizontally");
+    CHECK(tc_button_hit(&ctx, 0, 0.5f, 0.5f + 0.095f), "Hit just inside vertically");
+    CHECK(!tc_button_hit(&ctx, 0, 0.5f + 0.08f, 0.5f), "Naive normalized radius would wrongly hit");
+    CHECK(!tc_button_hit(&ctx, 0, 0.5f + 0.075f / sx, 0.5f + 0.075f), "Diagonal outside circle (not a box)");
+    CHECK(approx(tc_ss_distance(&ctx, 0.0f, 0.0f, 1.0f, 0.0f), sx, 1e-5f), "ss distance across width");
+
+    CHECK(tc_button_hit(&ctx, 1, 0.2f + 0.14f / sx, 0.2f), "Rounded rect hit along long axis");
+    CHECK(!tc_button_hit(&ctx, 1, 0.2f, 0.2f + 0.06f), "Rounded rect miss above");
+    CHECK(!tc_button_hit(&ctx, 1, 0.2f + 0.149f / sx, 0.2f + 0.049f), "Rounded corner excluded");
+
+    /* Portrait: x is the short side */
+    tc_set_screen(&ctx, 1080.0f, 2400.0f);
+    CHECK(approx(ctx.sx, 1.0f, 1e-6f) && approx(ctx.sy, 2400.0f / 1080.0f, 1e-5f), "Portrait ss scale");
+    CHECK(tc_button_hit(&ctx, 0, 0.5f + 0.095f, 0.5f), "Portrait hit horizontally");
+    CHECK(!tc_button_hit(&ctx, 0, 0.5f, 0.5f + 0.06f), "Portrait miss vertically (aspect corrected)");
+
+    /* Overlap: the more-inside button wins */
+    tc_set_screen(&ctx, SCR_W, SCR_H);
+    tc_layout_preset(TC_PRESET_CUSTOM, &l);
+    tc_button_cfg_defaults(&b);
+    b.action = TC_ACTION_JUMP;
+    b.pos[0] = 0.5f;
+    b.pos[1] = 0.5f;
+    b.radius = 0.1f;
+    tc_layout_add_button(&l, &b);
+    b.action = TC_ACTION_CROUCH;
+    b.pos[0] = 0.5f + 0.15f / sx;
+    tc_layout_add_button(&l, &b);
+    tc_set_layout(&ctx, &l);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, 0.5f + 0.09f / sx, 0.5f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_CROUCH] && !o->held[TC_ACTION_JUMP], "Overlap resolves to nearest center");
+}
+
+static void test_presets(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    static const tc_action_t two_thumb[] = { TC_ACTION_FIRE, TC_ACTION_JUMP, TC_ACTION_CROUCH,
+                                             TC_ACTION_MENU, TC_ACTION_RESET, TC_ACTION_MODE_SWITCH };
+    for (size_t i = 0; i < sizeof(two_thumb) / sizeof(two_thumb[0]); ++i) {
+        CHECK(find_btn(&ctx, two_thumb[i]) >= 0, "Two-thumb has required buttons");
+    }
+    CHECK(ctx.eff.look.enabled && ctx.eff.sticks[0].enabled && !ctx.eff.sticks[1].enabled,
+          "Two-thumb: move stick + look pad");
+
+    /* Switching presets while holding releases everything */
+    int jump = find_btn(&ctx, TC_ACTION_JUMP);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, ctx.eff.buttons[jump].pos[0], ctx.eff.buttons[jump].pos[1]);
+    tc_update(&ctx, DT);
+    tc_set_preset(&ctx, TC_PRESET_FPS_CLAW);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(ctx.eff.preset == TC_PRESET_FPS_CLAW, "Switched to claw");
+    CHECK(!o->held[TC_ACTION_JUMP] && o->just_released[TC_ACTION_JUMP] && o->active_pointers == 0,
+          "Preset switch releases held buttons");
+
+    int fire = find_btn(&ctx, TC_ACTION_FIRE);
+    int cj   = find_btn(&ctx, TC_ACTION_JUMP);
+    int cc   = find_btn(&ctx, TC_ACTION_CROUCH);
+    CHECK(fire >= 0 && ctx.eff.buttons[fire].pos[0] < 0.3f && ctx.eff.buttons[fire].pos[1] < 0.35f,
+          "Claw: upper-left Fire");
+    CHECK(cj >= 0 && cc >= 0 && ctx.eff.buttons[cj].pos[0] > 0.7f && ctx.eff.buttons[cj].pos[1] < 0.35f &&
+              ctx.eff.buttons[cc].pos[1] < 0.35f,
+          "Claw: upper-right Jump / Crouch");
+    CHECK(ctx.eff.look.enabled && ctx.eff.sticks[0].enabled, "Claw: move stick + full look pad");
+
+    tc_set_preset(&ctx, TC_PRESET_FPV_MODE_2);
+    CHECK(ctx.eff.sticks[0].y_non_centering && !ctx.eff.sticks[1].y_non_centering &&
+              ctx.eff.sticks[0].mode == TC_STICK_FIXED,
+          "FPV: non-centering left throttle, self-centering right");
+
+    /* Toggle latch cleared on preset switch */
+    tc_set_preset(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    int ads = find_btn(&ctx, TC_ACTION_ALT_FIRE);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 2, ctx.eff.buttons[ads].pos[0], ctx.eff.buttons[ads].pos[1]);
+    tc_touch(&ctx, TC_TOUCH_UP, 2, ctx.eff.buttons[ads].pos[0], ctx.eff.buttons[ads].pos[1]);
+    tc_update(&ctx, DT);
+    CHECK(tc_action_held(&ctx, TC_ACTION_ALT_FIRE), "ADS toggled on");
+    tc_set_preset(&ctx, TC_PRESET_FPV_MODE_2);
+    tc_update(&ctx, DT);
+    CHECK(!tc_action_held(&ctx, TC_ACTION_ALT_FIRE) && tc_action_released(&ctx, TC_ACTION_ALT_FIRE),
+          "Toggle cleared by preset switch");
+
+    tc_set_preset(&ctx, TC_PRESET_CUSTOM);
+    CHECK(ctx.eff.num_buttons == 0 && !ctx.eff.look.enabled && !ctx.eff.sticks[0].enabled, "Custom is empty");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 3, 0.5f, 0.5f) == TC_CLAIM_NONE, "Empty layout claims nothing");
+
+    CHECK(strcmp(tc_preset_name(TC_PRESET_FPV_MODE_2), "FPV Mode 2") == 0, "Preset name");
+    CHECK(strcmp(tc_action_name(TC_ACTION_JUMP), "Jump") == 0, "Action name");
+    CHECK(strcmp(tc_action_name((tc_action_t)99), "Unknown") == 0, "Unknown action name");
+}
+
+static void test_look_filters(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx = sx_of(&ctx);
+
+    /* Pause preserves accumulated travel */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, 0.6f, 0.5f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, 0.6f + 0.02f / sx, 0.5f);
+    const tc_output_t* o = tc_update(&ctx, 0.0f);
+    CHECK(approx(o->look_dx, 0.0f, 1e-6f), "Paused frame outputs zero look");
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->look_dx, 0.02f * ctx.eff.look.sens_x, 1e-4f), "Travel delivered after pause");
+
+    /* Acceleration */
+    ctx.layout.look.accel     = 1.0f;
+    ctx.layout.look.accel_max = 3.0f;
+    tc_rebuild(&ctx);
+    float x = 0.6f + 0.02f / sx;
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x + 0.001f / sx, 0.5f);
+    o = tc_update(&ctx, DT);
+    float slow_gain = o->look_dx / (0.001f * ctx.eff.look.sens_x);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x + 0.001f / sx + 0.05f / sx, 0.5f);
+    o = tc_update(&ctx, DT);
+    float fast_gain = o->look_dx / (0.05f * ctx.eff.look.sens_x);
+    CHECK(slow_gain < 1.1f && fast_gain > 2.9f && fast_gain <= 3.0f + 1e-4f, "Acceleration boosts fast swipes, capped");
+
+    /* Smoothing: lag but converges; frame-rate independent total */
+    ctx.layout.look.accel     = 0.0f;
+    ctx.layout.look.smoothing = 0.05f;
+    tc_rebuild(&ctx);
+    tc_touch(&ctx, TC_TOUCH_UP, 1, 0.6f, 0.5f);
+    tc_reset_all(&ctx);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 2, 0.6f, 0.5f);
+    float pos = 0.6f;
+    float total = 0.0f;
+    float first = 0.0f;
+    for (int i = 0; i < 60; ++i) {
+        if (i < 20) {
+            pos += 0.005f / sx;
+            tc_touch(&ctx, TC_TOUCH_MOVE, 2, pos, 0.5f);
+        }
+        o = tc_update(&ctx, DT);
+        if (i == 0) {
+            first = o->look_dx;
+        }
+        total += o->look_dx;
+    }
+    CHECK(first > 0.0f && first < 0.005f * ctx.eff.look.sens_x, "Smoothing lags first frame");
+    CHECK(approx(total, 0.1f * ctx.eff.look.sens_x, 0.01f), "Smoothed total converges to raw total");
+}
+
+static void test_draw_list(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx = sx_of(&ctx);
+    tc_draw_list_t dl;
+
+    int n = tc_build_draw_list(&ctx, &dl);
+    /* stick base + ring + knob + 7 buttons */
+    CHECK(n == 3 + ctx.eff.num_buttons && n == dl.count, "Idle draw list item count");
+    CHECK(dl.items[0].kind == TC_DRAW_STICK_BASE && !dl.items[0].active, "First item is idle stick base");
+    CHECK(approx(dl.items[0].x, ctx.eff.sticks[0].center[0], 1e-6f), "Idle floating base at rest center");
+    CHECK(approx(dl.items[0].prx, dl.items[0].pry, 1e-3f) && approx(dl.items[0].prx, 0.16f * 1080.0f, 1e-2f),
+          "Circle pixel radii equal (round on screen)");
+    CHECK(approx(dl.items[0].rx * sx, dl.items[0].ry, 1e-5f), "Normalized radii differ by aspect");
+    CHECK(dl.items[1].kind == TC_DRAW_STICK_RING && dl.items[1].action == TC_ACTION_SPRINT, "Ring indicator");
+
+    int fire = find_btn(&ctx, TC_ACTION_FIRE);
+    int menu = find_btn(&ctx, TC_ACTION_MENU);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, 0.25f, 0.6f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, 0.25f + 0.08f / sx, 0.6f);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 2, ctx.eff.buttons[fire].pos[0], ctx.eff.buttons[fire].pos[1]);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 3, 0.6f, 0.2f);
+    n = tc_build_draw_list(&ctx, &dl);
+    CHECK(n == 4 + ctx.eff.num_buttons, "Look finger marker appended");
+
+    int found_fire = 0, found_menu = 0, found_touch = 0;
+    for (int i = 0; i < n; ++i) {
+        const tc_draw_item_t* it = &dl.items[i];
+        if (it->kind == TC_DRAW_STICK_BASE) {
+            CHECK(it->active && approx(it->x, 0.25f, 1e-6f), "Active base under first touch");
+        } else if (it->kind == TC_DRAW_STICK_KNOB) {
+            CHECK(approx(it->x, 0.25f + 0.08f / sx, 1e-5f) && approx(it->y, 0.6f, 1e-6f), "Knob tracks finger");
+        } else if (it->kind == TC_DRAW_BUTTON && it->index == fire) {
+            found_fire = it->active && strcmp(it->label, "Fire") == 0 && it->shape == TC_SHAPE_CIRCLE;
+        } else if (it->kind == TC_DRAW_BUTTON && it->index == menu) {
+            found_menu = !it->active && it->shape == TC_SHAPE_RRECT && it->prx > it->pry &&
+                         it->pcorner > 0.0f && it->pcorner < it->pry + 1e-3f && strcmp(it->label, "Menu") == 0;
+        } else if (it->kind == TC_DRAW_TOUCH) {
+            found_touch = approx(it->x, 0.6f, 1e-6f) && approx(it->px, 0.6f * SCR_W, 1e-2f);
+        }
+        CHECK(it->alpha >= 0.0f && it->alpha <= 1.0f, "Alpha in range");
+    }
+    CHECK(found_fire, "Pressed Fire drawn active with label");
+    CHECK(found_menu, "Menu drawn as rounded rect");
+    CHECK(found_touch, "Look touch marker at finger");
+
+    /* Draw list is read-only: does not consume input */
+    {
+        const tc_output_t* o = tc_update(&ctx, DT);
+        CHECK(o->just_pressed[TC_ACTION_FIRE], "Draw list did not consume edges");
+    }
+    CHECK(tc_build_draw_list(NULL, &dl) == 0 && dl.count == 0, "NULL ctx yields empty list");
+}
+
+int main(void) {
+    test_multitouch_isolation();
+    test_stick_math();
+    test_fpv_throttle();
+    test_drag_to_aim();
+    test_edge_flags();
+    test_safe_area_and_customization();
+    test_cancel_and_reset();
+    test_aspect_hit_testing();
+    test_presets();
+    test_look_filters();
+    test_draw_list();
+
+    if (g_failures > 0) {
+        fprintf(stderr, "touch_controls tests: %d failure(s)\n", g_failures);
+        return 1;
+    }
+    printf("touch_controls tests: ALL PASSED (11 suites)\n");
+    return 0;
+}

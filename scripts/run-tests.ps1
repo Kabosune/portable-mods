@@ -80,6 +80,14 @@ $tests = @(
             (Join-Path $RepoRoot 'mods\free-aim\core\test_free_aim.c')
         )
         Include = (Join-Path $RepoRoot 'mods\free-aim\core')
+    },
+    @{
+        Name    = 'test_touch_controls'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\touch-controls\core\touch_controls.c'),
+            (Join-Path $RepoRoot 'mods\touch-controls\core\test_touch_controls.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\touch-controls\core')
     }
 )
 
