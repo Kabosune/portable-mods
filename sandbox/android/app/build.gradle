@@ -5,6 +5,7 @@ plugins {
 android {
     namespace = "com.kabosune.portablemods.sandbox"
     compileSdk = 35
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId "com.kabosune.portablemods.sandbox"
@@ -47,7 +48,7 @@ android {
     externalNativeBuild {
         cmake {
             path file('../../CMakeLists.txt')
-            // Requires CMake >= 3.24 (matches sandbox/CMakeLists.txt and libfpv)
+            version = '3.31.1'
         }
     }
 

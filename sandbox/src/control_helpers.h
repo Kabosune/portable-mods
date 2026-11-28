@@ -328,43 +328,67 @@ enum class SensorDisplayOrientation : int {
     PortraitFlipped  = 4, // Upside-down portrait
 };
 
-// Remaps raw device-frame 3-axis sensor readings (Android natural portrait: +X right, +Y top,
-// +Z out of screen) into screen-aligned controller axes expected by weighty_aim (wa_gyro_sensor_t):
-//   out[0] = screen +X (pitch axis: + tilts top edge toward user / looks up)
-//   out[1] = screen +Y (yaw axis: + turns left, negated by weighty_aim to +right)
-//   out[2] = screen +Z (roll axis: out of screen toward user)
-// Determinant is strictly +1 across all 4 orientations (proper SO(3) rotation).
+// Maps orientation to 90-deg CCW step index relative to Portrait:
+//   Portrait=0, Landscape=1, PortraitFlipped=2, LandscapeFlipped=3.
+inline int sensor_orientation_ccw_index(SensorDisplayOrientation o) {
+    switch (o) {
+    case SensorDisplayOrientation::Landscape:        return 1;
+    case SensorDisplayOrientation::PortraitFlipped:  return 2;
+    case SensorDisplayOrientation::LandscapeFlipped: return 3;
+    case SensorDisplayOrientation::Portrait:
+    case SensorDisplayOrientation::Unknown:
+    default:                                         return 0;
+    }
+}
+
+// Remaps raw device-frame 3-axis sensor readings (relative to device natural orientation:
+// +X right, +Y top, +Z out of screen) into screen-aligned controller axes expected by
+// weighty_aim (wa_gyro_sensor_t), composing natural and current display orientations so
+// both natural-portrait phones and natural-landscape tablets remap accurately.
+// Determinant is strictly +1 across all combinations (proper SO(3) rotation).
 inline void remap_sensor_for_display_orientation(
     const float raw_xyz[3],
-    SensorDisplayOrientation orientation,
+    SensorDisplayOrientation natural_orientation,
+    SensorDisplayOrientation current_orientation,
     float out_xyz[3]) {
     const float x = raw_xyz[0];
     const float y = raw_xyz[1];
     const float z = raw_xyz[2];
-    switch (orientation) {
-    case SensorDisplayOrientation::Landscape:
+    const int nat_idx = sensor_orientation_ccw_index(natural_orientation);
+    const int cur_idx = sensor_orientation_ccw_index(current_orientation);
+    const int steps_ccw = (cur_idx - nat_idx + 4) % 4;
+    switch (steps_ccw) {
+    case 1: // Rotated 90 deg CCW from natural
         out_xyz[0] = -y;
         out_xyz[1] =  x;
         out_xyz[2] =  z;
         break;
-    case SensorDisplayOrientation::LandscapeFlipped:
-        out_xyz[0] =  y;
-        out_xyz[1] = -x;
-        out_xyz[2] =  z;
-        break;
-    case SensorDisplayOrientation::PortraitFlipped:
+    case 2: // Rotated 180 deg from natural
         out_xyz[0] = -x;
         out_xyz[1] = -y;
         out_xyz[2] =  z;
         break;
-    case SensorDisplayOrientation::Portrait:
-    case SensorDisplayOrientation::Unknown:
+    case 3: // Rotated 90 deg CW from natural
+        out_xyz[0] =  y;
+        out_xyz[1] = -x;
+        out_xyz[2] =  z;
+        break;
+    case 0:
     default:
         out_xyz[0] =  x;
         out_xyz[1] =  y;
         out_xyz[2] =  z;
         break;
     }
+}
+
+// Convenience overload assuming natural-portrait phone orientation.
+inline void remap_sensor_for_display_orientation(
+    const float raw_xyz[3],
+    SensorDisplayOrientation current_orientation,
+    float out_xyz[3]) {
+    remap_sensor_for_display_orientation(
+        raw_xyz, SensorDisplayOrientation::Portrait, current_orientation, out_xyz);
 }
 
 } // namespace sb

@@ -916,6 +916,30 @@ static void test_android_gles3_shaders_sensors_and_touch() {
         wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &sen, 0, 0, 1.0f / 60.0f, 0, out_deg);
         CHECK(out_deg[0] < -0.1f && out_deg[1] > 0.1f,
               "Remapped Android landscape gyro drives weighty_aim yaw left and pitch up with exact signs");
+
+        // Natural-landscape tablet held in Landscape -> identity (0 deg rotation), LandscapeFlipped -> 180 deg flip
+        const float tab_grav[3] = {0.0f, 9.81f, 0.0f};
+        float tab_land[3] = {}, tab_flip[3] = {};
+        sb::remap_sensor_for_display_orientation(
+            tab_grav, sb::SensorDisplayOrientation::Landscape, sb::SensorDisplayOrientation::Landscape, tab_land);
+        sb::remap_sensor_for_display_orientation(
+            tab_grav, sb::SensorDisplayOrientation::Landscape, sb::SensorDisplayOrientation::LandscapeFlipped, tab_flip);
+        CHECK(std::fabs(tab_land[0]) < 1e-5f && std::fabs(tab_land[1] - 9.81f) < 1e-4f &&
+              std::fabs(tab_flip[0]) < 1e-5f && std::fabs(tab_flip[1] + 9.81f) < 1e-4f,
+              "Natural-landscape tablet sensor remap applies identity in Landscape and 180-deg flip in LandscapeFlipped");
+    }
+
+    // 3. TouchInputAdapter density-independent dp scaling (>= 48dp touch targets on high-DPI phones)
+    {
+        sb::TouchInputAdapter hi_dpi{};
+        hi_dpi.set_viewport(2400.0f, 1080.0f);
+        hi_dpi.set_display_scale(2.75f);
+        const sb::TouchOverlayVisuals hv = hi_dpi.visuals();
+        const float pill_h_px = hv.top_pills[0].half_h * 2.0f;
+        const float sm_btn_d_px = hv.buttons[1].radius * 2.0f;
+        CHECK(pill_h_px >= 48.0f * 2.75f - 0.5f && sm_btn_d_px >= 48.0f * 2.75f - 0.5f &&
+              hi_dpi.top_pills_bottom_y() > pill_h_px,
+              "TouchInputAdapter sizes top pills and action buttons to >= 48dp on high-DPI Android phones");
     }
 
     // 3. TouchInputAdapter multi-touch, FPS look/buttons, top utility pills, menu pass-through, FPV Mode-2, and clear_all

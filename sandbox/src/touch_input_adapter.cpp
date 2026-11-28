@@ -15,6 +15,23 @@ void TouchInputAdapter::set_viewport(float width_px, float height_px) {
     }
 }
 
+void TouchInputAdapter::set_display_scale(float scale) {
+    const float clamped = std::clamp(scale, 1.0f, 4.0f);
+    if (std::fabs(clamped - display_scale_) > 0.01f) {
+        display_scale_ = clamped;
+        layout_dirty_ = true;
+    }
+}
+
+float TouchInputAdapter::top_pills_bottom_y() const {
+    rebuild_layout();
+    float bottom = 0.0f;
+    for (const auto& p : cached_layout_.top_pills) {
+        bottom = std::max(bottom, p.cy + p.half_h);
+    }
+    return bottom;
+}
+
 void TouchInputAdapter::set_fpv_mode(bool fpv_mode) {
     if (fpv_mode_ != fpv_mode) {
         fpv_mode_ = fpv_mode;
@@ -90,12 +107,13 @@ void TouchInputAdapter::rebuild_layout() const {
 
     cached_layout_ = {};
     const float min_dim = std::min(vp_w_, vp_h_);
-    const float margin  = std::clamp(min_dim * 0.045f, 14.0f, 44.0f);
+    const float dp      = std::clamp(display_scale_, 1.0f, 4.0f);
+    const float margin  = std::clamp(min_dim * 0.038f, 12.0f * dp, 24.0f * dp);
 
-    // Top-right always-reachable utility pills (Menu, FPS/FPV Mode, Reset)
-    const float pill_h  = std::clamp(min_dim * 0.088f, 34.0f, 52.0f);
-    const float pill_w  = std::clamp(min_dim * 0.190f, 74.0f, 118.0f);
-    const float pill_sp = std::clamp(min_dim * 0.022f, 8.0f, 16.0f);
+    // Top-right always-reachable utility pills (density-independent >= 48dp touch height)
+    const float pill_h  = std::min(min_dim * 0.145f, std::clamp(min_dim * 0.095f, 48.0f * dp, 56.0f * dp));
+    const float pill_w  = std::min(vp_w_ * 0.155f,   std::clamp(min_dim * 0.210f, 76.0f * dp, 112.0f * dp));
+    const float pill_sp = std::clamp(min_dim * 0.018f, 8.0f * dp, 14.0f * dp);
     const float pill_y  = margin + pill_h * 0.5f;
 
     float rx = vp_w_ - margin - pill_w * 0.5f;
@@ -137,7 +155,7 @@ void TouchInputAdapter::rebuild_layout() const {
     }
 
     // Left virtual stick (Move in FPS, Throttle/Yaw in FPV)
-    const float stick_r = std::clamp(min_dim * 0.165f, 56.0f, 108.0f);
+    const float stick_r = std::min(min_dim * 0.20f, std::clamp(min_dim * 0.165f, 56.0f * dp, 96.0f * dp));
     cached_layout_.left_stick.visible  = !ui_open_;
     cached_layout_.left_stick.center_x = margin + stick_r * 1.18f;
     cached_layout_.left_stick.center_y = vp_h_ - margin - stick_r * 1.12f;
@@ -157,8 +175,9 @@ void TouchInputAdapter::rebuild_layout() const {
 
     if (ui_open_) return;
 
-    const float btn_lg = std::clamp(min_dim * 0.105f, 36.0f, 64.0f);
-    const float btn_sm = std::clamp(min_dim * 0.082f, 28.0f, 50.0f);
+    // Circular action buttons sized in dp (>= 48dp diameter for secondary, >= 64dp for primary FIRE)
+    const float btn_lg = std::min(min_dim * 0.125f, std::clamp(min_dim * 0.105f, 32.0f * dp, 56.0f * dp));
+    const float btn_sm = std::min(min_dim * 0.095f, std::clamp(min_dim * 0.082f, 24.0f * dp, 44.0f * dp));
 
     if (!fpv_mode_) {
         // FPS thumb action cluster (bottom-right ergonomic arc)

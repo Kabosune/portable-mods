@@ -73,8 +73,8 @@ public:
     void consume_mouse_delta();
     // Clear held buttons, deltas, and edge trackers (call on app background / focus loss)
     void clear_transient_state();
-    // Track display orientation so Android device gyro/accel axes align with landscape screen
-    void set_display_orientation(SDL_DisplayOrientation orientation);
+    // Track natural & current display orientation so device gyro/accel axes align on phones & tablets
+    void set_display_orientation(SDL_DisplayOrientation natural_orientation, SDL_DisplayOrientation current_orientation);
 
     bool        has_gamepad() const { return gamepad_ != nullptr; }
     std::string gamepad_name() const { return gamepad_name_; }
@@ -111,6 +111,7 @@ private:
     SDL_SensorID             dev_accel_id_ = 0;
     bool                     has_dev_gyro_  = false;
     bool                     has_dev_accel_ = false;
+    SensorDisplayOrientation natural_orientation_ = SensorDisplayOrientation::Portrait;
     SensorDisplayOrientation display_orientation_ = SensorDisplayOrientation::Landscape;
 
     wa_gyro_sensor_t sensor_{};

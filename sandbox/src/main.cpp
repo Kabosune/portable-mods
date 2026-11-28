@@ -14,9 +14,11 @@
 #include "imgui_impl_opengl3.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 struct CliOptions {
@@ -97,8 +99,82 @@ static void apply_imgui_style(bool mobile_touch, float mobile_scale) {
         s.GrabMinSize       = 22.0f;
         s.ScrollbarSize     = 22.0f;
         s.ScaleAllSizes(mobile_scale);
-        ImGui::GetIO().FontGlobalScale = mobile_scale;
+
+        ImGuiIO& io = ImGui::GetIO();
+        bool loaded_ttf = false;
+#if defined(__ANDROID__)
+        static const char* kAndroidFonts[] = {
+            "/system/fonts/Roboto-Regular.ttf",
+            "/system/fonts/DroidSans.ttf",
+        };
+        for (const char* path : kAndroidFonts) {
+            if (FILE* f = std::fopen(path, "rb")) {
+                std::fclose(f);
+                if (io.Fonts->AddFontFromFileTTF(path, 16.0f * mobile_scale) != nullptr) {
+                    loaded_ttf = true;
+                    break;
+                }
+            }
+        }
+#endif
+        io.FontGlobalScale = loaded_ttf ? 1.0f : mobile_scale;
     }
+}
+
+struct LifecycleWatchCtx {
+    sb::SandboxApp*    app               = nullptr;
+    std::mutex*        mtx               = nullptr;
+    std::atomic<bool>* in_background     = nullptr;
+    std::atomic<bool>* terminating       = nullptr;
+    std::atomic<bool>* reset_clock_flag  = nullptr;
+};
+
+static bool SDLCALL android_lifecycle_event_watch(void* userdata, SDL_Event* e) {
+    auto* ctx = static_cast<LifecycleWatchCtx*>(userdata);
+    if (!ctx || !ctx->app || !e) return true;
+
+    switch (e->type) {
+    case SDL_EVENT_WILL_ENTER_BACKGROUND: {
+        std::lock_guard<std::mutex> lock(*ctx->mtx);
+        ctx->app->on_enter_background();
+#if defined(__ANDROID__)
+        ctx->app->save_settings();
+#endif
+        break;
+    }
+    case SDL_EVENT_DID_ENTER_BACKGROUND: {
+        ctx->in_background->store(true, std::memory_order_release);
+        std::lock_guard<std::mutex> lock(*ctx->mtx);
+        ctx->app->on_enter_background();
+        break;
+    }
+    case SDL_EVENT_WILL_ENTER_FOREGROUND: {
+        std::lock_guard<std::mutex> lock(*ctx->mtx);
+        ctx->app->touch.clear_all();
+        break;
+    }
+    case SDL_EVENT_DID_ENTER_FOREGROUND: {
+        {
+            std::lock_guard<std::mutex> lock(*ctx->mtx);
+            ctx->app->on_enter_foreground();
+        }
+        ctx->reset_clock_flag->store(true, std::memory_order_release);
+        ctx->in_background->store(false, std::memory_order_release);
+        break;
+    }
+    case SDL_EVENT_TERMINATING: {
+        std::lock_guard<std::mutex> lock(*ctx->mtx);
+        ctx->app->on_enter_background();
+#if defined(__ANDROID__)
+        ctx->app->save_settings();
+#endif
+        ctx->terminating->store(true, std::memory_order_release);
+        break;
+    }
+    default:
+        break;
+    }
+    return true;
 }
 
 int main(int argc, char** argv) {
@@ -189,6 +265,8 @@ int main(int argc, char** argv) {
     ImGui_ImplOpenGL3_Init(sb::imgui_glsl_version_string());
 
     sb::SandboxApp app{};
+    app.ui_layout_scale = mobile_imgui_scale;
+    app.touch.set_display_scale(std::max(1.0f, init_ui_scale));
     std::string fpv_data_dir = cli.fpv_data_dir;
 #if defined(__ANDROID__)
     if (char* pref_path = SDL_GetPrefPath("Kabosune", "PortableModsSandbox")) {
@@ -198,6 +276,12 @@ int main(int argc, char** argv) {
             fpv_data_dir = app.data_dir + "libfpv_data";
         }
         SDL_free(pref_path);
+    } else if (const char* internal = SDL_GetAndroidInternalStoragePath(); internal && internal[0] != '\0') {
+        app.data_dir      = std::string(internal) + "/";
+        app.settings_path = app.data_dir + "sandbox_settings.ini";
+        if (fpv_data_dir.empty()) {
+            fpv_data_dir = app.data_dir + "libfpv_data";
+        }
     }
 #else
     if (const char* base_path = SDL_GetBasePath(); base_path && base_path[0] != '\0') {
@@ -253,6 +337,7 @@ int main(int argc, char** argv) {
     }
 
     bool applied_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    (void)applied_fullscreen;
 
     auto sync_mouse_capture = [&]() {
 #if defined(__ANDROID__)
@@ -293,28 +378,35 @@ int main(int argc, char** argv) {
     Uint64 prev_ticks = SDL_GetPerformanceCounter();
     const double tick_freq = static_cast<double>(SDL_GetPerformanceFrequency());
     bool running = true;
-    bool app_in_background = false;
+    std::mutex lifecycle_mtx;
+    std::atomic<bool> app_in_background{false};
+    std::atomic<bool> app_terminating{false};
+    std::atomic<bool> reset_clock_flag{false};
+    LifecycleWatchCtx watch_ctx{&app, &lifecycle_mtx, &app_in_background, &app_terminating, &reset_clock_flag};
+    SDL_AddEventWatch(android_lifecycle_event_watch, &watch_ctx);
+
+    bool touch_mouse_suppressed = false;
     int rendered_frames = 0;
     bool gl_error_seen = false;
 
-    while (running) {
-        if (app_in_background) {
+    while (running && !app_terminating.load(std::memory_order_acquire)) {
+        if (app_in_background.load(std::memory_order_acquire)) {
             SDL_Event bg_ev;
             if (SDL_WaitEventTimeout(&bg_ev, 50)) {
                 if (bg_ev.type == SDL_EVENT_QUIT || bg_ev.type == SDL_EVENT_TERMINATING) {
 #if defined(__ANDROID__)
+                    std::lock_guard<std::mutex> lock(lifecycle_mtx);
                     app.save_settings();
 #endif
                     running = false;
-                } else if (bg_ev.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
-                    app_in_background = false;
-                    app.on_enter_foreground();
-                    prev_ticks = SDL_GetPerformanceCounter();
                 }
             }
             continue;
         }
 
+        if (reset_clock_flag.exchange(false, std::memory_order_acq_rel)) {
+            prev_ticks = SDL_GetPerformanceCounter();
+        }
         const Uint64 now = SDL_GetPerformanceCounter();
         float dt = static_cast<float>(static_cast<double>(now - prev_ticks) / tick_freq);
         prev_ticks = now;
@@ -325,70 +417,75 @@ int main(int argc, char** argv) {
 
         int cur_win_w = 0, cur_win_h = 0;
         SDL_GetWindowSize(window, &cur_win_w, &cur_win_h);
-        app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
-        app.input.set_display_orientation(SDL_GetCurrentDisplayOrientation(SDL_GetDisplayForWindow(window)));
+        const float cur_disp_scale = std::max(1.0f, SDL_GetWindowDisplayScale(window));
+        const float cur_px_dens    = std::max(1.0f, SDL_GetWindowPixelDensity(window));
+        const float cur_ui_scale   = cur_disp_scale / cur_px_dens;
+        const SDL_DisplayID disp_id = SDL_GetDisplayForWindow(window);
 
-        app.input.begin_frame();
+        {
+            std::lock_guard<std::mutex> lock(lifecycle_mtx);
+            app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
+            app.touch.set_display_scale(std::max(1.0f, cur_ui_scale));
+            app.touch.set_ui_open(app.ui_open || app.fpv.overlay_is_open());
+            app.input.set_display_orientation(
+                SDL_GetNaturalDisplayOrientation(disp_id),
+                SDL_GetCurrentDisplayOrientation(disp_id));
+            app.input.begin_frame();
+        }
 
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
-            // Android / mobile lifecycle transitions
-            if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
-                app.on_enter_background();
-#if defined(__ANDROID__)
-                app.save_settings();
-#endif
-                continue;
-            }
-            if (e.type == SDL_EVENT_DID_ENTER_BACKGROUND) {
-                app_in_background = true;
-                app.on_enter_background();
-                break;
-            }
-            if (e.type == SDL_EVENT_WILL_ENTER_FOREGROUND) {
-                app.touch.clear_all();
-                continue;
-            }
-            if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
-                app_in_background = false;
-                app.on_enter_foreground();
-                prev_ticks = SDL_GetPerformanceCounter();
+            // Lifecycle events are handled synchronously via android_lifecycle_event_watch
+            if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
+                e.type == SDL_EVENT_DID_ENTER_BACKGROUND ||
+                e.type == SDL_EVENT_WILL_ENTER_FOREGROUND ||
+                e.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
                 continue;
             }
             if (e.type == SDL_EVENT_TERMINATING) {
-                app.on_enter_background();
-#if defined(__ANDROID__)
-                app.save_settings();
-#endif
                 running = false;
                 break;
             }
 
-            // Route multi-touch finger events through TouchInputAdapter (drop-in boundary for mods/touch-controls)
+            // Route multi-touch finger events through TouchInputAdapter (drop-in boundary for mods/touch-controls).
+            // Top utility pills remain reachable even when Tuning Panel or libfpv overlay is open.
             if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION ||
                 e.type == SDL_EVENT_FINGER_UP   || e.type == SDL_EVENT_FINGER_CANCELED) {
-                if (e.type == SDL_EVENT_FINGER_DOWN && !app.touch_controls_enabled) {
-                    app.touch_controls_enabled = true;
-                    sync_mouse_capture();
-                }
-                if (app.touch_controls_enabled && !app.fpv.overlay_wants_input()) {
+                if (app.touch_controls_enabled) {
+                    std::lock_guard<std::mutex> lock(lifecycle_mtx);
                     const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
+                    const bool overlay_or_ui = app.ui_open || app.fpv.overlay_wants_input();
                     if (e.type == SDL_EVENT_FINGER_DOWN) {
                         const bool claimed = app.touch.on_finger_down(fid, e.tfinger.x, e.tfinger.y);
                         if (claimed) {
+                            touch_mouse_suppressed = true;
                             continue;
                         }
+                        touch_mouse_suppressed = false;
                     } else if (e.type == SDL_EVENT_FINGER_MOTION) {
                         app.touch.on_finger_motion(fid, e.tfinger.x, e.tfinger.y, e.tfinger.dx, e.tfinger.dy);
-                        if (!app.ui_open) continue;
+                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
                     } else if (e.type == SDL_EVENT_FINGER_UP) {
                         app.touch.on_finger_up(fid);
-                        if (!app.ui_open) continue;
+                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
                     } else if (e.type == SDL_EVENT_FINGER_CANCELED) {
                         app.touch.on_finger_cancel(fid);
-                        if (!app.ui_open) continue;
+                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
                     }
                 }
+            }
+
+            // Suppress synthetic SDL_TOUCH_MOUSEID events belonging to a finger claimed by TouchInputAdapter
+            // (prevents tapping MENU/CLOSE/FPV/RESET pills from double-clicking widgets underneath in ImGui).
+            const bool is_touch_mouse_ev =
+                (e.type == SDL_EVENT_MOUSE_MOTION      && e.motion.which == SDL_TOUCH_MOUSEID) ||
+                (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which == SDL_TOUCH_MOUSEID) ||
+                (e.type == SDL_EVENT_MOUSE_BUTTON_UP   && e.button.which == SDL_TOUCH_MOUSEID);
+            if (is_touch_mouse_ev && touch_mouse_suppressed) {
+                if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && app.touch.active_finger_count() == 0) {
+                    touch_mouse_suppressed = false;
+                }
+                continue;
             }
 
             const bool is_gamepad_event =
@@ -415,6 +512,10 @@ int main(int argc, char** argv) {
             }
 
             if (e.type == SDL_EVENT_QUIT) {
+#if defined(__ANDROID__)
+                std::lock_guard<std::mutex> lock(lifecycle_mtx);
+                app.save_settings();
+#endif
                 running = false;
                 break;
             }
@@ -490,12 +591,15 @@ int main(int argc, char** argv) {
             app.input.process_event(e, capture_now);
         }
 
-        if (!running || app_in_background) {
+        if (!running || app_in_background.load(std::memory_order_acquire) || app_terminating.load(std::memory_order_acquire)) {
             continue;
         }
 
         const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0 || (cli.smoke_frames > 0);
-        app.step_frame(dt, focused);
+        {
+            std::lock_guard<std::mutex> lock(lifecycle_mtx);
+            app.step_frame(dt, focused);
+        }
 
         // Sync fullscreen & mouse capture after step_frame (handles Start button toggle & UI checkbox changes)
         sync_fullscreen();
@@ -556,6 +660,7 @@ int main(int argc, char** argv) {
         SDL_GL_SwapWindow(window);
     }
 
+    SDL_RemoveEventWatch(android_lifecycle_event_watch, &watch_ctx);
     if (text_input_active) {
         SDL_StopTextInput(window);
     }

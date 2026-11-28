@@ -307,7 +307,8 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           app.aim_stats.current_streak,
                           app.aim_stats.best_streak);
             const float sw = std::max(ImGui::CalcTextSize(st1).x, ImGui::CalcTextSize(st2).x) + 24.0f;
-            const float top_y = app.touch_controls_enabled ? 94.0f : 14.0f;
+            const float s  = std::max(1.0f, app.ui_layout_scale);
+            const float top_y = app.touch_controls_enabled ? (app.touch.top_pills_bottom_y() + 10.0f * s) : 14.0f;
             const ImVec2 sp0(w - sw - 14.0f, top_y);
             const ImVec2 sp1(w - 14.0f, top_y + ImGui::GetTextLineHeight() * 2.0f + 22.0f);
             dl->AddRectFilled(sp0, sp1, IM_COL32(14, 18, 24, 195), 6.0f);
@@ -448,13 +449,14 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
 }
 
 static void draw_touch_overlay(const SandboxApp& app) {
-    if (!app.touch_controls_enabled || app.fpv.overlay_is_open()) return;
+    if (!app.touch_controls_enabled) return;
 
+    const bool fpv_ov = app.fpv.overlay_is_open();
     const TouchOverlayVisuals v = app.touch.visuals();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
 
     auto draw_stick = [&](const TouchStickVisual& s) {
-        if (!s.visible) return;
+        if (!s.visible || fpv_ov) return;
         const ImVec2 c(s.center_x, s.center_y);
         const ImVec2 k(s.knob_x, s.knob_y);
         const ImU32 bg     = s.active ? IM_COL32(18, 26, 38, 125) : IM_COL32(14, 20, 28, 85);
@@ -495,10 +497,14 @@ static void draw_touch_overlay(const SandboxApp& app) {
 
     draw_stick(v.left_stick);
     draw_stick(v.right_stick);
-    for (const auto& b : v.buttons) {
-        draw_btn(b);
+    if (!fpv_ov) {
+        for (const auto& b : v.buttons) {
+            draw_btn(b);
+        }
     }
+    // Always draw top utility pills (including CLOSE when Tuning Panel or libfpv overlay is open)
     for (const auto& p : v.top_pills) {
+        if (fpv_ov && p.id != TouchButtonId::ToggleMenu) continue;
         draw_btn(p);
     }
 }
@@ -509,15 +515,19 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
     if (!app.ui_open) return;
 
-    const bool compact_mobile = app.mobile_ui_mode || win_w < 760;
+    const float s = std::max(1.0f, app.ui_layout_scale);
+    const bool compact_mobile = app.mobile_ui_mode || win_w < static_cast<int>(760.0f * s);
+    float panel_w = 492.0f;
     if (compact_mobile) {
-        const float pw = std::clamp(static_cast<float>(win_w) * 0.88f, 300.0f, 680.0f);
-        const float ph = std::max(220.0f, static_cast<float>(win_h) - 112.0f);
-        ImGui::SetNextWindowPos(ImVec2((static_cast<float>(win_w) - pw) * 0.5f, 94.0f), ImGuiCond_Appearing);
-        ImGui::SetNextWindowSize(ImVec2(pw, ph), ImGuiCond_Appearing);
+        const float top_y  = app.touch_controls_enabled ? (app.touch.top_pills_bottom_y() + 12.0f * s) : (76.0f * s);
+        const float max_pw = std::max(260.0f, static_cast<float>(win_w) - 24.0f * s);
+        panel_w = std::min(max_pw, std::clamp(static_cast<float>(win_w) * 0.90f, 320.0f * s, 680.0f * s));
+        const float ph = std::max(200.0f, static_cast<float>(win_h) - top_y - 14.0f * s);
+        ImGui::SetNextWindowPos(ImVec2((static_cast<float>(win_w) - panel_w) * 0.5f, top_y), ImGuiCond_Appearing);
+        ImGui::SetNextWindowSize(ImVec2(panel_w, ph), ImGuiCond_Appearing);
     } else {
         ImGui::SetNextWindowPos(ImVec2(16.0f, 106.0f), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(492.0f, std::min(620.0f, static_cast<float>(win_h) - 122.0f)), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(panel_w, std::min(620.0f, static_cast<float>(win_h) - 122.0f)), ImGuiCond_FirstUseEver);
     }
 
     if (!ImGui::Begin("Portable Mods Testing Sandbox - Tuning Panel", &app.ui_open)) {
@@ -525,7 +535,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         return;
     }
 
-    ImGui::PushItemWidth(compact_mobile ? -std::min(190.0f, static_cast<float>(win_w) * 0.34f) : -185.0f);
+    ImGui::PushItemWidth(compact_mobile ? -std::min(190.0f * s, panel_w * 0.36f) : -185.0f);
 
     auto tab_flags = [&](int idx) -> ImGuiTabItemFlags {
         return (app.requested_ui_tab == idx) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;

@@ -48,6 +48,7 @@ struct SandboxApp {
     bool       touch_controls_enabled   = false;
     bool       mobile_ui_mode           = false;
 #endif
+    float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV
 

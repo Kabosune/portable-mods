@@ -585,9 +585,9 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         fps_smoothed = fps_smoothed * 0.92f + (1.0f / real_dt_sec) * 0.08f;
     }
 
-    // Sync touch adapter mode/UI state and sample pending touch inputs
+    // Sync touch adapter mode/UI state (treat open libfpv overlay like UI so CLOSE pill never traps touch)
     touch.set_fpv_mode(fpv_mode);
-    touch.set_ui_open(ui_open);
+    touch.set_ui_open(ui_open || fpv.overlay_is_open());
     TouchFrameOutput touch_out{};
     if (touch_controls_enabled) {
         touch_out = touch.sample_and_consume();
@@ -597,8 +597,8 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             } else {
                 ui_open = !ui_open;
                 if (ui_open) fpv.release_all_keys();
-                touch.set_ui_open(ui_open);
             }
+            touch.set_ui_open(ui_open || fpv.overlay_is_open());
         }
         if (touch_out.toggle_mode_pressed) {
             toggle_fpv_mode();

@@ -81,14 +81,23 @@ bool FpvBridge::init(const MeshData& gym_mesh, Vec3 spawn_pos, const std::string
     fpv_global_config cfg{};
     fpv_global_config_defaults(&cfg);
 
-    char shared_dir[1024] = {};
     std::string chosen_dir = data_dir;
     if (chosen_dir.empty()) {
+#if defined(__ANDROID__)
+        if (const char* internal = SDL_GetAndroidInternalStoragePath(); internal && internal[0] != '\0') {
+            chosen_dir = std::string(internal) + "/libfpv_data";
+        } else {
+            SDL_Log("[fpv] No writable Android data directory available for libfpv");
+            return false;
+        }
+#else
+        char shared_dir[1024] = {};
         if (fpv_shared_data_dir(shared_dir, sizeof(shared_dir)) == FPV_OK) {
             chosen_dir = shared_dir;
         } else {
             chosen_dir = "libfpv_data";
         }
+#endif
     }
 
     // Match canonical sandbox space: Z-up right-handed meters (+X right, +Z up, +Y forward)
@@ -107,7 +116,7 @@ bool FpvBridge::init(const MeshData& gym_mesh, Vec3 spawn_pos, const std::string
 
     const fpv_result r = fpv_global_init(&cfg);
     if (r != FPV_OK && r != FPV_ERROR_ALREADY_INITIALIZED) {
-        std::fprintf(stderr, "[fpv] fpv_global_init failed: %s\n", fpv_last_error());
+        SDL_Log("[fpv] fpv_global_init failed: %s", fpv_last_error());
         return false;
     }
     initialized_ = true;
@@ -121,7 +130,7 @@ bool FpvBridge::init(const MeshData& gym_mesh, Vec3 spawn_pos, const std::string
     mesh.triangle_count = static_cast<uint32_t>(gym_mesh.indices.size() / 3);
     mesh.material       = 0;
     if (fpv_static_surfaces_load(&mesh, 1) != FPV_OK) {
-        std::fprintf(stderr, "[fpv] fpv_static_surfaces_load failed: %s\n", fpv_last_error());
+        SDL_Log("[fpv] fpv_static_surfaces_load failed: %s", fpv_last_error());
     }
 
     preset_names_.clear();
@@ -141,7 +150,7 @@ bool FpvBridge::init(const MeshData& gym_mesh, Vec3 spawn_pos, const std::string
     desc.pilot_position[2] = 0.0f;
 
     if (fpv_drone_create(&desc, &drone_) != FPV_OK) {
-        std::fprintf(stderr, "[fpv] fpv_drone_create failed: %s\n", fpv_last_error());
+        SDL_Log("[fpv] fpv_drone_create failed: %s", fpv_last_error());
         return false;
     }
 
@@ -172,10 +181,10 @@ void FpvBridge::init_gl_renderers() {
     gl_ready_ = fpv_gl3_init(&gl_->ui) != 0;
     video_ready_ = fpv_video_gl3_init(&gl_->video) != 0;
     if (!gl_ready_) {
-        std::fprintf(stderr, "[fpv] fpv_gl3_init failed\n");
+        SDL_Log("[fpv] fpv_gl3_init failed");
     }
     if (!video_ready_) {
-        std::fprintf(stderr, "[fpv] fpv_video_gl3_init failed (falling back to plain OSD)\n");
+        SDL_Log("[fpv] fpv_video_gl3_init failed (falling back to plain OSD)");
     }
 }
 

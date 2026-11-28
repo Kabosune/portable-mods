@@ -67,12 +67,12 @@ endif()
 add_subdirectory("${LIBFPV_DIR}" "${CMAKE_BINARY_DIR}/deps/libfpv" EXCLUDE_FROM_ALL)
 
 if(ANDROID)
-  # Android packages and loads unversioned libfpv.so; Betaflight PG sections need sitl.ld on ELF.
-  set(_libfpv_sitl_ld "${LIBFPV_DIR}/third_party/betaflight/src/platform/SIMULATOR/link/sitl.ld")
+  # Android packages and loads unversioned libfpv.so with SONAME libfpv.so (never NO_SONAME,
+  # which embeds a build path in DT_NEEDED). Betaflight PG sections need an lld-compatible ELF script.
+  set(_libfpv_sitl_ld "${CMAKE_CURRENT_SOURCE_DIR}/android/sitl_android.ld")
   set_target_properties(fpv PROPERTIES
     VERSION ""
     SOVERSION ""
-    NO_SONAME ON
   )
   target_link_options(fpv PRIVATE
     "-T${_libfpv_sitl_ld}"

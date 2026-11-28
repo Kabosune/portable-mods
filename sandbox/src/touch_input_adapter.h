@@ -112,10 +112,13 @@ public:
     TouchInputAdapter() = default;
 
     void set_viewport(float width_px, float height_px);
+    void set_display_scale(float scale);
+    float display_scale() const { return display_scale_; }
     void set_fpv_mode(bool fpv_mode);
     void set_ui_open(bool ui_open);
     void set_look_sensitivity(float deg_per_screen_width);
     float look_sensitivity() const { return look_sens_deg_per_screen_; }
+    float top_pills_bottom_y() const;
 
     // Process normalized SDL_EVENT_FINGER_* coordinates ([0, 1] x [0, 1]).
     // Returns true if the touch was claimed by a gameplay control or top utility pill.
@@ -162,6 +165,7 @@ private:
 
     float vp_w_ = 1280.0f;
     float vp_h_ = 720.0f;
+    float display_scale_ = 1.0f;
     bool  fpv_mode_ = false;
     bool  ui_open_  = false;
     float look_sens_deg_per_screen_ = 220.0f; // Full horizontal swipe = 220 deg yaw

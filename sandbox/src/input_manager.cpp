@@ -13,7 +13,9 @@ InputManager::~InputManager() {
 
 void InputManager::init() {
     scan_existing_gamepads();
+#if defined(__ANDROID__)
     open_device_sensors();
+#endif
 }
 
 void InputManager::shutdown() {
@@ -69,28 +71,25 @@ void InputManager::close_device_sensors() {
     }
 }
 
-void InputManager::set_display_orientation(SDL_DisplayOrientation orientation) {
-    switch (orientation) {
-    case SDL_ORIENTATION_LANDSCAPE:
-        display_orientation_ = SensorDisplayOrientation::Landscape;
-        break;
-    case SDL_ORIENTATION_LANDSCAPE_FLIPPED:
-        display_orientation_ = SensorDisplayOrientation::LandscapeFlipped;
-        break;
-    case SDL_ORIENTATION_PORTRAIT:
-        display_orientation_ = SensorDisplayOrientation::Portrait;
-        break;
-    case SDL_ORIENTATION_PORTRAIT_FLIPPED:
-        display_orientation_ = SensorDisplayOrientation::PortraitFlipped;
-        break;
-    default:
-#if defined(__ANDROID__)
-        display_orientation_ = SensorDisplayOrientation::Landscape;
-#else
-        display_orientation_ = SensorDisplayOrientation::Portrait;
-#endif
-        break;
+static SensorDisplayOrientation sdl_to_sensor_orientation(
+    SDL_DisplayOrientation o, SensorDisplayOrientation fallback) {
+    switch (o) {
+    case SDL_ORIENTATION_LANDSCAPE:        return SensorDisplayOrientation::Landscape;
+    case SDL_ORIENTATION_LANDSCAPE_FLIPPED:return SensorDisplayOrientation::LandscapeFlipped;
+    case SDL_ORIENTATION_PORTRAIT:         return SensorDisplayOrientation::Portrait;
+    case SDL_ORIENTATION_PORTRAIT_FLIPPED: return SensorDisplayOrientation::PortraitFlipped;
+    default:                               return fallback;
     }
+}
+
+void InputManager::set_display_orientation(
+    SDL_DisplayOrientation natural_orientation, SDL_DisplayOrientation current_orientation) {
+    natural_orientation_ = sdl_to_sensor_orientation(natural_orientation, SensorDisplayOrientation::Portrait);
+#if defined(__ANDROID__)
+    display_orientation_ = sdl_to_sensor_orientation(current_orientation, SensorDisplayOrientation::Landscape);
+#else
+    display_orientation_ = sdl_to_sensor_orientation(current_orientation, natural_orientation_);
+#endif
 }
 
 void InputManager::clear_transient_state() {
@@ -203,14 +202,14 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
         if (!has_gyro_) {
             if (dev_gyro_ && e.sensor.which == dev_gyro_id_) {
                 float remapped[3] = {0.0f, 0.0f, 0.0f};
-                remap_sensor_for_display_orientation(e.sensor.data, display_orientation_, remapped);
+                remap_sensor_for_display_orientation(e.sensor.data, natural_orientation_, display_orientation_, remapped);
                 sensor_.available     = 1;
                 sensor_.gyro_deg_s[0] = remapped[0] * kRadToDeg;
                 sensor_.gyro_deg_s[1] = remapped[1] * kRadToDeg;
                 sensor_.gyro_deg_s[2] = remapped[2] * kRadToDeg;
             } else if (dev_accel_ && e.sensor.which == dev_accel_id_) {
                 float remapped[3] = {0.0f, 0.0f, 0.0f};
-                remap_sensor_for_display_orientation(e.sensor.data, display_orientation_, remapped);
+                remap_sensor_for_display_orientation(e.sensor.data, natural_orientation_, display_orientation_, remapped);
                 sensor_.accel[0] = remapped[0];
                 sensor_.accel[1] = remapped[1];
                 sensor_.accel[2] = remapped[2];
@@ -337,7 +336,7 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
             float g_raw[3] = {0.0f, 0.0f, 0.0f};
             if (SDL_GetSensorData(dev_gyro_, g_raw, 3)) {
                 float remapped[3] = {0.0f, 0.0f, 0.0f};
-                remap_sensor_for_display_orientation(g_raw, display_orientation_, remapped);
+                remap_sensor_for_display_orientation(g_raw, natural_orientation_, display_orientation_, remapped);
                 sensor_.available     = 1;
                 sensor_.gyro_deg_s[0] = remapped[0] * kRadToDeg;
                 sensor_.gyro_deg_s[1] = remapped[1] * kRadToDeg;
@@ -348,7 +347,7 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
             float a_raw[3] = {0.0f, 0.0f, 0.0f};
             if (SDL_GetSensorData(dev_accel_, a_raw, 3)) {
                 float remapped[3] = {0.0f, 0.0f, 0.0f};
-                remap_sensor_for_display_orientation(a_raw, display_orientation_, remapped);
+                remap_sensor_for_display_orientation(a_raw, natural_orientation_, display_orientation_, remapped);
                 sensor_.accel[0] = remapped[0];
                 sensor_.accel[1] = remapped[1];
                 sensor_.accel[2] = remapped[2];
