@@ -60,7 +60,7 @@ static void test_multitouch_isolation(void) {
           "Second finger on an occupied look pad is not consumed");
 
     const tc_output_t* o = tc_update(&ctx, DT);
-    CHECK(o->active_pointers == 5, "Five tracked pointers");
+    CHECK(o->active_pointers == 4, "Four tracked pointers (unclaimed finger occupies no slot)");
     CHECK(o->held[TC_ACTION_FIRE] && o->held[TC_ACTION_JUMP], "Fire and Jump held simultaneously");
     CHECK(o->stick[0].active && approx(o->stick[0].x, 0.0f, 1e-5f), "Floating stick spawns centered");
     CHECK(approx(o->look_dx, 0.0f, 1e-6f), "No look before movement");
@@ -124,11 +124,12 @@ static void test_stick_math(void) {
     CHECK(!o->held[TC_ACTION_SPRINT] && o->just_released[TC_ACTION_SPRINT], "Leaving ring releases Sprint");
     tc_touch(&ctx, TC_TOUCH_UP, 1, 0.30f, 0.50f);
 
-    /* Floating anchor clamps so the base fits on screen */
+    /* Floating anchor never clamps away from the finger (would spike output) */
     tc_touch(&ctx, TC_TOUCH_DOWN, 2, 0.0f, 0.99f);
     o = tc_update(&ctx, DT);
-    CHECK(approx(o->stick[0].anchor[0], 0.16f / sx, 1e-4f) && approx(o->stick[0].anchor[1], 1.0f - 0.16f, 1e-4f),
-          "Floating anchor clamped inside screen edges");
+    CHECK(approx(o->stick[0].anchor[0], 0.0f, 1e-6f) && approx(o->stick[0].anchor[1], 0.99f, 1e-6f) &&
+              o->stick[0].x == 0.0f && o->stick[0].y == 0.0f,
+          "Floating anchor spawns under finger at screen edges (no spike)");
     tc_touch(&ctx, TC_TOUCH_UP, 2, 0.0f, 0.99f);
 
     /* Fixed stick with outer clamp and response curve */
@@ -206,7 +207,8 @@ static void test_fpv_throttle(void) {
     /* Right stick: self-centering pitch / roll */
     const float rcx = ctx.eff.sticks[1].center[0];
     const float rcy = ctx.eff.sticks[1].center[1];
-    tc_touch(&ctx, TC_TOUCH_DOWN, 9, rcx, rcy + 0.10f);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 9, rcx, rcy);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 9, rcx, rcy + 0.10f);
     o = tc_update(&ctx, DT);
     CHECK(o->stick[1].active && o->stick[1].y < -0.4f, "Right stick pitch down");
     CHECK(approx(o->stick[0].y, 1.0f, 1e-5f), "Throttle isolated from right stick");
@@ -365,7 +367,8 @@ static void test_safe_area_and_customization(void) {
     /* Floating stick anchor respects left inset */
     tc_touch(&ctx, TC_TOUCH_DOWN, 1, 0.01f, 0.6f);
     const tc_output_t* o = tc_update(&ctx, DT);
-    CHECK(approx(o->stick[0].anchor[0], 0.05f + 0.16f / sx, 1e-4f), "Floating anchor respects safe_left");
+    CHECK(approx(o->stick[0].anchor[0], 0.01f, 1e-6f) && o->stick[0].x == 0.0f,
+          "Floating anchor under finger inside an inset (zero output)");
     tc_reset_all(&ctx);
 
     /* Rounded-rect top-bar button clamps with its half-width */
@@ -480,7 +483,7 @@ static void test_cancel_and_reset(void) {
     /* Pointer capacity: more than 10 fingers, overflow ignored */
     int claimed = 0;
     for (int i = 0; i < TC_MAX_POINTERS + 4; ++i) {
-        tc_touch(&ctx, TC_TOUCH_DOWN, (int64_t)1000000000000LL + i, 0.05f + 0.02f * (float)i, 0.05f);
+        tc_touch(&ctx, TC_TOUCH_DOWN, (int64_t)1000000000000LL + i, jp[0], jp[1]); /* All on Jump */
     }
     o = tc_update(&ctx, DT);
     claimed = o->active_pointers;
@@ -584,7 +587,7 @@ static void test_presets(void) {
 
     tc_set_preset(&ctx, TC_PRESET_FPV_MODE_2);
     CHECK(ctx.eff.sticks[0].y_non_centering && !ctx.eff.sticks[1].y_non_centering &&
-              ctx.eff.sticks[0].mode == TC_STICK_FIXED,
+              ctx.eff.sticks[0].mode == TC_STICK_FLOATING && ctx.eff.sticks[1].mode == TC_STICK_FLOATING,
           "FPV: non-centering left throttle, self-centering right");
 
     /* Toggle latch cleared on preset switch */
@@ -713,6 +716,391 @@ static void test_draw_list(void) {
     CHECK(tc_build_draw_list(NULL, &dl) == 0 && dl.count == 0, "NULL ctx yields empty list");
 }
 
+/* ---- Audit regressions ------------------------------------------------------------------- */
+
+static void test_throttle_overtravel(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPV_MODE_2);
+    const float cx = ctx.eff.sticks[0].center[0];
+
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, cx, 0.90f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, -1.0f, 1e-5f), "Throttle idle at touch-down");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, cx, 0.20f); /* 0.7 ss up: far past full */
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, 1.0f, 1e-5f), "Over-travel clamps at full throttle");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, cx, 0.30f); /* Pull back 0.1 ss = half radius */
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, 0.5f, 1e-4f), "Immediate pull-back after over-travel (no dead slack)");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, cx, 1.00f); /* Far below idle */
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, -1.0f, 1e-5f), "Under-travel clamps at idle");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, cx, 0.95f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, -0.75f, 1e-4f), "Immediate push-up after under-travel");
+}
+
+static void test_look_variable_dt(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx = sx_of(&ctx);
+    ctx.layout.look.smoothing = 0.05f;
+    tc_rebuild(&ctx);
+    const float sens = ctx.eff.look.sens_x;
+
+    static const float dts[] = { 1.0f / 60.0f, 1.0f / 90.0f, 1.0f / 120.0f, 0.1f, 1.0f / 60.0f, 1.0f / 144.0f };
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, 0.6f, 0.5f);
+    float x = 0.6f, total = 0.0f;
+    for (int i = 0; i < 30; ++i) {
+        x += 0.004f / sx;
+        tc_touch(&ctx, TC_TOUCH_MOVE, 1, x, 0.5f);
+        total += tc_update(&ctx, dts[i % 6])->look_dx;
+    }
+    for (int i = 0; i < 200; ++i) {
+        total += tc_update(&ctx, DT)->look_dx;
+    }
+    CHECK(approx(total, 30.0f * 0.004f * sens, 1e-4f), "Smoothing conserves travel under variable dt");
+
+    /* Tiny dt with acceleration: no NaN / INF, speed overflow gives accel_max */
+    ctx.layout.look.smoothing = 0.0f;
+    ctx.layout.look.accel     = 1.0f;
+    ctx.layout.look.accel_max = 3.0f;
+    tc_rebuild(&ctx);
+    x += 0.01f / sx;
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x, 0.5f);
+    const tc_output_t* o = tc_update(&ctx, 1e-44f);
+    CHECK(isfinite(o->look_dx) && approx(o->look_dx, 0.01f * sens * 3.0f, 1e-4f),
+          "Tiny dt: overflowing speed maps to accel_max");
+
+    ctx.layout.look.smoothing = 0.05f;
+    tc_rebuild(&ctx);
+    x += 0.01f / sx;
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x, 0.5f);
+    o = tc_update(&ctx, 1e-44f);
+    CHECK(isfinite(o->look_dx) && isfinite(ctx.look_smooth[0]), "Tiny dt with smoothing does not poison state");
+    total = o->look_dx;
+    o     = tc_update(&ctx, NAN);
+    CHECK(approx(o->look_dx, 0.0f, 1e-9f) && isfinite(ctx.look_smooth[0]), "NaN dt outputs zero, state finite");
+    for (int i = 0; i < 200; ++i) {
+        total += tc_update(&ctx, DT)->look_dx;
+    }
+    CHECK(approx(total, 0.01f * sens * 3.0f, 1e-4f), "Travel from tiny-dt frame drains intact");
+}
+
+static void test_unclaimed_and_input_ranges(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    for (int i = 0; i < 100; ++i) {
+        CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 5000 + i, 0.20f, 0.10f) == TC_CLAIM_NONE, "Empty-space touch unclaimed");
+    }
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->active_pointers == 0, "Unclaimed touches never occupy slots (no UP forwarded)");
+    int jump = find_btn(&ctx, TC_ACTION_JUMP);
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 1, ctx.eff.buttons[jump].pos[0], ctx.eff.buttons[jump].pos[1]) ==
+              TC_CLAIM_BUTTON,
+          "Claims still work after 100 leaked UI touches");
+    CHECK(tc_touch(&ctx, TC_TOUCH_UP, 5000, 0.2f, 0.1f) == TC_CLAIM_NONE, "Late UP for unclaimed id is harmless");
+    tc_reset_all(&ctx);
+
+    /* Out-of-range coordinates are clamped */
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 2, -0.5f, 1.5f) == TC_CLAIM_STICK, "Off-screen DOWN clamped into stick region");
+    o = tc_update(&ctx, DT);
+    const float ay = o->stick[0].anchor[1];
+    CHECK(approx(ay, 1.0f, 1e-6f) && approx(o->stick[0].anchor[0], 0.0f, 1e-6f), "Off-screen DOWN clamped to edge");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 2, 5.0f, ay);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].x, 1.0f, 1e-4f) && approx(o->stick[0].y, 0.0f, 1e-4f) && isfinite(o->stick[0].knob[0]),
+          "Off-screen MOVE clamped");
+    tc_reset_all(&ctx);
+
+    /* Invalid screen sizes are ignored */
+    const float sx0 = ctx.sx;
+    tc_set_screen(&ctx, 0.0f, 0.0f);
+    tc_set_screen(&ctx, -5.0f, 100.0f);
+    tc_set_screen(&ctx, NAN, 100.0f);
+    tc_set_screen(&ctx, 100.0f, INFINITY);
+    CHECK(approx(ctx.sx, sx0, 1e-6f) && approx(ctx.screen_w, SCR_W, 1e-3f) && approx(ctx.screen_h, SCR_H, 1e-3f),
+          "Invalid tc_set_screen sizes ignored");
+}
+
+static void test_live_rebuild(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPV_MODE_2);
+    const float cx = ctx.eff.sticks[0].center[0];
+
+    /* Scale change while throttle held keeps the value */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, cx, 0.90f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, cx, 0.60f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, 0.5f, 1e-4f), "Throttle at 0.5");
+    tc_settings_t st = ctx.settings;
+    st.scale         = 1.5f;
+    tc_set_settings(&ctx, &st);
+    o = tc_update(&ctx, DT);
+    CHECK(o->stick[0].active && approx(o->stick[0].y, 0.5f, 1e-4f), "Scale change does not jump held throttle");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, cx, 0.50f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->stick[0].y, 0.5f + 0.1f / 0.3f, 1e-4f), "Throttle travel uses the new radius");
+    tc_touch(&ctx, TC_TOUCH_UP, 1, cx, 0.50f);
+
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    int fire = find_btn(&ctx, TC_ACTION_FIRE);
+    int jump = find_btn(&ctx, TC_ACTION_JUMP);
+    const float fx = ctx.eff.buttons[fire].pos[0], fy = ctx.eff.buttons[fire].pos[1];
+
+    /* Cosmetic change keeps touches */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 10, 0.2f, 0.7f);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 11, fx, fy);
+    tc_update(&ctx, DT);
+    st         = ctx.settings;
+    st.opacity = 0.3f;
+    tc_set_settings(&ctx, &st);
+    o = tc_update(&ctx, DT);
+    CHECK(o->stick[0].active && o->held[TC_ACTION_FIRE] && o->active_pointers == 2, "Opacity change keeps touches");
+
+    /* Resize / rotation releases everything once */
+    tc_set_screen(&ctx, 1920.0f, 1080.0f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->stick[0].active && !o->held[TC_ACTION_FIRE] && o->just_released[TC_ACTION_FIRE] &&
+              o->active_pointers == 0,
+          "Aspect change releases active touches");
+    CHECK(tc_touch(&ctx, TC_TOUCH_MOVE, 10, 0.3f, 0.7f) == TC_CLAIM_NONE, "Released finger is no longer tracked");
+    tc_set_screen(&ctx, SCR_W, SCR_H);
+
+    /* Mirror toggle releases everything */
+    fire = find_btn(&ctx, TC_ACTION_FIRE);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 12, ctx.eff.buttons[fire].pos[0], ctx.eff.buttons[fire].pos[1]);
+    tc_update(&ctx, DT);
+    st             = ctx.settings;
+    st.left_handed = 1;
+    tc_set_settings(&ctx, &st);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_FIRE] && o->just_released[TC_ACTION_FIRE], "Mirror toggle releases held Fire");
+    st.left_handed = 0;
+    tc_set_settings(&ctx, &st);
+
+    /* Disabling a held button releases it */
+    const float jx = ctx.eff.buttons[jump].pos[0], jy = ctx.eff.buttons[jump].pos[1];
+    tc_touch(&ctx, TC_TOUCH_DOWN, 13, jx, jy);
+    tc_update(&ctx, DT);
+    ctx.layout.buttons[jump].enabled = 0;
+    tc_rebuild(&ctx);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_JUMP] && o->just_released[TC_ACTION_JUMP], "Disabled held button released");
+    ctx.layout.buttons[jump].enabled = 1;
+    tc_rebuild(&ctx);
+
+    /* Re-actioning a held button releases the OLD action */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 14, jx, jy);
+    tc_update(&ctx, DT);
+    ctx.layout.buttons[jump].action = TC_ACTION_USE;
+    tc_rebuild(&ctx);
+    o = tc_update(&ctx, DT);
+    CHECK(o->just_released[TC_ACTION_JUMP] && !o->held[TC_ACTION_USE], "Re-actioned button releases old action");
+    ctx.layout.buttons[jump].action = TC_ACTION_JUMP;
+    tc_rebuild(&ctx);
+
+    /* Removing a held button (num_buttons shrink) releases it */
+    int last = ctx.layout.num_buttons - 1;
+    tc_action_t la = ctx.eff.buttons[last].action;
+    tc_touch(&ctx, TC_TOUCH_DOWN, 15, ctx.eff.buttons[last].pos[0], ctx.eff.buttons[last].pos[1]);
+    tc_update(&ctx, DT);
+    CHECK(tc_action_held(&ctx, la), "Last button held");
+    ctx.layout.num_buttons--;
+    tc_rebuild(&ctx);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[la] && o->just_released[la] && o->active_pointers == 0, "Removed held button released");
+    ctx.layout.num_buttons++;
+    tc_rebuild(&ctx);
+
+    /* Disabling the look pad while aiming stops look */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 16, 0.6f, 0.3f);
+    tc_update(&ctx, DT);
+    ctx.layout.look.enabled = 0;
+    tc_rebuild(&ctx);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 16, 0.7f, 0.3f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->look_dx, 0.0f, 1e-9f) && !o->look_active, "Disabled look pad stops aiming");
+
+    /* Disabling a held stick recenters it */
+    ctx.layout.look.enabled = 1;
+    tc_rebuild(&ctx);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 17, 0.2f, 0.7f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 17, 0.3f, 0.7f);
+    tc_update(&ctx, DT);
+    ctx.layout.sticks[0].enabled = 0;
+    tc_rebuild(&ctx);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->stick[0].active && approx(o->stick[0].x, 0.0f, 1e-9f), "Disabled held stick released");
+}
+
+static void test_claw_aim_isolation(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_CLAW);
+    const float sx   = sx_of(&ctx);
+    const float sens = ctx.eff.look.sens_x;
+    int ul = -1, rt = -1;
+    for (int i = 0; i < ctx.eff.num_buttons; ++i) {
+        if (ctx.eff.buttons[i].action == TC_ACTION_FIRE) {
+            if (ctx.eff.buttons[i].pos[0] < 0.5f) {
+                ul = i;
+            } else {
+                rt = i;
+            }
+        }
+    }
+    CHECK(ul >= 0 && rt >= 0, "Claw has index-finger and thumb Fire buttons");
+    CHECK(!ctx.eff.buttons[ul].drag_look && ctx.eff.buttons[rt].drag_look, "Only thumb Fire is drag-to-aim");
+    const float ux = ctx.eff.buttons[ul].pos[0], uy = ctx.eff.buttons[ul].pos[1];
+    const float rx = ctx.eff.buttons[rt].pos[0], ry = ctx.eff.buttons[rt].pos[1];
+
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, ux, uy);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 2, 0.6f, 0.5f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, ux + 0.05f / sx, uy);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 2, 0.6f + 0.02f / sx, 0.5f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_FIRE] && approx(o->look_dx, 0.02f * sens, 1e-4f),
+          "Claw: index Fire drift does not add to look-pad aim");
+
+    /* Thumb Fire drag yields while a look finger is active */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 3, rx, ry);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 3, rx + 0.03f / sx, ry);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 2, 0.6f + 0.03f / sx, 0.5f);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->look_dx, 0.01f * sens, 1e-4f), "Drag-to-aim suppressed while look finger active");
+    tc_touch(&ctx, TC_TOUCH_UP, 2, 0.6f + 0.03f / sx, 0.5f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 3, rx + 0.05f / sx, ry);
+    o = tc_update(&ctx, DT);
+    CHECK(approx(o->look_dx, 0.02f * sens, 1e-4f), "Drag-to-aim resumes after look finger lifts");
+}
+
+static void test_fpv_no_spike_and_shared_actions(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPV_MODE_2);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, 0.95f, 0.90f);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 2, 0.02f, 0.30f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->stick[1].active && o->stick[1].x == 0.0f && o->stick[1].y == 0.0f,
+          "FPV right stick: zero output on far-corner touch-down");
+    CHECK(o->stick[0].active && o->stick[0].x == 0.0f && approx(o->stick[0].y, -1.0f, 1e-5f),
+          "FPV left stick: zero yaw, throttle unchanged on touch-down");
+
+    /* Two buttons sharing an action: sub-frame tap on B while A held */
+    phone_ctx(&ctx, TC_PRESET_FPS_CLAW);
+    int a = -1, b = -1;
+    for (int i = 0; i < ctx.eff.num_buttons; ++i) {
+        if (ctx.eff.buttons[i].action == TC_ACTION_FIRE) {
+            if (a < 0) {
+                a = i;
+            } else {
+                b = i;
+            }
+        }
+    }
+    tc_touch(&ctx, TC_TOUCH_DOWN, 10, ctx.eff.buttons[a].pos[0], ctx.eff.buttons[a].pos[1]);
+    tc_update(&ctx, DT);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 11, ctx.eff.buttons[b].pos[0], ctx.eff.buttons[b].pos[1]);
+    tc_touch(&ctx, TC_TOUCH_UP, 11, ctx.eff.buttons[b].pos[0], ctx.eff.buttons[b].pos[1]);
+    o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_FIRE] && !o->just_pressed[TC_ACTION_FIRE], "No spurious press from shared-action tap");
+    o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_FIRE] && !o->just_released[TC_ACTION_FIRE], "No spurious release either");
+    tc_touch(&ctx, TC_TOUCH_UP, 10, 0.0f, 0.0f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_FIRE] && o->just_released[TC_ACTION_FIRE], "Released when last holder lifts");
+}
+
+static void test_ring_hysteresis_and_mirror_parity(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx = sx_of(&ctx);
+    const float r  = ctx.eff.sticks[0].radius;
+    const float x0 = 0.2f, y0 = 0.7f;
+
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, x0, y0);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x0, y0 - r * 1.10f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_SPRINT], "Forward push past ring sprints");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x0, y0 - r * 1.00f);
+    o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_SPRINT], "Hysteresis: slightly under threshold keeps sprint");
+    float c15 = 0.15f, s15 = sqrtf(1.0f - c15 * c15);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x0 + r * 1.2f * s15 / sx, y0 - r * 1.2f * c15);
+    o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_SPRINT], "Direction hysteresis keeps sprint at dir.y 0.15");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x0 + r * 1.2f / sx, y0);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_SPRINT], "Sideways exits sprint");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x0, y0 - r * 1.10f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x0, y0 - r * 0.90f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_SPRINT], "Pulling inside exit radius stops sprint");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, x0, y0 + r * 1.5f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_SPRINT] && o->stick[0].y < -0.9f, "Pulling backward never sprints");
+
+    tc_draw_list_t dl;
+    tc_build_draw_list(&ctx, &dl);
+    int ring_unlabeled = 0;
+    for (int i = 0; i < dl.count; ++i) {
+        if (dl.items[i].kind == TC_DRAW_STICK_RING) {
+            ring_unlabeled = dl.items[i].label[0] == '\0';
+        }
+    }
+    CHECK(ring_unlabeled, "Ring indicator has no label over the knob");
+    tc_reset_all(&ctx);
+
+    /* Rounded-rect corner clamp keeps draw list consistent with hit test */
+    tc_layout_t l;
+    tc_layout_preset(TC_PRESET_CUSTOM, &l);
+    tc_button_cfg_t bc;
+    tc_button_cfg_defaults(&bc);
+    bc.action = TC_ACTION_USE;
+    bc.shape  = TC_SHAPE_RRECT;
+    bc.pos[0] = 0.5f;
+    bc.pos[1] = 0.5f;
+    bc.radius = 0.03f;
+    bc.half_w = 0.10f;
+    bc.corner = 0.20f;
+    tc_layout_add_button(&l, &bc);
+    tc_set_layout(&ctx, &l);
+    CHECK(approx(ctx.eff.buttons[0].corner, 0.03f, 1e-6f), "Corner clamped to min(half_w, radius)");
+    tc_build_draw_list(&ctx, &dl);
+    CHECK(dl.count == 1 && dl.items[0].pcorner <= dl.items[0].pry + 1e-3f &&
+              dl.items[0].corner_y <= dl.items[0].ry + 1e-6f,
+          "Draw corner never exceeds half extents");
+
+    /* Left-handed: hit test and draw list agree */
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    tc_settings_t st = ctx.settings;
+    st.left_handed   = 1;
+    tc_set_settings(&ctx, &st);
+    tc_build_draw_list(&ctx, &dl);
+    int parity = 1, buttons = 0;
+    for (int i = 0; i < dl.count; ++i) {
+        const tc_draw_item_t* it = &dl.items[i];
+        if (it->kind != TC_DRAW_BUTTON) {
+            continue;
+        }
+        buttons++;
+        float base_x = ctx.layout.buttons[it->index].pos[0];
+        if (!tc_button_hit(&ctx, it->index, it->x, it->y) ||
+            tc_button_hit(&ctx, it->index, it->x + it->rx * 1.2f, it->y) ||
+            tc_button_hit(&ctx, it->index, it->x, it->y + it->ry * 1.2f) ||
+            !approx(it->x, 1.0f - base_x, 1e-5f) ||
+            !tc_button_hit(&ctx, it->index, it->x + it->rx * 0.95f, it->y)) {
+            parity = 0;
+        }
+    }
+    CHECK(buttons == ctx.eff.num_buttons && parity, "Mirrored hit test matches draw-list geometry");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 2, 0.85f, 0.7f) == TC_CLAIM_STICK, "Mirrored stick region claims");
+    o = tc_update(&ctx, DT);
+    tc_build_draw_list(&ctx, &dl);
+    CHECK(dl.items[0].kind == TC_DRAW_STICK_BASE && approx(dl.items[0].x, o->stick[0].anchor[0], 1e-6f) &&
+              approx(dl.items[0].x, 0.85f, 1e-6f),
+          "Mirrored stick base drawn under finger");
+}
+
 int main(void) {
     test_multitouch_isolation();
     test_stick_math();
@@ -725,11 +1113,18 @@ int main(void) {
     test_presets();
     test_look_filters();
     test_draw_list();
+    test_throttle_overtravel();
+    test_look_variable_dt();
+    test_unclaimed_and_input_ranges();
+    test_live_rebuild();
+    test_claw_aim_isolation();
+    test_fpv_no_spike_and_shared_actions();
+    test_ring_hysteresis_and_mirror_parity();
 
     if (g_failures > 0) {
         fprintf(stderr, "touch_controls tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("touch_controls tests: ALL PASSED (11 suites)\n");
+    printf("touch_controls tests: ALL PASSED (18 suites)\n");
     return 0;
 }

@@ -69,7 +69,7 @@ typedef enum tc_touch_phase {
 } tc_touch_phase_t;
 
 typedef enum tc_claim {
-    TC_CLAIM_NONE   = 0, /* Touch not consumed (host UI may use it) */
+    TC_CLAIM_NONE   = 0, /* Touch not consumed and not tracked (host UI may use it) */
     TC_CLAIM_STICK  = 1,
     TC_CLAIM_BUTTON = 2,
     TC_CLAIM_LOOK   = 3
@@ -90,6 +90,10 @@ typedef enum tc_behavior {
     TC_BEHAVIOR_TOGGLE    = 1  /* Each new press flips a latched held state */
 } tc_behavior_t;
 
+/* Exit hysteresis for stick outer rings */
+#define TC_RING_EXIT_FRAC 0.92f /* Leave the ring below ring_threshold * this */
+#define TC_RING_DIR_HYST  0.15f /* Leave the ring below ring_min_y - this */
+
 /* Normalized rectangle (x0, y0) top-left .. (x1, y1) bottom-right */
 typedef struct tc_rect {
     float x0, y0, x1, y1;
@@ -108,6 +112,8 @@ typedef struct tc_stick_cfg {
     float           y_rest;          /* Initial / reset value of a non-centering Y axis (-1..1) */
     float           ring_threshold;  /* Raw distance / radius that enters the outer ring (0 = off) */
     tc_action_t     ring_action;     /* Action held while in the outer ring (e.g. Sprint) */
+    float           ring_min_y;      /* Ring entry needs direction y (unit vector, +up) >= this
+                                        (-1 = any direction, 0.25 = forward-ish for Sprint) */
 } tc_stick_cfg_t;
 
 typedef struct tc_look_cfg {
@@ -174,6 +180,8 @@ typedef struct tc_output {
     int            active_pointers;
 } tc_output_t;
 
+/* Only CLAIMED touches occupy a pointer slot: a DOWN that returns TC_CLAIM_NONE is not
+ * tracked, so hosts may hand unclaimed touches to their UI without forwarding UP/CANCEL. */
 typedef struct tc_pointer {
     int        used;
     int64_t    id;
@@ -188,10 +196,12 @@ typedef struct tc_stick_state {
     float raw[2];         /* Finger offset from anchor (ss units, +y up) */
     float y_grab;         /* Non-centering Y grab offset (ss units) */
     float y_value;        /* Latched non-centering Y value */
+    int   ring_latched;   /* Outer-ring state with exit hysteresis */
 } tc_stick_state_t;
 
 typedef struct tc_action_state {
     int   toggle_latch;   /* Latched state from TOGGLE buttons */
+    int   hold_count;     /* MOMENTARY buttons of this action currently touched */
     int   tap_pending;    /* A momentary press occurred since the last update */
     int   press_events;   /* Momentary 0->1 transitions since the last update */
     int   release_events; /* Momentary 1->0 transitions since the last update */
@@ -206,6 +216,10 @@ typedef struct tc_ctx {
     float             screen_w;  /* Pixels (only used for aspect and draw-list pixel coords) */
     float             screen_h;
     float             sx, sy;    /* ss units per normalized unit on each axis */
+    int               built;          /* 1 once `eff` has been built */
+    int               built_mirror;   /* left_handed value `eff` was built with */
+    float             built_sx;       /* sx / sy `eff` was built with */
+    float             built_sy;
     tc_pointer_t      pointers[TC_MAX_POINTERS];
     tc_stick_state_t  sticks[TC_MAX_STICKS];
     int               button_touches[TC_MAX_BUTTONS];
@@ -266,7 +280,10 @@ void tc_set_screen(tc_ctx_t* ctx, float width_px, float height_px);
 void tc_set_preset(tc_ctx_t* ctx, tc_preset_t preset);   /* Resets touches & latches */
 void tc_set_layout(tc_ctx_t* ctx, const tc_layout_t* layout); /* Resets touches & latches */
 void tc_set_settings(tc_ctx_t* ctx, const tc_settings_t* settings);
-void tc_rebuild(tc_ctx_t* ctx); /* Recompute `eff` after editing ctx->layout / ctx->settings */
+/* Recompute `eff` after editing ctx->layout / ctx->settings. Safe with fingers down: held
+ * throttle values survive radius changes, fingers on controls that were disabled / removed /
+ * re-actioned are released, and every finger is released when the mirror or aspect changes. */
+void tc_rebuild(tc_ctx_t* ctx);
 
 /* Per-control overrides on the base layout (pre-mirror coordinates). Pass a negative
  * value to keep a field. Rebuilds automatically. Returns 0 on a bad index. */

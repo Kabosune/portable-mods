@@ -56,7 +56,7 @@ A standalone **SDL3 + OpenGL 3.3 Core + Dear ImGui + Jolt Physics** testing gym 
 
 ## Running Core Unit Tests
 
-The pure-C11 core libraries (`quake-movement`, `weighty-aim`, and `free-aim`) have zero OS or third-party dependencies.
+The pure-C11 core libraries (`quake-movement`, `weighty-aim`, `free-aim`, and `touch-controls`) have zero OS or third-party dependencies.
 
 On Windows (PowerShell), auto-detects `clang`, `gcc` (including MSYS2 MinGW64/UCRT64), `zig cc`, or MSVC `cl.exe`:
 
@@ -70,6 +70,7 @@ Or compile manually with any C11 compiler:
 gcc -std=c11 -Wall -Wextra -Werror mods/quake-movement/core/qm_physics.c mods/quake-movement/core/test_qm_physics.c -lm -o test_qm_physics && ./test_qm_physics
 gcc -std=c11 -Wall -Wextra -Werror mods/weighty-aim/core/weighty_aim.c mods/weighty-aim/core/test_weighty_aim.c -lm -o test_weighty_aim && ./test_weighty_aim
 gcc -std=c11 -Wall -Wextra -Werror mods/free-aim/core/free_aim.c mods/free-aim/core/test_free_aim.c -lm -o test_free_aim && ./test_free_aim
+gcc -std=c11 -Wall -Wextra -Werror mods/touch-controls/core/touch_controls.c mods/touch-controls/core/test_touch_controls.c -lm -o test_touch_controls && ./test_touch_controls
 ```
 
 ---
