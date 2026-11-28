@@ -234,7 +234,8 @@ static void draw_reticle_preview_swatch(const ReticleConfig& rc) {
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
     if (!app.show_hud) return;
 
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    // Draw HUD behind ImGui windows while the Tuning Panel is open so reticle/speedometer never obscure controls
+    ImDrawList* dl = app.ui_open ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
     const float w = static_cast<float>(win_w);
     const float h = static_cast<float>(win_h);
     const float aspect = w / std::max(1.0f, h);
@@ -243,12 +244,20 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     {
         char line1[192];
         if (!app.fpv_mode) {
-            std::snprintf(line1, sizeof(line1), "MODE: FPS  |  Move: %s  |  Aim: %s  |  %s %.0f RPM  |  %.0f FPS",
-                          qm_preset_name(app.qm_preset),
-                          fa_preset_name(app.fa_bank.cfg.preset),
-                          app.weapon_fire.auto_fire ? "AUTO" : "SEMI",
-                          app.weapon_fire.fire_rpm,
-                          app.fps_smoothed);
+            if (app.touch_controls_enabled) {
+                std::snprintf(line1, sizeof(line1), "FPS | %s | %s | %.0f RPM | %.0f FPS",
+                              qm_preset_name(app.qm_preset),
+                              fa_preset_name(app.fa_bank.cfg.preset),
+                              app.weapon_fire.fire_rpm,
+                              app.fps_smoothed);
+            } else {
+                std::snprintf(line1, sizeof(line1), "MODE: FPS  |  Move: %s  |  Aim: %s  |  %s %.0f RPM  |  %.0f FPS",
+                              qm_preset_name(app.qm_preset),
+                              fa_preset_name(app.fa_bank.cfg.preset),
+                              app.weapon_fire.auto_fire ? "AUTO" : "SEMI",
+                              app.weapon_fire.fire_rpm,
+                              app.fps_smoothed);
+            }
         } else {
             const char* cam_str = (app.fpv_cam_view == FpvCamView::Fpv) ? "FPV"
                                 : (app.fpv_cam_view == FpvCamView::Chase) ? "Chase" : "LOS";
@@ -258,7 +267,12 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           app.fps_smoothed);
         }
         char line2[200];
-        if (app.ui_open) {
+        if (app.touch_controls_enabled) {
+            std::snprintf(line2, sizeof(line2),
+                          app.fpv_mode
+                              ? "Touch Mode-2 Gimbals  |  Tap MENU for Settings  |  Tap ARM to fly"
+                              : "Left Stick: Move  |  Right Drag: Look  |  Tap MENU for Settings");
+        } else if (app.ui_open) {
             std::snprintf(line2, sizeof(line2),
                           "UI UNLOCKED%s  |  Tab/Esc/Start: Resume  |  F11: Fullscreen  |  F8: libfpv Menu",
                           app.controller_bypasses_menu ? " [Gamepad Bypass ON]" : "");
@@ -269,17 +283,20 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             std::snprintf(line2, sizeof(line2),
                           "Tab/Esc/Start: Tuning UI  |  F: FPV Drone  |  R: Reset  |  F11: Fullscreen  |  F1: HUD");
         }
-        const float box_w = std::max(ImGui::CalcTextSize(line1).x, ImGui::CalcTextSize(line2).x) + 24.0f;
+        const float max_box_w = app.touch_controls_enabled ? std::max(220.0f, w * 0.56f) : (w - 28.0f);
+        const float box_w = std::min(max_box_w, std::max(ImGui::CalcTextSize(line1).x, ImGui::CalcTextSize(line2).x) + 24.0f);
         const ImVec2 p0(14.0f, 14.0f);
-        const ImVec2 p1(p0.x + box_w, 66.0f);
+        const ImVec2 p1(p0.x + box_w, p0.y + ImGui::GetTextLineHeight() * 2.0f + 22.0f);
         dl->AddRectFilled(p0, p1, IM_COL32(14, 18, 24, 195), 6.0f);
         dl->AddRect(p0, p1, IM_COL32(90, 120, 155, 165), 6.0f);
+        dl->PushClipRect(p0, p1, true);
         dl->AddText(ImVec2(p0.x + 12.0f, p0.y + 8.0f), IM_COL32(238, 244, 252, 255), line1);
-        dl->AddText(ImVec2(p0.x + 12.0f, p0.y + 28.0f), IM_COL32(170, 190, 212, 235), line2);
+        dl->AddText(ImVec2(p0.x + 12.0f, p0.y + 12.0f + ImGui::GetTextLineHeight()), IM_COL32(170, 190, 212, 235), line2);
+        dl->PopClipRect();
     }
 
     if (!app.fpv_mode) {
-        // 1b. Top-right Aiming Range stats badge (visible once shooting or inside Aiming Range)
+        // 1b. Top-right Aiming Range stats badge (offset below top touch pills when touch overlay is active)
         if (app.aim_stats.shots_fired > 0 || app.last_teleport == TeleportId::AimingRange) {
             char st1[96];
             char st2[96];
@@ -290,12 +307,13 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           app.aim_stats.current_streak,
                           app.aim_stats.best_streak);
             const float sw = std::max(ImGui::CalcTextSize(st1).x, ImGui::CalcTextSize(st2).x) + 24.0f;
-            const ImVec2 sp0(w - sw - 14.0f, 14.0f);
-            const ImVec2 sp1(w - 14.0f, 66.0f);
+            const float top_y = app.touch_controls_enabled ? 94.0f : 14.0f;
+            const ImVec2 sp0(w - sw - 14.0f, top_y);
+            const ImVec2 sp1(w - 14.0f, top_y + ImGui::GetTextLineHeight() * 2.0f + 22.0f);
             dl->AddRectFilled(sp0, sp1, IM_COL32(14, 18, 24, 195), 6.0f);
             dl->AddRect(sp0, sp1, IM_COL32(130, 165, 110, 175), 6.0f);
             dl->AddText(ImVec2(sp0.x + 12.0f, sp0.y + 8.0f), IM_COL32(230, 252, 212, 255), st1);
-            dl->AddText(ImVec2(sp0.x + 12.0f, sp0.y + 28.0f), IM_COL32(182, 214, 192, 235), st2);
+            dl->AddText(ImVec2(sp0.x + 12.0f, sp0.y + 12.0f + ImGui::GetTextLineHeight()), IM_COL32(182, 214, 192, 235), st2);
         }
 
         // 2. free-aim Debug Ellipse (optional)
@@ -429,20 +447,85 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     }
 }
 
+static void draw_touch_overlay(const SandboxApp& app) {
+    if (!app.touch_controls_enabled || app.fpv.overlay_is_open()) return;
+
+    const TouchOverlayVisuals v = app.touch.visuals();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+
+    auto draw_stick = [&](const TouchStickVisual& s) {
+        if (!s.visible) return;
+        const ImVec2 c(s.center_x, s.center_y);
+        const ImVec2 k(s.knob_x, s.knob_y);
+        const ImU32 bg     = s.active ? IM_COL32(18, 26, 38, 125) : IM_COL32(14, 20, 28, 85);
+        const ImU32 ring   = s.active ? IM_COL32(110, 205, 255, 220) : IM_COL32(190, 215, 240, 145);
+        const ImU32 knob_f = s.active ? IM_COL32(110, 215, 255, 205) : IM_COL32(220, 234, 248, 140);
+        dl->AddCircleFilled(c, s.radius, bg, 40);
+        dl->AddCircle(c, s.radius, ring, 40, 2.2f);
+        dl->AddCircleFilled(k, s.radius * 0.36f, knob_f, 28);
+        dl->AddCircle(k, s.radius * 0.36f, IM_COL32(255, 255, 255, 210), 28, 1.8f);
+        if (s.label && s.label[0] != '\0') {
+            const ImVec2 ts = ImGui::CalcTextSize(s.label);
+            dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y + s.radius + 4.0f), IM_COL32(220, 236, 250, 190), s.label);
+        }
+    };
+
+    auto draw_btn = [&](const TouchButtonVisual& b) {
+        const ImU32 fill = b.pressed
+            ? (b.accent ? IM_COL32(245, 120, 56, 225) : IM_COL32(95, 195, 255, 215))
+            : (b.accent ? IM_COL32(196, 76, 44, 155)  : IM_COL32(20, 28, 40, 155));
+        const ImU32 border = b.pressed
+            ? IM_COL32(255, 255, 255, 245)
+            : (b.accent ? IM_COL32(255, 170, 118, 225) : IM_COL32(160, 195, 232, 195));
+
+        if (b.is_pill) {
+            const ImVec2 p0(b.cx - b.half_w, b.cy - b.half_h);
+            const ImVec2 p1(b.cx + b.half_w, b.cy + b.half_h);
+            dl->AddRectFilled(p0, p1, fill, 10.0f);
+            dl->AddRect(p0, p1, border, 10.0f, 0, 2.0f);
+        } else {
+            dl->AddCircleFilled(ImVec2(b.cx, b.cy), b.radius, fill, 32);
+            dl->AddCircle(ImVec2(b.cx, b.cy), b.radius, border, 32, 2.2f);
+        }
+        if (b.label && b.label[0] != '\0') {
+            const ImVec2 ts = ImGui::CalcTextSize(b.label);
+            dl->AddText(ImVec2(b.cx - ts.x * 0.5f, b.cy - ts.y * 0.5f), IM_COL32(246, 250, 255, 245), b.label);
+        }
+    };
+
+    draw_stick(v.left_stick);
+    draw_stick(v.right_stick);
+    for (const auto& b : v.buttons) {
+        draw_btn(b);
+    }
+    for (const auto& p : v.top_pills) {
+        draw_btn(p);
+    }
+}
+
 void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     draw_always_visible_hud(app, win_w, win_h);
+    draw_touch_overlay(app);
 
     if (!app.ui_open) return;
 
-    ImGui::SetNextWindowPos(ImVec2(16.0f, 106.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(492.0f, std::min(620.0f, static_cast<float>(win_h) - 122.0f)), ImGuiCond_FirstUseEver);
+    const bool compact_mobile = app.mobile_ui_mode || win_w < 760;
+    if (compact_mobile) {
+        const float pw = std::clamp(static_cast<float>(win_w) * 0.88f, 300.0f, 680.0f);
+        const float ph = std::max(220.0f, static_cast<float>(win_h) - 112.0f);
+        ImGui::SetNextWindowPos(ImVec2((static_cast<float>(win_w) - pw) * 0.5f, 94.0f), ImGuiCond_Appearing);
+        ImGui::SetNextWindowSize(ImVec2(pw, ph), ImGuiCond_Appearing);
+    } else {
+        ImGui::SetNextWindowPos(ImVec2(16.0f, 106.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(492.0f, std::min(620.0f, static_cast<float>(win_h) - 122.0f)), ImGuiCond_FirstUseEver);
+    }
 
     if (!ImGui::Begin("Portable Mods Testing Sandbox - Tuning Panel", &app.ui_open)) {
         ImGui::End();
         return;
     }
 
-    ImGui::PushItemWidth(-185.0f);
+    ImGui::PushItemWidth(compact_mobile ? -std::min(190.0f, static_cast<float>(win_w) * 0.34f) : -185.0f);
 
     auto tab_flags = [&](int idx) -> ImGuiTabItemFlags {
         return (app.requested_ui_tab == idx) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
@@ -534,17 +617,39 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::Checkbox("ADS Toggle Mode (RMB / L2)", &app.ads_toggle_mode);
 
             // --- Controls ---
-            ImGui::SeparatorText("Controls");
+            ImGui::SeparatorText("Controls & Gyro / Touch");
             ImGui::Checkbox("Controller Bypasses Menu", &app.controller_bypasses_menu);
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("While Tuning Panel is open, gamepad sticks, triggers, buttons & gyro\n"
                                   "continue controlling FPS/FPV live while mouse & keyboard drive UI.");
             }
+            ImGui::Checkbox("Touch Controls Overlay", &app.touch_controls_enabled);
+            if (app.touch_controls_enabled) {
+                float tsens = app.touch.look_sensitivity();
+                if (ImGui::SliderFloat("Touch Look Sens", &tsens, 60.0f, 540.0f, "%.0f deg/scr")) {
+                    app.touch.set_look_sensitivity(tsens);
+                }
+            }
+
+            // Quick Gyro Aim toggle + sensitivity (synced directly with Weighty Aim GyroWiki pipeline)
+            auto& gc = app.wa_player.gyro_cfg;
+            if (ImGui::BeginCombo("Gyro Aim Mode", wa_gyro_mode_name(gc.mode))) {
+                for (int i = 0; i < WA_GYRO_COUNT; ++i) {
+                    const auto gm = static_cast<wa_gyro_mode_t>(i);
+                    if (ImGui::Selectable(wa_gyro_mode_name(gm), gc.mode == gm)) gc.mode = gm;
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SliderFloat("Gyro Sensitivity", &gc.sensitivity, 0.1f, 20.0f, "%.2f");
+            if (ImGui::Button("Calibrate Gyro (Hold Still)")) {
+                wa_gyro_start_calibration(&app.wa_player.gyro_state);
+            }
             ImGui::Text("Gamepad: %s", app.input.has_gamepad() ? app.input.gamepad_name().c_str() : "None connected");
-            ImGui::Text("Sensors: Gyro=%s | Accel=%s",
+            ImGui::Text("Sensors (%s): Gyro=%s | Accel=%s",
+                        app.input.sensor_source_name(),
                         app.input.has_gyro() ? "ON" : "N/A",
                         app.input.has_accel() ? "ON" : "N/A");
-            ImGui::TextDisabled("Tip: Press controller Start button anytime to toggle Tuning Panel");
+            ImGui::TextDisabled("Tip: Press Start / tap MENU anytime to toggle Tuning Panel");
 
             // --- Gym & Reset ---
             ImGui::SeparatorText("Gym & Reset");
@@ -863,7 +968,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Separator();
                 const bool armed_now = (app.fpv.frame().flags & FPV_DRONE_ARMED) != 0;
                 if (ImGui::Button(armed_now ? "Disarm Drone (Enter / South)" : "Arm Drone (Enter / South)")) {
-                    app.fpv.trigger_arm_toggle(app.input.has_gamepad());
+                    app.fpv.trigger_arm_toggle(app.input.has_gamepad() || app.touch_controls_enabled);
                 }
                 ImGui::SameLine();
                 ImGui::Checkbox("Angle Mode (Gamepad)", &app.fpv.ui_angle_mode);

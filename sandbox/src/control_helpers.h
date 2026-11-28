@@ -318,4 +318,53 @@ struct FpvGamepadRcMapper {
     }
 };
 
+// Display orientation enum mirroring SDL_DisplayOrientation without requiring SDL headers
+// so sensor remapping is directly unit-testable in headless smoke tests.
+enum class SensorDisplayOrientation : int {
+    Unknown          = 0,
+    Landscape        = 1, // Phone rotated 90 deg CCW from portrait (earpiece on left)
+    LandscapeFlipped = 2, // Phone rotated 90 deg CW from portrait (earpiece on right)
+    Portrait         = 3, // Natural upright portrait
+    PortraitFlipped  = 4, // Upside-down portrait
+};
+
+// Remaps raw device-frame 3-axis sensor readings (Android natural portrait: +X right, +Y top,
+// +Z out of screen) into screen-aligned controller axes expected by weighty_aim (wa_gyro_sensor_t):
+//   out[0] = screen +X (pitch axis: + tilts top edge toward user / looks up)
+//   out[1] = screen +Y (yaw axis: + turns left, negated by weighty_aim to +right)
+//   out[2] = screen +Z (roll axis: out of screen toward user)
+// Determinant is strictly +1 across all 4 orientations (proper SO(3) rotation).
+inline void remap_sensor_for_display_orientation(
+    const float raw_xyz[3],
+    SensorDisplayOrientation orientation,
+    float out_xyz[3]) {
+    const float x = raw_xyz[0];
+    const float y = raw_xyz[1];
+    const float z = raw_xyz[2];
+    switch (orientation) {
+    case SensorDisplayOrientation::Landscape:
+        out_xyz[0] = -y;
+        out_xyz[1] =  x;
+        out_xyz[2] =  z;
+        break;
+    case SensorDisplayOrientation::LandscapeFlipped:
+        out_xyz[0] =  y;
+        out_xyz[1] = -x;
+        out_xyz[2] =  z;
+        break;
+    case SensorDisplayOrientation::PortraitFlipped:
+        out_xyz[0] = -x;
+        out_xyz[1] = -y;
+        out_xyz[2] =  z;
+        break;
+    case SensorDisplayOrientation::Portrait:
+    case SensorDisplayOrientation::Unknown:
+    default:
+        out_xyz[0] =  x;
+        out_xyz[1] =  y;
+        out_xyz[2] =  z;
+        break;
+    }
+}
+
 } // namespace sb

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "control_helpers.h"
 #include <SDL3/SDL.h>
 #include "weighty_aim.h"
 
@@ -70,11 +71,22 @@ public:
     InputFrame sample(bool allow_kbm, bool allow_gamepad);
     // Reset mouse delta accumulator after consuming in simulation step
     void consume_mouse_delta();
+    // Clear held buttons, deltas, and edge trackers (call on app background / focus loss)
+    void clear_transient_state();
+    // Track display orientation so Android device gyro/accel axes align with landscape screen
+    void set_display_orientation(SDL_DisplayOrientation orientation);
 
     bool        has_gamepad() const { return gamepad_ != nullptr; }
     std::string gamepad_name() const { return gamepad_name_; }
-    bool        has_gyro() const { return has_gyro_; }
-    bool        has_accel() const { return has_accel_; }
+    bool        has_gyro() const { return has_gyro_ || has_dev_gyro_; }
+    bool        has_accel() const { return has_accel_ || has_dev_accel_; }
+    bool        has_device_gyro() const { return has_dev_gyro_; }
+    bool        has_device_accel() const { return has_dev_accel_; }
+    const char* sensor_source_name() const {
+        if (has_gyro_) return "Gamepad";
+        if (has_dev_gyro_) return "Device";
+        return "None";
+    }
     const wa_gyro_sensor_t& last_sensor() const { return sensor_; }
     float       raw_right_stick_x() const { return last_raw_right_stick_[0]; }
     float       raw_right_stick_y() const { return last_raw_right_stick_[1]; }
@@ -83,12 +95,24 @@ private:
     void try_open_gamepad(SDL_JoystickID id);
     void close_gamepad();
     void scan_existing_gamepads();
+    void open_device_sensors();
+    void close_device_sensors();
 
     SDL_Gamepad*     gamepad_      = nullptr;
     SDL_JoystickID   gamepad_id_   = 0;
     std::string      gamepad_name_;
     bool             has_gyro_     = false;
     bool             has_accel_    = false;
+
+    // Standalone device motion sensors (e.g. Android phone gyroscope & accelerometer)
+    SDL_Sensor*              dev_gyro_     = nullptr;
+    SDL_Sensor*              dev_accel_    = nullptr;
+    SDL_SensorID             dev_gyro_id_  = 0;
+    SDL_SensorID             dev_accel_id_ = 0;
+    bool                     has_dev_gyro_  = false;
+    bool                     has_dev_accel_ = false;
+    SensorDisplayOrientation display_orientation_ = SensorDisplayOrientation::Landscape;
+
     wa_gyro_sensor_t sensor_{};
     float            last_raw_right_stick_[2] = {0.0f, 0.0f};
 

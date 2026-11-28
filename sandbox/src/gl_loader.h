@@ -3,6 +3,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(__ANDROID__) || defined(SB_USE_GLES3)
+
+#include <GLES3/gl3.h>
+
+inline int sb_gl_load(void *(*get_proc)(const char *)) {
+    (void)get_proc;
+    return 1;
+}
+
+#else
+
 #if defined(_WIN32)
 #  define GLAPIENTRY __stdcall
 #else
@@ -170,3 +181,5 @@ int sb_gl_load(void *(*get_proc)(const char *)) {
     return ok;
 }
 #endif
+
+#endif /* !(__ANDROID__ || SB_USE_GLES3) */

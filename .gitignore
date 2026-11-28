@@ -25,3 +25,15 @@ Thumbs.db
 imgui.ini
 sandbox_settings.ini
 **/sandbox_settings.ini
+
+# Android Gradle / NDK build outputs
+.gradle/
+**/.gradle/
+**/.cxx/
+sandbox/android/build/
+sandbox/android/app/build/
+sandbox/android/local.properties
+*.apk
+*.aab
+*.ap_
+*.dex

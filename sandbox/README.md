@@ -97,6 +97,13 @@ Capture headless/automated visual verification screenshots:
 - `--smoke-frames <N>` — Render `N` deterministic frames, check for OpenGL errors, and exit
 - `--screenshot <path.png>` — Save the final frame as PNG when `--smoke-frames` completes
 - `--fpv-data-dir <dir>` — Custom writable data directory for `libfpv`
+- `--touch-ui` — Preview mobile touch controls overlay & touch-scaled ImGui layout on desktop
+
+---
+
+## Android Port
+
+See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK (`arm64-v8a`, OpenGL ES 3.0) build & `adb` sideload guide.
 
 ---
 

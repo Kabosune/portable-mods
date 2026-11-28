@@ -25,10 +25,18 @@ if(NOT EXISTS "${LIBFPV_DIR}/CMakeLists.txt")
 endif()
 
 # ---------------------------------------------------------------------------
-# 1. Single SDL3 static build (shared by sandbox; libfpv built with WITH_SDL=OFF)
+# 1. Single SDL3 build (shared on Android for SDLActivity JNI; static on desktop)
 # ---------------------------------------------------------------------------
-set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-set(SDL_STATIC ON CACHE BOOL "" FORCE)
+if(ANDROID)
+  set(SDL_SHARED ON CACHE BOOL "" FORCE)
+  set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+  set(SDL_OPENGLES ON CACHE BOOL "" FORCE)
+  set(SANDBOX_SDL_TARGET SDL3::SDL3)
+else()
+  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+  set(SDL_STATIC ON CACHE BOOL "" FORCE)
+  set(SANDBOX_SDL_TARGET SDL3::SDL3-static)
+endif()
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -50,7 +58,31 @@ set(LIBFPV_WITH_SDL OFF CACHE BOOL "" FORCE)
 set(LIBFPV_WITH_OVERLAY ON CACHE BOOL "" FORCE)
 set(LIBFPV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LIBFPV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+if(ANDROID)
+  # Ensure libwebsockets builds cleanly under Android NDK without desktop-only features
+  set(LWS_WITH_SYS_ASYNC_DNS OFF CACHE BOOL "" FORCE)
+  set(LWS_WITHOUT_DAEMONIZE ON CACHE BOOL "" FORCE)
+  set(LWS_IPV6 OFF CACHE BOOL "" FORCE)
+endif()
 add_subdirectory("${LIBFPV_DIR}" "${CMAKE_BINARY_DIR}/deps/libfpv" EXCLUDE_FROM_ALL)
+
+if(ANDROID)
+  # Android packages and loads unversioned libfpv.so; Betaflight PG sections need sitl.ld on ELF.
+  set(_libfpv_sitl_ld "${LIBFPV_DIR}/third_party/betaflight/src/platform/SIMULATOR/link/sitl.ld")
+  set_target_properties(fpv PROPERTIES
+    VERSION ""
+    SOVERSION ""
+    NO_SONAME ON
+  )
+  target_link_options(fpv PRIVATE
+    "-T${_libfpv_sitl_ld}"
+    "-Wl,--version-script=${LIBFPV_DIR}/cmake/libfpv.map"
+    "-Wl,--exclude-libs,ALL"
+    "-Wl,-z,nodelete"
+    "-Wl,-Bsymbolic"
+  )
+  target_link_libraries(fpv PRIVATE dl m log)
+endif()
 
 # ---------------------------------------------------------------------------
 # 3. Jolt Physics (FetchContent)
@@ -67,6 +99,19 @@ set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(DOUBLE_PRECISION OFF CACHE BOOL "" FORCE)
 set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+if(ANDROID)
+  # Disable x86 SIMD toggles when cross-compiling for ARM64/ARMv7 (Jolt uses NEON on ARM)
+  set(USE_SSE4_1 OFF CACHE BOOL "" FORCE)
+  set(USE_SSE4_2 OFF CACHE BOOL "" FORCE)
+  set(USE_AVX OFF CACHE BOOL "" FORCE)
+  set(USE_AVX2 OFF CACHE BOOL "" FORCE)
+  set(USE_AVX512 OFF CACHE BOOL "" FORCE)
+  set(USE_F16C OFF CACHE BOOL "" FORCE)
+  set(USE_FMADD OFF CACHE BOOL "" FORCE)
+  set(USE_LZCNT OFF CACHE BOOL "" FORCE)
+  set(USE_TZCNT OFF CACHE BOOL "" FORCE)
+  set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
+endif()
 
 FetchContent_Declare(
   JoltPhysics
@@ -78,7 +123,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(JoltPhysics)
 
 # ---------------------------------------------------------------------------
-# 4. Dear ImGui (from libfpv's third_party/imgui + SDL3 & OpenGL3 backends)
+# 4. Dear ImGui (from libfpv's third_party/imgui + SDL3 & OpenGL3/GLES3 backends)
 # ---------------------------------------------------------------------------
 add_library(sandbox_imgui STATIC
   "${IMGUI_SRC_DIR}/imgui.cpp"
@@ -92,8 +137,11 @@ target_include_directories(sandbox_imgui PUBLIC
   "${IMGUI_SRC_DIR}"
   "${IMGUI_SRC_DIR}/backends"
 )
-target_link_libraries(sandbox_imgui PUBLIC SDL3::SDL3-static)
-if(WIN32)
+target_link_libraries(sandbox_imgui PUBLIC ${SANDBOX_SDL_TARGET})
+if(ANDROID)
+  target_compile_definitions(sandbox_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
+  target_link_libraries(sandbox_imgui PUBLIC GLESv3)
+elseif(WIN32)
   target_link_libraries(sandbox_imgui PUBLIC opengl32)
 endif()
 
@@ -115,13 +163,14 @@ if(NOT MSVC)
 endif()
 
 # ---------------------------------------------------------------------------
-# 6. Headless simulation core (Gym + Jolt Physics + Mods)
+# 6. Headless simulation core (Gym + Jolt Physics + Touch Adapter + Mods)
 # ---------------------------------------------------------------------------
 add_library(sandbox_sim STATIC
   src/gym_map.cpp
   src/physics_world.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
+  src/touch_input_adapter.cpp
 )
 target_include_directories(sandbox_sim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(sandbox_sim PUBLIC
@@ -133,9 +182,9 @@ if(NOT MSVC)
 endif()
 
 # ---------------------------------------------------------------------------
-# 7. Main Testing Sandbox Executable
+# 7. Main Testing Sandbox Binary (libmain.so on Android; executable on desktop)
 # ---------------------------------------------------------------------------
-add_executable(portable_mods_sandbox
+set(SANDBOX_APP_SOURCES
   src/main.cpp
   src/input_manager.cpp
   src/renderer.cpp
@@ -143,55 +192,69 @@ add_executable(portable_mods_sandbox
   src/sandbox_app.cpp
   src/ui_hud.cpp
 )
-target_include_directories(portable_mods_sandbox PRIVATE
+
+if(ANDROID)
+  add_library(main SHARED ${SANDBOX_APP_SOURCES})
+  set(SANDBOX_APP_TARGET main)
+  target_compile_definitions(${SANDBOX_APP_TARGET} PRIVATE SB_USE_GLES3=1)
+else()
+  add_executable(portable_mods_sandbox ${SANDBOX_APP_SOURCES})
+  set(SANDBOX_APP_TARGET portable_mods_sandbox)
+endif()
+
+target_include_directories(${SANDBOX_APP_TARGET} PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
   "${LIBFPV_DIR}/docs/renderers"
 )
-target_link_libraries(portable_mods_sandbox PRIVATE
+target_link_libraries(${SANDBOX_APP_TARGET} PRIVATE
   sandbox_sim
   sandbox_imgui
-  SDL3::SDL3-static
+  ${SANDBOX_SDL_TARGET}
   libfpv::fpv
 )
-if(WIN32)
-  target_link_libraries(portable_mods_sandbox PRIVATE opengl32)
+if(ANDROID)
+  target_link_libraries(${SANDBOX_APP_TARGET} PRIVATE GLESv3 EGL android log)
+elseif(WIN32)
+  target_link_libraries(${SANDBOX_APP_TARGET} PRIVATE opengl32)
   if(MINGW)
-    target_link_options(portable_mods_sandbox PRIVATE -static-libgcc -static-libstdc++ -static)
+    target_link_options(${SANDBOX_APP_TARGET} PRIVATE -static-libgcc -static-libstdc++ -static)
   endif()
-  set_target_properties(portable_mods_sandbox PROPERTIES WIN32_EXECUTABLE OFF)
-  add_custom_command(TARGET portable_mods_sandbox POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:portable_mods_sandbox>
+  set_target_properties(${SANDBOX_APP_TARGET} PROPERTIES WIN32_EXECUTABLE OFF)
+  add_custom_command(TARGET ${SANDBOX_APP_TARGET} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:${SANDBOX_APP_TARGET}>
     VERBATIM
   )
 endif()
 if(NOT MSVC)
-  target_compile_options(portable_mods_sandbox PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  target_compile_options(${SANDBOX_APP_TARGET} PRIVATE -Wall -Wextra -Wno-unused-parameter)
 endif()
 
 # ---------------------------------------------------------------------------
-# 8. Headless Automated Smoke Test Suite (CTest)
+# 8. Headless Automated Smoke Test Suite (CTest — desktop/host builds)
 # ---------------------------------------------------------------------------
-add_executable(sandbox_smoke_tests
-  tests/smoke_tests.cpp
-)
-target_include_directories(sandbox_smoke_tests PRIVATE
-  "${CMAKE_CURRENT_SOURCE_DIR}/src"
-)
-target_link_libraries(sandbox_smoke_tests PRIVATE
-  sandbox_sim
-  libfpv::fpv
-)
-if(WIN32)
-  if(MINGW)
-    target_link_options(sandbox_smoke_tests PRIVATE -static-libgcc -static-libstdc++ -static)
-  endif()
-  add_custom_command(TARGET sandbox_smoke_tests POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:sandbox_smoke_tests>
-    VERBATIM
+if(NOT ANDROID)
+  add_executable(sandbox_smoke_tests
+    tests/smoke_tests.cpp
   )
-endif()
-if(NOT MSVC)
-  target_compile_options(sandbox_smoke_tests PRIVATE -Wall -Wextra -Wno-unused-parameter)
-endif()
+  target_include_directories(sandbox_smoke_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_link_libraries(sandbox_smoke_tests PRIVATE
+    sandbox_sim
+    libfpv::fpv
+  )
+  if(WIN32)
+    if(MINGW)
+      target_link_options(sandbox_smoke_tests PRIVATE -static-libgcc -static-libstdc++ -static)
+    endif()
+    add_custom_command(TARGET sandbox_smoke_tests POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:sandbox_smoke_tests>
+      VERBATIM
+    )
+  endif()
+  if(NOT MSVC)
+    target_compile_options(sandbox_smoke_tests PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  endif()
 
-add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
+  add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
+endif()

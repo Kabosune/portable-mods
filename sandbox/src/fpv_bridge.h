@@ -58,6 +58,7 @@ public:
     void set_audio_volume(float vol);
     void set_beep_volume(float vol);
     void set_muted(bool muted);
+    void set_audio_paused(bool paused);
     void apply_rates_scale(float rate_scale, bool save_to_eeprom = false);
     void select_preset(int index);
 

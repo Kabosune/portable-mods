@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "shader_preamble.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,9 +24,13 @@ static GLuint compile_shader(GLenum type, const char* src) {
     return s;
 }
 
-static GLuint link_program(const char* vs_src, const char* fs_src) {
-    GLuint vs = compile_shader(GL_VERTEX_SHADER, vs_src);
-    GLuint fs = compile_shader(GL_FRAGMENT_SHADER, fs_src);
+static GLuint link_program(const char* vs_body, const char* fs_body) {
+    const ShaderTarget target = default_shader_target();
+    const std::string vs_src = build_shader_source(target, ShaderStage::Vertex, vs_body);
+    const std::string fs_src = build_shader_source(target, ShaderStage::Fragment, fs_body);
+
+    GLuint vs = compile_shader(GL_VERTEX_SHADER, vs_src.c_str());
+    GLuint fs = compile_shader(GL_FRAGMENT_SHADER, fs_src.c_str());
     if (!vs || !fs) {
         if (vs) glDeleteShader(vs);
         if (fs) glDeleteShader(fs);
@@ -48,109 +53,6 @@ static GLuint link_program(const char* vs_src, const char* fs_src) {
     }
     return p;
 }
-
-static const char* kSceneVs = R"(#version 330 core
-layout(location=0) in vec3 a_pos;
-layout(location=1) in vec3 a_nrm;
-layout(location=2) in vec3 a_col;
-layout(location=3) in float a_grid;
-
-uniform mat4 u_viewProj;
-uniform mat4 u_model;
-
-out vec3 v_world;
-out vec3 v_nrm;
-out vec3 v_col;
-out float v_grid;
-
-void main() {
-    vec4 w = u_model * vec4(a_pos, 1.0);
-    v_world = w.xyz;
-    v_nrm   = mat3(u_model) * a_nrm;
-    v_col   = a_col;
-    v_grid  = a_grid;
-    gl_Position = u_viewProj * w;
-}
-)";
-
-static const char* kSceneFs = R"(#version 330 core
-in vec3 v_world;
-in vec3 v_nrm;
-in vec3 v_col;
-in float v_grid;
-
-uniform vec3  u_eye;
-uniform vec3  u_tint;
-uniform float u_emissive;
-uniform float u_fog_scale;
-
-out vec4 o_color;
-
-void main() {
-    vec3 n = normalize(v_nrm);
-    vec3 sun_dir = normalize(vec3(0.45, 0.35, 0.85));
-    float ndl = max(dot(n, sun_dir), 0.0);
-    float hemi = 0.5 + 0.5 * n.z;
-    vec3 lit = v_col * (0.32 + 0.24 * hemi + 0.58 * ndl);
-
-    // Tri-planar procedural meter checkerboard & grid line shading (Z-up meters)
-    if (v_grid > 0.01) {
-        vec3 an = abs(n);
-        vec2 uv = (an.z >= an.x && an.z >= an.y) ? v_world.xy :
-                  (an.x >= an.y)                 ? v_world.yz : v_world.xz;
-        vec2 cell = floor(uv * v_grid);
-        float chk = mod(cell.x + cell.y, 2.0);
-        vec2 f = fract(uv * v_grid);
-        float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
-        float line = 1.0 - smoothstep(0.015, 0.035, edge);
-        lit *= mix(0.88, 1.04, chk);
-        lit = mix(lit, lit * 0.68, line * 0.55);
-    }
-
-    vec3 col = mix(lit, v_col, u_emissive) * u_tint;
-    float dist = length(v_world - u_eye);
-    float fog = clamp(dist * u_fog_scale, 0.0, 1.0);
-    vec3 sky = vec3(0.56, 0.70, 0.84);
-    o_color = vec4(mix(col, sky, fog * fog), 1.0);
-}
-)";
-
-static const char* kLineVs = R"(#version 330 core
-layout(location=0) in vec3 a_pos;
-layout(location=1) in vec4 a_col;
-uniform mat4 u_viewProj;
-out vec4 v_col;
-void main() {
-    v_col = a_col;
-    gl_Position = u_viewProj * vec4(a_pos, 1.0);
-}
-)";
-
-static const char* kLineFs = R"(#version 330 core
-in vec4 v_col;
-out vec4 o_color;
-void main() {
-    o_color = v_col;
-}
-)";
-
-static const char* kBlitVs = R"(#version 330 core
-out vec2 v_uv;
-void main() {
-    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-    v_uv = p;
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}
-)";
-
-static const char* kBlitFs = R"(#version 330 core
-in vec2 v_uv;
-uniform sampler2D u_tex;
-out vec4 o_color;
-void main() {
-    o_color = texture(u_tex, v_uv);
-}
-)";
 
 void Renderer::GpuMesh::upload(const MeshData& data) {
     destroy();
@@ -279,9 +181,9 @@ static MeshData build_drone_prop_mesh() {
 }
 
 bool Renderer::init(const MeshData& gym_mesh) {
-    scene_prog_ = link_program(kSceneVs, kSceneFs);
-    line_prog_  = link_program(kLineVs, kLineFs);
-    blit_prog_  = link_program(kBlitVs, kBlitFs);
+    scene_prog_ = link_program(kSceneVsBody, kSceneFsBody);
+    line_prog_  = link_program(kLineVsBody, kLineFsBody);
+    blit_prog_  = link_program(kBlitVsBody, kBlitFsBody);
     if (!scene_prog_ || !line_prog_ || !blit_prog_) return false;
 
     glGenVertexArrays(1, &empty_vao_);
@@ -554,9 +456,18 @@ static void write_png_chunk(std::vector<uint8_t>& out, const char type[4], const
 bool Renderer::save_png_screenshot(const std::string& path, int width, int height) {
     if (width <= 0 || height <= 0) return false;
 
-    std::vector<uint8_t> rgb(static_cast<size_t>(width) * static_cast<size_t>(height) * 3);
+    // Read GL_RGBA + GL_UNSIGNED_BYTE (guaranteed supported on both Desktop GL 3.3 and OpenGL ES 3.0)
+    const size_t pixel_count = static_cast<size_t>(width) * static_cast<size_t>(height);
+    std::vector<uint8_t> rgba(pixel_count * 4);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+
+    std::vector<uint8_t> rgb(pixel_count * 3);
+    for (size_t i = 0; i < pixel_count; ++i) {
+        rgb[i * 3 + 0] = rgba[i * 4 + 0];
+        rgb[i * 3 + 1] = rgba[i * 4 + 1];
+        rgb[i * 3 + 2] = rgba[i * 4 + 2];
+    }
 
     // Build filtered scanlines (top-to-bottom, filter byte 0 = None)
     const size_t row_bytes = static_cast<size_t>(width) * 3;

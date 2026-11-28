@@ -161,7 +161,12 @@ void SandboxApp::toggle_fpv_mode() {
 
 void SandboxApp::toggle_csv_logging(bool enable) {
     if (enable && !fa_csv_file) {
-        fa_csv_path = "telemetry_free_aim.csv";
+        if (!data_dir.empty()) {
+            const char back = data_dir.back();
+            fa_csv_path = data_dir + ((back == '/' || back == '\\') ? "" : "/") + "telemetry_free_aim.csv";
+        } else {
+            fa_csv_path = "telemetry_free_aim.csv";
+        }
         fa_csv_file = std::fopen(fa_csv_path.c_str(), "w");
         if (fa_csv_file) {
             char hdr[512];
@@ -178,6 +183,32 @@ void SandboxApp::toggle_csv_logging(bool enable) {
     }
 }
 
+void SandboxApp::set_audio_paused(bool paused) {
+    if (weapon_audio_stream) {
+        if (paused) {
+            SDL_PauseAudioStreamDevice(weapon_audio_stream);
+        } else {
+            SDL_ResumeAudioStreamDevice(weapon_audio_stream);
+        }
+    }
+    fpv.set_audio_paused(paused);
+}
+
+void SandboxApp::on_enter_background() {
+    touch.clear_all();
+    input.clear_transient_state();
+    edge_latch.clear();
+    fpv.release_all_keys();
+    set_audio_paused(true);
+}
+
+void SandboxApp::on_enter_foreground() {
+    touch.clear_all();
+    input.clear_transient_state();
+    edge_latch.clear();
+    set_audio_paused(false);
+}
+
 SandboxSettings SandboxApp::capture_settings() const {
     SandboxSettings s{};
     s.auto_fire                = weapon_fire.auto_fire;
@@ -192,6 +223,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.show_hud                 = show_hud;
     s.ads_toggle_mode          = ads_toggle_mode;
     s.controller_bypasses_menu = controller_bypasses_menu;
+    s.touch_look_sens          = touch.look_sensitivity();
 
     s.wa_curve                  = static_cast<int>(wa_player.stick_cfg.curve);
     s.wa_inner_deadzone         = wa_player.stick_cfg.inner_deadzone;
@@ -240,6 +272,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     show_hud                 = s.show_hud;
     ads_toggle_mode          = s.ads_toggle_mode;
     controller_bypasses_menu = s.controller_bypasses_menu;
+    touch.set_look_sensitivity(s.touch_look_sens);
 
     wa_select_curve(&wa_player.stick_cfg, static_cast<wa_curve_t>(std::clamp(s.wa_curve, 0, WA_CURVE_COUNT - 1)));
     wa_player.stick_cfg.inner_deadzone = std::clamp(s.wa_inner_deadzone, 0.0f, 0.40f);
@@ -310,7 +343,8 @@ void SandboxApp::reset_all_defaults() {
     settings_status = "Reset all settings to defaults";
 }
 
-void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay) {
+void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay,
+                              float touch_look_dx_deg, float touch_look_dy_deg) {
     const float raw_x = demo_stick_active ? demo_stick[0] : (active_gameplay ? in.look_stick_x : input.raw_right_stick_x());
     const float raw_y = demo_stick_active ? demo_stick[1] : (active_gameplay ? in.look_stick_y : input.raw_right_stick_y());
     const float raw_stick_mag = std::hypot(raw_x, raw_y);
@@ -376,10 +410,10 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
             last_gyro_out_deg);
     }
 
-    // 3. Raw mouse delta -> degrees (+yaw right, +pitch up; SDL mouse_dy is +down so negate)
+    // 3. Raw mouse + touch look delta -> degrees (+yaw right, +pitch up; SDL mouse_dy is +down so negate)
     const float mouse_deg[2] = {
-        in.mouse_dx * mouse_sens_deg_per_px,
-       -in.mouse_dy * mouse_sens_deg_per_px,
+        in.mouse_dx * mouse_sens_deg_per_px + touch_look_dx_deg,
+       -in.mouse_dy * mouse_sens_deg_per_px + touch_look_dy_deg,
     };
 
     // 4. Current world FOV (zoomed smoothly during ADS)
@@ -551,6 +585,36 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         fps_smoothed = fps_smoothed * 0.92f + (1.0f / real_dt_sec) * 0.08f;
     }
 
+    // Sync touch adapter mode/UI state and sample pending touch inputs
+    touch.set_fpv_mode(fpv_mode);
+    touch.set_ui_open(ui_open);
+    TouchFrameOutput touch_out{};
+    if (touch_controls_enabled) {
+        touch_out = touch.sample_and_consume();
+        if (touch_out.toggle_menu_pressed) {
+            if (fpv.overlay_is_open()) {
+                fpv.set_overlay_open(false);
+            } else {
+                ui_open = !ui_open;
+                if (ui_open) fpv.release_all_keys();
+                touch.set_ui_open(ui_open);
+            }
+        }
+        if (touch_out.toggle_mode_pressed) {
+            toggle_fpv_mode();
+            touch.set_fpv_mode(fpv_mode);
+        }
+        if (touch_out.reset_pressed) {
+            if (fpv_mode) fpv.reset_drone();
+            else reset_player();
+        }
+        if (touch_out.fpv_cam_pressed && fpv_mode) {
+            const int next_v = (static_cast<int>(fpv_cam_view) + 1) % 3;
+            fpv_cam_view = static_cast<FpvCamView>(next_v);
+            fpv.set_active_mode(true, fpv_cam_view);
+        }
+    }
+
     // Evaluate menu bypass policy + gamepad Start-button rising-edge toggle
     const bool start_held = input.is_start_held();
     const MenuRoutingResult routing = menu_router.evaluate(
@@ -567,7 +631,37 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     InputFrame in = input.sample(routing.allow_kbm, routing.allow_gamepad);
     input.consume_mouse_delta();
 
-    // Handle ADS toggle mode uniformly for both RMB and controller L2 rising edges
+    // Merge touch overlay gameplay inputs cleanly (same gating as direct screen interaction)
+    const bool allow_touch_gameplay = touch_controls_enabled && routing.allow_kbm;
+    float touch_look_dx = 0.0f;
+    float touch_look_dy = 0.0f;
+    if (allow_touch_gameplay) {
+        if (!fpv_mode) {
+            in.move_right   = std::clamp(in.move_right + touch_out.move_x, -1.0f, 1.0f);
+            in.move_forward = std::clamp(in.move_forward + touch_out.move_y, -1.0f, 1.0f);
+            in.jump_held      = in.jump_held      || touch_out.jump_held;
+            in.jump_pressed   = in.jump_pressed   || touch_out.jump_pressed;
+            in.crouch_held    = in.crouch_held    || touch_out.crouch_held;
+            in.crouch_pressed = in.crouch_pressed || touch_out.crouch_pressed;
+            in.dash_pressed   = in.dash_pressed   || touch_out.dash_pressed;
+            in.fire_held      = in.fire_held      || touch_out.fire_held;
+            in.fire_pressed   = in.fire_pressed   || touch_out.fire_pressed;
+            in.ads_held       = in.ads_held       || touch_out.ads_held;
+            in.kbm_ads_pressed = in.kbm_ads_pressed || touch_out.ads_pressed;
+            in.ads_pressed     = in.ads_pressed     || touch_out.ads_pressed;
+            touch_look_dx     = touch_out.look_dx_deg;
+            touch_look_dy     = touch_out.look_dy_deg;
+        } else if (!input.has_gamepad()) {
+            // Feed virtual Mode-2 touch gimbals + ARM switch into FpvGamepadRcMapper
+            in.left_stick_x = touch_out.move_x;
+            in.left_stick_y = touch_out.move_y;
+            in.look_stick_x = touch_out.right_stick_x;
+            in.look_stick_y = touch_out.right_stick_y;
+            in.gp_south     = touch_out.fpv_arm_pressed;
+        }
+    }
+
+    // Handle ADS toggle mode uniformly for both RMB, touch ADS, and controller L2 rising edges
     if (should_toggle_ads(ads_toggle_mode, fpv_mode, routing, in.kbm_ads_pressed, in.gp_ads_pressed)) {
         ads_toggled_on = !ads_toggled_on;
     }
@@ -598,8 +692,8 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     if (!fpv_mode) {
         const bool active_fps = routing.allow_kbm || routing.allow_gamepad;
 
-        // Aim runs once per rendered frame with exact dt for smooth 1:1 mouse/gyro/spring response
-        step_fps_aim(in, dt, active_fps);
+        // Aim runs once per rendered frame with exact dt for smooth 1:1 mouse/touch/gyro/spring response
+        step_fps_aim(in, dt, active_fps, touch_look_dx, touch_look_dy);
 
         // Continuous full-auto (default) or semi-auto hitscan fire at configured RPM
         const int shots = weapon_fire.update(dt, active_fps, in.fire_held, in.fire_pressed);
@@ -638,7 +732,9 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     }
 
     // Update FPV host channel / keyboard arm & reset pulses every frame (gamepad bypasses menu when enabled!)
-    fpv.apply_host_controls(in, fpv_mode && routing.allow_gamepad, input.has_gamepad(), dt);
+    const bool has_rc_source = input.has_gamepad() || (touch_controls_enabled && allow_touch_gameplay);
+    const bool allow_fpv_rc  = fpv_mode && (routing.allow_gamepad || allow_touch_gameplay);
+    fpv.apply_host_controls(in, allow_fpv_rc, has_rc_source, dt);
 
     // Tick libfpv every frame so drone state/audio/preview stay live even when standing beside it in FPS mode
     fpv.set_active_mode(fpv_mode, fpv_cam_view);

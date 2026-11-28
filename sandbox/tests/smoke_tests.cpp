@@ -2,6 +2,8 @@
 #include "gym_map.h"
 #include "physics_world.h"
 #include "sandbox_settings.h"
+#include "shader_preamble.h"
+#include "touch_input_adapter.h"
 #include "weapon_audio.h"
 #include "qm_physics.h"
 #include "weighty_aim.h"
@@ -746,6 +748,7 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
     src.show_hud                 = false;
     src.ads_toggle_mode          = true;
     src.controller_bypasses_menu = false;
+    src.touch_look_sens          = 315.0f;
     src.wa_curve                 = static_cast<int>(WA_CURVE_CUSTOM2);
     src.wa_inner_deadzone        = 0.05f;
     src.wa_outer_deadzone        = 0.96f;
@@ -791,6 +794,7 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
           dst.show_hud == src.show_hud &&
           dst.ads_toggle_mode == src.ads_toggle_mode &&
           dst.controller_bypasses_menu == src.controller_bypasses_menu &&
+          std::fabs(dst.touch_look_sens - src.touch_look_sens) < 0.01f &&
           dst.wa_curve == src.wa_curve &&
           std::fabs(dst.wa_inner_deadzone - src.wa_inner_deadzone) < 1e-4f &&
           std::fabs(dst.wa_outer_deadzone - src.wa_outer_deadzone) < 1e-4f &&
@@ -835,6 +839,159 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
           "INI integer parsing clamps extreme out-of-range values safely without narrowing wraparound");
 }
 
+static void test_android_gles3_shaders_sensors_and_touch() {
+    // 1. Cross-platform Desktop GL 3.3 Core & OpenGL ES 3.0 shader preamble + source validation
+    struct ShaderSpec {
+        const char*     name;
+        sb::ShaderStage stage;
+        const char*     body;
+    };
+    const ShaderSpec shaders[] = {
+        {"scene_vs", sb::ShaderStage::Vertex,   sb::kSceneVsBody},
+        {"scene_fs", sb::ShaderStage::Fragment, sb::kSceneFsBody},
+        {"line_vs",  sb::ShaderStage::Vertex,   sb::kLineVsBody},
+        {"line_fs",  sb::ShaderStage::Fragment, sb::kLineFsBody},
+        {"blit_vs",  sb::ShaderStage::Vertex,   sb::kBlitVsBody},
+        {"blit_fs",  sb::ShaderStage::Fragment, sb::kBlitFsBody},
+    };
+    bool all_gles_ok = true;
+    bool all_gl33_ok = true;
+    for (const auto& s : shaders) {
+        const std::string gles = sb::build_shader_source(sb::ShaderTarget::GLES30, s.stage, s.body);
+        const std::string gl33 = sb::build_shader_source(sb::ShaderTarget::DesktopGL33, s.stage, s.body);
+        if (gles.rfind("#version 300 es\n", 0) != 0 ||
+            gles.find("precision highp float;\n") == std::string::npos ||
+            gles.find("#version 330") != std::string::npos ||
+            gles.find("void main()") == std::string::npos) {
+            all_gles_ok = false;
+        }
+        if (gl33.rfind("#version 330 core\n", 0) != 0 ||
+            gl33.find("#version 300 es") != std::string::npos ||
+            gl33.find("void main()") == std::string::npos) {
+            all_gl33_ok = false;
+        }
+    }
+    CHECK(all_gles_ok && all_gl33_ok &&
+          std::strcmp(sb::imgui_glsl_version_string(sb::ShaderTarget::GLES30), "#version 300 es") == 0 &&
+          std::strcmp(sb::imgui_glsl_version_string(sb::ShaderTarget::DesktopGL33), "#version 330 core") == 0,
+          "Cross-platform shader builder emits valid GL 3.3 Core and GLES 3.00 ES shaders for all 6 stages");
+
+    // 2. Android display-orientation sensor remapping (proper SO(3) rotation, landscape gravity + gyro signs)
+    {
+        // Phone upright in Landscape (90 deg CCW from portrait): gravity reaction is +X in device coords
+        const float grav_dev_land[3] = {9.81f, 0.0f, 0.0f};
+        float grav_screen[3] = {};
+        sb::remap_sensor_for_display_orientation(grav_dev_land, sb::SensorDisplayOrientation::Landscape, grav_screen);
+        CHECK(std::fabs(grav_screen[0]) < 1e-5f &&
+              std::fabs(grav_screen[1] - 9.81f) < 1e-4f &&
+              std::fabs(grav_screen[2]) < 1e-5f,
+              "Landscape sensor remap aligns portrait +X gravity reaction to screen +Y up");
+
+        // Phone upright in LandscapeFlipped (90 deg CW): gravity reaction is -X in device coords -> screen +Y up
+        const float grav_dev_flip[3] = {-9.81f, 0.0f, 0.0f};
+        float grav_flip_screen[3] = {};
+        sb::remap_sensor_for_display_orientation(grav_dev_flip, sb::SensorDisplayOrientation::LandscapeFlipped, grav_flip_screen);
+        CHECK(std::fabs(grav_flip_screen[0]) < 1e-5f &&
+              std::fabs(grav_flip_screen[1] - 9.81f) < 1e-4f &&
+              std::fabs(grav_flip_screen[2]) < 1e-5f,
+              "LandscapeFlipped sensor remap aligns portrait -X gravity reaction to screen +Y up");
+
+        // Verify landscape gyro yaw (+device X = turning landscape phone left -> weighty_aim outputs negative yaw = left)
+        const float gyro_dev[3] = {0.5f, -0.25f, 0.0f}; // rad/s
+        float gyro_screen[3] = {};
+        sb::remap_sensor_for_display_orientation(gyro_dev, sb::SensorDisplayOrientation::Landscape, gyro_screen);
+        wa_player_t wa{};
+        wa_player_init(&wa);
+        wa.gyro_cfg.mode = WA_GYRO_ALWAYS;
+        wa.gyro_state.calibrated = 1;
+        wa_gyro_sensor_t sen{};
+        sen.available     = 1;
+        sen.gyro_deg_s[0] = gyro_screen[0] * sb::kRadToDeg;
+        sen.gyro_deg_s[1] = gyro_screen[1] * sb::kRadToDeg;
+        sen.gyro_deg_s[2] = gyro_screen[2] * sb::kRadToDeg;
+        sen.accel[0]      = grav_screen[0];
+        sen.accel[1]      = grav_screen[1];
+        sen.accel[2]      = grav_screen[2];
+        float out_deg[2] = {};
+        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &sen, 0, 0, 1.0f / 60.0f, 0, out_deg);
+        CHECK(out_deg[0] < -0.1f && out_deg[1] > 0.1f,
+              "Remapped Android landscape gyro drives weighty_aim yaw left and pitch up with exact signs");
+    }
+
+    // 3. TouchInputAdapter multi-touch, FPS look/buttons, top utility pills, menu pass-through, FPV Mode-2, and clear_all
+    {
+        sb::TouchInputAdapter touch{};
+        touch.set_viewport(1280.0f, 720.0f);
+        touch.set_look_sensitivity(240.0f);
+
+        const sb::TouchOverlayVisuals vis = touch.visuals();
+        CHECK(vis.left_stick.visible && !vis.right_stick.visible &&
+              vis.buttons.size() == 5 && vis.top_pills.size() == 3,
+              "TouchInputAdapter builds FPS layout with left stick, 5 action buttons, and 3 top utility pills");
+
+        // Finger 1: Left stick pushed forward-right; Finger 2: Right drag pad swiping right & up; Finger 3: Fire button
+        const float ls_nx = vis.left_stick.center_x / 1280.0f;
+        const float ls_ny = vis.left_stick.center_y / 720.0f;
+        const float fire_nx = vis.buttons[0].cx / 1280.0f;
+        const float fire_ny = vis.buttons[0].cy / 720.0f;
+
+        const bool c1 = touch.on_finger_down(101, ls_nx, ls_ny);
+        touch.on_finger_motion(101, ls_nx + 0.08f, ls_ny - 0.12f, 0.08f, -0.12f);
+
+        const bool c2 = touch.on_finger_down(102, 0.60f, 0.45f);
+        touch.on_finger_motion(102, 0.70f, 0.40f, 0.10f, -0.05f);
+
+        const bool c3 = touch.on_finger_down(103, fire_nx, fire_ny);
+
+        const sb::TouchFrameOutput tf1 = touch.sample_and_consume();
+        CHECK(c1 && c2 && c3 && touch.active_finger_count() == 3 &&
+              tf1.move_x > 0.2f && tf1.move_y > 0.2f &&
+              std::hypot(tf1.move_x, tf1.move_y) <= 1.001f &&
+              tf1.look_dx_deg > 10.0f && tf1.look_dy_deg > 5.0f &&
+              tf1.fire_held && tf1.fire_pressed,
+              "TouchInputAdapter tracks simultaneous move stick, look drag (+right/+up), and fire button");
+
+        // Next sample without new motion resets deltas & rising edges while keeping held states
+        const sb::TouchFrameOutput tf2 = touch.sample_and_consume();
+        CHECK(std::fabs(tf2.look_dx_deg) < 1e-5f && std::fabs(tf2.look_dy_deg) < 1e-5f &&
+              tf2.fire_held && !tf2.fire_pressed,
+              "TouchInputAdapter consumes per-frame look deltas and rising-edge presses cleanly");
+
+        // Tapping top-right MENU pill triggers toggle_menu_pressed
+        const float menu_nx = vis.top_pills[0].cx / 1280.0f;
+        const float menu_ny = vis.top_pills[0].cy / 720.0f;
+        touch.on_finger_down(104, menu_nx, menu_ny);
+        const sb::TouchFrameOutput tf_menu = touch.sample_and_consume();
+        CHECK(tf_menu.toggle_menu_pressed, "Tapping always-reachable top-right MENU pill triggers menu toggle");
+
+        // Opening menu clears active gameplay fingers and lets non-pill touches pass through to ImGui
+        touch.set_ui_open(true);
+        const bool pass_through = !touch.on_finger_down(105, 0.35f, 0.50f);
+        const bool close_claimed = touch.on_finger_down(106, menu_nx, menu_ny);
+        const sb::TouchFrameOutput tf_close = touch.sample_and_consume();
+        CHECK(pass_through && close_claimed && tf_close.toggle_menu_pressed,
+              "When Tuning Panel is open, non-pill touches pass through to ImGui while CLOSE pill stays clickable");
+
+        // FPV Mode-2 dual touch sticks + ARM button + clear_all safety
+        touch.set_ui_open(false);
+        touch.set_fpv_mode(true);
+        const sb::TouchOverlayVisuals fpv_vis = touch.visuals();
+        const float rs_nx = fpv_vis.right_stick.center_x / 1280.0f;
+        const float rs_ny = fpv_vis.right_stick.center_y / 720.0f;
+        touch.on_finger_down(201, rs_nx, rs_ny);
+        touch.on_finger_motion(201, rs_nx + 0.05f, rs_ny - 0.05f, 0.05f, -0.05f);
+        const sb::TouchFrameOutput tf_fpv = touch.sample_and_consume();
+        CHECK(fpv_vis.right_stick.visible && tf_fpv.right_stick_x > 0.2f && tf_fpv.right_stick_y > 0.2f,
+              "TouchInputAdapter FPV mode provides Mode-2 right gimbal stick outputs");
+
+        touch.clear_all();
+        const sb::TouchFrameOutput tf_cleared = touch.sample_and_consume();
+        CHECK(touch.active_finger_count() == 0 && !tf_cleared.fire_held &&
+              std::fabs(tf_cleared.move_x) < 1e-5f && std::fabs(tf_cleared.right_stick_x) < 1e-5f,
+              "TouchInputAdapter::clear_all clears all active fingers and outputs (no stuck touch on background)");
+    }
+}
+
 int main() {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
@@ -849,6 +1006,7 @@ int main() {
     test_input_latch_and_fpv_gamepad_mapper();
     test_weapon_fire_and_audio_synth();
     test_sandbox_wa_defaults_menu_bypass_and_settings();
+    test_android_gles3_shaders_sensors_and_touch();
     test_weighty_aim_and_free_aim_composition();
     test_libfpv_integration(gym);
 

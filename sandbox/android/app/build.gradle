@@ -1,0 +1,72 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = "com.kabosune.portablemods.sandbox"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId "com.kabosune.portablemods.sandbox"
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+
+        externalNativeBuild {
+            cmake {
+                arguments "-DANDROID_PLATFORM=android-24",
+                          "-DANDROID_STL=c++_shared"
+                // Primary ABI for modern Android phones (add 'armeabi-v7a' if targeting 32-bit devices)
+                abiFilters 'arm64-v8a'
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            debuggable = true
+            jniDebuggable = true
+        }
+        release {
+            minifyEnabled = false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    sourceSets {
+        main {
+            // Reuse SDL3's official Java bridge directly from the libfpv/SDL submodule (zero duplicated Java)
+            java.srcDirs = [
+                'src/main/java',
+                '../../../mods/fpv-drone/vendor/libfpv/third_party/SDL/android-project/app/src/main/java'
+            ]
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('../../CMakeLists.txt')
+            // Requires CMake >= 3.24 (matches sandbox/CMakeLists.txt and libfpv)
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
+    lint {
+        abortOnError = false
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+}

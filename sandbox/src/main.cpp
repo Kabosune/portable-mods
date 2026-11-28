@@ -2,9 +2,13 @@
 #include "gl_loader.h"
 
 #include "sandbox_app.h"
+#include "shader_preamble.h"
 #include "ui_hud.h"
 
 #include <SDL3/SDL.h>
+#if defined(__ANDROID__)
+#  include <SDL3/SDL_main.h>
+#endif
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
@@ -28,6 +32,7 @@ struct CliOptions {
     bool        ui_open       = false;
     bool        debug_ellipse = false;
     bool        fullscreen    = false;
+    bool        touch_ui      = false;
     bool        demo_stick    = false;
     float       demo_stick_x  = 0.0f;
     float       demo_stick_y  = 0.0f;
@@ -50,6 +55,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--ui-open")       o.ui_open = true;
         else if (a == "--debug-ellipse") o.debug_ellipse = true;
         else if (a == "--fullscreen")    o.fullscreen = true;
+        else if (a == "--touch-ui")      o.touch_ui = true;
         else if (a == "--demo-stick") {
             const std::string val = next();
             float sx = 0.0f, sy = 0.0f;
@@ -72,7 +78,7 @@ static int parse_ui_tab_index(const std::string& name) {
     return -1;
 }
 
-static void apply_imgui_style() {
+static void apply_imgui_style(bool mobile_touch, float mobile_scale) {
     ImGui::StyleColorsDark();
     ImGuiStyle& s = ImGui::GetStyle();
     s.WindowRounding    = 6.0f;
@@ -83,27 +89,52 @@ static void apply_imgui_style() {
     s.Colors[ImGuiCol_WindowBg] = ImVec4(0.08f, 0.10f, 0.14f, 0.93f);
     s.Colors[ImGuiCol_Header]   = ImVec4(0.18f, 0.34f, 0.52f, 0.80f);
     s.Colors[ImGuiCol_Button]   = ImVec4(0.20f, 0.38f, 0.58f, 0.85f);
+
+    if (mobile_touch) {
+        s.TouchExtraPadding = ImVec2(6.0f, 6.0f);
+        s.FramePadding      = ImVec2(10.0f, 7.0f);
+        s.ItemSpacing       = ImVec2(10.0f, 8.0f);
+        s.GrabMinSize       = 22.0f;
+        s.ScrollbarSize     = 22.0f;
+        s.ScaleAllSizes(mobile_scale);
+        ImGui::GetIO().FontGlobalScale = mobile_scale;
+    }
 }
 
 int main(int argc, char** argv) {
     const CliOptions cli = parse_cli(argc, argv);
 
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+#if defined(__ANDROID__)
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR)) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
     }
 
+#if defined(__ANDROID__) || defined(SB_USE_GLES3)
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+
+    SDL_WindowFlags win_flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#if defined(__ANDROID__)
+    win_flags |= SDL_WINDOW_FULLSCREEN;
+#endif
 
     SDL_Window* window = SDL_CreateWindow(
         "portable-mods Testing Sandbox",
         cli.width, cli.height,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        win_flags);
     if (!window) {
         std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         SDL_Quit();
@@ -121,7 +152,7 @@ int main(int argc, char** argv) {
     SDL_GL_SetSwapInterval(cli.smoke_frames > 0 ? 0 : 1);
 
     if (!sb_gl_load(reinterpret_cast<void* (*)(const char*)>(SDL_GL_GetProcAddress))) {
-        std::fprintf(stderr, "Failed to load OpenGL 3.3 Core functions\n");
+        std::fprintf(stderr, "Failed to load OpenGL functions\n");
         SDL_GL_DestroyContext(gl_ctx);
         SDL_DestroyWindow(window);
         SDL_Quit();
@@ -132,22 +163,53 @@ int main(int argc, char** argv) {
     const char* gl_ren = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     SDL_Log("[sandbox] OpenGL: %s | Renderer: %s", gl_ver ? gl_ver : "?", gl_ren ? gl_ren : "?");
 
+    int init_win_w = cli.width, init_win_h = cli.height;
+    SDL_GetWindowSize(window, &init_win_w, &init_win_h);
+    const float init_disp_scale = std::max(1.0f, SDL_GetWindowDisplayScale(window));
+    const float init_px_dens    = std::max(1.0f, SDL_GetWindowPixelDensity(window));
+    const float init_ui_scale   = init_disp_scale / init_px_dens;
+#if defined(__ANDROID__)
+    const bool use_mobile_style = true;
+    const float mobile_imgui_scale = std::clamp(
+        std::max(init_ui_scale, static_cast<float>(init_win_h) / 540.0f), 1.15f, 2.35f);
+#else
+    const bool use_mobile_style = cli.touch_ui;
+    const float mobile_imgui_scale = cli.touch_ui ? std::clamp(init_ui_scale * 1.15f, 1.10f, 1.80f) : 1.0f;
+#endif
+
     // Dear ImGui setup
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    apply_imgui_style();
+    apply_imgui_style(use_mobile_style, mobile_imgui_scale);
     ImGui_ImplSDL3_InitForOpenGL(window, gl_ctx);
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
-    ImGui_ImplOpenGL3_Init("#version 330 core");
+    ImGui_ImplOpenGL3_Init(sb::imgui_glsl_version_string());
 
     sb::SandboxApp app{};
-    if (const char* base_path = SDL_GetBasePath(); base_path && base_path[0] != '\0') {
-        app.settings_path = std::string(base_path) + "sandbox_settings.ini";
+    std::string fpv_data_dir = cli.fpv_data_dir;
+#if defined(__ANDROID__)
+    if (char* pref_path = SDL_GetPrefPath("Kabosune", "PortableModsSandbox")) {
+        app.data_dir      = pref_path;
+        app.settings_path = app.data_dir + "sandbox_settings.ini";
+        if (fpv_data_dir.empty()) {
+            fpv_data_dir = app.data_dir + "libfpv_data";
+        }
+        SDL_free(pref_path);
     }
-    if (!app.init(cli.fpv_data_dir)) {
+#else
+    if (const char* base_path = SDL_GetBasePath(); base_path && base_path[0] != '\0') {
+        app.data_dir      = base_path;
+        app.settings_path = app.data_dir + "sandbox_settings.ini";
+    }
+#endif
+    if (cli.touch_ui) {
+        app.touch_controls_enabled = true;
+        app.mobile_ui_mode         = true;
+    }
+    if (!app.init(fpv_data_dir)) {
         std::fprintf(stderr, "[sandbox] SandboxApp::init failed\n");
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
@@ -193,11 +255,19 @@ int main(int argc, char** argv) {
     bool applied_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
 
     auto sync_mouse_capture = [&]() {
-        const bool capture = (cli.smoke_frames == 0) && !app.ui_open && !app.fpv.overlay_wants_input() && !app.fpv_mode;
+#if defined(__ANDROID__)
+        SDL_SetWindowRelativeMouseMode(window, false);
+#else
+        const bool capture = (cli.smoke_frames == 0) && !app.ui_open && !app.fpv.overlay_wants_input() &&
+                             !app.fpv_mode && !app.touch_controls_enabled;
         SDL_SetWindowRelativeMouseMode(window, capture);
+#endif
     };
 
     auto sync_fullscreen = [&]() {
+#if defined(__ANDROID__)
+        return;
+#else
         if (cli.smoke_frames > 0) return;
         if (app.fullscreen != applied_fullscreen) {
             if (SDL_SetWindowFullscreen(window, app.fullscreen)) {
@@ -208,19 +278,43 @@ int main(int argc, char** argv) {
             }
             sync_mouse_capture();
         }
+#endif
     };
 
     sync_fullscreen();
     sync_mouse_capture();
+#if !defined(__ANDROID__)
     SDL_StartTextInput(window);
+    bool text_input_active = true;
+#else
+    bool text_input_active = false;
+#endif
 
     Uint64 prev_ticks = SDL_GetPerformanceCounter();
     const double tick_freq = static_cast<double>(SDL_GetPerformanceFrequency());
     bool running = true;
+    bool app_in_background = false;
     int rendered_frames = 0;
     bool gl_error_seen = false;
 
     while (running) {
+        if (app_in_background) {
+            SDL_Event bg_ev;
+            if (SDL_WaitEventTimeout(&bg_ev, 50)) {
+                if (bg_ev.type == SDL_EVENT_QUIT || bg_ev.type == SDL_EVENT_TERMINATING) {
+#if defined(__ANDROID__)
+                    app.save_settings();
+#endif
+                    running = false;
+                } else if (bg_ev.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+                    app_in_background = false;
+                    app.on_enter_foreground();
+                    prev_ticks = SDL_GetPerformanceCounter();
+                }
+            }
+            continue;
+        }
+
         const Uint64 now = SDL_GetPerformanceCounter();
         float dt = static_cast<float>(static_cast<double>(now - prev_ticks) / tick_freq);
         prev_ticks = now;
@@ -229,10 +323,74 @@ int main(int argc, char** argv) {
         }
         dt = std::clamp(dt, 0.0001f, 0.1f);
 
+        int cur_win_w = 0, cur_win_h = 0;
+        SDL_GetWindowSize(window, &cur_win_w, &cur_win_h);
+        app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
+        app.input.set_display_orientation(SDL_GetCurrentDisplayOrientation(SDL_GetDisplayForWindow(window)));
+
         app.input.begin_frame();
 
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            // Android / mobile lifecycle transitions
+            if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+                app.on_enter_background();
+#if defined(__ANDROID__)
+                app.save_settings();
+#endif
+                continue;
+            }
+            if (e.type == SDL_EVENT_DID_ENTER_BACKGROUND) {
+                app_in_background = true;
+                app.on_enter_background();
+                break;
+            }
+            if (e.type == SDL_EVENT_WILL_ENTER_FOREGROUND) {
+                app.touch.clear_all();
+                continue;
+            }
+            if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+                app_in_background = false;
+                app.on_enter_foreground();
+                prev_ticks = SDL_GetPerformanceCounter();
+                continue;
+            }
+            if (e.type == SDL_EVENT_TERMINATING) {
+                app.on_enter_background();
+#if defined(__ANDROID__)
+                app.save_settings();
+#endif
+                running = false;
+                break;
+            }
+
+            // Route multi-touch finger events through TouchInputAdapter (drop-in boundary for mods/touch-controls)
+            if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION ||
+                e.type == SDL_EVENT_FINGER_UP   || e.type == SDL_EVENT_FINGER_CANCELED) {
+                if (e.type == SDL_EVENT_FINGER_DOWN && !app.touch_controls_enabled) {
+                    app.touch_controls_enabled = true;
+                    sync_mouse_capture();
+                }
+                if (app.touch_controls_enabled && !app.fpv.overlay_wants_input()) {
+                    const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
+                    if (e.type == SDL_EVENT_FINGER_DOWN) {
+                        const bool claimed = app.touch.on_finger_down(fid, e.tfinger.x, e.tfinger.y);
+                        if (claimed) {
+                            continue;
+                        }
+                    } else if (e.type == SDL_EVENT_FINGER_MOTION) {
+                        app.touch.on_finger_motion(fid, e.tfinger.x, e.tfinger.y, e.tfinger.dx, e.tfinger.dy);
+                        if (!app.ui_open) continue;
+                    } else if (e.type == SDL_EVENT_FINGER_UP) {
+                        app.touch.on_finger_up(fid);
+                        if (!app.ui_open) continue;
+                    } else if (e.type == SDL_EVENT_FINGER_CANCELED) {
+                        app.touch.on_finger_cancel(fid);
+                        if (!app.ui_open) continue;
+                    }
+                }
+            }
+
             const bool is_gamepad_event =
                 e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION ||
                 e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
@@ -289,8 +447,8 @@ int main(int argc, char** argv) {
                     continue;
                 }
 
-                // Tab or Esc toggles our Tuning Panel (unless libfpv's own overlay is open)
-                if (key == SDLK_TAB || key == SDLK_ESCAPE) {
+                // Tab, Esc, or Android Back button toggles our Tuning Panel (unless libfpv's own overlay is open)
+                if (key == SDLK_TAB || key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
                     if (app.fpv.overlay_is_open()) {
                         app.fpv.set_overlay_open(false);
                     } else {
@@ -332,6 +490,10 @@ int main(int argc, char** argv) {
             app.input.process_event(e, capture_now);
         }
 
+        if (!running || app_in_background) {
+            continue;
+        }
+
         const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0 || (cli.smoke_frames > 0);
         app.step_frame(dt, focused);
 
@@ -342,6 +504,7 @@ int main(int argc, char** argv) {
         int fb_w = 0, fb_h = 0, win_w = 0, win_h = 0;
         SDL_GetWindowSizeInPixels(window, &fb_w, &fb_h);
         SDL_GetWindowSize(window, &win_w, &win_h);
+        app.touch.set_viewport(static_cast<float>(win_w), static_cast<float>(win_h));
         const float disp_scale = SDL_GetWindowDisplayScale(window);
         const float px_dens    = std::max(1.0f, SDL_GetWindowPixelDensity(window));
         const float ui_scale   = disp_scale / px_dens;
@@ -358,6 +521,15 @@ int main(int argc, char** argv) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, fb_w, fb_h);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+#if defined(__ANDROID__)
+        const bool want_text = io.WantTextInput || app.fpv.overlay_wants_input();
+        if (want_text != text_input_active) {
+            if (want_text) SDL_StartTextInput(window);
+            else           SDL_StopTextInput(window);
+            text_input_active = want_text;
+        }
+#endif
 
         // Apply any fullscreen or UI/mode/overlay changes toggled from ImGui immediately on this frame
         sync_fullscreen();
@@ -384,7 +556,9 @@ int main(int argc, char** argv) {
         SDL_GL_SwapWindow(window);
     }
 
-    SDL_StopTextInput(window);
+    if (text_input_active) {
+        SDL_StopTextInput(window);
+    }
     app.shutdown();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();

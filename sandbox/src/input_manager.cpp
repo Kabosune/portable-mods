@@ -13,10 +13,98 @@ InputManager::~InputManager() {
 
 void InputManager::init() {
     scan_existing_gamepads();
+    open_device_sensors();
 }
 
 void InputManager::shutdown() {
+    close_device_sensors();
     close_gamepad();
+}
+
+void InputManager::open_device_sensors() {
+    int count = 0;
+    SDL_SensorID* ids = SDL_GetSensors(&count);
+    if (!ids) return;
+
+    for (int i = 0; i < count; ++i) {
+        const SDL_SensorType type = SDL_GetSensorTypeForID(ids[i]);
+        if (type == SDL_SENSOR_GYRO && !dev_gyro_) {
+            dev_gyro_ = SDL_OpenSensor(ids[i]);
+            if (dev_gyro_) {
+                dev_gyro_id_  = ids[i];
+                has_dev_gyro_ = true;
+                SDL_Log("[input] Device gyro opened: %s", SDL_GetSensorName(dev_gyro_) ? SDL_GetSensorName(dev_gyro_) : "Gyro");
+            }
+        } else if (type == SDL_SENSOR_ACCEL && !dev_accel_) {
+            dev_accel_ = SDL_OpenSensor(ids[i]);
+            if (dev_accel_) {
+                dev_accel_id_  = ids[i];
+                has_dev_accel_ = true;
+                SDL_Log("[input] Device accel opened: %s", SDL_GetSensorName(dev_accel_) ? SDL_GetSensorName(dev_accel_) : "Accel");
+            }
+        }
+    }
+    SDL_free(ids);
+
+    if (!has_gyro_ && has_dev_gyro_) {
+        sensor_.available = 1;
+    }
+}
+
+void InputManager::close_device_sensors() {
+    if (dev_gyro_) {
+        SDL_CloseSensor(dev_gyro_);
+        dev_gyro_     = nullptr;
+        dev_gyro_id_  = 0;
+        has_dev_gyro_ = false;
+    }
+    if (dev_accel_) {
+        SDL_CloseSensor(dev_accel_);
+        dev_accel_     = nullptr;
+        dev_accel_id_  = 0;
+        has_dev_accel_ = false;
+    }
+    if (!has_gyro_) {
+        sensor_.available = 0;
+    }
+}
+
+void InputManager::set_display_orientation(SDL_DisplayOrientation orientation) {
+    switch (orientation) {
+    case SDL_ORIENTATION_LANDSCAPE:
+        display_orientation_ = SensorDisplayOrientation::Landscape;
+        break;
+    case SDL_ORIENTATION_LANDSCAPE_FLIPPED:
+        display_orientation_ = SensorDisplayOrientation::LandscapeFlipped;
+        break;
+    case SDL_ORIENTATION_PORTRAIT:
+        display_orientation_ = SensorDisplayOrientation::Portrait;
+        break;
+    case SDL_ORIENTATION_PORTRAIT_FLIPPED:
+        display_orientation_ = SensorDisplayOrientation::PortraitFlipped;
+        break;
+    default:
+#if defined(__ANDROID__)
+        display_orientation_ = SensorDisplayOrientation::Landscape;
+#else
+        display_orientation_ = SensorDisplayOrientation::Portrait;
+#endif
+        break;
+    }
+}
+
+void InputManager::clear_transient_state() {
+    mouse_dx_accum_    = 0.0f;
+    mouse_dy_accum_    = 0.0f;
+    lmb_held_          = false;
+    rmb_held_          = false;
+    rmb_pressed_accum_ = false;
+    prev_jump_         = false;
+    prev_crouch_       = false;
+    prev_dash_         = false;
+    prev_fire_         = false;
+    prev_kbm_ads_      = false;
+    prev_gp_ads_       = false;
 }
 
 void InputManager::scan_existing_gamepads() {
@@ -64,6 +152,7 @@ void InputManager::close_gamepad() {
         has_gyro_   = false;
         has_accel_  = false;
         sensor_     = {};
+        sensor_.available = has_dev_gyro_ ? 1 : 0;
         last_raw_right_stick_[0] = 0.0f;
         last_raw_right_stick_[1] = 0.0f;
     }
@@ -90,13 +179,13 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
         }
         break;
     case SDL_EVENT_MOUSE_MOTION:
-        if (mouse_captured) {
+        if (mouse_captured && e.motion.which != SDL_TOUCH_MOUSEID) {
             mouse_dx_accum_ += e.motion.xrel;
             mouse_dy_accum_ += e.motion.yrel;
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (mouse_captured) {
+        if (mouse_captured && e.button.which != SDL_TOUCH_MOUSEID) {
             if (e.button.button == SDL_BUTTON_LEFT)  lmb_held_ = true;
             if (e.button.button == SDL_BUTTON_RIGHT) {
                 if (!rmb_held_) rmb_pressed_accum_ = true;
@@ -105,8 +194,28 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (e.button.button == SDL_BUTTON_LEFT)  lmb_held_ = false;
-        if (e.button.button == SDL_BUTTON_RIGHT) rmb_held_ = false;
+        if (e.button.which != SDL_TOUCH_MOUSEID) {
+            if (e.button.button == SDL_BUTTON_LEFT)  lmb_held_ = false;
+            if (e.button.button == SDL_BUTTON_RIGHT) rmb_held_ = false;
+        }
+        break;
+    case SDL_EVENT_SENSOR_UPDATE:
+        if (!has_gyro_) {
+            if (dev_gyro_ && e.sensor.which == dev_gyro_id_) {
+                float remapped[3] = {0.0f, 0.0f, 0.0f};
+                remap_sensor_for_display_orientation(e.sensor.data, display_orientation_, remapped);
+                sensor_.available     = 1;
+                sensor_.gyro_deg_s[0] = remapped[0] * kRadToDeg;
+                sensor_.gyro_deg_s[1] = remapped[1] * kRadToDeg;
+                sensor_.gyro_deg_s[2] = remapped[2] * kRadToDeg;
+            } else if (dev_accel_ && e.sensor.which == dev_accel_id_) {
+                float remapped[3] = {0.0f, 0.0f, 0.0f};
+                remap_sensor_for_display_orientation(e.sensor.data, display_orientation_, remapped);
+                sensor_.accel[0] = remapped[0];
+                sensor_.accel[1] = remapped[1];
+                sensor_.accel[2] = remapped[2];
+            }
+        }
         break;
     case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
         if (gamepad_ && e.gsensor.which == gamepad_id_) {
@@ -219,6 +328,31 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
             crouch_now = crouch_now || out.gp_east || SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
             dash_now   = dash_now   || out.gp_lb || SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_LEFT_STICK);
             fire_now   = fire_now   || (out.right_trigger > 0.45f);
+        }
+    }
+
+    // Fall back to standalone device gyro/accel (e.g. Android phone) when no gamepad gyro is present
+    if (!has_gyro_ && (dev_gyro_ || dev_accel_)) {
+        if (dev_gyro_) {
+            float g_raw[3] = {0.0f, 0.0f, 0.0f};
+            if (SDL_GetSensorData(dev_gyro_, g_raw, 3)) {
+                float remapped[3] = {0.0f, 0.0f, 0.0f};
+                remap_sensor_for_display_orientation(g_raw, display_orientation_, remapped);
+                sensor_.available     = 1;
+                sensor_.gyro_deg_s[0] = remapped[0] * kRadToDeg;
+                sensor_.gyro_deg_s[1] = remapped[1] * kRadToDeg;
+                sensor_.gyro_deg_s[2] = remapped[2] * kRadToDeg;
+            }
+        }
+        if (dev_accel_) {
+            float a_raw[3] = {0.0f, 0.0f, 0.0f};
+            if (SDL_GetSensorData(dev_accel_, a_raw, 3)) {
+                float remapped[3] = {0.0f, 0.0f, 0.0f};
+                remap_sensor_for_display_orientation(a_raw, display_orientation_, remapped);
+                sensor_.accel[0] = remapped[0];
+                sensor_.accel[1] = remapped[1];
+                sensor_.accel[2] = remapped[2];
+            }
         }
     }
 

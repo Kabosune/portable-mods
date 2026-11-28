@@ -2,6 +2,11 @@
 
 #include "gl_loader.h"
 
+#if defined(__ANDROID__) || defined(SB_USE_GLES3)
+#  define FPV_GL3_GLES
+#  define FPV_VIDEO_GL3_LOG(...) SDL_Log(__VA_ARGS__)
+#endif
+
 #define FPV_RENDER_GL3_IMPLEMENTATION
 #include "fpv_render_gl3.h"
 #define FPV_VIDEO_GL3_IMPLEMENTATION
@@ -457,6 +462,15 @@ void FpvBridge::set_muted(bool muted) {
     if (initialized_) {
         fpv_audio_set_volume(audio_muted ? 0.0f : audio_volume);
         fpv_audio_set_beep_volume(audio_muted ? 0.0f : beep_volume);
+    }
+}
+
+void FpvBridge::set_audio_paused(bool paused) {
+    if (!audio_stream_) return;
+    if (paused) {
+        SDL_PauseAudioStreamDevice(audio_stream_);
+    } else {
+        SDL_ResumeAudioStreamDevice(audio_stream_);
     }
 }
 

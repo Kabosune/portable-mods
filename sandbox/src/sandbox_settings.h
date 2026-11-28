@@ -28,6 +28,7 @@ struct SandboxSettings {
 
     // Controls
     bool  controller_bypasses_menu = true;
+    float touch_look_sens          = 220.0f; // deg per full screen-width swipe
 
     // weighty-aim key stick/gyro preferences (sandbox defaults: 0.03 inner, 0.98 outer)
     int   wa_curve                  = static_cast<int>(WA_CURVE_BALANCED);

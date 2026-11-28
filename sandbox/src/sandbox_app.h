@@ -10,6 +10,7 @@
 #include "qm_physics.h"
 #include "renderer.h"
 #include "sandbox_settings.h"
+#include "touch_input_adapter.h"
 #include "weapon_audio.h"
 #include "weighty_aim.h"
 
@@ -22,13 +23,14 @@ namespace sb {
 
 struct SandboxApp {
     // World & engine subsystems
-    GymMap           gym;
-    PhysicsWorld     physics;
-    InputManager     input;
-    Renderer         renderer;
-    FpvBridge        fpv;
-    WeaponAudioSynth weapon_audio;
-    SDL_AudioStream* weapon_audio_stream = nullptr;
+    GymMap            gym;
+    PhysicsWorld      physics;
+    InputManager      input;
+    TouchInputAdapter touch;
+    Renderer          renderer;
+    FpvBridge         fpv;
+    WeaponAudioSynth  weapon_audio;
+    SDL_AudioStream*  weapon_audio_stream = nullptr;
 
     // Mode & UI state
     bool       fpv_mode                 = false;
@@ -39,10 +41,18 @@ struct SandboxApp {
     bool       controller_bypasses_menu = true;
     bool       ads_toggle_mode          = false;
     bool       ads_toggled_on           = false;
+#if defined(__ANDROID__)
+    bool       touch_controls_enabled   = true;
+    bool       mobile_ui_mode           = true;
+#else
+    bool       touch_controls_enabled   = false;
+    bool       mobile_ui_mode           = false;
+#endif
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV
 
-    // Local settings INI persistence & high-contrast reticle config
+    // Writable storage & local settings INI persistence + high-contrast reticle config
+    std::string   data_dir;
     std::string   settings_path = "sandbox_settings.ini";
     std::string   settings_status;
     ReticleConfig reticle{};
@@ -121,6 +131,9 @@ struct SandboxApp {
     void set_qm_preset(qm_preset_id_t preset);
     void toggle_fpv_mode();
     void toggle_csv_logging(bool enable);
+    void set_audio_paused(bool paused);
+    void on_enter_background();
+    void on_enter_foreground();
 
     // Local INI settings persistence
     SandboxSettings capture_settings() const;
@@ -134,7 +147,7 @@ struct SandboxApp {
 
 private:
     static void SDLCALL weapon_audio_callback(void* userdata, SDL_AudioStream* stream, int additional, int total);
-    void step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay);
+    void step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay, float touch_look_dx_deg = 0.0f, float touch_look_dy_deg = 0.0f);
     void step_fps_physics(const InputFrame& in, float dt_sec);
     void fire_hitscan();
 };

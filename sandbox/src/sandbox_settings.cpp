@@ -58,7 +58,8 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "ads_toggle_mode=" << (s.ads_toggle_mode ? 1 : 0) << "\n\n";
 
     oss << "[controls]\n";
-    oss << "controller_bypasses_menu=" << (s.controller_bypasses_menu ? 1 : 0) << "\n\n";
+    oss << "controller_bypasses_menu=" << (s.controller_bypasses_menu ? 1 : 0) << "\n";
+    oss << "touch_look_sens=" << s.touch_look_sens << "\n\n";
 
     oss << "[weighty_aim]\n";
     oss << "wa_curve=" << s.wa_curve << "\n";
@@ -127,6 +128,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "show_hud")                  { s.show_hud = parse_bool(val, s.show_hud); parsed_keys++; }
         else if (key == "ads_toggle_mode")           { s.ads_toggle_mode = parse_bool(val, s.ads_toggle_mode); parsed_keys++; }
         else if (key == "controller_bypasses_menu")  { s.controller_bypasses_menu = parse_bool(val, s.controller_bypasses_menu); parsed_keys++; }
+        else if (key == "touch_look_sens")           { s.touch_look_sens = parse_float(val, s.touch_look_sens, 60.0f, 540.0f); parsed_keys++; }
         else if (key == "wa_curve")                  { s.wa_curve = parse_int(val, s.wa_curve, 0, WA_CURVE_COUNT - 1); parsed_keys++; }
         else if (key == "wa_inner_deadzone")         { s.wa_inner_deadzone = parse_float(val, s.wa_inner_deadzone, 0.0f, 0.40f); parsed_keys++; }
         else if (key == "wa_outer_deadzone")         { s.wa_outer_deadzone = parse_float(val, s.wa_outer_deadzone, 0.10f, 1.00f); parsed_keys++; }
