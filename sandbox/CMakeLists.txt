@@ -152,11 +152,13 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/quake-movement/core/qm_physics.c"
   "${MODS_DIR}/weighty-aim/core/weighty_aim.c"
   "${MODS_DIR}/free-aim/core/free_aim.c"
+  "${MODS_DIR}/touch-controls/core/touch_controls.c"
 )
 target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/quake-movement/core"
   "${MODS_DIR}/weighty-aim/core"
   "${MODS_DIR}/free-aim/core"
+  "${MODS_DIR}/touch-controls/core"
 )
 if(NOT MSVC)
   target_compile_options(portable_mod_cores PRIVATE -Wall -Wextra)
@@ -205,6 +207,7 @@ endif()
 target_include_directories(${SANDBOX_APP_TARGET} PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
   "${LIBFPV_DIR}/docs/renderers"
+  "${MODS_DIR}/touch-controls/core"
 )
 target_link_libraries(${SANDBOX_APP_TARGET} PRIVATE
   sandbox_sim
@@ -238,6 +241,7 @@ if(NOT ANDROID)
   )
   target_include_directories(sandbox_smoke_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${MODS_DIR}/touch-controls/core"
   )
   target_link_libraries(sandbox_smoke_tests PRIVATE
     sandbox_sim

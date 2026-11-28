@@ -1,185 +1,165 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
-#include <vector>
+
+#include "touch_controls.h"
 
 namespace sb {
 
 // ---------------------------------------------------------------------------
-// TouchInputAdapter — Clean Sandbox Integration Boundary for Touch Controls
+// TouchInputAdapter — sandbox boundary over the pure-C11 `mods/touch-controls` core.
 //
-// Provides a standalone, zero-SDL, zero-ImGui multi-touch gameplay controller
-// & HUD layout descriptor so Android builds are immediately playable out of
-// the box, and integrating the pure-C11 `mods/touch-controls/` portable mod
-// is a drop-in swap inside TouchInputAdapter (without touching main.cpp,
-// sandbox_app.cpp, or ui_hud.cpp).
+// All multi-touch tracking, sticks, look pad, drag-to-aim, buttons, layout
+// presets, scale / opacity / left-handed mirror and safe-area clamping live in
+// `tc_ctx_t`. This adapter only adds sandbox policy on top:
+//   - FPS preset (Two-Thumb or Claw, user-selectable) vs automatic FPV Mode-2.
+//   - Extra sandbox buttons (Dash in FPS, Cam in FPV), ADS forced momentary so
+//     SandboxApp's own hold/toggle ADS logic never double-toggles.
+//   - Every control (and the Reset / Mode / Menu pills) is at least 48dp.
+//   - "Pills only" gate while the Tuning Panel (or libfpv overlay) is open, so
+//     ImGui receives every other touch.
+//   - Unit conversion: tc look output (radians at sens 1 rad / ss) -> degrees.
 //
-// Coordinate conventions:
-//   - Input finger positions (nx, ny) are normalized to [0, 1] x [0, 1]
-//     with origin (0, 0) at top-left (matching SDL_EVENT_FINGER_* directly).
-//   - Output move_x / move_y / right_stick_x / right_stick_y are [-1, +1]
-//     with +X right and +Y up/forward.
-//   - Output look_dx_deg / look_dy_deg are incremental camera/reticle look
-//     deltas in degrees (+X right, +Y up) ready to feed free_aim directly.
+// Coordinates: finger positions are normalized [0, 1] (+y down) like SDL_EVENT_FINGER_*.
 // ---------------------------------------------------------------------------
 
-enum class TouchButtonId : int {
-    Fire = 0,
-    Ads,
-    Jump,
-    Crouch,
-    Dash,
-    FpvArm,
-    FpvCam,
-    Reset,
-    ToggleMode,
-    ToggleMenu,
-    Count,
+enum class TouchFpsPreset : int {
+    TwoThumb = 0,
+    Claw     = 1,
+    Count    = 2,
 };
 
+const char* touch_fps_preset_name(TouchFpsPreset p);
+
+// Sandbox action aliases for host-defined tc actions
+constexpr tc_action_t kTouchActionDash   = TC_ACTION_CUSTOM1;
+constexpr tc_action_t kTouchActionFpvCam = TC_ACTION_CUSTOM2;
+
 struct TouchFrameOutput {
-    // Left virtual stick [-1, +1]: FPS movement (X=strafe, Y=forward) or FPV Mode-2 (X=yaw, Y=throttle)
+    // FPS move stick [-1, +1] (+x right, +y forward)
     float move_x = 0.0f;
     float move_y = 0.0f;
 
-    // Right look pad delta in degrees (+X right, +Y up) for FPS aiming
+    // FPS look delta in degrees (+x right, +y up): look pad + drag-to-aim Fire
     float look_dx_deg = 0.0f;
     float look_dy_deg = 0.0f;
+    bool  look_active = false;
 
-    // Right virtual stick [-1, +1] for FPV Mode-2 (X=roll, Y=pitch)
-    float right_stick_x = 0.0f;
-    float right_stick_y = 0.0f;
+    // FPV Mode-2 sticks: throttle is non-centering [-1 idle .. +1 full], others self-centering
+    float fpv_throttle = -1.0f;
+    float fpv_yaw      = 0.0f;
+    float fpv_pitch    = 0.0f;
+    float fpv_roll     = 0.0f;
+    bool  fpv_sticks_active = false;
 
-    // Held action states
+    // Held states
     bool jump_held   = false;
     bool crouch_held = false;
-    bool dash_held   = false;
+    bool sprint_held = false;
     bool fire_held   = false;
     bool ads_held    = false;
 
-    // Rising-edge one-shot action pulses (consumed on sample_and_consume())
+    // One-frame rising edges
     bool jump_pressed        = false;
     bool crouch_pressed      = false;
     bool dash_pressed        = false;
     bool fire_pressed        = false;
     bool ads_pressed         = false;
     bool fpv_arm_pressed     = false;
+    bool fpv_flight_mode_pressed = false;
     bool fpv_cam_pressed     = false;
     bool reset_pressed       = false;
     bool toggle_mode_pressed = false;
     bool toggle_menu_pressed = false;
 
-    // True when at least one gameplay touch control is active (useful for FPV host-channel gating)
     bool any_gameplay_touch  = false;
-};
-
-struct TouchStickVisual {
-    bool  visible  = false;
-    bool  active   = false;
-    float center_x = 0.0f; // Screen pixels
-    float center_y = 0.0f;
-    float knob_x   = 0.0f; // Screen pixels
-    float knob_y   = 0.0f;
-    float radius   = 0.0f; // Screen pixels
-    const char* label = "";
-};
-
-struct TouchButtonVisual {
-    TouchButtonId id = TouchButtonId::Fire;
-    float cx         = 0.0f; // Screen pixels
-    float cy         = 0.0f;
-    float radius     = 0.0f; // Screen pixels (circular hit target)
-    bool  is_pill    = false;
-    float half_w     = 0.0f; // Used when is_pill == true
-    float half_h     = 0.0f;
-    bool  pressed    = false;
-    bool  accent     = false;
-    const char* label = "";
-};
-
-struct TouchOverlayVisuals {
-    TouchStickVisual               left_stick{};
-    TouchStickVisual               right_stick{}; // Visible in FPV mode (Mode-2 Roll/Pitch)
-    std::vector<TouchButtonVisual> buttons;
-    std::vector<TouchButtonVisual> top_pills;     // Always-reachable Menu / Mode / Reset pills
 };
 
 class TouchInputAdapter {
 public:
-    static constexpr int kMaxFingers = 10;
+    // Default look sensitivity: degrees of yaw per full short-side swipe
+    static constexpr float kDefaultLookSensDeg = 140.0f;
+    static constexpr float kMinLookSensDeg     = 40.0f;
+    static constexpr float kMaxLookSensDeg     = 400.0f;
+    static constexpr float kMinTargetDp        = 48.0f;
 
-    TouchInputAdapter() = default;
+    TouchInputAdapter();
 
-    void set_viewport(float width_px, float height_px);
-    void set_display_scale(float scale);
+    // Screen / density / safe area
+    void  set_viewport(float width_px, float height_px);
+    void  set_display_scale(float scale); // px per dp
     float display_scale() const { return display_scale_; }
-    void set_fpv_mode(bool fpv_mode);
-    void set_ui_open(bool ui_open);
-    void set_look_sensitivity(float deg_per_screen_width);
-    float look_sensitivity() const { return look_sens_deg_per_screen_; }
-    float top_pills_bottom_y() const;
+    void  set_safe_area(float left_frac, float right_frac, float top_frac, float bottom_frac);
 
-    // Process normalized SDL_EVENT_FINGER_* coordinates ([0, 1] x [0, 1]).
-    // Returns true if the touch was claimed by a gameplay control or top utility pill.
+    // Mode / UI gating
+    void set_fpv_mode(bool fpv_mode);
+    void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
+    void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
+    bool fpv_mode() const { return fpv_mode_; }
+    bool ui_open() const { return ui_open_; }
+    bool overlay_open() const { return overlay_open_; }
+
+    // User settings
+    void  set_fps_preset(TouchFpsPreset preset);
+    TouchFpsPreset fps_preset() const { return fps_preset_; }
+    void  set_look_sensitivity(float deg_per_short_side);
+    float look_sensitivity() const { return look_sens_deg_; }
+    void  set_controls_scale(float scale);      // 0.7 .. 1.5
+    float controls_scale() const { return scale_; }
+    void  set_opacity(float opacity);           // 0.25 .. 1.0
+    float opacity() const { return opacity_; }
+    void  set_left_handed(bool mirror);
+    bool  left_handed() const { return left_handed_; }
+
+    // Finger events (normalized SDL_EVENT_FINGER_* coordinates). Returns true if claimed.
     bool on_finger_down(int64_t finger_id, float nx, float ny);
-    void on_finger_motion(int64_t finger_id, float nx, float ny, float dx_norm, float dy_norm);
+    void on_finger_motion(int64_t finger_id, float nx, float ny, float dx_norm = 0.0f, float dy_norm = 0.0f);
+    void on_finger_up(int64_t finger_id, float nx, float ny);
     void on_finger_up(int64_t finger_id);
     void on_finger_cancel(int64_t finger_id);
 
-    // Clear all active touches and reset outputs (call on background, pause, or mode/menu transitions).
+    // Release every finger (background / focus loss) / also return throttle to idle
     void clear_all();
+    void reset_latched();
 
-    // Sample current continuous outputs and consume accumulated look deltas + rising-edge pulses.
-    TouchFrameOutput sample_and_consume();
+    // Per-frame step (tc_update) + sandbox mapping
+    TouchFrameOutput sample_and_consume(float dt_sec = 1.0f / 60.0f);
 
-    // Query screen-space layout descriptors for rendering the on-screen touch HUD.
-    TouchOverlayVisuals visuals() const;
+    // Rendering helpers
+    int   build_draw_list(tc_draw_list_t* out) const; // Already filtered by UI / overlay gate
+    float top_pills_bottom_y() const;               // Bottom pixel edge of Reset/Mode/Menu pills
+    int   active_finger_count() const;
+    const tc_ctx_t& ctx() const { return ctx_; }
+    tc_preset_t active_preset() const { return ctx_.layout.preset; }
 
-    int active_finger_count() const;
+    static bool is_utility_action(tc_action_t a) {
+        return a == TC_ACTION_MENU || a == TC_ACTION_MODE_SWITCH || a == TC_ACTION_RESET;
+    }
 
 private:
-    enum class FingerRole : int {
-        None = 0,
-        LeftStick,
-        RightLookOrStick,
-        Button,
-    };
+    tc_preset_t wanted_preset() const;
+    void build_layout(tc_layout_t& out) const;
+    void refresh_layout(bool hard_reset);
+    void apply_settings();
+    bool gate_allows_action(tc_action_t a) const;
+    tc_action_t button_action_at(float nx, float ny) const;
 
-    struct ActiveFinger {
-        bool          in_use     = false;
-        int64_t       id         = 0;
-        FingerRole    role       = FingerRole::None;
-        TouchButtonId button_id  = TouchButtonId::Fire;
-        float         origin_x   = 0.0f; // Pixels
-        float         origin_y   = 0.0f;
-        float         current_x  = 0.0f;
-        float         current_y  = 0.0f;
-    };
-
-    void rebuild_layout() const;
-    int  find_finger(int64_t id) const;
-    int  alloc_finger();
-    bool has_role(FingerRole role) const;
-    bool hit_test_button(const TouchButtonVisual& b, float px, float py) const;
+    tc_ctx_t ctx_{};
 
     float vp_w_ = 1280.0f;
     float vp_h_ = 720.0f;
     float display_scale_ = 1.0f;
-    bool  fpv_mode_ = false;
-    bool  ui_open_  = false;
-    float look_sens_deg_per_screen_ = 220.0f; // Full horizontal swipe = 220 deg yaw
+    float safe_[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // l, r, t, b
 
-    std::array<ActiveFinger, kMaxFingers> fingers_{};
+    bool fpv_mode_     = false;
+    bool ui_open_      = false;
+    bool overlay_open_ = false;
 
-    // Accumulated per-frame deltas & rising-edge pulses
-    float look_dx_deg_accum_ = 0.0f;
-    float look_dy_deg_accum_ = 0.0f;
-    std::array<bool, static_cast<size_t>(TouchButtonId::Count)> pending_press_{};
-
-    // Cached layout (rebuilt on viewport/mode/ui changes)
-    mutable bool layout_dirty_ = true;
-    mutable TouchOverlayVisuals cached_layout_{};
+    TouchFpsPreset fps_preset_ = TouchFpsPreset::TwoThumb;
+    float look_sens_deg_ = kDefaultLookSensDeg;
+    float scale_         = 1.0f;
+    float opacity_       = 0.75f;
+    bool  left_handed_   = false;
 };
 
 } // namespace sb

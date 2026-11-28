@@ -372,7 +372,8 @@ void FpvBridge::trigger_arm_toggle(bool has_gamepad) {
     }
 }
 
-void FpvBridge::apply_host_controls(const InputFrame& in, bool fpv_active, bool has_gamepad, float dt_sec) {
+void FpvBridge::apply_host_controls(const InputFrame& in, bool fpv_active, bool has_gamepad, float dt_sec,
+                                    const FpvGamepadInput* touch_rc) {
     if (!initialized_) return;
 
     // Hold synthetic Enter / Turtle pulses for >= 25 ms (and past the triggering frame) so
@@ -384,7 +385,14 @@ void FpvBridge::apply_host_controls(const InputFrame& in, bool fpv_active, bool 
         fpv_input_key('T', 0);
     }
 
-    if (fpv_active && use_gamepad_rc && has_gamepad) {
+    if (fpv_active && touch_rc && !has_gamepad) {
+        // mods/touch-controls Mode-2 gimbals: non-centering throttle + self-centering yaw/pitch/roll,
+        // momentary ARM edge toggles the shared arm switch (never desyncs from gamepad arming).
+        float ch[FPV_CHANNEL_COUNT] = {};
+        gp_rc.map_channels(*touch_rc, ui_angle_mode, show_osd, ch);
+        fpv_input_set_channels(ch, FPV_CHANNEL_COUNT);
+        host_channels_active_ = true;
+    } else if (fpv_active && use_gamepad_rc && has_gamepad) {
         // Continuously inject Mode-2 gamepad channels whenever gamepad RC is enabled and connected.
         // Never clear channels when sticks return to center; center throttle maps to -1.0 idle.
         FpvGamepadInput gp{};

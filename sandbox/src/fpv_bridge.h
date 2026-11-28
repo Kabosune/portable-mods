@@ -40,7 +40,9 @@ public:
     // Input forwarding into libfpv (always releases held keys on KEY_UP to prevent stuck keys)
     void handle_sdl_event(const SDL_Event& e, bool fpv_active, bool allow_new_presses);
     void release_all_keys();
-    void apply_host_controls(const InputFrame& in, bool fpv_active, bool has_gamepad, float dt_sec);
+    // touch_rc: optional Mode-2 gimbals from mods/touch-controls (used when no physical gamepad drives RC)
+    void apply_host_controls(const InputFrame& in, bool fpv_active, bool has_gamepad, float dt_sec,
+                             const FpvGamepadInput* touch_rc = nullptr);
 
     // Toggle arm cleanly in either gamepad RC mode or libfpv keyboard mode (synthetic Enter pulse)
     void trigger_arm_toggle(bool has_gamepad);

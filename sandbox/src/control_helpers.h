@@ -265,6 +265,9 @@ struct FpvGamepadInput {
     bool  btn_arm    = false; // South (A / Cross)
     bool  btn_beeper = false; // East (B / Circle)
     bool  btn_turtle = false; // North (Y / Triangle)
+    // Touch Mode-2 gimbals (mods/touch-controls): throttle is already non-centering [-1 idle, +1 full]
+    // and all axes are already deadzoned by the touch core, so the mapper passes them straight through.
+    bool  pre_conditioned = false;
 };
 
 struct FpvGamepadRcMapper {
@@ -298,17 +301,20 @@ struct FpvGamepadRcMapper {
         prev_turtle_btn = in.btn_turtle;
 
         float thr = -1.0f;
-        if (non_centering_throttle) {
+        if (in.pre_conditioned) {
+            thr = std::clamp(in.left_y, -1.0f, 1.0f);
+        } else if (non_centering_throttle) {
             thr = std::clamp(in.left_y, -1.0f, 1.0f);
         } else {
             const float pos = std::max(0.0f, apply_deadband(in.left_y, deadband_radius));
             thr = pos * 2.0f - 1.0f; // Center (0) -> -1.0 idle, full up (+1) -> +1.0
         }
 
-        out_ch[0] = apply_deadband(in.right_x, deadband_radius); // Aileron (Roll)
-        out_ch[1] = apply_deadband(in.right_y, deadband_radius); // Elevator (Pitch)
-        out_ch[2] = thr;                                         // Throttle
-        out_ch[3] = apply_deadband(in.left_x,  deadband_radius); // Rudder (Yaw)
+        const float db = in.pre_conditioned ? 0.0f : deadband_radius;
+        out_ch[0] = apply_deadband(in.right_x, db); // Aileron (Roll)
+        out_ch[1] = apply_deadband(in.right_y, db); // Elevator (Pitch)
+        out_ch[2] = thr;                            // Throttle
+        out_ch[3] = apply_deadband(in.left_x,  db); // Rudder (Yaw)
         out_ch[4] = armed ? 1.0f : -1.0f;                        // AUX1: ARM
         out_ch[5] = angle_mode ? 1.0f : -1.0f;                   // AUX2: ANGLE mode
         out_ch[6] = in.btn_beeper ? 1.0f : -1.0f;                // AUX3: BEEPER

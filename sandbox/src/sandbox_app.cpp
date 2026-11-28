@@ -223,7 +223,11 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.show_hud                 = show_hud;
     s.ads_toggle_mode          = ads_toggle_mode;
     s.controller_bypasses_menu = controller_bypasses_menu;
+    s.touch_fps_preset         = static_cast<int>(touch.fps_preset());
     s.touch_look_sens          = touch.look_sensitivity();
+    s.touch_scale              = touch.controls_scale();
+    s.touch_opacity            = touch.opacity();
+    s.touch_left_handed        = touch.left_handed();
 
     s.wa_curve                  = static_cast<int>(wa_player.stick_cfg.curve);
     s.wa_inner_deadzone         = wa_player.stick_cfg.inner_deadzone;
@@ -272,7 +276,11 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     show_hud                 = s.show_hud;
     ads_toggle_mode          = s.ads_toggle_mode;
     controller_bypasses_menu = s.controller_bypasses_menu;
+    touch.set_fps_preset(static_cast<TouchFpsPreset>(std::clamp(s.touch_fps_preset, 0, 1)));
     touch.set_look_sensitivity(s.touch_look_sens);
+    touch.set_controls_scale(s.touch_scale);
+    touch.set_opacity(s.touch_opacity);
+    touch.set_left_handed(s.touch_left_handed);
 
     wa_select_curve(&wa_player.stick_cfg, static_cast<wa_curve_t>(std::clamp(s.wa_curve, 0, WA_CURVE_COUNT - 1)));
     wa_player.stick_cfg.inner_deadzone = std::clamp(s.wa_inner_deadzone, 0.0f, 0.40f);
@@ -585,12 +593,13 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         fps_smoothed = fps_smoothed * 0.92f + (1.0f / real_dt_sec) * 0.08f;
     }
 
-    // Sync touch adapter mode/UI state (treat open libfpv overlay like UI so CLOSE pill never traps touch)
+    // Sync touch adapter mode / UI gate (mods/touch-controls presets: FPS Two-Thumb/Claw, FPV Mode-2)
     touch.set_fpv_mode(fpv_mode);
-    touch.set_ui_open(ui_open || fpv.overlay_is_open());
+    touch.set_ui_open(ui_open);
+    touch.set_overlay_open(fpv.overlay_is_open());
     TouchFrameOutput touch_out{};
     if (touch_controls_enabled) {
-        touch_out = touch.sample_and_consume();
+        touch_out = touch.sample_and_consume(dt);
         if (touch_out.toggle_menu_pressed) {
             if (fpv.overlay_is_open()) {
                 fpv.set_overlay_open(false);
@@ -598,20 +607,28 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
                 ui_open = !ui_open;
                 if (ui_open) fpv.release_all_keys();
             }
-            touch.set_ui_open(ui_open || fpv.overlay_is_open());
+            touch.set_ui_open(ui_open);
+            touch.set_overlay_open(fpv.overlay_is_open());
         }
         if (touch_out.toggle_mode_pressed) {
             toggle_fpv_mode();
             touch.set_fpv_mode(fpv_mode);
         }
         if (touch_out.reset_pressed) {
-            if (fpv_mode) fpv.reset_drone();
-            else reset_player();
+            if (fpv_mode) {
+                fpv.reset_drone();
+                touch.reset_latched(); // Throttle back to idle after a drone reset
+            } else {
+                reset_player();
+            }
         }
         if (touch_out.fpv_cam_pressed && fpv_mode) {
             const int next_v = (static_cast<int>(fpv_cam_view) + 1) % 3;
             fpv_cam_view = static_cast<FpvCamView>(next_v);
             fpv.set_active_mode(true, fpv_cam_view);
+        }
+        if (touch_out.fpv_flight_mode_pressed && fpv_mode) {
+            fpv.ui_angle_mode = !fpv.ui_angle_mode; // Angle <-> Acro
         }
     }
 
@@ -635,6 +652,8 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     const bool allow_touch_gameplay = touch_controls_enabled && routing.allow_kbm;
     float touch_look_dx = 0.0f;
     float touch_look_dy = 0.0f;
+    FpvGamepadInput touch_rc{};
+    bool touch_rc_active = false;
     if (allow_touch_gameplay) {
         if (!fpv_mode) {
             in.move_right   = std::clamp(in.move_right + touch_out.move_x, -1.0f, 1.0f);
@@ -646,18 +665,21 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             in.dash_pressed   = in.dash_pressed   || touch_out.dash_pressed;
             in.fire_held      = in.fire_held      || touch_out.fire_held;
             in.fire_pressed   = in.fire_pressed   || touch_out.fire_pressed;
-            in.ads_held       = in.ads_held       || touch_out.ads_held;
+            // Touch ADS is momentary (held + rising edge); ads_toggle_mode below decides hold vs toggle
+            in.ads_held        = in.ads_held        || touch_out.ads_held;
             in.kbm_ads_pressed = in.kbm_ads_pressed || touch_out.ads_pressed;
             in.ads_pressed     = in.ads_pressed     || touch_out.ads_pressed;
-            touch_look_dx     = touch_out.look_dx_deg;
-            touch_look_dy     = touch_out.look_dy_deg;
+            touch_look_dx = touch_out.look_dx_deg;
+            touch_look_dy = touch_out.look_dy_deg;
         } else if (!input.has_gamepad()) {
-            // Feed virtual Mode-2 touch gimbals + ARM switch into FpvGamepadRcMapper
-            in.left_stick_x = touch_out.move_x;
-            in.left_stick_y = touch_out.move_y;
-            in.look_stick_x = touch_out.right_stick_x;
-            in.look_stick_y = touch_out.right_stick_y;
-            in.gp_south     = touch_out.fpv_arm_pressed;
+            // Mode-2 gimbals from mods/touch-controls (non-centering throttle, momentary ARM edge)
+            touch_rc.left_x          = touch_out.fpv_yaw;
+            touch_rc.left_y          = touch_out.fpv_throttle;
+            touch_rc.right_x         = touch_out.fpv_roll;
+            touch_rc.right_y         = touch_out.fpv_pitch;
+            touch_rc.btn_arm         = touch_out.fpv_arm_pressed;
+            touch_rc.pre_conditioned = true;
+            touch_rc_active          = true;
         }
     }
 
@@ -732,9 +754,8 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     }
 
     // Update FPV host channel / keyboard arm & reset pulses every frame (gamepad bypasses menu when enabled!)
-    const bool has_rc_source = input.has_gamepad() || (touch_controls_enabled && allow_touch_gameplay);
-    const bool allow_fpv_rc  = fpv_mode && (routing.allow_gamepad || allow_touch_gameplay);
-    fpv.apply_host_controls(in, allow_fpv_rc, has_rc_source, dt);
+    const bool allow_fpv_rc = fpv_mode && (routing.allow_gamepad || allow_touch_gameplay);
+    fpv.apply_host_controls(in, allow_fpv_rc, input.has_gamepad(), dt, touch_rc_active ? &touch_rc : nullptr);
 
     // Tick libfpv every frame so drone state/audio/preview stay live even when standing beside it in FPS mode
     fpv.set_active_mode(fpv_mode, fpv_cam_view);

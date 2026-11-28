@@ -28,7 +28,12 @@ struct SandboxSettings {
 
     // Controls
     bool  controller_bypasses_menu = true;
-    float touch_look_sens          = 220.0f; // deg per full screen-width swipe
+    // Touch controls (mods/touch-controls via TouchInputAdapter)
+    int   touch_fps_preset         = 0;      // 0 = Two-Thumb, 1 = Claw (FPV always uses Mode-2)
+    float touch_look_sens          = 140.0f; // deg of yaw per full short-side swipe (40..400)
+    float touch_scale              = 1.0f;   // 0.7 .. 1.5
+    float touch_opacity            = 0.75f;  // 0.25 .. 1.0
+    bool  touch_left_handed        = false;
 
     // weighty-aim key stick/gyro preferences (sandbox defaults: 0.03 inner, 0.98 outer)
     int   wa_curve                  = static_cast<int>(WA_CURVE_BALANCED);

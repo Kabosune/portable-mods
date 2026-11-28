@@ -749,6 +749,10 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
     src.ads_toggle_mode          = true;
     src.controller_bypasses_menu = false;
     src.touch_look_sens          = 315.0f;
+    src.touch_fps_preset         = 1;
+    src.touch_scale              = 1.35f;
+    src.touch_opacity            = 0.55f;
+    src.touch_left_handed        = true;
     src.wa_curve                 = static_cast<int>(WA_CURVE_CUSTOM2);
     src.wa_inner_deadzone        = 0.05f;
     src.wa_outer_deadzone        = 0.96f;
@@ -795,6 +799,10 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
           dst.ads_toggle_mode == src.ads_toggle_mode &&
           dst.controller_bypasses_menu == src.controller_bypasses_menu &&
           std::fabs(dst.touch_look_sens - src.touch_look_sens) < 0.01f &&
+          dst.touch_fps_preset == src.touch_fps_preset &&
+          std::fabs(dst.touch_scale - src.touch_scale) < 1e-4f &&
+          std::fabs(dst.touch_opacity - src.touch_opacity) < 1e-4f &&
+          dst.touch_left_handed == src.touch_left_handed &&
           dst.wa_curve == src.wa_curve &&
           std::fabs(dst.wa_inner_deadzone - src.wa_inner_deadzone) < 1e-4f &&
           std::fabs(dst.wa_outer_deadzone - src.wa_outer_deadzone) < 1e-4f &&
@@ -929,90 +937,208 @@ static void test_android_gles3_shaders_sensors_and_touch() {
               "Natural-landscape tablet sensor remap applies identity in Landscape and 180-deg flip in LandscapeFlipped");
     }
 
-    // 3. TouchInputAdapter density-independent dp scaling (>= 48dp touch targets on high-DPI phones)
+    // 3. Real mods/touch-controls-backed TouchInputAdapter
+    auto find_btn = [](const sb::TouchInputAdapter& t, tc_action_t a, int nth = 0) -> int {
+        for (int i = 0; i < t.ctx().eff.num_buttons; ++i) {
+            if (t.ctx().eff.buttons[i].action == a && nth-- == 0) return i;
+        }
+        return -1;
+    };
+    auto btn_x = [](const sb::TouchInputAdapter& t, int i) { return t.ctx().eff.buttons[i].pos[0]; };
+    auto btn_y = [](const sb::TouchInputAdapter& t, int i) { return t.ctx().eff.buttons[i].pos[1]; };
+
+    // 3a. >= 48dp touch targets on a high-DPI phone, even at the smallest controls scale
     {
-        sb::TouchInputAdapter hi_dpi{};
-        hi_dpi.set_viewport(2400.0f, 1080.0f);
-        hi_dpi.set_display_scale(2.75f);
-        const sb::TouchOverlayVisuals hv = hi_dpi.visuals();
-        const float pill_h_px = hv.top_pills[0].half_h * 2.0f;
-        const float sm_btn_d_px = hv.buttons[1].radius * 2.0f;
-        CHECK(pill_h_px >= 48.0f * 2.75f - 0.5f && sm_btn_d_px >= 48.0f * 2.75f - 0.5f &&
-              hi_dpi.top_pills_bottom_y() > pill_h_px,
-              "TouchInputAdapter sizes top pills and action buttons to >= 48dp on high-DPI Android phones");
+        sb::TouchInputAdapter hi{};
+        hi.set_viewport(2400.0f, 1080.0f);
+        hi.set_display_scale(2.75f);
+        hi.set_controls_scale(0.7f);
+        bool all_big = true;
+        int pills = 0;
+        float pill_px[3] = {0, 0, 0}, pill_rx[3] = {0, 0, 0};
+        for (int mode = 0; mode < 2; ++mode) {
+            hi.set_fpv_mode(mode == 1);
+            tc_draw_list_t dl{};
+            hi.build_draw_list(&dl);
+            for (int i = 0; i < dl.count; ++i) {
+                const tc_draw_item_t& it = dl.items[i];
+                if (it.kind != TC_DRAW_BUTTON) continue;
+                if (std::min(it.prx, it.pry) * 2.0f < 48.0f * 2.75f - 0.5f) all_big = false;
+                if (mode == 0 && sb::TouchInputAdapter::is_utility_action(it.action) && pills < 3) {
+                    pill_px[pills] = it.px;
+                    pill_rx[pills] = it.prx;
+                    pills++;
+                }
+            }
+        }
+        bool no_overlap = pills == 3;
+        for (int a = 0; a < pills; ++a)
+            for (int b = a + 1; b < pills; ++b)
+                if (std::fabs(pill_px[a] - pill_px[b]) < pill_rx[a] + pill_rx[b]) no_overlap = false;
+        CHECK(all_big && no_overlap && hi.top_pills_bottom_y() >= 48.0f * 2.75f - 0.5f,
+              "TouchInputAdapter (mods/touch-controls) keeps every button & Reset/Mode/Menu pill >= 48dp without overlap");
     }
 
-    // 3. TouchInputAdapter multi-touch, FPS look/buttons, top utility pills, menu pass-through, FPV Mode-2, and clear_all
+    // 3b. FPS Two-Thumb: floating move stick + look pad (radians -> degrees) + drag-to-aim Fire + momentary ADS
     {
-        sb::TouchInputAdapter touch{};
-        touch.set_viewport(1280.0f, 720.0f);
-        touch.set_look_sensitivity(240.0f);
+        sb::TouchInputAdapter t{};
+        t.set_viewport(1280.0f, 720.0f);
+        t.set_look_sensitivity(140.0f);
+        const float sx = 1280.0f / 720.0f;
+        CHECK(t.active_preset() == TC_PRESET_FPS_TWO_THUMB && find_btn(t, sb::kTouchActionDash) >= 0,
+              "TouchInputAdapter defaults to TC_PRESET_FPS_TWO_THUMB with sandbox Dash button");
 
-        const sb::TouchOverlayVisuals vis = touch.visuals();
-        CHECK(vis.left_stick.visible && !vis.right_stick.visible &&
-              vis.buttons.size() == 5 && vis.top_pills.size() == 3,
-              "TouchInputAdapter builds FPS layout with left stick, 5 action buttons, and 3 top utility pills");
+        const int fire = find_btn(t, TC_ACTION_FIRE);
+        const bool c1 = t.on_finger_down(101, 0.16f, 0.72f);
+        t.on_finger_motion(101, 0.21f, 0.62f);
+        const bool c2 = t.on_finger_down(102, 0.60f, 0.30f);
+        t.on_finger_motion(102, 0.65f, 0.25f);
+        const bool c3 = t.on_finger_down(103, btn_x(t, fire), btn_y(t, fire));
+        const sb::TouchFrameOutput f1 = t.sample_and_consume(1.0f / 60.0f);
+        const float expect_dx = 0.05f * sx * 140.0f;
+        CHECK(c1 && c2 && c3 && t.active_finger_count() == 3 &&
+              f1.move_x > 0.1f && f1.move_y > 0.2f && std::hypot(f1.move_x, f1.move_y) <= 1.001f &&
+              std::fabs(f1.look_dx_deg - expect_dx) < expect_dx * 0.05f && f1.look_dy_deg > 0.0f &&
+              f1.fire_held && f1.fire_pressed,
+              "Two-Thumb: move stick + look pad (tc radians -> degrees x touch_look_sens) + Fire tracked simultaneously");
 
-        // Finger 1: Left stick pushed forward-right; Finger 2: Right drag pad swiping right & up; Finger 3: Fire button
-        const float ls_nx = vis.left_stick.center_x / 1280.0f;
-        const float ls_ny = vis.left_stick.center_y / 720.0f;
-        const float fire_nx = vis.buttons[0].cx / 1280.0f;
-        const float fire_ny = vis.buttons[0].cy / 720.0f;
+        t.on_finger_up(102, 0.65f, 0.25f);
+        t.sample_and_consume(1.0f / 60.0f);
+        t.on_finger_motion(103, btn_x(t, fire) + 0.03f, btn_y(t, fire) - 0.02f);
+        const sb::TouchFrameOutput f2 = t.sample_and_consume(1.0f / 60.0f);
+        CHECK(f2.fire_held && !f2.fire_pressed && f2.look_dx_deg > 1.0f && f2.look_dy_deg > 0.0f,
+              "Two-Thumb drag-to-aim: dragging the finger holding Fire keeps firing and aims");
 
-        const bool c1 = touch.on_finger_down(101, ls_nx, ls_ny);
-        touch.on_finger_motion(101, ls_nx + 0.08f, ls_ny - 0.12f, 0.08f, -0.12f);
+        t.on_finger_up(103, btn_x(t, fire), btn_y(t, fire));
+        const int ads = find_btn(t, TC_ACTION_ALT_FIRE);
+        t.on_finger_down(110, btn_x(t, ads), btn_y(t, ads));
+        const sb::TouchFrameOutput a1 = t.sample_and_consume(1.0f / 60.0f);
+        t.on_finger_up(110, btn_x(t, ads), btn_y(t, ads));
+        const sb::TouchFrameOutput a2 = t.sample_and_consume(1.0f / 60.0f);
+        t.on_finger_down(111, btn_x(t, ads), btn_y(t, ads));
+        const sb::TouchFrameOutput a3 = t.sample_and_consume(1.0f / 60.0f);
+        t.on_finger_up(111, btn_x(t, ads), btn_y(t, ads));
+        CHECK(a1.ads_held && a1.ads_pressed && !a2.ads_held && a3.ads_held && a3.ads_pressed,
+              "Touch ADS is momentary (held + edge) so SandboxApp ads_toggle_mode never double-toggles");
+    }
 
-        const bool c2 = touch.on_finger_down(102, 0.60f, 0.45f);
-        touch.on_finger_motion(102, 0.70f, 0.40f, 0.10f, -0.05f);
+    // 3c. FPS Claw preset + 3d. ui_open / libfpv overlay pills-only gate
+    {
+        sb::TouchInputAdapter t{};
+        t.set_viewport(1280.0f, 720.0f);
+        t.set_fps_preset(sb::TouchFpsPreset::Claw);
+        const int fire_idx = find_btn(t, TC_ACTION_FIRE, 0);
+        const int fire2    = find_btn(t, TC_ACTION_FIRE, 1);
+        const bool claimed = fire_idx >= 0 && t.on_finger_down(301, btn_x(t, fire_idx), btn_y(t, fire_idx));
+        const sb::TouchFrameOutput cf = t.sample_and_consume(1.0f / 60.0f);
+        CHECK(t.active_preset() == TC_PRESET_FPS_CLAW && fire2 >= 0 && btn_x(t, fire_idx) < 0.2f &&
+              btn_y(t, fire_idx) < 0.4f && claimed && cf.fire_held,
+              "FPS Claw preset: upper-left index-finger Fire + right-thumb fallback Fire");
+        t.clear_all();
 
-        const bool c3 = touch.on_finger_down(103, fire_nx, fire_ny);
+        t.set_fps_preset(sb::TouchFpsPreset::TwoThumb);
+        t.set_ui_open(true);
+        const int menu  = find_btn(t, TC_ACTION_MENU);
+        const int reset = find_btn(t, TC_ACTION_RESET);
+        const bool stick_blocked = !t.on_finger_down(401, 0.20f, 0.70f);
+        const bool look_blocked  = !t.on_finger_down(402, 0.60f, 0.50f);
+        const bool menu_ok = t.on_finger_down(403, btn_x(t, menu), btn_y(t, menu));
+        const sb::TouchFrameOutput g1 = t.sample_and_consume(1.0f / 60.0f);
+        tc_draw_list_t ui_dl{};
+        t.build_draw_list(&ui_dl);
+        bool only_pills = ui_dl.count == 3;
+        for (int i = 0; i < ui_dl.count; ++i)
+            if (!sb::TouchInputAdapter::is_utility_action(ui_dl.items[i].action)) only_pills = false;
+        CHECK(stick_blocked && look_blocked && menu_ok && g1.toggle_menu_pressed && only_pills &&
+              std::strcmp(t.ctx().eff.buttons[menu].label, "Close") == 0 &&
+              std::fabs(g1.move_x) < 1e-6f && std::fabs(g1.look_dx_deg) < 1e-6f,
+              "ui_open gate: only Reset/Mode/Close pills are claimed & drawn; every other touch reaches ImGui");
+        t.on_finger_up(403);
+        t.set_ui_open(false);
+        t.set_overlay_open(true);
+        const bool reset_blocked = !t.on_finger_down(404, btn_x(t, reset), btn_y(t, reset));
+        const bool close_ok = t.on_finger_down(405, btn_x(t, menu), btn_y(t, menu));
+        tc_draw_list_t ov_dl{};
+        t.build_draw_list(&ov_dl);
+        CHECK(reset_blocked && close_ok && ov_dl.count == 1 && ov_dl.items[0].action == TC_ACTION_MENU,
+              "libfpv overlay gate: only the CLOSE pill stays reachable and drawn");
+    }
 
-        const sb::TouchFrameOutput tf1 = touch.sample_and_consume();
-        CHECK(c1 && c2 && c3 && touch.active_finger_count() == 3 &&
-              tf1.move_x > 0.2f && tf1.move_y > 0.2f &&
-              std::hypot(tf1.move_x, tf1.move_y) <= 1.001f &&
-              tf1.look_dx_deg > 10.0f && tf1.look_dy_deg > 5.0f &&
-              tf1.fire_held && tf1.fire_pressed,
-              "TouchInputAdapter tracks simultaneous move stick, look drag (+right/+up), and fire button");
+    // 3e. FPV Mode-2: floating non-centering throttle, self-centering pitch/roll, momentary ARM -> RC mapper
+    {
+        sb::TouchInputAdapter t{};
+        t.set_viewport(1280.0f, 720.0f);
+        t.set_fpv_mode(true);
+        const sb::TouchFrameOutput idle = t.sample_and_consume(1.0f / 60.0f);
+        t.on_finger_down(501, 0.20f, 0.70f);
+        t.on_finger_motion(501, 0.20f, 0.45f);
+        t.on_finger_down(502, 0.80f, 0.60f);
+        t.on_finger_motion(502, 0.85f, 0.52f);
+        const sb::TouchFrameOutput held = t.sample_and_consume(1.0f / 60.0f);
+        t.on_finger_up(501, 0.20f, 0.45f);
+        t.on_finger_up(502, 0.85f, 0.52f);
+        const sb::TouchFrameOutput rel = t.sample_and_consume(1.0f / 60.0f);
+        CHECK(t.active_preset() == TC_PRESET_FPV_MODE_2 && std::fabs(idle.fpv_throttle + 1.0f) < 1e-4f &&
+              held.fpv_throttle > -0.5f && held.fpv_roll > 0.1f && held.fpv_pitch > 0.1f &&
+              std::fabs(rel.fpv_throttle - held.fpv_throttle) < 1e-4f &&
+              std::fabs(rel.fpv_roll) < 1e-5f && std::fabs(rel.fpv_pitch) < 1e-5f,
+              "FPV Mode-2: floating throttle holds on release (non-centering) while pitch/roll self-center");
 
-        // Next sample without new motion resets deltas & rising edges while keeping held states
-        const sb::TouchFrameOutput tf2 = touch.sample_and_consume();
-        CHECK(std::fabs(tf2.look_dx_deg) < 1e-5f && std::fabs(tf2.look_dy_deg) < 1e-5f &&
-              tf2.fire_held && !tf2.fire_pressed,
-              "TouchInputAdapter consumes per-frame look deltas and rising-edge presses cleanly");
+        const int arm = find_btn(t, TC_ACTION_ARM);
+        t.on_finger_down(503, btn_x(t, arm), btn_y(t, arm));
+        const sb::TouchFrameOutput arm1 = t.sample_and_consume(1.0f / 60.0f);
+        const sb::TouchFrameOutput arm2 = t.sample_and_consume(1.0f / 60.0f);
+        t.on_finger_up(503);
 
-        // Tapping top-right MENU pill triggers toggle_menu_pressed
-        const float menu_nx = vis.top_pills[0].cx / 1280.0f;
-        const float menu_ny = vis.top_pills[0].cy / 720.0f;
-        touch.on_finger_down(104, menu_nx, menu_ny);
-        const sb::TouchFrameOutput tf_menu = touch.sample_and_consume();
-        CHECK(tf_menu.toggle_menu_pressed, "Tapping always-reachable top-right MENU pill triggers menu toggle");
+        sb::FpvGamepadRcMapper mapper{};
+        float ch[10] = {};
+        sb::FpvGamepadInput gp{};
+        gp.left_y = rel.fpv_throttle;
+        gp.btn_arm = arm1.fpv_arm_pressed;
+        gp.pre_conditioned = true;
+        mapper.map_channels(gp, true, true, ch);
+        gp.btn_arm = arm2.fpv_arm_pressed;
+        mapper.map_channels(gp, true, true, ch);
+        CHECK(arm1.fpv_arm_pressed && !arm2.fpv_arm_pressed && mapper.armed &&
+              std::fabs(ch[2] - rel.fpv_throttle) < 1e-5f && ch[4] > 0.5f,
+              "Momentary touch ARM edge toggles arm once; pre-conditioned throttle passes straight to RC channel");
 
-        // Opening menu clears active gameplay fingers and lets non-pill touches pass through to ImGui
-        touch.set_ui_open(true);
-        const bool pass_through = !touch.on_finger_down(105, 0.35f, 0.50f);
-        const bool close_claimed = touch.on_finger_down(106, menu_nx, menu_ny);
-        const sb::TouchFrameOutput tf_close = touch.sample_and_consume();
-        CHECK(pass_through && close_claimed && tf_close.toggle_menu_pressed,
-              "When Tuning Panel is open, non-pill touches pass through to ImGui while CLOSE pill stays clickable");
+        t.reset_latched();
+        const sb::TouchFrameOutput after_reset = t.sample_and_consume(1.0f / 60.0f);
+        CHECK(std::fabs(after_reset.fpv_throttle + 1.0f) < 1e-4f && t.active_finger_count() == 0,
+              "reset_latched() returns the non-centering throttle to idle (-1) after a drone reset");
+    }
 
-        // FPV Mode-2 dual touch sticks + ARM button + clear_all safety
-        touch.set_ui_open(false);
-        touch.set_fpv_mode(true);
-        const sb::TouchOverlayVisuals fpv_vis = touch.visuals();
-        const float rs_nx = fpv_vis.right_stick.center_x / 1280.0f;
-        const float rs_ny = fpv_vis.right_stick.center_y / 720.0f;
-        touch.on_finger_down(201, rs_nx, rs_ny);
-        touch.on_finger_motion(201, rs_nx + 0.05f, rs_ny - 0.05f, 0.05f, -0.05f);
-        const sb::TouchFrameOutput tf_fpv = touch.sample_and_consume();
-        CHECK(fpv_vis.right_stick.visible && tf_fpv.right_stick_x > 0.2f && tf_fpv.right_stick_y > 0.2f,
-              "TouchInputAdapter FPV mode provides Mode-2 right gimbal stick outputs");
+    // 3f. Scale / opacity / left-handed mirror settings flow into tc_set_settings
+    {
+        sb::TouchInputAdapter t{};
+        t.set_viewport(1280.0f, 720.0f);
+        const int fire = find_btn(t, TC_ACTION_FIRE);
+        const float base_x = btn_x(t, fire);
+        const float base_r = t.ctx().eff.buttons[fire].radius;
+        t.set_left_handed(true);
+        t.set_controls_scale(1.5f);
+        t.set_opacity(0.40f);
+        tc_draw_list_t dl{};
+        t.build_draw_list(&dl);
+        bool alpha_ok = dl.count > 0;
+        for (int i = 0; i < dl.count; ++i)
+            if (dl.items[i].alpha > 0.40f + 1e-4f) alpha_ok = false;
+        const float mirrored_x = btn_x(t, find_btn(t, TC_ACTION_FIRE));
+        t.set_controls_scale(9.0f);
+        t.set_opacity(0.0f);
+        t.set_look_sensitivity(10000.0f);
+        CHECK(std::fabs(mirrored_x - (1.0f - base_x)) < 0.02f &&
+              t.ctx().eff.buttons[find_btn(t, TC_ACTION_FIRE)].radius > base_r * 1.4f && alpha_ok &&
+              std::fabs(t.controls_scale() - 1.5f) < 1e-5f && std::fabs(t.opacity() - 0.25f) < 1e-5f &&
+              std::fabs(t.look_sensitivity() - sb::TouchInputAdapter::kMaxLookSensDeg) < 1e-3f,
+              "Left-handed mirror, controls scale, opacity & look sens apply to tc settings and clamp to UI ranges");
 
-        touch.clear_all();
-        const sb::TouchFrameOutput tf_cleared = touch.sample_and_consume();
-        CHECK(touch.active_finger_count() == 0 && !tf_cleared.fire_held &&
-              std::fabs(tf_cleared.move_x) < 1e-5f && std::fabs(tf_cleared.right_stick_x) < 1e-5f,
-              "TouchInputAdapter::clear_all clears all active fingers and outputs (no stuck touch on background)");
+        t.on_finger_down(601, 0.80f, 0.70f);
+        t.clear_all();
+        const sb::TouchFrameOutput cl = t.sample_and_consume(1.0f / 60.0f);
+        CHECK(t.active_finger_count() == 0 && !cl.fire_held && std::fabs(cl.move_x) < 1e-6f,
+              "TouchInputAdapter::clear_all (tc_reset_all) releases every finger on background / focus loss");
     }
 }
 

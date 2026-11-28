@@ -426,7 +426,18 @@ int main(int argc, char** argv) {
             std::lock_guard<std::mutex> lock(lifecycle_mtx);
             app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
             app.touch.set_display_scale(std::max(1.0f, cur_ui_scale));
-            app.touch.set_ui_open(app.ui_open || app.fpv.overlay_is_open());
+            app.touch.set_ui_open(app.ui_open);
+            app.touch.set_overlay_open(app.fpv.overlay_is_open());
+            // Display cutout / rounded-corner safe area -> tc_settings_t safe_* fractions
+            SDL_Rect safe{};
+            if (cur_win_w > 0 && cur_win_h > 0 && SDL_GetWindowSafeArea(window, &safe) && safe.w > 0 && safe.h > 0) {
+                const float fw = static_cast<float>(cur_win_w);
+                const float fh = static_cast<float>(cur_win_h);
+                app.touch.set_safe_area(static_cast<float>(safe.x) / fw,
+                                        static_cast<float>(cur_win_w - safe.x - safe.w) / fw,
+                                        static_cast<float>(safe.y) / fh,
+                                        static_cast<float>(cur_win_h - safe.y - safe.h) / fh);
+            }
             app.input.set_display_orientation(
                 SDL_GetNaturalDisplayOrientation(disp_id),
                 SDL_GetCurrentDisplayOrientation(disp_id));
@@ -466,7 +477,7 @@ int main(int argc, char** argv) {
                         app.touch.on_finger_motion(fid, e.tfinger.x, e.tfinger.y, e.tfinger.dx, e.tfinger.dy);
                         if (!overlay_or_ui || touch_mouse_suppressed) continue;
                     } else if (e.type == SDL_EVENT_FINGER_UP) {
-                        app.touch.on_finger_up(fid);
+                        app.touch.on_finger_up(fid, e.tfinger.x, e.tfinger.y);
                         if (!overlay_or_ui || touch_mouse_suppressed) continue;
                     } else if (e.type == SDL_EVENT_FINGER_CANCELED) {
                         app.touch.on_finger_cancel(fid);

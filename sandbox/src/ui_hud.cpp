@@ -3,6 +3,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 
@@ -240,7 +241,8 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     const float h = static_cast<float>(win_h);
     const float aspect = w / std::max(1.0f, h);
 
-    // 1. Top-left compact status bar
+    // 1. Top-left compact status bar (centered under the touch pills when touch controls are on)
+    float touch_status_bottom = 0.0f;
     {
         char line1[192];
         if (!app.fpv_mode) {
@@ -283,9 +285,13 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             std::snprintf(line2, sizeof(line2),
                           "Tab/Esc/Start: Tuning UI  |  F: FPV Drone  |  R: Reset  |  F11: Fullscreen  |  F1: HUD");
         }
-        const float max_box_w = app.touch_controls_enabled ? std::max(220.0f, w * 0.56f) : (w - 28.0f);
+        // Touch overlay: centered just below the Reset / Mode / Menu pills (free of every preset's buttons)
+        const float max_box_w = app.touch_controls_enabled ? std::max(220.0f, w * 0.42f) : (w - 28.0f);
         const float box_w = std::min(max_box_w, std::max(ImGui::CalcTextSize(line1).x, ImGui::CalcTextSize(line2).x) + 24.0f);
-        const ImVec2 p0(14.0f, 14.0f);
+        const ImVec2 p0 = app.touch_controls_enabled
+            ? ImVec2((w - box_w) * 0.5f, app.touch.top_pills_bottom_y() + 8.0f * std::max(1.0f, app.ui_layout_scale))
+            : ImVec2(14.0f, 14.0f);
+        touch_status_bottom = p0.y + ImGui::GetTextLineHeight() * 2.0f + 22.0f;
         const ImVec2 p1(p0.x + box_w, p0.y + ImGui::GetTextLineHeight() * 2.0f + 22.0f);
         dl->AddRectFilled(p0, p1, IM_COL32(14, 18, 24, 195), 6.0f);
         dl->AddRect(p0, p1, IM_COL32(90, 120, 155, 165), 6.0f);
@@ -308,9 +314,9 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           app.aim_stats.best_streak);
             const float sw = std::max(ImGui::CalcTextSize(st1).x, ImGui::CalcTextSize(st2).x) + 24.0f;
             const float s  = std::max(1.0f, app.ui_layout_scale);
-            const float top_y = app.touch_controls_enabled ? (app.touch.top_pills_bottom_y() + 10.0f * s) : 14.0f;
-            const ImVec2 sp0(w - sw - 14.0f, top_y);
-            const ImVec2 sp1(w - 14.0f, top_y + ImGui::GetTextLineHeight() * 2.0f + 22.0f);
+            const float top_y = app.touch_controls_enabled ? (touch_status_bottom + 8.0f * s) : 14.0f;
+            const ImVec2 sp0 = app.touch_controls_enabled ? ImVec2((w - sw) * 0.5f, top_y) : ImVec2(w - sw - 14.0f, top_y);
+            const ImVec2 sp1(sp0.x + sw, top_y + ImGui::GetTextLineHeight() * 2.0f + 22.0f);
             dl->AddRectFilled(sp0, sp1, IM_COL32(14, 18, 24, 195), 6.0f);
             dl->AddRect(sp0, sp1, IM_COL32(130, 165, 110, 175), 6.0f);
             dl->AddText(ImVec2(sp0.x + 12.0f, sp0.y + 8.0f), IM_COL32(230, 252, 212, 255), st1);
@@ -448,64 +454,83 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     }
 }
 
+static ImU32 touch_col(int r, int g, int b, float a) {
+    return IM_COL32(r, g, b, static_cast<int>(std::clamp(a, 0.0f, 1.0f) * 255.0f + 0.5f));
+}
+
+// Renders mods/touch-controls tc_build_draw_list() items at their exact pixel geometry.
 static void draw_touch_overlay(const SandboxApp& app) {
     if (!app.touch_controls_enabled) return;
 
-    const bool fpv_ov = app.fpv.overlay_is_open();
-    const TouchOverlayVisuals v = app.touch.visuals();
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    tc_draw_list_t list{};
+    app.touch.build_draw_list(&list); // Already gated: pills only while the Tuning Panel / libfpv overlay is open
+    if (list.count <= 0) return;
 
-    auto draw_stick = [&](const TouchStickVisual& s) {
-        if (!s.visible || fpv_ov) return;
-        const ImVec2 c(s.center_x, s.center_y);
-        const ImVec2 k(s.knob_x, s.knob_y);
-        const ImU32 bg     = s.active ? IM_COL32(18, 26, 38, 125) : IM_COL32(14, 20, 28, 85);
-        const ImU32 ring   = s.active ? IM_COL32(110, 205, 255, 220) : IM_COL32(190, 215, 240, 145);
-        const ImU32 knob_f = s.active ? IM_COL32(110, 215, 255, 205) : IM_COL32(220, 234, 248, 140);
-        dl->AddCircleFilled(c, s.radius, bg, 40);
-        dl->AddCircle(c, s.radius, ring, 40, 2.2f);
-        dl->AddCircleFilled(k, s.radius * 0.36f, knob_f, 28);
-        dl->AddCircle(k, s.radius * 0.36f, IM_COL32(255, 255, 255, 210), 28, 1.8f);
-        if (s.label && s.label[0] != '\0') {
-            const ImVec2 ts = ImGui::CalcTextSize(s.label);
-            dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y + s.radius + 4.0f), IM_COL32(220, 236, 250, 190), s.label);
+    ImDrawList* dl   = ImGui::GetForegroundDrawList();
+    ImFont* font     = ImGui::GetFont();
+    const float base_font = ImGui::GetFontSize();
+
+    auto draw_label = [&](const tc_draw_item_t& it, float a) {
+        if (it.label[0] == '\0') return;
+        float fs = std::min(base_font, std::max(10.0f, it.pry * 0.62f));
+        ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, it.label);
+        const float max_w = it.prx * 1.75f;
+        if (ts.x > max_w && ts.x > 0.0f) {
+            fs *= max_w / ts.x;
+            ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, it.label);
         }
+        const ImVec2 pos(it.px - ts.x * 0.5f, it.py - ts.y * 0.5f);
+        dl->AddText(font, fs, ImVec2(pos.x + 1.0f, pos.y + 1.0f), touch_col(0, 0, 0, 0.75f), it.label);
+        dl->AddText(font, fs, pos, touch_col(250, 252, 255, std::clamp(a + 0.45f, 0.9f, 1.0f)), it.label);
     };
 
-    auto draw_btn = [&](const TouchButtonVisual& b) {
-        const ImU32 fill = b.pressed
-            ? (b.accent ? IM_COL32(245, 120, 56, 225) : IM_COL32(95, 195, 255, 215))
-            : (b.accent ? IM_COL32(196, 76, 44, 155)  : IM_COL32(20, 28, 40, 155));
-        const ImU32 border = b.pressed
-            ? IM_COL32(255, 255, 255, 245)
-            : (b.accent ? IM_COL32(255, 170, 118, 225) : IM_COL32(160, 195, 232, 195));
+    for (int i = 0; i < list.count; ++i) {
+        const tc_draw_item_t& it = list.items[i];
+        const float a = std::clamp(it.alpha, 0.0f, 1.0f);
+        const ImVec2 c(it.px, it.py);
+        const float r = std::max(1.0f, it.prx);
 
-        if (b.is_pill) {
-            const ImVec2 p0(b.cx - b.half_w, b.cy - b.half_h);
-            const ImVec2 p1(b.cx + b.half_w, b.cy + b.half_h);
-            dl->AddRectFilled(p0, p1, fill, 10.0f);
-            dl->AddRect(p0, p1, border, 10.0f, 0, 2.0f);
-        } else {
-            dl->AddCircleFilled(ImVec2(b.cx, b.cy), b.radius, fill, 32);
-            dl->AddCircle(ImVec2(b.cx, b.cy), b.radius, border, 32, 2.2f);
+        switch (it.kind) {
+        case TC_DRAW_STICK_BASE:
+            dl->AddCircleFilled(c, r, touch_col(14, 20, 28, (it.active ? 0.50f : 0.32f) * a), 48);
+            dl->AddCircle(c, r, it.active ? touch_col(110, 205, 255, a) : touch_col(190, 215, 240, 0.75f * a), 48,
+                          std::max(2.0f, r * 0.025f));
+            break;
+        case TC_DRAW_STICK_RING:
+            dl->AddCircle(c, r, it.active ? touch_col(255, 196, 92, 0.95f * a) : touch_col(190, 215, 240, 0.30f * a),
+                          48, std::max(1.5f, r * 0.015f));
+            break;
+        case TC_DRAW_STICK_KNOB:
+            dl->AddCircleFilled(c, r, it.active ? touch_col(110, 215, 255, 0.90f * a) : touch_col(220, 234, 248, 0.60f * a), 32);
+            dl->AddCircle(c, r, touch_col(255, 255, 255, 0.85f * a), 32, std::max(1.5f, r * 0.05f));
+            break;
+        case TC_DRAW_TOUCH:
+            dl->AddCircle(c, r, touch_col(255, 255, 255, 0.55f * a), 32, 2.0f);
+            dl->AddCircleFilled(c, r * 0.25f, touch_col(255, 255, 255, 0.35f * a), 16);
+            break;
+        case TC_DRAW_BUTTON: {
+            const bool accent = it.action == TC_ACTION_FIRE || it.action == TC_ACTION_ARM || it.action == TC_ACTION_MENU;
+            const ImU32 fill = it.active
+                ? (accent ? touch_col(245, 120, 56, 0.92f * a) : touch_col(95, 195, 255, 0.88f * a))
+                : (accent ? touch_col(196, 76, 44, 0.80f * a)  : touch_col(20, 28, 40, 0.78f * a));
+            const ImU32 border = it.active ? touch_col(255, 255, 255, a)
+                                           : (accent ? touch_col(255, 170, 118, 0.92f * a) : touch_col(160, 195, 232, 0.80f * a));
+            if (it.shape == TC_SHAPE_RRECT) {
+                const ImVec2 p0(it.px - it.prx, it.py - it.pry);
+                const ImVec2 p1(it.px + it.prx, it.py + it.pry);
+                const float rounding = std::min(it.pcorner, std::min(it.prx, it.pry));
+                dl->AddRectFilled(p0, p1, fill, rounding);
+                dl->AddRect(p0, p1, border, rounding, 0, 2.0f);
+            } else {
+                dl->AddCircleFilled(c, r, fill, 40);
+                dl->AddCircle(c, r, border, 40, std::max(2.0f, r * 0.03f));
+            }
+            draw_label(it, a);
+            break;
         }
-        if (b.label && b.label[0] != '\0') {
-            const ImVec2 ts = ImGui::CalcTextSize(b.label);
-            dl->AddText(ImVec2(b.cx - ts.x * 0.5f, b.cy - ts.y * 0.5f), IM_COL32(246, 250, 255, 245), b.label);
+        default:
+            break;
         }
-    };
-
-    draw_stick(v.left_stick);
-    draw_stick(v.right_stick);
-    if (!fpv_ov) {
-        for (const auto& b : v.buttons) {
-            draw_btn(b);
-        }
-    }
-    // Always draw top utility pills (including CLOSE when Tuning Panel or libfpv overlay is open)
-    for (const auto& p : v.top_pills) {
-        if (fpv_ov && p.id != TouchButtonId::ToggleMenu) continue;
-        draw_btn(p);
     }
 }
 
@@ -634,10 +659,43 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                                   "continue controlling FPS/FPV live while mouse & keyboard drive UI.");
             }
             ImGui::Checkbox("Touch Controls Overlay", &app.touch_controls_enabled);
-            if (app.touch_controls_enabled) {
+#if defined(__ANDROID__)
+            const bool show_touch_section = true;
+#else
+            const bool show_touch_section = app.touch_controls_enabled;
+#endif
+            if (show_touch_section && ImGui::CollapsingHeader("Touch Controls (mods/touch-controls)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                int preset = static_cast<int>(app.touch.fps_preset());
+                const char* preset_names[] = {
+                    touch_fps_preset_name(TouchFpsPreset::TwoThumb),
+                    touch_fps_preset_name(TouchFpsPreset::Claw),
+                };
+                if (ImGui::Combo("FPS Touch Preset", &preset, preset_names, 2)) {
+                    app.touch.set_fps_preset(static_cast<TouchFpsPreset>(preset));
+                }
+                ImGui::TextDisabled("FPV Drone mode always uses Mode-2 dual gimbals (active: %s)",
+                                    tc_preset_name(app.touch.active_preset()));
+
                 float tsens = app.touch.look_sensitivity();
-                if (ImGui::SliderFloat("Touch Look Sens", &tsens, 60.0f, 540.0f, "%.0f deg/scr")) {
+                if (ImGui::SliderFloat("Touch Look Sens", &tsens, TouchInputAdapter::kMinLookSensDeg,
+                                       TouchInputAdapter::kMaxLookSensDeg, "%.0f deg/swipe")) {
                     app.touch.set_look_sensitivity(tsens);
+                }
+                float tscale = app.touch.controls_scale();
+                if (ImGui::SliderFloat("Touch Controls Scale", &tscale, 0.7f, 1.5f, "%.2fx")) {
+                    app.touch.set_controls_scale(tscale);
+                }
+                float topa = app.touch.opacity();
+                if (ImGui::SliderFloat("Touch Controls Opacity", &topa, 0.25f, 1.0f, "%.2f")) {
+                    app.touch.set_opacity(topa);
+                }
+                bool lefty = app.touch.left_handed();
+                if (ImGui::Checkbox("Left-Handed Mirror", &lefty)) {
+                    app.touch.set_left_handed(lefty);
+                }
+                bool phone_gyro = app.wa_player.gyro_cfg.mode != WA_GYRO_OFF;
+                if (ImGui::Checkbox("Phone Gyro Aim", &phone_gyro)) {
+                    app.wa_player.gyro_cfg.mode = phone_gyro ? WA_GYRO_ALWAYS : WA_GYRO_OFF;
                 }
             }
 
