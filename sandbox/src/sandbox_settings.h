@@ -43,6 +43,7 @@ struct SandboxSettings {
     float wa_vertical_sens          = 0.80f;
     float wa_full_stick_deg_per_sec = 210.0f;
     int   wa_gyro_mode              = static_cast<int>(WA_GYRO_OFF);
+    int   wa_gyro_space             = static_cast<int>(WA_GYRO_SPACE_PLAYER);
     float wa_gyro_sensitivity       = 2.5f;
 
     // Active presets & physics rate

@@ -73,6 +73,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "wa_vertical_sens=" << s.wa_vertical_sens << "\n";
     oss << "wa_full_stick_deg_per_sec=" << s.wa_full_stick_deg_per_sec << "\n";
     oss << "wa_gyro_mode=" << s.wa_gyro_mode << "\n";
+    oss << "wa_gyro_space=" << s.wa_gyro_space << "\n";
     oss << "wa_gyro_sensitivity=" << s.wa_gyro_sensitivity << "\n\n";
 
     oss << "[presets]\n";
@@ -144,6 +145,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "wa_vertical_sens")          { s.wa_vertical_sens = parse_float(val, s.wa_vertical_sens, 0.25f, 2.00f); parsed_keys++; }
         else if (key == "wa_full_stick_deg_per_sec") { s.wa_full_stick_deg_per_sec = parse_float(val, s.wa_full_stick_deg_per_sec, 60.0f, 450.0f); parsed_keys++; }
         else if (key == "wa_gyro_mode")              { s.wa_gyro_mode = parse_int(val, s.wa_gyro_mode, 0, WA_GYRO_COUNT - 1); parsed_keys++; }
+        else if (key == "wa_gyro_space")             { s.wa_gyro_space = parse_int(val, s.wa_gyro_space, 0, WA_GYRO_SPACE_COUNT - 1); parsed_keys++; }
         else if (key == "wa_gyro_sensitivity")       { s.wa_gyro_sensitivity = parse_float(val, s.wa_gyro_sensitivity, 0.1f, 20.0f); parsed_keys++; }
         else if (key == "qm_preset")                 { s.qm_preset = parse_int(val, s.qm_preset, 0, QM_PRESET_COUNT - 1); parsed_keys++; }
         else if (key == "physics_tick_hz") {

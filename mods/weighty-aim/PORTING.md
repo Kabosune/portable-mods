@@ -74,11 +74,13 @@ Use `wa_build_curve_graph()` to drive the menu widget:
 - **Vertical Sensitivity:** `0%–200%` of horizontal (default `90%`).
 - **Invert Vertical:** toggle (default off).
 - **Gyro Space (Advanced):**
-  - **Player (default):** yaw from both turning and leaning the controller, regardless of hold angle. Maintain a smoothed unit gravity vector from the accelerometer (exponential smoothing, `tau = 0.1s`):
+  - **Player (Auto, default):** yaw from both turning and leaning the controller, regardless of hold angle. Maintain a smoothed unit gravity vector from the accelerometer (exponential smoothing, `tau = 0.1s`):
     - `worldyaw = dot((yaw, roll), (grav_y, grav_z))`
     - `yaw = sign(worldyaw) * min(|worldyaw| * 1.41, length(yaw, roll))` (`1.41` gives ~45° of freedom)
     - `pitch` is always the controller's local pitch.
-  - **Local:** `yaw` = controller's local yaw axis only.
+  - **Local (Yaw):** `yaw` = controller's local yaw axis (`rate[1]`) only; ignores roll and gravity.
+  - **Local (Roll):** `yaw` = controller's local roll axis (`rate[2]`) only (steering-wheel style); ignores yaw and gravity.
+  - **Local (Yaw + Roll):** combined `sum = rate[1] + rate[2]`, clamped in magnitude to `length(rate[1], rate[2])` (`yaw = sign(sum) * min(|sum|, hypot(rate[1], rate[2]))`), giving full sensitivity on pure yaw or pure roll without double-counting when both are used together; ignores gravity.
 - **Calibration:**
   - **Calibrate** button: averages raw gyro samples over `1.5s` while held still and stores the bias.
   - **Auto-Calibrate When Still** (advanced, default ON): when all 3 axes stay within `< 2 deg/s` of the bias for `> 1.0s`, exponentially settle the bias toward the reading (`tau = 1.0s`).
@@ -131,7 +133,7 @@ Use `wa_build_curve_graph()` to drive the menu widget:
   - Advanced... -> **Gyro Advanced**
   - Reset Gyro Settings
 - **Gyro Advanced**
-  - Gyro Space (`Player`, `Local`)
+  - Gyro Space (`Player (Auto)`, `Local (Yaw)`, `Local (Roll)`, `Local (Yaw + Roll)`)
   - Invert Vertical
   - Acceleration (`1x–4x`)
   - Acceleration Threshold (`5–500 deg/s`)

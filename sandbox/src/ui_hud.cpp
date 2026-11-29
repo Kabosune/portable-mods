@@ -534,6 +534,34 @@ static void draw_touch_overlay(const SandboxApp& app) {
     }
 }
 
+static const char* gyro_space_hint(wa_gyro_space_t space) {
+    switch (space) {
+    case WA_GYRO_SPACE_PLAYER:
+        return "Gravity-aligned: auto-blends turning (yaw) and steering (roll) for any hold angle.";
+    case WA_GYRO_SPACE_LOCAL:
+        return "Turn left/right (laser-pointer style); ignores roll and gravity.";
+    case WA_GYRO_SPACE_LOCAL_ROLL:
+        return "Tilt left/right (steering-wheel style); ignores yaw and gravity.";
+    case WA_GYRO_SPACE_LOCAL_BOTH:
+        return "Both turning (yaw) and tilting (roll) aim left/right; ignores gravity.";
+    default:
+        return "";
+    }
+}
+
+static void draw_gyro_space_selector(wa_gyro_cfg_t& gc, const char* label) {
+    if (ImGui::BeginCombo(label, wa_gyro_space_name(gc.space))) {
+        for (int i = 0; i < WA_GYRO_SPACE_COUNT; ++i) {
+            const auto gs = static_cast<wa_gyro_space_t>(i);
+            if (ImGui::Selectable(wa_gyro_space_name(gs), gc.space == gs)) gc.space = gs;
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", gyro_space_hint(gc.space));
+    ImGui::PopStyleColor();
+}
+
 void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     draw_always_visible_hud(app, win_w, win_h);
     draw_touch_overlay(app);
@@ -699,7 +727,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
             }
 
-            // Quick Gyro Aim toggle + sensitivity (synced directly with Weighty Aim GyroWiki pipeline)
+            // Quick Gyro Aim toggle + horizontal axis + sensitivity (synced directly with Weighty Aim GyroWiki pipeline)
             auto& gc = app.wa_player.gyro_cfg;
             if (ImGui::BeginCombo("Gyro Aim Mode", wa_gyro_mode_name(gc.mode))) {
                 for (int i = 0; i < WA_GYRO_COUNT; ++i) {
@@ -708,6 +736,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
                 ImGui::EndCombo();
             }
+            draw_gyro_space_selector(gc, "Gyro Horizontal Axis");
             ImGui::SliderFloat("Gyro Sensitivity", &gc.sensitivity, 0.1f, 20.0f, "%.2f");
             if (ImGui::Button("Calibrate Gyro (Hold Still)")) {
                 wa_gyro_start_calibration(&app.wa_player.gyro_state);
@@ -900,13 +929,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     }
                     ImGui::EndCombo();
                 }
-                if (ImGui::BeginCombo("Gyro Space", wa_gyro_space_name(gc.space))) {
-                    for (int i = 0; i < WA_GYRO_SPACE_COUNT; ++i) {
-                        const auto gs = static_cast<wa_gyro_space_t>(i);
-                        if (ImGui::Selectable(wa_gyro_space_name(gs), gc.space == gs)) gc.space = gs;
-                    }
-                    ImGui::EndCombo();
-                }
+                draw_gyro_space_selector(gc, "Gyro Space (L/R Axis)");
                 ImGui::SliderFloat("Gyro Sensitivity", &gc.sensitivity, 0.1f, 20.0f, "%.2f");
                 ImGui::SliderFloat("Gyro Vertical",    &gc.vertical, 0.0f, 2.0f, "%.2f");
                 ImGui::SliderFloat("Tightening",       &gc.tightening, 0.0f, 30.0f, "%.1f deg/s");

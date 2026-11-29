@@ -255,6 +255,64 @@ static void test_gyro_pipeline_and_calibration(void) {
     }
     CHECK(out[0] > 0.5f, "Player space maps roll along gravity into yaw");
 
+    /* Local (Yaw) ignores roll and gravity */
+    wa_gyro_state_init(&st);
+    cfg.space = WA_GYRO_SPACE_LOCAL_YAW;
+    cfg.sensitivity = 1.0f;
+    cfg.vertical = 1.0f;
+    sensor.gyro_deg_s[0] = 0.0f;
+    sensor.gyro_deg_s[1] = 0.0f;
+    sensor.gyro_deg_s[2] = -30.0f;
+    sensor.accel[1] = 0.0f;
+    sensor.accel[2] = 1.0f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 0.0f, 1e-5f), "Local (Yaw) ignores pure roll even with +Z gravity");
+
+    /* Local (Roll) uses roll for horizontal aim and ignores yaw & gravity */
+    wa_gyro_state_init(&st);
+    cfg.space = WA_GYRO_SPACE_LOCAL_ROLL;
+    sensor.gyro_deg_s[1] = -40.0f; /* yaw should be ignored */
+    sensor.gyro_deg_s[2] = -20.0f; /* steering right (-roll) -> +out[0] */
+    sensor.accel[1] = 1.0f;        /* upright gravity should be ignored */
+    sensor.accel[2] = 0.0f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 2.0f, 1e-3f), "Local (Roll) maps -20 deg/s CW roll to +2.0 deg right and ignores yaw");
+
+    sensor.gyro_deg_s[1] = -40.0f;
+    sensor.gyro_deg_s[2] = 0.0f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 0.0f, 1e-5f), "Local (Roll) ignores pure yaw");
+
+    /* Local (Yaw + Roll) gives full speed on pure yaw, pure roll, clamps combined, cancels opposite */
+    wa_gyro_state_init(&st);
+    cfg.space = WA_GYRO_SPACE_LOCAL_BOTH;
+    sensor.gyro_deg_s[1] = -20.0f;
+    sensor.gyro_deg_s[2] = 0.0f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 2.0f, 1e-3f), "Local (Yaw + Roll) preserves 100% pure yaw speed");
+
+    sensor.gyro_deg_s[1] = 0.0f;
+    sensor.gyro_deg_s[2] = -20.0f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 2.0f, 1e-3f), "Local (Yaw + Roll) preserves 100% pure roll speed");
+
+    sensor.gyro_deg_s[1] = -20.0f;
+    sensor.gyro_deg_s[2] = -20.0f; /* hypot = 28.284 deg/s, not 40 */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], hypotf(20.0f, 20.0f) * 0.1f, 1e-2f),
+          "Local (Yaw + Roll) clamps simultaneous yaw+roll to true angular speed");
+
+    sensor.gyro_deg_s[1] = -20.0f;
+    sensor.gyro_deg_s[2] = 20.0f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 0.0f, 1e-5f), "Local (Yaw + Roll) cancels equal opposite yaw and roll");
+
+    CHECK(strcmp(wa_gyro_space_name(WA_GYRO_SPACE_PLAYER), "Player (Auto)") == 0 &&
+          strcmp(wa_gyro_space_name(WA_GYRO_SPACE_LOCAL_YAW), "Local (Yaw)") == 0 &&
+          strcmp(wa_gyro_space_name(WA_GYRO_SPACE_LOCAL_ROLL), "Local (Roll)") == 0 &&
+          strcmp(wa_gyro_space_name(WA_GYRO_SPACE_LOCAL_BOTH), "Local (Yaw + Roll)") == 0,
+          "wa_gyro_space_name returns clear labels for all 4 spaces");
+
     /* Tightening + soft tiered smoothing + acceleration ordering */
     wa_gyro_cfg_defaults(&cfg);
     wa_gyro_state_init(&st);

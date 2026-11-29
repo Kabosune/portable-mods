@@ -760,6 +760,7 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
     src.wa_vertical_sens         = 0.95f;
     src.wa_full_stick_deg_per_sec = 275.0f;
     src.wa_gyro_mode             = static_cast<int>(WA_GYRO_AIMING);
+    src.wa_gyro_space            = static_cast<int>(WA_GYRO_SPACE_LOCAL_BOTH);
     src.wa_gyro_sensitivity      = 4.25f;
     src.qm_preset                = static_cast<int>(QM_PRESET_QUAKE_CPMA);
     src.physics_tick_hz          = 240;
@@ -810,6 +811,7 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
           std::fabs(dst.wa_vertical_sens - src.wa_vertical_sens) < 1e-4f &&
           std::fabs(dst.wa_full_stick_deg_per_sec - src.wa_full_stick_deg_per_sec) < 0.01f &&
           dst.wa_gyro_mode == src.wa_gyro_mode &&
+          dst.wa_gyro_space == src.wa_gyro_space &&
           std::fabs(dst.wa_gyro_sensitivity - src.wa_gyro_sensitivity) < 1e-4f &&
           dst.qm_preset == src.qm_preset &&
           dst.physics_tick_hz == src.physics_tick_hz &&
@@ -924,6 +926,27 @@ static void test_android_gles3_shaders_sensors_and_touch() {
         wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &sen, 0, 0, 1.0f / 60.0f, 0, out_deg);
         CHECK(out_deg[0] < -0.1f && out_deg[1] > 0.1f,
               "Remapped Android landscape gyro drives weighty_aim yaw left and pitch up with exact signs");
+
+        // Verify Android landscape Local (Roll) and Local (Yaw + Roll) horizontal steering signs
+        // Steering wheel clockwise (right) = -Z device gyro -> -Z screen roll -> +out_deg[0] (right)
+        const float roll_cw_dev[3] = {0.0f, 0.0f, -0.5f}; // rad/s CW
+        float roll_cw_screen[3] = {};
+        sb::remap_sensor_for_display_orientation(roll_cw_dev, sb::SensorDisplayOrientation::Landscape, roll_cw_screen);
+        wa_gyro_sensor_t rsen{};
+        rsen.available     = 1;
+        rsen.gyro_deg_s[0] = roll_cw_screen[0] * sb::kRadToDeg;
+        rsen.gyro_deg_s[1] = roll_cw_screen[1] * sb::kRadToDeg;
+        rsen.gyro_deg_s[2] = roll_cw_screen[2] * sb::kRadToDeg;
+        rsen.accel[1]      = 9.81f; // upright phone
+        wa.gyro_cfg.space = WA_GYRO_SPACE_LOCAL_ROLL;
+        wa.gyro_cfg.smoothing = 0.0f;
+        float roll_out[2] = {};
+        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &rsen, 0, 0, 1.0f / 60.0f, 0, roll_out);
+        wa.gyro_cfg.space = WA_GYRO_SPACE_LOCAL_BOTH;
+        float both_out[2] = {};
+        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &rsen, 0, 0, 1.0f / 60.0f, 0, both_out);
+        CHECK(roll_out[0] > 0.1f && std::fabs(roll_out[0] - both_out[0]) < 1e-4f,
+              "Remapped Android landscape CW roll aims right cleanly in Local (Roll) and Local (Yaw + Roll)");
 
         // Natural-landscape tablet held in Landscape -> identity (0 deg rotation), LandscapeFlipped -> 180 deg flip
         const float tab_grav[3] = {0.0f, 9.81f, 0.0f};

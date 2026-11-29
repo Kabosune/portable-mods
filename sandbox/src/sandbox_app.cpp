@@ -236,6 +236,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.wa_vertical_sens          = wa_player.stick_cfg.vertical_sens;
     s.wa_full_stick_deg_per_sec = full_stick_deg_per_sec;
     s.wa_gyro_mode              = static_cast<int>(wa_player.gyro_cfg.mode);
+    s.wa_gyro_space             = static_cast<int>(wa_player.gyro_cfg.space);
     s.wa_gyro_sensitivity       = wa_player.gyro_cfg.sensitivity;
 
     s.qm_preset       = static_cast<int>(qm_preset);
@@ -292,6 +293,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_player.stick_cfg.vertical_sens = std::clamp(s.wa_vertical_sens, 0.25f, 2.00f);
     full_stick_deg_per_sec            = std::clamp(s.wa_full_stick_deg_per_sec, 60.0f, 450.0f);
     wa_player.gyro_cfg.mode           = static_cast<wa_gyro_mode_t>(std::clamp(s.wa_gyro_mode, 0, WA_GYRO_COUNT - 1));
+    wa_player.gyro_cfg.space          = static_cast<wa_gyro_space_t>(std::clamp(s.wa_gyro_space, 0, WA_GYRO_SPACE_COUNT - 1));
     wa_player.gyro_cfg.sensitivity    = std::clamp(s.wa_gyro_sensitivity, 0.1f, 20.0f);
 
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));

@@ -75,9 +75,11 @@ const char* wa_gyro_mode_name(wa_gyro_mode_t mode) {
 
 const char* wa_gyro_space_name(wa_gyro_space_t space) {
     switch (space) {
-    case WA_GYRO_SPACE_PLAYER: return "Player";
-    case WA_GYRO_SPACE_LOCAL:  return "Local";
-    default:                   return "Player";
+    case WA_GYRO_SPACE_PLAYER:     return "Player (Auto)";
+    case WA_GYRO_SPACE_LOCAL:      return "Local (Yaw)";
+    case WA_GYRO_SPACE_LOCAL_ROLL: return "Local (Roll)";
+    case WA_GYRO_SPACE_LOCAL_BOTH: return "Local (Yaw + Roll)";
+    default:                       return "Player (Auto)";
     }
 }
 
@@ -641,19 +643,46 @@ void wa_process_gyro(
     float pitch = rate[0];
     float yaw = rate[1];
 
-    if (cfg->space == WA_GYRO_SPACE_PLAYER &&
-        (state->grav[0] != 0.0f || state->grav[1] != 0.0f || state->grav[2] != 0.0f)) {
-        float world_yaw = rate[1] * state->grav[1] + rate[2] * state->grav[2];
+    switch (cfg->space) {
+    case WA_GYRO_SPACE_LOCAL:
+        /* Controller's local yaw axis only */
+        yaw = rate[1];
+        break;
+    case WA_GYRO_SPACE_LOCAL_ROLL:
+        /* Controller's local roll axis only (steering-wheel) */
+        yaw = rate[2];
+        break;
+    case WA_GYRO_SPACE_LOCAL_BOTH: {
+        /* Combined local yaw + roll: full sensitivity on either axis, clamped to true speed */
+        float sum = rate[1] + rate[2];
         float len = hypotf(rate[1], rate[2]);
-        float mag = fabsf(world_yaw) * WA_GYRO_YAW_RELAX;
+        float mag = fabsf(sum);
         float clamped = (mag < len) ? mag : len;
-        if (world_yaw > 0.0f) {
+        if (sum > 0.0f) {
             yaw = clamped;
-        } else if (world_yaw < 0.0f) {
+        } else if (sum < 0.0f) {
             yaw = -clamped;
         } else {
             yaw = 0.0f;
         }
+        break;
+    }
+    case WA_GYRO_SPACE_PLAYER:
+    default:
+        if (state->grav[0] != 0.0f || state->grav[1] != 0.0f || state->grav[2] != 0.0f) {
+            float world_yaw = rate[1] * state->grav[1] + rate[2] * state->grav[2];
+            float len = hypotf(rate[1], rate[2]);
+            float mag = fabsf(world_yaw) * WA_GYRO_YAW_RELAX;
+            float clamped = (mag < len) ? mag : len;
+            if (world_yaw > 0.0f) {
+                yaw = clamped;
+            } else if (world_yaw < 0.0f) {
+                yaw = -clamped;
+            } else {
+                yaw = 0.0f;
+            }
+        }
+        break;
     }
 
     float speed = hypotf(yaw, pitch);

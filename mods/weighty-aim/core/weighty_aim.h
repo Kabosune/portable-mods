@@ -8,7 +8,7 @@
  *   Gyro sensor:  SDL-style right-handed angular velocity in degrees/second:
  *                   gyro_deg_s[0] = pitch (+ tilts far edge up)
  *                   gyro_deg_s[1] = yaw   (+ turns controller left)
- *                   gyro_deg_s[2] = roll  (+ rolls controller clockwise)
+ *                   gyro_deg_s[2] = roll  (+ rolls controller counter-clockwise / steers left)
  *                 Accelerometer vector in any consistent gravity unit (m/s^2 or g).
  *   Gyro output:  in-game rotation delta in degrees for this frame:
  *                   out_yaw_deg   (+ turns camera right)
@@ -53,9 +53,12 @@ typedef enum wa_gyro_mode {
 } wa_gyro_mode_t;
 
 typedef enum wa_gyro_space {
-    WA_GYRO_SPACE_PLAYER = 0, /* Gravity-aligned yaw from turning and leaning */
-    WA_GYRO_SPACE_LOCAL  = 1, /* Controller's local yaw axis only */
-    WA_GYRO_SPACE_COUNT  = 2
+    WA_GYRO_SPACE_PLAYER     = 0, /* Gravity-aligned yaw from turning and leaning (default) */
+    WA_GYRO_SPACE_LOCAL      = 1, /* Controller's local yaw axis only */
+    WA_GYRO_SPACE_LOCAL_YAW  = 1, /* Alias for WA_GYRO_SPACE_LOCAL */
+    WA_GYRO_SPACE_LOCAL_ROLL = 2, /* Controller's local roll axis only (steering-wheel) */
+    WA_GYRO_SPACE_LOCAL_BOTH = 3, /* Combined local yaw + roll (clamped to true speed) */
+    WA_GYRO_SPACE_COUNT      = 4
 } wa_gyro_space_t;
 
 typedef enum wa_gyro_status {
