@@ -237,6 +237,9 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.wa_full_stick_deg_per_sec = full_stick_deg_per_sec;
     s.wa_gyro_mode              = static_cast<int>(wa_player.gyro_cfg.mode);
     s.wa_gyro_space             = static_cast<int>(wa_player.gyro_cfg.space);
+    s.wa_gyro_invert_pitch      = wa_player.gyro_cfg.invert_y != 0;
+    s.wa_gyro_invert_yaw        = wa_player.gyro_cfg.invert_yaw != 0;
+    s.wa_gyro_invert_roll       = wa_player.gyro_cfg.invert_roll != 0;
     s.wa_gyro_sensitivity       = wa_player.gyro_cfg.sensitivity;
 
     s.qm_preset       = static_cast<int>(qm_preset);
@@ -294,6 +297,9 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     full_stick_deg_per_sec            = std::clamp(s.wa_full_stick_deg_per_sec, 60.0f, 450.0f);
     wa_player.gyro_cfg.mode           = static_cast<wa_gyro_mode_t>(std::clamp(s.wa_gyro_mode, 0, WA_GYRO_COUNT - 1));
     wa_player.gyro_cfg.space          = static_cast<wa_gyro_space_t>(std::clamp(s.wa_gyro_space, 0, WA_GYRO_SPACE_COUNT - 1));
+    wa_player.gyro_cfg.invert_y       = s.wa_gyro_invert_pitch ? 1 : 0;
+    wa_player.gyro_cfg.invert_yaw     = s.wa_gyro_invert_yaw ? 1 : 0;
+    wa_player.gyro_cfg.invert_roll    = s.wa_gyro_invert_roll ? 1 : 0;
     wa_player.gyro_cfg.sensitivity    = std::clamp(s.wa_gyro_sensitivity, 0.1f, 20.0f);
 
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));

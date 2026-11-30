@@ -123,6 +123,8 @@ void wa_gyro_cfg_defaults(wa_gyro_cfg_t* cfg) {
     cfg->vertical = 0.90f;
     cfg->space = WA_GYRO_SPACE_PLAYER;
     cfg->invert_y = 0;
+    cfg->invert_yaw = 0;
+    cfg->invert_roll = 0;
     cfg->acceleration = 1.0f;
     cfg->accel_threshold = 75.0f;
     cfg->tightening = 0.0f;
@@ -638,6 +640,12 @@ void wa_process_gyro(
         state->smooth[1] = 0.0f;
         return;
     }
+
+    /* Per-axis yaw/roll inversion is applied to the source axes (after bias
+     * removal) so it composes with every Gyro Space mapping below. Pitch
+     * inversion (invert_y) is applied at the output stage. */
+    if (cfg->invert_yaw)  rate[1] = -rate[1];
+    if (cfg->invert_roll) rate[2] = -rate[2];
 
     /* Pitch is always the controller's local pitch */
     float pitch = rate[0];

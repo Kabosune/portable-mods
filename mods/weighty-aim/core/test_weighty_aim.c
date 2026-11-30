@@ -307,6 +307,33 @@ static void test_gyro_pipeline_and_calibration(void) {
     wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], 0.0f, 1e-5f), "Local (Yaw + Roll) cancels equal opposite yaw and roll");
 
+    /* Per-axis inversion: yaw/roll flip source axes, composing with the space mapping */
+    sensor.gyro_deg_s[1] = -20.0f;
+    sensor.gyro_deg_s[2] = 20.0f; /* opposite: cancels without inversion */
+    cfg.invert_roll = 1;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], hypotf(20.0f, 20.0f) * 0.1f, 1e-2f),
+          "invert_roll makes opposite yaw+roll agree in Local (Yaw + Roll)");
+    cfg.invert_roll = 0;
+
+    cfg.space = WA_GYRO_SPACE_LOCAL_YAW;
+    sensor.gyro_deg_s[0] = 10.0f;
+    sensor.gyro_deg_s[1] = -20.0f;
+    sensor.gyro_deg_s[2] = -20.0f;
+    cfg.invert_yaw = 1;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], -2.0f, 1e-3f), "invert_yaw flips Local (Yaw) horizontal output");
+    CHECK(approx(out[1], 1.0f, 1e-3f), "invert_yaw leaves pitch untouched");
+    cfg.space = WA_GYRO_SPACE_LOCAL_ROLL;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 2.0f, 1e-3f), "invert_yaw does not affect Local (Roll)");
+    cfg.invert_yaw = 0;
+    cfg.invert_roll = 1;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], -2.0f, 1e-3f), "invert_roll flips Local (Roll) horizontal output");
+    cfg.invert_roll = 0;
+    sensor.gyro_deg_s[0] = 0.0f;
+
     CHECK(strcmp(wa_gyro_space_name(WA_GYRO_SPACE_PLAYER), "Player (Auto)") == 0 &&
           strcmp(wa_gyro_space_name(WA_GYRO_SPACE_LOCAL_YAW), "Local (Yaw)") == 0 &&
           strcmp(wa_gyro_space_name(WA_GYRO_SPACE_LOCAL_ROLL), "Local (Roll)") == 0 &&

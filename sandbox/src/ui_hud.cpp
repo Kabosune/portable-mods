@@ -549,6 +549,19 @@ static const char* gyro_space_hint(wa_gyro_space_t space) {
     }
 }
 
+static void draw_gyro_invert_toggles(wa_gyro_cfg_t& gc) {
+    ImGui::TextUnformatted("Invert Gyro:");
+    ImGui::SameLine();
+    bool inv_p = gc.invert_y != 0;
+    if (ImGui::Checkbox("Pitch##gyro_inv", &inv_p)) gc.invert_y = inv_p ? 1 : 0;
+    ImGui::SameLine();
+    bool inv_y = gc.invert_yaw != 0;
+    if (ImGui::Checkbox("Yaw##gyro_inv", &inv_y)) gc.invert_yaw = inv_y ? 1 : 0;
+    ImGui::SameLine();
+    bool inv_r = gc.invert_roll != 0;
+    if (ImGui::Checkbox("Roll##gyro_inv", &inv_r)) gc.invert_roll = inv_r ? 1 : 0;
+}
+
 static void draw_gyro_space_selector(wa_gyro_cfg_t& gc, const char* label) {
     if (ImGui::BeginCombo(label, wa_gyro_space_name(gc.space))) {
         for (int i = 0; i < WA_GYRO_SPACE_COUNT; ++i) {
@@ -737,6 +750,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::EndCombo();
             }
             draw_gyro_space_selector(gc, "Gyro Horizontal Axis");
+            draw_gyro_invert_toggles(gc);
             ImGui::SliderFloat("Gyro Sensitivity", &gc.sensitivity, 0.1f, 20.0f, "%.2f");
             if (ImGui::Button("Calibrate Gyro (Hold Still)")) {
                 wa_gyro_start_calibration(&app.wa_player.gyro_state);
@@ -935,8 +949,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SliderFloat("Tightening",       &gc.tightening, 0.0f, 30.0f, "%.1f deg/s");
                 ImGui::SliderFloat("Smoothing",        &gc.smoothing, 0.0f, 30.0f, "%.1f deg/s");
                 ImGui::SliderFloat("Acceleration",     &gc.acceleration, 1.0f, 4.0f, "%.2fx");
-                bool inv = gc.invert_y != 0;
-                if (ImGui::Checkbox("Invert Gyro Y", &inv)) gc.invert_y = inv ? 1 : 0;
+                draw_gyro_invert_toggles(gc);
                 if (ImGui::Button("Calibrate Gyro (Hold Still)")) {
                     wa_gyro_start_calibration(&app.wa_player.gyro_state);
                 }

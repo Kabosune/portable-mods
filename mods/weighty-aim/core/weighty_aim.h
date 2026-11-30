@@ -13,6 +13,9 @@
  *   Gyro output:  in-game rotation delta in degrees for this frame:
  *                   out_yaw_deg   (+ turns camera right)
  *                   out_pitch_deg (+ pitches camera up; inverted when invert_y != 0)
+ *                 invert_yaw / invert_roll flip the sign of that controller axis before
+ *                 the Gyro Space mapping, so they compose with every space (e.g. in
+ *                 Local (Yaw + Roll) they decide whether yaw and roll agree or oppose).
  */
 
 #ifndef WEIGHTY_AIM_H
@@ -101,7 +104,9 @@ typedef struct wa_gyro_cfg {
     float           sensitivity;      /* In-game deg per real deg: 0.1..20.0, default 2.5 */
     float           vertical;         /* Vertical share of horizontal: 0.0..2.0, default 0.90 */
     wa_gyro_space_t space;            /* Default: WA_GYRO_SPACE_PLAYER */
-    int             invert_y;         /* 0 = normal, 1 = invert vertical */
+    int             invert_y;         /* 0 = normal, 1 = invert pitch (vertical output) */
+    int             invert_yaw;       /* 0 = normal, 1 = invert controller yaw axis input */
+    int             invert_roll;      /* 0 = normal, 1 = invert controller roll axis input */
     float           acceleration;     /* 1.0..4.0, default 1.0 (off) */
     float           accel_threshold;  /* deg/s for full accel: 5..500, default 75.0 */
     float           tightening;       /* deg/s below which input scales linearly: 0..30, default 0.0 */

@@ -72,7 +72,9 @@ Use `wa_build_curve_graph()` to drive the menu widget:
 - **Mode:** `Off` / `Always On` / `While Aiming` (default `Off`).
 - **Sensitivity:** `0.1–20.0` in-game degrees per real degree (`1.0 = 1:1`, default `2.5`).
 - **Vertical Sensitivity:** `0%–200%` of horizontal (default `90%`).
-- **Invert Vertical:** toggle (default off).
+- **Invert Pitch / Yaw / Roll:** three independent toggles (default all off).
+  - **Pitch** (`invert_y`) flips the vertical output.
+  - **Yaw** (`invert_yaw`) and **Roll** (`invert_roll`) negate that controller axis (after bias removal) *before* the Gyro Space mapping, so they compose with every space: in `Local (Yaw)` / `Local (Roll)` they flip horizontal direction; in `Local (Yaw + Roll)` inverting one axis changes whether turning and tilting agree; in `Player (Auto)` inverting both flips horizontal output.
 - **Gyro Space (Advanced):**
   - **Player (Auto, default):** yaw from both turning and leaning the controller, regardless of hold angle. Maintain a smoothed unit gravity vector from the accelerometer (exponential smoothing, `tau = 0.1s`):
     - `worldyaw = dot((yaw, roll), (grav_y, grav_z))`
@@ -134,7 +136,7 @@ Use `wa_build_curve_graph()` to drive the menu widget:
   - Reset Gyro Settings
 - **Gyro Advanced**
   - Gyro Space (`Player (Auto)`, `Local (Yaw)`, `Local (Roll)`, `Local (Yaw + Roll)`)
-  - Invert Vertical
+  - Invert Pitch / Invert Yaw / Invert Roll
   - Acceleration (`1x–4x`)
   - Acceleration Threshold (`5–500 deg/s`)
   - Tightening (`0–30 deg/s`)

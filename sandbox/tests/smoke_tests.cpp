@@ -761,6 +761,9 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
     src.wa_full_stick_deg_per_sec = 275.0f;
     src.wa_gyro_mode             = static_cast<int>(WA_GYRO_AIMING);
     src.wa_gyro_space            = static_cast<int>(WA_GYRO_SPACE_LOCAL_BOTH);
+    src.wa_gyro_invert_pitch     = true;
+    src.wa_gyro_invert_yaw       = false;
+    src.wa_gyro_invert_roll      = true;
     src.wa_gyro_sensitivity      = 4.25f;
     src.qm_preset                = static_cast<int>(QM_PRESET_QUAKE_CPMA);
     src.physics_tick_hz          = 240;
@@ -812,6 +815,9 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
           std::fabs(dst.wa_full_stick_deg_per_sec - src.wa_full_stick_deg_per_sec) < 0.01f &&
           dst.wa_gyro_mode == src.wa_gyro_mode &&
           dst.wa_gyro_space == src.wa_gyro_space &&
+          dst.wa_gyro_invert_pitch == src.wa_gyro_invert_pitch &&
+          dst.wa_gyro_invert_yaw == src.wa_gyro_invert_yaw &&
+          dst.wa_gyro_invert_roll == src.wa_gyro_invert_roll &&
           std::fabs(dst.wa_gyro_sensitivity - src.wa_gyro_sensitivity) < 1e-4f &&
           dst.qm_preset == src.qm_preset &&
           dst.physics_tick_hz == src.physics_tick_hz &&
