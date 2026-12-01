@@ -52,6 +52,8 @@ Capture headless/automated visual verification screenshots:
 ```powershell
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 10 --ui-open --ui-tab sandbox --debug-ellipse --teleport aim --screenshot sandbox/build/verify_fps_gym.png
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 10 --ui-open --ui-tab weighty --demo-stick 0.68,0.34 --teleport aim --screenshot sandbox/build/verify_weighty_aim.png
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 10 --ui-open --ui-tab weighty --ui-scroll-to gyro --teleport aim --screenshot sandbox/build/verify_gyro_section.png
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 10 --ui-open --ui-tab weighty --ui-scroll-to flick --flick-stick --teleport aim --screenshot sandbox/build/verify_flick_stick.png
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 15 --mode fpv --screenshot sandbox/build/verify_fpv_mode.png
 ```
 
@@ -94,6 +96,8 @@ Capture headless/automated visual verification screenshots:
 - `--ui-tab sandbox|move|weighty|freeaim|fpv` — Select a specific Tuning Panel tab on startup
 - `--debug-ellipse` — Enable the `free-aim` debug ellipse overlay at startup
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
+- `--ui-scroll-to <gyro|flick>` — Scroll the Tuning Panel so the Gyro Aim or Flick Stick section is on screen (for captures)
+- `--flick-stick` — Enable Flick Stick for this run (not saved unless you press Save)
 - `--smoke-frames <N>` — Render `N` deterministic frames, check for OpenGL errors, and exit
 - `--screenshot <path.png>` — Save the final frame as PNG when `--smoke-frames` completes
 - `--fpv-data-dir <dir>` — Custom writable data directory for `libfpv`

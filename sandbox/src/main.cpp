@@ -36,6 +36,8 @@ struct CliOptions {
     bool        fullscreen    = false;
     bool        touch_ui      = false;
     bool        demo_stick    = false;
+    bool        flick_stick   = false;      // --flick-stick: enable Flick Stick for this run
+    std::string ui_scroll_to;               // --ui-scroll-to gyro|flick: scroll panel to that section
     float       demo_stick_x  = 0.0f;
     float       demo_stick_y  = 0.0f;
 };
@@ -58,6 +60,8 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--debug-ellipse") o.debug_ellipse = true;
         else if (a == "--fullscreen")    o.fullscreen = true;
         else if (a == "--touch-ui")      o.touch_ui = true;
+        else if (a == "--flick-stick")   o.flick_stick = true;
+        else if (a == "--ui-scroll-to")  o.ui_scroll_to = next();
         else if (a == "--demo-stick") {
             const std::string val = next();
             float sx = 0.0f, sy = 0.0f;
@@ -330,6 +334,8 @@ int main(int argc, char** argv) {
     if (cli.fullscreen) {
         app.fullscreen = true;
     }
+    if (cli.flick_stick) app.wa_player.flick_cfg.enabled = 1;
+    app.ui_scroll_to = cli.ui_scroll_to;
     if (cli.demo_stick) {
         app.demo_stick_active = true;
         app.demo_stick[0]     = cli.demo_stick_x;

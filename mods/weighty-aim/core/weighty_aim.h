@@ -17,6 +17,8 @@
  *                 invert_yaw / invert_roll flip the sign of that controller axis before
  *                 the Gyro Space mapping, so they compose with every space (e.g. in
  *                 Local (Yaw + Roll) they decide whether yaw and roll agree or oppose).
+ *   Flick Stick:  stick angle measured from up/forward, + clockwise (stick right = +pi/2);
+ *                 output is a yaw delta in degrees for this frame (+ turns camera right).
  */
 
 #ifndef WEIGHTY_AIM_H
@@ -141,7 +143,8 @@ typedef struct wa_gyro_cfg {
     float           smoothing;        /* Soft-tiered smoothing threshold deg/s (lower tier = half): 0..30, default 3.0 */
     float           player_relax;     /* Player-space yaw relax factor: 1.0..2.0, default 1.41 (~45 deg) */
     int             auto_calibrate;   /* 1 = auto-calibrate from ~1 s still windows (default ON) */
-    int             pause_with_stick; /* 1 = ignore gyro while look stick moves (default OFF) */
+    int             pause_with_stick; /* 1 = ignore gyro while look stick moves (default OFF); with
+                                       * Flick Stick on, hosts pass wa_flick_is_flicking() instead */
 } wa_gyro_cfg_t;
 
 #define WA_GYRO_ACCEL_MIN_SPAN   5.0f  /* Minimum deg/s gap enforced between Start At and Full At */
@@ -163,12 +166,48 @@ typedef struct wa_gyro_state {
     float smooth[2];     /* Smoothed (yaw, pitch) rates in deg/s */
 } wa_gyro_state_t;
 
+/* ---- Flick Stick (JibbSmart / GyroWiki) ---- */
+
+#define WA_FLICK_SMOOTH_SAMPLES   8      /* Turn smoothing ring buffer length */
+#define WA_FLICK_RELEASE_MARGIN   0.05f  /* Hysteresis: release below threshold - margin */
+#define WA_FLICK_REF_DT           (1.0f / 60.0f) /* Turn Smoothing threshold is per 60 Hz frame */
+
+typedef enum wa_flick_snap {
+    WA_FLICK_SNAP_NONE  = 0, /* Flick by the exact stick angle (default) */
+    WA_FLICK_SNAP_4WAY  = 1, /* Round the flick angle to the nearest 90 deg */
+    WA_FLICK_SNAP_8WAY  = 2, /* Round the flick angle to the nearest 45 deg */
+    WA_FLICK_SNAP_COUNT = 3
+} wa_flick_snap_t;
+
+/* Per-player Flick Stick configuration */
+typedef struct wa_flick_cfg {
+    int             enabled;     /* 1 = right stick is a flick stick (default OFF) */
+    float           threshold;   /* Stick deflection that starts a flick: 0.5..1.0, default 0.9 */
+    float           flick_time;  /* Seconds to complete a flick (ease-out): 0..0.5, default 0.1 */
+    float           turn_smooth; /* Soft-tiered turn smoothing threshold in rad per 60 Hz frame
+                                  * (lower tier = half): 0..0.5, default 0.1 (0 = off) */
+    wa_flick_snap_t snap;        /* Flick angle snapping, default WA_FLICK_SNAP_NONE */
+} wa_flick_cfg_t;
+
+/* Per-player Flick Stick runtime state */
+typedef struct wa_flick_state {
+    int   engaged;                              /* Stick is past the threshold (turning) */
+    float last_angle;                           /* Stick angle last frame while engaged (rad) */
+    float flick_size;                           /* Current flick angle (rad, + = right) */
+    float flick_elapsed;                        /* Seconds into the current flick */
+    int   flicking;                             /* A flick is still being applied */
+    float smooth_buf[WA_FLICK_SMOOTH_SAMPLES];  /* Turn smoothing ring buffer (rad) */
+    int   smooth_index;
+} wa_flick_state_t;
+
 /* Convenience per-player bundle */
 typedef struct wa_player {
     wa_stick_cfg_t   stick_cfg;
     wa_stick_state_t stick_state;
     wa_gyro_cfg_t    gyro_cfg;
     wa_gyro_state_t  gyro_state;
+    wa_flick_cfg_t   flick_cfg;
+    wa_flick_state_t flick_state;
 } wa_player_t;
 
 /* Raw controller motion sensor sample */
@@ -205,6 +244,7 @@ const char* wa_gyro_mode_name(wa_gyro_mode_t mode);
 const char* wa_gyro_space_name(wa_gyro_space_t space);
 const char* wa_gyro_button_mode_name(wa_gyro_button_mode_t mode);
 const char* wa_gyro_accel_preset_name(wa_gyro_accel_preset_t preset);
+const char* wa_flick_snap_name(wa_flick_snap_t snap);
 int         wa_is_custom_curve(wa_curve_t curve);
 
 /*
@@ -240,6 +280,9 @@ void wa_player_init(wa_player_t* player);
 void wa_reset_stick_response(wa_stick_cfg_t* cfg);
 void wa_reset_boost(wa_stick_cfg_t* cfg);
 void wa_reset_gyro(wa_gyro_cfg_t* cfg);
+void wa_flick_cfg_defaults(wa_flick_cfg_t* cfg);
+void wa_flick_state_init(wa_flick_state_t* st);
+void wa_reset_flick(wa_flick_cfg_t* cfg); /* Tuning to defaults, keeps `enabled` */
 
 /* Custom curve selection & editing */
 void wa_select_curve(wa_stick_cfg_t* cfg, wa_curve_t curve);
@@ -310,6 +353,48 @@ void wa_process_gyro(
     float                   dt_sec,
     int                     force_original_aim,
     float                   out_deg[2]);
+
+/*
+ * Flick Stick math helpers.
+ * wa_flick_stick_angle: angle of (x, y) from up/forward in radians, + clockwise
+ *   (up = 0, right = +pi/2, left = -pi/2, down = +/-pi). Returns 0 for a centred stick.
+ * wa_flick_wrap_pi: wraps an angle into [-pi, pi).
+ * wa_flick_ease_out: quadratic ease-out 1 - (1 - t)^2 for t clamped to [0, 1].
+ * wa_flick_snap_angle: rounds an angle to the nearest 90 deg (4-way) / 45 deg (8-way); NONE is a no-op.
+ */
+float wa_flick_stick_angle(float stick_x, float stick_y);
+float wa_flick_wrap_pi(float angle_rad);
+float wa_flick_ease_out(float t);
+float wa_flick_snap_angle(wa_flick_snap_t snap, float angle_rad);
+
+/* Non-zero while a flick is still being applied (used for Pause While Using Look Stick). */
+int wa_flick_is_flicking(const wa_flick_state_t* state);
+
+/*
+ * Process one frame of Flick Stick input into a yaw delta in degrees (+ = right).
+ * stick_x / stick_y are the raw normalized look stick (+x right, +y up/forward).
+ *
+ * Flick: when |stick| reaches cfg->threshold from below, the camera turns by the stick
+ *   angle (snapped per cfg->snap) spread over cfg->flick_time with an ease-out curve. It is
+ *   a relative yaw delta, not an absolute target, so gyro and other input keep applying. The
+ *   per-frame deltas sum to exactly the flick angle and keep playing after release; a new
+ *   flick that starts while one is unfinished first applies the old remainder at once.
+ * Turn: while held past the threshold, the per-frame change in stick angle (wrapped to
+ *   [-pi, pi)) is applied immediately through GyroWiki soft-tiered smoothing
+ *   (cfg->turn_smooth); the smoothing buffer is cleared on release.
+ * Release (hysteresis): only below threshold - WA_FLICK_RELEASE_MARGIN.
+ * Pitch is never produced (gyro handles pitch in flick mode).
+ *
+ * When cfg->enabled == 0 or force_original_aim != 0: returns 0 and clears runtime state.
+ * When dt_sec <= 0 or non-finite: returns 0 and preserves runtime state.
+ */
+float wa_process_flick(
+    const wa_flick_cfg_t* cfg,
+    wa_flick_state_t*     state,
+    float                 stick_x,
+    float                 stick_y,
+    float                 dt_sec,
+    int                   force_original_aim);
 
 #ifdef __cplusplus
 }

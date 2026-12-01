@@ -254,6 +254,8 @@ void wa_player_init(wa_player_t* player) {
     wa_stick_state_init(&player->stick_state);
     wa_gyro_cfg_defaults(&player->gyro_cfg);
     wa_gyro_state_init(&player->gyro_state);
+    wa_flick_cfg_defaults(&player->flick_cfg);
+    wa_flick_state_init(&player->flick_state);
 }
 
 void wa_reset_stick_response(wa_stick_cfg_t* cfg) {
@@ -905,4 +907,199 @@ void wa_process_gyro(
 
     out_deg[0] = -yaw * sens * dt_sec * inv_x;
     out_deg[1] = pitch * sens * vert * dt_sec * inv_y;
+}
+
+/* ---- Flick Stick (JibbSmart, GyroWiki "Good Gyro Controls Part 2: The Flick Stick") ---- */
+
+#define WA_PI          3.14159265358979323846f
+#define WA_TWO_PI      6.28318530717958647692f
+#define WA_RAD_TO_DEG  57.2957795130823208768f
+
+const char* wa_flick_snap_name(wa_flick_snap_t snap) {
+    switch (snap) {
+    case WA_FLICK_SNAP_NONE: return "None";
+    case WA_FLICK_SNAP_4WAY: return "4-Way";
+    case WA_FLICK_SNAP_8WAY: return "8-Way";
+    default:                 return "None";
+    }
+}
+
+void wa_flick_cfg_defaults(wa_flick_cfg_t* cfg) {
+    if (!cfg) {
+        return;
+    }
+    memset(cfg, 0, sizeof(*cfg));
+    cfg->enabled = 0;
+    cfg->threshold = 0.9f;
+    cfg->flick_time = 0.1f;
+    cfg->turn_smooth = 0.1f;
+    cfg->snap = WA_FLICK_SNAP_NONE;
+}
+
+void wa_flick_state_init(wa_flick_state_t* st) {
+    if (!st) {
+        return;
+    }
+    memset(st, 0, sizeof(*st));
+}
+
+void wa_reset_flick(wa_flick_cfg_t* cfg) {
+    if (!cfg) {
+        return;
+    }
+    /* Keep the on/off switch so resetting tuning does not toggle flick stick */
+    int enabled = cfg->enabled;
+    wa_flick_cfg_defaults(cfg);
+    cfg->enabled = enabled;
+}
+
+float wa_flick_stick_angle(float stick_x, float stick_y) {
+    float x = wa_finite_or(stick_x, 0.0f);
+    float y = wa_finite_or(stick_y, 0.0f);
+    if (x == 0.0f && y == 0.0f) {
+        return 0.0f;
+    }
+    /* From up/forward, clockwise positive: right = +pi/2, left = -pi/2, down = pi */
+    return atan2f(x, y);
+}
+
+float wa_flick_wrap_pi(float angle_rad) {
+    if (!isfinite(angle_rad)) {
+        return 0.0f;
+    }
+    float r = fmodf(angle_rad + WA_PI, WA_TWO_PI);
+    if (r < 0.0f) {
+        r += WA_TWO_PI;
+    }
+    r -= WA_PI;
+    if (r >= WA_PI) {
+        r -= WA_TWO_PI; /* float rounding can land exactly on +pi */
+    }
+    return r;
+}
+
+float wa_flick_ease_out(float t) {
+    float c = wa_clampf(t, 0.0f, 1.0f);
+    float flipped = 1.0f - c;
+    return 1.0f - flipped * flipped;
+}
+
+float wa_flick_snap_angle(wa_flick_snap_t snap, float angle_rad) {
+    float step;
+    switch (snap) {
+    case WA_FLICK_SNAP_4WAY: step = WA_PI * 0.5f;  break;
+    case WA_FLICK_SNAP_8WAY: step = WA_PI * 0.25f; break;
+    case WA_FLICK_SNAP_NONE:
+    default:
+        return angle_rad;
+    }
+    return roundf(angle_rad / step) * step;
+}
+
+int wa_flick_is_flicking(const wa_flick_state_t* state) {
+    return (state && state->flicking) ? 1 : 0;
+}
+
+static void wa_flick_clear_smoothing(wa_flick_state_t* st) {
+    memset(st->smooth_buf, 0, sizeof(st->smooth_buf));
+    st->smooth_index = 0;
+}
+
+/* GyroWiki soft-tiered smoothing of the per-frame stick angle change. The threshold is a
+ * rate referenced to a 60 Hz frame (rad per 1/60 s) so behaviour does not change with fps.
+ * Below threshold/2 the change is fully smoothed (buffer average), above threshold it is
+ * applied directly, linear blend between. Total displacement matches the input. */
+static float wa_flick_tiered_turn(const wa_flick_cfg_t* cfg, wa_flick_state_t* st, float input, float dt_sec) {
+    float thr = wa_clampf(cfg->turn_smooth, 0.0f, 0.5f);
+    if (thr <= 0.0f) {
+        return input;
+    }
+    float thr2 = thr * (dt_sec / WA_FLICK_REF_DT);
+    float thr1 = thr2 * 0.5f;
+    float direct = wa_clampf((fabsf(input) - thr1) / (thr2 - thr1), 0.0f, 1.0f);
+
+    st->smooth_index = (st->smooth_index + 1) % WA_FLICK_SMOOTH_SAMPLES;
+    st->smooth_buf[st->smooth_index] = input * (1.0f - direct);
+    float sum = 0.0f;
+    for (int i = 0; i < WA_FLICK_SMOOTH_SAMPLES; ++i) {
+        sum += st->smooth_buf[i];
+    }
+    return input * direct + sum / (float)WA_FLICK_SMOOTH_SAMPLES;
+}
+
+float wa_process_flick(
+    const wa_flick_cfg_t* cfg,
+    wa_flick_state_t*     state,
+    float                 stick_x,
+    float                 stick_y,
+    float                 dt_sec,
+    int                   force_original_aim)
+{
+    if (!cfg || !state) {
+        return 0.0f;
+    }
+    if (!isfinite(dt_sec) || dt_sec <= 0.0f) {
+        /* Paused: return zero output and preserve state */
+        return 0.0f;
+    }
+    if (!cfg->enabled || force_original_aim) {
+        wa_flick_state_init(state);
+        return 0.0f;
+    }
+
+    float x = wa_finite_or(stick_x, 0.0f);
+    float y = wa_finite_or(stick_y, 0.0f);
+    float mag = hypotf(x, y);
+    float thr = wa_clampf(cfg->threshold, 0.5f, 1.0f);
+    float flick_time = wa_clampf(cfg->flick_time, 0.0f, 0.5f);
+    float result = 0.0f;
+
+    if (!state->engaged) {
+        if (mag >= thr) {
+            /* Flick start (stick crossed the threshold from inside) */
+            if (state->flicking && flick_time > 0.0f) {
+                /* Finish the unfinished flick at once so every flick lands exactly */
+                result += (1.0f - wa_flick_ease_out(state->flick_elapsed / flick_time)) * state->flick_size;
+            }
+            float angle = wa_flick_stick_angle(x, y);
+            state->flick_size = wa_flick_snap_angle(cfg->snap, angle);
+            state->flick_elapsed = 0.0f;
+            state->flicking = 1;
+            state->engaged = 1;
+            state->last_angle = angle;
+            wa_flick_clear_smoothing(state);
+        }
+    } else if (mag < thr - WA_FLICK_RELEASE_MARGIN) {
+        /* Release: drop any smoothed remainder rather than turning after the stick let go */
+        state->engaged = 0;
+        wa_flick_clear_smoothing(state);
+    } else {
+        /* Turn: follow the change in stick angle, shortest way round */
+        float angle = wa_flick_stick_angle(x, y);
+        float change = wa_flick_wrap_pi(angle - state->last_angle);
+        state->last_angle = angle;
+        result += wa_flick_tiered_turn(cfg, state, change, dt_sec);
+    }
+
+    /* Advance the flick: ease-out deltas telescope to exactly flick_size */
+    if (state->flicking) {
+        if (flick_time <= 0.0f) {
+            result += state->flick_size;
+            state->flicking = 0;
+            state->flick_elapsed = 0.0f;
+        } else {
+            float last = state->flick_elapsed;
+            float now = last + dt_sec;
+            if (now > flick_time) {
+                now = flick_time;
+            }
+            state->flick_elapsed = now;
+            result += (wa_flick_ease_out(now / flick_time) - wa_flick_ease_out(last / flick_time)) * state->flick_size;
+            if (now >= flick_time) {
+                state->flicking = 0;
+            }
+        }
+    }
+
+    return result * WA_RAD_TO_DEG;
 }

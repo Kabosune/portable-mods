@@ -644,6 +644,59 @@ static void draw_gyro_button_selector(SandboxApp& app) {
     }
 }
 
+// Flick Stick (JibbSmart / GyroWiki): right stick flicks to its direction and turns while held;
+// gyro keeps fine aim and pitch. Shown with the gyro settings so both tabs expose it.
+static void draw_flick_settings(SandboxApp& app) {
+    auto& fc = app.wa_player.flick_cfg;
+    if (app.ui_scroll_to == "flick") ImGui::SetScrollHereY(0.0f);
+    ImGui::SeparatorText("Flick Stick (Right Stick)");
+
+    bool flick_on = fc.enabled != 0;
+    if (ImGui::Checkbox("Flick Stick", &flick_on)) {
+        fc.enabled = flick_on ? 1 : 0;
+        wa_flick_state_init(&app.wa_player.flick_state);
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Push the right stick to the edge: the camera turns to face that direction\n"
+                          "(right = 90 deg, down = 180 deg). Rotate the held stick to keep turning.\n"
+                          "Stick pitch is ignored - aim up/down and fine-tune with gyro. Default Off.");
+    }
+    if (fc.enabled) {
+        const auto& fs = app.wa_player.flick_state;
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", app.wa_force_original_aim ? "(bypassed: Force Original Aim)"
+                                  : wa_flick_is_flicking(&fs) ? "Flicking"
+                                  : fs.engaged ? "Turning" : "Idle");
+    }
+
+    ImGui::BeginDisabled(fc.enabled == 0);
+    ImGui::SliderFloat("Flick Threshold", &fc.threshold, 0.5f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Stick deflection that starts a flick (default 0.90).\n"
+                          "Releases %.2f below it so edge jitter cannot re-flick.", WA_FLICK_RELEASE_MARGIN);
+    }
+    ImGui::SliderFloat("Flick Time", &fc.flick_time, 0.0f, 0.5f, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Time for a flick to land, ease-out (default 0.10 s; 0 = instant)");
+    ImGui::SliderFloat("Turn Smoothing", &fc.turn_smooth, 0.0f, 0.5f, "%.2f rad", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Soft-tiered smoothing of small stick rotations (rad per 60 Hz frame):\n"
+                          "fully smoothed below half, direct above. 0 = off (default 0.10)");
+    }
+    if (ImGui::BeginCombo("Flick Snap", wa_flick_snap_name(fc.snap))) {
+        for (int i = 0; i < WA_FLICK_SNAP_COUNT; ++i) {
+            const auto sn = static_cast<wa_flick_snap_t>(i);
+            if (ImGui::Selectable(wa_flick_snap_name(sn), fc.snap == sn)) fc.snap = sn;
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round the flick angle to 90 deg (4-Way) or 45 deg (8-Way); turning stays free");
+    if (ImGui::Button("Reset Flick Tuning")) wa_reset_flick(&fc);
+    ImGui::EndDisabled();
+    if (fc.enabled && app.wa_player.gyro_cfg.pause_with_stick) {
+        ImGui::TextDisabled("Pause While Using Look Stick: gyro pauses only during the flick itself.");
+    }
+}
+
 static void draw_gyro_settings(SandboxApp& app) {
     auto& gc = app.wa_player.gyro_cfg;
 
@@ -685,6 +738,10 @@ static void draw_gyro_settings(SandboxApp& app) {
     if (ImGui::Checkbox("Auto-Calibrate When Still", &auto_cal)) gc.auto_calibrate = auto_cal ? 1 : 0;
     bool pause_stick = gc.pause_with_stick != 0;
     if (ImGui::Checkbox("Pause While Using Look Stick", &pause_stick)) gc.pause_with_stick = pause_stick ? 1 : 0;
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Ignore gyro while the right stick is deflected.\n"
+                          "With Flick Stick on, gyro pauses only while a flick is playing.");
+    }
 
     draw_gyro_space_selector(gc, "Gyro Space", app.input.has_accel());
     draw_gyro_button_selector(app);
@@ -739,6 +796,8 @@ static void draw_gyro_settings(SandboxApp& app) {
         draw_gyro_axis_invert_toggles(gc);
         ImGui::TreePop();
     }
+
+    draw_flick_settings(app);
 }
 
 void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
@@ -1031,6 +1090,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             auto& gc = app.wa_player.gyro_cfg;
 
             ImGui::Checkbox("Force Original Aim (1:1 Bypass)", &app.wa_force_original_aim);
+            if (app.wa_player.flick_cfg.enabled && !app.wa_force_original_aim) {
+                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f),
+                                   "Flick Stick is on: the right stick flicks/turns (see Gyro Aim); curve & boost are idle.");
+            }
 
             if (ImGui::BeginCombo("Look Curve", wa_curve_name(sc.curve))) {
                 for (int i = 0; i < WA_CURVE_COUNT; ++i) {
@@ -1089,6 +1152,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 if (ImGui::Button("Reset Turn Boost")) wa_reset_boost(&sc);
             }
 
+            if (app.ui_scroll_to == "gyro") ImGui::SetScrollHereY(0.0f);
             if (ImGui::CollapsingHeader("Gyro Aim (GyroWiki)", ImGuiTreeNodeFlags_DefaultOpen)) {
                 ImGui::TextWrapped("Status: %s", wa_gyro_status_text(&app.wa_player.gyro_state));
                 const auto& sen = app.input.last_sensor();

@@ -843,6 +843,216 @@ static void test_gyro_settings_set(void) {
     CHECK(approx(st.calib_time, 1.0f, 1e-5f), "Calibrate Now uses a ~1 s averaging window");
 }
 
+static float flick_run(const wa_flick_cfg_t* cfg, wa_flick_state_t* st,
+                       float x, float y, int frames, float dt) {
+    float sum = 0.0f;
+    for (int i = 0; i < frames; ++i) {
+        sum += wa_process_flick(cfg, st, x, y, dt, 0);
+    }
+    return sum;
+}
+
+static void test_flick_stick(void) {
+    const float PI_F = 3.14159265f;
+    const float R2D = 57.2957795f;
+    const float dt = 1.0f / 60.0f;
+    wa_flick_cfg_t cfg;
+    wa_flick_state_t st;
+    float sum;
+
+    /* Defaults: off, 0.9 threshold, 0.1 s, 0.1 rad smoothing, no snap */
+    wa_flick_cfg_defaults(&cfg);
+    CHECK(cfg.enabled == 0, "Flick Stick defaults OFF");
+    CHECK(approx(cfg.threshold, 0.9f, 1e-6f) && approx(cfg.flick_time, 0.1f, 1e-6f) &&
+          approx(cfg.turn_smooth, 0.1f, 1e-6f) && cfg.snap == WA_FLICK_SNAP_NONE,
+          "Flick Stick default tuning");
+
+    /* Angle mapping: up = 0, right = +90, down = 180, left = -90 (clockwise positive) */
+    CHECK(approx(wa_flick_stick_angle(0.0f, 1.0f), 0.0f, 1e-6f), "Stick up maps to 0");
+    CHECK(approx(wa_flick_stick_angle(1.0f, 0.0f), PI_F * 0.5f, 1e-5f), "Stick right maps to +pi/2");
+    CHECK(approx(wa_flick_stick_angle(-1.0f, 0.0f), -PI_F * 0.5f, 1e-5f), "Stick left maps to -pi/2");
+    CHECK(approx(fabsf(wa_flick_stick_angle(0.0f, -1.0f)), PI_F, 1e-5f), "Stick down maps to 180");
+    CHECK(approx(wa_flick_stick_angle(0.7071f, 0.7071f), PI_F * 0.25f, 1e-4f), "Up-right maps to +45");
+    CHECK(wa_flick_stick_angle(0.0f, 0.0f) == 0.0f, "Centred stick maps to 0");
+
+    /* Wrap to [-pi, pi) */
+    CHECK(approx(wa_flick_wrap_pi(PI_F * 1.5f), -PI_F * 0.5f, 1e-5f), "Wrap 270 -> -90");
+    CHECK(approx(wa_flick_wrap_pi(-PI_F * 1.5f), PI_F * 0.5f, 1e-5f), "Wrap -270 -> +90");
+    CHECK(wa_flick_wrap_pi(PI_F) < PI_F, "Wrap excludes +pi");
+    CHECK(approx(wa_flick_wrap_pi(0.1f), 0.1f, 1e-6f), "Wrap keeps small angles");
+
+    /* Ease-out */
+    CHECK(wa_flick_ease_out(0.0f) == 0.0f && wa_flick_ease_out(1.0f) == 1.0f, "Ease-out endpoints");
+    CHECK(approx(wa_flick_ease_out(0.5f), 0.75f, 1e-6f), "Ease-out is quadratic 1-(1-t)^2");
+
+    /* Snap */
+    CHECK(approx(wa_flick_snap_angle(WA_FLICK_SNAP_4WAY, 1.2f), PI_F * 0.5f, 1e-5f), "4-way snaps 69 deg to 90");
+    CHECK(approx(wa_flick_snap_angle(WA_FLICK_SNAP_8WAY, 0.5f), PI_F * 0.25f, 1e-5f), "8-way snaps 29 deg to 45");
+    CHECK(approx(wa_flick_snap_angle(WA_FLICK_SNAP_8WAY, 0.3f), 0.0f, 1e-5f), "8-way snaps 17 deg to 0");
+    CHECK(wa_flick_snap_angle(WA_FLICK_SNAP_NONE, 1.2f) == 1.2f, "No snap keeps the angle");
+
+    /* Disabled: no output and state stays clear */
+    wa_flick_state_init(&st);
+    CHECK(flick_run(&cfg, &st, 1.0f, 0.0f, 10, dt) == 0.0f && st.engaged == 0, "Disabled flick stick outputs nothing");
+
+    cfg.enabled = 1;
+
+    /* Flick right: eases out over 0.1 s and sums to exactly +90 deg */
+    wa_flick_state_init(&st);
+    float first = wa_process_flick(&cfg, &st, 1.0f, 0.0f, dt, 0);
+    CHECK(st.engaged == 1 && wa_flick_is_flicking(&st), "Crossing the threshold starts a flick");
+    float second = wa_process_flick(&cfg, &st, 1.0f, 0.0f, dt, 0);
+    CHECK(first > second && second > 0.0f, "Flick eases out (front-loaded deltas)");
+    float rest = flick_run(&cfg, &st, 1.0f, 0.0f, 20, dt);
+    CHECK(approx(first + second + rest, 90.0f, 1e-3f), "Flick right sums to exactly +90 deg");
+    CHECK(!wa_flick_is_flicking(&st), "Flick finishes after flick time");
+    {
+        /* 0.1 s at 60 Hz = 6 frames */
+        wa_flick_state_t s2;
+        wa_flick_state_init(&s2);
+        float six = flick_run(&cfg, &s2, 1.0f, 0.0f, 6, dt);
+        CHECK(approx(six, 90.0f, 1e-3f) && !wa_flick_is_flicking(&s2), "Flick completes within Flick Time");
+    }
+
+    /* Uneven dt: still sums exactly; the flick keeps playing after release */
+    wa_flick_state_init(&st);
+    sum = wa_process_flick(&cfg, &st, -0.95f, 0.0f, 0.007f, 0);
+    sum += flick_run(&cfg, &st, 0.0f, 0.0f, 40, 0.013f);
+    CHECK(approx(sum, -90.0f, 1e-3f), "Flick left completes to -90 even after release, uneven dt");
+
+    /* Flick down = 180 */
+    wa_flick_state_init(&st);
+    sum = flick_run(&cfg, &st, 0.0f, -1.0f, 30, dt);
+    CHECK(approx(fabsf(sum), 180.0f, 1e-3f), "Flick down turns 180 deg");
+
+    /* Flick up = 0; Flick Time 0 is instant */
+    cfg.flick_time = 0.0f;
+    wa_flick_state_init(&st);
+    CHECK(approx(wa_process_flick(&cfg, &st, 0.0f, 1.0f, dt, 0), 0.0f, 1e-4f), "Flick up is 0 deg");
+    wa_flick_state_init(&st);
+    CHECK(approx(wa_process_flick(&cfg, &st, 1.0f, 0.0f, dt, 0), 90.0f, 1e-3f), "Flick Time 0 is instant");
+    cfg.flick_time = 0.1f;
+
+    /* Snap applies to the flick */
+    cfg.snap = WA_FLICK_SNAP_4WAY;
+    wa_flick_state_init(&st);
+    sum = flick_run(&cfg, &st, 0.94f, 0.34f, 10, dt); /* ~70 deg */
+    CHECK(approx(sum, 90.0f, 1e-3f), "4-way snap flicks a 70 deg push to 90");
+    cfg.snap = WA_FLICK_SNAP_NONE;
+
+    /* Turn: rotating the held stick adds the angle change, crossing +-180 the short way */
+    cfg.turn_smooth = 0.0f; /* direct turning for exact checks */
+    cfg.flick_time = 0.0f;
+    wa_flick_state_init(&st);
+    (void)wa_process_flick(&cfg, &st, 0.0f, -1.0f, dt, 0); /* flick to straight down (+-180) */
+    {
+        float a = 170.0f / R2D;
+        float b = -170.0f / R2D;
+        (void)wa_process_flick(&cfg, &st, sinf(a), cosf(a), dt, 0);
+        float turn = wa_process_flick(&cfg, &st, sinf(b), cosf(b), dt, 0);
+        CHECK(approx(turn, 20.0f, 1e-2f), "Turn across 180 wraps to +20 deg, not -340");
+        turn = wa_process_flick(&cfg, &st, sinf(a), cosf(a), dt, 0);
+        CHECK(approx(turn, -20.0f, 1e-2f), "Turn back across 180 wraps to -20 deg");
+    }
+
+    /* Full clockwise circle while held sums to +360 */
+    wa_flick_state_init(&st);
+    (void)wa_process_flick(&cfg, &st, 0.0f, 1.0f, dt, 0);
+    sum = 0.0f;
+    for (int i = 1; i <= 36; ++i) {
+        float ang = (float)i * 10.0f / R2D;
+        sum += wa_process_flick(&cfg, &st, sinf(ang), cosf(ang), dt, 0);
+    }
+    CHECK(approx(sum, 360.0f, 1e-2f), "A full held circle turns 360 deg");
+
+    /* Smoothing: slow changes are softened but displacement is kept */
+    cfg.turn_smooth = 0.1f;
+    wa_flick_state_init(&st);
+    (void)wa_process_flick(&cfg, &st, 0.0f, 1.0f, dt, 0);
+    {
+        const float step = 0.02f; /* rad/frame at 60 Hz, below the lower tier: fully smoothed */
+        float out1 = wa_process_flick(&cfg, &st, sinf(step), cosf(step), dt, 0);
+        CHECK(out1 > 0.0f && out1 < step * R2D * 0.5f, "Slow turn is smoothed");
+        float total = out1;
+        for (int i = 2; i <= 4; ++i) {
+            total += wa_process_flick(&cfg, &st, sinf(step * (float)i), cosf(step * (float)i), dt, 0);
+        }
+        for (int i = 0; i < 12; ++i) { /* hold still: buffer drains */
+            total += wa_process_flick(&cfg, &st, sinf(step * 4.0f), cosf(step * 4.0f), dt, 0);
+        }
+        CHECK(approx(total, step * 4.0f * R2D, 1e-2f), "Smoothed turn keeps the total displacement");
+
+        /* Fast change is direct; release clears the buffer and leaves no residual turning */
+        const float big = 0.5f;
+        wa_flick_state_init(&st);
+        (void)wa_process_flick(&cfg, &st, 0.0f, 1.0f, dt, 0);
+        CHECK(approx(wa_process_flick(&cfg, &st, sinf(big), cosf(big), dt, 0), big * R2D, 1e-2f),
+              "Fast turn is applied directly");
+        (void)wa_process_flick(&cfg, &st, sinf(big + step), cosf(big + step), dt, 0);
+        int nonzero = 0;
+        for (int i = 0; i < WA_FLICK_SMOOTH_SAMPLES; ++i) {
+            nonzero = nonzero || st.smooth_buf[i] != 0.0f;
+        }
+        CHECK(nonzero, "Slow turn filled the smoothing buffer");
+        (void)wa_process_flick(&cfg, &st, 0.0f, 0.0f, dt, 0); /* release */
+        int clear = (st.engaged == 0);
+        for (int i = 0; i < WA_FLICK_SMOOTH_SAMPLES; ++i) {
+            clear = clear && st.smooth_buf[i] == 0.0f;
+        }
+        CHECK(clear, "Release clears the turn smoothing buffer");
+        CHECK(approx(flick_run(&cfg, &st, 0.0f, 0.0f, 10, dt), 0.0f, 1e-6f), "No residual turning after release");
+    }
+
+    /* Hysteresis: dipping just under the threshold does not re-flick */
+    cfg.flick_time = 0.1f;
+    wa_flick_state_init(&st);
+    (void)flick_run(&cfg, &st, 0.95f, 0.0f, 10, dt);
+    CHECK(!wa_flick_is_flicking(&st), "First flick done");
+    (void)wa_process_flick(&cfg, &st, 0.88f, 0.0f, dt, 0); /* inside 0.9 but above 0.85 */
+    CHECK(st.engaged == 1, "Dip within the release margin stays engaged");
+    sum = flick_run(&cfg, &st, 0.95f, 0.0f, 10, dt);
+    CHECK(approx(sum, 0.0f, 1e-4f) && !wa_flick_is_flicking(&st), "Jitter around the threshold does not re-flick");
+    (void)wa_process_flick(&cfg, &st, 0.80f, 0.0f, dt, 0); /* below threshold - margin */
+    CHECK(st.engaged == 0, "Dropping below threshold - margin releases");
+    (void)wa_process_flick(&cfg, &st, 0.89f, 0.0f, dt, 0);
+    CHECK(st.engaged == 0 && !wa_flick_is_flicking(&st), "Below threshold does not flick");
+    sum = flick_run(&cfg, &st, 0.95f, 0.0f, 10, dt);
+    CHECK(approx(sum, 90.0f, 1e-3f), "Crossing the threshold again flicks again");
+
+    /* New flick mid-flick finishes the old one first: total = both flick angles */
+    wa_flick_state_init(&st);
+    sum = wa_process_flick(&cfg, &st, 1.0f, 0.0f, dt, 0); /* start +90 */
+    sum += wa_process_flick(&cfg, &st, 0.0f, 0.0f, dt, 0); /* release */
+    sum += flick_run(&cfg, &st, 1.0f, 0.0f, 10, dt);      /* re-flick +90 */
+    CHECK(approx(sum, 180.0f, 1e-3f), "Re-flicking mid-flick lands both flicks exactly");
+
+    /* Paused dt keeps state; force original aim clears it; non-finite input is safe */
+    wa_flick_state_init(&st);
+    (void)wa_process_flick(&cfg, &st, 1.0f, 0.0f, dt, 0);
+    CHECK(wa_process_flick(&cfg, &st, 1.0f, 0.0f, 0.0f, 0) == 0.0f && wa_flick_is_flicking(&st),
+          "dt 0 preserves the flick");
+    CHECK(wa_process_flick(&cfg, &st, 1.0f, 0.0f, dt, 1) == 0.0f && !st.engaged && !wa_flick_is_flicking(&st),
+          "Force original aim clears flick state");
+    CHECK(wa_process_flick(&cfg, &st, NAN, INFINITY, dt, 0) == 0.0f, "Non-finite stick is ignored");
+
+    /* Reset keeps enabled */
+    cfg.threshold = 0.6f;
+    cfg.flick_time = 0.3f;
+    cfg.turn_smooth = 0.0f;
+    cfg.snap = WA_FLICK_SNAP_8WAY;
+    wa_reset_flick(&cfg);
+    CHECK(cfg.enabled == 1 && approx(cfg.threshold, 0.9f, 1e-6f) && approx(cfg.flick_time, 0.1f, 1e-6f) &&
+          approx(cfg.turn_smooth, 0.1f, 1e-6f) && cfg.snap == WA_FLICK_SNAP_NONE,
+          "Reset flick tuning keeps the on/off switch");
+    CHECK(strcmp(wa_flick_snap_name(WA_FLICK_SNAP_4WAY), "4-Way") == 0, "Snap names");
+
+    {
+        wa_player_t pl;
+        wa_player_init(&pl);
+        CHECK(pl.flick_cfg.enabled == 0 && pl.flick_state.engaged == 0, "Player init sets flick defaults");
+    }
+}
+
 int main(void) {
     test_curves_and_bezier();
     test_radial_deadzone_and_diagonals();
@@ -851,11 +1061,12 @@ int main(void) {
     test_gyro_pipeline_and_calibration();
     test_resets_force_original_and_safety();
     test_gyro_settings_set();
+    test_flick_stick();
 
     if (g_failures > 0) {
         fprintf(stderr, "weighty_aim tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("weighty_aim tests: ALL PASSED (7 suites)\n");
+    printf("weighty_aim tests: ALL PASSED (8 suites)\n");
     return 0;
 }

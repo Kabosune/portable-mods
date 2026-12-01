@@ -256,6 +256,11 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.wa_gyro_accel_full        = wa_player.gyro_cfg.accel_threshold;
     s.wa_gyro_player_relax      = wa_player.gyro_cfg.player_relax;
     s.wa_gyro_calib_prompted    = gyro_calib_prompted;
+    s.wa_flick_enabled          = wa_player.flick_cfg.enabled != 0;
+    s.wa_flick_threshold        = wa_player.flick_cfg.threshold;
+    s.wa_flick_time             = wa_player.flick_cfg.flick_time;
+    s.wa_flick_turn_smooth      = wa_player.flick_cfg.turn_smooth;
+    s.wa_flick_snap             = static_cast<int>(wa_player.flick_cfg.snap);
 
     s.qm_preset       = static_cast<int>(qm_preset);
     s.physics_tick_hz = physics_tick_hz;
@@ -331,6 +336,12 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_gyro_sanitize_accel(&wa_player.gyro_cfg);
     wa_player.gyro_cfg.player_relax   = std::clamp(s.wa_gyro_player_relax, 1.0f, 2.0f);
     gyro_calib_prompted               = s.wa_gyro_calib_prompted;
+    wa_player.flick_cfg.enabled       = s.wa_flick_enabled ? 1 : 0;
+    wa_player.flick_cfg.threshold     = std::clamp(s.wa_flick_threshold, 0.5f, 1.0f);
+    wa_player.flick_cfg.flick_time    = std::clamp(s.wa_flick_time, 0.0f, 0.5f);
+    wa_player.flick_cfg.turn_smooth   = std::clamp(s.wa_flick_turn_smooth, 0.0f, 0.5f);
+    wa_player.flick_cfg.snap          = static_cast<wa_flick_snap_t>(std::clamp(s.wa_flick_snap, 0, WA_FLICK_SNAP_COUNT - 1));
+    wa_flick_state_init(&wa_player.flick_state);
 
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
@@ -404,6 +415,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
         const float ads_zoom = std::clamp(fa_bank.cfg.ads_zoom, 1.0f, 3.0f);
         current_world_fovy = base_world_fovy_deg / (1.0f + (ads_zoom - 1.0f) * fa_out.ads_amount);
         wa_gyro_menu_tick(&wa_player.gyro_cfg, &wa_player.gyro_state, &in.sensor, dt_sec);
+        last_flick_yaw_deg = 0.0f;
         wa_stick_state_t preview_st = wa_player.stick_state;
         wa_process_stick(&wa_player.stick_cfg, &preview_st, raw_x, raw_y, dt_sec,
                          wa_force_original_aim ? 1 : 0, last_wa_stick_out);
@@ -412,13 +424,19 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
 
     const bool aiming_now = ads_toggle_mode ? ads_toggled_on : in.ads_held;
 
-    // 1. weighty-aim stick response & turn boost
+    // 0. Flick Stick (optional): the right stick flicks/turns yaw instead of being a rate stick.
+    //    Force Original Aim returns the stick to plain rate look (wa_process_flick outputs 0).
+    const bool flick_on = wa_player.flick_cfg.enabled != 0 && !wa_force_original_aim;
+    last_flick_yaw_deg = wa_process_flick(&wa_player.flick_cfg, &wa_player.flick_state,
+                                          raw_x, raw_y, dt_sec, wa_force_original_aim ? 1 : 0);
+
+    // 1. weighty-aim stick response & turn boost (fed a centred stick in flick mode so boost decays)
     float stick_rate[2] = {0.0f, 0.0f};
     wa_process_stick(
         &wa_player.stick_cfg,
         &wa_player.stick_state,
-        raw_x,
-        raw_y,
+        flick_on ? 0.0f : raw_x,
+        flick_on ? 0.0f : raw_y,
         dt_sec,
         wa_force_original_aim ? 1 : 0,
         stick_rate);
@@ -430,7 +448,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
         stick_rate[0] * full_stick_deg_per_sec * dt_sec,
         stick_rate[1] * full_stick_deg_per_sec * dt_sec,
     };
-    float stick_defl = raw_stick_mag;
+    float stick_defl = flick_on ? 0.0f : raw_stick_mag;
     if (fa_scripted_look) {
         const float s = fa_scripted_input_sample(static_cast<float>(sim_time_sec));
         stick_deg[0] = s * full_stick_deg_per_sec * dt_sec;
@@ -439,7 +457,10 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     }
 
     // 2. weighty-aim GyroWiki gyro pipeline (degrees/frame directly; never passes through stick curve)
-    const int stick_moving = (raw_stick_mag > 0.15f) ? 1 : 0;
+    // Pause While Using Look Stick: in flick mode gyro only pauses while a flick is playing
+    // (turning the held stick and fine gyro aim combine), otherwise past a 0.15 deflection.
+    const int stick_moving = flick_on ? wa_flick_is_flicking(&wa_player.flick_state)
+                                      : ((raw_stick_mag > 0.15f) ? 1 : 0);
     if (wa_player.gyro_cfg.mode == WA_GYRO_OFF) {
         // Keep sensor availability & auto-calibration warm even while gyro aim mode is Off
         wa_gyro_menu_tick(&wa_player.gyro_cfg, &wa_player.gyro_state, &in.sensor, dt_sec);
@@ -494,12 +515,15 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     // Bridge angle signs: free_aim +yaw = right, qm_physics +cam_yaw_rad = left (CCW around +Z)
     cam_yaw_rad   -= fa_out.cam_delta_deg[0] * kDegToRad;
     cam_pitch_rad += fa_out.cam_delta_deg[1] * kDegToRad;
+    // Flick Stick turns the camera directly (a 90-180 deg flick would only slam free-aim's
+    // reticle into its deadzone edge); it is a relative delta so gyro/mouse still add on top.
+    cam_yaw_rad   -= last_flick_yaw_deg * kDegToRad;
     cam_pitch_rad  = std::clamp(cam_pitch_rad, -89.0f * kDegToRad, 89.0f * kDegToRad);
 
     // Optional CSV telemetry logging
     if (fa_csv_logging && fa_csv_file) {
         const float in_deg[2] = {
-            stick_deg[0] + mouse_deg[0] + last_gyro_out_deg[0],
+            stick_deg[0] + mouse_deg[0] + last_gyro_out_deg[0] + last_flick_yaw_deg,
             stick_deg[1] + mouse_deg[1] + last_gyro_out_deg[1],
         };
         const float cam_deg[2] = {-cam_yaw_rad * kRadToDeg, cam_pitch_rad * kRadToDeg};

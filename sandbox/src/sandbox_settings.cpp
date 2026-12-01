@@ -91,7 +91,12 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "wa_gyro_accel_start=" << s.wa_gyro_accel_start << "\n";
     oss << "wa_gyro_accel_full=" << s.wa_gyro_accel_full << "\n";
     oss << "wa_gyro_player_relax=" << s.wa_gyro_player_relax << "\n";
-    oss << "wa_gyro_calib_prompted=" << (s.wa_gyro_calib_prompted ? 1 : 0) << "\n\n";
+    oss << "wa_gyro_calib_prompted=" << (s.wa_gyro_calib_prompted ? 1 : 0) << "\n";
+    oss << "wa_flick_enabled=" << (s.wa_flick_enabled ? 1 : 0) << "\n";
+    oss << "wa_flick_threshold=" << s.wa_flick_threshold << "\n";
+    oss << "wa_flick_time=" << s.wa_flick_time << "\n";
+    oss << "wa_flick_turn_smooth=" << s.wa_flick_turn_smooth << "\n";
+    oss << "wa_flick_snap=" << s.wa_flick_snap << "\n\n";
 
     oss << "[presets]\n";
     oss << "qm_preset=" << s.qm_preset << "\n";
@@ -181,6 +186,11 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "wa_gyro_accel_full")        { s.wa_gyro_accel_full = parse_float(val, s.wa_gyro_accel_full, 5.0f, 500.0f); parsed_keys++; }
         else if (key == "wa_gyro_player_relax")      { s.wa_gyro_player_relax = parse_float(val, s.wa_gyro_player_relax, 1.0f, 2.0f); parsed_keys++; }
         else if (key == "wa_gyro_calib_prompted")    { s.wa_gyro_calib_prompted = parse_bool(val, s.wa_gyro_calib_prompted); parsed_keys++; }
+        else if (key == "wa_flick_enabled")          { s.wa_flick_enabled = parse_bool(val, s.wa_flick_enabled); parsed_keys++; }
+        else if (key == "wa_flick_threshold")        { s.wa_flick_threshold = parse_float(val, s.wa_flick_threshold, 0.5f, 1.0f); parsed_keys++; }
+        else if (key == "wa_flick_time")             { s.wa_flick_time = parse_float(val, s.wa_flick_time, 0.0f, 0.5f); parsed_keys++; }
+        else if (key == "wa_flick_turn_smooth")      { s.wa_flick_turn_smooth = parse_float(val, s.wa_flick_turn_smooth, 0.0f, 0.5f); parsed_keys++; }
+        else if (key == "wa_flick_snap")             { s.wa_flick_snap = parse_int(val, s.wa_flick_snap, 0, WA_FLICK_SNAP_COUNT - 1); parsed_keys++; }
         else if (key == "qm_preset")                 { s.qm_preset = parse_int(val, s.qm_preset, 0, QM_PRESET_COUNT - 1); parsed_keys++; }
         else if (key == "physics_tick_hz") {
             const int hz = parse_int(val, s.physics_tick_hz, 60, 240);

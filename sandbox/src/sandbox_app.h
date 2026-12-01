@@ -51,6 +51,7 @@ struct SandboxApp {
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV
+    std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
 
     // Writable storage & local settings INI persistence + high-contrast reticle config
     std::string   data_dir;
@@ -105,6 +106,7 @@ struct SandboxApp {
     float       last_raw_stick[2]      = {0.0f, 0.0f};
     float       last_wa_stick_out[2]   = {0.0f, 0.0f};
     float       last_gyro_out_deg[2]   = {0.0f, 0.0f};
+    float       last_flick_yaw_deg     = 0.0f;  // Flick Stick yaw delta applied this frame (+ = right)
     bool        demo_stick_active      = false;
     float       demo_stick[2]          = {0.0f, 0.0f};
 

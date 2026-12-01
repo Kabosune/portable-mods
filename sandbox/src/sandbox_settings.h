@@ -63,6 +63,12 @@ struct SandboxSettings {
     float wa_gyro_accel_full        = 75.0f;  // Custom Full At, deg/s (kept > start)
     float wa_gyro_player_relax      = 1.41f;  // Player-space relax factor 1..2
     bool  wa_gyro_calib_prompted    = false;  // first-play "calibrate your gyro" prompt already shown
+    // Flick Stick (defaults mirror wa_flick_cfg_defaults(); missing keys keep these)
+    bool  wa_flick_enabled          = false;  // right stick = flick stick (default OFF)
+    float wa_flick_threshold        = 0.9f;   // stick deflection that starts a flick, 0.5..1
+    float wa_flick_time             = 0.1f;   // seconds per flick (ease-out), 0..0.5
+    float wa_flick_turn_smooth      = 0.1f;   // turn smoothing threshold, rad per 60 Hz frame, 0..0.5
+    int   wa_flick_snap             = static_cast<int>(WA_FLICK_SNAP_NONE); // None / 4-Way / 8-Way
 
     // Active presets & physics rate
     int   qm_preset       = static_cast<int>(QM_PRESET_QUAKE_VQ3);

@@ -896,6 +896,38 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
               "Legacy INI without new gyro keys picks up vertical 75% and new advanced defaults");
     }
 
+    // 4c. Flick Stick: defaults mirror weighty-aim (OFF), round-trip, legacy INIs keep it off
+    {
+        wa_flick_cfg_t fdef{};
+        wa_flick_cfg_defaults(&fdef);
+        const sb::SandboxSettings sdef{};
+        CHECK(sdef.wa_flick_enabled == (fdef.enabled != 0) && !sdef.wa_flick_enabled &&
+              std::fabs(sdef.wa_flick_threshold - fdef.threshold) < 1e-6f &&
+              std::fabs(sdef.wa_flick_time - fdef.flick_time) < 1e-6f &&
+              std::fabs(sdef.wa_flick_turn_smooth - fdef.turn_smooth) < 1e-6f &&
+              sdef.wa_flick_snap == static_cast<int>(fdef.snap),
+              "SandboxSettings Flick Stick defaults match wa_flick_cfg_defaults (default OFF)");
+
+        sb::SandboxSettings fs{};
+        fs.wa_flick_enabled     = true;
+        fs.wa_flick_threshold   = 0.8f;
+        fs.wa_flick_time        = 0.15f;
+        fs.wa_flick_turn_smooth = 0.05f;
+        fs.wa_flick_snap        = static_cast<int>(WA_FLICK_SNAP_8WAY);
+        sb::SandboxSettings fd{};
+        const bool fok = sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(fs), fd);
+        CHECK(fok && fd.wa_flick_enabled && std::fabs(fd.wa_flick_threshold - 0.8f) < 1e-4f &&
+              std::fabs(fd.wa_flick_time - 0.15f) < 1e-4f && std::fabs(fd.wa_flick_turn_smooth - 0.05f) < 1e-4f &&
+              fd.wa_flick_snap == static_cast<int>(WA_FLICK_SNAP_8WAY),
+              "Flick Stick settings round-trip through INI");
+
+        sb::SandboxSettings fl{};
+        sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=1\nwa_flick_threshold=7\nwa_flick_snap=99\n", fl);
+        CHECK(!fl.wa_flick_enabled && fl.wa_flick_threshold <= 1.0f && fl.wa_flick_snap == WA_FLICK_SNAP_COUNT - 1 &&
+              std::fabs(fl.wa_flick_time - 0.1f) < 1e-6f,
+              "Legacy/out-of-range INI keeps Flick Stick off and clamps flick values");
+    }
+
     // 5. Default ReticleConfig provides high-contrast neon-green outlined crosshair+dot
     sb::ReticleConfig rdef{};
     CHECK(rdef.style == sb::ReticleStyle::CrosshairDot && rdef.outline &&

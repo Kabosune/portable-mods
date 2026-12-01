@@ -1,6 +1,6 @@
-# Porting Guide: Weighty Aim (Stick Response, Turn Boost & Gyro Aim)
+# Porting Guide: Weighty Aim (Stick Response, Turn Boost, Gyro Aim & Flick Stick)
 
-You are porting the stick/camera response system, Look Acceleration (turn boost), and GyroWiki-style gyro aim into **[GAME]** (**[ENGINE / MOD SETUP]** — e.g. C/C++ decomp, source port, Rust recomp, Unity/BepInEx, or Unreal/UE4SS).
+You are porting the stick/camera response system, Look Acceleration (turn boost), GyroWiki-style gyro aim, and the optional Flick Stick into **[GAME]** (**[ENGINE / MOD SETUP]** — e.g. C/C++ decomp, source port, Rust recomp, Unity/BepInEx, or Unreal/UE4SS).
 
 Reference implementation (public, MIT):
 - `https://github.com/Kabosune/perfect_dark_weighty_aim` (branch `weighty-aim`) — see `WEIGHTY_AIM_DESIGN.md`, `port/src/weightyaim.c`, and `port/src/weightyaimmenu.c`.
@@ -69,13 +69,13 @@ Use `wa_build_curve_graph()` to drive the menu widget:
 
 ### 2.7 Gyro Aim (JibbSmart's GyroWiki Pipeline)
 - **Not a stick:** Gyro never passes through stick curves, stick deadzones, or turn boost. Treat it like mouse look — real degrees in, in-game degrees out — added to the mouse look path so ADS sensitivity or free-aim applies automatically.
-- **No hard deadzone** and no Flick Stick (tightening and smoothing replace a deadzone; Flick Stick is a separate future item).
+- **No hard deadzone** (tightening and smoothing replace a deadzone). Flick Stick (2.8) is an optional right-stick mode that pairs with gyro.
 - **Mode:** `Off` / `Always On` / `While Aiming` (default `Off`). This is the master enable that predates the Gyro Button Mode; new ports should expose `Off` / `Always On` and use the button mode for ratcheting.
 - **Sensitivity (natural units):** `0.0–20.0` in-game degrees per real degree (`1.0` = turning the device 1° turns the camera 1°; default `2.5`; menu slider `0–10`, typed values up to `20`). This is also the *slow* sensitivity when acceleration is on.
 - **Vertical %:** `0%–200%` of horizontal (default `75%`; multiplies pitch only, on top of sensitivity and acceleration).
 - **Gyro Acceleration (simple mode):** `None` (default) / `Low` / `Standard` / `High` / `Custom`. `Low` / `Standard` / `High` give fast sensitivity = `1.5x` / `2x` / `3x` slow, Start At `0`, Full At `75 deg/s`. `Custom` uses the raw values below (`wa_gyro_set_accel_preset` seeds them from the current curve, or fast = 2x slow / Start `0` / Full `75` when coming from `None`).
 - **Auto-Calibrate When Still:** default ON, switchable (see Calibration).
-- **Pause While Using Look Stick:** default OFF; gyro output is ignored while the look stick is deflected (host passes `stick_moving`).
+- **Pause While Using Look Stick:** default OFF; gyro output is ignored while the look stick is deflected (host passes `stick_moving`). With Flick Stick on, pass `wa_flick_is_flicking()` instead so gyro pauses only during the flick itself (see 2.8).
 - **Gyro Button Mode:** `Always On` (default) / `Off While Held` / `On While Held`. The host binds any face, shoulder or trigger button (no D-pad) and passes `button_held` to `wa_process_gyro` every frame, so the change takes effect on the frame the button is pressed or released.
 - **Invert X / Invert Y:** flip the final horizontal / vertical output (default off). Advanced: **Invert Source Yaw / Roll** (`invert_yaw` / `invert_roll`) negate that controller axis (after bias removal) *before* the Gyro Space mapping, so they compose with every space.
 - **Gyro Space:** `Local (Yaw)` / `Local (Roll)` / `Local (Yaw + Roll)` / `Player (Auto)` / `World`. The core default is `Player`; hosts pick per device: **Local on handheld/phone, Player with a controller or on desktop** (the sandbox does this per build).
@@ -106,7 +106,20 @@ Use `wa_build_curve_graph()` to drive the menu widget:
   4. **Output Degrees:** `out_yaw = -yaw * sens * dt * (invert_x ? -1 : 1)`, `out_pitch = pitch * sens * vertical * dt * (invert_y ? -1 : 1)`. Verify sign conventions against **[GAME]**'s camera (SDL convention: `x = pitch`, `y = yaw` where `+` turns left, `z = roll`).
 - **Smoothing State Reset:** Reset the smoothing filter state whenever gyro is off, forced original, paused by stick, blocked by the gyro button, calibrating, or set to `While Aiming` while not aiming.
 
-### 2.8 Global "Force Original Aim" Switch
+### 2.8 Flick Stick (JibbSmart's GyroWiki, Optional)
+Reference: JibbSmart, *Good Gyro Controls Part 2: The Flick Stick* (GyroWiki). Core API: `wa_flick_cfg_t`, `wa_flick_state_t`, `wa_process_flick()`.
+- **Optional, default OFF** (`enabled`). When off, the look stick is the normal rate stick (curves, deadzones, boost). When on, the host stops feeding the look stick into `wa_process_stick()` (feed `(0, 0)` so boost decays) and adds the yaw from `wa_process_flick()` instead. Stick **pitch is ignored**; gyro handles pitch and fine aim.
+- **Stick angle:** `angle = atan2(x, y)` — measured from up/forward, clockwise positive (up `0°`, right `+90°`, down `180°`, left `-90°`).
+- **Flick:** when `|stick|` reaches **Flick Threshold** (`0.5–1.0`, default `0.9`) from inside, start a flick of `flick_size = snap(angle)`. Apply it as a **relative yaw delta** (never an absolute target, so gyro and mouse keep applying during the flick) over **Flick Time** (`0–0.5s`, default `0.1s`; `0` = instant) with ease-out `e(t) = 1 - (1 - t)^2`: each frame adds `(e(t_now) - e(t_last)) * flick_size`, so the deltas sum to exactly the flick angle. The flick keeps playing after the stick is released. If a new flick starts before the previous one finished, the unfinished remainder is applied at once first so every flick lands exactly.
+- **Turn:** while held past the threshold, add the per-frame change in stick angle, wrapped to `[-π, π)` (shortest way round, so rotating across straight-down never jumps 360°), applied immediately through soft-tiered smoothing.
+- **Turn Smoothing** (`0–0.5 rad`, default `0.1`, `0` = off): GyroWiki tiered smoothing of the angle change with threshold `T` and lower tier `T/2`: `w = clamp((|Δ| - T/2) / (T - T/2), 0, 1)`, output `= Δ * w + average(buffer of Δ * (1 - w))` (8-sample ring buffer). `T` is per 60 Hz frame and is scaled by `dt / (1/60)` so it behaves the same at any frame rate. The buffer is **cleared on release** (a turn never continues after the stick lets go).
+- **Hysteresis:** engage at `threshold`, release only below `threshold - 0.05` (`WA_FLICK_RELEASE_MARGIN`), so stick noise at the rim cannot re-trigger flicks.
+- **Flick Snap** (`None` default / `4-Way` / `8-Way`): rounds the flick angle to the nearest `90°` / `45°`; turning while held stays continuous.
+- **Gyro interaction (Pause While Using Look Stick):** in flick mode, pass `wa_flick_is_flicking()` as `stick_moving`, so gyro pauses only during the short flick animation (when that option is on) and is never paused while turning with the held stick or resting at the rim. Gyro is otherwise unaffected and keeps doing fine aim and pitch.
+- **Composition with free-aim:** apply the flick yaw directly to the camera rather than through a free-aim reticle (a 90–180° step would only slam the reticle into its deadzone edge).
+- **Reset Flick Tuning** (`wa_reset_flick`) restores threshold/time/smoothing/snap and keeps the on/off switch. **Force Original Aim** (`force_original_aim`) returns `0` and clears flick state so the stick is back to 1:1 rate look. When paused (`dt <= 0`), output is `0` and state is preserved.
+
+### 2.9 Global "Force Original Aim" Switch
 - Provide a global **Force Original Aim** toggle (for fair / tournament play) that makes look input 1:1 with the unmodded game — native curve, native deadzone, no turn boost, no gyro — **without overwriting any saved settings**, so disabling it restores every player's tuning immediately.
 
 ---
@@ -149,6 +162,13 @@ Use `wa_build_curve_graph()` to drive the menu widget:
     - Slow / Fast Sensitivity, Accel Start At, Accel Full At (editing switches the preset to `Custom`)
     - Player Relax Factor (`1.0–2.0`, default `1.41`)
     - Invert Source Yaw / Roll
+- **Flick Stick** (with Gyro Aim; default OFF)
+  - Flick Stick (on/off)
+  - Flick Threshold (`0.5–1.0`, default `0.9`)
+  - Flick Time (`0–0.5s`, default `0.1s`)
+  - Turn Smoothing (`0–0.5 rad`, default `0.1`)
+  - Flick Snap (`None`, `4-Way`, `8-Way`)
+  - Reset Flick Tuning
 
 ---
 
@@ -156,7 +176,7 @@ Use `wa_build_curve_graph()` to drive the menu widget:
 
 - **Frame-rate independent:** Always pass real `dt_sec`. When paused (`dt_sec <= 0`), return zero output and preserve runtime state.
 - **Minimal upstream footprint:** Keep edits in **[GAME]**'s own files to tiny hook calls; put all mod logic in its own source file(s).
-- **Persist every setting:** Save all stick, boost, custom Bezier profile, gyro, and global Force Original settings in **[GAME]**'s / the mod's config file.
+- **Persist every setting:** Save all stick, boost, custom Bezier profile, gyro, Flick Stick, and global Force Original settings in **[GAME]**'s / the mod's config file.
 - **Non-destructive additions:** When adding a new option later, keep existing defaults and behavior unchanged unless explicitly requested.
 - **Confirm before expensive loops:** Before running token-expensive in-game screenshot loops or long build/debug cycles, ask and wait for confirmation.
 - **Credits & commit hygiene:** Follow [`docs/PORTING_CONVENTIONS.md`](../../docs/PORTING_CONVENTIONS.md) — no AI mentions in source code comments/headers, credits only in docs/README, `Co-Authored-By:` trailer in AI-assisted commits, and never include session/conversation links.
