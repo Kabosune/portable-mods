@@ -1,6 +1,6 @@
 # Portable Mods Testing Sandbox — Architecture
 
-A standalone C/C++20 + CMake testing harness for all four `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, and `fpv-drone` / `libfpv`) running inside a single unified greybox **Testing Gym** with **SDL3**, **OpenGL 3.3 Core**, **Dear ImGui**, and **Jolt Physics**.
+A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, and `fpv-drone` / `libfpv`) running inside a single unified greybox **Testing Gym** with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
 
 ---
 
@@ -10,8 +10,11 @@ A standalone C/C++20 + CMake testing harness for all four `portable-mods` module
    - `mods/quake-movement/core/qm_physics.c`
    - `mods/weighty-aim/core/weighty_aim.c`
    - `mods/free-aim/core/free_aim.c`
+   - `mods/touch-controls/core/touch_controls.c`
+   - `mods/zoom-sens/core/zoom_sens.h` (header-only pure C11)
+   - `mods/aim-analytics/core/aim_analytics.c`
    - `mods/fpv-drone/vendor/libfpv` (CMake subdirectory target `libfpv::fpv`)
-   All four cores are compiled and linked directly from `../mods/`. No mod logic is copied into `sandbox/`.
+   All cores are compiled and linked directly from `../mods/`. No mod logic is copied into `sandbox/`.
 2. **Single Source of Truth for Geometry:**
    - `GymBuilder` procedurally generates the entire Testing Gym once in canonical **Z-up meters** as indexed triangles with vertex colors, normals, and surface tags (flat floor, slopes, walls, targets, FPV gates).
    - The exact same triangle stream feeds:
@@ -32,44 +35,56 @@ A standalone C/C++20 + CMake testing harness for all four `portable-mods` module
 
 ```text
 sandbox/
-├── ARCHITECTURE.md            # This document
-├── README.md                  # Build, run, controls, and test guide
-├── CMakeLists.txt             # Top-level CMake project (C11 + C++20)
+├── ARCHITECTURE.md               # This document
+├── README.md                     # Build, run, controls, and test guide
+├── CMakeLists.txt                # Top-level CMake project (C11 + C++20, desktop + Android NDK)
+├── android/                      # Android Gradle + SDLActivity + NDK arm64-v8a / GLES3 project
 ├── src/
-│   ├── main.cpp               # App entry, CLI flags (--smoke-frames, --screenshot, --ui-tab), fullscreen & loop
-│   ├── math_types.h           # Vec2/Vec3/Mat4/Quat helpers + Z-up camera basis + boundary transforms
-│   ├── control_helpers.h      # WeaponFireController, MenuInputRouter, AimStats, InputEdgeLatch, FPV RC mapper, sandbox WA defaults
-│   ├── weapon_audio.h / .cpp  # Pure C++20 48kHz stereo procedural gunshot + hit-confirm synthesizer (soft-limited)
-│   ├── sandbox_settings.h/.cpp# Plain-text INI serializer/deserializer for local sandbox_settings.ini
-│   ├── gl_loader.h            # Minimal OpenGL 3.3 Core loader (loaded via SDL_GL_GetProcAddress)
-│   ├── gym_map.h / .cpp       # Unified procedural Testing Gym + dynamic aiming targets + teleports
-│   ├── physics_world.h / .cpp # Jolt Physics world, static gym MeshShape, capsule collide-and-slide, raycasts
-│   ├── input_manager.h / .cpp # SDL3 raw mouse, keyboard, un-deadzoned gamepad sticks, Start button & gyro/accel sensors
-│   ├── renderer.h / .cpp      # OpenGL 3.3 Core 3D world, dynamic targets, viewmodel + muzzle flash, tracers, FBO, PNG writer
-│   ├── fpv_bridge.h / .cpp    # libfpv lifecycle, launch pad resets, static surfaces, camera/OSD/overlay GL3, SDL3 audio stream
-│   ├── sandbox_app.h / .cpp   # Fixed-timestep FPS+FPV simulation state wiring all 4 mods + weapon audio together
-│   └── ui_hud.h / .cpp        # Dear ImGui HUD (speedometer, aiming stats, reticle, ellipse) + Sandbox/Mod Tuning Panel
+│   ├── main.cpp                  # App entry, CLI flags (--smoke-frames, --screenshot, --adv-*, --duel-*), ImGui gamepad nav sync
+│   ├── math_types.h              # Vec2/Vec3/Mat4/Quat helpers + Z-up camera basis + boundary transforms
+│   ├── control_helpers.h         # WeaponFireController, MenuInputRouter, ControllerUiFocusRouter, AimStats, InputEdgeLatch, FPV RC mapper
+│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun), HostAds, focal-length zoom sens
+│   ├── weapon_audio.h / .cpp     # Pure C++20 48kHz stereo procedural gunshot, shotgun blast+rack, hit/headshot confirm & player-damaged synth
+│   ├── sandbox_settings.h / .cpp # Plain-text INI serializer/deserializer for local sandbox_settings.ini
+│   ├── touch_input_adapter.h/.cpp# Multi-touch bridge to mods/touch-controls (FPS Two-Thumb/Claw & FPV Mode-2 presets)
+│   ├── range_common.h            # Seeded deterministic RNG, yaw-oriented box raycast, renderer-agnostic RenderBox
+│   ├── range_dummy.h / .cpp      # 13-part human-proportioned strafe dummies (Head / Upper / Limbs) & DummySquad
+│   ├── aim_drills.h / .cpp       # Classic Aiming Range timed drills (Static Grid, Smooth Track, Vertical Ladder) + CSV logger
+│   ├── advanced_trainer.h / .cpp # Phase 3 headless 8-scenario Advanced Aim Trainer + Adaptive Difficulty + Auto-Routine + JSON/CSV persistence
+│   ├── duel_arena.h / .cpp       # Phase 4 headless 1v1 Duel Arena + Quake-movement humanlike bot (strict Jolt LOS) + aim-analytics duel metrics
+│   ├── gl_loader.h               # Minimal OpenGL 3.3 Core / OpenGL ES 3.0 loader
+│   ├── gym_map.h / .cpp          # Unified procedural Testing Gym (Hub, Movement, Range, FPV Yard, Advanced Trainer Studio, 1v1 Duel Arena)
+│   ├── physics_world.h / .cpp    # Jolt Physics world, static gym MeshShape, capsule collide-and-slide, raycasts
+│   ├── input_manager.h / .cpp    # SDL3 raw mouse, keyboard, un-deadzoned gamepad sticks, Start/Select buttons & gyro/accel sensors
+│   ├── renderer.h / .cpp         # OpenGL 3.3 / GLES3 3D world, dynamic boxes, 4 weapon viewmodels, player/enemy tracers, FBO, PNG writer
+│   ├── fpv_bridge.h / .cpp       # libfpv lifecycle, launch pad resets, static surfaces, camera/OSD/overlay GL3/GLES3, SDL3 audio stream
+│   ├── sandbox_app.h / .cpp      # Fixed-timestep FPS+FPV+Trainer+Duel simulation wiring all mod cores + weapon audio together
+│   ├── ui_hud.h / .cpp           # Dear ImGui HUD (speedometer, aiming stats, reticle, ellipse, touch overlay) + Tuning Panel
+│   └── trainer_ui.h / .cpp       # Trainer tab (8 scenarios + 1v1 Duel Arena), live overlays, directional damage HUD, Post-Run Report, Trends & Duel Summary
 └── tests/
-    └── smoke_tests.cpp        # Headless automated verification executable (sandbox_smoke_tests)
+    └── smoke_tests.cpp           # Headless automated verification executable (sandbox_smoke_tests)
 ```
 
 ### Dependency Graph
 
 ```text
                 ┌──────────────────────────┐
-                │  portable_mods_sandbox   │ (C++20)
+                │  portable_mods_sandbox   │ (C++20; libmain.so on Android)
                 └────┬────┬────┬────┬──────┘
                      │    │    │    │
        ┌─────────────┘    │    │    └──────────────────┐
        ▼                  ▼    ▼                       ▼
 ┌─────────────┐   ┌──────────────┐   ┌──────────┐   ┌────────────────┐
-│ sandbox_sim │   │ SDL3-static  │   │  ImGui   │   │  libfpv::fpv   │
-│ (static lib)│   │ (libfpv 3p)  │   │(libfpv3p)│   │ (SHARED DLL,   │
+│ sandbox_sim │   │ SDL3 (static │   │  ImGui   │   │  libfpv::fpv   │
+│ (static lib)│   │  or shared)  │   │(libfpv3p)│   │ (SHARED DLL/SO,│
 └──────┬──────┘   └──────────────┘   └──────────┘   │  WITH_SDL=OFF) │
        │                                            └────────────────┘
-       ├──► ../mods/quake-movement/core/qm_physics.c   (C11, direct)
-       ├──► ../mods/weighty-aim/core/weighty_aim.c     (C11, direct)
-       ├──► ../mods/free-aim/core/free_aim.c           (C11, direct)
+       ├──► ../mods/quake-movement/core/qm_physics.c      (C11, direct)
+       ├──► ../mods/weighty-aim/core/weighty_aim.c        (C11, direct)
+       ├──► ../mods/free-aim/core/free_aim.c              (C11, direct)
+       ├──► ../mods/touch-controls/core/touch_controls.c  (C11, direct)
+       ├──► ../mods/zoom-sens/core/zoom_sens.h            (C11 header-only)
+       ├──► ../mods/aim-analytics/core/aim_analytics.c    (C11, direct)
        └──► Jolt (FetchContent v5.2.0, static, double-precision OFF)
 
                 ┌──────────────────────────┐
@@ -138,9 +153,16 @@ Matches `qm_physics.h` 1:1:
   3. **Hitscan, Continuous Auto-Fire & Procedural Audio:**
      - `WeaponFireController` supports **Continuous / Full-Auto** (default, configurable `60–1500 RPM`, default `600 RPM`) and **Semi-Auto**, preserving cooldown across release/re-press with zero dropped first shot.
      - Each shot fires along `fa_compute_shot_dir()` from eye position against Jolt static world geometry and the Aiming Range's static + oscillating/strafing targets, triggers damped spring viewmodel recoil + emissive muzzle flash starburst + fading 3D laser tracer, records `AimStats` (shots, hits, accuracy %, streaks), and synthesizes a soft-limited 48 kHz stereo gunshot (plus a crisp hit-confirm tick on target hits) via `WeaponAudioSynth` over an independent SDL3 `SDL_AudioStream` that coexists safely with `libfpv`'s motor audio stream.
-  4. **Controller Menu Bypass & `Start` Toggle:**
-     - `MenuInputRouter` separates KB+Mouse gating (`allow_kbm`) from Gamepad gating (`allow_gamepad`). When `ui_open == true` and `controller_bypasses_menu == true` (default ON), mouse and keyboard drive Dear ImGui while gamepad sticks, triggers, buttons, and gyro/accel keep driving live FPS/FPV gameplay and the live stick/deadzone visualizer.
-     - Rising-edge `SDL_GAMEPAD_BUTTON_START` toggles `ui_open` cleanly in any mode and updates relative mouse capture immediately.
+  4. **Controller Menu Bypass, `Start` & `Select/View` UI Focus Toggle:**
+     - `MenuInputRouter` separates KB+Mouse gating (`allow_kbm`) from Gamepad gating (`allow_gamepad`). When UI is open and `controller_bypasses_menu == true` (default ON), mouse and keyboard drive Dear ImGui while gamepad sticks, triggers, buttons, and gyro/accel keep driving live FPS/FPV gameplay.
+     - `ControllerUiFocusRouter` handles rising-edge `SDL_GAMEPAD_BUTTON_BACK` (Select / View): when UI is closed, it opens the Tuning Panel and routes the controller exclusively to ImGui (`ImGuiConfigFlags_NavEnableGamepad` + `ImGui_ImplSDL3_SetGamepadMode(Manual, &gp, 1)`), pausing gameplay gamepad inputs; when any UI window is already open, Select / View toggles controller focus between `Controller -> UI` and `Controller -> Game`. Closing all UI windows automatically clears `controller_ui_focus` and detaches ImGui gamepad nav so gameplay is never blocked.
+     - Rising-edge `SDL_GAMEPAD_BUTTON_START` toggles `ui_open` (or closes standalone Trainer/Duel popups) and immediately restores gameplay capture when all windows close.
+  5. **Focal-Length Zoom Sensitivity (`mods/zoom-sens`):**
+     - `HostAds` drives true optical magnification in tangent space (`zs_magnified_fov`) independently of `free-aim` (Auto Rifle follows Free-Aim ADS; Battle Rifle 2×; Sniper 5×; Pump Shotgun 1.25×).
+     - `natural_zoom_look_scale()` scales mouse, stick, gyro, and touch look inputs by `zs_focal_scale(current_fovy, hip_fovy)` (`1/M` at full zoom) while dividing out `free-aim`'s internal `ads_sens` factor so scaling never doubles. Flick Stick is intentionally exempt from zoom scaling.
+  6. **Advanced Aim Trainer & 1v1 Duel Arena (`mods/aim-analytics`):**
+     - Both `AdvancedTrainer` (8 studio scenarios) and `DuelArena` (1v1 match vs Quake-movement humanlike bot) live in `sandbox_sim` with zero GL/SDL/ImGui dependencies and feed frame samples, target tracks, shot events, and duel round/damage events into `aa_run_t`.
+     - Completed duel matches record into the shared `aa_session_t` via `AdvancedTrainer::record_external_run()`, appearing alongside trainer scenarios in the Trends & Settings A/B Compare view and persisting to `aim_trainer_history.json` and `aim_trainer_runs.csv`.
 
 ### FPV Drone Mode (`libfpv`)
 - Toggle seamlessly via **`F`** or UI button (`FPS` ↔ `FPV`).
@@ -175,15 +197,28 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
 │   surf ramps       │    │    │ • 18m dive tower w/ openings │
 │ • Wall-bounce lane │    │    │ • Launch pad + low ceiling   │
 │ • Crouch tunnel    │    │    └──────────────────────────────┘
-│ • Dash-jump gaps   │
-└────────────────────┘
+│ • Dash-jump gaps   │    │
+└────────────────────┘    │
+                          ▼ -Y (South)
+                 ┌──────────────────┐
+                 │ ADVANCED TRAINER │  Y: -56 .. -18m, X: -20 .. +20m
+                 │   STUDIO WING    │  8-scenario backdrop + strafe deck
+                 └────────┬─────────┘
+                          │
+                 ┌────────┴─────────┐
+                 │ 1v1 DUEL ARENA   │  Y: -104 .. -60m, X: -22 .. +22m
+                 │ Symmetric Cover  │  Center barrier, tall pillars,
+                 │ + Twin 2m Ramps  │  peek boxes & twin elevated decks
+                 └──────────────────┘
 ```
 
 ### Teleport Presets
-1. **Hub Spawn:** `(0, -6, 0.05)`, facing `+Y` (Aiming Range ahead, Movement Wing left, FPV Yard right)
+1. **Hub Spawn:** `(0, -6, 0.05)`, facing `+Y` (Aiming Range ahead, Movement Wing left, FPV Yard right, Advanced Trainer behind)
 2. **Movement Wing:** `(-18, -20, 0.05)`, facing `+Y` down the strafe runway & ramps
 3. **Aiming Range:** `(0, 14, 0.05)`, facing `+Y` down the target lane
-4. **FPV Yard:** `(32, -8, 0.05)`, facing `+X/+Y` toward the slalom gates and dive tower
+4. **FPV Yard:** `(30, -10, 0.05)`, facing `+X/+Y` toward the slalom gates and dive tower
+5. **Advanced Trainer:** `(0, -22, 0.05)`, facing `-Y` into the South Studio Wing
+6. **1v1 Duel Arena:** `(0, -64.5, 0.05)`, facing `-Y` from the North spawn pad toward the South bot spawn `(0, -99.5, 0.05)`
 
 ---
 
@@ -219,17 +254,22 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
   - **`Weighty Aim`:** Curve selector (`Classic`..`Custom 3`), sandbox right-stick deadzone defaults (`0.03` inner / `0.98` outer saturation), interactive **live Bezier response curve plot** (`wa_build_curve_graph()`) side-by-side with a **live 2D circular stick & deadzone visualizer** (unit circle, `0.98` outer ring, `0.03` inner deadzone, raw stick & post-`weighty-aim` output vectors), deadzone/sensitivity/turn-boost sliders, Force Original Aim toggle, full gyro settings (mode, natural-unit sensitivity + Vertical % (default 75%), acceleration preset, auto-calibrate, pause-on-stick, Local/Player/World space, gyro button mode + binding, Invert X/Y, Calibrate Now, first-play calibration prompt, and a collapsed Advanced section for smoothing/tightening/raw accel/Player relax/source-axis inverts), a **Flick Stick** section below the gyro settings (on/off with live Idle/Flicking/Turning state; Flick Threshold, Flick Time, Turn Smoothing, Flick Snap and Reset Flick Tuning appear only while it is ticked). The gyro section's main area is Gyro Mode, Sensitivity, Vertical %, Acceleration preset, Gyro Space (description as a `(?)` tooltip; a one-line no-accelerometer note only for World/Player), Gyro Button Mode (+ binding unless Always On), Invert X/Y and Calibrate Now, plus a one-line status only when no gyro is found or while calibrating. The collapsed **Advanced** node holds Auto-Calibrate, Pause While Using Look Stick, smoothing/tightening, raw acceleration, Player relax, source-axis inverts, a collapsed **Diagnostics** node (status, live gyro/accel/sensor readout) and Reset Gyro Tuning at the bottom. The `Sandbox` tab shows the same gyro section.
   - **`Free-Aim`:** Preset picker (`Classic`..`Custom 3`), Force Original Aim toggle, zone/share/lead/catch-up/spring/sway/ADS/edge-auto-turn sliders, reticle profile controls, debug ellipse toggle, scripted look pattern toggle, and CSV telemetry logger (`fa_format_telemetry_csv_header/row`) with file export.
   - **`FPV Drone`:** FPS/FPV mode toggle, prominent **Reset Drone Position (`R`)**, quick **Launch Pads** (FPV Yard, Hub Plaza, Movement Wing, Aiming Range, plus "Set Drone Spawn Here"), camera view (`FPV`/`Chase`/`LOS`), Arm/Disarm switch, camera tilt / rate adjustment, motor/beep volume & mute, OSD toggle, `libfpv` F8 overlay trigger, and live telemetry (RPM, battery voltage, altitude, speed km/h, armed/arming flags).
+  - **`Trainer`:** Houses both the **Advanced Aim Trainer** (8 scenarios, difficulty + Adaptive Difficulty, fixed seed, Settings Tag, Auto-Routine queue, live crosshair trail/strip toggles, Post-Run Report & Trends/A-B Compare triggers) and the **1v1 Duel Arena** (teleport, Easy/Medium/Hard/Pro presets, 5 Advanced Bot Sliders, bot weapon picker, Player/Bot HP, First-to-N rounds, Start/Stop & Last Duel Summary).
 
 ---
 
 ## 7. Verification Strategy
 
 1. **Automated Headless Verification (`sandbox_smoke_tests`):**
-   - Gym mesh generation non-empty, finite vertices, valid indices, wing bounds present.
+   - Gym mesh generation non-empty, finite vertices, valid indices, all wing bounds present.
    - Jolt Physics static `MeshShape` creation, downward raycasts onto flat floor (`n ≈ (0,0,1)`), 30° surf ramp (`n` tilted ~30°), wall-bounce wall (`|n.x| ≈ 1`), and hitscan raycasts hitting static & moving targets.
    - Jolt player capsule sweep & ground/slope/wall probe verification.
    - `qm_physics` stepping across all 6 presets (strafe acceleration, Apex downhill 30° slope surf speedup, Deadlock dash + dash-jump, wall-bounce via real Jolt wall probe).
-   - `weighty_aim` → `free_aim` composition, `wa_build_curve_graph()`, `fa_get_debug_info()`, `fa_project_reticle_ndc()`, `fa_compute_shot_dir()`, CSV telemetry formatting.
+   - `weighty_aim` → `free_aim` composition, `zoom-sens` focal-length scaling (`2×` Battle Rifle, `5×` Sniper, `1.25×` Shotgun, Flick Stick exempt), `touch-controls` presets, `MenuInputRouter` + `ControllerUiFocusRouter` (`Start` & `Select/View`).
+   - All 4 weapons (including 8-pellet Pump Shotgun falloff & audio synth), Strafe Dummies, classic Aim Drills, all 8 `AdvancedTrainer` scenarios (adaptive difficulty, fixed seed determinism, radar/A-B/auto-routine, JSON+CSV persistence), and `DuelArena` (symmetric arena & ramp geometry, strict Jolt LOS / zero wallhacks, reaction delay, humanlike imperfection, Pro > Easy monotonicity, arena-only player damage, round scoring, duel analytics & `record_external_run()` persistence).
    - `libfpv` manual-timing init (`FPV_TIMING_MANUAL`), `fpv_static_surfaces_load()` with the exact Testing Gym triangles, `fpv_drone_create()`, `fpv_step()` + `fpv_drone_tick()`, and `fpv_audio_read()`.
-2. **Real OpenGL + SDL3 + ImGui Visual Smoke Verification:**
-   - CLI options `--smoke-frames <N> --screenshot <path.png> [--mode fps|fpv] [--ui-open] [--teleport hub|movement|aim|fpv]` launch the real SDL3 + OpenGL 3.3 Core + Dear ImGui binary, compile all shaders, render real frames, verify zero GL errors/crashes, and write PNG screenshots for visual inspection.
+2. **Pure-C11 Mod Core Tests (`scripts/run-tests.ps1`):**
+   - Compiles and runs all 6 standalone C11 test suites (`qm_physics`, `weighty_aim`, `free_aim`, `touch_controls`, `zoom_sens`, `aim_analytics`) with `-std=c11 -Wall -Wextra -Werror`.
+3. **Real OpenGL + SDL3 + ImGui Visual Smoke Verification & Android NDK Build:**
+   - CLI options `--smoke-frames <N> --screenshot <path.png>` render real frames on desktop OpenGL 3.3 Core, verify zero GL errors, and save PNG captures for visual inspection.
+   - `sandbox/android/gradlew.bat assembleDebug` cross-compiles the full native `libmain.so` + `libfpv.so` + `libSDL3.so` stack for Android `arm64-v8a` / OpenGL ES 3.0.

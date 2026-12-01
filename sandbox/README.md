@@ -1,6 +1,6 @@
 # Portable Mods Testing Sandbox
 
-Standalone C/C++20 + CMake testing gym for all four `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, and `fpv-drone` / `libfpv`), built with **SDL3**, **OpenGL 3.3 Core**, **Dear ImGui**, and **Jolt Physics**.
+Standalone C/C++20 + CMake testing gym for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, and `fpv-drone` / `libfpv`), built with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design, coordinate-space contracts, and dependency graph.
 
@@ -8,7 +8,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design, coordinate-space con
 
 ## Highlights
 
-- **Dedicated `Sandbox` Options Tab:** Full-auto / semi-auto weapon fire mode, settable **Fire Rate (60–1500 RPM)**, procedural SDL3 gunshot & hit-confirm audio volume/mute, **Reticle Settings** (high-contrast neon-green outlined default, Crosshair+Dot/Crosshair/Dot/Circle+Dot styles, arm/gap/thickness/dot/outline controls, color picker + high-contrast presets & light/dark preview), **Fullscreen** toggle (`F11` / `Alt+Enter`), World & Viewmodel FOV, **Controller Bypasses Menu** (default ON), Quick Teleports, Reset Player/Drone, Aiming Range stats, and local INI settings persistence (`sandbox_settings.ini`, gitignored).
+- **Dedicated `Sandbox` Options Tab:** 4 weapons (**Auto Rifle**, **Battle Rifle 2× optical zoom**, **Scoped Sniper 5×**, **Pump Shotgun 8-pellet**) with natural focal-length zoom sensitivity (`mods/zoom-sens`), settable **Fire Rate (60–1500 RPM)**, procedural SDL3 gunshot, pump-shotgun blast+rack, hit-confirm, headshot ding & player-damaged audio, **Reticle Settings**, **Fullscreen** toggle (`F11` / `Alt+Enter`), World & Viewmodel FOV, **Controller Bypasses Menu** (default ON) + **Select/View** controller-to-UI focus toggle, Quick Teleports (including Advanced Trainer & 1v1 Duel Arena), Reset Player/Drone, Aiming Range stats, and local INI settings persistence (`sandbox_settings.ini`, gitignored).
+- **Advanced Aim Trainer Wing (`Trainer` Tab, South Studio Wing):** 8 core aim scenarios (Static/Dynamic Clicking, Precise/Reactive Tracking, Speed/Evasive Switching, Vertical Flicks, Movement Aiming) powered by `mods/aim-analytics`, featuring angular sizing, fixed seeds, Adaptive Difficulty (~75% target), weakest-skill Auto-Routine queue, live crosshair trail & metric strip, Post-Run Report (6-axis radar, 8-direction octant flick heatmap, tracking error timeline, worst-engagement path replay, plain-language coaching), and Trends & Settings A/B Compare persisted to `aim_trainer_history.json` / `aim_trainer_runs.csv`.
+- **1v1 Duel Arena vs Humanlike Bot (`Trainer` Tab, South Arena):** Symmetric cover/elevation 1v1 arena against a Quake-movement bot using human-proportioned hitboxes, selectable weapon, strict Jolt LOS (no wallhacks), humanlike aim (reaction delay, ballistic flick + micro-correction, tracking lag, noise, recoil/spread), 4 presets (`Easy`/`Medium`/`Hard`/`Pro`) + 5 advanced sliders, configurable HP & First-to-N rounds, arena-only player damage with screen flash & directional damage indicator, and full `mods/aim-analytics` duel summary & history logging.
 - **Live Stick & Deadzone Visualizer:** Real-time 2D circular stick plot alongside the `weighty-aim` Bezier response curve showing unit circle (`1.0`), `0.98` outer saturation ring, `0.03` inner deadzone circle, raw right-stick vector, and post-`weighty-aim` scaled output — stays live while the Tuning Panel is open via controller bypass!
 - **FPV Launch Pads & Position Reset:** Instant `R` drone reset (and buttons in both the `Sandbox` and `FPV Drone` tabs) restoring upright launch-pad pose, zero linear/angular velocity, and disarmed idle throttle, plus quick launch-pad teleports and "Set Drone Spawn Here".
 
@@ -73,14 +75,15 @@ Capture headless/automated visual verification screenshots:
 | `Space` / `Gamepad South` | Jump / Auto-Bhop / Wall-Bounce | — |
 | `Ctrl` / `C` / `Gamepad East` | Crouch / Crouch-Slide | — |
 | `Left Shift` / `LB` | Dash (Deadlock / Custom) | — |
-| `LMB` / `R2` | Fire hitscan (per-weapon fire mode: Auto Rifle full-auto, Battle Rifle / Sniper semi) | — |
-| `RMB` / `L2` | Aim Down Sights (ADS; works with free-aim forced off too) | — |
-| `1` / `2` / `3`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper (D-pad cycles) | — |
+| `LMB` / `R2` | Fire hitscan (Auto Rifle full-auto, Battle Rifle / Sniper / Pump Shotgun semi) | — |
+| `RMB` / `L2` | Aim Down Sights (ADS; true optical zoom + automatic focal-length zoom sens) | — |
+| `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles) | — |
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |
 | `V` | — | Cycle FPV / Chase / LOS camera |
 | `R` | Reset player to active teleport | Repair & reset drone upright to launch pad |
-| `G` / `Gamepad Back` | Start / restart the selected Aim Drill (teleports to the Aiming Range) | — |
-| `Tab` / `Esc` / `Gamepad Start` | Unlock mouse & toggle Tuning Panel (gamepad bypasses menu by default) | Unlock mouse & toggle Tuning Panel (gamepad bypasses menu by default) |
+| `G` | Start / restart the selected Aim Drill (teleports to the Aiming Range) | — |
+| `Gamepad Select / View (Back)` | Open Tuning Panel with controller UI focus; when UI is open, toggle controller between `Controller -> UI` (ImGui navigation) and `Controller -> Game` | Open Tuning Panel / toggle controller UI vs flight focus |
+| `Tab` / `Esc` / `Gamepad Start` | Unlock mouse & toggle Tuning Panel (closing UI restores gameplay focus automatically) | Unlock mouse & toggle Tuning Panel |
 | `F11` / `Alt+Enter` | Toggle borderless desktop fullscreen (desktop launches fullscreen; choice is saved) | Toggle borderless desktop fullscreen |
 | `F8` | Toggle `libfpv` native overlay (OSD, camera, rates) | Toggle `libfpv` native overlay (OSD, camera, rates) |
 | `F1` | Toggle HUD visibility | Toggle HUD visibility |
@@ -94,11 +97,11 @@ Capture headless/automated visual verification screenshots:
 - `--windowed` — Force a window for this run (not saved; `--smoke-frames` runs are always windowed)
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
-- `--teleport hub|movement|aim|fpv` — Initial player spawn wing
+- `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
 - `--mode fps|fpv` — Start in FPS or FPV Drone mode
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
-- `--ui-tab sandbox|move|weighty|freeaim|fpv` — Select a specific Tuning Panel tab on startup
+- `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer` — Select a specific Tuning Panel tab on startup
 - `--debug-ellipse` — Enable the `free-aim` debug ellipse overlay at startup
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
 - `--ui-scroll-to <gyro|flick|mouse|range|drills>` — Scroll the Tuning Panel so that section is on screen (for captures; `--ui-focus` is an alias)
@@ -110,11 +113,14 @@ Capture headless/automated visual verification screenshots:
 - `--dummy on|off` — Enable/disable the Aiming Range strafe dummies
 - `--dummy-pattern static|strafe|walk` / `--dummy-seed <N>` — Dummy movement and RNG seed
 - `--dummy-rows 10,25,50` / `--dummy-per-row 1..3` / `--dummy-dist 10|25|50` — Which rows have dummies, how many per row (`--dummy-dist` = that single row)
-- `--weapon auto|battle|sniper` — Start with a weapon selected
+- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected
 - `--ads-hold` — Hold ADS for the whole run (scripted ADS / scope captures)
 - `--force-original-aim` — Start with free-aim's Force Original Aim on (ADS still works: the sandbox owns ADS)
 - `--drill grid|track|ladder` — Auto-start an Aim Drill (with `--drill-difficulty easy|standard|hard`, `--drill-duration <s>`, `--drill-seed <N>`)
 - `--range-bot head|body|drill` — Scripted aim + fire at the dummy's head/chest or at drill targets (for repeatable smoke captures; CSV rows are tagged `input_device=bot`)
+- `--adv-scenario static|dynamic|precise|reactive|speed|evasive|vertical|movement` — Auto-start an Advanced Aim Trainer scenario (with `--adv-difficulty easy|standard|hard`, `--adv-duration <s>`, `--adv-countdown <s>`, `--adv-seed <N>`, `--adv-adaptive`, `--adv-bot`)
+- `--show-report` / `--show-trends` / `--seed-demo-history` — Open the Post-Run Report or Trends & Settings A/B Compare windows (optionally seeded with synthetic multi-session history)
+- `--duel-start` — Auto-start a 1v1 Duel Arena match (with `--duel-difficulty easy|medium|hard|pro`, `--duel-rounds <N>`, `--duel-bot-weapon auto|battle|sniper|shotgun`, `--duel-countdown <s>`, `--duel-seed <N>`, `--duel-player-bot`, `--duel-show-summary`)
 
 ---
 
@@ -129,18 +135,19 @@ The Aiming Range (`--teleport aim`) keeps its 8 static box targets and 3 sine-wa
 - **Rows & lanes:** by default **one dummy stands in each of the 10, 25 and 50 m rows**. Toggle rows and set **Dummies per Row** (1–3, up to 9 dummies). Each dummy strafes inside its own lane slot. The slots sit between the classic box targets and outside the sight-line "shadow" the 10 m boxes cast onto farther rows, and dummies brake early so they never run into a box. **Clear Lane** is now **off** by default: it hides the classic targets in front of or level with the farthest dummy row and gives each row's first dummy the wide center lane.
 - Hit testing uses the dummy's yaw-oriented per-part boxes. The dummy is stepped on a fixed 120 Hz range clock, not on render frames.
 
-**Weapons** (Sandbox tab → *Weapon*; keys `1` / `2` / `3`; gamepad D-pad Right / Left cycles). Each weapon has its own editable damage, fire mode, RPM, ADS zoom / time / sensitivity, procedural viewmodel and gunshot pitch. Stats persist in the INI.
-| Weapon | Fire | Damage (body) | ADS | Notes |
+**Weapons** (Sandbox tab → *Weapon*; keys `1`–`4`; gamepad D-pad Right / Left cycles). Each weapon has its own editable damage, fire mode, RPM, ADS optical magnification & time, procedural viewmodel, and distinct procedural gunshot audio. Stats persist in the INI.
+| Weapon | Fire | Damage (body) | ADS Magnification | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Auto Rifle** | Full-auto 600 RPM | 18 (6 body / 2 head to kill) | Zoom / time / sens follow the Free-Aim tab's ADS settings (unchanged feel) | The original sandbox rifle |
-| **Battle Rifle (semi)** | Semi, 650 RPM cap | 36 (3 body / 1 head) | 1.4× iron sights, 0.22 s | Full-power semi-auto feel: camera kick (1.6° up, small random side) that recovers, 0.8° hip spread |
-| **Scoped Sniper** | Bolt cadence (60 RPM) | 60 (2 body / 1 head) | 5× scope, 0.30 s, **scoped sensitivity** 0.22× | Black scope vignette + duplex crosshair at full ADS, viewmodel hidden in scope, 3° hip-fire spread (0 scoped) |
+| **Auto Rifle** | Full-auto 600 RPM | 18 (6 body / 2 head to kill) | Follows Free-Aim tab ADS zoom/time | Original sandbox rifle |
+| **Battle Rifle (semi)** | Semi, 650 RPM cap | 36 (3 body / 1 head) | **2.0× true optical zoom**, 0.22 s | FAL-style full-power semi-auto: recovering camera kick (`1.6°` up, `±0.35°` side), `0.8°` hip spread (`0°` ADS) |
+| **Scoped Sniper** | Bolt cadence (60 RPM) | 60 (2 body / 1 head) | **5.0× optical scope**, 0.30 s | Black scope vignette + duplex crosshair at full ADS, viewmodel hidden in scope, `3°` hip spread (`0°` scoped) |
+| **Pump Shotgun** | Pump cadence (70 RPM) | **8 pellets × 12 dmg** (100% ≤ 8 m, linear falloff to 30% at ≥ 25 m) | **1.25× zoom**, 0.22 s | `5.5°` hip spread cone (`3.4°` ADS), per-pellet hitboxes & headshot multiplier, dedicated blast + mechanical pump-rack synth audio |
 
-**ADS is owned by the sandbox, not free-aim.** Free-aim's Force Original Aim / Classic bypass reports `ads_amount = 0` by contract, so the host blends its own ADS amount from the aim input (RMB, L2, touch ADS, toggle-ADS mode) over the weapon's ADS time. That amount drives FOV zoom, viewmodel raise, the scope overlay and ADS look sensitivity. ADS therefore works with free-aim off. When free-aim is active its own ADS sensitivity is divided out, so the two never stack.
+**Host-owned ADS & Natural Focal-Length Zoom Sensitivity (`mods/zoom-sens`):** Free-aim's Force Original Aim / Classic bypass reports `ads_amount = 0` by contract, so the host blends its own ADS amount from aim input (RMB, L2, touch ADS, toggle-ADS mode) over the weapon's ADS time. World FOV blends smoothly in tangent space (`zs_magnified_fov()`), and look sensitivity automatically scales by exact 0% monitor-distance focal-length ratio `k = tan(current_fovy/2) / tan(hip_fovy/2)` (`1/M` at full zoom — no manual ADS sensitivity slider needed). Scaling applies uniformly to mouse, right stick, gyro, and touch look, while **never** scaling Flick Stick. When free-aim is active, its internal `ads_sens` is divided out so scaling never stacks.
 
-**Mouse** (Sandbox tab, second section, also linked from the Weapon and Range sections): sensitivity in degrees per count (the legacy `mouse_sens_deg_per_px` key, range widened), an editable **Mouse DPI** (default 800) with a **cm/360** readout, editable **CS2 / Source** (0.022°/count) and **Valorant** (0.07°/count) equivalents, an **ADS Multiplier** (default 1.0, mouse only, on top of the weapon's ADS / scoped sensitivity), and **Invert Y**. All persist in the INI.
+**Mouse** (Sandbox tab, second section, also linked from the Weapon and Range sections): sensitivity in degrees per count (the legacy `mouse_sens_deg_per_px` key), an editable **Mouse DPI** (default 800) with a **cm/360** readout, editable **CS2 / Source** (0.022°/count) and **Valorant** (0.07°/count) equivalents, automatic focal-length zoom sensitivity, and **Invert Y**. All persist in the INI.
 
-**Aim Drills** (Sandbox tab → *Aim Drills*, or press `G` / gamepad `Back`): timed scenarios. Starting a drill teleports you to the firing line, hides the classic targets and the dummy, and runs a 2 s countdown.
+**Aim Drills** (Sandbox tab → *Aim Drills*, or press `G`): timed scenarios. Starting a drill teleports you to the firing line, hides the classic targets and the dummy, and runs a 2 s countdown.
 | Drill | What it trains | Scoring |
 | :--- | :--- | :--- |
 | **Static Grid** | 1–5 targets alive (3 by default) on a 5×3 grid; each kill respawns one in a random free cell | kills × accuracy % |
@@ -156,11 +163,38 @@ The Aiming Range (`--teleport aim`) keeps its 8 static box targets and 3 sine-wa
 # Dummy capture: headshot kill on the strafing dummy, then a finished drill summary
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 8 --teleport aim --dummy-pattern strafe --range-bot head --screenshot sandbox/build/verify_dummy_headshot.png
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 520 --drill grid --drill-duration 6 --range-bot drill --screenshot sandbox/build/verify_drill_summary.png
-# Weapons / ADS: sniper scope, battle-rifle iron sights, ADS with free-aim forced off, Mouse section
+# Weapons / ADS: sniper scope, battle-rifle 2x iron sights, shotgun, ADS with free-aim forced off
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 60 --teleport aim --weapon sniper --ads-hold --screenshot sandbox/build/verify_sniper_scope.png
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 60 --teleport aim --weapon battle --ads-hold --screenshot sandbox/build/verify_battle_rifle_ads.png
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 60 --teleport aim --ads-hold --force-original-aim --screenshot sandbox/build/verify_ads_fa_off.png
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 40 --teleport aim --ui-open --ui-tab sandbox --ui-scroll-to mouse --screenshot sandbox/build/verify_mouse_section.png
+```
+
+---
+
+## Advanced Aim Trainer & 1v1 Duel Arena (`Trainer` Tab)
+
+### Advanced Aim Trainer (South Studio Wing, `--teleport trainer`)
+A dedicated high-contrast studio wing (`X: [-20, +20], Y: [-56, -18]`) completely separate from the classic Aiming Range, powered directly by `mods/aim-analytics`:
+- **8 Core Scenarios:** `Static Clicking`, `Dynamic Clicking`, `Precise Tracking`, `Reactive Tracking`, `Speed Switching`, `Evasive Switching`, `Vertical Flicks`, and `Movement Aiming` (with flanking strafe-deck markers and moving vs standing accuracy split).
+- **Angular Sizing, Fixed Seeds & Adaptive Difficulty:** Target angular size is FOV- and distance-independent. Fixed seeds guarantee deterministic replayable paths. Optional **Adaptive Difficulty** adjusts target size/speed every 4 s to keep performance near ~75% success.
+- **Auto-Routine Queue:** Ranks your weakest skill categories from session history and queues them automatically.
+- **Live Overlays, Post-Run Report & Trends / A/B Compare:** Optional fading crosshair trail and minimal live metric strip during runs. Completing a run opens the **Post-Run Report** (6-axis skill radar, 8-direction octant flick overshoot/undershoot polar heatmap, tracking error timeline, interactive worst-engagement path replay with `0.25×`/`0.5×`/`1×` playback & scrub bar, and plain-language coaching tips) and persists to `aim_trainer_history.json` and `aim_trainer_runs.csv` (both gitignored). Use **Trends & Settings A/B Compare** to view session sparklines, personal bests, per-device breakdown (KBM / Gamepad / Gyro / Touch), and side-by-side deltas across custom Settings Tags.
+
+### 1v1 Duel Arena vs Humanlike Bot (South Arena, `--teleport duel`)
+A symmetric 1v1 arena (`X: [-22, +22], Y: [-104, -60]`) with center waist-high barrier, tall cover pillars, peek boxes, and twin 2 m elevated side platforms with dual walkable ramps:
+- **Fair Rules & Hitboxes:** The bot uses the exact same 13-part human-proportioned hitboxes (`dummy_parts()`) and weapon definitions (`Auto Rifle`, `Battle Rifle`, `Scoped Sniper`, `Pump Shotgun`) as the player.
+- **Quake-Style Movement & Strict LOS:** Bot locomotion runs through `qm_step()` with Jolt collision & ramp walking, ADAD strafing, cover peeking, and flank repositioning. Every sighting and shot raycasts static world geometry first — **zero wallhacks** and **zero wallbangs**.
+- **Humanlike Aim Model (Never Perfect):** Reaction delay on fresh sightings, ballistic flick + damped micro-correction, low-pass tracking lag on strafe reversals, continuous sway + per-shot angular noise, headshot bias, and weapon recoil/spread. Choose from 4 presets (**Easy** / **Medium** / **Hard** / **Pro**) or fine-tune all 5 **Advanced Bot Sliders** directly.
+- **Round Loop, Arena-Only Damage & Analytics:** Configurable Player/Bot HP and First-to-N rounds with symmetric respawns. The player takes damage **only** inside an active duel match, with crimson screen-edge flash, directional damage indicator chevrons pointing toward the bot relative to player yaw, and procedural hurt audio. Completed matches compute full `mods/aim-analytics` duel metrics (round win rate, avg TTK, time to first damage, damage dealt/taken, first-sight crosshair placement error to head, headshot %, moving accuracy) and log directly into the shared trainer history (`aim_trainer_history.json` / `aim_trainer_runs.csv`) via `AdvancedTrainer::record_external_run()`.
+
+```powershell
+# Advanced Aim Trainer & 1v1 Duel Arena verification captures
+.\sandbox\build\portable_mods_sandbox.exe --windowed --teleport trainer --adv-scenario reactive --adv-countdown 0.2 --adv-bot --smoke-frames 95 --screenshot sandbox/build/verify_p3_trainer_live.png
+.\sandbox\build\portable_mods_sandbox.exe --windowed --teleport trainer --seed-demo-history --show-report --smoke-frames 15 --screenshot sandbox/build/verify_p3_postrun_report.png
+.\sandbox\build\portable_mods_sandbox.exe --windowed --teleport trainer --seed-demo-history --show-trends --smoke-frames 15 --screenshot sandbox/build/verify_p3_trends_ab.png
+.\sandbox\build\portable_mods_sandbox.exe --windowed --teleport duel --duel-start --duel-difficulty pro --duel-rounds 5 --duel-countdown 0.2 --duel-bot-weapon auto --weapon battle --smoke-frames 78 --screenshot sandbox/build/verify_p4_duel_arena_midround.png
+.\sandbox\build\portable_mods_sandbox.exe --windowed --teleport duel --duel-difficulty hard --duel-rounds 5 --duel-bot-weapon battle --duel-show-summary --smoke-frames 20 --screenshot sandbox/build/verify_p4_duel_summary.png
 ```
 
 ---
