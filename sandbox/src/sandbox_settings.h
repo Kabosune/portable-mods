@@ -19,7 +19,7 @@ struct SandboxSettings {
     bool  hit_confirm_sound    = true;
 
     // Display & Camera
-    bool  fullscreen           = false;
+    bool  fullscreen           = true;   // desktop launches borderless fullscreen; F11 choice persists (no-op on Android)
     float base_world_fovy_deg  = 75.0f;
     float viewmodel_fovy_deg   = 54.0f;
     float mouse_sens_deg_per_px = 0.11f;

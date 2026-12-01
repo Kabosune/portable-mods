@@ -928,6 +928,21 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
               "Legacy/out-of-range INI keeps Flick Stick off and clamps flick values");
     }
 
+    // 4d. Fullscreen by default: fresh install / missing key = fullscreen, a saved windowed choice sticks
+    {
+        const sb::SandboxSettings fdef{};
+        sb::SandboxSettings missing{};
+        sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=1\n", missing);
+        sb::SandboxSettings windowed{};
+        sb::deserialize_sandbox_settings_ini("fullscreen=0\n", windowed);
+        sb::SandboxSettings rt_src{};
+        rt_src.fullscreen = false;
+        sb::SandboxSettings rt_dst{};
+        sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(rt_src), rt_dst);
+        CHECK(fdef.fullscreen && missing.fullscreen && !windowed.fullscreen && !rt_dst.fullscreen,
+              "Fullscreen defaults ON, missing key stays ON, saved windowed choice (fullscreen=0) persists");
+    }
+
     // 5. Default ReticleConfig provides high-contrast neon-green outlined crosshair+dot
     sb::ReticleConfig rdef{};
     CHECK(rdef.style == sb::ReticleStyle::CrosshairDot && rdef.outline &&

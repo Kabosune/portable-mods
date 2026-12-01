@@ -79,7 +79,7 @@ Capture headless/automated visual verification screenshots:
 | `V` | — | Cycle FPV / Chase / LOS camera |
 | `R` | Reset player to active teleport | Repair & reset drone upright to launch pad |
 | `Tab` / `Esc` / `Gamepad Start` | Unlock mouse & toggle Tuning Panel (gamepad bypasses menu by default) | Unlock mouse & toggle Tuning Panel (gamepad bypasses menu by default) |
-| `F11` / `Alt+Enter` | Toggle borderless desktop fullscreen | Toggle borderless desktop fullscreen |
+| `F11` / `Alt+Enter` | Toggle borderless desktop fullscreen (desktop launches fullscreen; choice is saved) | Toggle borderless desktop fullscreen |
 | `F8` | Toggle `libfpv` native overlay (OSD, camera, rates) | Toggle `libfpv` native overlay (OSD, camera, rates) |
 | `F1` | Toggle HUD visibility | Toggle HUD visibility |
 
@@ -88,7 +88,9 @@ Capture headless/automated visual verification screenshots:
 ## CLI Options
 
 - `--width <px>` / `--height <px>` — Initial window size (default `1280x720`)
-- `--fullscreen` — Launch in borderless desktop fullscreen
+- `--fullscreen` — Force borderless desktop fullscreen for this run (interactive launches are fullscreen by default anyway)
+- `--windowed` — Force a window for this run (not saved; `--smoke-frames` runs are always windowed)
+- `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--teleport hub|movement|aim|fpv` — Initial player spawn wing
 - `--mode fps|fpv` — Start in FPS or FPV Drone mode
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
@@ -113,7 +115,7 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ## Local Settings Persistence
 
-Click **Save Settings** in the `Sandbox` tab to write your local preferences (fullscreen, RPM, fire mode, gun audio volume/mute, hit-confirm sound, FOV, controller menu bypass, `weighty-aim` deadzones/curve, and active presets) to `sandbox_settings.ini` beside the executable. The file is listed in `.gitignore` and auto-loads on interactive launch.
+Click **Save Settings** in the `Sandbox` tab to write your local preferences (fullscreen, RPM, fire mode, gun audio volume/mute, hit-confirm sound, FOV, controller menu bypass, `weighty-aim` deadzones/curve, and active presets) to `sandbox_settings.ini` beside the executable. The file is listed in `.gitignore` and auto-loads on interactive launch. The desktop sandbox launches in borderless desktop fullscreen by default (fresh install or no `fullscreen` key); toggling with `F11` / `Alt+Enter` / the checkbox immediately writes just `fullscreen=0|1` to the ini (other saved values untouched), so a player who switches to windowed stays windowed.
 
 ---
 

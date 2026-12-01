@@ -373,6 +373,17 @@ bool SandboxApp::save_settings() {
     return false;
 }
 
+bool SandboxApp::persist_fullscreen_choice() {
+    // Keep every other saved value as it is on disk (or defaults on a fresh install) and only
+    // record the player's windowed/fullscreen choice, so F11 sticks without an explicit Save.
+    SandboxSettings s{};
+    (void)load_sandbox_settings_file(settings_path, s);
+    s.fullscreen = fullscreen;
+    if (!save_sandbox_settings_file(settings_path, s)) return false;
+    fullscreen_persisted = fullscreen;
+    return true;
+}
+
 bool SandboxApp::load_settings(bool apply_fullscreen) {
     SandboxSettings s = capture_settings();
     if (load_sandbox_settings_file(settings_path, s)) {

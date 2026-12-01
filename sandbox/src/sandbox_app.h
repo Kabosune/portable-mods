@@ -52,6 +52,8 @@ struct SandboxApp {
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
+    bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
+    bool       fullscreen_persisted     = true;  // last fullscreen choice written to the ini (F11 persistence)
 
     // Writable storage & local settings INI persistence + high-contrast reticle config
     std::string   data_dir;
@@ -144,6 +146,7 @@ struct SandboxApp {
     SandboxSettings capture_settings() const;
     void            apply_settings(const SandboxSettings& s, bool apply_fullscreen = true);
     bool            save_settings();
+    bool            persist_fullscreen_choice(); // rewrite only the ini's fullscreen key (F11 / checkbox)
     bool            load_settings(bool apply_fullscreen = true);
     void            reset_all_defaults();
 

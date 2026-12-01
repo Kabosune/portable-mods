@@ -33,7 +33,9 @@ struct CliOptions {
     std::string fpv_data_dir;
     bool        ui_open       = false;
     bool        debug_ellipse = false;
-    bool        fullscreen    = false;
+    bool        fullscreen    = false;      // --fullscreen: force fullscreen for this run
+    bool        windowed      = false;      // --windowed: force a window for this run (not saved)
+    bool        gyro_advanced = false;      // --ui-gyro-advanced: expand gyro Advanced + Diagnostics
     bool        touch_ui      = false;
     bool        demo_stick    = false;
     bool        flick_stick   = false;      // --flick-stick: enable Flick Stick for this run
@@ -59,6 +61,8 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--ui-open")       o.ui_open = true;
         else if (a == "--debug-ellipse") o.debug_ellipse = true;
         else if (a == "--fullscreen")    o.fullscreen = true;
+        else if (a == "--windowed")      o.windowed = true;
+        else if (a == "--ui-gyro-advanced") o.gyro_advanced = true;
         else if (a == "--touch-ui")      o.touch_ui = true;
         else if (a == "--flick-stick")   o.flick_stick = true;
         else if (a == "--ui-scroll-to")  o.ui_scroll_to = next();
@@ -309,10 +313,14 @@ int main(int argc, char** argv) {
     }
     app.init_gl();
 
-    // Auto-load local sandbox_settings.ini on interactive launch (skip during deterministic --smoke-frames runs)
+    // Auto-load local sandbox_settings.ini on interactive launch (skip during deterministic --smoke-frames runs).
+    // Interactive desktop launches default to borderless fullscreen (fresh install / missing key);
+    // a saved fullscreen=0 keeps players who chose windowed in a window. Smoke runs stay windowed.
     if (cli.smoke_frames == 0) {
+        app.fullscreen = sb::SandboxSettings{}.fullscreen;
         app.load_settings(true);
     }
+    app.fullscreen_persisted = app.fullscreen;
 
     // Apply CLI launch configuration (overrides loaded settings cleanly)
     if (cli.teleport == "movement")      app.teleport(sb::TeleportId::MovementWing);
@@ -334,6 +342,10 @@ int main(int argc, char** argv) {
     if (cli.fullscreen) {
         app.fullscreen = true;
     }
+    if (cli.windowed) {
+        app.fullscreen = false;
+    }
+    app.ui_gyro_advanced_open = cli.gyro_advanced;
     if (cli.flick_stick) app.wa_player.flick_cfg.enabled = 1;
     app.ui_scroll_to = cli.ui_scroll_to;
     if (cli.demo_stick) {
@@ -344,6 +356,8 @@ int main(int argc, char** argv) {
 
     bool applied_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
     (void)applied_fullscreen;
+    bool cli_overrides_applied = false; // the first sync applies ini/CLI state without re-saving it
+    (void)cli_overrides_applied;
 
     auto sync_mouse_capture = [&]() {
 #if defined(__ANDROID__)
@@ -363,6 +377,11 @@ int main(int argc, char** argv) {
         if (app.fullscreen != applied_fullscreen) {
             if (SDL_SetWindowFullscreen(window, app.fullscreen)) {
                 applied_fullscreen = app.fullscreen;
+                // Persist a player toggle (F11 / Alt+Enter / checkbox); the launch-time sync of
+                // the ini value or a --windowed / --fullscreen override is never written back.
+                if (applied_fullscreen != app.fullscreen_persisted && cli_overrides_applied) {
+                    app.persist_fullscreen_choice();
+                }
             } else {
                 SDL_Log("[sandbox] SDL_SetWindowFullscreen failed: %s", SDL_GetError());
                 app.fullscreen = applied_fullscreen;
@@ -373,6 +392,7 @@ int main(int argc, char** argv) {
     };
 
     sync_fullscreen();
+    cli_overrides_applied = true;
     sync_mouse_capture();
 #if !defined(__ANDROID__)
     SDL_StartTextInput(window);
