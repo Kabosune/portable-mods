@@ -232,6 +232,14 @@ static void draw_reticle_preview_swatch(const ReticleConfig& rc) {
     ImGui::Dummy(size);
 }
 
+// First play: gyro aim is on and a gyro was found, but no calibration has settled yet and the
+// player has not answered the prompt (persisted as wa_gyro_calib_prompted).
+static bool gyro_calibration_prompt_wanted(const SandboxApp& app) {
+    return !app.gyro_calib_prompted && !app.fpv_mode &&
+           app.wa_player.gyro_cfg.mode != WA_GYRO_OFF &&
+           wa_gyro_status(&app.wa_player.gyro_state) == WA_GYRO_STATUS_UNCALIBRATED;
+}
+
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
     if (!app.show_hud) return;
 
@@ -452,6 +460,18 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             }
         }
     }
+
+    // First-play gyro calibration prompt (gameplay view; the Tuning Panel shows an interactive version)
+    if (!app.ui_open && gyro_calibration_prompt_wanted(app)) {
+        const char* msg = app.wa_player.gyro_cfg.auto_calibrate
+            ? "Gyro not calibrated yet: set the device down for ~1 s, or open MENU > Calibrate Now"
+            : "Gyro not calibrated: open MENU > Calibrate Now and hold the device still for ~1 s";
+        const ImVec2 ts = ImGui::CalcTextSize(msg);
+        const ImVec2 p0((w - ts.x) * 0.5f - 10.0f, h * 0.22f);
+        const ImVec2 p1(p0.x + ts.x + 20.0f, p0.y + ts.y + 12.0f);
+        dl->AddRectFilled(p0, p1, IM_COL32(40, 30, 10, 220), 4.0f);
+        dl->AddText(ImVec2(p0.x + 10.0f, p0.y + 6.0f), IM_COL32(255, 205, 90, 255), msg);
+    }
 }
 
 static ImU32 touch_col(int r, int g, int b, float a) {
@@ -544,16 +564,16 @@ static const char* gyro_space_hint(wa_gyro_space_t space) {
         return "Tilt left/right (steering-wheel style); ignores yaw and gravity.";
     case WA_GYRO_SPACE_LOCAL_BOTH:
         return "Both turning (yaw) and tilting (roll) aim left/right; ignores gravity.";
+    case WA_GYRO_SPACE_WORLD:
+        return "Yaw is rotation about world up (gravity), pitch about the horizon, however the device is held.";
     default:
         return "";
     }
 }
 
-static void draw_gyro_invert_toggles(wa_gyro_cfg_t& gc) {
-    ImGui::TextUnformatted("Invert Gyro:");
-    ImGui::SameLine();
-    bool inv_p = gc.invert_y != 0;
-    if (ImGui::Checkbox("Pitch##gyro_inv", &inv_p)) gc.invert_y = inv_p ? 1 : 0;
+// Advanced per-source-axis inversion (applied before the Gyro Space mapping)
+static void draw_gyro_axis_invert_toggles(wa_gyro_cfg_t& gc) {
+    ImGui::TextUnformatted("Invert Source Axis:");
     ImGui::SameLine();
     bool inv_y = gc.invert_yaw != 0;
     if (ImGui::Checkbox("Yaw##gyro_inv", &inv_y)) gc.invert_yaw = inv_y ? 1 : 0;
@@ -562,10 +582,31 @@ static void draw_gyro_invert_toggles(wa_gyro_cfg_t& gc) {
     if (ImGui::Checkbox("Roll##gyro_inv", &inv_r)) gc.invert_roll = inv_r ? 1 : 0;
 }
 
-static void draw_gyro_space_selector(wa_gyro_cfg_t& gc, const char* label) {
+// Main-panel output inversion
+static void draw_gyro_invert_toggles(wa_gyro_cfg_t& gc) {
+    bool inv_x = gc.invert_x != 0;
+    if (ImGui::Checkbox("Invert X##gyro", &inv_x)) gc.invert_x = inv_x ? 1 : 0;
+    ImGui::SameLine();
+    bool inv_y = gc.invert_y != 0;
+    if (ImGui::Checkbox("Invert Y##gyro", &inv_y)) gc.invert_y = inv_y ? 1 : 0;
+}
+
+static void draw_gyro_vertical_slider(wa_gyro_cfg_t& gc) {
+    float pct = gc.vertical * 100.0f;
+    if (ImGui::SliderFloat("Vertical %##gyro", &pct, 0.0f, 200.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
+        gc.vertical = pct / 100.0f;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pitch sensitivity as a share of horizontal (default 75%%)");
+}
+
+static void draw_gyro_space_selector(wa_gyro_cfg_t& gc, const char* label, bool has_accel) {
+    // Listed Local -> Player -> World (enum values stay stable for saved settings)
+    static const wa_gyro_space_t kOrder[] = {
+        WA_GYRO_SPACE_LOCAL, WA_GYRO_SPACE_LOCAL_ROLL, WA_GYRO_SPACE_LOCAL_BOTH,
+        WA_GYRO_SPACE_PLAYER, WA_GYRO_SPACE_WORLD,
+    };
     if (ImGui::BeginCombo(label, wa_gyro_space_name(gc.space))) {
-        for (int i = 0; i < WA_GYRO_SPACE_COUNT; ++i) {
-            const auto gs = static_cast<wa_gyro_space_t>(i);
+        for (const auto gs : kOrder) {
             if (ImGui::Selectable(wa_gyro_space_name(gs), gc.space == gs)) gc.space = gs;
         }
         ImGui::EndCombo();
@@ -573,6 +614,131 @@ static void draw_gyro_space_selector(wa_gyro_cfg_t& gc, const char* label) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextWrapped("%s", gyro_space_hint(gc.space));
     ImGui::PopStyleColor();
+    if (!has_accel && (gc.space == WA_GYRO_SPACE_WORLD || gc.space == WA_GYRO_SPACE_PLAYER)) {
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f),
+                           gc.space == WA_GYRO_SPACE_WORLD
+                               ? "No accelerometer: World falls back to Player (local yaw only)."
+                               : "No accelerometer: Player falls back to local yaw only.");
+    }
+}
+
+static void draw_gyro_button_selector(SandboxApp& app) {
+    auto& gc = app.wa_player.gyro_cfg;
+    if (ImGui::BeginCombo("Gyro Button Mode", wa_gyro_button_mode_name(gc.button_mode))) {
+        for (int i = 0; i < WA_GYRO_BUTTON_COUNT; ++i) {
+            const auto bm = static_cast<wa_gyro_button_mode_t>(i);
+            if (ImGui::Selectable(wa_gyro_button_mode_name(bm), gc.button_mode == bm)) gc.button_mode = bm;
+        }
+        ImGui::EndCombo();
+    }
+    if (gc.button_mode != WA_GYRO_BUTTON_ALWAYS_ON) {
+        if (ImGui::BeginCombo("Gyro Button", gyro_button_name(app.wa_gyro_button))) {
+            for (int i = 0; i < static_cast<int>(GyroButton::Count); ++i) {
+                if (ImGui::Selectable(gyro_button_name(i), app.wa_gyro_button == i)) app.wa_gyro_button = i;
+            }
+            ImGui::EndCombo();
+        }
+        if (!app.input.has_gamepad()) {
+            ImGui::TextDisabled("Gyro Button is a gamepad input; with no gamepad it reads as released.");
+        }
+    }
+}
+
+static void draw_gyro_settings(SandboxApp& app) {
+    auto& gc = app.wa_player.gyro_cfg;
+
+    if (gyro_calibration_prompt_wanted(app)) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.35f, 1.0f));
+        ImGui::TextWrapped("First time using gyro: calibrate it so the camera doesn't drift. "
+                           "Set the device/controller down (or hold it very still) and press Calibrate Now.");
+        ImGui::PopStyleColor();
+        if (ImGui::Button("Calibrate Now##gyro_prompt")) {
+            wa_gyro_start_calibration(&app.wa_player.gyro_state);
+            app.gyro_calib_prompted = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Not Now##gyro_prompt")) app.gyro_calib_prompted = true;
+        ImGui::Separator();
+    }
+
+    ImGui::SliderFloat("Gyro Sensitivity", &gc.sensitivity, 0.0f, 10.0f, "%.2f");
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Natural units: 1.0 = turning 1 real degree turns the camera 1 degree.\n"
+                          "Ctrl+click to type values up to 20.");
+    }
+    gc.sensitivity = std::clamp(gc.sensitivity, 0.0f, 20.0f);
+    draw_gyro_vertical_slider(gc);
+
+    if (ImGui::BeginCombo("Gyro Acceleration", wa_gyro_accel_preset_name(gc.accel_preset))) {
+        for (int i = 0; i < WA_GYRO_ACCEL_COUNT; ++i) {
+            const auto ap = static_cast<wa_gyro_accel_preset_t>(i);
+            if (ImGui::Selectable(wa_gyro_accel_preset_name(ap), gc.accel_preset == ap)) wa_gyro_set_accel_preset(&gc, ap);
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Faster turns get more sensitivity. Low/Standard/High reach 1.5x/2x/3x at 75 deg/s.\n"
+                          "Custom values live under Advanced.");
+    }
+
+    bool auto_cal = gc.auto_calibrate != 0;
+    if (ImGui::Checkbox("Auto-Calibrate When Still", &auto_cal)) gc.auto_calibrate = auto_cal ? 1 : 0;
+    bool pause_stick = gc.pause_with_stick != 0;
+    if (ImGui::Checkbox("Pause While Using Look Stick", &pause_stick)) gc.pause_with_stick = pause_stick ? 1 : 0;
+
+    draw_gyro_space_selector(gc, "Gyro Space", app.input.has_accel());
+    draw_gyro_button_selector(app);
+    draw_gyro_invert_toggles(gc);
+
+    if (ImGui::Button("Calibrate Now (Hold Still ~1s)")) {
+        wa_gyro_start_calibration(&app.wa_player.gyro_state);
+        app.gyro_calib_prompted = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset Gyro Tuning")) {
+        reset_sandbox_gyro_tuning(gc);
+        app.wa_gyro_button = 0;
+    }
+
+    if (ImGui::TreeNodeEx("Advanced##gyro_adv", 0)) { // collapsed by default
+        ImGui::SliderFloat("Smoothing Threshold", &gc.smoothing, 0.0f, 30.0f, "%.1f deg/s", ImGuiSliderFlags_AlwaysClamp);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Soft-tiered smoothing: fully smoothed below half this speed, blended up to it,\n"
+                              "untouched above. 0 = off (default 3)");
+        }
+        ImGui::SliderFloat("Tightening", &gc.tightening, 0.0f, 30.0f, "%.1f deg/s", ImGuiSliderFlags_AlwaysClamp);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Below this speed, input is scaled down to steady small movements (default 2.5)");
+
+        // Raw JibbSmart acceleration values; editing any switches the preset to Custom
+        ImGui::SeparatorText("Acceleration (raw)");
+        float slow = gc.sensitivity, fast = gc.sensitivity_fast, start = gc.accel_start, full = gc.accel_threshold;
+        if (gc.accel_preset != WA_GYRO_ACCEL_NONE && gc.accel_preset != WA_GYRO_ACCEL_CUSTOM) {
+            wa_gyro_accel_curve(&gc, &slow, &fast, &start, &full);
+        }
+        bool changed = false;
+        changed |= ImGui::SliderFloat("Slow Sensitivity", &slow, 0.0f, 10.0f, "%.2f");
+        changed |= ImGui::SliderFloat("Fast Sensitivity", &fast, 0.0f, 20.0f, "%.2f");
+        changed |= ImGui::SliderFloat("Accel Start At", &start, 0.0f, 495.0f, "%.0f deg/s", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::SliderFloat("Accel Full At", &full, WA_GYRO_ACCEL_MIN_SPAN, 500.0f, "%.0f deg/s", ImGuiSliderFlags_AlwaysClamp);
+        if (changed) {
+            wa_gyro_set_accel_preset(&gc, WA_GYRO_ACCEL_CUSTOM);
+            gc.sensitivity      = std::clamp(slow, 0.0f, 20.0f);
+            gc.sensitivity_fast = fast;
+            gc.accel_start      = start;
+            gc.accel_threshold  = full;
+            wa_gyro_sanitize_accel(&gc); // keeps Start At < Full At
+        }
+        ImGui::TextDisabled(gc.accel_preset == WA_GYRO_ACCEL_CUSTOM ? "Preset: Custom"
+                                                                    : "Editing these switches the preset to Custom");
+
+        ImGui::SeparatorText("Space & Axes");
+        ImGui::SliderFloat("Player Relax Factor", &gc.player_relax, 1.0f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Player space only: how much leaning counts as turning.\n1.41 ~= 45 deg buffer (default), 1.0 = strict world yaw");
+        }
+        draw_gyro_axis_invert_toggles(gc);
+        ImGui::TreePop();
+    }
 }
 
 void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
@@ -740,7 +906,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
             }
 
-            // Quick Gyro Aim toggle + horizontal axis + sensitivity (synced directly with Weighty Aim GyroWiki pipeline)
+            // Gyro Aim mode + full gyro settings (synced directly with Weighty Aim GyroWiki pipeline)
             auto& gc = app.wa_player.gyro_cfg;
             if (ImGui::BeginCombo("Gyro Aim Mode", wa_gyro_mode_name(gc.mode))) {
                 for (int i = 0; i < WA_GYRO_COUNT; ++i) {
@@ -749,12 +915,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
                 ImGui::EndCombo();
             }
-            draw_gyro_space_selector(gc, "Gyro Horizontal Axis");
-            draw_gyro_invert_toggles(gc);
-            ImGui::SliderFloat("Gyro Sensitivity", &gc.sensitivity, 0.1f, 20.0f, "%.2f");
-            if (ImGui::Button("Calibrate Gyro (Hold Still)")) {
-                wa_gyro_start_calibration(&app.wa_player.gyro_state);
-            }
+            draw_gyro_settings(app);
             ImGui::Text("Gamepad: %s", app.input.has_gamepad() ? app.input.gamepad_name().c_str() : "None connected");
             ImGui::Text("Sensors (%s): Gyro=%s | Accel=%s",
                         app.input.sensor_source_name(),
@@ -943,18 +1104,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     }
                     ImGui::EndCombo();
                 }
-                draw_gyro_space_selector(gc, "Gyro Space (L/R Axis)");
-                ImGui::SliderFloat("Gyro Sensitivity", &gc.sensitivity, 0.1f, 20.0f, "%.2f");
-                ImGui::SliderFloat("Gyro Vertical",    &gc.vertical, 0.0f, 2.0f, "%.2f");
-                ImGui::SliderFloat("Tightening",       &gc.tightening, 0.0f, 30.0f, "%.1f deg/s");
-                ImGui::SliderFloat("Smoothing",        &gc.smoothing, 0.0f, 30.0f, "%.1f deg/s");
-                ImGui::SliderFloat("Acceleration",     &gc.acceleration, 1.0f, 4.0f, "%.2fx");
-                draw_gyro_invert_toggles(gc);
-                if (ImGui::Button("Calibrate Gyro (Hold Still)")) {
-                    wa_gyro_start_calibration(&app.wa_player.gyro_state);
-                }
-                ImGui::SameLine();
-                if (ImGui::Button("Reset Gyro Tuning")) wa_reset_gyro(&gc);
+                draw_gyro_settings(app);
             }
             ImGui::EndTabItem();
         }

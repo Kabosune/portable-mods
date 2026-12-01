@@ -198,7 +198,7 @@ static void test_gyro_pipeline_and_calibration(void) {
     cfg.mode = WA_GYRO_ALWAYS;
     float out[2];
     for (int i = 0; i < 95; ++i) {
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1.0f / 60.0f, 0, out);
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 1.0f / 60.0f, 0, out);
         if (st.calib_time > 0.0f) {
             CHECK(out[0] == 0.0f && out[1] == 0.0f, "Gyro outputs 0 while calibrating");
         }
@@ -227,19 +227,19 @@ static void test_gyro_pipeline_and_calibration(void) {
     cfg.vertical = 0.5f;
     cfg.smoothing = 0.0f;
     cfg.tightening = 0.0f;
-    cfg.acceleration = 1.0f;
+    cfg.accel_preset = WA_GYRO_ACCEL_NONE;
     cfg.auto_calibrate = 0;
 
     memset(&sensor, 0, sizeof(sensor));
     sensor.available = 1;
     sensor.gyro_deg_s[0] = 20.0f;  /* +pitch */
     sensor.gyro_deg_s[1] = -30.0f; /* turning right in SDL (-y) */
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], 6.0f, 1e-3f), "Local yaw: -(-30) * 2.0 * 0.1 = +6.0 deg");
     CHECK(approx(out[1], 2.0f, 1e-3f), "Local pitch: 20 * 2.0 * 0.5 * 0.1 = +2.0 deg");
 
     cfg.invert_y = 1;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[1], -2.0f, 1e-3f), "Invert vertical flips pitch sign");
 
     /* Player space uses roll when tilted (gravity along +Z) */
@@ -253,7 +253,7 @@ static void test_gyro_pipeline_and_calibration(void) {
     sensor.accel[1] = 0.0f;
     sensor.accel[2] = 1.0f; /* gravity along +Z */
     for (int i = 0; i < 30; ++i) {
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.02f, 0, out);
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.02f, 0, out);
     }
     CHECK(out[0] > 0.5f, "Player space maps roll along gravity into yaw");
 
@@ -267,7 +267,7 @@ static void test_gyro_pipeline_and_calibration(void) {
     sensor.gyro_deg_s[2] = -30.0f;
     sensor.accel[1] = 0.0f;
     sensor.accel[2] = 1.0f;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], 0.0f, 1e-5f), "Local (Yaw) ignores pure roll even with +Z gravity");
 
     /* Local (Roll) uses roll for horizontal aim and ignores yaw & gravity */
@@ -277,12 +277,12 @@ static void test_gyro_pipeline_and_calibration(void) {
     sensor.gyro_deg_s[2] = -20.0f; /* steering right (-roll) -> +out[0] */
     sensor.accel[1] = 1.0f;        /* upright gravity should be ignored */
     sensor.accel[2] = 0.0f;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], 2.0f, 1e-3f), "Local (Roll) maps -20 deg/s CW roll to +2.0 deg right and ignores yaw");
 
     sensor.gyro_deg_s[1] = -40.0f;
     sensor.gyro_deg_s[2] = 0.0f;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], 0.0f, 1e-5f), "Local (Roll) ignores pure yaw");
 
     /* Local (Yaw + Roll) gives full speed on pure yaw, pure roll, clamps combined, cancels opposite */
@@ -290,30 +290,30 @@ static void test_gyro_pipeline_and_calibration(void) {
     cfg.space = WA_GYRO_SPACE_LOCAL_BOTH;
     sensor.gyro_deg_s[1] = -20.0f;
     sensor.gyro_deg_s[2] = 0.0f;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], 2.0f, 1e-3f), "Local (Yaw + Roll) preserves 100% pure yaw speed");
 
     sensor.gyro_deg_s[1] = 0.0f;
     sensor.gyro_deg_s[2] = -20.0f;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], 2.0f, 1e-3f), "Local (Yaw + Roll) preserves 100% pure roll speed");
 
     sensor.gyro_deg_s[1] = -20.0f;
     sensor.gyro_deg_s[2] = -20.0f; /* hypot = 28.284 deg/s, not 40 */
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], hypotf(20.0f, 20.0f) * 0.1f, 1e-2f),
           "Local (Yaw + Roll) clamps simultaneous yaw+roll to true angular speed");
 
     sensor.gyro_deg_s[1] = -20.0f;
     sensor.gyro_deg_s[2] = 20.0f;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], 0.0f, 1e-5f), "Local (Yaw + Roll) cancels equal opposite yaw and roll");
 
     /* Per-axis inversion: yaw/roll flip source axes, composing with the space mapping */
     sensor.gyro_deg_s[1] = -20.0f;
     sensor.gyro_deg_s[2] = 20.0f; /* opposite: cancels without inversion */
     cfg.invert_roll = 1;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], hypotf(20.0f, 20.0f) * 0.1f, 1e-2f),
           "invert_roll makes opposite yaw+roll agree in Local (Yaw + Roll)");
     cfg.invert_roll = 0;
@@ -323,15 +323,15 @@ static void test_gyro_pipeline_and_calibration(void) {
     sensor.gyro_deg_s[1] = -20.0f;
     sensor.gyro_deg_s[2] = -20.0f;
     cfg.invert_yaw = 1;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], -2.0f, 1e-3f), "invert_yaw flips Local (Yaw) horizontal output");
     CHECK(approx(out[1], 1.0f, 1e-3f), "invert_yaw leaves pitch untouched");
     cfg.space = WA_GYRO_SPACE_LOCAL_ROLL;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], 2.0f, 1e-3f), "invert_yaw does not affect Local (Roll)");
     cfg.invert_yaw = 0;
     cfg.invert_roll = 1;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], -2.0f, 1e-3f), "invert_roll flips Local (Roll) horizontal output");
     cfg.invert_roll = 0;
     sensor.gyro_deg_s[0] = 0.0f;
@@ -354,33 +354,35 @@ static void test_gyro_pipeline_and_calibration(void) {
     sensor.gyro_deg_s[0] = 0.0f;
     sensor.gyro_deg_s[1] = -5.0f; /* half of tightening -> scaled by 0.5 -> -2.5 deg/s */
     sensor.gyro_deg_s[2] = 0.0f;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
     CHECK(approx(out[0], 0.25f, 1e-3f), "Tightening scales sub-threshold speed by speed/threshold");
 
     /* Acceleration at full threshold (2x at 100 deg/s) */
     cfg.tightening = 0.0f;
-    cfg.acceleration = 2.0f;
+    cfg.accel_preset = WA_GYRO_ACCEL_CUSTOM;
+    cfg.accel_start = 0.0f;
+    cfg.sensitivity_fast = 2.0f;
     cfg.accel_threshold = 100.0f;
     sensor.gyro_deg_s[1] = -100.0f;
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.1f, 0, out);
-    CHECK(approx(out[0], 20.0f, 1e-2f), "Acceleration doubles sensitivity at accel_threshold");
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 20.0f, 1e-2f), "Custom accel reaches fast sensitivity (2x) at Full At");
 
     /* Smoothing resets when paused by stick or not aiming in While Aiming mode */
     cfg.smoothing = 10.0f;
-    cfg.acceleration = 1.0f;
+    cfg.accel_preset = WA_GYRO_ACCEL_NONE;
     cfg.pause_with_stick = 1;
     sensor.gyro_deg_s[1] = -3.0f;
-    wa_process_gyro(&cfg, &st, &sensor, 1, 0, 0.05f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 1, 0, 0, 0.05f, 0, out);
     CHECK(fabsf(st.smooth[0]) > 0.01f, "Smoothing state accumulates for small motion");
-    wa_process_gyro(&cfg, &st, &sensor, 1, 1, 0.05f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 1, 1, 0, 0.05f, 0, out);
     CHECK(out[0] == 0.0f && st.smooth[0] == 0.0f && st.smooth[1] == 0.0f,
           "Pause While Using Look Stick zeroes output and resets smoothing state");
 
     cfg.mode = WA_GYRO_AIMING;
     cfg.pause_with_stick = 0;
-    wa_process_gyro(&cfg, &st, &sensor, 1, 0, 0.05f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 1, 0, 0, 0.05f, 0, out);
     CHECK(fabsf(st.smooth[0]) > 0.01f, "While Aiming works when aiming");
-    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0.05f, 0, out);
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.05f, 0, out);
     CHECK(out[0] == 0.0f && st.smooth[0] == 0.0f, "While Aiming resets smoothing when not aiming");
 }
 
@@ -434,7 +436,7 @@ static void test_resets_force_original_and_safety(void) {
     memset(&sensor, 0, sizeof(sensor));
     sensor.available = 1;
     sensor.gyro_deg_s[1] = -50.0f;
-    wa_process_gyro(&p.gyro_cfg, &p.gyro_state, &sensor, 1, 0, 0.05f, 1, out);
+    wa_process_gyro(&p.gyro_cfg, &p.gyro_state, &sensor, 1, 0, 0, 0.05f, 1, out);
     CHECK(out[0] == 0.0f && out[1] == 0.0f, "Force Original Aim disables gyro output");
 
     /* dt <= 0 and NaN safety */
@@ -447,15 +449,398 @@ static void test_resets_force_original_and_safety(void) {
     CHECK(isfinite(out[0]) && isfinite(out[1]), "Stick NaN input yields finite output");
 
     p.gyro_state.smooth[0] = 1.25f;
-    wa_process_gyro(&p.gyro_cfg, &p.gyro_state, &sensor, 1, 0, -0.01f, 0, out);
+    wa_process_gyro(&p.gyro_cfg, &p.gyro_state, &sensor, 1, 0, 0, -0.01f, 0, out);
     CHECK(out[0] == 0.0f && out[1] == 0.0f && approx(p.gyro_state.smooth[0], 1.25f, 1e-5f),
           "Gyro dt < 0 returns zero and preserves state");
 
     sensor.gyro_deg_s[0] = NAN;
     sensor.gyro_deg_s[1] = NAN;
     sensor.accel[0] = NAN;
-    wa_process_gyro(&p.gyro_cfg, &p.gyro_state, &sensor, 1, 0, 0.016f, 0, out);
+    wa_process_gyro(&p.gyro_cfg, &p.gyro_state, &sensor, 1, 0, 0, 0.016f, 0, out);
     CHECK(isfinite(out[0]) && isfinite(out[1]), "Gyro NaN sensor yields finite output");
+}
+
+/* Bare Local-space config: no smoothing/tightening/accel so each stage is tested in isolation */
+static void gyro_plain_cfg(wa_gyro_cfg_t* cfg) {
+    wa_gyro_cfg_defaults(cfg);
+    cfg->mode = WA_GYRO_ALWAYS;
+    cfg->space = WA_GYRO_SPACE_LOCAL;
+    cfg->sensitivity = 1.0f;
+    cfg->vertical = 1.0f;
+    cfg->tightening = 0.0f;
+    cfg->smoothing = 0.0f;
+    cfg->auto_calibrate = 0;
+}
+
+static void test_gyro_settings_set(void) {
+    wa_gyro_cfg_t cfg;
+    wa_gyro_state_t st;
+    wa_gyro_sensor_t sensor;
+    float out[2];
+
+    /* Defaults for the full settings set */
+    wa_gyro_cfg_defaults(&cfg);
+    CHECK(cfg.mode == WA_GYRO_OFF && approx(cfg.sensitivity, 2.5f, 1e-5f) && approx(cfg.vertical, 0.75f, 1e-5f),
+          "Defaults: gyro master Off, sensitivity 2.5, vertical 75%");
+    CHECK(cfg.auto_calibrate == 1 && cfg.pause_with_stick == 0, "Defaults: auto-calibrate ON, pause-on-stick OFF");
+    CHECK(cfg.space == WA_GYRO_SPACE_PLAYER && cfg.button_mode == WA_GYRO_BUTTON_ALWAYS_ON,
+          "Defaults: Player space, button mode Always On");
+    CHECK(cfg.invert_x == 0 && cfg.invert_y == 0 && cfg.invert_yaw == 0 && cfg.invert_roll == 0,
+          "Defaults: all inverts off");
+    CHECK(approx(cfg.smoothing, 3.0f, 1e-5f) && approx(cfg.tightening, 2.5f, 1e-5f),
+          "Defaults: smoothing 3 deg/s, tightening 2.5 deg/s");
+    CHECK(cfg.accel_preset == WA_GYRO_ACCEL_NONE && approx(cfg.sensitivity_fast, 5.0f, 1e-5f) &&
+          approx(cfg.accel_start, 0.0f, 1e-5f) && approx(cfg.accel_threshold, 75.0f, 1e-5f) && approx(cfg.player_relax, 1.41f, 1e-5f),
+          "Defaults: accel None, Custom fast 5.0 (2x slow), Start 0, Full 75, relax 1.41");
+    CHECK(strcmp(wa_gyro_space_name(WA_GYRO_SPACE_WORLD), "World") == 0 &&
+          strcmp(wa_gyro_button_mode_name(WA_GYRO_BUTTON_ALWAYS_ON), "Always On") == 0 &&
+          strcmp(wa_gyro_button_mode_name(WA_GYRO_BUTTON_OFF_WHILE_HELD), "Off While Held") == 0 &&
+          strcmp(wa_gyro_button_mode_name(WA_GYRO_BUTTON_ON_WHILE_HELD), "On While Held") == 0,
+          "World space and button mode labels");
+
+    memset(&sensor, 0, sizeof(sensor));
+    sensor.available = 1;
+    sensor.gyro_deg_s[0] = 40.0f;  /* +pitch up */
+    sensor.gyro_deg_s[1] = -40.0f; /* turning right */
+
+    /* Vertical % applies to pitch only */
+    gyro_plain_cfg(&cfg);
+    wa_gyro_state_init(&st);
+    cfg.vertical = 0.75f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 4.0f, 1e-3f) && approx(out[1], 3.0f, 1e-3f),
+          "Vertical 75%: yaw 40*0.1 = 4.0, pitch 40*0.75*0.1 = 3.0");
+
+    /* Invert X / Invert Y flip final outputs independently */
+    cfg.invert_x = 1;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], -4.0f, 1e-3f) && approx(out[1], 3.0f, 1e-3f), "Invert X flips yaw only");
+    cfg.invert_x = 0;
+    cfg.invert_y = 1;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 4.0f, 1e-3f) && approx(out[1], -3.0f, 1e-3f), "Invert Y flips pitch only");
+    cfg.invert_y = 0;
+    cfg.space = WA_GYRO_SPACE_LOCAL_ROLL;
+    sensor.gyro_deg_s[2] = -40.0f;
+    cfg.invert_x = 1;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], -4.0f, 1e-3f), "Invert X also flips Local (Roll) output");
+    cfg.invert_x = 0;
+    cfg.space = WA_GYRO_SPACE_LOCAL;
+    sensor.gyro_deg_s[2] = 0.0f;
+
+    /* Button modes */
+    cfg.button_mode = WA_GYRO_BUTTON_ALWAYS_ON;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1, 0.1f, 0, out);
+    CHECK(approx(out[0], 4.0f, 1e-3f), "Always On ignores the gyro button");
+    cfg.button_mode = WA_GYRO_BUTTON_OFF_WHILE_HELD;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 4.0f, 1e-3f), "Off While Held: active while released");
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1, 0.1f, 0, out);
+    CHECK(out[0] == 0.0f && out[1] == 0.0f, "Off While Held: zero while held");
+    cfg.button_mode = WA_GYRO_BUTTON_ON_WHILE_HELD;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(out[0] == 0.0f && out[1] == 0.0f, "On While Held: zero while released");
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1, 0.1f, 0, out);
+    CHECK(approx(out[0], 4.0f, 1e-3f), "On While Held: active while held");
+    cfg.button_mode = WA_GYRO_BUTTON_ALWAYS_ON;
+
+    /* Pause While Using Look Stick */
+    cfg.pause_with_stick = 0;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 1, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 4.0f, 1e-3f), "Pause-on-stick OFF: stick movement does not block gyro");
+    cfg.pause_with_stick = 1;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 1, 0, 0.1f, 0, out);
+    CHECK(out[0] == 0.0f && out[1] == 0.0f, "Pause-on-stick ON: gyro ignored while stick moves");
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 4.0f, 1e-3f), "Pause-on-stick ON: gyro resumes when stick released");
+    cfg.pause_with_stick = 0;
+
+    /* Tightening: linear scale-down below threshold, untouched above */
+    sensor.gyro_deg_s[0] = 0.0f;
+    cfg.tightening = 2.5f;
+    sensor.gyro_deg_s[1] = -1.25f; /* half threshold -> 0.5 scale -> 0.625 deg/s */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 1.0f, 0, out);
+    CHECK(approx(out[0], 0.625f, 1e-4f), "Tightening halves output at half the threshold");
+    sensor.gyro_deg_s[1] = -10.0f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 1.0f, 1e-4f), "Tightening leaves above-threshold motion untouched");
+    cfg.tightening = 0.0f;
+
+    /* Smoothing: below thresh/2 output follows the smoothed average (first frame < raw),
+     * at/above thresh output is direct */
+    cfg.smoothing = 3.0f;
+    wa_gyro_state_init(&st);
+    sensor.gyro_deg_s[1] = -1.0f; /* < 1.5 deg/s: fully smoothed */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.01f, 0, out);
+    CHECK(out[0] > 0.0f && out[0] < 1.0f * 0.01f * 0.5f, "Smoothing: slow motion is low-passed");
+    for (int i = 0; i < 200; ++i) {
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.01f, 0, out);
+    }
+    CHECK(approx(out[0], 0.01f, 1e-4f), "Smoothing: steady slow motion converges to raw rate");
+    wa_gyro_state_init(&st);
+    sensor.gyro_deg_s[1] = -6.0f; /* >= 3 deg/s: direct */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.01f, 0, out);
+    CHECK(approx(out[0], 0.06f, 1e-5f), "Smoothing: fast motion passes through directly");
+    cfg.smoothing = 0.0f;
+
+    /* Acceleration (JibbSmart): lerp(slow, fast) on |(yaw, pitch)| between Start At and Full At */
+    cfg.accel_preset = WA_GYRO_ACCEL_CUSTOM;
+    cfg.sensitivity = 1.0f;       /* slow */
+    cfg.sensitivity_fast = 3.0f;  /* fast */
+    cfg.accel_start = 15.0f;
+    cfg.accel_threshold = 75.0f;
+    sensor.gyro_deg_s[1] = -10.0f; /* below Start At: slow sens */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 1.0f, 1e-4f), "Accel: below Start At uses slow sensitivity");
+    sensor.gyro_deg_s[1] = -45.0f; /* halfway -> lerp(1, 3, 0.5) = 2 */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 45.0f * 2.0f * 0.1f, 1e-3f), "Accel: halfway between Start and Full interpolates linearly");
+    sensor.gyro_deg_s[1] = -150.0f; /* beyond Full At -> fast */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 45.0f, 1e-3f), "Accel: at/above Full At uses fast sensitivity");
+
+    /* Speed is the combined yaw/pitch magnitude: 27 + 36 -> 45 deg/s (halfway) */
+    sensor.gyro_deg_s[0] = 27.0f;
+    sensor.gyro_deg_s[1] = -36.0f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 36.0f * 2.0f * 0.1f, 1e-3f) && approx(out[1], 27.0f * 2.0f * cfg.vertical * 0.1f, 1e-3f),
+          "Accel: speed uses combined yaw/pitch vector magnitude");
+    sensor.gyro_deg_s[0] = 0.0f;
+
+    /* Presets: off by default; Standard = 2x slow, Start 0, Full 75 */
+    sensor.gyro_deg_s[1] = -150.0f;
+    cfg.accel_preset = WA_GYRO_ACCEL_NONE;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 15.0f, 1e-3f), "Accel preset None: slow sensitivity only");
+    {
+        float slow, fast, start, full;
+        cfg.sensitivity = 2.5f;
+        cfg.accel_preset = WA_GYRO_ACCEL_STANDARD;
+        CHECK(wa_gyro_accel_curve(&cfg, &slow, &fast, &start, &full) == 1 && approx(fast, 5.0f, 1e-5f) &&
+              approx(start, 0.0f, 1e-5f) && approx(full, 75.0f, 1e-5f), "Standard preset: fast 2x slow, 0..75 deg/s");
+        cfg.accel_preset = WA_GYRO_ACCEL_LOW;
+        wa_gyro_accel_curve(&cfg, &slow, &fast, &start, &full);
+        CHECK(approx(fast, 3.75f, 1e-5f), "Low preset: fast 1.5x slow");
+        cfg.accel_preset = WA_GYRO_ACCEL_HIGH;
+        wa_gyro_accel_curve(&cfg, &slow, &fast, &start, &full);
+        CHECK(approx(fast, 7.5f, 1e-5f), "High preset: fast 3x slow");
+        CHECK(wa_gyro_accel_curve(&cfg, &slow, &fast, &start, &full) == 1 &&
+              strcmp(wa_gyro_accel_preset_name(WA_GYRO_ACCEL_STANDARD), "Standard") == 0, "Preset names");
+
+        /* Switching High -> Custom seeds raw values from the preset curve */
+        wa_gyro_set_accel_preset(&cfg, WA_GYRO_ACCEL_CUSTOM);
+        CHECK(cfg.accel_preset == WA_GYRO_ACCEL_CUSTOM && approx(cfg.sensitivity_fast, 7.5f, 1e-5f) &&
+              approx(cfg.accel_start, 0.0f, 1e-5f) && approx(cfg.accel_threshold, 75.0f, 1e-5f),
+              "Switching to Custom seeds raw values from the active preset");
+        /* None -> Custom seeds fast = 2x slow */
+        cfg.accel_preset = WA_GYRO_ACCEL_NONE;
+        cfg.sensitivity = 1.5f;
+        wa_gyro_set_accel_preset(&cfg, WA_GYRO_ACCEL_CUSTOM);
+        CHECK(approx(cfg.sensitivity_fast, 3.0f, 1e-5f), "None -> Custom seeds fast = 2x slow");
+        cfg.accel_preset = WA_GYRO_ACCEL_NONE;
+        cfg.sensitivity = 1.0f;
+    }
+
+    /* Start < Full enforced */
+    cfg.accel_start = 90.0f;
+    cfg.accel_threshold = 60.0f;
+    wa_gyro_sanitize_accel(&cfg);
+    CHECK(approx(cfg.accel_threshold, 60.0f, 1e-5f) && approx(cfg.accel_start, 60.0f - WA_GYRO_ACCEL_MIN_SPAN, 1e-5f),
+          "wa_gyro_sanitize_accel keeps Start At below Full At");
+    cfg.accel_threshold = 1.0f;
+    wa_gyro_sanitize_accel(&cfg);
+    CHECK(cfg.accel_threshold >= WA_GYRO_ACCEL_MIN_SPAN && cfg.accel_start >= 0.0f &&
+          cfg.accel_start < cfg.accel_threshold, "wa_gyro_sanitize_accel handles tiny Full At");
+
+    /* World space */
+    gyro_plain_cfg(&cfg);
+    cfg.space = WA_GYRO_SPACE_WORLD;
+    memset(&sensor, 0, sizeof(sensor));
+    sensor.available = 1;
+
+    /* No accelerometer: falls back to Player (which degrades to local yaw) */
+    wa_gyro_state_init(&st);
+    sensor.gyro_deg_s[1] = -20.0f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(wa_gyro_has_gravity(&st) == 0 && approx(out[0], 2.0f, 1e-3f),
+          "World without gravity falls back to Player/local yaw");
+
+    /* Flat controller (gravity +Y): world == local */
+    wa_gyro_state_init(&st);
+    sensor.accel[1] = 9.81f;
+    sensor.gyro_deg_s[0] = 10.0f;
+    sensor.gyro_deg_s[1] = -20.0f;
+    for (int i = 0; i < 60; ++i) {
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.02f, 0, out);
+    }
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(wa_gyro_has_gravity(&st) && approx(out[0], 2.0f, 1e-2f) && approx(out[1], 1.0f, 1e-2f),
+          "World with flat controller matches local yaw/pitch");
+
+    /* Controller rolled 90 deg (gravity along +X): local yaw axis is horizontal, so pure
+     * local yaw gives no world yaw, while local pitch (about gravity) becomes world yaw */
+    wa_gyro_state_init(&st);
+    sensor.accel[0] = 9.81f;
+    sensor.accel[1] = 0.0f;
+    sensor.gyro_deg_s[0] = 0.0f;
+    sensor.gyro_deg_s[1] = -20.0f;
+    for (int i = 0; i < 60; ++i) {
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.02f, 0, out);
+    }
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(fabsf(out[0]) < 0.05f, "World ignores rotation about a horizontal axis for yaw");
+    sensor.gyro_deg_s[0] = -20.0f;
+    sensor.gyro_deg_s[1] = 0.0f;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 2.0f, 1e-2f), "World yaw follows rotation about gravity regardless of grip");
+
+    /* Tilted 45 deg toward +Z: world yaw = dot(rate, up); Player would differ (relax factor) */
+    wa_gyro_state_init(&st);
+    sensor.accel[0] = 0.0f;
+    sensor.accel[1] = 9.81f * 0.70710678f;
+    sensor.accel[2] = 9.81f * 0.70710678f;
+    sensor.gyro_deg_s[0] = 0.0f;
+    sensor.gyro_deg_s[1] = -20.0f;
+    sensor.gyro_deg_s[2] = 0.0f;
+    for (int i = 0; i < 60; ++i) {
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.02f, 0, out);
+    }
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 20.0f * 0.70710678f * 0.1f, 1e-2f), "World yaw projects local rate onto world up");
+
+    /* Reset restores the whole set (mode preserved) */
+    cfg.mode = WA_GYRO_ALWAYS;
+    cfg.button_mode = WA_GYRO_BUTTON_ON_WHILE_HELD;
+    cfg.invert_x = 1;
+    cfg.accel_preset = WA_GYRO_ACCEL_HIGH;
+    cfg.player_relax = 1.9f;
+    cfg.accel_start = 40.0f;
+    cfg.smoothing = 20.0f;
+    wa_reset_gyro(&cfg);
+    CHECK(cfg.mode == WA_GYRO_ALWAYS && cfg.space == WA_GYRO_SPACE_PLAYER &&
+          cfg.button_mode == WA_GYRO_BUTTON_ALWAYS_ON && cfg.invert_x == 0 && cfg.accel_preset == WA_GYRO_ACCEL_NONE &&
+          approx(cfg.accel_start, 0.0f, 1e-5f) && approx(cfg.smoothing, 3.0f, 1e-5f) && approx(cfg.player_relax, 1.41f, 1e-5f),
+          "wa_reset_gyro restores the full settings set and keeps mode");
+
+    /* Natural units: sensitivity 1.0 -> rotating 90 real degrees over 1 s turns 90 in-game degrees */
+    gyro_plain_cfg(&cfg);
+    wa_gyro_state_init(&st);
+    memset(&sensor, 0, sizeof(sensor));
+    sensor.available = 1;
+    sensor.gyro_deg_s[1] = -90.0f;
+    {
+        float total = 0.0f;
+        for (int i = 0; i < 120; ++i) {
+            wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 1.0f / 120.0f, 0, out);
+            total += out[0];
+        }
+        CHECK(approx(total, 90.0f, 1e-2f), "Natural units: sens 1.0 maps 90 real deg to 90 in-game deg");
+        cfg.sensitivity = 2.5f;
+        total = 0.0f;
+        for (int i = 0; i < 120; ++i) {
+            wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 1.0f / 120.0f, 0, out);
+            total += out[0];
+        }
+        CHECK(approx(total, 225.0f, 5e-2f), "Natural units: sens 2.5 maps 90 real deg to 225 in-game deg");
+        cfg.sensitivity = 0.0f;
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+        CHECK(out[0] == 0.0f, "Natural units: sensitivity 0 is allowed and yields no motion");
+    }
+
+    /* Soft-tiered smoothing tiers with threshold T = 4 (lower tier 2): steady-state output is
+     * always the raw rate, but below 2 the response lags fully, between 2..4 partially, >= 4 not at all */
+    gyro_plain_cfg(&cfg);
+    cfg.smoothing = 4.0f;
+    {
+        const float speeds[3] = { 1.0f, 3.0f, 6.0f };      /* full / half / direct tiers */
+        const float expect_w[3] = { 0.0f, 0.5f, 1.0f };    /* direct weight */
+        for (int k = 0; k < 3; ++k) {
+            wa_gyro_state_init(&st);
+            sensor.gyro_deg_s[1] = -speeds[k];
+            const float dt = 0.01f;
+            wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
+            const float a = 1.0f - expf(-dt / 0.1f);
+            const float first = speeds[k] * (expect_w[k] + (1.0f - expect_w[k]) * a) * dt;
+            CHECK(approx(out[0], first, 1e-6f), "Smoothing tier: first frame = direct part + smoothed remainder");
+            for (int i = 0; i < 300; ++i) {
+                wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
+            }
+            CHECK(approx(out[0], speeds[k] * dt, 1e-5f), "Smoothing tier: steady input converges to raw rate");
+        }
+        cfg.smoothing = 0.0f;
+        wa_gyro_state_init(&st);
+        sensor.gyro_deg_s[1] = -1.0f;
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.01f, 0, out);
+        CHECK(approx(out[0], 0.01f, 1e-6f), "Smoothing 0 disables smoothing entirely");
+    }
+
+    /* Player relax factor: 1.0 = strict world yaw, larger lets leaning count more */
+    gyro_plain_cfg(&cfg);
+    cfg.space = WA_GYRO_SPACE_PLAYER;
+    memset(&sensor, 0, sizeof(sensor));
+    sensor.available = 1;
+    sensor.accel[1] = 9.81f * 0.70710678f; /* tilted 45 deg */
+    sensor.accel[2] = 9.81f * 0.70710678f;
+    sensor.gyro_deg_s[1] = -20.0f;
+    {
+        float relaxed, strict;
+        wa_gyro_state_init(&st);
+        cfg.player_relax = 1.0f;
+        for (int i = 0; i < 60; ++i) wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.02f, 0, out);
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+        strict = out[0];
+        cfg.player_relax = 1.41f;
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+        relaxed = out[0];
+        CHECK(approx(strict, 20.0f * 0.70710678f * 0.1f, 1e-2f) && approx(relaxed, 2.0f, 1e-2f),
+              "Player relax 1.0 gives strict world yaw; 1.41 recovers full speed at a 45 deg lean");
+        cfg.player_relax = 5.0f;
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+        CHECK(out[0] <= 2.0f + 1e-3f, "Player relax is clamped (<= 2.0) and never exceeds true speed");
+    }
+
+    /* Auto-calibration averages a ~1 s still window (noisy samples -> mean), never a single sample */
+    gyro_plain_cfg(&cfg);
+    cfg.auto_calibrate = 1;
+    wa_gyro_state_init(&st);
+    memset(&sensor, 0, sizeof(sensor));
+    sensor.available = 1;
+    for (int i = 0; i < 59; ++i) { /* just under 1 s */
+        sensor.gyro_deg_s[1] = (i % 2) ? 1.5f : 0.5f; /* mean 1.0 with +-0.5 noise */
+        wa_gyro_menu_tick(&cfg, &st, &sensor, 1.0f / 60.0f);
+    }
+    CHECK(st.calibrated == 0 && st.bias[1] == 0.0f, "Auto-calibrate waits for a full ~1 s window");
+    for (int i = 59; i < 61; ++i) {
+        sensor.gyro_deg_s[1] = (i % 2) ? 1.5f : 0.5f;
+        wa_gyro_menu_tick(&cfg, &st, &sensor, 1.0f / 60.0f);
+    }
+    CHECK(st.calibrated == 1 && approx(st.bias[1], 1.0f, 0.02f), "Auto-calibrate sets bias to the window average");
+
+    /* Motion restarts the window; real rotation (mean > drift cap) is never absorbed */
+    wa_gyro_state_init(&st);
+    for (int i = 0; i < 100; ++i) {
+        sensor.gyro_deg_s[1] = (i == 50) ? 30.0f : 0.8f; /* bump at 0.83 s; < 1 s of stillness after it */
+        wa_gyro_menu_tick(&cfg, &st, &sensor, 1.0f / 60.0f);
+    }
+    CHECK(st.calibrated == 0, "A bump mid-window restarts the still window");
+    for (int i = 0; i < 120; ++i) {
+        sensor.gyro_deg_s[1] = 25.0f; /* steady pan, far above drift */
+        wa_gyro_menu_tick(&cfg, &st, &sensor, 1.0f / 60.0f);
+    }
+    CHECK(st.bias[1] == 0.0f, "Steady fast rotation is not mistaken for drift");
+    cfg.auto_calibrate = 0;
+    wa_gyro_state_init(&st);
+    for (int i = 0; i < 180; ++i) {
+        sensor.gyro_deg_s[1] = 0.8f;
+        wa_gyro_menu_tick(&cfg, &st, &sensor, 1.0f / 60.0f);
+    }
+    CHECK(st.calibrated == 0, "Auto-calibrate can be switched off");
+
+    /* Calibrate Now averages over ~1 s */
+    wa_gyro_state_init(&st);
+    wa_gyro_start_calibration(&st);
+    CHECK(approx(st.calib_time, 1.0f, 1e-5f), "Calibrate Now uses a ~1 s averaging window");
 }
 
 int main(void) {
@@ -465,11 +850,12 @@ int main(void) {
     test_curve_graph_helper();
     test_gyro_pipeline_and_calibration();
     test_resets_force_original_and_safety();
+    test_gyro_settings_set();
 
     if (g_failures > 0) {
         fprintf(stderr, "weighty_aim tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("weighty_aim tests: ALL PASSED (6 suites)\n");
+    printf("weighty_aim tests: ALL PASSED (7 suites)\n");
     return 0;
 }

@@ -65,41 +65,46 @@ Use `wa_build_curve_graph()` to drive the menu widget:
 ### 2.6 Separate Reset Actions
 - **Reset Stick Response** (`wa_reset_stick_response`): resets curve, inner/outer deadzones, sensitivity, vertical sensitivity, and built-in deadzone toggle. Leaves Turn Boost and saved Custom 1–3 Bezier points intact.
 - **Reset Look Acceleration** (`wa_reset_boost`): resets Turn Boost settings only.
-- **Reset Gyro Settings** (`wa_reset_gyro`): restores gyro tuning defaults while **keeping the current gyro mode** (resetting tuning must not switch gyro off).
+- **Reset Gyro Settings** (`wa_reset_gyro`): restores every gyro tuning default (vertical 75%, accel None, smoothing 3, tightening 2.5, relax 1.41, inverts off, button mode Always On, Player space) while **keeping the current gyro mode** (resetting tuning must not switch gyro off). Hosts with a per-device default space re-apply it afterwards.
 
 ### 2.7 Gyro Aim (JibbSmart's GyroWiki Pipeline)
 - **Not a stick:** Gyro never passes through stick curves, stick deadzones, or turn boost. Treat it like mouse look — real degrees in, in-game degrees out — added to the mouse look path so ADS sensitivity or free-aim applies automatically.
-- **Mode:** `Off` / `Always On` / `While Aiming` (default `Off`).
-- **Sensitivity:** `0.1–20.0` in-game degrees per real degree (`1.0 = 1:1`, default `2.5`).
-- **Vertical Sensitivity:** `0%–200%` of horizontal (default `75%`; scales pitch only).
-- **Invert Pitch / Yaw / Roll:** three independent toggles (default all off).
-  - **Pitch** (`invert_y`) flips the vertical output.
-  - **Yaw** (`invert_yaw`) and **Roll** (`invert_roll`) negate that controller axis (after bias removal) *before* the Gyro Space mapping, so they compose with every space: in `Local (Yaw)` / `Local (Roll)` they flip horizontal direction; in `Local (Yaw + Roll)` inverting one axis changes whether turning and tilting agree; in `Player (Auto)` inverting both flips horizontal output.
-- **Gyro Space (Advanced):**
-  - **Player (Auto, default):** yaw from both turning and leaning the controller, regardless of hold angle. Maintain a smoothed unit gravity vector from the accelerometer (exponential smoothing, `tau = 0.1s`):
+- **No hard deadzone** and no Flick Stick (tightening and smoothing replace a deadzone; Flick Stick is a separate future item).
+- **Mode:** `Off` / `Always On` / `While Aiming` (default `Off`). This is the master enable that predates the Gyro Button Mode; new ports should expose `Off` / `Always On` and use the button mode for ratcheting.
+- **Sensitivity (natural units):** `0.0–20.0` in-game degrees per real degree (`1.0` = turning the device 1° turns the camera 1°; default `2.5`; menu slider `0–10`, typed values up to `20`). This is also the *slow* sensitivity when acceleration is on.
+- **Vertical %:** `0%–200%` of horizontal (default `75%`; multiplies pitch only, on top of sensitivity and acceleration).
+- **Gyro Acceleration (simple mode):** `None` (default) / `Low` / `Standard` / `High` / `Custom`. `Low` / `Standard` / `High` give fast sensitivity = `1.5x` / `2x` / `3x` slow, Start At `0`, Full At `75 deg/s`. `Custom` uses the raw values below (`wa_gyro_set_accel_preset` seeds them from the current curve, or fast = 2x slow / Start `0` / Full `75` when coming from `None`).
+- **Auto-Calibrate When Still:** default ON, switchable (see Calibration).
+- **Pause While Using Look Stick:** default OFF; gyro output is ignored while the look stick is deflected (host passes `stick_moving`).
+- **Gyro Button Mode:** `Always On` (default) / `Off While Held` / `On While Held`. The host binds any face, shoulder or trigger button (no D-pad) and passes `button_held` to `wa_process_gyro` every frame, so the change takes effect on the frame the button is pressed or released.
+- **Invert X / Invert Y:** flip the final horizontal / vertical output (default off). Advanced: **Invert Source Yaw / Roll** (`invert_yaw` / `invert_roll`) negate that controller axis (after bias removal) *before* the Gyro Space mapping, so they compose with every space.
+- **Gyro Space:** `Local (Yaw)` / `Local (Roll)` / `Local (Yaw + Roll)` / `Player (Auto)` / `World`. The core default is `Player`; hosts pick per device: **Local on handheld/phone, Player with a controller or on desktop** (the sandbox does this per build).
+  - **Player (Auto):** yaw from both turning and leaning the controller, regardless of hold angle. Maintain a smoothed unit gravity vector from the accelerometer (exponential smoothing, `tau = 0.1s`):
     - `worldyaw = dot((yaw, roll), (grav_y, grav_z))`
-    - `yaw = sign(worldyaw) * min(|worldyaw| * 1.41, length(yaw, roll))` (`1.41` gives ~45° of freedom)
+    - `yaw = sign(worldyaw) * min(|worldyaw| * relax, length(yaw, roll))`
+    - **Relax factor** (Advanced, `1.0–2.0`, default `1.41` ≈ 45° buffer; `1.0` = strict world yaw).
     - `pitch` is always the controller's local pitch.
+  - **World:** yaw is rotation about world up (`dot(rate, grav)`), pitch is rotation about the controller's X axis projected onto the horizontal plane (`p = normalize(x - grav * grav_x)`, `pitch = dot(rate, p)`), so aiming is the same however the device is held. With no accelerometer (no gravity estimate yet) World falls back to Player, which itself falls back to local yaw; hosts should say so in the UI (`wa_gyro_has_gravity`).
   - **Local (Yaw):** `yaw` = controller's local yaw axis (`rate[1]`) only; ignores roll and gravity.
   - **Local (Roll):** `yaw` = controller's local roll axis (`rate[2]`) only (steering-wheel style); ignores yaw and gravity.
-  - **Local (Yaw + Roll):** combined `sum = rate[1] + rate[2]`, clamped in magnitude to `length(rate[1], rate[2])` (`yaw = sign(sum) * min(|sum|, hypot(rate[1], rate[2]))`), giving full sensitivity on pure yaw or pure roll without double-counting when both are used together; ignores gravity.
+  - **Local (Yaw + Roll):** combined `sum = rate[1] + rate[2]`, clamped in magnitude to `length(rate[1], rate[2])`, giving full sensitivity on pure yaw or pure roll without double-counting; ignores gravity.
 - **Calibration:**
-  - **Calibrate** button: averages raw gyro samples over `1.5s` while held still and stores the bias.
-  - **Auto-Calibrate When Still** (advanced, default ON): when all 3 axes stay within `< 2 deg/s` of the bias for `> 1.0s`, exponentially settle the bias toward the reading (`tau = 1.0s`).
-  - Subtract bias from every sample; output `0` while calibrating.
-- **Menu Tick While Paused:** Keep sampling and calibrating while the Gyro Aim / Gyro Advanced menu pages are open even though gameplay is paused (`wa_gyro_menu_tick` uses real wall-clock `dt`, falling back to `1/60s` when `dt <= 0` or `dt > 0.25s`).
+  - **Calibrate Now** button: averages raw gyro samples over `1.0s` while held still and stores the bias; output is `0` while calibrating.
+  - **Auto-Calibrate When Still** (default ON): collects a `~1.0s` window of samples that stay within `2 deg/s` of the window mean (and, with an accelerometer, keep gravity within ~1.4°). A full window replaces the bias with its **average**, never a single sample. Any motion restarts the window, and a window mean above `10 deg/s` is treated as real rotation, not drift.
+  - **First-play prompt:** when gyro aim is on, a gyro is present, and no calibration has settled yet, prompt the player once to calibrate. Persist that it was answered; any settled calibration (manual or auto) also answers it.
+  - Subtract bias from every sample.
+- **Menu Tick While Paused:** Keep sampling and calibrating while the gyro menu pages are open even though gameplay is paused (`wa_gyro_menu_tick` uses real wall-clock `dt`, falling back to `1/60s` when `dt <= 0` or `dt > 0.25s`).
 - **Exact Status Line Strings (`wa_gyro_status_text`):**
   - `"No gyro found on this controller"`
   - `"Calibrating... keep the controller still"`
   - `"Gyro ready (calibrated)"`
   - `"Gyro found - calibrate for best results"`
-- **Per-Frame Processing Order** (deg/s after bias subtraction; `speed = length(yaw, pitch)`):
-  1. **Tightening** (`0–30 deg/s`, default `0` / Off): below threshold, scale `(yaw, pitch)` by `speed / threshold` (hides hand tremor with no hard cutoff).
-  2. **Soft Tiered Smoothing** (`0–30 deg/s`, default `4 deg/s`): exponential smoothing (`tau = 0.1s`) blended only on small moves — fully smoothed `< threshold/2`, fully direct `>= threshold`, linear blend between. Large flicks are never delayed.
-  3. **Acceleration** (`1–4x`, default `1` / Off; threshold `5–500 deg/s`, default `75 deg/s`): `sens *= 1 + (accel - 1) * clamp(speed / threshold, 0, 1)`.
-  4. **Output Degrees:** `out_yaw = -yaw * sens * dt`, `out_pitch = pitch * sens * vertical * dt * (invert ? -1 : 1)`. Verify sign conventions against **[GAME]**'s camera (SDL convention: `x = pitch`, `y = yaw` where `+` turns left, `z = roll`).
-- **Pause While Using Look Stick** (advanced, default off): ignore gyro while the look stick is moving.
-- **Smoothing State Reset:** Reset the smoothing filter state whenever gyro is off, forced original, paused by stick, calibrating, or set to `While Aiming` while not aiming.
+- **Per-Frame Processing Order** (deg/s after bias subtraction and space mapping; `speed = length(yaw, pitch)`):
+  1. **Tightening** (Advanced, `0–30 deg/s`, default `2.5`): below the threshold, scale `(yaw, pitch)` by `speed / threshold` (steadies tiny movements with no hard cutoff).
+  2. **Soft-Tiered Smoothing** (Advanced, single threshold `T`, `0–30 deg/s`, default `3`, `0` = off): the lower tier is `T/2`. Direct weight `w = clamp((speed - T/2) / (T - T/2), 0, 1)`; output `= input * w + smoothed(input * (1 - w))`, where `smoothed` is an exponential average (`tau = 0.1s`). Fully smoothed below `T/2`, blended up to `T`, untouched at or above `T`, so flicks are never delayed.
+  3. **Acceleration** (JibbSmart; Advanced raw values: Slow Sensitivity, Fast Sensitivity `0–40`, Accel Start At `0–495 deg/s`, Accel Full At `5–500 deg/s`; Start is kept at least `5 deg/s` below Full by `wa_gyro_sanitize_accel`): `sens = lerp(slow, fast, clamp((speed - start) / (full - start), 0, 1))`.
+  4. **Output Degrees:** `out_yaw = -yaw * sens * dt * (invert_x ? -1 : 1)`, `out_pitch = pitch * sens * vertical * dt * (invert_y ? -1 : 1)`. Verify sign conventions against **[GAME]**'s camera (SDL convention: `x = pitch`, `y = yaw` where `+` turns left, `z = roll`).
+- **Smoothing State Reset:** Reset the smoothing filter state whenever gyro is off, forced original, paused by stick, blocked by the gyro button, calibrating, or set to `While Aiming` while not aiming.
 
 ### 2.8 Global "Force Original Aim" Switch
 - Provide a global **Force Original Aim** toggle (for fair / tournament play) that makes look input 1:1 with the unmodded game — native curve, native deadzone, no turn boost, no gyro — **without overwriting any saved settings**, so disabling it restores every player's tuning immediately.
@@ -127,22 +132,23 @@ Use `wa_build_curve_graph()` to drive the menu widget:
   - Vertical Acceleration (`0%–100%`)
   - Reset Look Acceleration
 - **Gyro Aim**
-  - Status line (`wa_gyro_status_text`)
+  - Status line (`wa_gyro_status_text`) and first-play calibration prompt
   - Gyro Aim (`Off`, `Always On`, `While Aiming`)
-  - Sensitivity (`0.1–20.0`)
-  - Vertical Sensitivity (`0%–200%`)
-  - Calibrate (hold still)
-  - Advanced... -> **Gyro Advanced**
+  - Sensitivity (`0–10`, natural units) + Vertical % (`0%–200%`, default `75%`)
+  - Gyro Acceleration (`None`, `Low`, `Standard`, `High`, `Custom`)
+  - Auto-Calibrate When Still (default ON)
+  - Pause While Using Look Stick (default OFF)
+  - Gyro Space (`Local (Yaw)`, `Local (Roll)`, `Local (Yaw + Roll)`, `Player (Auto)`, `World`)
+  - Gyro Button Mode (`Always On`, `Off While Held`, `On While Held`) + bound button (face / shoulder / trigger)
+  - Invert X / Invert Y
+  - Calibrate Now (hold still ~1s)
   - Reset Gyro Settings
-- **Gyro Advanced**
-  - Gyro Space (`Player (Auto)`, `Local (Yaw)`, `Local (Roll)`, `Local (Yaw + Roll)`)
-  - Invert Pitch / Invert Yaw / Invert Roll
-  - Acceleration (`1x–4x`)
-  - Acceleration Threshold (`5–500 deg/s`)
-  - Tightening (`0–30 deg/s`)
-  - Smoothing (`0–30 deg/s`)
-  - Auto-Calibrate When Still
-  - Pause While Using Look Stick
+  - Advanced (collapsed by default)
+    - Smoothing Threshold (`0–30 deg/s`, default `3`)
+    - Tightening (`0–30 deg/s`, default `2.5`)
+    - Slow / Fast Sensitivity, Accel Start At, Accel Full At (editing switches the preset to `Custom`)
+    - Player Relax Factor (`1.0–2.0`, default `1.41`)
+    - Invert Source Yaw / Roll
 
 ---
 

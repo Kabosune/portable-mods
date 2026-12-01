@@ -77,7 +77,21 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "wa_gyro_invert_pitch=" << (s.wa_gyro_invert_pitch ? 1 : 0) << "\n";
     oss << "wa_gyro_invert_yaw=" << (s.wa_gyro_invert_yaw ? 1 : 0) << "\n";
     oss << "wa_gyro_invert_roll=" << (s.wa_gyro_invert_roll ? 1 : 0) << "\n";
-    oss << "wa_gyro_sensitivity=" << s.wa_gyro_sensitivity << "\n\n";
+    oss << "wa_gyro_sensitivity=" << s.wa_gyro_sensitivity << "\n";
+    oss << "wa_gyro_vertical=" << s.wa_gyro_vertical << "\n";
+    oss << "wa_gyro_auto_calibrate=" << (s.wa_gyro_auto_calibrate ? 1 : 0) << "\n";
+    oss << "wa_gyro_pause_with_stick=" << (s.wa_gyro_pause_with_stick ? 1 : 0) << "\n";
+    oss << "wa_gyro_button_mode=" << s.wa_gyro_button_mode << "\n";
+    oss << "wa_gyro_button=" << s.wa_gyro_button << "\n";
+    oss << "wa_gyro_invert_x=" << (s.wa_gyro_invert_x ? 1 : 0) << "\n";
+    oss << "wa_gyro_smoothing=" << s.wa_gyro_smoothing << "\n";
+    oss << "wa_gyro_tightening=" << s.wa_gyro_tightening << "\n";
+    oss << "wa_gyro_accel_preset=" << s.wa_gyro_accel_preset << "\n";
+    oss << "wa_gyro_sens_fast=" << s.wa_gyro_sens_fast << "\n";
+    oss << "wa_gyro_accel_start=" << s.wa_gyro_accel_start << "\n";
+    oss << "wa_gyro_accel_full=" << s.wa_gyro_accel_full << "\n";
+    oss << "wa_gyro_player_relax=" << s.wa_gyro_player_relax << "\n";
+    oss << "wa_gyro_calib_prompted=" << (s.wa_gyro_calib_prompted ? 1 : 0) << "\n\n";
 
     oss << "[presets]\n";
     oss << "qm_preset=" << s.qm_preset << "\n";
@@ -152,7 +166,21 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "wa_gyro_invert_pitch")      { s.wa_gyro_invert_pitch = parse_bool(val, s.wa_gyro_invert_pitch); parsed_keys++; }
         else if (key == "wa_gyro_invert_yaw")        { s.wa_gyro_invert_yaw = parse_bool(val, s.wa_gyro_invert_yaw); parsed_keys++; }
         else if (key == "wa_gyro_invert_roll")       { s.wa_gyro_invert_roll = parse_bool(val, s.wa_gyro_invert_roll); parsed_keys++; }
-        else if (key == "wa_gyro_sensitivity")       { s.wa_gyro_sensitivity = parse_float(val, s.wa_gyro_sensitivity, 0.1f, 20.0f); parsed_keys++; }
+        else if (key == "wa_gyro_sensitivity")       { s.wa_gyro_sensitivity = parse_float(val, s.wa_gyro_sensitivity, 0.0f, 20.0f); parsed_keys++; }
+        else if (key == "wa_gyro_vertical")          { s.wa_gyro_vertical = parse_float(val, s.wa_gyro_vertical, 0.0f, 2.0f); parsed_keys++; }
+        else if (key == "wa_gyro_auto_calibrate")    { s.wa_gyro_auto_calibrate = parse_bool(val, s.wa_gyro_auto_calibrate); parsed_keys++; }
+        else if (key == "wa_gyro_pause_with_stick")  { s.wa_gyro_pause_with_stick = parse_bool(val, s.wa_gyro_pause_with_stick); parsed_keys++; }
+        else if (key == "wa_gyro_button_mode")       { s.wa_gyro_button_mode = parse_int(val, s.wa_gyro_button_mode, 0, WA_GYRO_BUTTON_COUNT - 1); parsed_keys++; }
+        else if (key == "wa_gyro_button")            { s.wa_gyro_button = parse_int(val, s.wa_gyro_button, 0, static_cast<int>(GyroButton::Count) - 1); parsed_keys++; }
+        else if (key == "wa_gyro_invert_x")          { s.wa_gyro_invert_x = parse_bool(val, s.wa_gyro_invert_x); parsed_keys++; }
+        else if (key == "wa_gyro_smoothing")         { s.wa_gyro_smoothing = parse_float(val, s.wa_gyro_smoothing, 0.0f, 30.0f); parsed_keys++; }
+        else if (key == "wa_gyro_tightening")        { s.wa_gyro_tightening = parse_float(val, s.wa_gyro_tightening, 0.0f, 30.0f); parsed_keys++; }
+        else if (key == "wa_gyro_accel_preset")      { s.wa_gyro_accel_preset = parse_int(val, s.wa_gyro_accel_preset, 0, WA_GYRO_ACCEL_COUNT - 1); parsed_keys++; }
+        else if (key == "wa_gyro_sens_fast")         { s.wa_gyro_sens_fast = parse_float(val, s.wa_gyro_sens_fast, 0.0f, 40.0f); parsed_keys++; }
+        else if (key == "wa_gyro_accel_start")       { s.wa_gyro_accel_start = parse_float(val, s.wa_gyro_accel_start, 0.0f, 495.0f); parsed_keys++; }
+        else if (key == "wa_gyro_accel_full")        { s.wa_gyro_accel_full = parse_float(val, s.wa_gyro_accel_full, 5.0f, 500.0f); parsed_keys++; }
+        else if (key == "wa_gyro_player_relax")      { s.wa_gyro_player_relax = parse_float(val, s.wa_gyro_player_relax, 1.0f, 2.0f); parsed_keys++; }
+        else if (key == "wa_gyro_calib_prompted")    { s.wa_gyro_calib_prompted = parse_bool(val, s.wa_gyro_calib_prompted); parsed_keys++; }
         else if (key == "qm_preset")                 { s.qm_preset = parse_int(val, s.qm_preset, 0, QM_PRESET_COUNT - 1); parsed_keys++; }
         else if (key == "physics_tick_hz") {
             const int hz = parse_int(val, s.physics_tick_hz, 60, 240);

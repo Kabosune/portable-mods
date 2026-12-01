@@ -320,7 +320,7 @@ static void test_weighty_aim_and_free_aim_composition() {
         float stick_rate[2] = {};
         wa_process_stick(&wa.stick_cfg, &wa.stick_state, 0.65f, 0.15f, dt, 0, stick_rate);
         float gyro_deg[2] = {};
-        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &sensor, 0, 1, dt, 0, gyro_deg);
+        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &sensor, 0, 1, 0, dt, 0, gyro_deg);
 
         fa_input_t fin{};
         fin.stick_deg[0]           = stick_rate[0] * 210.0f * dt;
@@ -837,6 +837,65 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
           std::fabs(dst.reticle_opacity - src.reticle_opacity) < 1e-3f,
           "SandboxSettings INI save/load round-trip preserves all fields including reticle settings");
 
+    // 4b. Full gyro settings set: defaults mirror weighty-aim, round-trip, and legacy INIs pick up defaults
+    {
+        wa_gyro_cfg_t gdef{};
+        wa_gyro_cfg_defaults(&gdef);
+        const sb::SandboxSettings sdef{};
+        CHECK(std::fabs(sdef.wa_gyro_sensitivity - gdef.sensitivity) < 1e-5f &&
+              std::fabs(sdef.wa_gyro_vertical - gdef.vertical) < 1e-5f &&
+              std::fabs(sdef.wa_gyro_vertical - 0.75f) < 1e-5f &&
+              sdef.wa_gyro_auto_calibrate == (gdef.auto_calibrate != 0) &&
+              sdef.wa_gyro_pause_with_stick == (gdef.pause_with_stick != 0) &&
+              sdef.wa_gyro_space == static_cast<int>(sb::kSandboxDefaultGyroSpace) &&
+              sdef.wa_gyro_button_mode == static_cast<int>(gdef.button_mode) &&
+              sdef.wa_gyro_invert_x == (gdef.invert_x != 0) &&
+              sdef.wa_gyro_invert_pitch == (gdef.invert_y != 0) &&
+              std::fabs(sdef.wa_gyro_smoothing - gdef.smoothing) < 1e-5f &&
+              std::fabs(sdef.wa_gyro_tightening - gdef.tightening) < 1e-5f &&
+              sdef.wa_gyro_accel_preset == static_cast<int>(gdef.accel_preset) &&
+              std::fabs(sdef.wa_gyro_sens_fast - gdef.sensitivity_fast) < 1e-5f &&
+              std::fabs(sdef.wa_gyro_player_relax - gdef.player_relax) < 1e-5f && !sdef.wa_gyro_calib_prompted &&
+              std::fabs(sdef.wa_gyro_accel_start - gdef.accel_start) < 1e-5f &&
+              std::fabs(sdef.wa_gyro_accel_full - gdef.accel_threshold) < 1e-5f,
+              "SandboxSettings gyro defaults (reset-all path) match wa_gyro_cfg_defaults (vertical 75%, per-device space)");
+
+        sb::SandboxSettings gs{};
+        gs.wa_gyro_space            = static_cast<int>(WA_GYRO_SPACE_WORLD);
+        gs.wa_gyro_vertical         = 0.6f;
+        gs.wa_gyro_auto_calibrate   = false;
+        gs.wa_gyro_pause_with_stick = true;
+        gs.wa_gyro_button_mode      = static_cast<int>(WA_GYRO_BUTTON_ON_WHILE_HELD);
+        gs.wa_gyro_button           = static_cast<int>(sb::GyroButton::West);
+        gs.wa_gyro_invert_x         = true;
+        gs.wa_gyro_smoothing        = 5.5f;
+        gs.wa_gyro_tightening       = 1.25f;
+        gs.wa_gyro_accel_preset     = static_cast<int>(WA_GYRO_ACCEL_CUSTOM);
+        gs.wa_gyro_player_relax     = 1.7f;
+        gs.wa_gyro_calib_prompted   = true;
+        gs.wa_gyro_sens_fast        = 6.5f;
+        gs.wa_gyro_accel_start      = 20.0f;
+        gs.wa_gyro_accel_full       = 120.0f;
+        sb::SandboxSettings gd{};
+        const bool gok = sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(gs), gd);
+        CHECK(gok && gd.wa_gyro_space == gs.wa_gyro_space &&
+              std::fabs(gd.wa_gyro_vertical - 0.6f) < 1e-4f &&
+              gd.wa_gyro_auto_calibrate == false && gd.wa_gyro_pause_with_stick == true &&
+              gd.wa_gyro_button_mode == gs.wa_gyro_button_mode && gd.wa_gyro_button == gs.wa_gyro_button &&
+              gd.wa_gyro_invert_x == true &&
+              std::fabs(gd.wa_gyro_smoothing - 5.5f) < 1e-4f && std::fabs(gd.wa_gyro_tightening - 1.25f) < 1e-4f &&
+              gd.wa_gyro_accel_preset == gs.wa_gyro_accel_preset && std::fabs(gd.wa_gyro_sens_fast - 6.5f) < 1e-4f &&
+              std::fabs(gd.wa_gyro_player_relax - 1.7f) < 1e-4f && gd.wa_gyro_calib_prompted &&
+              std::fabs(gd.wa_gyro_accel_start - 20.0f) < 1e-3f && std::fabs(gd.wa_gyro_accel_full - 120.0f) < 1e-3f,
+              "Gyro settings set (World space, button mode/binding, invert X, advanced) round-trips through INI");
+
+        // Pre-existing sandbox_settings.ini files have no wa_gyro_vertical key -> new 75% default applies
+        sb::SandboxSettings legacy{};
+        sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=1\nwa_gyro_sensitivity=3.5\n", legacy);
+        CHECK(std::fabs(legacy.wa_gyro_vertical - 0.75f) < 1e-5f && std::fabs(legacy.wa_gyro_tightening - 2.5f) < 1e-5f,
+              "Legacy INI without new gyro keys picks up vertical 75% and new advanced defaults");
+    }
+
     // 5. Default ReticleConfig provides high-contrast neon-green outlined crosshair+dot
     sb::ReticleConfig rdef{};
     CHECK(rdef.style == sb::ReticleStyle::CrosshairDot && rdef.outline &&
@@ -929,7 +988,7 @@ static void test_android_gles3_shaders_sensors_and_touch() {
         sen.accel[1]      = grav_screen[1];
         sen.accel[2]      = grav_screen[2];
         float out_deg[2] = {};
-        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &sen, 0, 0, 1.0f / 60.0f, 0, out_deg);
+        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &sen, 0, 0, 0, 1.0f / 60.0f, 0, out_deg);
         CHECK(out_deg[0] < -0.1f && out_deg[1] > 0.1f,
               "Remapped Android landscape gyro drives weighty_aim yaw left and pitch up with exact signs");
 
@@ -947,10 +1006,10 @@ static void test_android_gles3_shaders_sensors_and_touch() {
         wa.gyro_cfg.space = WA_GYRO_SPACE_LOCAL_ROLL;
         wa.gyro_cfg.smoothing = 0.0f;
         float roll_out[2] = {};
-        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &rsen, 0, 0, 1.0f / 60.0f, 0, roll_out);
+        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &rsen, 0, 0, 0, 1.0f / 60.0f, 0, roll_out);
         wa.gyro_cfg.space = WA_GYRO_SPACE_LOCAL_BOTH;
         float both_out[2] = {};
-        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &rsen, 0, 0, 1.0f / 60.0f, 0, both_out);
+        wa_process_gyro(&wa.gyro_cfg, &wa.gyro_state, &rsen, 0, 0, 0, 1.0f / 60.0f, 0, both_out);
         CHECK(roll_out[0] > 0.1f && std::fabs(roll_out[0] - both_out[0]) < 1e-4f,
               "Remapped Android landscape CW roll aims right cleanly in Local (Roll) and Local (Yaw + Roll)");
 

@@ -8,6 +8,34 @@
 
 namespace sb {
 
+// Bindable gamepad input for the weighty-aim Gyro Button Mode (persisted as int in sandbox_settings.ini).
+// Face, shoulder and trigger buttons only (no D-pad, no stick clicks).
+enum class GyroButton : int {
+    RightShoulder = 0, // default: unused by FPS gameplay in the sandbox
+    LeftShoulder,
+    RightTrigger,
+    LeftTrigger,
+    North,
+    West,
+    East,
+    South,
+    Count
+};
+
+inline const char* gyro_button_name(int b) {
+    switch (static_cast<GyroButton>(b)) {
+    case GyroButton::RightShoulder:   return "Right Shoulder (RB/R1)";
+    case GyroButton::LeftShoulder:    return "Left Shoulder (LB/L1)";
+    case GyroButton::RightTrigger:    return "Right Trigger (RT/R2)";
+    case GyroButton::LeftTrigger:     return "Left Trigger (LT/L2)";
+    case GyroButton::North:           return "North (Y/Triangle)";
+    case GyroButton::West:            return "West (X/Square)";
+    case GyroButton::East:            return "East (B/Circle)";
+    case GyroButton::South:           return "South (A/Cross)";
+    default:                          return "Right Shoulder (RB/R1)";
+    }
+}
+
 // Sandbox reticle style & appearance (high-contrast defaults visible on bright & dark surfaces)
 enum class ReticleStyle : int {
     CrosshairDot = 0,
@@ -39,6 +67,25 @@ inline void apply_sandbox_wa_defaults(wa_stick_cfg_t& cfg) {
     wa_select_curve(&cfg, WA_CURVE_BALANCED);
     cfg.inner_deadzone = kSandboxWaInnerDeadzone;
     cfg.outer_deadzone = kSandboxWaOuterDeadzone;
+}
+
+// Default Gyro Space per device: Local on handheld/phone (the Android build), Player with a
+// controller on desktop. World stays selectable everywhere.
+#if defined(__ANDROID__)
+inline constexpr wa_gyro_space_t kSandboxDefaultGyroSpace = WA_GYRO_SPACE_LOCAL;
+#else
+inline constexpr wa_gyro_space_t kSandboxDefaultGyroSpace = WA_GYRO_SPACE_PLAYER;
+#endif
+
+inline void apply_sandbox_gyro_defaults(wa_gyro_cfg_t& cfg) {
+    wa_gyro_cfg_defaults(&cfg);
+    cfg.space = kSandboxDefaultGyroSpace;
+}
+
+// "Reset Gyro Tuning": core defaults (keeps mode) + per-device default space
+inline void reset_sandbox_gyro_tuning(wa_gyro_cfg_t& cfg) {
+    wa_reset_gyro(&cfg);
+    cfg.space = kSandboxDefaultGyroSpace;
 }
 
 inline void reset_sandbox_wa_stick_response(wa_stick_cfg_t& cfg) {

@@ -13,6 +13,7 @@
  *   Gyro output:  in-game rotation delta in degrees for this frame:
  *                   out_yaw_deg   (+ turns camera right)
  *                   out_pitch_deg (+ pitches camera up; inverted when invert_y != 0)
+ *                 invert_x flips the final horizontal output (any space).
  *                 invert_yaw / invert_roll flip the sign of that controller axis before
  *                 the Gyro Space mapping, so they compose with every space (e.g. in
  *                 Local (Yaw + Roll) they decide whether yaw and roll agree or oppose).
@@ -61,8 +62,18 @@ typedef enum wa_gyro_space {
     WA_GYRO_SPACE_LOCAL_YAW  = 1, /* Alias for WA_GYRO_SPACE_LOCAL */
     WA_GYRO_SPACE_LOCAL_ROLL = 2, /* Controller's local roll axis only (steering-wheel) */
     WA_GYRO_SPACE_LOCAL_BOTH = 3, /* Combined local yaw + roll (clamped to true speed) */
-    WA_GYRO_SPACE_COUNT      = 4
+    WA_GYRO_SPACE_WORLD      = 4, /* Yaw about world up (gravity), pitch about the horizontal
+                                   * axis; falls back to Player when no gravity is known yet */
+    WA_GYRO_SPACE_COUNT      = 5
 } wa_gyro_space_t;
+
+/* Gyro button ("ratchet") behaviour, layered on top of wa_gyro_mode_t */
+typedef enum wa_gyro_button_mode {
+    WA_GYRO_BUTTON_ALWAYS_ON     = 0, /* Button ignored (default) */
+    WA_GYRO_BUTTON_OFF_WHILE_HELD = 1, /* Gyro disabled while the bound button is held */
+    WA_GYRO_BUTTON_ON_WHILE_HELD  = 2, /* Gyro enabled only while the bound button is held */
+    WA_GYRO_BUTTON_COUNT          = 3
+} wa_gyro_button_mode_t;
 
 typedef enum wa_gyro_status {
     WA_GYRO_STATUS_NOT_FOUND    = 0,
@@ -98,22 +109,43 @@ typedef struct wa_stick_state {
     float boost_level;  /* Current boost amount 0..1 */
 } wa_stick_state_t;
 
+/* Gyro acceleration presets (simple mode). NONE = off. LOW/STANDARD/HIGH derive the fast
+ * sensitivity from the slow one (1.5x / 2x / 3x) with Start At 0 and Full At 75 deg/s.
+ * CUSTOM uses the raw sensitivity_fast / accel_start / accel_threshold values. */
+typedef enum wa_gyro_accel_preset {
+    WA_GYRO_ACCEL_NONE     = 0,
+    WA_GYRO_ACCEL_LOW      = 1,
+    WA_GYRO_ACCEL_STANDARD = 2,
+    WA_GYRO_ACCEL_HIGH     = 3,
+    WA_GYRO_ACCEL_CUSTOM   = 4,
+    WA_GYRO_ACCEL_COUNT    = 5
+} wa_gyro_accel_preset_t;
+
 /* Per-player GyroWiki gyro configuration */
 typedef struct wa_gyro_cfg {
     wa_gyro_mode_t  mode;             /* Default: WA_GYRO_OFF */
-    float           sensitivity;      /* In-game deg per real deg: 0.1..20.0, default 2.5 */
-    float           vertical;         /* Vertical share of horizontal: 0.0..2.0, default 0.75 */
-    wa_gyro_space_t space;            /* Default: WA_GYRO_SPACE_PLAYER */
+    float           sensitivity;      /* Natural units (1.0 = 1 real deg turns 1 in-game deg); the
+                                       * "slow" sensitivity when accel is on: 0.0..20.0, default 2.5 */
+    float           vertical;         /* Pitch share of horizontal: 0.0..2.0, default 0.75 */
+    wa_gyro_space_t space;            /* Default: WA_GYRO_SPACE_PLAYER (hosts may pick per device) */
+    wa_gyro_button_mode_t button_mode;/* Default: WA_GYRO_BUTTON_ALWAYS_ON (host owns the binding) */
+    int             invert_x;         /* 0 = normal, 1 = invert horizontal (yaw) output */
     int             invert_y;         /* 0 = normal, 1 = invert pitch (vertical output) */
     int             invert_yaw;       /* 0 = normal, 1 = invert controller yaw axis input */
     int             invert_roll;      /* 0 = normal, 1 = invert controller roll axis input */
-    float           acceleration;     /* 1.0..4.0, default 1.0 (off) */
-    float           accel_threshold;  /* deg/s for full accel: 5..500, default 75.0 */
-    float           tightening;       /* deg/s below which input scales linearly: 0..30, default 0.0 */
-    float           smoothing;        /* deg/s soft tiered smoothing threshold: 0..30, default 4.0 */
-    int             auto_calibrate;   /* 1 = auto-settle bias when still (default ON) */
+    wa_gyro_accel_preset_t accel_preset; /* Default: WA_GYRO_ACCEL_NONE (off) */
+    float           sensitivity_fast; /* CUSTOM: sensitivity at/above Full At: 0..40, default 5.0 */
+    float           accel_start;      /* CUSTOM: "Start At" deg/s: 0..495, default 0 */
+    float           accel_threshold;  /* CUSTOM: "Full At" deg/s, kept > Start At: 5..500, default 75 */
+    float           tightening;       /* deg/s below which input scales linearly: 0..30, default 2.5 */
+    float           smoothing;        /* Soft-tiered smoothing threshold deg/s (lower tier = half): 0..30, default 3.0 */
+    float           player_relax;     /* Player-space yaw relax factor: 1.0..2.0, default 1.41 (~45 deg) */
+    int             auto_calibrate;   /* 1 = auto-calibrate from ~1 s still windows (default ON) */
     int             pause_with_stick; /* 1 = ignore gyro while look stick moves (default OFF) */
 } wa_gyro_cfg_t;
+
+#define WA_GYRO_ACCEL_MIN_SPAN   5.0f  /* Minimum deg/s gap enforced between Start At and Full At */
+#define WA_GYRO_ACCEL_PRESET_FULL 75.0f /* Full At used by the LOW/STANDARD/HIGH presets */
 
 /* Per-player persistent gyro runtime state */
 typedef struct wa_gyro_state {
@@ -123,7 +155,10 @@ typedef struct wa_gyro_state {
     float calib_time;    /* Remaining manual calibration time in seconds */
     float calib_sum[3];  /* Running sum during manual calibration */
     int   calib_count;   /* Sample count during manual calibration */
-    float still_time;    /* Seconds continuously below stillness threshold */
+    float still_time;    /* Seconds accumulated in the current auto-calibration still window */
+    float still_sum[3];  /* Running gyro sum of the current still window */
+    int   still_count;   /* Samples in the current still window */
+    float still_grav[3]; /* Gravity direction when the still window started */
     float grav[3];       /* Smoothed unit gravity vector from accelerometer */
     float smooth[2];     /* Smoothed (yaw, pitch) rates in deg/s */
 } wa_gyro_state_t;
@@ -168,7 +203,32 @@ const char* wa_curve_name(wa_curve_t curve);
 const char* wa_boost_mode_name(wa_boost_mode_t mode);
 const char* wa_gyro_mode_name(wa_gyro_mode_t mode);
 const char* wa_gyro_space_name(wa_gyro_space_t space);
+const char* wa_gyro_button_mode_name(wa_gyro_button_mode_t mode);
+const char* wa_gyro_accel_preset_name(wa_gyro_accel_preset_t preset);
 int         wa_is_custom_curve(wa_curve_t curve);
+
+/*
+ * Effective acceleration curve for cfg: returns 1 when acceleration is on and fills
+ * slow/fast sensitivity and Start At / Full At (deg/s); returns 0 (fast = slow) when off.
+ * Sensitivity is lerp(slow, fast, clamp((speed - start) / (full - start), 0, 1)).
+ */
+int wa_gyro_accel_curve(const wa_gyro_cfg_t* cfg, float* slow, float* fast, float* start, float* full);
+
+/*
+ * Select an acceleration preset. Switching to CUSTOM seeds the raw values from the current
+ * effective curve (or fast = 2x slow, Start 0, Full 75 when acceleration was off).
+ */
+void wa_gyro_set_accel_preset(wa_gyro_cfg_t* cfg, wa_gyro_accel_preset_t preset);
+
+/*
+ * Clamp the CUSTOM acceleration values so 0 <= Start At, Start At + WA_GYRO_ACCEL_MIN_SPAN <= Full At
+ * (Full At wins when the two collide), and fast sensitivity stays in 0..40.
+ * Hosts call this after UI edits / config loads.
+ */
+void wa_gyro_sanitize_accel(wa_gyro_cfg_t* cfg);
+
+/* Non-zero once an accelerometer has produced a gravity estimate (World / Player spaces). */
+int wa_gyro_has_gravity(const wa_gyro_state_t* state);
 
 /* Defaults, initialization & separate reset helpers */
 void wa_stick_cfg_defaults(wa_stick_cfg_t* cfg);
@@ -230,7 +290,11 @@ void wa_gyro_menu_tick(
 
 /*
  * Process one frame of gyro input into in-game camera rotation deltas (degrees).
- * out_deg[0] = yaw (+right), out_deg[1] = pitch (+up, flipped if invert_y).
+ * out_deg[0] = yaw (+right, flipped if invert_x), out_deg[1] = pitch (+up, flipped if invert_y).
+ *
+ * aiming:        host's ADS state, used by WA_GYRO_AIMING.
+ * stick_moving:  non-zero while the look stick is deflected (pause_with_stick).
+ * button_held:   non-zero while the host's bound gyro button is held (button_mode).
  *
  * When force_original_aim != 0: returns (0, 0) and resets smoothing state without
  * mutating saved settings.
@@ -242,6 +306,7 @@ void wa_process_gyro(
     const wa_gyro_sensor_t* sensor,
     int                     aiming,
     int                     stick_moving,
+    int                     button_held,
     float                   dt_sec,
     int                     force_original_aim,
     float                   out_deg[2]);

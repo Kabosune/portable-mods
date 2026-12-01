@@ -53,6 +53,21 @@ struct InputFrame {
     bool gp_start = false;
 };
 
+// Is the bound Gyro Button (sb::GyroButton, see control_helpers.h) held this frame?
+inline bool gyro_button_held(const InputFrame& in, int b) {
+    switch (static_cast<GyroButton>(b)) {
+    case GyroButton::RightShoulder:   return in.gp_rb;
+    case GyroButton::LeftShoulder:    return in.gp_lb;
+    case GyroButton::RightTrigger:    return in.right_trigger > 0.35f;
+    case GyroButton::LeftTrigger:     return in.left_trigger > 0.35f;
+    case GyroButton::North:           return in.gp_north;
+    case GyroButton::West:            return in.gp_west;
+    case GyroButton::East:            return in.gp_east;
+    case GyroButton::South:           return in.gp_south;
+    default:                          return false;
+    }
+}
+
 class InputManager {
 public:
     InputManager() = default;

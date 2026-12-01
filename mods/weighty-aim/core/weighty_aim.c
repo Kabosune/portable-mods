@@ -7,10 +7,12 @@
 #include <math.h>
 #include <string.h>
 
-#define WA_GYRO_CALIB_SECONDS 1.5f
-#define WA_GYRO_STILL_DEG     2.0f
-#define WA_GYRO_STILL_DELAY   1.0f
-#define WA_GYRO_YAW_RELAX     1.41f
+#define WA_GYRO_CALIB_SECONDS   1.0f  /* Calibrate Now averaging window */
+#define WA_GYRO_STILL_WINDOW    1.0f  /* Auto-calibrate averaging window */
+#define WA_GYRO_STILL_DEG       2.0f  /* Max per-axis deviation from the window mean (deg/s) */
+#define WA_GYRO_STILL_MAX_DRIFT 10.0f /* Window mean above this is real motion, not drift (deg/s) */
+#define WA_GYRO_STILL_GRAV_DOT  0.9997f /* Gravity must stay within ~1.4 deg of the window start */
+#define WA_GYRO_YAW_RELAX       1.41f
 #define WA_BOOST_RELEASE_SEC  0.1f
 
 static float wa_clampf(float v, float lo, float hi) {
@@ -79,8 +81,100 @@ const char* wa_gyro_space_name(wa_gyro_space_t space) {
     case WA_GYRO_SPACE_LOCAL:      return "Local (Yaw)";
     case WA_GYRO_SPACE_LOCAL_ROLL: return "Local (Roll)";
     case WA_GYRO_SPACE_LOCAL_BOTH: return "Local (Yaw + Roll)";
+    case WA_GYRO_SPACE_WORLD:      return "World";
     default:                       return "Player (Auto)";
     }
+}
+
+const char* wa_gyro_button_mode_name(wa_gyro_button_mode_t mode) {
+    switch (mode) {
+    case WA_GYRO_BUTTON_ALWAYS_ON:      return "Always On";
+    case WA_GYRO_BUTTON_OFF_WHILE_HELD: return "Off While Held";
+    case WA_GYRO_BUTTON_ON_WHILE_HELD:  return "On While Held";
+    default:                            return "Always On";
+    }
+}
+
+const char* wa_gyro_accel_preset_name(wa_gyro_accel_preset_t preset) {
+    switch (preset) {
+    case WA_GYRO_ACCEL_NONE:     return "None";
+    case WA_GYRO_ACCEL_LOW:      return "Low";
+    case WA_GYRO_ACCEL_STANDARD: return "Standard";
+    case WA_GYRO_ACCEL_HIGH:     return "High";
+    case WA_GYRO_ACCEL_CUSTOM:   return "Custom";
+    default:                     return "None";
+    }
+}
+
+void wa_gyro_sanitize_accel(wa_gyro_cfg_t* cfg) {
+    if (!cfg) {
+        return;
+    }
+    cfg->sensitivity_fast = wa_clampf(cfg->sensitivity_fast, 0.0f, 40.0f);
+    cfg->accel_threshold = wa_clampf(cfg->accel_threshold, WA_GYRO_ACCEL_MIN_SPAN, 500.0f);
+    cfg->accel_start = wa_clampf(cfg->accel_start, 0.0f, cfg->accel_threshold - WA_GYRO_ACCEL_MIN_SPAN);
+}
+
+int wa_gyro_accel_curve(const wa_gyro_cfg_t* cfg, float* slow, float* fast, float* start, float* full) {
+    float s = cfg ? wa_clampf(cfg->sensitivity, 0.0f, 20.0f) : 1.0f;
+    float f = s;
+    float a = 0.0f;
+    float b = WA_GYRO_ACCEL_PRESET_FULL;
+    int on = 1;
+
+    switch (cfg ? cfg->accel_preset : WA_GYRO_ACCEL_NONE) {
+    case WA_GYRO_ACCEL_LOW:      f = s * 1.5f; break;
+    case WA_GYRO_ACCEL_STANDARD: f = s * 2.0f; break;
+    case WA_GYRO_ACCEL_HIGH:     f = s * 3.0f; break;
+    case WA_GYRO_ACCEL_CUSTOM: {
+        wa_gyro_cfg_t c = *cfg;
+        wa_gyro_sanitize_accel(&c);
+        f = c.sensitivity_fast;
+        a = c.accel_start;
+        b = c.accel_threshold;
+        break;
+    }
+    case WA_GYRO_ACCEL_NONE:
+    default:
+        on = 0;
+        break;
+    }
+
+    if (slow)  *slow = s;
+    if (fast)  *fast = f;
+    if (start) *start = a;
+    if (full)  *full = b;
+    return on;
+}
+
+void wa_gyro_set_accel_preset(wa_gyro_cfg_t* cfg, wa_gyro_accel_preset_t preset) {
+    if (!cfg) {
+        return;
+    }
+    if (preset < 0 || preset >= WA_GYRO_ACCEL_COUNT) {
+        preset = WA_GYRO_ACCEL_NONE;
+    }
+    if (preset == WA_GYRO_ACCEL_CUSTOM && cfg->accel_preset != WA_GYRO_ACCEL_CUSTOM) {
+        float slow, fast, start, full;
+        if (wa_gyro_accel_curve(cfg, &slow, &fast, &start, &full)) {
+            cfg->sensitivity_fast = fast;
+            cfg->accel_start = start;
+            cfg->accel_threshold = full;
+        } else {
+            cfg->sensitivity_fast = slow * 2.0f;
+            cfg->accel_start = 0.0f;
+            cfg->accel_threshold = WA_GYRO_ACCEL_PRESET_FULL;
+        }
+        wa_gyro_sanitize_accel(cfg);
+    }
+    cfg->accel_preset = preset;
+}
+
+int wa_gyro_has_gravity(const wa_gyro_state_t* state) {
+    if (!state) {
+        return 0;
+    }
+    return (state->grav[0] != 0.0f || state->grav[1] != 0.0f || state->grav[2] != 0.0f) ? 1 : 0;
 }
 
 int wa_is_custom_curve(wa_curve_t curve) {
@@ -122,13 +216,18 @@ void wa_gyro_cfg_defaults(wa_gyro_cfg_t* cfg) {
     cfg->sensitivity = 2.5f;
     cfg->vertical = 0.75f;
     cfg->space = WA_GYRO_SPACE_PLAYER;
+    cfg->button_mode = WA_GYRO_BUTTON_ALWAYS_ON;
+    cfg->invert_x = 0;
     cfg->invert_y = 0;
     cfg->invert_yaw = 0;
     cfg->invert_roll = 0;
-    cfg->acceleration = 1.0f;
-    cfg->accel_threshold = 75.0f;
-    cfg->tightening = 0.0f;
-    cfg->smoothing = 4.0f;
+    cfg->accel_preset = WA_GYRO_ACCEL_NONE;
+    cfg->sensitivity_fast = 5.0f; /* 2x default slow sensitivity */
+    cfg->accel_start = 0.0f;
+    cfg->accel_threshold = WA_GYRO_ACCEL_PRESET_FULL;
+    cfg->tightening = 2.5f;
+    cfg->smoothing = 3.0f;
+    cfg->player_relax = WA_GYRO_YAW_RELAX;
     cfg->auto_calibrate = 1;
     cfg->pause_with_stick = 0;
 }
@@ -553,23 +652,62 @@ static int wa_gyro_sample(
             }
         }
     } else if (cfg->auto_calibrate) {
-        /* Auto-Calibrate When Still: all axes < 2 deg/s from bias for > 1 s -> tau = 1 s */
-        float dx = fabsf(raw[0] - st->bias[0]);
-        float dy = fabsf(raw[1] - st->bias[1]);
-        float dz = fabsf(raw[2] - st->bias[2]);
-
-        if (dx < WA_GYRO_STILL_DEG && dy < WA_GYRO_STILL_DEG && dz < WA_GYRO_STILL_DEG) {
-            st->still_time += dt_sec;
-        } else {
-            st->still_time = 0.0f;
+        /* Auto-Calibrate When Still: average a ~1 s window of samples that stay within
+         * 2 deg/s of the window mean (and, with an accelerometer, keep gravity steady).
+         * A full window replaces the bias with its average, then a new window starts. */
+        int still = 1;
+        if (st->still_count > 0) {
+            for (int i = 0; i < 3; ++i) {
+                float mean = st->still_sum[i] / (float)st->still_count;
+                if (fabsf(raw[i] - mean) >= WA_GYRO_STILL_DEG) {
+                    still = 0;
+                }
+            }
+            if (wa_gyro_has_gravity(st) &&
+                (st->still_grav[0] != 0.0f || st->still_grav[1] != 0.0f || st->still_grav[2] != 0.0f)) {
+                float g = st->grav[0] * st->still_grav[0] + st->grav[1] * st->still_grav[1] + st->grav[2] * st->still_grav[2];
+                float gl = sqrtf(st->grav[0] * st->grav[0] + st->grav[1] * st->grav[1] + st->grav[2] * st->grav[2]);
+                float sl = sqrtf(st->still_grav[0] * st->still_grav[0] + st->still_grav[1] * st->still_grav[1] +
+                                 st->still_grav[2] * st->still_grav[2]);
+                if (gl > 1e-4f && sl > 1e-4f && g / (gl * sl) < WA_GYRO_STILL_GRAV_DOT) {
+                    still = 0;
+                }
+            }
         }
 
-        if (st->still_time > WA_GYRO_STILL_DELAY) {
-            float k = 1.0f - expf(-dt_sec / 1.0f);
+        if (!still) {
+            /* Restart the window from this sample */
+            st->still_time = 0.0f;
+            st->still_count = 0;
+            st->still_sum[0] = st->still_sum[1] = st->still_sum[2] = 0.0f;
+        }
+        if (st->still_count == 0) {
             for (int i = 0; i < 3; ++i) {
-                st->bias[i] += (raw[i] - st->bias[i]) * k;
+                st->still_grav[i] = st->grav[i];
             }
-            st->calibrated = 1;
+        }
+        for (int i = 0; i < 3; ++i) {
+            st->still_sum[i] += raw[i];
+        }
+        st->still_count++;
+        st->still_time += dt_sec;
+
+        if (st->still_time >= WA_GYRO_STILL_WINDOW) {
+            float mean[3];
+            for (int i = 0; i < 3; ++i) {
+                mean[i] = st->still_sum[i] / (float)st->still_count;
+            }
+            if (fabsf(mean[0]) < WA_GYRO_STILL_MAX_DRIFT &&
+                fabsf(mean[1]) < WA_GYRO_STILL_MAX_DRIFT &&
+                fabsf(mean[2]) < WA_GYRO_STILL_MAX_DRIFT) {
+                for (int i = 0; i < 3; ++i) {
+                    st->bias[i] = mean[i];
+                }
+                st->calibrated = 1;
+            }
+            st->still_time = 0.0f;
+            st->still_count = 0;
+            st->still_sum[0] = st->still_sum[1] = st->still_sum[2] = 0.0f;
         }
     }
 
@@ -602,6 +740,7 @@ void wa_process_gyro(
     const wa_gyro_sensor_t* sensor,
     int                     aiming,
     int                     stick_moving,
+    int                     button_held,
     float                   dt_sec,
     int                     force_original_aim,
     float                   out_deg[2])
@@ -633,9 +772,17 @@ void wa_process_gyro(
         return;
     }
 
+    int button_blocks = 0;
+    if (cfg->button_mode == WA_GYRO_BUTTON_OFF_WHILE_HELD) {
+        button_blocks = button_held ? 1 : 0;
+    } else if (cfg->button_mode == WA_GYRO_BUTTON_ON_WHILE_HELD) {
+        button_blocks = button_held ? 0 : 1;
+    }
+
     if (state->calib_time > 0.0f ||
         (cfg->mode == WA_GYRO_AIMING && !aiming) ||
-        (cfg->pause_with_stick && stick_moving)) {
+        (cfg->pause_with_stick && stick_moving) ||
+        button_blocks) {
         state->smooth[0] = 0.0f;
         state->smooth[1] = 0.0f;
         return;
@@ -675,12 +822,36 @@ void wa_process_gyro(
         }
         break;
     }
+    case WA_GYRO_SPACE_WORLD:
+        if (wa_gyro_has_gravity(state)) {
+            /* World: yaw about world up (smoothed gravity, accel points up at rest),
+             * pitch about the controller's X axis projected onto the horizontal plane. */
+            float g0 = state->grav[0], g1 = state->grav[1], g2 = state->grav[2];
+            float glen = sqrtf(g0 * g0 + g1 * g1 + g2 * g2);
+            if (glen > 1e-4f) {
+                g0 /= glen;
+                g1 /= glen;
+                g2 /= glen;
+                yaw = rate[0] * g0 + rate[1] * g1 + rate[2] * g2;
+
+                float px = 1.0f - g0 * g0;
+                float py = -g0 * g1;
+                float pz = -g0 * g2;
+                float plen = sqrtf(px * px + py * py + pz * pz);
+                if (plen > 1e-3f) {
+                    pitch = (rate[0] * px + rate[1] * py + rate[2] * pz) / plen;
+                }
+                break;
+            }
+        }
+        /* No gravity estimate yet (no accelerometer): fall back to Player */
+        /* fall through */
     case WA_GYRO_SPACE_PLAYER:
     default:
-        if (state->grav[0] != 0.0f || state->grav[1] != 0.0f || state->grav[2] != 0.0f) {
+        if (wa_gyro_has_gravity(state)) {
             float world_yaw = rate[1] * state->grav[1] + rate[2] * state->grav[2];
             float len = hypotf(rate[1], rate[2]);
-            float mag = fabsf(world_yaw) * WA_GYRO_YAW_RELAX;
+            float mag = fabsf(world_yaw) * wa_clampf(cfg->player_relax, 1.0f, 2.0f);
             float clamped = (mag < len) ? mag : len;
             if (world_yaw > 0.0f) {
                 yaw = clamped;
@@ -703,32 +874,35 @@ void wa_process_gyro(
         pitch *= k;
     }
 
-    /* (b) Soft tiered smoothing: full < thresh/2, direct >= thresh, linear blend between */
+    /* (b) GyroWiki soft-tiered smoothing with one threshold T (lower tier = T/2):
+     * direct weight w = clamp((speed - T/2) / (T - T/2), 0, 1);
+     * output = input * w + smoothed(input * (1 - w))  -> fully smoothed below T/2, direct at/above T */
     float smoothing = wa_clampf(cfg->smoothing, 0.0f, 30.0f);
     if (smoothing > 0.0f) {
         float half = smoothing * 0.5f;
         float direct = wa_clampf((speed - half) / half, 0.0f, 1.0f);
-        float k = 1.0f - expf(-dt_sec / 0.1f);
+        float k = 1.0f - expf(-dt_sec / 0.1f); /* ~0.1 s averaging window */
 
-        state->smooth[0] += (yaw - state->smooth[0]) * k;
-        state->smooth[1] += (pitch - state->smooth[1]) * k;
+        state->smooth[0] += (yaw * (1.0f - direct) - state->smooth[0]) * k;
+        state->smooth[1] += (pitch * (1.0f - direct) - state->smooth[1]) * k;
 
-        yaw = yaw * direct + state->smooth[0] * (1.0f - direct);
-        pitch = pitch * direct + state->smooth[1] * (1.0f - direct);
+        yaw = yaw * direct + state->smooth[0];
+        pitch = pitch * direct + state->smooth[1];
     }
 
-    /* (c) Acceleration: scale sensitivity linearly up to accel_threshold */
-    float sens = wa_clampf(cfg->sensitivity, 0.1f, 20.0f);
-    float accel = wa_clampf(cfg->acceleration, 1.0f, 4.0f);
-    if (accel > 1.0f) {
-        float accel_thresh = wa_clampf(cfg->accel_threshold, 5.0f, 500.0f);
-        sens *= 1.0f + (accel - 1.0f) * wa_clampf(speed / accel_thresh, 0.0f, 1.0f);
+    /* (c) Acceleration (JibbSmart): sensitivity = lerp(slow, fast, t) where
+     * t = clamp((speed - Start At) / (Full At - Start At), 0, 1), speed = |(yaw, pitch)| */
+    float sens, fast, start, full;
+    if (wa_gyro_accel_curve(cfg, &sens, &fast, &start, &full)) {
+        float t = wa_clampf((speed - start) / (full - start), 0.0f, 1.0f);
+        sens = sens + (fast - sens) * t;
     }
 
     /* (d) Output degrees: +yaw = right (SDL +y is left), +pitch = up */
     float vert = wa_clampf(cfg->vertical, 0.0f, 2.0f);
-    float invert = cfg->invert_y ? -1.0f : 1.0f;
+    float inv_x = cfg->invert_x ? -1.0f : 1.0f;
+    float inv_y = cfg->invert_y ? -1.0f : 1.0f;
 
-    out_deg[0] = -yaw * sens * dt_sec;
-    out_deg[1] = pitch * sens * vert * dt_sec * invert;
+    out_deg[0] = -yaw * sens * dt_sec * inv_x;
+    out_deg[1] = pitch * sens * vert * dt_sec * inv_y;
 }

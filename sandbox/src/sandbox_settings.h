@@ -43,11 +43,26 @@ struct SandboxSettings {
     float wa_vertical_sens          = 0.80f;
     float wa_full_stick_deg_per_sec = 210.0f;
     int   wa_gyro_mode              = static_cast<int>(WA_GYRO_OFF);
-    int   wa_gyro_space             = static_cast<int>(WA_GYRO_SPACE_PLAYER);
+    int   wa_gyro_space             = static_cast<int>(kSandboxDefaultGyroSpace); // Local on Android, Player on desktop
     bool  wa_gyro_invert_pitch      = false;
     bool  wa_gyro_invert_yaw        = false;
     bool  wa_gyro_invert_roll       = false;
     float wa_gyro_sensitivity       = 2.5f;
+    // Full gyro settings set (defaults mirror wa_gyro_cfg_defaults(); missing keys keep these)
+    float wa_gyro_vertical          = 0.75f;  // pitch share of horizontal, 0..2
+    bool  wa_gyro_auto_calibrate    = true;
+    bool  wa_gyro_pause_with_stick  = false;
+    int   wa_gyro_button_mode       = static_cast<int>(WA_GYRO_BUTTON_ALWAYS_ON);
+    int   wa_gyro_button            = 0;      // sb::GyroButton (0 = Right Shoulder)
+    bool  wa_gyro_invert_x          = false;
+    float wa_gyro_smoothing         = 3.0f;   // deg/s
+    float wa_gyro_tightening        = 2.5f;   // deg/s
+    int   wa_gyro_accel_preset      = static_cast<int>(WA_GYRO_ACCEL_NONE); // None/Low/Standard/High/Custom
+    float wa_gyro_sens_fast         = 5.0f;   // Custom fast sensitivity (2x default slow)
+    float wa_gyro_accel_start       = 0.0f;   // Custom Start At, deg/s
+    float wa_gyro_accel_full        = 75.0f;  // Custom Full At, deg/s (kept > start)
+    float wa_gyro_player_relax      = 1.41f;  // Player-space relax factor 1..2
+    bool  wa_gyro_calib_prompted    = false;  // first-play "calibrate your gyro" prompt already shown
 
     // Active presets & physics rate
     int   qm_preset       = static_cast<int>(QM_PRESET_QUAKE_VQ3);

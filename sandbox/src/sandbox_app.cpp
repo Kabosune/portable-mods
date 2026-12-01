@@ -27,6 +27,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     // Initialize weighty-aim with sandbox right-stick deadzone defaults (0.03 inner, 0.98 outer)
     wa_player_init(&wa_player);
     apply_sandbox_wa_defaults(wa_player.stick_cfg);
+    apply_sandbox_gyro_defaults(wa_player.gyro_cfg);
 
     // Initialize free-aim (start on Weighty preset so dynamic reticle & weapon spring are live immediately)
     fa_profile_bank_init(&fa_bank);
@@ -241,6 +242,20 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.wa_gyro_invert_yaw        = wa_player.gyro_cfg.invert_yaw != 0;
     s.wa_gyro_invert_roll       = wa_player.gyro_cfg.invert_roll != 0;
     s.wa_gyro_sensitivity       = wa_player.gyro_cfg.sensitivity;
+    s.wa_gyro_vertical          = wa_player.gyro_cfg.vertical;
+    s.wa_gyro_auto_calibrate    = wa_player.gyro_cfg.auto_calibrate != 0;
+    s.wa_gyro_pause_with_stick  = wa_player.gyro_cfg.pause_with_stick != 0;
+    s.wa_gyro_button_mode       = static_cast<int>(wa_player.gyro_cfg.button_mode);
+    s.wa_gyro_button            = wa_gyro_button;
+    s.wa_gyro_invert_x          = wa_player.gyro_cfg.invert_x != 0;
+    s.wa_gyro_smoothing         = wa_player.gyro_cfg.smoothing;
+    s.wa_gyro_tightening        = wa_player.gyro_cfg.tightening;
+    s.wa_gyro_accel_preset      = static_cast<int>(wa_player.gyro_cfg.accel_preset);
+    s.wa_gyro_sens_fast         = wa_player.gyro_cfg.sensitivity_fast;
+    s.wa_gyro_accel_start       = wa_player.gyro_cfg.accel_start;
+    s.wa_gyro_accel_full        = wa_player.gyro_cfg.accel_threshold;
+    s.wa_gyro_player_relax      = wa_player.gyro_cfg.player_relax;
+    s.wa_gyro_calib_prompted    = gyro_calib_prompted;
 
     s.qm_preset       = static_cast<int>(qm_preset);
     s.physics_tick_hz = physics_tick_hz;
@@ -300,7 +315,22 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_player.gyro_cfg.invert_y       = s.wa_gyro_invert_pitch ? 1 : 0;
     wa_player.gyro_cfg.invert_yaw     = s.wa_gyro_invert_yaw ? 1 : 0;
     wa_player.gyro_cfg.invert_roll    = s.wa_gyro_invert_roll ? 1 : 0;
-    wa_player.gyro_cfg.sensitivity    = std::clamp(s.wa_gyro_sensitivity, 0.1f, 20.0f);
+    wa_player.gyro_cfg.sensitivity    = std::clamp(s.wa_gyro_sensitivity, 0.0f, 20.0f);
+    wa_player.gyro_cfg.vertical       = std::clamp(s.wa_gyro_vertical, 0.0f, 2.0f);
+    wa_player.gyro_cfg.auto_calibrate = s.wa_gyro_auto_calibrate ? 1 : 0;
+    wa_player.gyro_cfg.pause_with_stick = s.wa_gyro_pause_with_stick ? 1 : 0;
+    wa_player.gyro_cfg.button_mode    = static_cast<wa_gyro_button_mode_t>(std::clamp(s.wa_gyro_button_mode, 0, WA_GYRO_BUTTON_COUNT - 1));
+    wa_gyro_button                    = std::clamp(s.wa_gyro_button, 0, static_cast<int>(GyroButton::Count) - 1);
+    wa_player.gyro_cfg.invert_x       = s.wa_gyro_invert_x ? 1 : 0;
+    wa_player.gyro_cfg.smoothing      = std::clamp(s.wa_gyro_smoothing, 0.0f, 30.0f);
+    wa_player.gyro_cfg.tightening     = std::clamp(s.wa_gyro_tightening, 0.0f, 30.0f);
+    wa_player.gyro_cfg.accel_preset   = static_cast<wa_gyro_accel_preset_t>(std::clamp(s.wa_gyro_accel_preset, 0, WA_GYRO_ACCEL_COUNT - 1));
+    wa_player.gyro_cfg.sensitivity_fast = s.wa_gyro_sens_fast;
+    wa_player.gyro_cfg.accel_start    = s.wa_gyro_accel_start;
+    wa_player.gyro_cfg.accel_threshold = s.wa_gyro_accel_full;
+    wa_gyro_sanitize_accel(&wa_player.gyro_cfg);
+    wa_player.gyro_cfg.player_relax   = std::clamp(s.wa_gyro_player_relax, 1.0f, 2.0f);
+    gyro_calib_prompted               = s.wa_gyro_calib_prompted;
 
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
@@ -347,6 +377,7 @@ void SandboxApp::reset_all_defaults() {
     SandboxSettings def{};
     wa_player_init(&wa_player);
     apply_sandbox_wa_defaults(wa_player.stick_cfg);
+    apply_sandbox_gyro_defaults(wa_player.gyro_cfg);
     wa_force_original_aim = false;
     fa_force_original_aim = false;
     fa_profile_bank_init(&fa_bank);
@@ -421,10 +452,13 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
             &in.sensor,
             aiming_now ? 1 : 0,
             stick_moving,
+            gyro_button_held(in, wa_gyro_button) ? 1 : 0,
             dt_sec,
             wa_force_original_aim ? 1 : 0,
             last_gyro_out_deg);
     }
+    // Any settled calibration (manual or auto) answers the first-play calibration prompt
+    if (!gyro_calib_prompted && wa_player.gyro_state.calibrated) gyro_calib_prompted = true;
 
     // 3. Raw mouse + touch look delta -> degrees (+yaw right, +pitch up; SDL mouse_dy is +down so negate)
     const float mouse_deg[2] = {
