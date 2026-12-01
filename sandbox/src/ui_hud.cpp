@@ -240,6 +240,34 @@ static bool gyro_calibration_prompt_wanted(const SandboxApp& app) {
            wa_gyro_status(&app.wa_player.gyro_state) == WA_GYRO_STATUS_UNCALIBRATED;
 }
 
+static void draw_scope_overlay(ImDrawList* dl, float w, float h, float cx, float cy, float alpha) {
+    const int A = static_cast<int>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f);
+    const ImU32 black = IM_COL32(0, 0, 0, A);
+    const ImU32 ink = IM_COL32(6, 8, 10, A);
+    const float r = 0.46f * std::min(w, h);
+    const float big = (w + h) * 2.0f;
+    const ImVec2 c(cx, cy);
+    // Everything outside the lens is black (thick ring), then a soft dark rim
+    dl->AddCircle(c, r + big * 0.5f, black, 160, big);
+    dl->AddCircle(c, r + 4.0f, IM_COL32(0, 0, 0, A * 3 / 4), 160, 10.0f);
+    dl->AddCircle(c, r - 2.0f, IM_COL32(0, 0, 0, A / 3), 160, 4.0f);
+    // Duplex reticle: thick outer posts, fine centre cross, small stadia dots, red centre dot
+    const float inner = r * 0.38f;
+    dl->AddLine(ImVec2(cx - r, cy), ImVec2(cx - inner, cy), ink, 5.0f);
+    dl->AddLine(ImVec2(cx + inner, cy), ImVec2(cx + r, cy), ink, 5.0f);
+    dl->AddLine(ImVec2(cx, cy + inner), ImVec2(cx, cy + r), ink, 5.0f);
+    dl->AddLine(ImVec2(cx, cy - r), ImVec2(cx, cy - inner), ink, 5.0f);
+    dl->AddLine(ImVec2(cx - inner, cy), ImVec2(cx + inner, cy), ink, 1.4f);
+    dl->AddLine(ImVec2(cx, cy - inner), ImVec2(cx, cy + inner), ink, 1.4f);
+    for (int i = 1; i <= 4; ++i) {
+        const float d = inner * 0.22f * static_cast<float>(i);
+        dl->AddCircleFilled(ImVec2(cx + d, cy), 2.0f, ink, 8);
+        dl->AddCircleFilled(ImVec2(cx - d, cy), 2.0f, ink, 8);
+        dl->AddCircleFilled(ImVec2(cx, cy + d), 2.0f, ink, 8);
+    }
+    dl->AddCircleFilled(c, 2.2f, IM_COL32(255, 40, 30, A), 12);
+}
+
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
     if (!app.show_hud) return;
 
@@ -255,17 +283,19 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         char line1[192];
         if (!app.fpv_mode) {
             if (app.touch_controls_enabled) {
-                std::snprintf(line1, sizeof(line1), "FPS | %s | %s | %.0f RPM | %.0f FPS",
+                std::snprintf(line1, sizeof(line1), "FPS | %s | %s | %s | %.0f FPS",
                               qm_preset_name(app.qm_preset),
-                              fa_preset_name(app.fa_bank.cfg.preset),
-                              app.weapon_fire.fire_rpm,
+                              app.fa_force_original_aim ? "Off (original)" : fa_preset_name(app.fa_bank.cfg.preset),
+                              weapon_name(app.current_weapon),
                               app.fps_smoothed);
             } else {
-                std::snprintf(line1, sizeof(line1), "MODE: FPS  |  Move: %s  |  Aim: %s  |  %s %.0f RPM  |  %.0f FPS",
+                std::snprintf(line1, sizeof(line1), "MODE: FPS  |  Move: %s  |  Aim: %s  |  [%d] %s %s %.0f RPM  |  %.0f FPS",
                               qm_preset_name(app.qm_preset),
-                              fa_preset_name(app.fa_bank.cfg.preset),
-                              app.weapon_fire.auto_fire ? "AUTO" : "SEMI",
-                              app.weapon_fire.fire_rpm,
+                              app.fa_force_original_aim ? "Off (original)" : fa_preset_name(app.fa_bank.cfg.preset),
+                              static_cast<int>(app.current_weapon) + 1,
+                              weapon_name(app.current_weapon),
+                              app.weapon().auto_fire ? "AUTO" : "SEMI",
+                              app.weapon().rpm,
                               app.fps_smoothed);
             }
         } else {
@@ -291,7 +321,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           "Enter: Arm | W/S: Hover | A/D: Yaw | Arrows: Pitch/Roll | R: Reset Drone | V: Cam | F: FPS | F11: Full");
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Tuning UI  |  F: FPV Drone  |  R: Reset  |  F11: Fullscreen  |  F1: HUD");
+                          "Tab/Esc/Start: Tuning UI  |  1/2/3 or D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  F1: HUD");
         }
         // Touch overlay: centered just below the Reset / Mode / Menu pills (free of every preset's buttons)
         const float max_box_w = app.touch_controls_enabled ? std::max(220.0f, w * 0.42f) : (w - 28.0f);
@@ -312,24 +342,28 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     if (!app.fpv_mode) {
         // 1b. Top-right Aiming Range stats badge (offset below top touch pills when touch overlay is active)
         float badge_bottom = app.touch_controls_enabled ? touch_status_bottom : 0.0f;
-        const bool show_dummy_stats = app.dummy.cfg.enabled && !app.drill.active() &&
-                                      (app.dummy.stats.total_hits() > 0 || app.last_teleport == TeleportId::AimingRange);
+        const DummyStats ds = app.dummies.aggregate_stats();
+        const bool show_dummy_stats = app.dummies.cfg.enabled && !app.drill.active() &&
+                                      (ds.total_hits() > 0 || app.last_teleport == TeleportId::AimingRange);
         if (app.aim_stats.shots_fired > 0 || app.last_teleport == TeleportId::AimingRange) {
             char st[4][128];
             int n = 0;
-            std::snprintf(st[n++], sizeof(st[0]), "AIM RANGE  |  Acc: %5.1f%%", app.aim_stats.accuracy_pct());
+            std::snprintf(st[n++], sizeof(st[0]), "AIM RANGE  |  Acc: %5.1f%%  |  %s", app.aim_stats.accuracy_pct(),
+                          weapon_name(app.current_weapon));
             std::snprintf(st[n++], sizeof(st[0]), "Hits: %d / %d  |  Streak: %d (Best %d)",
                           app.aim_stats.target_hits,
                           app.aim_stats.shots_fired,
                           app.aim_stats.current_streak,
                           app.aim_stats.best_streak);
             if (show_dummy_stats) {
-                const DummyStats& ds = app.dummy.stats;
                 std::snprintf(st[n++], sizeof(st[0]), "Dummy  Head %d | Upper %d | Limbs %d | HS %.0f%%",
                               ds.zone_hits[0], ds.zone_hits[1], ds.zone_hits[2], ds.headshot_pct());
-                if (app.dummy.cfg.hp_enabled) {
+                if (app.dummies.cfg.hp_enabled) {
+                    const int li = app.last_hit_dummy;
+                    const float hp = (li >= 0 && li < static_cast<int>(app.dummies.dummies.size()))
+                        ? app.dummies.dummies[static_cast<size_t>(li)].hp() : app.dummies.cfg.max_hp;
                     std::snprintf(st[n++], sizeof(st[0]), "Kills %d | TTK %.0f ms (Best %.0f) | HP %.0f",
-                                  ds.kills, ds.last_ttk_s * 1000.0f, ds.best_ttk_s * 1000.0f, app.dummy.hp());
+                                  ds.kills, app.last_dummy_ttk_s * 1000.0f, ds.best_ttk_s * 1000.0f, hp);
                 }
             }
             float tw = 0.0f;
@@ -448,7 +482,12 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             ry = std::floor(ry) + 0.5f;
         }
 
-        if (app.fa_out.show_reticle) {
+        // Sniper scope: black vignette + duplex crosshair once fully scoped (viewmodel is hidden then)
+        const bool scoped = app.scope_view_active();
+        if (scoped) {
+            const float a = std::clamp((app.ads_amount - 0.85f) / 0.12f, 0.0f, 1.0f);
+            draw_scope_overlay(dl, w, h, rx, ry, a);
+        } else if (app.fa_out.show_reticle) {
             draw_reticle_shape(dl, rx, ry, app.reticle);
         }
 
@@ -482,8 +521,8 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             dl->AddText(ImVec2(tp.x + 12.0f, tp.y + 4.0f), IM_COL32(255, 224, 120, 255), app.last_hit_text.c_str());
         }
 
-        // 4. Bottom-center Quake Speedometer
-        {
+        // 4. Bottom-center Quake Speedometer (hidden behind a full scope view)
+        if (!scoped) {
             const float box_w = 340.0f;
             const float box_h = 84.0f;
             const ImVec2 p0(w * 0.5f - box_w * 0.5f, h - box_h - 18.0f);
@@ -928,21 +967,112 @@ static void draw_dummy_zone_table(const DummyStats& ds) {
     }
 }
 
+static void draw_weapon_section(SandboxApp& app) {
+    ImGui::SeparatorText("Weapon");
+    const char* names[kWeaponCount] = {
+        weapon_name(WeaponId::AutoRifle),
+        weapon_name(WeaponId::BattleRifle),
+        weapon_name(WeaponId::Sniper),
+    };
+    int wi = static_cast<int>(app.current_weapon);
+    if (ImGui::Combo("Weapon (1/2/3, D-pad)", &wi, names, kWeaponCount)) app.select_weapon(static_cast<WeaponId>(wi));
+    WeaponStats& w = app.weapons[static_cast<int>(app.current_weapon)];
+    const float hp = app.dummies.cfg.max_hp;
+    ImGui::TextDisabled("Shots to kill (%.0f HP): head %d | body %d | limbs %d", hp,
+                        shots_to_kill(hp, w.damage, app.dummies.cfg.head_mult),
+                        shots_to_kill(hp, w.damage, app.dummies.cfg.upper_mult),
+                        shots_to_kill(hp, w.damage, app.dummies.cfg.limb_mult));
+    ImGui::SliderFloat("Damage (body)", &w.damage, 1.0f, 150.0f, "%.0f");
+    const char* fire_modes[] = {"Continuous (Full-Auto)", "Semi-Auto"};
+    int fm_idx = w.auto_fire ? 0 : 1;
+    if (ImGui::Combo("Fire Mode", &fm_idx, fire_modes, 2)) w.auto_fire = (fm_idx == 0);
+    char rpm_fmt[48];
+    std::snprintf(rpm_fmt, sizeof(rpm_fmt), "%%.0f RPM (%.1f/s)", std::clamp(w.rpm, 60.0f, 1500.0f) / 60.0f);
+    ImGui::SliderFloat(w.auto_fire ? "Fire Rate (RPM)" : "Fire Rate Cap (RPM)", &w.rpm, 60.0f, 1500.0f, rpm_fmt);
+    if (w.follow_fa_ads) {
+        ImGui::TextDisabled("ADS zoom %.2fx / %.2f s / sens %.2f follow the Free-Aim tab (ADS section)",
+                            app.weapon_ads_zoom(), app.weapon_ads_time(), app.weapon_ads_sens());
+    } else {
+        ImGui::SliderFloat("ADS Zoom", &w.ads_zoom, 1.0f, 8.0f, "%.2fx");
+        ImGui::SliderFloat("ADS Time", &w.ads_time, 0.05f, 0.8f, "%.2f s");
+        ImGui::SliderFloat(w.scoped ? "Scoped Sensitivity" : "ADS Sensitivity", &w.ads_sens, 0.05f, 1.5f, "%.2fx");
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Look multiplier (mouse, stick, gyro, touch) at full ADS.\n"
+                              "Applied by the sandbox, so it works with free-aim forced off.");
+        }
+    }
+    if (w.hip_spread_deg > 0.0f || w.recoil_pitch_deg > 0.0f) {
+        ImGui::TextDisabled("Hip spread %.1f deg -> %.1f ADS | recoil %.1f deg up, +/-%.2f side",
+                            w.hip_spread_deg, w.ads_spread_deg, w.recoil_pitch_deg, w.recoil_yaw_deg);
+    }
+    if (ImGui::SmallButton("Reset Weapon Stats")) {
+        w = weapon_defaults(app.current_weapon);
+        app.select_weapon(app.current_weapon);
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Mouse settings")) app.ui_scroll_mouse_once = true;
+}
+
+static void draw_mouse_section(SandboxApp& app) {
+    if (app.ui_scroll_to == "mouse" || app.ui_scroll_mouse_once) {
+        ImGui::SetNextItemOpen(true);
+        ImGui::SetScrollHereY(0.0f);
+        app.ui_scroll_mouse_once = false;
+    }
+    if (!ImGui::CollapsingHeader("Mouse", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    float& sens = app.mouse_sens_deg_per_px;
+    ImGui::SliderFloat("Sensitivity (deg/count)", &sens, kMouseSensMin, 0.40f, "%.4f", ImGuiSliderFlags_Logarithmic);
+    sens = std::clamp(sens, kMouseSensMin, kMouseSensMax);
+    ImGui::InputFloat("Mouse DPI", &app.mouse_dpi, 50.0f, 400.0f, "%.0f");
+    app.mouse_dpi = std::clamp(app.mouse_dpi, 50.0f, 32000.0f);
+    ImGui::Text("= %.1f cm / 360  (%.1f in)", mouse_cm_per_360(sens, app.mouse_dpi),
+                mouse_cm_per_360(sens, app.mouse_dpi) / 2.54f);
+    float cs2 = mouse_game_sens(sens, kCs2YawDegPerCount);
+    if (ImGui::InputFloat("CS2 / Source sens", &cs2, 0.05f, 0.25f, "%.3f")) {
+        sens = std::clamp(mouse_deg_from_game_sens(cs2, kCs2YawDegPerCount), kMouseSensMin, kMouseSensMax);
+    }
+    float val = mouse_game_sens(sens, kValorantYawDegPerCount);
+    if (ImGui::InputFloat("Valorant sens", &val, 0.01f, 0.1f, "%.3f")) {
+        sens = std::clamp(mouse_deg_from_game_sens(val, kValorantYawDegPerCount), kMouseSensMin, kMouseSensMax);
+    }
+    ImGui::SliderFloat("ADS Multiplier", &app.mouse_ads_mult, 0.1f, 3.0f, "%.2fx");
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Extra mouse multiplier while aiming down sights (all weapons).\n"
+                          "Stacks with the weapon's ADS / scoped sensitivity.");
+    }
+    ImGui::Checkbox("Invert Y (mouse)", &app.mouse_invert_y);
+}
+
 static void draw_range_dummy_section(SandboxApp& app) {
     if (app.ui_scroll_to == "range") {
         ImGui::SetNextItemOpen(true);
         ImGui::SetScrollHereY(0.0f);
     }
-    if (!ImGui::CollapsingHeader("Aiming Range: Strafe Dummy", ImGuiTreeNodeFlags_DefaultOpen)) return;
-    StrafeDummyConfig& c = app.dummy.cfg;
-    bool lane_dirty = false;
-    lane_dirty |= ImGui::Checkbox("Dummy Enabled", &c.enabled);
+    if (!ImGui::CollapsingHeader("Aiming Range: Strafe Dummies", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    DummySquad& sq = app.dummies;
+    StrafeDummyConfig& c = sq.cfg;
+    bool layout_dirty = false;
+    bool cfg_dirty = false;
+    cfg_dirty |= ImGui::Checkbox("Dummies Enabled", &c.enabled);
     ImGui::SameLine();
-    lane_dirty |= ImGui::Checkbox("Clear Lane", &app.range_clear_lane);
+    layout_dirty |= ImGui::Checkbox("Clear Lane", &app.range_clear_lane);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Hide the classic box targets in front of / level with the dummy row\n"
-                          "(they stay in the range and come back when the dummy is off).");
+        ImGui::SetTooltip("Hide the classic box targets in front of / level with the farthest dummy row\n"
+                          "and give each row's first dummy the full-width center lane.\n"
+                          "Off by default: dummies use lanes between the classic targets.");
     }
+    ImGui::TextUnformatted("Rows:");
+    for (int r = 0; r < kDummyRows; ++r) {
+        ImGui::SameLine();
+        bool on = (sq.row_mask & (1 << r)) != 0;
+        char lbl[16];
+        std::snprintf(lbl, sizeof(lbl), "%d m", kDummyDistancePresets[r]);
+        if (ImGui::Checkbox(lbl, &on)) {
+            sq.row_mask = on ? (sq.row_mask | (1 << r)) : (sq.row_mask & ~(1 << r));
+            layout_dirty = true;
+        }
+    }
+    layout_dirty |= ImGui::SliderInt("Dummies per Row", &sq.per_row, 1, kDummyMaxPerRow);
 
     const char* patterns[] = {
         dummy_pattern_name(DummyPattern::Static),
@@ -950,51 +1080,56 @@ static void draw_range_dummy_section(SandboxApp& app) {
         dummy_pattern_name(DummyPattern::RandomWalk),
     };
     int pat = static_cast<int>(c.pattern);
-    if (ImGui::Combo("Movement Pattern", &pat, patterns, 3)) c.pattern = static_cast<DummyPattern>(pat);
-
-    int dist_idx = (c.distance_m <= 10) ? 0 : (c.distance_m <= 25 ? 1 : 2);
-    const char* dists[] = {"10 m", "25 m", "50 m"};
-    if (ImGui::Combo("Distance", &dist_idx, dists, 3)) {
-        c.distance_m = kDummyDistancePresets[dist_idx];
-        app.dummy.reset();
-        lane_dirty = true;
+    if (ImGui::Combo("Movement Pattern", &pat, patterns, 3)) {
+        c.pattern = static_cast<DummyPattern>(pat);
+        cfg_dirty = true;
     }
-    ImGui::SliderFloat("Max Speed", &c.max_speed_mps, 0.5f, 9.0f, "%.2f m/s");
-    ImGui::SliderFloat("Accel / Decel", &c.accel_mps2, 5.0f, 80.0f, "%.0f m/s^2");
-    ImGui::SliderFloat("Reaction Jitter", &c.jitter, 0.0f, 1.0f, "%.2f");
+    cfg_dirty |= ImGui::SliderFloat("Max Speed", &c.max_speed_mps, 0.5f, 9.0f, "%.2f m/s");
+    cfg_dirty |= ImGui::SliderFloat("Accel / Decel", &c.accel_mps2, 5.0f, 80.0f, "%.0f m/s^2");
+    cfg_dirty |= ImGui::SliderFloat("Reaction Jitter", &c.jitter, 0.0f, 1.0f, "%.2f");
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Spreads strafe timing and adds random counter-strafe stops & fake-outs.");
     }
-    ImGui::SliderFloat("Strafe Min", &c.strafe_min_s, 0.10f, 1.5f, "%.2f s");
-    ImGui::SliderFloat("Strafe Max", &c.strafe_max_s, c.strafe_min_s, 2.5f, "%.2f s");
-    ImGui::Checkbox("Crouch Spam", &c.crouch);
+    cfg_dirty |= ImGui::SliderFloat("Strafe Min", &c.strafe_min_s, 0.10f, 1.5f, "%.2f s");
+    cfg_dirty |= ImGui::SliderFloat("Strafe Max", &c.strafe_max_s, c.strafe_min_s, 2.5f, "%.2f s");
+    cfg_dirty |= ImGui::SliderFloat("Respawn Delay", &c.respawn_s, 0.0f, 5.0f, "%.1f s");
+    cfg_dirty |= ImGui::Checkbox("Crouch Spam", &c.crouch);
     ImGui::SameLine();
-    ImGui::Checkbox("Jump Strafe", &c.jump);
+    cfg_dirty |= ImGui::Checkbox("Jump Strafe", &c.jump);
     ImGui::SameLine();
-    ImGui::Checkbox("HP + Respawn", &c.hp_enabled);
+    cfg_dirty |= ImGui::Checkbox("HP + Respawn", &c.hp_enabled);
     if (c.hp_enabled && ImGui::TreeNode("Damage Model")) {
-        ImGui::SliderFloat("Max HP", &c.max_hp, 10.0f, 300.0f, "%.0f");
-        ImGui::SliderFloat("Damage / Round", &c.base_damage, 5.0f, 100.0f, "%.0f");
-        ImGui::SliderFloat("Head x", &c.head_mult, 1.0f, 6.0f, "%.2f");
-        ImGui::SliderFloat("Upper Body x", &c.upper_mult, 0.25f, 3.0f, "%.2f");
-        ImGui::SliderFloat("Lower/Limbs x", &c.limb_mult, 0.25f, 3.0f, "%.2f");
-        ImGui::SliderFloat("Respawn Delay", &c.respawn_s, 0.0f, 5.0f, "%.1f s");
+        cfg_dirty |= ImGui::SliderFloat("Max HP", &c.max_hp, 10.0f, 300.0f, "%.0f");
+        ImGui::TextDisabled("Damage per round is per weapon (Weapon section)");
+        cfg_dirty |= ImGui::SliderFloat("Head x", &c.head_mult, 1.0f, 6.0f, "%.2f");
+        cfg_dirty |= ImGui::SliderFloat("Upper Body x", &c.upper_mult, 0.25f, 3.0f, "%.2f");
+        cfg_dirty |= ImGui::SliderFloat("Lower/Limbs x", &c.limb_mult, 0.25f, 3.0f, "%.2f");
         ImGui::TreePop();
     }
     int seed = static_cast<int>(c.seed);
-    if (ImGui::InputInt("Dummy Seed", &seed)) c.seed = static_cast<uint32_t>(std::max(0, seed));
-    if (ImGui::Button("Reset Dummy")) app.reset_dummy();
+    if (ImGui::InputInt("Dummy Seed", &seed)) {
+        c.seed = static_cast<uint32_t>(std::max(0, seed));
+        layout_dirty = true;
+    }
+    if (ImGui::Button("Reset Dummies")) layout_dirty = true;
     ImGui::SameLine();
     if (ImGui::Button("Go to Range")) app.teleport(TeleportId::AimingRange);
-    if (lane_dirty) app.update_range_lane_visibility();
+    ImGui::SameLine();
+    if (ImGui::Button("Mouse settings##range")) app.ui_scroll_mouse_once = true;
+    if (layout_dirty) app.reset_dummy();
+    else if (cfg_dirty) {
+        sq.sync_config();
+        app.update_range_lane_visibility();
+    }
 
-    const DummyStats& ds = app.dummy.stats;
-    ImGui::Text("Dummy: %d hits | HS %.0f%% | %d kills | TTK %.0f ms (best %.0f)",
-                ds.total_hits(), ds.headshot_pct(), ds.kills, ds.last_ttk_s * 1000.0f, ds.best_ttk_s * 1000.0f);
+    const DummyStats ds = sq.aggregate_stats();
+    ImGui::Text("%d dummies | %d hits | HS %.0f%% | %d kills | TTK %.0f ms (best %.0f)",
+                static_cast<int>(sq.dummies.size()), ds.total_hits(), ds.headshot_pct(), ds.kills,
+                app.last_dummy_ttk_s * 1000.0f, ds.best_ttk_s * 1000.0f);
     draw_dummy_zone_table(ds);
-    ImGui::TextDisabled("Speed now %.2f m/s | pos x=%.2f | %s",
-                        length(app.dummy.velocity()), app.dummy.feet_pos().x,
-                        app.dummy.alive() ? "alive" : "respawning");
+    ImGui::TextDisabled("By weapon: Auto %d hits/%d kills | Battle %d/%d | Sniper %d/%d",
+                        ds.weapon_hits[0], ds.weapon_kills[0], ds.weapon_hits[1], ds.weapon_kills[1],
+                        ds.weapon_hits[2], ds.weapon_kills[2]);
 }
 
 static void draw_drill_section(SandboxApp& app) {
@@ -1143,16 +1278,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // ===================================================================
         if (ImGui::BeginTabItem("Sandbox", nullptr, tab_flags(0))) {
             // --- Weapon ---
-            ImGui::SeparatorText("Weapon");
-            const char* fire_modes[] = {"Continuous (Full-Auto)", "Semi-Auto"};
-            int fm_idx = app.weapon_fire.auto_fire ? 0 : 1;
-            if (ImGui::Combo("Fire Mode", &fm_idx, fire_modes, 2)) {
-                app.weapon_fire.auto_fire = (fm_idx == 0);
-            }
-            char rpm_fmt[48];
-            std::snprintf(rpm_fmt, sizeof(rpm_fmt), "%%.0f RPM (%.1f/s)",
-                          std::clamp(app.weapon_fire.fire_rpm, 60.0f, 1500.0f) / 60.0f);
-            ImGui::SliderFloat("Fire Rate (RPM)", &app.weapon_fire.fire_rpm, 60.0f, 1500.0f, rpm_fmt);
+            draw_weapon_section(app);
+            draw_mouse_section(app);
+            ImGui::SeparatorText("Gun Audio");
 
             float gvol = app.weapon_audio.volume();
             if (ImGui::SliderFloat("Gun Audio Volume", &gvol, 0.0f, 1.5f, "%.2f")) {
@@ -1217,7 +1345,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::Checkbox("Fullscreen (F11 / Alt+Enter)", &app.fullscreen);
             ImGui::SliderFloat("World Vertical FOV", &app.base_world_fovy_deg, 50.0f, 110.0f, "%.1f deg");
             ImGui::SliderFloat("Viewmodel FOV", &app.viewmodel_fovy_deg, 35.0f, 90.0f, "%.1f deg");
-            ImGui::SliderFloat("Mouse Sens (deg/px)", &app.mouse_sens_deg_per_px, 0.02f, 0.40f, "%.3f");
+            ImGui::TextDisabled("Mouse sensitivity, DPI, Invert Y & ADS multiplier: see Mouse (top of this tab)");
             ImGui::Checkbox("Always-Visible HUD (F1)", &app.show_hud);
             ImGui::SameLine();
             ImGui::Checkbox("ADS Toggle Mode (RMB / L2)", &app.ads_toggle_mode);

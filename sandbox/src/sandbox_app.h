@@ -14,6 +14,7 @@
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
 #include "weapon_audio.h"
+#include "weapons.h"
 #include "weighty_aim.h"
 
 #include <SDL3/SDL.h>
@@ -76,6 +77,18 @@ struct SandboxApp {
     CharacterMoveResult  player_char{};
     float                smoothed_eye_h = PhysicsWorld::kStandEyeHeight;
     WeaponFireController weapon_fire{};
+    // Weapons: per-weapon stats (editable), selection, host-owned ADS, camera recoil & spread
+    WeaponStats          weapons[kWeaponCount] = {weapon_defaults(WeaponId::AutoRifle),
+                                                  weapon_defaults(WeaponId::BattleRifle),
+                                                  weapon_defaults(WeaponId::Sniper)};
+    WeaponId             current_weapon     = WeaponId::AutoRifle;
+    HostAds              host_ads{};
+    bool                 force_ads_hold     = false; // CLI --ads-hold (scripted ADS captures)
+    float                ads_amount         = 0.0f;  // host ADS 0..1 (drives FOV, viewmodel, scope, ADS sens)
+    float                recoil_debt_deg    = 0.0f;  // camera pitch kick still to recover
+    RangeRng             spread_rng{0xC0FFEEu};
+    bool                 prev_gp_dpad_right = false;
+    bool                 prev_gp_dpad_left  = false;
     float                recoil_kick        = 0.0f;
     float                recoil_vel         = 0.0f;
     float                recoil_roll_deg    = 0.0f;
@@ -107,7 +120,11 @@ struct SandboxApp {
     int         wa_gyro_button         = 0;     // sb::GyroButton binding for gyro_cfg.button_mode
     bool        gyro_calib_prompted    = false; // first-play gyro calibration prompt already answered
     float       full_stick_deg_per_sec = 210.0f;
-    float       mouse_sens_deg_per_px  = 0.11f;
+    float       mouse_sens_deg_per_px  = 0.11f; // degrees per mouse count (Mouse section)
+    float       mouse_dpi              = 800.0f;
+    float       mouse_ads_mult         = 1.0f;  // extra mouse multiplier while ADS (all weapons)
+    bool        mouse_invert_y         = false;
+    bool        ui_scroll_mouse_once   = false; // "Mouse settings" shortcut scrolls the Sandbox tab once
     float       last_look_stick_mag    = 0.0f;
     float       last_raw_stick[2]      = {0.0f, 0.0f};
     float       last_wa_stick_out[2]   = {0.0f, 0.0f};
@@ -132,8 +149,10 @@ struct SandboxApp {
 
     // Aiming Range: human-proportioned strafe dummy + timed drill mode (both stepped on a fixed sim clock)
     enum class RangeBot : int { Off = 0, DummyHead, DummyBody, Drill };
-    StrafeDummy            dummy;
-    bool                   range_clear_lane    = true;  // hide classic targets between the shooter and the dummy
+    DummySquad             dummies;                     // strafe dummies spread across the 10/25/50 m rows
+    bool                   range_clear_lane    = false; // hide classic targets in front of / level with the farthest dummy row
+    int                    last_hit_dummy      = -1;
+    float                  last_dummy_ttk_s    = 0.0f;
     DrillSession           drill;
     DrillConfig            drill_cfg{};
     int                    drill_best[static_cast<int>(DrillType::Count)][static_cast<int>(DrillDifficulty::Count)] = {};
@@ -156,6 +175,13 @@ struct SandboxApp {
     void reset_player();
     void reset_aim_stats();
     void reset_dummy();
+    void select_weapon(WeaponId id);
+    const WeaponStats& weapon() const { return weapons[static_cast<int>(current_weapon)]; }
+    // Effective ADS zoom / time / sens for the current weapon (auto rifle follows the free-aim profile)
+    float weapon_ads_zoom() const;
+    float weapon_ads_time() const;
+    float weapon_ads_sens() const;
+    bool  scope_view_active() const { return weapon().scoped && ads_amount > 0.85f && !fpv_mode; }
     void start_drill();
     void stop_drill();
     void update_range_lane_visibility();

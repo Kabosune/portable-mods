@@ -48,7 +48,12 @@ struct CliOptions {
     // Aiming Range strafe dummy & drills
     std::string dummy;                      // on | off
     std::string dummy_pattern;              // static | strafe | walk
-    int         dummy_dist    = 0;          // 10 | 25 | 50
+    int         dummy_dist    = 0;          // 10 | 25 | 50 (single row)
+    std::string dummy_rows;                 // e.g. "10,25,50"
+    int         dummy_per_row = 0;          // 1..3
+    std::string weapon;                     // auto | battle | sniper
+    bool        ads_hold      = false;      // hold ADS (scripted captures)
+    bool        force_original_aim = false; // free-aim Force Original Aim (ADS-without-free-aim captures)
     int         dummy_seed    = -1;
     std::string range_bot;                  // head | body | drill (scripted aim + fire for captures)
     std::string drill;                      // grid | track | ladder (auto-start)
@@ -89,6 +94,11 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--dummy-pattern") o.dummy_pattern = next();
         else if (a == "--dummy-dist")    o.dummy_dist = std::atoi(next().c_str());
         else if (a == "--dummy-seed")    o.dummy_seed = std::max(0, std::atoi(next().c_str()));
+        else if (a == "--dummy-rows")    o.dummy_rows = next();
+        else if (a == "--dummy-per-row") o.dummy_per_row = std::atoi(next().c_str());
+        else if (a == "--weapon")        o.weapon = next();
+        else if (a == "--ads-hold")      o.ads_hold = true;
+        else if (a == "--force-original-aim") o.force_original_aim = true;
         else if (a == "--range-bot")     o.range_bot = next();
         else if (a == "--drill")         o.drill = next();
         else if (a == "--drill-difficulty") o.drill_difficulty = next();
@@ -389,14 +399,28 @@ int main(int argc, char** argv) {
     }
 
     // Aiming Range strafe dummy / drill CLI overrides
-    if (cli.dummy == "on")  app.dummy.cfg.enabled = true;
-    if (cli.dummy == "off") app.dummy.cfg.enabled = false;
-    if (cli.dummy_pattern == "static")      app.dummy.cfg.pattern = sb::DummyPattern::Static;
-    else if (cli.dummy_pattern == "strafe") app.dummy.cfg.pattern = sb::DummyPattern::StrafeADAD;
-    else if (cli.dummy_pattern == "walk")   app.dummy.cfg.pattern = sb::DummyPattern::RandomWalk;
-    if (cli.dummy_dist > 0) app.dummy.cfg.distance_m = (cli.dummy_dist <= 17) ? 10 : (cli.dummy_dist <= 37 ? 25 : 50);
-    if (cli.dummy_seed >= 0) app.dummy.cfg.seed = static_cast<uint32_t>(cli.dummy_seed);
-    if (!cli.dummy.empty() || !cli.dummy_pattern.empty() || cli.dummy_dist > 0 || cli.dummy_seed >= 0) {
+    if (cli.dummy == "on")  app.dummies.cfg.enabled = true;
+    if (cli.dummy == "off") app.dummies.cfg.enabled = false;
+    if (cli.dummy_pattern == "static")      app.dummies.cfg.pattern = sb::DummyPattern::Static;
+    else if (cli.dummy_pattern == "strafe") app.dummies.cfg.pattern = sb::DummyPattern::StrafeADAD;
+    else if (cli.dummy_pattern == "walk")   app.dummies.cfg.pattern = sb::DummyPattern::RandomWalk;
+    if (cli.dummy_dist > 0) app.dummies.row_mask = (cli.dummy_dist <= 17) ? 1 : (cli.dummy_dist <= 37 ? 2 : 4);
+    if (!cli.dummy_rows.empty()) {
+        int mask = 0;
+        if (cli.dummy_rows.find("10") != std::string::npos) mask |= 1;
+        if (cli.dummy_rows.find("25") != std::string::npos) mask |= 2;
+        if (cli.dummy_rows.find("50") != std::string::npos) mask |= 4;
+        app.dummies.row_mask = mask;
+    }
+    if (cli.dummy_per_row > 0) app.dummies.per_row = std::clamp(cli.dummy_per_row, 1, sb::kDummyMaxPerRow);
+    if (cli.dummy_seed >= 0) app.dummies.cfg.seed = static_cast<uint32_t>(cli.dummy_seed);
+    if (cli.weapon == "battle")      app.select_weapon(sb::WeaponId::BattleRifle);
+    else if (cli.weapon == "sniper") app.select_weapon(sb::WeaponId::Sniper);
+    else if (cli.weapon == "auto")   app.select_weapon(sb::WeaponId::AutoRifle);
+    app.force_ads_hold = cli.ads_hold;
+    if (cli.force_original_aim) app.fa_force_original_aim = true;
+    if (!cli.dummy.empty() || !cli.dummy_pattern.empty() || cli.dummy_dist > 0 || cli.dummy_seed >= 0 ||
+        !cli.dummy_rows.empty() || cli.dummy_per_row > 0) {
         app.reset_dummy();
     }
     if (cli.range_bot == "head")       app.range_bot = sb::SandboxApp::RangeBot::DummyHead;
@@ -671,6 +695,10 @@ int main(int argc, char** argv) {
                     if (key == SDLK_R) {
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
+                        continue;
+                    }
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3) && !app.fpv_mode) {
+                        app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1/2/3 = Auto / Battle / Sniper
                         continue;
                     }
                     if (key == SDLK_G && !app.fpv_mode) {

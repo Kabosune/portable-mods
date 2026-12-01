@@ -516,17 +516,22 @@ std::string drill_csv_row(const DrillSummary& s, const std::string& timestamp, c
 
 bool append_drill_csv(const std::string& path, const DrillSummary& s, const std::string& timestamp,
                       const DrillSettingsSnapshot& snap) {
+    // Write a header for a new file, or a fresh header when the column set changed (older runs keep
+    // their own header above them; load_drill_bests_csv re-reads column positions at every header).
+    const std::string header = drill_csv_header(snap);
     bool need_header = true;
     {
         std::ifstream in(path, std::ios::binary);
-        if (in.is_open()) {
-            in.seekg(0, std::ios::end);
-            need_header = in.tellg() <= 0;
+        std::string line, last_header;
+        while (in.is_open() && std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.rfind("timestamp,", 0) == 0) last_header = line;
         }
+        need_header = (last_header != header);
     }
     std::ofstream out(path, std::ios::binary | std::ios::app);
     if (!out.is_open()) return false;
-    if (need_header) out << drill_csv_header(snap) << '\n';
+    if (need_header) out << header << '\n';
     out << drill_csv_row(s, timestamp, snap) << '\n';
     return out.good();
 }

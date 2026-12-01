@@ -8,6 +8,7 @@
 #include "touch_input_adapter.h"
 #include "weapon_audio.h"
 #include "qm_physics.h"
+#include "weapons.h"
 #include "weighty_aim.h"
 #include "free_aim.h"
 #include "libfpv.h"
@@ -1462,11 +1463,11 @@ static void test_range_strafe_dummy() {
     k.cfg.pattern = DummyPattern::Static;
     k.reset();
     for (int i = 0; i < 10; ++i) k.step(1.0f / 120.0f, viewer);
-    DummyShotResult rb = k.apply_hit(k.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f));
+    DummyShotResult rb = k.apply_hit(k.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f), 30.0f);
     CHECK(rb.hit && !rb.killed && std::fabs(rb.damage - 30.0f) < 1e-3f && std::fabs(k.hp() - 70.0f) < 1e-3f,
           "Upper-body hit deals base damage (30) and leaves the dummy alive");
     for (int i = 0; i < 24; ++i) k.step(1.0f / 120.0f, viewer); // 0.2 s later
-    DummyShotResult rh = k.apply_hit(k.raycast({0.0f, 14.0f, 1.655f}, fwd, 100.0f));
+    DummyShotResult rh = k.apply_hit(k.raycast({0.0f, 14.0f, 1.655f}, fwd, 100.0f), 30.0f);
     CHECK(rh.hit && rh.killed && rh.zone == DummyZone::Head && std::fabs(rh.ttk_s - 0.2f) < 0.01f &&
           k.stats.kills == 1 && k.stats.zone_hits[0] == 1 && k.stats.zone_hits[1] == 1,
           "Headshot (x4) kills, records TTK from first damage, and tracks per-zone hits");
@@ -1714,7 +1715,9 @@ static void test_range_drills() {
     rs.range_dummy_enabled = false;
     rs.range_dummy_pattern = 2;
     rs.range_dummy_speed = 6.5f;
-    rs.range_dummy_distance = 50;
+    rs.range_dummy_rows = 5;
+    rs.range_dummy_per_row = 2;
+    rs.range_dummy_respawn_s = 3.25f;
     rs.range_dummy_jump = true;
     rs.range_clear_lane = false;
     rs.drill_type = 2;
@@ -1724,7 +1727,8 @@ static void test_range_drills() {
     SandboxSettings rd{};
     const bool parsed = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(rs), rd);
     CHECK(parsed && !rd.range_dummy_enabled && rd.range_dummy_pattern == 2 && std::fabs(rd.range_dummy_speed - 6.5f) < 1e-4f &&
-          rd.range_dummy_distance == 50 && rd.range_dummy_jump && !rd.range_clear_lane && rd.drill_type == 2 &&
+          rd.range_dummy_rows == 5 && rd.range_dummy_per_row == 2 && std::fabs(rd.range_dummy_respawn_s - 3.25f) < 1e-4f &&
+          rd.range_dummy_jump && !rd.range_clear_lane && rd.drill_type == 2 &&
           rd.drill_difficulty == 0 && rd.drill_seed == 4321 && rd.drill_grid_alive == 5,
           "Aiming Range dummy & drill settings round-trip through the settings INI");
 
@@ -1742,6 +1746,206 @@ static void test_range_drills() {
     }
     CHECK(voice_on && pcm_finite && peak > 0.05f && peak <= 1.0f && synth.active_voice_count() == 0,
           "Headshot confirm ding renders finite, audible audio and expires within 200 ms");
+}
+
+// ---------------------------------------------------------------------------
+// Round 2: weapons, respawn delay, multi-row dummies, host ADS (free-aim off), mouse sensitivity
+// ---------------------------------------------------------------------------
+static void test_range_weapons_ads_and_mouse() {
+    using namespace sb;
+    // 1. Weapon stats / damage
+    const WeaponStats ar = weapon_defaults(WeaponId::AutoRifle);
+    const WeaponStats br = weapon_defaults(WeaponId::BattleRifle);
+    const WeaponStats sn = weapon_defaults(WeaponId::Sniper);
+    CHECK(std::fabs(ar.damage - 18.0f) < 1e-4f && ar.auto_fire && std::fabs(ar.rpm - 600.0f) < 1e-3f && ar.follow_fa_ads,
+          "Auto Rifle keeps full-auto 600 RPM and deals 18 damage by default");
+    CHECK(!br.auto_fire && br.damage >= 35.0f && br.damage <= 40.0f && br.rpm >= 600.0f && br.rpm <= 700.0f &&
+          br.ads_zoom >= 1.3f && br.ads_zoom <= 1.5f && br.recoil_pitch_deg > 0.5f && br.hip_spread_deg > 0.0f,
+          "Battle Rifle: semi-auto, 35-40 damage, 600-700 RPM cap, 1.3-1.5x iron-sight zoom, real recoil");
+    CHECK(sn.scoped && !sn.auto_fire && sn.ads_zoom >= 4.0f && sn.ads_zoom <= 6.0f && sn.ads_sens < 0.5f &&
+          sn.hip_spread_deg > sn.ads_spread_deg && sn.rpm <= 80.0f,
+          "Sniper: scoped 4-6x, slow fire, own scoped sensitivity, hip spread > scoped spread");
+    StrafeDummyConfig dc{};
+    CHECK(shots_to_kill(dc.max_hp, sn.damage, dc.head_mult) == 1 && shots_to_kill(dc.max_hp, sn.damage, dc.upper_mult) == 2 &&
+          shots_to_kill(dc.max_hp, ar.damage, dc.upper_mult) == 6 && shots_to_kill(dc.max_hp, br.damage, dc.head_mult) == 1,
+          "Shots-to-kill at 100 HP: sniper 1 head / 2 body, auto rifle 6 body, battle rifle 1 head");
+
+    const Vec3 viewer{0.0f, 14.0f, 1.6f};
+    const Vec3 fwd{0.0f, 1.0f, 0.0f};
+    StrafeDummy d{};
+    d.cfg.pattern = DummyPattern::Static;
+    d.reset();
+    for (int i = 0; i < 10; ++i) d.step(1.0f / 120.0f, viewer);
+    const DummyShotResult s1 = d.apply_hit(d.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f), sn.damage, 2);
+    const DummyShotResult s2 = d.apply_hit(d.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f), sn.damage, 2);
+    CHECK(!s1.killed && std::fabs(s1.damage - 60.0f) < 1e-3f && s2.killed && d.stats.weapon_hits[2] == 2 &&
+          d.stats.weapon_kills[2] == 1 && d.stats.weapon_hits[0] == 0,
+          "Dummy takes per-weapon damage (sniper body x2 = kill) and records hits/kills per weapon");
+
+    // 2. Respawn delay option
+    StrafeDummy r{};
+    r.cfg.pattern = DummyPattern::Static;
+    r.cfg.respawn_s = 3.0f;
+    r.reset();
+    r.step(1.0f / 120.0f, viewer);
+    r.apply_hit(r.raycast({0.0f, 14.0f, 1.655f}, fwd, 100.0f), 60.0f);
+    for (int i = 0; i < 348; ++i) r.step(1.0f / 120.0f, viewer); // 2.9 s
+    const bool dead_at_29 = !r.alive();
+    for (int i = 0; i < 24; ++i) r.step(1.0f / 120.0f, viewer); // 3.1 s
+    CHECK(dead_at_29 && r.alive(), "Respawn Delay setting controls how long a killed dummy stays down (3 s)");
+    CHECK(std::fabs(StrafeDummyConfig{}.respawn_s - 1.2f) < 1e-4f && std::fabs(SandboxSettings{}.range_dummy_respawn_s - 1.2f) < 1e-4f,
+          "Respawn delay defaults to the original 1.2 s");
+
+    // 3. Dummies across all rows, in lanes that never touch the classic targets
+    const GymMap gym = GymMap::build();
+    DummySquad sq{};
+    sq.rebuild();
+    bool rows_ok = sq.dummies.size() == 3;
+    for (int row = 0; row < kDummyRows && rows_ok; ++row) {
+        rows_ok = sq.dummies[static_cast<size_t>(row)].cfg.distance_m == kDummyDistancePresets[row];
+    }
+    CHECK(rows_ok && sq.row_mask == 7 && sq.per_row == 1, "Default squad: one strafe dummy in each of the 10 / 25 / 50 m rows");
+    bool clear_ok = true;
+    for (int row = 0; row < kDummyRows; ++row) {
+        const float ry = 14.0f + static_cast<float>(kDummyDistancePresets[row]);
+        for (int i = 0; i < kDummyMaxPerRow; ++i) {
+            const DummyLaneSlot sl = dummy_lane_slot(row, i, false);
+            const float lo = sl.x - sl.half_width - 0.3f, hi = sl.x + sl.half_width + 0.3f;
+            if (lo < -13.6f || hi > 13.6f) clear_ok = false; // inside the side walls
+            for (const auto& t : gym.targets) {
+                if (t.moving) continue;
+                if (std::fabs(t.base_pos.y - ry) <= 1.0f) {
+                    if (hi > t.base_pos.x - t.half_extents.x && lo < t.base_pos.x + t.half_extents.x) clear_ok = false;
+                } else if (t.base_pos.y < ry - 1.0f && row > 0 && std::fabs(t.base_pos.y - 24.0f) < 0.5f) {
+                    // 10 m boxes cast a sight-line shadow from the firing spot (0, 14) onto farther rows
+                    const float k = (ry - 14.0f) / (t.base_pos.y - 14.0f);
+                    const float c = t.base_pos.x * k, hh = t.half_extents.x * k;
+                    if (hi > c - hh && lo < c + hh) clear_ok = false;
+                }
+            }
+            for (int j = i + 1; j < kDummyMaxPerRow; ++j) {
+                const DummyLaneSlot o = dummy_lane_slot(row, j, false);
+                if (std::fabs(o.x - sl.x) < sl.half_width + o.half_width + 0.6f) clear_ok = false;
+            }
+        }
+    }
+    CHECK(clear_ok, "Every dummy lane slot (3 per row) avoids the classic boxes, their 10 m sight-line shadows, the walls and the other slots");
+    DummySquad fast{};
+    fast.cfg.max_speed_mps = 9.0f;
+    fast.per_row = 3;
+    fast.rebuild();
+    bool in_lane = fast.dummies.size() == 9;
+    for (int i = 0; i < 120 * 12; ++i) {
+        fast.step(1.0f / 120.0f, viewer);
+        for (const auto& dd : fast.dummies) {
+            if (std::fabs(dd.feet_pos().x - dd.cfg.lane_x) > dd.cfg.lane_half_width + 1e-3f) in_lane = false;
+        }
+    }
+    CHECK(in_lane, "9 dummies strafing at 9 m/s brake in time and never leave their lane slots");
+    int hit_idx = -1;
+    const DummyHit sh = fast.raycast(viewer, normalize(fast.dummies[4].zone_aim_point(DummyZone::UpperBody) - viewer), 200.0f, &hit_idx);
+    CHECK(sh.hit && hit_idx >= 0, "Squad raycast resolves the nearest dummy along the shot");
+
+    // 4. Host ADS with free-aim forced off
+    fa_cfg_t fcfg{};
+    fa_preset_defaults(FA_PRESET_WEIGHTY, &fcfg);
+    fa_state_t fst{};
+    fa_reset_state(&fst);
+    fa_output_t fout{};
+    HostAds ads{};
+    for (int i = 0; i < 60; ++i) {
+        fa_input_t fin{};
+        fin.dt_sec = 1.0f / 120.0f;
+        fin.aiming = 1;
+        fin.gameplay_active = 1;
+        fin.mouse_deg[0] = 0.1f;
+        fa_step(&fcfg, &fst, &fin, 1 /* force_original_aim */, &fout);
+        ads.step(true, 1.0f / 120.0f, sn.ads_time);
+    }
+    CHECK(fout.ads_amount == 0.0f && ads.amount() > 0.999f,
+          "Free-aim forced off reports ads_amount 0 (mod contract) while the host ADS blend still reaches 1");
+    CHECK(std::fabs(ads_world_fovy(75.0f, sn.ads_zoom, ads.amount()) - 75.0f / sn.ads_zoom) < 0.01f &&
+          std::fabs(ads_world_fovy(75.0f, sn.ads_zoom, 0.0f) - 75.0f) < 1e-4f,
+          "Host ADS drives the world FOV zoom (sniper scope) independently of free-aim");
+    const float scale_off = host_ads_look_scale(sn.ads_sens, 1.0f, false, fcfg.ads_sens, 0.0f);
+    const float scale_on = host_ads_look_scale(fcfg.ads_sens, 1.0f, true, fcfg.ads_sens, 1.0f);
+    const float scale_hip = host_ads_look_scale(sn.ads_sens, 0.0f, false, fcfg.ads_sens, 0.0f);
+    CHECK(std::fabs(scale_off - sn.ads_sens) < 1e-4f && std::fabs(scale_on - 1.0f) < 1e-4f && std::fabs(scale_hip - 1.0f) < 1e-4f,
+          "ADS look scale: full weapon multiplier with free-aim off, no double-scaling when free-aim is active");
+    HostAds half{};
+    half.step(true, 0.09f, 0.18f);
+    const float mid = half.amount();
+    half.step(false, 0.5f, 0.18f);
+    CHECK(mid > 0.4f && mid < 0.6f && half.amount() == 0.0f, "Host ADS blends over ADS time and releases back to hip");
+
+    // 5. Hip-fire spread cone
+    RangeRng rng{7u};
+    bool cone_ok = apply_spread(fwd, 0.0f, rng).y == 1.0f;
+    float max_ang = 0.0f;
+    for (int i = 0; i < 400; ++i) {
+        const Vec3 dir = apply_spread(fwd, 3.0f, rng);
+        const float ang = std::acos(std::clamp(dot(dir, fwd), -1.0f, 1.0f)) * kRadToDeg;
+        max_ang = std::max(max_ang, ang);
+        if (ang > 1.5f + 1e-3f || std::fabs(length(dir) - 1.0f) > 1e-4f) cone_ok = false;
+    }
+    CHECK(cone_ok && max_ang > 1.0f, "Spread cone stays within its full angle and is actually random");
+
+    // 6. Mouse sensitivity conversions
+    CHECK(std::fabs(mouse_game_sens(0.044f, kCs2YawDegPerCount) - 2.0f) < 1e-4f &&
+          std::fabs(mouse_game_sens(0.07f * 0.4f, kValorantYawDegPerCount) - 0.4f) < 1e-4f &&
+          std::fabs(mouse_deg_from_game_sens(1.5f, kCs2YawDegPerCount) - 0.033f) < 1e-5f,
+          "Mouse sens converts to CS2 (0.022 deg/count) and Valorant (0.07 deg/count) and back");
+    CHECK(std::fabs(mouse_cm_per_360(0.044f, 800.0f) - 25.977f) < 0.01f &&
+          std::fabs(mouse_cm_per_360(0.022f, 1600.0f) - mouse_cm_per_360(0.044f, 800.0f)) < 1e-3f,
+          "cm/360 = 360 / sens / DPI * 2.54 (CS2 2.0 @ 800 DPI = 26.0 cm)");
+
+    // 7. Settings: new keys round-trip, legacy keys keep working
+    SandboxSettings ws{};
+    ws.mouse_sens_deg_per_px = 0.0123f; // below the old 0.02 floor
+    ws.mouse_dpi = 1600.0f;
+    ws.mouse_ads_mult = 0.75f;
+    ws.mouse_invert_y = true;
+    ws.weapon_selected = 2;
+    ws.weapon_damage[1] = 38.0f;
+    ws.weapon_rpm[1] = 680.0f;
+    ws.weapon_ads_zoom[2] = 6.0f;
+    ws.weapon_ads_sens[2] = 0.3f;
+    ws.fire_rpm = 777.0f;
+    ws.auto_fire = false;
+    ws.weapon_rpm[0] = 777.0f;
+    ws.weapon_auto[0] = false;
+    SandboxSettings wb{};
+    const bool wparsed = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(ws), wb);
+    CHECK(wparsed && std::fabs(wb.mouse_sens_deg_per_px - 0.0123f) < 1e-5f && std::fabs(wb.mouse_dpi - 1600.0f) < 1e-3f &&
+          std::fabs(wb.mouse_ads_mult - 0.75f) < 1e-4f && wb.mouse_invert_y && wb.weapon_selected == 2 &&
+          std::fabs(wb.weapon_damage[1] - 38.0f) < 1e-3f && std::fabs(wb.weapon_rpm[1] - 680.0f) < 1e-3f &&
+          std::fabs(wb.weapon_ads_zoom[2] - 6.0f) < 1e-3f && std::fabs(wb.weapon_ads_sens[2] - 0.3f) < 1e-4f &&
+          std::fabs(wb.weapon_rpm[0] - 777.0f) < 1e-3f && !wb.weapon_auto[0],
+          "Mouse (sens/DPI/ADS mult/invert Y) and per-weapon settings round-trip through the INI");
+    SandboxSettings legacy{};
+    const bool lparsed = deserialize_sandbox_settings_ini("auto_fire=0\nfire_rpm=450\nmouse_sens_deg_per_px=0.25\n", legacy);
+    CHECK(lparsed && !legacy.weapon_auto[0] && std::fabs(legacy.weapon_rpm[0] - 450.0f) < 1e-3f &&
+          std::fabs(legacy.mouse_sens_deg_per_px - 0.25f) < 1e-5f && std::fabs(legacy.mouse_dpi - 800.0f) < 1e-3f &&
+          std::fabs(legacy.weapon_damage[0] - 18.0f) < 1e-3f,
+          "Old ini files (auto_fire / fire_rpm / mouse_sens_deg_per_px) still load into the Auto Rifle and Mouse settings");
+
+    // 8. Drill CSV gets a fresh header when the settings snapshot columns change (weapon column added)
+    const std::string csv = (std::filesystem::temp_directory_path() / "portable_mods_aim_drills_hdr_test.csv").string();
+    std::error_code ec;
+    std::filesystem::remove(csv, ec);
+    DrillSummary sum{};
+    sum.valid = true;
+    append_drill_csv(csv, sum, "t1", {{"input_device", "kbm"}});
+    append_drill_csv(csv, sum, "t2", {{"input_device", "kbm"}});
+    append_drill_csv(csv, sum, "t3", {{"input_device", "kbm"}, {"weapon", "sniper"}});
+    int headers = 0;
+    {
+        std::ifstream in(csv);
+        std::string line;
+        while (std::getline(in, line)) headers += (line.rfind("timestamp,", 0) == 0) ? 1 : 0;
+    }
+    CHECK(headers == 2, "Drill CSV writes a new header only when the column set changes");
+    std::filesystem::remove(csv, ec);
 }
 
 int main() {
@@ -1762,6 +1966,7 @@ int main() {
     test_weighty_aim_and_free_aim_composition();
     test_range_strafe_dummy();
     test_range_drills();
+    test_range_weapons_ads_and_mouse();
     test_libfpv_integration(gym);
 
     physics.shutdown();

@@ -73,8 +73,9 @@ Capture headless/automated visual verification screenshots:
 | `Space` / `Gamepad South` | Jump / Auto-Bhop / Wall-Bounce | — |
 | `Ctrl` / `C` / `Gamepad East` | Crouch / Crouch-Slide | — |
 | `Left Shift` / `LB` | Dash (Deadlock / Custom) | — |
-| `LMB` / `R2` | Fire hitscan (Continuous Full-Auto default, or Semi-Auto) | — |
-| `RMB` / `L2` | Aim Down Sights (ADS) | — |
+| `LMB` / `R2` | Fire hitscan (per-weapon fire mode: Auto Rifle full-auto, Battle Rifle / Sniper semi) | — |
+| `RMB` / `L2` | Aim Down Sights (ADS; works with free-aim forced off too) | — |
+| `1` / `2` / `3`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper (D-pad cycles) | — |
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |
 | `V` | — | Cycle FPV / Chase / LOS camera |
 | `R` | Reset player to active teleport | Repair & reset drone upright to launch pad |
@@ -100,30 +101,44 @@ Capture headless/automated visual verification screenshots:
 - `--ui-tab sandbox|move|weighty|freeaim|fpv` — Select a specific Tuning Panel tab on startup
 - `--debug-ellipse` — Enable the `free-aim` debug ellipse overlay at startup
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
-- `--ui-scroll-to <gyro|flick>` — Scroll the Tuning Panel so the Gyro Aim or Flick Stick section is on screen (for captures)
+- `--ui-scroll-to <gyro|flick|mouse|range|drills>` — Scroll the Tuning Panel so that section is on screen (for captures; `--ui-focus` is an alias)
 - `--flick-stick` — Enable Flick Stick for this run (not saved unless you press Save)
 - `--smoke-frames <N>` — Render `N` deterministic frames, check for OpenGL errors, and exit
 - `--screenshot <path.png>` — Save the final frame as PNG when `--smoke-frames` completes
 - `--fpv-data-dir <dir>` — Custom writable data directory for `libfpv`
 - `--touch-ui` — Preview mobile touch controls overlay & touch-scaled ImGui layout on desktop
-- `--dummy on|off` — Enable/disable the Aiming Range strafe dummy
-- `--dummy-pattern static|strafe|walk` / `--dummy-dist 10|25|50` / `--dummy-seed <N>` — Dummy movement, lane distance, RNG seed
+- `--dummy on|off` — Enable/disable the Aiming Range strafe dummies
+- `--dummy-pattern static|strafe|walk` / `--dummy-seed <N>` — Dummy movement and RNG seed
+- `--dummy-rows 10,25,50` / `--dummy-per-row 1..3` / `--dummy-dist 10|25|50` — Which rows have dummies, how many per row (`--dummy-dist` = that single row)
+- `--weapon auto|battle|sniper` — Start with a weapon selected
+- `--ads-hold` — Hold ADS for the whole run (scripted ADS / scope captures)
+- `--force-original-aim` — Start with free-aim's Force Original Aim on (ADS still works: the sandbox owns ADS)
 - `--drill grid|track|ladder` — Auto-start an Aim Drill (with `--drill-difficulty easy|standard|hard`, `--drill-duration <s>`, `--drill-seed <N>`)
 - `--range-bot head|body|drill` — Scripted aim + fire at the dummy's head/chest or at drill targets (for repeatable smoke captures; CSV rows are tagged `input_device=bot`)
-- `--ui-focus range|drills` — Scroll the Sandbox tab to the strafe-dummy or drill section (use with `--ui-open --ui-tab sandbox`)
 
 ---
 
-## Aiming Range: Strafe Dummy & Aim Drills
+## Aiming Range: Strafe Dummies, Weapons & Aim Drills
 
 The Aiming Range (`--teleport aim`) keeps its 8 static box targets and 3 sine-wave movers, and adds:
 
-**Strafe dummy** — an original, box-built ~1.78 m mannequin (head, neck, chest, abdomen, pelvis, arms, legs) whose hitboxes match the visible body. The head is deliberately small, as in competitive FPS hitboxes.
+**Strafe dummies** — an original, box-built ~1.78 m mannequin (head, neck, chest, abdomen, pelvis, arms, legs) whose hitboxes match the visible body. The head is deliberately small, as in competitive FPS hitboxes.
 - **Hit zones:** Head / Upper Body (neck, chest, abdomen) / Lower & Limbs (pelvis, arms, legs). Each zone's hits are tracked separately and shown in the HUD badge and the Sandbox tab. Headshots get a gold X marker, a `HEADSHOT` tag, a red head flash and a distinct two-note "ding". Body hits keep the classic red X and tick.
-- **Damage (optional, on by default):** 100 HP, 30 per round × head 4.0 / upper 1.0 / limbs 0.75, 1.2 s respawn, with time-to-kill (first damage → kill) and best TTK. A floating HP bar shows over the dummy. All values are tunable under **Damage Model**.
+- **Damage (optional, on by default):** 100 HP; each round deals the **current weapon's damage** (Auto Rifle 18) × head 4.0 / upper 1.0 / limbs 0.75. A **Respawn Delay** slider (default 1.2 s) sets how long a killed dummy stays down. Time-to-kill (first damage → kill), best TTK, and hits/kills per weapon are tracked. A floating HP bar shows over each dummy. HP and multipliers are under **Damage Model**.
 - **Movement:** `Static`, `Strafe (ADAD)` or `Random Walk`. The dummy accelerates and decelerates at a capped rate (32 m/s² by default, so counter-strafes take about 0.15 s), up to a configurable max speed (5 m/s by default). Strafe lengths, direction changes, brief counter-strafe stops and occasional fake-outs are drawn from a seeded RNG, and **Reaction Jitter** controls how much they vary. Optional crouch spam and jump strafes. The same seed always replays the same path.
-- **Lanes:** 10 / 25 / 50 m from the firing line. **Clear Lane** hides the classic targets that sit in front of or level with the dummy's row, so they don't block it. They stay in the map and come back when the dummy is turned off.
+- **Rows & lanes:** by default **one dummy stands in each of the 10, 25 and 50 m rows**. Toggle rows and set **Dummies per Row** (1–3, up to 9 dummies). Each dummy strafes inside its own lane slot. The slots sit between the classic box targets and outside the sight-line "shadow" the 10 m boxes cast onto farther rows, and dummies brake early so they never run into a box. **Clear Lane** is now **off** by default: it hides the classic targets in front of or level with the farthest dummy row and gives each row's first dummy the wide center lane.
 - Hit testing uses the dummy's yaw-oriented per-part boxes. The dummy is stepped on a fixed 120 Hz range clock, not on render frames.
+
+**Weapons** (Sandbox tab → *Weapon*; keys `1` / `2` / `3`; gamepad D-pad Right / Left cycles). Each weapon has its own editable damage, fire mode, RPM, ADS zoom / time / sensitivity, procedural viewmodel and gunshot pitch. Stats persist in the INI.
+| Weapon | Fire | Damage (body) | ADS | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Auto Rifle** | Full-auto 600 RPM | 18 (6 body / 2 head to kill) | Zoom / time / sens follow the Free-Aim tab's ADS settings (unchanged feel) | The original sandbox rifle |
+| **Battle Rifle (semi)** | Semi, 650 RPM cap | 36 (3 body / 1 head) | 1.4× iron sights, 0.22 s | Full-power semi-auto feel: camera kick (1.6° up, small random side) that recovers, 0.8° hip spread |
+| **Scoped Sniper** | Bolt cadence (60 RPM) | 60 (2 body / 1 head) | 5× scope, 0.30 s, **scoped sensitivity** 0.22× | Black scope vignette + duplex crosshair at full ADS, viewmodel hidden in scope, 3° hip-fire spread (0 scoped) |
+
+**ADS is owned by the sandbox, not free-aim.** Free-aim's Force Original Aim / Classic bypass reports `ads_amount = 0` by contract, so the host blends its own ADS amount from the aim input (RMB, L2, touch ADS, toggle-ADS mode) over the weapon's ADS time. That amount drives FOV zoom, viewmodel raise, the scope overlay and ADS look sensitivity. ADS therefore works with free-aim off. When free-aim is active its own ADS sensitivity is divided out, so the two never stack.
+
+**Mouse** (Sandbox tab, second section, also linked from the Weapon and Range sections): sensitivity in degrees per count (the legacy `mouse_sens_deg_per_px` key, range widened), an editable **Mouse DPI** (default 800) with a **cm/360** readout, editable **CS2 / Source** (0.022°/count) and **Valorant** (0.07°/count) equivalents, an **ADS Multiplier** (default 1.0, mouse only, on top of the weapon's ADS / scoped sensitivity), and **Invert Y**. All persist in the INI.
 
 **Aim Drills** (Sandbox tab → *Aim Drills*, or press `G` / gamepad `Back`): timed scenarios. Starting a drill teleports you to the firing line, hides the classic targets and the dummy, and runs a 2 s countdown.
 | Drill | What it trains | Scoring |
@@ -135,12 +150,17 @@ The Aiming Range (`--teleport aim`) keeps its 8 static box targets and 3 sine-wa
 - Target size and spacing are set in **angular degrees from the eye** (Easy / Standard / Hard presets), so they don't depend on FOV or render distance. Low targets move closer so they stay above the floor without changing their angular size.
 - Runs are repeatable: spawns come from a fixed seed (`Drill Seed`, default 1337).
 - **Metrics:** hits, shots, accuracy, kills, time-to-target (spawn → crosshair first on target), time-to-kill, on-target %, and overshoot / undershoot split into horizontal and vertical. An overshoot is a flick that passes beyond the target's far edge. An undershoot is a flick that stops (< 15°/s) short of the target.
-- When a run ends, a **summary panel** shows these metrics and the **personal best** for that drill and difficulty. Each run is appended to `aim_drills.csv`, which is gitignored and lives in the same writable data dir as `sandbox_settings.ini`. Each row includes a snapshot of the active input settings: dominant input device (kbm / gamepad / touch, `+gyro`), movement and aim presets, FOV, mouse sensitivity, `weighty-aim` curve, sensitivity, vertical scale, deadzones and full-stick rate, gyro mode, space and sensitivity, and touch preset and look sensitivity, so you can A/B compare settings in a spreadsheet. Personal bests are re-read from the CSV at launch.
+- When a run ends, a **summary panel** shows these metrics and the **personal best** for that drill and difficulty. Each run is appended to `aim_drills.csv`, which is gitignored and lives in the same writable data dir as `sandbox_settings.ini`. Each row includes the **weapon** used (plus its damage / ADS zoom / ADS sens) and a snapshot of the active input settings: mouse DPI / cm/360 / ADS mult / invert, dominant input device (kbm / gamepad / touch, `+gyro`), movement and aim presets, FOV, mouse sensitivity, `weighty-aim` curve, sensitivity, vertical scale, deadzones and full-stick rate, gyro mode, space and sensitivity, and touch preset and look sensitivity, so you can A/B compare settings in a spreadsheet. Personal bests are re-read from the CSV at launch. When the snapshot columns change, a new header line is written above the new rows, so old rows keep their own columns.
 
 ```powershell
 # Dummy capture: headshot kill on the strafing dummy, then a finished drill summary
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 8 --teleport aim --dummy-pattern strafe --range-bot head --screenshot sandbox/build/verify_dummy_headshot.png
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 520 --drill grid --drill-duration 6 --range-bot drill --screenshot sandbox/build/verify_drill_summary.png
+# Weapons / ADS: sniper scope, battle-rifle iron sights, ADS with free-aim forced off, Mouse section
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 60 --teleport aim --weapon sniper --ads-hold --screenshot sandbox/build/verify_sniper_scope.png
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 60 --teleport aim --weapon battle --ads-hold --screenshot sandbox/build/verify_battle_rifle_ads.png
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 60 --teleport aim --ads-hold --force-original-aim --screenshot sandbox/build/verify_ads_fa_off.png
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 40 --teleport aim --ui-open --ui-tab sandbox --ui-scroll-to mouse --screenshot sandbox/build/verify_mouse_section.png
 ```
 
 ---

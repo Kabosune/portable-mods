@@ -67,18 +67,19 @@ bool WeaponAudioSynth::hit_confirm_enabled() const {
     return hit_confirm_enabled_;
 }
 
-void WeaponAudioSynth::trigger_gunshot() {
+void WeaponAudioSynth::trigger_gunshot(float pitch, float length) {
     std::lock_guard<std::mutex> lock(mutex_);
     Voice& v = alloc_voice_locked();
     v = {};
     v.kind          = VoiceKind::Gunshot;
     v.sample_index  = 0;
-    v.total_samples = (kSampleRate * 105) / 1000; // 105 ms crisp shot
+    const float len = std::clamp(length, 0.5f, 3.0f);
+    v.total_samples = static_cast<int>(static_cast<float>((kSampleRate * 105) / 1000) * len); // 105 ms crisp shot (x length)
     seed_counter_  += 0x9E3779B9u;
     v.rng_state     = seed_counter_ ^ 0xA511E9B3u;
     // Slight pitch randomization (+/-4.5%) so rapid full-auto sounds natural & non-fatiguing
     const float jitter = next_signed_unit(v.rng_state);
-    v.pitch_mult = 1.0f + jitter * 0.045f;
+    v.pitch_mult = (1.0f + jitter * 0.045f) * std::clamp(pitch, 0.3f, 2.0f);
 }
 
 void WeaponAudioSynth::trigger_hit_confirm() {

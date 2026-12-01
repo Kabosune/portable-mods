@@ -52,17 +52,18 @@ struct StrafeDummyConfig {
     float        strafe_min_s    = 0.28f;  // random strafe-leg length range
     float        strafe_max_s    = 0.85f;
     float        jitter          = 0.35f;  // 0..1 reaction jitter: timing spread, random stops & fake-outs
-    int          distance_m      = 10;     // 10 / 25 / 50 m lane
+    int          distance_m      = 10;     // 10 / 25 / 50 m row
+    float        lane_x          = 0.0f;   // lane center X (squad assigns slots between the classic targets)
     float        lane_half_width = 4.0f;   // strafe extent either side of lane center
     bool         crouch          = false;  // random crouch-spam on direction changes
     bool         jump            = false;  // random jump-strafe on direction changes
     bool         hp_enabled      = true;   // HP + respawn (otherwise invulnerable, hits still counted)
     float        max_hp          = 100.0f;
-    float        base_damage     = 30.0f;  // per hitscan round before zone multiplier
+    float        base_damage     = 18.0f;  // per round before zone multiplier when the shooter passes none (weapon damage)
     float        head_mult       = 4.0f;
     float        upper_mult      = 1.0f;
     float        limb_mult       = 0.75f;
-    float        respawn_s       = 1.2f;
+    float        respawn_s       = 1.2f;   // respawn delay after a kill
     uint32_t     seed            = 1234u;
 };
 
@@ -82,8 +83,12 @@ struct DummyShotResult {
     float     ttk_s  = 0.0f; // first damage -> kill (valid when killed)
 };
 
+constexpr int kDummyMaxWeapons = 3;
+
 struct DummyStats {
     int   zone_hits[static_cast<int>(DummyZone::Count)] = {0, 0, 0};
+    int   weapon_hits[kDummyMaxWeapons]  = {0, 0, 0};
+    int   weapon_kills[kDummyMaxWeapons] = {0, 0, 0};
     int   kills       = 0;
     float damage      = 0.0f;
     float last_ttk_s  = 0.0f;
@@ -102,8 +107,9 @@ public:
     StrafeDummyConfig cfg{};
     DummyStats        stats{};
 
-    // Lane center feet position for the configured distance (firing line at Y = 14).
+    // Row center feet position for a distance (firing line at Y = 14), X = 0.
     static Vec3 lane_center_for_distance(int distance_m);
+    Vec3 lane_center() const { return lane_center_for_distance(cfg.distance_m) + Vec3{cfg.lane_x, 0.0f, 0.0f}; }
 
     // Re-seed RNG, re-center in lane, full HP. Keeps stats.
     void reset();
@@ -128,8 +134,9 @@ public:
 
     // Ray test against the per-zone hitboxes (only when active).
     DummyHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const;
-    // Apply damage/stats/flash for a confirmed hit.
-    DummyShotResult apply_hit(const DummyHit& hit);
+    // Apply damage/stats/flash for a confirmed hit. base_damage < 0 uses cfg.base_damage;
+    // weapon = shooter's weapon index for per-weapon stats.
+    DummyShotResult apply_hit(const DummyHit& hit, float base_damage = -1.0f, int weapon = 0);
 
     void append_render_boxes(std::vector<RenderBox>& out) const;
 
@@ -162,6 +169,40 @@ private:
     float    flash_timer_  = 0.0f;
     DummyZone flash_zone_  = DummyZone::UpperBody;
     bool     flash_kill_   = false;
+};
+
+// Lane slot inside a row: centered between / beside the classic box targets so dummies never overlap them.
+struct DummyLaneSlot {
+    float x;
+    float half_width;
+};
+constexpr int kDummyRows       = 3; // 10 / 25 / 50 m
+constexpr int kDummyMaxPerRow  = 3;
+// Slot `i` (0..2) of row `row` (0 = 10 m, 1 = 25 m, 2 = 50 m). wide = Clear Lane mode (slot 0 spans the center).
+DummyLaneSlot dummy_lane_slot(int row, int i, bool wide);
+
+// A set of strafe dummies spread across the range rows, sharing one config template.
+class DummySquad {
+public:
+    StrafeDummyConfig        cfg{};          // template: everything except distance/lane/seed per dummy
+    int                      row_mask = 0x7; // bit0 = 10 m, bit1 = 25 m, bit2 = 50 m
+    int                      per_row  = 1;   // dummies per enabled row (1..3)
+    bool                     wide_lanes = false; // Clear Lane: first slot uses the full center lane
+    std::vector<StrafeDummy> dummies;
+
+    // Recreate dummies from rows/per_row (each reseeded from cfg.seed + 101*i). Keeps nothing.
+    void rebuild();
+    // Push template edits (pattern, speed, HP, respawn...) to every dummy without resetting them.
+    void sync_config();
+    void reset_stats();
+    void step(float dt, Vec3 viewer);
+    // Nearest dummy hit along the ray (out_index = dummy index or -1).
+    DummyHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist, int* out_index) const;
+    DummyStats aggregate_stats() const;
+    void append_render_boxes(std::vector<RenderBox>& out) const;
+    // Farthest enabled row Y (for Clear Lane); < 0 when no rows are enabled.
+    float farthest_row_y() const;
+    int   active_count() const;
 };
 
 } // namespace sb

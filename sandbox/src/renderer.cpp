@@ -125,6 +125,57 @@ static MeshData build_weapon_viewmodel_mesh() {
     return m;
 }
 
+static MeshData build_battle_rifle_viewmodel_mesh() {
+    // Original semi-auto battle rifle: long receiver, olive furniture, carry-handle-free top with an
+    // aperture rear sight and hooded front post (sight line Y = 0.049 like the auto rifle). Camera space.
+    MeshData m{};
+    const Vec3 steel{0.20f, 0.21f, 0.23f};
+    const Vec3 steel_hi{0.33f, 0.34f, 0.37f};
+    const Vec3 olive{0.33f, 0.36f, 0.22f};
+    const Vec3 olive_dark{0.25f, 0.27f, 0.17f};
+    const Vec3 sight_glow{1.00f, 0.66f, 0.16f};
+    m.add_box({0.0f, -0.018f, -0.25f}, {0.030f, 0.040f, 0.17f}, steel);        // receiver
+    m.add_box({0.0f,  0.026f, -0.27f}, {0.022f, 0.012f, 0.16f}, steel_hi);     // top cover
+    m.add_box({0.0f, -0.004f, -0.50f}, {0.030f, 0.030f, 0.10f}, olive);        // handguard
+    m.add_box({0.0f,  0.008f, -0.66f}, {0.012f, 0.012f, 0.07f}, steel);        // barrel
+    m.add_box({0.0f,  0.008f, -0.71f}, {0.020f, 0.020f, 0.022f}, steel_hi);    // muzzle brake
+    m.add_box({0.0f, -0.100f, -0.27f}, {0.022f, 0.060f, 0.040f}, steel);       // box magazine
+    m.add_box({0.0f, -0.085f, -0.12f}, {0.020f, 0.048f, 0.026f}, olive_dark);  // pistol grip
+    m.add_box({0.0f, -0.030f, -0.03f}, {0.026f, 0.040f, 0.070f}, olive);       // stock (toward the camera)
+    m.add_box({-0.020f, 0.032f, -0.40f}, {0.004f, 0.010f, 0.008f}, steel);     // side charging handle
+    // Rear aperture (two posts) + hooded front post
+    m.add_box({-0.012f, 0.046f, -0.13f}, {0.004f, 0.011f, 0.008f}, steel);
+    m.add_box({ 0.012f, 0.046f, -0.13f}, {0.004f, 0.011f, 0.008f}, steel);
+    m.add_box({-0.012f, 0.050f, -0.62f}, {0.003f, 0.014f, 0.006f}, steel);
+    m.add_box({ 0.012f, 0.050f, -0.62f}, {0.003f, 0.014f, 0.006f}, steel);
+    m.add_box({ 0.000f, 0.049f, -0.62f}, {0.003f, 0.011f, 0.004f}, sight_glow);
+    return m;
+}
+
+static MeshData build_sniper_viewmodel_mesh() {
+    // Original bolt-action sniper: long fluted barrel, chunky scope tube on rings, bolt handle, dark grey/sand.
+    MeshData m{};
+    const Vec3 steel{0.16f, 0.17f, 0.19f};
+    const Vec3 steel_hi{0.30f, 0.31f, 0.34f};
+    const Vec3 sand{0.62f, 0.55f, 0.40f};
+    const Vec3 lens{0.20f, 0.55f, 0.85f};
+    m.add_box({0.0f, -0.020f, -0.24f}, {0.028f, 0.034f, 0.15f}, steel);        // receiver
+    m.add_box({0.0f, -0.030f, -0.42f}, {0.034f, 0.030f, 0.12f}, sand);         // fore-end
+    m.add_box({0.0f,  0.004f, -0.68f}, {0.011f, 0.011f, 0.16f}, steel);        // long barrel
+    m.add_box({0.0f,  0.004f, -0.82f}, {0.018f, 0.018f, 0.020f}, steel_hi);    // muzzle brake
+    m.add_box({0.0f, -0.075f, -0.10f}, {0.022f, 0.045f, 0.030f}, sand);        // grip
+    m.add_box({0.0f, -0.040f, -0.00f}, {0.028f, 0.046f, 0.080f}, sand);        // stock
+    m.add_box({0.034f, 0.010f, -0.18f}, {0.010f, 0.008f, 0.010f}, steel_hi);   // bolt handle
+    // Scope: rings + tube + objective/ocular bells; tube centre sits on the sight line (Y ~ 0.049)
+    m.add_box({0.0f, 0.030f, -0.20f}, {0.010f, 0.012f, 0.010f}, steel);
+    m.add_box({0.0f, 0.030f, -0.34f}, {0.010f, 0.012f, 0.010f}, steel);
+    m.add_box({0.0f, 0.049f, -0.27f}, {0.016f, 0.016f, 0.15f}, steel_hi);
+    m.add_box({0.0f, 0.049f, -0.44f}, {0.024f, 0.024f, 0.035f}, steel);
+    m.add_box({0.0f, 0.049f, -0.11f}, {0.020f, 0.020f, 0.020f}, steel);
+    m.add_box({0.0f, 0.049f, -0.478f}, {0.019f, 0.019f, 0.003f}, lens);
+    return m;
+}
+
 static MeshData build_muzzle_flash_mesh() {
     // Emissive starburst fins centered at local origin (placed at barrel muzzle in render_viewmodel)
     MeshData m{};
@@ -206,6 +257,8 @@ bool Renderer::init(const MeshData& gym_mesh) {
     unit_box_mesh_.upload(box_data);
 
     weapon_mesh_.upload(build_weapon_viewmodel_mesh());
+    battle_rifle_mesh_.upload(build_battle_rifle_viewmodel_mesh());
+    sniper_mesh_.upload(build_sniper_viewmodel_mesh());
     muzzle_flash_mesh_.upload(build_muzzle_flash_mesh());
     drone_body_mesh_.upload(build_drone_body_mesh());
     drone_prop_mesh_.upload(build_drone_prop_mesh());
@@ -216,6 +269,8 @@ void Renderer::shutdown() {
     gym_mesh_.destroy();
     unit_box_mesh_.destroy();
     weapon_mesh_.destroy();
+    battle_rifle_mesh_.destroy();
+    sniper_mesh_.destroy();
     muzzle_flash_mesh_.destroy();
     drone_body_mesh_.destroy();
     drone_prop_mesh_.destroy();
@@ -402,13 +457,15 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.0f);
     glUniform1f(glGetUniformLocation(scene_prog_, "u_fog_scale"), 0.0f);
 
-    weapon_mesh_.draw();
+    if (vm.weapon == 1)      battle_rifle_mesh_.draw();
+    else if (vm.weapon == 2) sniper_mesh_.draw();
+    else                     weapon_mesh_.draw();
 
     // Brief emissive muzzle flash starburst at barrel tip during firing
     if (vm.muzzle_flash > 0.01f) {
         const float sc = 0.55f + 0.65f * vm.muzzle_flash;
         const Mat4 flash_local = mat4_mul(
-            mat4_translate({0.0f, 0.012f, -0.605f}),
+            mat4_translate({0.0f, 0.010f, vm.muzzle_z}),
             mat4_mul(mat4_rot_z(vm.muzzle_flash_angle), mat4_scale({sc, sc, sc})));
         const Mat4 flash_model = mat4_mul(model, flash_local);
         glUniformMatrix4fv(glGetUniformLocation(scene_prog_, "u_model"), 1, GL_FALSE, flash_model.m);

@@ -123,7 +123,9 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "range_dummy_pattern=" << s.range_dummy_pattern << "\n";
     oss << "range_dummy_speed=" << s.range_dummy_speed << "\n";
     oss << "range_dummy_jitter=" << s.range_dummy_jitter << "\n";
-    oss << "range_dummy_distance=" << s.range_dummy_distance << "\n";
+    oss << "range_dummy_rows=" << s.range_dummy_rows << "\n";
+    oss << "range_dummy_per_row=" << s.range_dummy_per_row << "\n";
+    oss << "range_dummy_respawn_s=" << s.range_dummy_respawn_s << "\n";
     oss << "range_dummy_crouch=" << (s.range_dummy_crouch ? 1 : 0) << "\n";
     oss << "range_dummy_jump=" << (s.range_dummy_jump ? 1 : 0) << "\n";
     oss << "range_dummy_hp=" << (s.range_dummy_hp ? 1 : 0) << "\n";
@@ -133,8 +135,49 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "drill_difficulty=" << s.drill_difficulty << "\n";
     oss << "drill_seed=" << s.drill_seed << "\n";
     oss << "drill_grid_alive=" << s.drill_grid_alive << "\n";
-    oss << "drill_duration_s=" << s.drill_duration_s << "\n";
+    oss << "drill_duration_s=" << s.drill_duration_s << "\n\n";
+
+    oss << "[mouse]\n";
+    oss << "mouse_dpi=" << s.mouse_dpi << "\n";
+    oss << "mouse_ads_mult=" << s.mouse_ads_mult << "\n";
+    oss << "mouse_invert_y=" << (s.mouse_invert_y ? 1 : 0) << "\n\n";
+
+    oss << "[weapons]\n";
+    oss << "weapon_selected=" << s.weapon_selected << "\n";
+    for (int i = 0; i < kWeaponCount; ++i) {
+        const std::string k = weapon_key(static_cast<WeaponId>(i));
+        oss << k << "_damage=" << s.weapon_damage[i] << "\n";
+        if (i != 0) { // Auto Rifle fire mode / RPM stay in the legacy [weapon] auto_fire / fire_rpm keys
+            oss << k << "_auto_fire=" << (s.weapon_auto[i] ? 1 : 0) << "\n";
+            oss << k << "_rpm=" << s.weapon_rpm[i] << "\n";
+        }
+        oss << k << "_ads_zoom=" << s.weapon_ads_zoom[i] << "\n";
+        oss << k << "_ads_time=" << s.weapon_ads_time[i] << "\n";
+        oss << k << "_ads_sens=" << s.weapon_ads_sens[i] << "\n";
+    }
     return oss.str();
+}
+
+// Per-weapon keys: <auto|battle|sniper>_<damage|auto_fire|rpm|ads_zoom|ads_time|ads_sens>
+static bool parse_weapon_key(const std::string& key, const std::string& val, SandboxSettings& s) {
+    for (int i = 0; i < kWeaponCount; ++i) {
+        const std::string p = std::string(weapon_key(static_cast<WeaponId>(i))) + "_";
+        if (key.compare(0, p.size(), p) != 0) continue;
+        const std::string f = key.substr(p.size());
+        if (f == "damage")         s.weapon_damage[i] = parse_float(val, s.weapon_damage[i], 1.0f, 500.0f);
+        else if (f == "auto_fire") s.weapon_auto[i] = parse_bool(val, s.weapon_auto[i]);
+        else if (f == "rpm")       s.weapon_rpm[i] = parse_float(val, s.weapon_rpm[i], 60.0f, 1500.0f);
+        else if (f == "ads_zoom")  s.weapon_ads_zoom[i] = parse_float(val, s.weapon_ads_zoom[i], 1.0f, 8.0f);
+        else if (f == "ads_time")  s.weapon_ads_time[i] = parse_float(val, s.weapon_ads_time[i], 0.01f, 2.0f);
+        else if (f == "ads_sens")  s.weapon_ads_sens[i] = parse_float(val, s.weapon_ads_sens[i], 0.05f, 2.0f);
+        else return false;
+        if (i == 0) {
+            s.auto_fire = s.weapon_auto[0];
+            s.fire_rpm  = s.weapon_rpm[0];
+        }
+        return true;
+    }
+    return false;
 }
 
 bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& out) {
@@ -160,15 +203,15 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         const std::string val = trim_ws(line.substr(eq + 1));
         if (key.empty() || val.empty()) continue;
 
-        if (key == "auto_fire")                      { s.auto_fire = parse_bool(val, s.auto_fire); parsed_keys++; }
-        else if (key == "fire_rpm")                  { s.fire_rpm = parse_float(val, s.fire_rpm, 60.0f, 1500.0f); parsed_keys++; }
+        if (key == "auto_fire")                      { s.auto_fire = parse_bool(val, s.auto_fire); s.weapon_auto[0] = s.auto_fire; parsed_keys++; }
+        else if (key == "fire_rpm")                  { s.fire_rpm = parse_float(val, s.fire_rpm, 60.0f, 1500.0f); s.weapon_rpm[0] = s.fire_rpm; parsed_keys++; }
         else if (key == "gun_audio_volume")          { s.gun_audio_volume = parse_float(val, s.gun_audio_volume, 0.0f, 1.5f); parsed_keys++; }
         else if (key == "gun_audio_muted")           { s.gun_audio_muted = parse_bool(val, s.gun_audio_muted); parsed_keys++; }
         else if (key == "hit_confirm_sound")         { s.hit_confirm_sound = parse_bool(val, s.hit_confirm_sound); parsed_keys++; }
         else if (key == "fullscreen")                { s.fullscreen = parse_bool(val, s.fullscreen); parsed_keys++; }
         else if (key == "base_world_fovy_deg")       { s.base_world_fovy_deg = parse_float(val, s.base_world_fovy_deg, 50.0f, 110.0f); parsed_keys++; }
         else if (key == "viewmodel_fovy_deg")        { s.viewmodel_fovy_deg = parse_float(val, s.viewmodel_fovy_deg, 35.0f, 90.0f); parsed_keys++; }
-        else if (key == "mouse_sens_deg_per_px")     { s.mouse_sens_deg_per_px = parse_float(val, s.mouse_sens_deg_per_px, 0.02f, 0.40f); parsed_keys++; }
+        else if (key == "mouse_sens_deg_per_px")     { s.mouse_sens_deg_per_px = parse_float(val, s.mouse_sens_deg_per_px, kMouseSensMin, kMouseSensMax); parsed_keys++; }
         else if (key == "show_hud")                  { s.show_hud = parse_bool(val, s.show_hud); parsed_keys++; }
         else if (key == "ads_toggle_mode")           { s.ads_toggle_mode = parse_bool(val, s.ads_toggle_mode); parsed_keys++; }
         else if (key == "controller_bypasses_menu")  { s.controller_bypasses_menu = parse_bool(val, s.controller_bypasses_menu); parsed_keys++; }
@@ -232,11 +275,14 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "range_dummy_pattern")       { s.range_dummy_pattern = parse_int(val, s.range_dummy_pattern, 0, 2); parsed_keys++; }
         else if (key == "range_dummy_speed")         { s.range_dummy_speed = parse_float(val, s.range_dummy_speed, 0.5f, 9.0f); parsed_keys++; }
         else if (key == "range_dummy_jitter")        { s.range_dummy_jitter = parse_float(val, s.range_dummy_jitter, 0.0f, 1.0f); parsed_keys++; }
-        else if (key == "range_dummy_distance") {
-            const int d = parse_int(val, s.range_dummy_distance, 1, 100);
-            s.range_dummy_distance = (d <= 17) ? 10 : (d <= 37 ? 25 : 50);
-            parsed_keys++;
-        }
+        else if (key == "range_dummy_rows")          { s.range_dummy_rows = parse_int(val, s.range_dummy_rows, 0, 7); parsed_keys++; }
+        else if (key == "range_dummy_per_row")       { s.range_dummy_per_row = parse_int(val, s.range_dummy_per_row, 1, 3); parsed_keys++; }
+        else if (key == "range_dummy_respawn_s")     { s.range_dummy_respawn_s = parse_float(val, s.range_dummy_respawn_s, 0.0f, 10.0f); parsed_keys++; }
+        else if (key == "mouse_dpi")                 { s.mouse_dpi = parse_float(val, s.mouse_dpi, 50.0f, 32000.0f); parsed_keys++; }
+        else if (key == "mouse_ads_mult")            { s.mouse_ads_mult = parse_float(val, s.mouse_ads_mult, 0.1f, 3.0f); parsed_keys++; }
+        else if (key == "mouse_invert_y")            { s.mouse_invert_y = parse_bool(val, s.mouse_invert_y); parsed_keys++; }
+        else if (key == "weapon_selected")           { s.weapon_selected = parse_int(val, s.weapon_selected, 0, kWeaponCount - 1); parsed_keys++; }
+        else if (parse_weapon_key(key, val, s))      { parsed_keys++; }
         else if (key == "range_dummy_crouch")        { s.range_dummy_crouch = parse_bool(val, s.range_dummy_crouch); parsed_keys++; }
         else if (key == "range_dummy_jump")          { s.range_dummy_jump = parse_bool(val, s.range_dummy_jump); parsed_keys++; }
         else if (key == "range_dummy_hp")            { s.range_dummy_hp = parse_bool(val, s.range_dummy_hp); parsed_keys++; }

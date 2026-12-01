@@ -57,7 +57,7 @@ Vec3 StrafeDummy::lane_center_for_distance(int distance_m) {
 
 void StrafeDummy::reset() {
     rng_.reseed(cfg.seed);
-    lane_center_ = lane_center_for_distance(cfg.distance_m);
+    lane_center_ = lane_center();
     feet_ = lane_center_;
     vel_ = {};
     wish_ = {};
@@ -148,8 +148,8 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
     flash_timer_ = std::max(0.0f, flash_timer_ - dt);
     if (!cfg.enabled) return;
 
-    lane_center_ = lane_center_for_distance(cfg.distance_m);
-    const float hw = std::max(0.5f, cfg.lane_half_width);
+    lane_center_ = lane_center();
+    const float hw = std::max(0.3f, cfg.lane_half_width);
 
     if (cfg.hp_enabled && hp_ <= 0.0f) {
         respawn_timer_ -= dt;
@@ -168,8 +168,8 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
     }
     if (!cfg.hp_enabled && hp_ <= 0.0f) hp_ = cfg.max_hp;
 
-    // Snap into the lane when the distance preset changes
-    if (std::fabs(feet_.y - lane_center_.y) > 3.5f) {
+    // Snap into the lane when the row / lane slot changes
+    if (std::fabs(feet_.y - lane_center_.y) > 3.5f || std::fabs(feet_.x - lane_center_.x) > hw + 1.0f) {
         feet_ = lane_center_;
         vel_ = {};
     }
@@ -185,8 +185,13 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
         if (leg_timer_ <= 0.0f) {
             choose_next_leg(false);
         } else if (cfg.pattern == DummyPattern::StrafeADAD) {
+            // Start braking early enough to stop at the lane edge (never runs into neighbouring targets)
             const float off = feet_.x - lane_center_.x;
-            if ((off > hw && dir_ > 0) || (off < -hw && dir_ < 0)) choose_next_leg(true);
+            const float v = std::fabs(vel_.x);
+            const float stop_dist = v * v / (2.0f * std::max(0.1f, cfg.accel_mps2));
+            if ((off > hw - stop_dist && dir_ > 0 && vel_.x > 0.0f) || (off < -hw + stop_dist && dir_ < 0 && vel_.x < 0.0f)) {
+                choose_next_leg(true);
+            }
         } else {
             const Vec3 off = feet_ - lane_center_;
             if ((std::fabs(off.x) > hw && off.x * wish_.x > 0.0f) || (std::fabs(off.y) > 2.5f && off.y * wish_.y > 0.0f)) {
@@ -209,7 +214,7 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
     else vel_ = vel_ + dv * (max_dv / dv_len);
     vel_.z = 0.0f;
     feet_ = feet_ + vel_ * dt;
-    feet_.x = std::clamp(feet_.x, lane_center_.x - hw - 0.6f, lane_center_.x + hw + 0.6f);
+    feet_.x = std::clamp(feet_.x, lane_center_.x - hw, lane_center_.x + hw);
     feet_.y = std::clamp(feet_.y, lane_center_.y - 3.0f, lane_center_.y + 3.0f);
 
     // Crouch blend & jump arc
@@ -273,13 +278,15 @@ DummyHit StrafeDummy::raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const 
     return best;
 }
 
-DummyShotResult StrafeDummy::apply_hit(const DummyHit& hit) {
+DummyShotResult StrafeDummy::apply_hit(const DummyHit& hit, float base_damage, int weapon) {
     DummyShotResult r{};
     if (!hit.hit || !active()) return r;
+    const int wi = std::clamp(weapon, 0, kDummyMaxWeapons - 1);
     r.hit = true;
     r.zone = hit.zone;
-    r.damage = cfg.base_damage * zone_mult(hit.zone);
+    r.damage = (base_damage >= 0.0f ? base_damage : cfg.base_damage) * zone_mult(hit.zone);
     stats.zone_hits[static_cast<int>(hit.zone)]++;
+    stats.weapon_hits[wi]++;
     stats.damage += r.damage;
     flash_timer_ = 0.25f;
     flash_zone_ = hit.zone;
@@ -293,6 +300,7 @@ DummyShotResult StrafeDummy::apply_hit(const DummyHit& hit) {
             r.killed = true;
             r.ttk_s = sim_time_ - first_dmg_time_;
             stats.kills++;
+            stats.weapon_kills[wi]++;
             stats.last_ttk_s = r.ttk_s;
             if (stats.kills == 1 || r.ttk_s < stats.best_ttk_s) stats.best_ttk_s = r.ttk_s;
             respawn_timer_ = std::max(0.0f, cfg.respawn_s);
@@ -352,6 +360,119 @@ void StrafeDummy::append_render_boxes(std::vector<RenderBox>& out) const {
         fg.emissive = 0.55f;
         out.push_back(fg);
     }
+}
+
+// ---------------------------------------------------------------------------
+// DummySquad
+// ---------------------------------------------------------------------------
+DummyLaneSlot dummy_lane_slot(int row, int i, bool wide) {
+    // Classic targets: 10 m X=-5/0/5 (half 0.45), 25 m X=+-7.5 (half 0.55), 50 m X=-6/0/6 (half 0.75).
+    // Slots leave >= 0.3 m (dummy half-width incl. arms) between a dummy at its lane edge and any box in
+    // its own row, and stay out of the sight-line "shadow" the 10 m boxes cast from the firing spot
+    // (X scaled by distance / 10: 25 m -> 0 +-1.1, +-12.5 +-1.1; 50 m -> 0 +-2.25).
+    static const DummyLaneSlot kSlots[kDummyRows][kDummyMaxPerRow] = {
+        {{-2.5f, 1.25f}, { 2.5f, 1.25f}, { 9.5f, 2.95f}},
+        {{ 4.0f, 2.55f}, {-4.0f, 2.55f}, { 9.7f, 1.3f}},
+        {{-3.75f, 1.15f}, { 3.75f, 1.15f}, {-10.2f, 3.0f}},
+    };
+    const int r = std::clamp(row, 0, kDummyRows - 1);
+    const int k = std::clamp(i, 0, kDummyMaxPerRow - 1);
+    if (wide && k == 0) return {0.0f, 4.0f};
+    return kSlots[r][k];
+}
+
+void DummySquad::rebuild() {
+    dummies.clear();
+    const int per = std::clamp(per_row, 1, kDummyMaxPerRow);
+    int n = 0;
+    for (int row = 0; row < kDummyRows; ++row) {
+        if ((row_mask & (1 << row)) == 0) continue;
+        for (int i = 0; i < per; ++i) {
+            StrafeDummy d{};
+            d.cfg = cfg;
+            d.cfg.distance_m = kDummyDistancePresets[row];
+            const DummyLaneSlot slot = dummy_lane_slot(row, i, wide_lanes);
+            d.cfg.lane_x = slot.x;
+            d.cfg.lane_half_width = slot.half_width;
+            d.cfg.seed = cfg.seed + 101u * static_cast<uint32_t>(n);
+            d.reset();
+            dummies.push_back(d);
+            ++n;
+        }
+    }
+}
+
+void DummySquad::sync_config() {
+    for (auto& d : dummies) {
+        StrafeDummyConfig c = cfg;
+        c.distance_m = d.cfg.distance_m;
+        c.lane_x = d.cfg.lane_x;
+        c.lane_half_width = d.cfg.lane_half_width;
+        c.seed = d.cfg.seed;
+        d.cfg = c;
+    }
+}
+
+void DummySquad::reset_stats() {
+    for (auto& d : dummies) d.stats.reset();
+}
+
+void DummySquad::step(float dt, Vec3 viewer) {
+    for (auto& d : dummies) d.step(dt, viewer);
+}
+
+DummyHit DummySquad::raycast(Vec3 origin, Vec3 dir_unit, float max_dist, int* out_index) const {
+    DummyHit best{};
+    float best_d = max_dist;
+    int best_i = -1;
+    for (int i = 0; i < static_cast<int>(dummies.size()); ++i) {
+        const DummyHit h = dummies[static_cast<size_t>(i)].raycast(origin, dir_unit, best_d);
+        if (h.hit) {
+            best = h;
+            best_d = h.distance;
+            best_i = i;
+        }
+    }
+    if (out_index) *out_index = best_i;
+    return best;
+}
+
+DummyStats DummySquad::aggregate_stats() const {
+    DummyStats a{};
+    bool have_best = false;
+    for (const auto& d : dummies) {
+        const DummyStats& s = d.stats;
+        for (int z = 0; z < static_cast<int>(DummyZone::Count); ++z) a.zone_hits[z] += s.zone_hits[z];
+        for (int w = 0; w < kDummyMaxWeapons; ++w) {
+            a.weapon_hits[w] += s.weapon_hits[w];
+            a.weapon_kills[w] += s.weapon_kills[w];
+        }
+        a.kills += s.kills;
+        a.damage += s.damage;
+        if (s.kills > 0 && (!have_best || s.best_ttk_s < a.best_ttk_s)) {
+            a.best_ttk_s = s.best_ttk_s;
+            have_best = true;
+        }
+    }
+    return a;
+}
+
+void DummySquad::append_render_boxes(std::vector<RenderBox>& out) const {
+    for (const auto& d : dummies) d.append_render_boxes(out);
+}
+
+float DummySquad::farthest_row_y() const {
+    float y = -1.0f;
+    for (int row = 0; row < kDummyRows; ++row) {
+        if (row_mask & (1 << row)) y = StrafeDummy::lane_center_for_distance(kDummyDistancePresets[row]).y;
+    }
+    return y;
+}
+
+int DummySquad::active_count() const {
+    int n = 0;
+    for (const auto& d : dummies) n += d.active() ? 1 : 0;
+    return n;
 }
 
 } // namespace sb

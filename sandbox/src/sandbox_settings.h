@@ -3,6 +3,7 @@
 #include "control_helpers.h"
 #include "free_aim.h"
 #include "qm_physics.h"
+#include "weapons.h"
 #include "weighty_aim.h"
 
 #include <string>
@@ -12,7 +13,7 @@ namespace sb {
 // Serializable subset of sandbox preferences saved to plain-text INI (`sandbox_settings.ini`).
 struct SandboxSettings {
     // Weapon & Audio
-    bool  auto_fire            = true;
+    bool  auto_fire            = true;   // legacy keys = Auto Rifle fire mode / RPM (kept for old ini files)
     float fire_rpm             = 600.0f;
     float gun_audio_volume     = 0.70f;
     bool  gun_audio_muted      = false;
@@ -22,7 +23,10 @@ struct SandboxSettings {
     bool  fullscreen           = true;   // desktop launches borderless fullscreen; F11 choice persists (no-op on Android)
     float base_world_fovy_deg  = 75.0f;
     float viewmodel_fovy_deg   = 54.0f;
-    float mouse_sens_deg_per_px = 0.11f;
+    float mouse_sens_deg_per_px = 0.11f; // degrees per mouse count (legacy key, still the source of truth)
+    float mouse_dpi             = 800.0f;
+    float mouse_ads_mult        = 1.0f;
+    bool  mouse_invert_y        = false;
     bool  show_hud             = true;
     bool  ads_toggle_mode      = false;
 
@@ -95,17 +99,28 @@ struct SandboxSettings {
     int   range_dummy_pattern  = 1;      // 0 Static, 1 Strafe ADAD, 2 Random Walk
     float range_dummy_speed    = 5.0f;   // m/s
     float range_dummy_jitter   = 0.35f;  // 0..1
-    int   range_dummy_distance = 10;     // 10 / 25 / 50 m
+    int   range_dummy_rows     = 7;      // bitmask: 1 = 10 m, 2 = 25 m, 4 = 50 m
+    int   range_dummy_per_row  = 1;      // 1..3
+    float range_dummy_respawn_s = 1.2f;
     bool  range_dummy_crouch   = false;
     bool  range_dummy_jump     = false;
     bool  range_dummy_hp       = true;
     int   range_dummy_seed     = 1234;
-    bool  range_clear_lane     = true;
+    bool  range_clear_lane     = false;
     int   drill_type           = 0;      // 0 Static Grid, 1 Smooth Track, 2 Vertical Ladder
     int   drill_difficulty     = 1;      // 0 Easy, 1 Standard, 2 Hard
     int   drill_seed           = 1337;
     int   drill_grid_alive     = 3;
     float drill_duration_s     = 30.0f;
+
+    // Weapons (index = sb::WeaponId: 0 Auto Rifle, 1 Battle Rifle, 2 Sniper)
+    int   weapon_selected      = 0;
+    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 60.0f};
+    bool  weapon_auto[kWeaponCount]     = {true, false, false};
+    float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f};
+    float weapon_ads_zoom[kWeaponCount] = {1.3f, 1.4f, 5.0f};
+    float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f};
+    float weapon_ads_sens[kWeaponCount] = {0.65f, 0.80f, 0.22f};
 };
 
 // Serialize/deserialize to/from plain-text INI string or file path.

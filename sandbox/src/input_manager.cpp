@@ -166,6 +166,11 @@ bool InputManager::is_start_held() const {
     return SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_START);
 }
 
+bool InputManager::is_button_held(SDL_GamepadButton b) const {
+    if (!gamepad_) return false;
+    return SDL_GetGamepadButton(gamepad_, b);
+}
+
 bool InputManager::is_back_held() const {
     if (!gamepad_) return false;
     return SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_BACK);

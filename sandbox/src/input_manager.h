@@ -83,6 +83,8 @@ public:
     bool is_start_held() const;
     // Back/Select/View button (Aiming Range drill start/restart)
     bool is_back_held() const;
+    // Any SDL_GamepadButton (weapon cycle on the D-pad)
+    bool is_button_held(SDL_GamepadButton b) const;
 
     // Build current input snapshot with independent KB+Mouse and Gamepad gating.
     InputFrame sample(bool allow_kbm, bool allow_gamepad);

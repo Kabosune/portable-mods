@@ -25,7 +25,8 @@ public:
     bool  hit_confirm_enabled() const;
 
     // Trigger a short punchy gunshot (~105 ms) with slight per-shot pitch randomization.
-    void trigger_gunshot();
+    // pitch / length scale the procedural shot per weapon (1 = original auto rifle).
+    void trigger_gunshot(float pitch = 1.0f, float length = 1.0f);
     // Trigger a crisp high-pitched hit-confirm tick/ping (~36 ms) when enabled.
     void trigger_hit_confirm();
     // Trigger a distinct two-note rising headshot "ding" (~140 ms) when hit-confirm is enabled.
