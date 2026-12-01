@@ -166,6 +166,11 @@ bool InputManager::is_start_held() const {
     return SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_START);
 }
 
+bool InputManager::is_back_held() const {
+    if (!gamepad_) return false;
+    return SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_BACK);
+}
+
 void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
     switch (e.type) {
     case SDL_EVENT_GAMEPAD_ADDED:

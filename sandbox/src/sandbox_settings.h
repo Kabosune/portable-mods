@@ -89,6 +89,23 @@ struct SandboxSettings {
     float reticle_outline_thickness = 1.6f;
     float reticle_color[3]          = {0.16f, 1.00f, 0.37f};
     float reticle_opacity           = 0.95f;
+
+    // Aiming Range strafe dummy & drill mode
+    bool  range_dummy_enabled  = true;
+    int   range_dummy_pattern  = 1;      // 0 Static, 1 Strafe ADAD, 2 Random Walk
+    float range_dummy_speed    = 5.0f;   // m/s
+    float range_dummy_jitter   = 0.35f;  // 0..1
+    int   range_dummy_distance = 10;     // 10 / 25 / 50 m
+    bool  range_dummy_crouch   = false;
+    bool  range_dummy_jump     = false;
+    bool  range_dummy_hp       = true;
+    int   range_dummy_seed     = 1234;
+    bool  range_clear_lane     = true;
+    int   drill_type           = 0;      // 0 Static Grid, 1 Smooth Track, 2 Vertical Ladder
+    int   drill_difficulty     = 1;      // 0 Easy, 1 Standard, 2 Hard
+    int   drill_seed           = 1337;
+    int   drill_grid_alive     = 3;
+    float drill_duration_s     = 30.0f;
 };
 
 // Serialize/deserialize to/from plain-text INI string or file path.

@@ -78,6 +78,7 @@ Capture headless/automated visual verification screenshots:
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |
 | `V` | — | Cycle FPV / Chase / LOS camera |
 | `R` | Reset player to active teleport | Repair & reset drone upright to launch pad |
+| `G` / `Gamepad Back` | Start / restart the selected Aim Drill (teleports to the Aiming Range) | — |
 | `Tab` / `Esc` / `Gamepad Start` | Unlock mouse & toggle Tuning Panel (gamepad bypasses menu by default) | Unlock mouse & toggle Tuning Panel (gamepad bypasses menu by default) |
 | `F11` / `Alt+Enter` | Toggle borderless desktop fullscreen (desktop launches fullscreen; choice is saved) | Toggle borderless desktop fullscreen |
 | `F8` | Toggle `libfpv` native overlay (OSD, camera, rates) | Toggle `libfpv` native overlay (OSD, camera, rates) |
@@ -105,6 +106,42 @@ Capture headless/automated visual verification screenshots:
 - `--screenshot <path.png>` — Save the final frame as PNG when `--smoke-frames` completes
 - `--fpv-data-dir <dir>` — Custom writable data directory for `libfpv`
 - `--touch-ui` — Preview mobile touch controls overlay & touch-scaled ImGui layout on desktop
+- `--dummy on|off` — Enable/disable the Aiming Range strafe dummy
+- `--dummy-pattern static|strafe|walk` / `--dummy-dist 10|25|50` / `--dummy-seed <N>` — Dummy movement, lane distance, RNG seed
+- `--drill grid|track|ladder` — Auto-start an Aim Drill (with `--drill-difficulty easy|standard|hard`, `--drill-duration <s>`, `--drill-seed <N>`)
+- `--range-bot head|body|drill` — Scripted aim + fire at the dummy's head/chest or at drill targets (for repeatable smoke captures; CSV rows are tagged `input_device=bot`)
+- `--ui-focus range|drills` — Scroll the Sandbox tab to the strafe-dummy or drill section (use with `--ui-open --ui-tab sandbox`)
+
+---
+
+## Aiming Range: Strafe Dummy & Aim Drills
+
+The Aiming Range (`--teleport aim`) keeps its 8 static box targets and 3 sine-wave movers, and adds:
+
+**Strafe dummy** — an original, box-built ~1.78 m mannequin (head, neck, chest, abdomen, pelvis, arms, legs) whose hitboxes match the visible body. The head is deliberately small, as in competitive FPS hitboxes.
+- **Hit zones:** Head / Upper Body (neck, chest, abdomen) / Lower & Limbs (pelvis, arms, legs). Each zone's hits are tracked separately and shown in the HUD badge and the Sandbox tab. Headshots get a gold X marker, a `HEADSHOT` tag, a red head flash and a distinct two-note "ding". Body hits keep the classic red X and tick.
+- **Damage (optional, on by default):** 100 HP, 30 per round × head 4.0 / upper 1.0 / limbs 0.75, 1.2 s respawn, with time-to-kill (first damage → kill) and best TTK. A floating HP bar shows over the dummy. All values are tunable under **Damage Model**.
+- **Movement:** `Static`, `Strafe (ADAD)` or `Random Walk`. The dummy accelerates and decelerates at a capped rate (32 m/s² by default, so counter-strafes take about 0.15 s), up to a configurable max speed (5 m/s by default). Strafe lengths, direction changes, brief counter-strafe stops and occasional fake-outs are drawn from a seeded RNG, and **Reaction Jitter** controls how much they vary. Optional crouch spam and jump strafes. The same seed always replays the same path.
+- **Lanes:** 10 / 25 / 50 m from the firing line. **Clear Lane** hides the classic targets that sit in front of or level with the dummy's row, so they don't block it. They stay in the map and come back when the dummy is turned off.
+- Hit testing uses the dummy's yaw-oriented per-part boxes. The dummy is stepped on a fixed 120 Hz range clock, not on render frames.
+
+**Aim Drills** (Sandbox tab → *Aim Drills*, or press `G` / gamepad `Back`): timed scenarios. Starting a drill teleports you to the firing line, hides the classic targets and the dummy, and runs a 2 s countdown.
+| Drill | What it trains | Scoring |
+| :--- | :--- | :--- |
+| **Static Grid** | 1–5 targets alive (3 by default) on a 5×3 grid; each kill respawns one in a random free cell | kills × accuracy % |
+| **Smooth Track** | One target on a predictable sine/Lissajous path at a set peak angular speed | on-target % × 10 |
+| **Vertical Ladder** | One target at a time, alternating high/low around the layout center (tests vertical / gyro vertical scale) | kills × accuracy % |
+
+- Target size and spacing are set in **angular degrees from the eye** (Easy / Standard / Hard presets), so they don't depend on FOV or render distance. Low targets move closer so they stay above the floor without changing their angular size.
+- Runs are repeatable: spawns come from a fixed seed (`Drill Seed`, default 1337).
+- **Metrics:** hits, shots, accuracy, kills, time-to-target (spawn → crosshair first on target), time-to-kill, on-target %, and overshoot / undershoot split into horizontal and vertical. An overshoot is a flick that passes beyond the target's far edge. An undershoot is a flick that stops (< 15°/s) short of the target.
+- When a run ends, a **summary panel** shows these metrics and the **personal best** for that drill and difficulty. Each run is appended to `aim_drills.csv`, which is gitignored and lives in the same writable data dir as `sandbox_settings.ini`. Each row includes a snapshot of the active input settings: dominant input device (kbm / gamepad / touch, `+gyro`), movement and aim presets, FOV, mouse sensitivity, `weighty-aim` curve, sensitivity, vertical scale, deadzones and full-stick rate, gyro mode, space and sensitivity, and touch preset and look sensitivity, so you can A/B compare settings in a spreadsheet. Personal bests are re-read from the CSV at launch.
+
+```powershell
+# Dummy capture: headshot kill on the strafing dummy, then a finished drill summary
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 8 --teleport aim --dummy-pattern strafe --range-bot head --screenshot sandbox/build/verify_dummy_headshot.png
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 520 --drill grid --drill-duration 6 --range-bot drill --screenshot sandbox/build/verify_drill_summary.png
+```
 
 ---
 
@@ -116,7 +153,7 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ## Local Settings Persistence
 
-Click **Save Settings** in the `Sandbox` tab to write your local preferences (fullscreen, RPM, fire mode, gun audio volume/mute, hit-confirm sound, FOV, controller menu bypass, `weighty-aim` deadzones/curve, and active presets) to `sandbox_settings.ini` beside the executable. The file is listed in `.gitignore` and auto-loads on interactive launch. The desktop sandbox launches in borderless desktop fullscreen by default (fresh install or no `fullscreen` key); toggling with `F11` / `Alt+Enter` / the checkbox immediately writes just `fullscreen=0|1` to the ini (other saved values untouched), so a player who switches to windowed stays windowed. **Gyro Mode** (`wa_gyro_mode`: Off / Always On / While Aiming) and **Flick Stick** on/off (`wa_flick_enabled`) are remembered the same way: the moment the player changes them, just those keys (plus the last fullscreen choice) are rewritten. One-run CLI overrides such as `--windowed` or `--flick-stick` are never saved. Reset Gyro Tuning keeps the mode.
+Click **Save Settings** in the `Sandbox` tab to write your local preferences (fullscreen, RPM, fire mode, gun audio volume/mute, hit-confirm sound, FOV, controller menu bypass, `weighty-aim` deadzones/curve, and active presets, and Aiming Range dummy/drill/weapon options) to `sandbox_settings.ini` beside the executable. The file is listed in `.gitignore` and auto-loads on interactive launch. The desktop sandbox launches in borderless desktop fullscreen by default (fresh install or no `fullscreen` key); toggling with `F11` / `Alt+Enter` / the checkbox immediately writes just `fullscreen=0|1` to the ini (other saved values untouched), so a player who switches to windowed stays windowed. **Gyro Mode** (`wa_gyro_mode`: Off / Always On / While Aiming) and **Flick Stick** on/off (`wa_flick_enabled`) are remembered the same way: the moment the player changes them, just those keys (plus the last fullscreen choice) are rewritten. One-run CLI overrides such as `--windowed` or `--flick-stick` are never saved. Reset Gyro Tuning keeps the mode.
 
 ---
 

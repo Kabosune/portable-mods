@@ -1,0 +1,357 @@
+#include "range_dummy.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace sb {
+
+const char* dummy_zone_name(DummyZone z) {
+    switch (z) {
+    case DummyZone::Head:       return "Head";
+    case DummyZone::UpperBody:  return "Upper Body";
+    case DummyZone::LowerLimbs: return "Lower/Limbs";
+    default:                    return "?";
+    }
+}
+
+const char* dummy_pattern_name(DummyPattern p) {
+    switch (p) {
+    case DummyPattern::Static:     return "Static";
+    case DummyPattern::StrafeADAD: return "Strafe (ADAD)";
+    case DummyPattern::RandomWalk: return "Random Walk";
+    default:                       return "?";
+    }
+}
+
+const std::vector<DummyPart>& dummy_parts() {
+    // Adult ~1.78 m mannequin. Local space: feet at origin, facing -Y, +Z up. Small head relative
+    // to the body (head ~0.25 m tall, shoulders ~0.6 m wide incl. arms), like competitive FPS hitboxes.
+    static const Vec3 kHead{0.90f, 0.86f, 0.78f};
+    static const Vec3 kNeck{0.55f, 0.52f, 0.48f};
+    static const Vec3 kTorso{0.93f, 0.52f, 0.17f};
+    static const Vec3 kAbdomen{0.80f, 0.44f, 0.15f};
+    static const Vec3 kPelvis{0.30f, 0.33f, 0.38f};
+    static const Vec3 kLimb{0.36f, 0.39f, 0.44f};
+    static const Vec3 kLimbDark{0.27f, 0.29f, 0.33f};
+    static const std::vector<DummyPart> parts = {
+        {"head",       { 0.000f,  0.000f, 1.655f}, {0.095f, 0.105f, 0.125f}, DummyZone::Head,       kHead},
+        {"neck",       { 0.000f,  0.000f, 1.490f}, {0.055f, 0.055f, 0.045f}, DummyZone::UpperBody,  kNeck},
+        {"chest",      { 0.000f,  0.000f, 1.300f}, {0.190f, 0.110f, 0.150f}, DummyZone::UpperBody,  kTorso},
+        {"abdomen",    { 0.000f,  0.000f, 1.050f}, {0.160f, 0.100f, 0.100f}, DummyZone::UpperBody,  kAbdomen},
+        {"pelvis",     { 0.000f,  0.000f, 0.880f}, {0.170f, 0.100f, 0.070f}, DummyZone::LowerLimbs, kPelvis},
+        {"upper_arm_l",{-0.245f,  0.000f, 1.270f}, {0.050f, 0.055f, 0.160f}, DummyZone::LowerLimbs, kLimb},
+        {"upper_arm_r",{ 0.245f,  0.000f, 1.270f}, {0.050f, 0.055f, 0.160f}, DummyZone::LowerLimbs, kLimb},
+        {"forearm_l",  {-0.250f, -0.040f, 0.970f}, {0.045f, 0.050f, 0.150f}, DummyZone::LowerLimbs, kLimbDark},
+        {"forearm_r",  { 0.250f, -0.040f, 0.970f}, {0.045f, 0.050f, 0.150f}, DummyZone::LowerLimbs, kLimbDark},
+        {"thigh_l",    {-0.095f,  0.000f, 0.600f}, {0.080f, 0.085f, 0.210f}, DummyZone::LowerLimbs, kLimb},
+        {"thigh_r",    { 0.095f,  0.000f, 0.600f}, {0.080f, 0.085f, 0.210f}, DummyZone::LowerLimbs, kLimb},
+        {"shin_l",     {-0.095f,  0.010f, 0.200f}, {0.060f, 0.070f, 0.200f}, DummyZone::LowerLimbs, kLimbDark},
+        {"shin_r",     { 0.095f,  0.010f, 0.200f}, {0.060f, 0.070f, 0.200f}, DummyZone::LowerLimbs, kLimbDark},
+    };
+    return parts;
+}
+
+Vec3 StrafeDummy::lane_center_for_distance(int distance_m) {
+    return {0.0f, 14.0f + static_cast<float>(distance_m), 0.0f};
+}
+
+void StrafeDummy::reset() {
+    rng_.reseed(cfg.seed);
+    lane_center_ = lane_center_for_distance(cfg.distance_m);
+    feet_ = lane_center_;
+    vel_ = {};
+    wish_ = {};
+    dir_ = 1;
+    leg_timer_ = 0.0f;
+    crouch_ = crouch_target_ = 0.0f;
+    jump_z_ = jump_vz_ = 0.0f;
+    hp_ = cfg.max_hp;
+    respawn_timer_ = 0.0f;
+    first_dmg_time_ = -1.0f;
+    sim_time_ = 0.0f;
+    flash_timer_ = 0.0f;
+    flash_kill_ = false;
+}
+
+float StrafeDummy::zone_mult(DummyZone z) const {
+    switch (z) {
+    case DummyZone::Head:      return cfg.head_mult;
+    case DummyZone::UpperBody: return cfg.upper_mult;
+    default:                   return cfg.limb_mult;
+    }
+}
+
+void StrafeDummy::choose_next_leg(bool force_flip) {
+    const float jit = std::clamp(cfg.jitter, 0.0f, 1.0f);
+    const float hw  = std::max(0.5f, cfg.lane_half_width);
+    const bool  was_moving = (wish_.x != 0.0f || wish_.y != 0.0f);
+
+    if (cfg.pattern == DummyPattern::RandomWalk) {
+        const float u_stop = rng_.uniform();
+        const float ang    = rng_.range(0.0f, 2.0f * kPi);
+        const float len    = rng_.range(0.40f, 1.40f) * (1.0f + jit * rng_.range(-0.4f, 0.4f));
+        if (!force_flip && was_moving && u_stop < 0.25f * jit) {
+            wish_ = {};
+            leg_timer_ = rng_.range(0.10f, 0.35f);
+            return;
+        }
+        Vec3 w{std::cos(ang), std::sin(ang), 0.0f};
+        const Vec3 to_c = lane_center_ - feet_;
+        const bool out_x = std::fabs(to_c.x) > hw * 0.8f;
+        const bool out_y = std::fabs(to_c.y) > 2.0f;
+        if (force_flip || out_x || out_y) {
+            // Steer back toward the lane center with a random spread
+            const float base = std::atan2(to_c.y, to_c.x);
+            const float a2 = base + (ang / kPi - 1.0f) * 0.6f;
+            w = {std::cos(a2), std::sin(a2), 0.0f};
+        }
+        wish_ = w;
+        leg_timer_ = std::max(0.15f, len);
+    } else {
+        // StrafeADAD (Static never calls this)
+        if (force_flip) {
+            dir_ = (feet_.x > lane_center_.x) ? -1 : 1;
+            leg_timer_ = rng_.range(cfg.strafe_min_s, cfg.strafe_max_s);
+        } else {
+            const float u_stop = rng_.uniform();
+            const float u_fake = rng_.uniform();
+            const float base   = rng_.range(cfg.strafe_min_s, std::max(cfg.strafe_min_s, cfg.strafe_max_s));
+            const float spread = rng_.range(-0.45f, 0.45f);
+            if (was_moving && u_stop < 0.30f * jit) {
+                // Brief counter-strafe stop ("peek and hold"), the classic shoot-window
+                wish_ = {};
+                leg_timer_ = rng_.range(0.10f, 0.28f) * (0.6f + jit);
+                return;
+            }
+            if (u_fake >= 0.18f * jit) dir_ = -dir_; // occasionally keep going (fake-out)
+            leg_timer_ = std::max(0.12f, base * (1.0f + jit * spread));
+        }
+        wish_ = {static_cast<float>(dir_), 0.0f, 0.0f};
+    }
+
+    // Optional stance changes on each new movement leg (consume RNG unconditionally for repeatability)
+    const float u_crouch = rng_.uniform();
+    const float u_jump   = rng_.uniform();
+    if (cfg.crouch) {
+        if (u_crouch < 0.35f) crouch_target_ = (crouch_target_ > 0.5f) ? 0.0f : 1.0f;
+    } else {
+        crouch_target_ = 0.0f;
+    }
+    if (cfg.jump && jump_z_ <= 0.0f && jump_vz_ <= 0.0f && u_jump < 0.25f) {
+        jump_vz_ = 3.4f; // ~0.6 m hop
+    }
+}
+
+void StrafeDummy::step(float dt, Vec3 viewer_pos) {
+    if (dt <= 0.0f) return;
+    sim_time_ += dt;
+    flash_timer_ = std::max(0.0f, flash_timer_ - dt);
+    if (!cfg.enabled) return;
+
+    lane_center_ = lane_center_for_distance(cfg.distance_m);
+    const float hw = std::max(0.5f, cfg.lane_half_width);
+
+    if (cfg.hp_enabled && hp_ <= 0.0f) {
+        respawn_timer_ -= dt;
+        if (respawn_timer_ <= 0.0f) {
+            hp_ = cfg.max_hp;
+            respawn_timer_ = 0.0f;
+            first_dmg_time_ = -1.0f;
+            const float rx = (cfg.pattern == DummyPattern::Static) ? 0.0f : rng_.range(-0.5f, 0.5f) * hw;
+            feet_ = lane_center_ + Vec3{rx, 0.0f, 0.0f};
+            vel_ = {};
+            wish_ = {};
+            leg_timer_ = 0.0f;
+            jump_z_ = jump_vz_ = 0.0f;
+        }
+        return;
+    }
+    if (!cfg.hp_enabled && hp_ <= 0.0f) hp_ = cfg.max_hp;
+
+    // Snap into the lane when the distance preset changes
+    if (std::fabs(feet_.y - lane_center_.y) > 3.5f) {
+        feet_ = lane_center_;
+        vel_ = {};
+    }
+
+    if (cfg.pattern == DummyPattern::Static) {
+        wish_ = {};
+        vel_ = {};
+        feet_.x += (lane_center_.x - feet_.x) * std::min(1.0f, dt * 8.0f);
+        feet_.y += (lane_center_.y - feet_.y) * std::min(1.0f, dt * 8.0f);
+        crouch_target_ = 0.0f;
+    } else {
+        leg_timer_ -= dt;
+        if (leg_timer_ <= 0.0f) {
+            choose_next_leg(false);
+        } else if (cfg.pattern == DummyPattern::StrafeADAD) {
+            const float off = feet_.x - lane_center_.x;
+            if ((off > hw && dir_ > 0) || (off < -hw && dir_ < 0)) choose_next_leg(true);
+        } else {
+            const Vec3 off = feet_ - lane_center_;
+            if ((std::fabs(off.x) > hw && off.x * wish_.x > 0.0f) || (std::fabs(off.y) > 2.5f && off.y * wish_.y > 0.0f)) {
+                choose_next_leg(true);
+            }
+        }
+        if (cfg.pattern == DummyPattern::StrafeADAD) {
+            // Drift back onto the lane line if a previous random walk left us off it
+            feet_.y += (lane_center_.y - feet_.y) * std::min(1.0f, dt * 2.0f);
+        }
+    }
+
+    // Player-like acceleration toward wish velocity (deceleration uses the same rate => counter-strafe)
+    const float speed = std::max(0.0f, cfg.max_speed_mps) * (1.0f - 0.45f * crouch_);
+    const Vec3 target_v = wish_ * speed;
+    const Vec3 dv = target_v - vel_;
+    const float dv_len = length(dv);
+    const float max_dv = std::max(0.1f, cfg.accel_mps2) * dt;
+    if (dv_len <= max_dv) vel_ = target_v;
+    else vel_ = vel_ + dv * (max_dv / dv_len);
+    vel_.z = 0.0f;
+    feet_ = feet_ + vel_ * dt;
+    feet_.x = std::clamp(feet_.x, lane_center_.x - hw - 0.6f, lane_center_.x + hw + 0.6f);
+    feet_.y = std::clamp(feet_.y, lane_center_.y - 3.0f, lane_center_.y + 3.0f);
+
+    // Crouch blend & jump arc
+    const float crouch_rate = 7.0f * dt;
+    crouch_ += std::clamp(crouch_target_ - crouch_, -crouch_rate, crouch_rate);
+    if (jump_z_ > 0.0f || jump_vz_ > 0.0f) {
+        jump_vz_ -= 9.81f * dt;
+        jump_z_ += jump_vz_ * dt;
+        if (jump_z_ <= 0.0f) {
+            jump_z_ = 0.0f;
+            jump_vz_ = 0.0f;
+        }
+    }
+    feet_.z = lane_center_.z + jump_z_;
+
+    // Face the shooter (local -Y -> direction to viewer)
+    const Vec3 d = viewer_pos - feet_;
+    if (d.x * d.x + d.y * d.y > 1e-4f) yaw_ = std::atan2(d.x, -d.y);
+}
+
+void StrafeDummy::part_world_box(int idx, Vec3& center, Vec3& half) const {
+    const auto& parts = dummy_parts();
+    const DummyPart& p = parts[static_cast<size_t>(std::clamp(idx, 0, static_cast<int>(parts.size()) - 1))];
+    const float zs = 1.0f - 0.32f * std::clamp(crouch_, 0.0f, 1.0f);
+    const float c = std::cos(yaw_);
+    const float s = std::sin(yaw_);
+    const Vec3 local{p.center.x, p.center.y, p.center.z * zs};
+    center = {
+        feet_.x + local.x * c - local.y * s,
+        feet_.y + local.x * s + local.y * c,
+        feet_.z + local.z,
+    };
+    half = {p.half.x, p.half.y, (p.zone == DummyZone::Head) ? p.half.z : p.half.z * zs};
+}
+
+Vec3 StrafeDummy::zone_aim_point(DummyZone z) const {
+    const int idx = (z == DummyZone::Head) ? 0 : (z == DummyZone::UpperBody ? 2 : 9);
+    Vec3 c{}, h{};
+    part_world_box(idx, c, h);
+    return c;
+}
+
+DummyHit StrafeDummy::raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const {
+    DummyHit best{};
+    if (!active()) return best;
+    float best_t = max_dist;
+    const int n = static_cast<int>(dummy_parts().size());
+    for (int i = 0; i < n; ++i) {
+        Vec3 c{}, h{};
+        part_world_box(i, c, h);
+        float t = 0.0f;
+        if (ray_yaw_box_intersect(origin, dir_unit, best_t, c, h, yaw_, t)) {
+            best_t = t;
+            best.hit = true;
+            best.distance = t;
+            best.point = origin + dir_unit * t;
+            best.zone = dummy_parts()[static_cast<size_t>(i)].zone;
+            best.part = i;
+        }
+    }
+    return best;
+}
+
+DummyShotResult StrafeDummy::apply_hit(const DummyHit& hit) {
+    DummyShotResult r{};
+    if (!hit.hit || !active()) return r;
+    r.hit = true;
+    r.zone = hit.zone;
+    r.damage = cfg.base_damage * zone_mult(hit.zone);
+    stats.zone_hits[static_cast<int>(hit.zone)]++;
+    stats.damage += r.damage;
+    flash_timer_ = 0.25f;
+    flash_zone_ = hit.zone;
+    flash_kill_ = false;
+
+    if (cfg.hp_enabled) {
+        if (first_dmg_time_ < 0.0f) first_dmg_time_ = sim_time_;
+        hp_ -= r.damage;
+        if (hp_ <= 0.0f) {
+            hp_ = 0.0f;
+            r.killed = true;
+            r.ttk_s = sim_time_ - first_dmg_time_;
+            stats.kills++;
+            stats.last_ttk_s = r.ttk_s;
+            if (stats.kills == 1 || r.ttk_s < stats.best_ttk_s) stats.best_ttk_s = r.ttk_s;
+            respawn_timer_ = std::max(0.0f, cfg.respawn_s);
+            first_dmg_time_ = -1.0f;
+            flash_kill_ = true;
+        }
+    }
+    return r;
+}
+
+void StrafeDummy::append_render_boxes(std::vector<RenderBox>& out) const {
+    if (!cfg.enabled) return;
+    // Dead: keep drawing the killing-blow flash briefly (not hittable), then hide until respawn
+    const bool dying = !alive();
+    if (dying && flash_timer_ <= 0.0f) return;
+    const auto& parts = dummy_parts();
+    const float f = std::clamp(flash_timer_ / 0.25f, 0.0f, 1.0f);
+    const Vec3 head_flash{1.0f, 0.22f, 0.16f};
+    const Vec3 body_flash{1.0f, 0.97f, 0.70f};
+    for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
+        RenderBox b{};
+        part_world_box(i, b.center, b.half);
+        b.yaw_rad = yaw_;
+        b.color = parts[static_cast<size_t>(i)].color;
+        const bool flash_part = f > 0.0f && (parts[static_cast<size_t>(i)].zone == flash_zone_ ||
+                                             flash_zone_ == DummyZone::Head || flash_kill_);
+        if (flash_part) {
+            const Vec3 fc = (flash_zone_ == DummyZone::Head) ? head_flash : body_flash;
+            const float k = (parts[static_cast<size_t>(i)].zone == flash_zone_) ? f : f * (flash_kill_ ? 0.7f : 0.35f);
+            b.color = b.color * (1.0f - k) + fc * k;
+            b.emissive = k * 0.9f;
+        }
+        out.push_back(b);
+    }
+
+    // Floating HP bar above the head (faces the shooter)
+    if (cfg.hp_enabled && !dying) {
+        const float frac = std::clamp(hp_ / std::max(1.0f, cfg.max_hp), 0.0f, 1.0f);
+        Vec3 hc{}, hh{};
+        part_world_box(0, hc, hh);
+        const float top = hc.z + hh.z + 0.16f;
+        const float full_w = 0.32f;
+        RenderBox bg{};
+        bg.center = {feet_.x, feet_.y, top};
+        bg.half = {full_w + 0.015f, 0.01f, 0.035f};
+        bg.yaw_rad = yaw_;
+        bg.color = {0.08f, 0.09f, 0.11f};
+        out.push_back(bg);
+        RenderBox fg = bg;
+        const float w = full_w * frac;
+        const float c = std::cos(yaw_);
+        const float s = std::sin(yaw_);
+        const float lx = -full_w + w; // left-aligned bar (local -X), nudged toward the viewer (local -Y)
+        fg.center = {feet_.x + lx * c - (-0.02f) * s, feet_.y + lx * s + (-0.02f) * c, top};
+        fg.half = {std::max(0.005f, w), 0.012f, 0.025f};
+        fg.color = Vec3{0.95f, 0.22f, 0.18f} * (1.0f - frac) + Vec3{0.25f, 0.92f, 0.38f} * frac;
+        fg.emissive = 0.55f;
+        out.push_back(fg);
+    }
+}
+
+} // namespace sb

@@ -169,6 +169,8 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(sandbox_sim STATIC
   src/gym_map.cpp
+  src/range_dummy.cpp
+  src/aim_drills.cpp
   src/physics_world.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp

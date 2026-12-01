@@ -1,6 +1,8 @@
 #include "control_helpers.h"
+#include "aim_drills.h"
 #include "gym_map.h"
 #include "physics_world.h"
+#include "range_dummy.h"
 #include "sandbox_settings.h"
 #include "shader_preamble.h"
 #include "touch_input_adapter.h"
@@ -14,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -1386,6 +1389,361 @@ static void test_android_gles3_shaders_sensors_and_touch() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Aiming Range: strafe dummy zone hitboxes + drill scoring / seeded spawns / CSV
+// ---------------------------------------------------------------------------
+static sb::Vec3 drill_dir_deg(float yaw_deg, float pitch_deg) {
+    const float y = yaw_deg * sb::kDegToRad;
+    const float p = pitch_deg * sb::kDegToRad;
+    return {std::cos(p) * std::sin(y), std::cos(p) * std::cos(y), std::sin(p)};
+}
+
+static sb::Vec3 drill_target_dir(const sb::DrillSession& s, const sb::DrillTarget& t, sb::Vec3 eye) {
+    sb::Vec3 c{}, h{};
+    float yaw = 0.0f;
+    s.target_world_box(t, c, h, yaw);
+    return sb::normalize(c - eye);
+}
+
+static void test_range_strafe_dummy() {
+    using namespace sb;
+    // 1. Human proportions
+    const auto& parts = dummy_parts();
+    float top = 0.0f, bottom = 10.0f;
+    int zone_counts[3] = {0, 0, 0};
+    for (const auto& p : parts) {
+        top = std::max(top, p.center.z + p.half.z);
+        bottom = std::min(bottom, p.center.z - p.half.z);
+        zone_counts[static_cast<int>(p.zone)]++;
+    }
+    CHECK(parts.size() == 13 && std::fabs(top - kDummyStandHeight) < 0.01f && bottom < 0.02f,
+          "Dummy mannequin is ~1.78 m tall, standing on the floor, built from 13 parts");
+    CHECK(zone_counts[0] == 1 && zone_counts[1] == 3 && zone_counts[2] == 9,
+          "Dummy parts map to head (1) / upper body (3) / lower body & limbs (9) zones");
+    const float head_w = parts[0].half.x * 2.0f, chest_w = parts[2].half.x * 2.0f;
+    const float head_h = parts[0].half.z * 2.0f;
+    CHECK(head_w < chest_w * 0.6f && head_h / kDummyStandHeight < 0.16f,
+          "Dummy head hitbox is small relative to the body (competitive-FPS proportions)");
+
+    // 2. Zone hit test (static, facing the firing line)
+    StrafeDummy d{};
+    d.cfg.pattern = DummyPattern::Static;
+    d.cfg.distance_m = 10;
+    d.reset();
+    const Vec3 viewer{0.0f, 14.0f, 1.6f};
+    for (int i = 0; i < 120; ++i) d.step(1.0f / 120.0f, viewer);
+    CHECK(std::fabs(d.feet_pos().y - 24.0f) < 1e-3f && std::fabs(d.yaw_rad()) < 1e-3f,
+          "Static dummy stands in the 10 m lane (Y=24) facing the firing line");
+    const Vec3 fwd{0.0f, 1.0f, 0.0f};
+    const DummyHit h_head = d.raycast({0.0f, 14.0f, 1.655f}, fwd, 100.0f);
+    const DummyHit h_chest = d.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f);
+    const DummyHit h_leg = d.raycast({0.095f, 14.0f, 0.60f}, fwd, 100.0f);
+    const DummyHit h_arm = d.raycast({0.245f, 14.0f, 1.27f}, fwd, 100.0f);
+    const DummyHit h_gap = d.raycast({0.0f, 14.0f, 0.30f}, fwd, 100.0f);
+    const DummyHit h_over = d.raycast({0.0f, 14.0f, 1.85f}, fwd, 100.0f);
+    CHECK(h_head.hit && h_head.zone == DummyZone::Head && std::fabs(h_head.distance - (10.0f - 0.105f)) < 0.01f,
+          "Ray at head height hits the Head zone at the correct distance");
+    CHECK(h_chest.hit && h_chest.zone == DummyZone::UpperBody, "Ray at chest height hits the Upper Body zone");
+    CHECK(h_leg.hit && h_leg.zone == DummyZone::LowerLimbs, "Ray at thigh height hits the Lower/Limbs zone");
+    CHECK(h_arm.hit && h_arm.zone == DummyZone::LowerLimbs, "Ray through the upper arm hits the Lower/Limbs zone");
+    CHECK(!h_gap.hit && !h_over.hit, "Rays between the legs and above the head miss the dummy");
+
+    // 3. Oriented hitboxes: rotate 90 deg and shoot from the side
+    d.debug_set_state({0.0f, 24.0f, 0.0f}, 0.5f * kPi);
+    const DummyHit side_arm = d.raycast({-5.0f, 24.245f, 1.27f}, {1.0f, 0.0f, 0.0f}, 20.0f);
+    const DummyHit side_miss = d.raycast({-5.0f, 24.31f, 1.30f}, {1.0f, 0.0f, 0.0f}, 20.0f);
+    d.debug_set_state({0.0f, 24.0f, 0.0f}, 0.0f);
+    const DummyHit unrot_arm = d.raycast({-5.0f, 24.245f, 1.27f}, {1.0f, 0.0f, 0.0f}, 20.0f);
+    CHECK(side_arm.hit && side_arm.zone == DummyZone::LowerLimbs && !side_miss.hit && !unrot_arm.hit,
+          "Dummy hitboxes follow the dummy's yaw (oriented boxes, not world AABBs)");
+
+    // 4. Damage model: head x4 kills from 100 HP; body 30; respawn after delay
+    StrafeDummy k{};
+    k.cfg.pattern = DummyPattern::Static;
+    k.reset();
+    for (int i = 0; i < 10; ++i) k.step(1.0f / 120.0f, viewer);
+    DummyShotResult rb = k.apply_hit(k.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f));
+    CHECK(rb.hit && !rb.killed && std::fabs(rb.damage - 30.0f) < 1e-3f && std::fabs(k.hp() - 70.0f) < 1e-3f,
+          "Upper-body hit deals base damage (30) and leaves the dummy alive");
+    for (int i = 0; i < 24; ++i) k.step(1.0f / 120.0f, viewer); // 0.2 s later
+    DummyShotResult rh = k.apply_hit(k.raycast({0.0f, 14.0f, 1.655f}, fwd, 100.0f));
+    CHECK(rh.hit && rh.killed && rh.zone == DummyZone::Head && std::fabs(rh.ttk_s - 0.2f) < 0.01f &&
+          k.stats.kills == 1 && k.stats.zone_hits[0] == 1 && k.stats.zone_hits[1] == 1,
+          "Headshot (x4) kills, records TTK from first damage, and tracks per-zone hits");
+    CHECK(!k.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f).hit, "Dead dummy is not hittable while respawning");
+    for (int i = 0; i < 150; ++i) k.step(1.0f / 120.0f, viewer); // 1.25 s
+    CHECK(k.alive() && std::fabs(k.hp() - k.cfg.max_hp) < 1e-3f && k.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f).hit,
+          "Dummy respawns with full HP after the respawn delay");
+
+    // 5. ADAD strafe realism: capped speed, capped acceleration, many direction changes, stays in lane
+    StrafeDummy s{};
+    s.cfg.pattern = DummyPattern::StrafeADAD;
+    s.cfg.max_speed_mps = 5.0f;
+    s.cfg.accel_mps2 = 32.0f;
+    s.cfg.seed = 77u;
+    s.reset();
+    const float dt = 1.0f / 120.0f;
+    float max_speed = 0.0f, max_dv = 0.0f, max_off = 0.0f;
+    int flips = 0;
+    float prev_vx = 0.0f;
+    int prev_sign = 0;
+    for (int i = 0; i < 120 * 10; ++i) {
+        s.step(dt, viewer);
+        const Vec3 v = s.velocity();
+        max_speed = std::max(max_speed, length(v));
+        max_dv = std::max(max_dv, std::fabs(v.x - prev_vx));
+        max_off = std::max(max_off, std::fabs(s.feet_pos().x));
+        const int sign = (v.x > 0.5f) ? 1 : (v.x < -0.5f ? -1 : 0);
+        if (sign != 0 && prev_sign != 0 && sign != prev_sign) flips++;
+        if (sign != 0) prev_sign = sign;
+        prev_vx = v.x;
+    }
+    CHECK(max_speed <= 5.0f + 1e-3f && max_speed > 4.5f, "Strafe dummy reaches but never exceeds the configured max speed");
+    CHECK(max_dv <= 32.0f * dt + 1e-3f, "Strafe dummy accelerates/decelerates at a finite player-like rate (no instant reversals)");
+    CHECK(flips >= 8, "Strafe dummy changes direction repeatedly (ADAD) over 10 s");
+    CHECK(max_off <= s.cfg.lane_half_width + 0.6f + 1e-3f, "Strafe dummy stays inside its lane");
+
+    // 6. Seeded repeatability + sim-time hit testing on a moving dummy
+    StrafeDummy a{}, b{}, c{};
+    a.cfg.seed = b.cfg.seed = 4242u;
+    c.cfg.seed = 99u;
+    a.reset(); b.reset(); c.reset();
+    for (int i = 0; i < 600; ++i) { a.step(dt, viewer); b.step(dt, viewer); c.step(dt, viewer); }
+    CHECK(std::fabs(a.feet_pos().x - b.feet_pos().x) < 1e-6f && std::fabs(a.velocity().x - b.velocity().x) < 1e-6f,
+          "Same dummy seed reproduces the exact same strafe path");
+    CHECK(std::fabs(a.feet_pos().x - c.feet_pos().x) > 1e-3f || std::fabs(a.velocity().x - c.velocity().x) > 1e-3f,
+          "Different dummy seeds produce different strafe paths");
+    const Vec3 chest = a.zone_aim_point(DummyZone::UpperBody);
+    const Vec3 to_chest = normalize(chest - viewer);
+    CHECK(a.raycast(viewer, to_chest, 100.0f).hit, "Ray aimed at the moving dummy's current chest position hits");
+    // Advance until the dummy has strafed clear of the stale aim line (bounded), then the stale ray must miss
+    const float x_before = a.feet_pos().x;
+    int guard = 0;
+    while (std::fabs(a.feet_pos().x - x_before) < 0.7f && guard++ < 120 * 5) a.step(dt, viewer);
+    CHECK(std::fabs(a.feet_pos().x - x_before) >= 0.7f && !a.raycast(viewer, to_chest, 100.0f).hit,
+          "Stale aim misses once the dummy has strafed away (hitboxes move with sim time)");
+
+    // 7. Random walk + jump/crouch stay finite and in bounds
+    StrafeDummy w{};
+    w.cfg.pattern = DummyPattern::RandomWalk;
+    w.cfg.crouch = true;
+    w.cfg.jump = true;
+    w.reset();
+    bool finite = true, in_box = true;
+    float max_crouch = 0.0f, max_z = 0.0f;
+    for (int i = 0; i < 120 * 8; ++i) {
+        w.step(dt, viewer);
+        const Vec3 p = w.feet_pos();
+        finite = finite && std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+        in_box = in_box && std::fabs(p.x) <= w.cfg.lane_half_width + 0.61f && std::fabs(p.y - 24.0f) <= 3.01f && p.z >= 0.0f;
+        max_crouch = std::max(max_crouch, w.crouch_amount());
+        max_z = std::max(max_z, p.z);
+    }
+    CHECK(finite && in_box && max_crouch > 0.5f && max_z > 0.2f && max_z < 1.0f,
+          "Random-walk dummy with crouch/jump stays finite, in its box, and actually crouches and hops");
+}
+
+static void test_range_drills() {
+    using namespace sb;
+    const Vec3 eye{0.0f, 14.0f, 1.6f};
+    const float dt = 1.0f / 120.0f;
+
+    // 1. Angular target size is preserved regardless of render distance
+    bool ang_ok = true;
+    for (float dist : {8.0f, 12.0f, 25.0f}) {
+        DrillConfig cfg{};
+        cfg.type = DrillType::StaticGrid;
+        cfg.countdown_s = 0.0f;
+        cfg.distance_m = dist;
+        DrillSession s{};
+        s.start(cfg, eye, 0.0f);
+        for (const auto& t : s.targets()) {
+            Vec3 c{}, h{};
+            float yaw = 0.0f;
+            s.target_world_box(t, c, h, yaw);
+            const float ang = 2.0f * std::atan(h.x / length(c - eye)) * kRadToDeg;
+            if (std::fabs(ang - t.size_deg) > 0.02f || c.z - h.z < 0.2f) ang_ok = false;
+        }
+    }
+    CHECK(ang_ok, "Drill target angular size matches the preset at any render distance and stays above the floor");
+    const DrillPreset pe = drill_preset(DrillType::StaticGrid, DrillDifficulty::Easy);
+    const DrillPreset ph = drill_preset(DrillType::StaticGrid, DrillDifficulty::Hard);
+    CHECK(pe.target_deg > ph.target_deg && pe.spacing_deg < ph.spacing_deg, "Easy targets are larger and closer together than Hard");
+
+    // 2. Seeded spawns + perfect-aim bot scoring (Static Grid)
+    auto run_grid = [&](uint32_t seed, std::vector<int>& cells) {
+        DrillConfig cfg{};
+        cfg.type = DrillType::StaticGrid;
+        cfg.seed = seed;
+        cfg.countdown_s = 0.5f;
+        cfg.duration_s = 5.0f;
+        cfg.grid_alive = 3;
+        DrillSession s{};
+        s.start(cfg, eye, 0.0f);
+        Vec3 aim{0.0f, 1.0f, 0.0f};
+        int frames = 0;
+        while (s.active() && frames < 120 * 10) {
+            s.step(dt, eye, aim);
+            if (s.phase() == DrillPhase::Running && (frames % 12) == 0) {
+                for (const auto& t : s.targets()) {
+                    if (!t.alive) continue;
+                    aim = drill_target_dir(s, t, eye);
+                    cells.push_back(t.cell);
+                    s.step(dt, eye, aim);
+                    s.on_shot(eye, aim, 1000.0f);
+                    break;
+                }
+            }
+            frames++;
+        }
+        return s;
+    };
+    std::vector<int> cells_a, cells_b, cells_c;
+    const DrillSession ga = run_grid(1337u, cells_a);
+    const DrillSession gb = run_grid(1337u, cells_b);
+    const DrillSession gc = run_grid(2024u, cells_c);
+    CHECK(ga.phase() == DrillPhase::Finished && ga.summary().valid, "Static Grid drill finishes after its duration with a summary");
+    CHECK(cells_a == cells_b && cells_a.size() > 10, "Same drill seed reproduces the exact spawn sequence");
+    CHECK(cells_a != cells_c, "Different drill seeds produce different spawn sequences");
+    const DrillMetrics& gm = ga.summary().metrics;
+    CHECK(gm.shots == gm.hits && gm.kills == gm.hits && gm.kills > 10 &&
+          ga.summary().score == drill_score(DrillType::StaticGrid, gm) && ga.summary().score == gm.kills * 100,
+          "Perfect-aim grid run: 100% accuracy, score = kills x accuracy");
+    CHECK(gm.ttt_s.size() >= static_cast<size_t>(gm.kills) && gm.ttk_s.size() == static_cast<size_t>(gm.kills) &&
+          gm.mean_ttk_ms() >= gm.mean_ttt_ms() - 1e-3f,
+          "Grid run records time-to-target and time-to-kill for every kill (TTK >= TTT)");
+    CHECK(std::fabs(gm.elapsed_s - 5.0f) < 0.02f, "Countdown does not count toward the drill's run time");
+
+    // 3. Smooth Track: on-target % and score
+    auto run_track = [&](bool follow) {
+        DrillConfig cfg{};
+        cfg.type = DrillType::SmoothTrack;
+        cfg.countdown_s = 0.0f;
+        cfg.duration_s = 4.0f;
+        DrillSession s{};
+        s.start(cfg, eye, 0.0f);
+        Vec3 aim = drill_dir_deg(0.0f, -20.0f);
+        while (s.active()) {
+            if (follow && !s.targets().empty()) aim = drill_target_dir(s, s.targets()[0], eye);
+            s.step(dt, eye, aim);
+        }
+        return s.summary();
+    };
+    const DrillSummary tf = run_track(true);
+    const DrillSummary tm = run_track(false);
+    CHECK(tf.metrics.on_target_pct() > 95.0f && tf.score == drill_score(DrillType::SmoothTrack, tf.metrics) && tf.score > 950,
+          "Smooth Track: following the target scores ~100% on-target");
+    CHECK(tm.metrics.on_target_pct() < 1.0f && tm.score < 10, "Smooth Track: aiming away scores ~0% on-target");
+
+    // 4. Vertical Ladder: alternating high/low + overshoot / undershoot classification
+    DrillConfig lc{};
+    lc.type = DrillType::VerticalLadder;
+    lc.countdown_s = 0.0f;
+    lc.duration_s = 30.0f;
+    DrillSession ls{};
+    ls.start(lc, eye, 0.0f);
+    float aim_deg[2] = {0.0f, 0.0f};
+    auto aim_at = [&](float y, float p) {
+        aim_deg[0] = y;
+        aim_deg[1] = p;
+        ls.step(dt, eye, drill_dir_deg(y, p));
+        ls.step(dt, eye, drill_dir_deg(y, p)); // render-frame sample held over two fixed steps
+    };
+    aim_at(0.0f, 0.0f);
+    const DrillTarget t1 = ls.targets()[0];
+    // Flick 60% past the target, then come back and shoot -> vertical overshoot
+    for (int i = 1; i <= 10; ++i) aim_at(t1.yaw_deg * 1.6f * i / 10.0f, t1.pitch_deg * 1.6f * i / 10.0f);
+    for (int i = 1; i <= 6; ++i) aim_at(t1.yaw_deg * (1.6f - 0.1f * i), t1.pitch_deg * (1.6f - 0.1f * i));
+    ls.on_shot(eye, drill_dir_deg(t1.yaw_deg, t1.pitch_deg), 1000.0f);
+    const DrillTarget t2 = ls.targets()[0];
+    CHECK(ls.metrics().kills == 1 && ls.metrics().overshoot_v == 1 && ls.metrics().overshoot_h == 0 &&
+          ls.metrics().undershoot_v == 0, "Ladder: flicking past a high target counts one vertical overshoot");
+    CHECK((t1.pitch_deg - lc.center_pitch_deg) * (t2.pitch_deg - lc.center_pitch_deg) < 0.0f,
+          "Ladder targets alternate high / low around the layout center");
+    // Stop halfway (hold still > 50 ms), then finish the flick and shoot -> vertical undershoot
+    const float sy = aim_deg[0], sp = aim_deg[1];
+    for (int i = 1; i <= 5; ++i) aim_at(sy + (t2.yaw_deg - sy) * 0.1f * i, sp + (t2.pitch_deg - sp) * 0.1f * i);
+    for (int i = 0; i < 12; ++i) ls.step(dt, eye, drill_dir_deg(aim_deg[0], aim_deg[1]));
+    for (int i = 6; i <= 10; ++i) aim_at(sy + (t2.yaw_deg - sy) * 0.1f * i, sp + (t2.pitch_deg - sp) * 0.1f * i);
+    ls.on_shot(eye, drill_dir_deg(t2.yaw_deg, t2.pitch_deg), 1000.0f);
+    CHECK(ls.metrics().kills == 2 && ls.metrics().undershoot_v == 1 && ls.metrics().overshoot_v == 1,
+          "Ladder: stopping short of a low target counts one vertical undershoot");
+    const int shots_before = ls.metrics().shots;
+    ls.on_shot(eye, drill_dir_deg(60.0f, 30.0f), 1000.0f);
+    CHECK(ls.metrics().shots == shots_before + 1 && ls.metrics().hits == 2 && ls.metrics().accuracy_pct() < 100.0f,
+          "Missed drill shots count toward accuracy");
+    // World occlusion: a wall closer than the target blocks the round
+    const DrillTarget t3 = ls.targets()[0];
+    CHECK(ls.on_shot(eye, drill_dir_deg(t3.yaw_deg, t3.pitch_deg), 1.0f) < 0, "Drill targets behind nearer world geometry are occluded");
+
+    // 5. CSV logging + personal bests
+    const std::string csv = (std::filesystem::temp_directory_path() / "portable_mods_aim_drills_test.csv").string();
+    std::error_code ec;
+    std::filesystem::remove(csv, ec);
+    DrillSettingsSnapshot snap = {{"input_device", "gamepad+gyro"}, {"gamepad", "Pad, \"Pro\""}, {"wa_sensitivity", "1.000"}};
+    DrillSummary s1 = ga.summary();
+    DrillSummary s2 = tf;
+    s2.score = 777;
+    const bool w1 = append_drill_csv(csv, s1, "2026-11-30T10:00:00", snap);
+    const bool w2 = append_drill_csv(csv, s2, "2026-11-30T10:01:00", snap);
+    int headers = 0, rows = 0;
+    bool snapshot_quoted = false;
+    {
+        std::ifstream in(csv);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.rfind("timestamp,", 0) == 0) {
+                headers++;
+                if (line.find("input_device") == std::string::npos) headers = 100;
+            } else if (!line.empty()) {
+                rows++;
+                if (line.find("\"Pad, \"\"Pro\"\"\"") != std::string::npos) snapshot_quoted = true;
+            }
+        }
+    }
+    CHECK(w1 && w2 && headers == 1 && rows == 2 && snapshot_quoted,
+          "Drill CSV appends one row per run under a single header with a quoted settings snapshot");
+    int bests[3][3];
+    load_drill_bests_csv(csv, bests);
+    CHECK(bests[0][1] == s1.score && bests[1][1] == 777 && bests[2][1] == -1 && bests[0][0] == -1,
+          "Personal bests are recovered per drill/difficulty from the CSV");
+    std::filesystem::remove(csv, ec);
+
+    // 6. Range settings round-trip through sandbox_settings.ini
+    SandboxSettings rs{};
+    rs.range_dummy_enabled = false;
+    rs.range_dummy_pattern = 2;
+    rs.range_dummy_speed = 6.5f;
+    rs.range_dummy_distance = 50;
+    rs.range_dummy_jump = true;
+    rs.range_clear_lane = false;
+    rs.drill_type = 2;
+    rs.drill_difficulty = 0;
+    rs.drill_seed = 4321;
+    rs.drill_grid_alive = 5;
+    SandboxSettings rd{};
+    const bool parsed = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(rs), rd);
+    CHECK(parsed && !rd.range_dummy_enabled && rd.range_dummy_pattern == 2 && std::fabs(rd.range_dummy_speed - 6.5f) < 1e-4f &&
+          rd.range_dummy_distance == 50 && rd.range_dummy_jump && !rd.range_clear_lane && rd.drill_type == 2 &&
+          rd.drill_difficulty == 0 && rd.drill_seed == 4321 && rd.drill_grid_alive == 5,
+          "Aiming Range dummy & drill settings round-trip through the settings INI");
+
+    // 7. Distinct headshot confirm voice renders finite audio and expires
+    WeaponAudioSynth synth{};
+    synth.trigger_headshot_confirm();
+    const bool voice_on = synth.active_voice_count() == 1;
+    std::vector<float> pcm(static_cast<size_t>(WeaponAudioSynth::kSampleRate / 5) * 2);
+    synth.render_stereo(pcm.data(), WeaponAudioSynth::kSampleRate / 5);
+    float peak = 0.0f;
+    bool pcm_finite = true;
+    for (float v : pcm) {
+        pcm_finite = pcm_finite && std::isfinite(v);
+        peak = std::max(peak, std::fabs(v));
+    }
+    CHECK(voice_on && pcm_finite && peak > 0.05f && peak <= 1.0f && synth.active_voice_count() == 0,
+          "Headshot confirm ding renders finite, audible audio and expires within 200 ms");
+}
+
 int main() {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
@@ -1402,6 +1760,8 @@ int main() {
     test_sandbox_wa_defaults_menu_bypass_and_settings();
     test_android_gles3_shaders_sensors_and_touch();
     test_weighty_aim_and_free_aim_composition();
+    test_range_strafe_dummy();
+    test_range_drills();
     test_libfpv_integration(gym);
 
     physics.shutdown();

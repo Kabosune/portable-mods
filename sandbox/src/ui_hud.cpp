@@ -311,24 +311,84 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
 
     if (!app.fpv_mode) {
         // 1b. Top-right Aiming Range stats badge (offset below top touch pills when touch overlay is active)
+        float badge_bottom = app.touch_controls_enabled ? touch_status_bottom : 0.0f;
+        const bool show_dummy_stats = app.dummy.cfg.enabled && !app.drill.active() &&
+                                      (app.dummy.stats.total_hits() > 0 || app.last_teleport == TeleportId::AimingRange);
         if (app.aim_stats.shots_fired > 0 || app.last_teleport == TeleportId::AimingRange) {
-            char st1[96];
-            char st2[96];
-            std::snprintf(st1, sizeof(st1), "AIM RANGE  |  Acc: %5.1f%%", app.aim_stats.accuracy_pct());
-            std::snprintf(st2, sizeof(st2), "Hits: %d / %d  |  Streak: %d (Best %d)",
+            char st[4][128];
+            int n = 0;
+            std::snprintf(st[n++], sizeof(st[0]), "AIM RANGE  |  Acc: %5.1f%%", app.aim_stats.accuracy_pct());
+            std::snprintf(st[n++], sizeof(st[0]), "Hits: %d / %d  |  Streak: %d (Best %d)",
                           app.aim_stats.target_hits,
                           app.aim_stats.shots_fired,
                           app.aim_stats.current_streak,
                           app.aim_stats.best_streak);
-            const float sw = std::max(ImGui::CalcTextSize(st1).x, ImGui::CalcTextSize(st2).x) + 24.0f;
+            if (show_dummy_stats) {
+                const DummyStats& ds = app.dummy.stats;
+                std::snprintf(st[n++], sizeof(st[0]), "Dummy  Head %d | Upper %d | Limbs %d | HS %.0f%%",
+                              ds.zone_hits[0], ds.zone_hits[1], ds.zone_hits[2], ds.headshot_pct());
+                if (app.dummy.cfg.hp_enabled) {
+                    std::snprintf(st[n++], sizeof(st[0]), "Kills %d | TTK %.0f ms (Best %.0f) | HP %.0f",
+                                  ds.kills, ds.last_ttk_s * 1000.0f, ds.best_ttk_s * 1000.0f, app.dummy.hp());
+                }
+            }
+            float tw = 0.0f;
+            for (int i = 0; i < n; ++i) tw = std::max(tw, ImGui::CalcTextSize(st[i]).x);
+            const float sw = tw + 24.0f;
             const float s  = std::max(1.0f, app.ui_layout_scale);
+            const float lh = ImGui::GetTextLineHeight();
             const float top_y = app.touch_controls_enabled ? (touch_status_bottom + 8.0f * s) : 14.0f;
             const ImVec2 sp0 = app.touch_controls_enabled ? ImVec2((w - sw) * 0.5f, top_y) : ImVec2(w - sw - 14.0f, top_y);
-            const ImVec2 sp1(sp0.x + sw, top_y + ImGui::GetTextLineHeight() * 2.0f + 22.0f);
+            const ImVec2 sp1(sp0.x + sw, top_y + lh * static_cast<float>(n) + 4.0f * static_cast<float>(n - 1) + 18.0f);
             dl->AddRectFilled(sp0, sp1, IM_COL32(14, 18, 24, 195), 6.0f);
             dl->AddRect(sp0, sp1, IM_COL32(130, 165, 110, 175), 6.0f);
-            dl->AddText(ImVec2(sp0.x + 12.0f, sp0.y + 8.0f), IM_COL32(230, 252, 212, 255), st1);
-            dl->AddText(ImVec2(sp0.x + 12.0f, sp0.y + 12.0f + ImGui::GetTextLineHeight()), IM_COL32(182, 214, 192, 235), st2);
+            for (int i = 0; i < n; ++i) {
+                const ImU32 col = (i == 0) ? IM_COL32(230, 252, 212, 255)
+                                : (i == 1) ? IM_COL32(182, 214, 192, 235)
+                                           : IM_COL32(255, 206, 150, 240);
+                dl->AddText(ImVec2(sp0.x + 12.0f, sp0.y + 8.0f + static_cast<float>(i) * (lh + 4.0f)), col, st[i]);
+            }
+            badge_bottom = sp1.y;
+        }
+
+        // 1c. Drill HUD: countdown / time left / live metrics (top-center; below the badges on touch)
+        if (app.drill.active()) {
+            const DrillMetrics& m = app.drill.metrics();
+            char d1[128];
+            char d2[160];
+            if (app.drill.phase() == DrillPhase::Countdown) {
+                std::snprintf(d1, sizeof(d1), "%s (%s)  starts in %.1f s",
+                              drill_type_name(app.drill.config().type),
+                              drill_difficulty_name(app.drill.config().difficulty),
+                              app.drill.countdown_left());
+            } else {
+                std::snprintf(d1, sizeof(d1), "%s (%s)  %4.1f s left",
+                              drill_type_name(app.drill.config().type),
+                              drill_difficulty_name(app.drill.config().difficulty),
+                              app.drill.time_left());
+            }
+            if (app.drill.config().type == DrillType::SmoothTrack) {
+                std::snprintf(d2, sizeof(d2), "On target %5.1f%%  |  Hits %d / %d  |  Score %d",
+                              m.on_target_pct(), m.hits, m.shots, drill_score(app.drill.config().type, m));
+            } else {
+                std::snprintf(d2, sizeof(d2), "Kills %d  |  Acc %5.1f%%  |  TTT %.0f ms  |  Score %d",
+                              m.kills, m.accuracy_pct(), m.mean_ttt_ms(), drill_score(app.drill.config().type, m));
+            }
+            const float lh = ImGui::GetTextLineHeight();
+            const float bw = std::max(ImGui::CalcTextSize(d1).x, ImGui::CalcTextSize(d2).x) + 28.0f;
+            const float s  = std::max(1.0f, app.ui_layout_scale);
+            const float y0 = std::max(touch_status_bottom, badge_bottom) + 8.0f * s;
+            const ImVec2 p0((w - bw) * 0.5f, y0);
+            const ImVec2 p1(p0.x + bw, y0 + lh * 2.0f + 22.0f);
+            dl->AddRectFilled(p0, p1, IM_COL32(20, 14, 30, 215), 6.0f);
+            dl->AddRect(p0, p1, IM_COL32(200, 140, 255, 200), 6.0f, 0, 1.5f);
+            dl->AddText(ImVec2(p0.x + 14.0f, p0.y + 8.0f), IM_COL32(240, 226, 255, 255), d1);
+            dl->AddText(ImVec2(p0.x + 14.0f, p0.y + 12.0f + lh), IM_COL32(214, 196, 240, 240), d2);
+            // Draining time bar
+            const float frac = app.drill.phase() == DrillPhase::Running
+                ? std::clamp(app.drill.time_left() / std::max(1.0f, app.drill.config().duration_s), 0.0f, 1.0f) : 1.0f;
+            dl->AddRectFilled(ImVec2(p0.x + 6.0f, p1.y - 5.0f), ImVec2(p0.x + 6.0f + (bw - 12.0f) * frac, p1.y - 2.0f),
+                              IM_COL32(200, 140, 255, 230), 1.5f);
         }
 
         // 2. free-aim Debug Ellipse (optional)
@@ -394,13 +454,24 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
 
         // Hit marker X flash at reticle position
         if (app.hit_marker_timer > 0.0f && app.hit_marker_was_target) {
-            const float t = std::clamp(app.hit_marker_timer / 0.22f, 0.0f, 1.0f);
-            const ImU32 hc = IM_COL32(255, 90, 75, static_cast<int>(t * 255.0f));
-            const float d0 = 5.0f, d1 = 13.0f;
-            dl->AddLine(ImVec2(rx - d1, ry - d1), ImVec2(rx - d0, ry - d0), hc, 2.2f);
-            dl->AddLine(ImVec2(rx + d0, ry - d0), ImVec2(rx + d1, ry - d1), hc, 2.2f);
-            dl->AddLine(ImVec2(rx - d1, ry + d1), ImVec2(rx - d0, ry + d0), hc, 2.2f);
-            dl->AddLine(ImVec2(rx + d0, ry + d0), ImVec2(rx + d1, ry + d1), hc, 2.2f);
+            // Headshots: larger, thicker gold X + "HEADSHOT" tag; body hits: classic red X
+            const bool hs = app.hit_marker_headshot;
+            const float t = std::clamp(app.hit_marker_timer / (hs ? 0.32f : 0.22f), 0.0f, 1.0f);
+            const int a = static_cast<int>(t * 255.0f);
+            const ImU32 hc = hs ? IM_COL32(255, 210, 60, a) : IM_COL32(255, 90, 75, a);
+            const float d0 = hs ? 6.0f : 5.0f;
+            const float d1 = hs ? 18.0f : 13.0f;
+            const float th = hs ? 3.2f : 2.2f;
+            dl->AddLine(ImVec2(rx - d1, ry - d1), ImVec2(rx - d0, ry - d0), hc, th);
+            dl->AddLine(ImVec2(rx + d0, ry - d0), ImVec2(rx + d1, ry - d1), hc, th);
+            dl->AddLine(ImVec2(rx - d1, ry + d1), ImVec2(rx - d0, ry + d0), hc, th);
+            dl->AddLine(ImVec2(rx + d0, ry + d0), ImVec2(rx + d1, ry + d1), hc, th);
+            if (hs) {
+                const char* tag = "HEADSHOT";
+                const ImVec2 ts = ImGui::CalcTextSize(tag);
+                dl->AddText(ImVec2(rx - ts.x * 0.5f + 1.0f, ry + d1 + 7.0f), IM_COL32(0, 0, 0, a), tag);
+                dl->AddText(ImVec2(rx - ts.x * 0.5f, ry + d1 + 6.0f), hc, tag);
+            }
         }
 
         // Last shot telemetry toast
@@ -837,9 +908,206 @@ static void draw_gyro_settings(SandboxApp& app) {
     draw_flick_settings(app);
 }
 
+static void draw_dummy_zone_table(const DummyStats& ds) {
+    if (ImGui::BeginTable("dummy_zones", 3, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableSetupColumn("Zone");
+        ImGui::TableSetupColumn("Hits");
+        ImGui::TableSetupColumn("Share");
+        ImGui::TableHeadersRow();
+        const int total = ds.total_hits();
+        for (int z = 0; z < static_cast<int>(DummyZone::Count); ++z) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(dummy_zone_name(static_cast<DummyZone>(z)));
+            ImGui::TableNextColumn();
+            ImGui::Text("%d", ds.zone_hits[z]);
+            ImGui::TableNextColumn();
+            ImGui::Text("%.0f%%", total > 0 ? 100.0f * static_cast<float>(ds.zone_hits[z]) / static_cast<float>(total) : 0.0f);
+        }
+        ImGui::EndTable();
+    }
+}
+
+static void draw_range_dummy_section(SandboxApp& app) {
+    if (app.ui_scroll_to == "range") {
+        ImGui::SetNextItemOpen(true);
+        ImGui::SetScrollHereY(0.0f);
+    }
+    if (!ImGui::CollapsingHeader("Aiming Range: Strafe Dummy", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    StrafeDummyConfig& c = app.dummy.cfg;
+    bool lane_dirty = false;
+    lane_dirty |= ImGui::Checkbox("Dummy Enabled", &c.enabled);
+    ImGui::SameLine();
+    lane_dirty |= ImGui::Checkbox("Clear Lane", &app.range_clear_lane);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Hide the classic box targets in front of / level with the dummy row\n"
+                          "(they stay in the range and come back when the dummy is off).");
+    }
+
+    const char* patterns[] = {
+        dummy_pattern_name(DummyPattern::Static),
+        dummy_pattern_name(DummyPattern::StrafeADAD),
+        dummy_pattern_name(DummyPattern::RandomWalk),
+    };
+    int pat = static_cast<int>(c.pattern);
+    if (ImGui::Combo("Movement Pattern", &pat, patterns, 3)) c.pattern = static_cast<DummyPattern>(pat);
+
+    int dist_idx = (c.distance_m <= 10) ? 0 : (c.distance_m <= 25 ? 1 : 2);
+    const char* dists[] = {"10 m", "25 m", "50 m"};
+    if (ImGui::Combo("Distance", &dist_idx, dists, 3)) {
+        c.distance_m = kDummyDistancePresets[dist_idx];
+        app.dummy.reset();
+        lane_dirty = true;
+    }
+    ImGui::SliderFloat("Max Speed", &c.max_speed_mps, 0.5f, 9.0f, "%.2f m/s");
+    ImGui::SliderFloat("Accel / Decel", &c.accel_mps2, 5.0f, 80.0f, "%.0f m/s^2");
+    ImGui::SliderFloat("Reaction Jitter", &c.jitter, 0.0f, 1.0f, "%.2f");
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Spreads strafe timing and adds random counter-strafe stops & fake-outs.");
+    }
+    ImGui::SliderFloat("Strafe Min", &c.strafe_min_s, 0.10f, 1.5f, "%.2f s");
+    ImGui::SliderFloat("Strafe Max", &c.strafe_max_s, c.strafe_min_s, 2.5f, "%.2f s");
+    ImGui::Checkbox("Crouch Spam", &c.crouch);
+    ImGui::SameLine();
+    ImGui::Checkbox("Jump Strafe", &c.jump);
+    ImGui::SameLine();
+    ImGui::Checkbox("HP + Respawn", &c.hp_enabled);
+    if (c.hp_enabled && ImGui::TreeNode("Damage Model")) {
+        ImGui::SliderFloat("Max HP", &c.max_hp, 10.0f, 300.0f, "%.0f");
+        ImGui::SliderFloat("Damage / Round", &c.base_damage, 5.0f, 100.0f, "%.0f");
+        ImGui::SliderFloat("Head x", &c.head_mult, 1.0f, 6.0f, "%.2f");
+        ImGui::SliderFloat("Upper Body x", &c.upper_mult, 0.25f, 3.0f, "%.2f");
+        ImGui::SliderFloat("Lower/Limbs x", &c.limb_mult, 0.25f, 3.0f, "%.2f");
+        ImGui::SliderFloat("Respawn Delay", &c.respawn_s, 0.0f, 5.0f, "%.1f s");
+        ImGui::TreePop();
+    }
+    int seed = static_cast<int>(c.seed);
+    if (ImGui::InputInt("Dummy Seed", &seed)) c.seed = static_cast<uint32_t>(std::max(0, seed));
+    if (ImGui::Button("Reset Dummy")) app.reset_dummy();
+    ImGui::SameLine();
+    if (ImGui::Button("Go to Range")) app.teleport(TeleportId::AimingRange);
+    if (lane_dirty) app.update_range_lane_visibility();
+
+    const DummyStats& ds = app.dummy.stats;
+    ImGui::Text("Dummy: %d hits | HS %.0f%% | %d kills | TTK %.0f ms (best %.0f)",
+                ds.total_hits(), ds.headshot_pct(), ds.kills, ds.last_ttk_s * 1000.0f, ds.best_ttk_s * 1000.0f);
+    draw_dummy_zone_table(ds);
+    ImGui::TextDisabled("Speed now %.2f m/s | pos x=%.2f | %s",
+                        length(app.dummy.velocity()), app.dummy.feet_pos().x,
+                        app.dummy.alive() ? "alive" : "respawning");
+}
+
+static void draw_drill_section(SandboxApp& app) {
+    if (app.ui_scroll_to == "drills") {
+        ImGui::SetNextItemOpen(true);
+        ImGui::SetScrollHereY(0.0f);
+    }
+    if (!ImGui::CollapsingHeader("Aim Drills", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    DrillConfig& c = app.drill_cfg;
+    const char* types[] = {
+        drill_type_name(DrillType::StaticGrid),
+        drill_type_name(DrillType::SmoothTrack),
+        drill_type_name(DrillType::VerticalLadder),
+    };
+    const char* diffs[] = {
+        drill_difficulty_name(DrillDifficulty::Easy),
+        drill_difficulty_name(DrillDifficulty::Standard),
+        drill_difficulty_name(DrillDifficulty::Hard),
+    };
+    int ti = static_cast<int>(c.type);
+    if (ImGui::Combo("Drill", &ti, types, 3)) c.type = static_cast<DrillType>(ti);
+    int di = static_cast<int>(c.difficulty);
+    if (ImGui::Combo("Difficulty", &di, diffs, 3)) c.difficulty = static_cast<DrillDifficulty>(di);
+    const DrillPreset p = drill_preset(c.type, c.difficulty);
+    if (c.type == DrillType::SmoothTrack) {
+        ImGui::TextDisabled("Target %.1f deg | path amplitude %.0f deg | peak %.0f deg/s", p.target_deg, p.spacing_deg, p.track_speed_deg_s);
+    } else {
+        ImGui::TextDisabled("Target %.1f deg | spacing %.0f deg (angular, FOV-independent)", p.target_deg, p.spacing_deg);
+    }
+    ImGui::SliderFloat("Duration", &c.duration_s, 5.0f, 120.0f, "%.0f s");
+    if (c.type == DrillType::StaticGrid) ImGui::SliderInt("Targets Alive", &c.grid_alive, 1, 5);
+    int seed = static_cast<int>(c.seed);
+    if (ImGui::InputInt("Drill Seed", &seed)) c.seed = static_cast<uint32_t>(std::max(0, seed));
+
+    if (app.drill.active()) {
+        if (ImGui::Button("Restart Drill (G / Back)")) app.start_drill();
+        ImGui::SameLine();
+        if (ImGui::Button("Stop Drill")) app.stop_drill();
+    } else {
+        if (ImGui::Button("Start Drill (G / Back)")) app.start_drill();
+    }
+    const int best = app.drill_best[static_cast<int>(c.type)][static_cast<int>(c.difficulty)];
+    if (best >= 0) ImGui::Text("Personal best: %d", best);
+    else ImGui::TextDisabled("Personal best: none yet");
+    if (!app.drill_status.empty()) ImGui::TextDisabled("%s", app.drill_status.c_str());
+    ImGui::TextDisabled("Runs append to aim_drills.csv with an input-settings snapshot.");
+}
+
+// End-of-run summary (shown whenever a finished drill is pending; buttons need the panel unlocked)
+static void draw_drill_summary_window(SandboxApp& app, int win_w, int win_h) {
+    if (!app.drill_summary_open || app.drill.phase() != DrillPhase::Finished) return;
+    const DrillSummary& s = app.drill.summary();
+    if (!s.valid) return;
+    const DrillMetrics& m = s.metrics;
+    const float sc = std::max(1.0f, app.ui_layout_scale);
+    const float ww = std::min(static_cast<float>(win_w) - 24.0f, 430.0f * sc);
+    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(win_w) * 0.5f, static_cast<float>(win_h) * 0.42f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(ww, 0.0f), ImGuiCond_Appearing);
+    ImGui::SetNextWindowBgAlpha(0.94f);
+    bool open = true;
+    if (!ImGui::Begin("Drill Summary", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
+                                                  ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::End();
+        return;
+    }
+    ImGui::TextColored(ImVec4(0.85f, 0.70f, 1.0f, 1.0f), "%s  -  %s", drill_type_name(s.type), drill_difficulty_name(s.difficulty));
+    ImGui::TextDisabled("seed %u | %.0f s | target %.1f deg | spacing %.0f deg", s.seed, s.duration_s, s.preset.target_deg, s.preset.spacing_deg);
+    ImGui::Separator();
+    ImGui::Text("Score: %d", s.score);
+    ImGui::SameLine();
+    if (s.new_best) {
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.25f, 1.0f), s.previous_best >= 0 ? "  NEW PERSONAL BEST (was %d)" : "  FIRST RUN - PERSONAL BEST", s.previous_best);
+    } else {
+        ImGui::TextDisabled("  PB %d", s.previous_best);
+    }
+    if (ImGui::BeginTable("drill_summary", 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg)) {
+        auto row = [](const char* k, const char* fmt, auto... v) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(k);
+            ImGui::TableNextColumn();
+            ImGui::Text(fmt, v...);
+        };
+        row("Hits / Shots", "%d / %d", m.hits, m.shots);
+        row("Accuracy", "%.1f %%", m.accuracy_pct());
+        if (s.type == DrillType::SmoothTrack) {
+            row("On-target", "%.1f %%", m.on_target_pct());
+        } else {
+            row("Kills", "%d", m.kills);
+            row("Time-to-target (avg)", "%.0f ms", m.mean_ttt_ms());
+            row("Time-to-kill (avg)", "%.0f ms", m.mean_ttk_ms());
+            row("Overshoot  H / V", "%d / %d", m.overshoot_h, m.overshoot_v);
+            row("Undershoot H / V", "%d / %d", m.undershoot_h, m.undershoot_v);
+        }
+        ImGui::EndTable();
+    }
+    if (!app.drill_status.empty()) ImGui::TextDisabled("%s", app.drill_status.c_str());
+    if (ImGui::Button("Restart (G / Back)")) app.start_drill();
+    ImGui::SameLine();
+    if (ImGui::Button("Close")) open = false;
+    if (!app.ui_open) ImGui::TextDisabled("Open the menu (Tab / Start / MENU) to click; G or Back restarts.");
+    ImGui::End();
+    if (!open) {
+        app.drill.dismiss();
+        app.drill_summary_open = false;
+    }
+}
+
 void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     draw_always_visible_hud(app, win_w, win_h);
     draw_touch_overlay(app);
+    draw_drill_summary_window(app, win_w, win_h);
 
     if (!app.ui_open) return;
 
@@ -1036,6 +1304,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                         app.aim_stats.best_streak);
             ImGui::TextDisabled("Player Pos: (%.2f, %.2f, %.2f) m",
                                 app.player_char.feet_pos.x, app.player_char.feet_pos.y, app.player_char.feet_pos.z);
+
+            draw_range_dummy_section(app);
+            draw_drill_section(app);
 
             ImGui::SeparatorText("Local Settings (sandbox_settings.ini)");
             if (ImGui::Button("Save Settings"))      app.save_settings();

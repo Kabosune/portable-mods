@@ -28,6 +28,8 @@ public:
     void trigger_gunshot();
     // Trigger a crisp high-pitched hit-confirm tick/ping (~36 ms) when enabled.
     void trigger_hit_confirm();
+    // Trigger a distinct two-note rising headshot "ding" (~140 ms) when hit-confirm is enabled.
+    void trigger_headshot_confirm();
     // Silence all active voices immediately.
     void clear_voices();
 
@@ -42,6 +44,7 @@ private:
         None = 0,
         Gunshot,
         HitConfirm,
+        HeadshotConfirm,
     };
 
     struct Voice {

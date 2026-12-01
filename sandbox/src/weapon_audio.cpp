@@ -95,6 +95,19 @@ void WeaponAudioSynth::trigger_hit_confirm() {
     v.pitch_mult = 1.0f + jitter * 0.015f;
 }
 
+void WeaponAudioSynth::trigger_headshot_confirm() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!hit_confirm_enabled_) return;
+    Voice& v = alloc_voice_locked();
+    v = {};
+    v.kind          = VoiceKind::HeadshotConfirm;
+    v.sample_index  = 0;
+    v.total_samples = (kSampleRate * 140) / 1000; // 140 ms two-note ding
+    seed_counter_  += 0x7F4A7C15u;
+    v.rng_state     = seed_counter_ ^ 0x5BD1E995u;
+    v.pitch_mult    = 1.0f + next_signed_unit(v.rng_state) * 0.01f;
+}
+
 void WeaponAudioSynth::clear_voices() {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& v : voices_) {
@@ -206,6 +219,24 @@ void WeaponAudioSynth::render_stereo(float* out_stereo, int frame_count) {
                 const float click = next_signed_unit(v.rng_state) * click_env * 0.25f;
                 const float ping = (std::sin(v.phase_body) * 0.68f + std::sin(v.phase_overtone) * 0.32f) * tone_env * 0.55f;
                 const float s = (ping + click) * attack * fade_out;
+                mix_l += s;
+                mix_r += s;
+            } else if (v.kind == VoiceKind::HeadshotConfirm) {
+                // Bright two-note rising "ding" (~140 ms): 1.6 kHz bell, then a perfect fifth up at 45 ms
+                const float attack = std::min(1.0f, t / 0.0008f);
+                const float fade_out = (rem < 480)
+                    ? (0.5f - 0.5f * std::cos(kPi * static_cast<float>(rem) / 480.0f))
+                    : 1.0f;
+                const bool second = t >= 0.045f;
+                const float f1 = (second ? 2400.0f : 1600.0f) * v.pitch_mult;
+                v.phase_body     += kTwoPi * f1 * kInvSr;
+                v.phase_overtone += kTwoPi * f1 * 2.76f * kInvSr; // inharmonic bell partial
+                if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
+                if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
+                const float tn = second ? (t - 0.045f) : t;
+                const float env = std::exp(-tn / (second ? 0.050f : 0.022f));
+                const float bell = (std::sin(v.phase_body) * 0.75f + std::sin(v.phase_overtone) * 0.18f) * env * 0.62f;
+                const float s = bell * attack * fade_out;
                 mix_l += s;
                 mix_r += s;
             }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aim_drills.h"
 #include "control_helpers.h"
 #include "fpv_bridge.h"
 #include "free_aim.h"
@@ -8,6 +9,7 @@
 #include "math_types.h"
 #include "physics_world.h"
 #include "qm_physics.h"
+#include "range_dummy.h"
 #include "renderer.h"
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
@@ -128,6 +130,24 @@ struct SandboxApp {
     // Hitscan tracers
     std::vector<TracerBeam> tracers;
 
+    // Aiming Range: human-proportioned strafe dummy + timed drill mode (both stepped on a fixed sim clock)
+    enum class RangeBot : int { Off = 0, DummyHead, DummyBody, Drill };
+    StrafeDummy            dummy;
+    bool                   range_clear_lane    = true;  // hide classic targets between the shooter and the dummy
+    DrillSession           drill;
+    DrillConfig            drill_cfg{};
+    int                    drill_best[static_cast<int>(DrillType::Count)][static_cast<int>(DrillDifficulty::Count)] = {};
+    std::string            drill_csv_path      = "aim_drills.csv";
+    std::string            drill_status;
+    bool                   drill_summary_open  = false;
+    RangeBot               range_bot           = RangeBot::Off; // scripted aim for smoke captures (--range-bot)
+    float                  range_sim_accum     = 0.0f;
+    double                 range_sim_time      = 0.0;
+    std::vector<RenderBox> range_boxes;
+    bool                   hit_marker_headshot = false;
+    bool                   prev_gp_back        = false;
+    float                  drill_input_time[3] = {0.0f, 0.0f, 0.0f}; // kbm / gamepad / touch aim activity during a run
+
     bool init(const std::string& fpv_data_dir);
     void init_gl();
     void shutdown();
@@ -135,6 +155,13 @@ struct SandboxApp {
     void teleport(TeleportId id);
     void reset_player();
     void reset_aim_stats();
+    void reset_dummy();
+    void start_drill();
+    void stop_drill();
+    void update_range_lane_visibility();
+    Vec3 eye_position() const;
+    Vec3 current_shot_dir() const;
+    DrillSettingsSnapshot drill_settings_snapshot() const;
     void set_fpv_launch_pad(int pad_index);
     void set_drone_spawn_at_player();
     void set_qm_preset(qm_preset_id_t preset);
@@ -163,6 +190,9 @@ private:
     void step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay, float touch_look_dx_deg = 0.0f, float touch_look_dy_deg = 0.0f);
     void step_fps_physics(const InputFrame& in, float dt_sec);
     void fire_hitscan();
+    void step_range(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);
+    void apply_range_bot(float dt, InputFrame& in);
+    void finish_drill_run();
 };
 
 } // namespace sb

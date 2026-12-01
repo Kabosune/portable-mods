@@ -274,7 +274,8 @@ void Renderer::render_world(
     const std::vector<TracerBeam>& tracers,
     const DroneRenderParams& drone,
     int vp_w,
-    int vp_h) {
+    int vp_h,
+    const std::vector<RenderBox>* extra_boxes) {
     glViewport(0, 0, vp_w, vp_h);
     glClearColor(0.56f, 0.70f, 0.84f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -303,6 +304,7 @@ void Renderer::render_world(
 
     // 2. Dynamic Aiming Range Targets (highlight bright gold/white on hit)
     for (const auto& t : targets) {
+        if (t.hidden) continue;
         const Mat4 m = mat4_mul(mat4_translate(t.current_pos), mat4_scale(t.half_extents));
         glUniformMatrix4fv(loc_model, 1, GL_FALSE, m.m);
         const float flash = std::clamp(t.hit_flash_timer / 0.22f, 0.0f, 1.0f);
@@ -310,6 +312,17 @@ void Renderer::render_world(
         glUniform3f(loc_tint, c.x, c.y, c.z);
         glUniform1f(loc_emis, flash * 0.85f);
         unit_box_mesh_.draw();
+    }
+
+    // 2b. Yaw-oriented dynamic boxes: strafe dummy body parts + drill targets
+    if (extra_boxes) {
+        for (const auto& b : *extra_boxes) {
+            const Mat4 m = mat4_mul(mat4_translate(b.center), mat4_mul(mat4_rot_z(b.yaw_rad), mat4_scale(b.half)));
+            glUniformMatrix4fv(loc_model, 1, GL_FALSE, m.m);
+            glUniform3f(loc_tint, b.color.x, b.color.y, b.color.z);
+            glUniform1f(loc_emis, b.emissive);
+            unit_box_mesh_.draw();
+        }
     }
 
     // 3. Drone visual mesh (in FPS mode, Chase cam, or LOS cam)

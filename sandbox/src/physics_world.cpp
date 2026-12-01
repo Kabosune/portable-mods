@@ -398,6 +398,7 @@ RaycastHit PhysicsWorld::raycast_hitscan(Vec3 origin, Vec3 dir_unit, float max_d
     float best_dist = best.hit ? best.distance : max_dist;
 
     for (const auto& t : targets) {
+        if (t.hidden) continue;
         float hit_t = 0.0f;
         Vec3 hit_n{};
         if (ray_aabb_intersect(origin, dir_unit, best_dist, t.current_pos, t.half_extents, hit_t, hit_n)) {

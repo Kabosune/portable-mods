@@ -116,7 +116,24 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "reticle_color_r=" << s.reticle_color[0] << "\n";
     oss << "reticle_color_g=" << s.reticle_color[1] << "\n";
     oss << "reticle_color_b=" << s.reticle_color[2] << "\n";
-    oss << "reticle_opacity=" << s.reticle_opacity << "\n";
+    oss << "reticle_opacity=" << s.reticle_opacity << "\n\n";
+
+    oss << "[aim_range]\n";
+    oss << "range_dummy_enabled=" << (s.range_dummy_enabled ? 1 : 0) << "\n";
+    oss << "range_dummy_pattern=" << s.range_dummy_pattern << "\n";
+    oss << "range_dummy_speed=" << s.range_dummy_speed << "\n";
+    oss << "range_dummy_jitter=" << s.range_dummy_jitter << "\n";
+    oss << "range_dummy_distance=" << s.range_dummy_distance << "\n";
+    oss << "range_dummy_crouch=" << (s.range_dummy_crouch ? 1 : 0) << "\n";
+    oss << "range_dummy_jump=" << (s.range_dummy_jump ? 1 : 0) << "\n";
+    oss << "range_dummy_hp=" << (s.range_dummy_hp ? 1 : 0) << "\n";
+    oss << "range_dummy_seed=" << s.range_dummy_seed << "\n";
+    oss << "range_clear_lane=" << (s.range_clear_lane ? 1 : 0) << "\n";
+    oss << "drill_type=" << s.drill_type << "\n";
+    oss << "drill_difficulty=" << s.drill_difficulty << "\n";
+    oss << "drill_seed=" << s.drill_seed << "\n";
+    oss << "drill_grid_alive=" << s.drill_grid_alive << "\n";
+    oss << "drill_duration_s=" << s.drill_duration_s << "\n";
     return oss.str();
 }
 
@@ -211,6 +228,25 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "reticle_color_g")           { s.reticle_color[1] = parse_float(val, s.reticle_color[1], 0.0f, 1.0f); parsed_keys++; }
         else if (key == "reticle_color_b")           { s.reticle_color[2] = parse_float(val, s.reticle_color[2], 0.0f, 1.0f); parsed_keys++; }
         else if (key == "reticle_opacity")           { s.reticle_opacity = parse_float(val, s.reticle_opacity, 0.10f, 1.00f); parsed_keys++; }
+        else if (key == "range_dummy_enabled")       { s.range_dummy_enabled = parse_bool(val, s.range_dummy_enabled); parsed_keys++; }
+        else if (key == "range_dummy_pattern")       { s.range_dummy_pattern = parse_int(val, s.range_dummy_pattern, 0, 2); parsed_keys++; }
+        else if (key == "range_dummy_speed")         { s.range_dummy_speed = parse_float(val, s.range_dummy_speed, 0.5f, 9.0f); parsed_keys++; }
+        else if (key == "range_dummy_jitter")        { s.range_dummy_jitter = parse_float(val, s.range_dummy_jitter, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "range_dummy_distance") {
+            const int d = parse_int(val, s.range_dummy_distance, 1, 100);
+            s.range_dummy_distance = (d <= 17) ? 10 : (d <= 37 ? 25 : 50);
+            parsed_keys++;
+        }
+        else if (key == "range_dummy_crouch")        { s.range_dummy_crouch = parse_bool(val, s.range_dummy_crouch); parsed_keys++; }
+        else if (key == "range_dummy_jump")          { s.range_dummy_jump = parse_bool(val, s.range_dummy_jump); parsed_keys++; }
+        else if (key == "range_dummy_hp")            { s.range_dummy_hp = parse_bool(val, s.range_dummy_hp); parsed_keys++; }
+        else if (key == "range_dummy_seed")          { s.range_dummy_seed = parse_int(val, s.range_dummy_seed, 0, 999999); parsed_keys++; }
+        else if (key == "range_clear_lane")          { s.range_clear_lane = parse_bool(val, s.range_clear_lane); parsed_keys++; }
+        else if (key == "drill_type")                { s.drill_type = parse_int(val, s.drill_type, 0, 2); parsed_keys++; }
+        else if (key == "drill_difficulty")          { s.drill_difficulty = parse_int(val, s.drill_difficulty, 0, 2); parsed_keys++; }
+        else if (key == "drill_seed")                { s.drill_seed = parse_int(val, s.drill_seed, 0, 999999); parsed_keys++; }
+        else if (key == "drill_grid_alive")          { s.drill_grid_alive = parse_int(val, s.drill_grid_alive, 1, 5); parsed_keys++; }
+        else if (key == "drill_duration_s")          { s.drill_duration_s = parse_float(val, s.drill_duration_s, 5.0f, 120.0f); parsed_keys++; }
     }
 
     if (s.wa_outer_deadzone < s.wa_inner_deadzone + 0.05f) {

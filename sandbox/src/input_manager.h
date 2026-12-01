@@ -81,6 +81,8 @@ public:
 
     // Poll current Start button state directly (always live regardless of menu state)
     bool is_start_held() const;
+    // Back/Select/View button (Aiming Range drill start/restart)
+    bool is_back_held() const;
 
     // Build current input snapshot with independent KB+Mouse and Gamepad gating.
     InputFrame sample(bool allow_kbm, bool allow_gamepad);

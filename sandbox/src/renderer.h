@@ -3,6 +3,7 @@
 #include "gl_loader.h"
 #include "gym_map.h"
 #include "math_types.h"
+#include "range_common.h"
 
 #include <string>
 #include <vector>
@@ -61,7 +62,8 @@ public:
         const std::vector<TracerBeam>& tracers,
         const DroneRenderParams& drone,
         int vp_w,
-        int vp_h);
+        int vp_h,
+        const std::vector<RenderBox>* extra_boxes = nullptr); // Yaw-oriented dynamic boxes (strafe dummy, drill targets)
 
     // Separate depth-cleared first-person weapon viewmodel pass with independent viewmodel FOV
     void render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int vp_h);

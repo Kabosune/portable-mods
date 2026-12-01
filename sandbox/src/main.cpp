@@ -42,9 +42,20 @@ struct CliOptions {
     bool        touch_ui      = false;
     bool        demo_stick    = false;
     bool        flick_stick   = false;      // --flick-stick: enable Flick Stick for this run
-    std::string ui_scroll_to;               // --ui-scroll-to gyro|flick: scroll panel to that section
+    std::string ui_scroll_to;               // --ui-scroll-to gyro|flick|mouse|range|drills: scroll panel to that section
     float       demo_stick_x  = 0.0f;
     float       demo_stick_y  = 0.0f;
+    // Aiming Range strafe dummy & drills
+    std::string dummy;                      // on | off
+    std::string dummy_pattern;              // static | strafe | walk
+    int         dummy_dist    = 0;          // 10 | 25 | 50
+    int         dummy_seed    = -1;
+    std::string range_bot;                  // head | body | drill (scripted aim + fire for captures)
+    std::string drill;                      // grid | track | ladder (auto-start)
+    std::string drill_difficulty;           // easy | standard | hard
+    float       drill_duration = 0.0f;
+    int         drill_seed    = -1;
+    std::string ui_focus;                   // range | drills
 };
 
 static CliOptions parse_cli(int argc, char** argv) {
@@ -74,6 +85,16 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--touch-ui")      o.touch_ui = true;
         else if (a == "--flick-stick")   o.flick_stick = true;
         else if (a == "--ui-scroll-to")  o.ui_scroll_to = next();
+        else if (a == "--dummy")         o.dummy = next();
+        else if (a == "--dummy-pattern") o.dummy_pattern = next();
+        else if (a == "--dummy-dist")    o.dummy_dist = std::atoi(next().c_str());
+        else if (a == "--dummy-seed")    o.dummy_seed = std::max(0, std::atoi(next().c_str()));
+        else if (a == "--range-bot")     o.range_bot = next();
+        else if (a == "--drill")         o.drill = next();
+        else if (a == "--drill-difficulty") o.drill_difficulty = next();
+        else if (a == "--drill-duration") o.drill_duration = static_cast<float>(std::atof(next().c_str()));
+        else if (a == "--drill-seed")    o.drill_seed = std::max(0, std::atoi(next().c_str()));
+        else if (a == "--ui-focus")      o.ui_focus = next();
         else if (a == "--demo-stick") {
             const std::string val = next();
             float sx = 0.0f, sy = 0.0f;
@@ -367,6 +388,33 @@ int main(int argc, char** argv) {
         app.demo_stick[1]     = cli.demo_stick_y;
     }
 
+    // Aiming Range strafe dummy / drill CLI overrides
+    if (cli.dummy == "on")  app.dummy.cfg.enabled = true;
+    if (cli.dummy == "off") app.dummy.cfg.enabled = false;
+    if (cli.dummy_pattern == "static")      app.dummy.cfg.pattern = sb::DummyPattern::Static;
+    else if (cli.dummy_pattern == "strafe") app.dummy.cfg.pattern = sb::DummyPattern::StrafeADAD;
+    else if (cli.dummy_pattern == "walk")   app.dummy.cfg.pattern = sb::DummyPattern::RandomWalk;
+    if (cli.dummy_dist > 0) app.dummy.cfg.distance_m = (cli.dummy_dist <= 17) ? 10 : (cli.dummy_dist <= 37 ? 25 : 50);
+    if (cli.dummy_seed >= 0) app.dummy.cfg.seed = static_cast<uint32_t>(cli.dummy_seed);
+    if (!cli.dummy.empty() || !cli.dummy_pattern.empty() || cli.dummy_dist > 0 || cli.dummy_seed >= 0) {
+        app.reset_dummy();
+    }
+    if (cli.range_bot == "head")       app.range_bot = sb::SandboxApp::RangeBot::DummyHead;
+    else if (cli.range_bot == "body")  app.range_bot = sb::SandboxApp::RangeBot::DummyBody;
+    else if (cli.range_bot == "drill") app.range_bot = sb::SandboxApp::RangeBot::Drill;
+    if (cli.drill_difficulty == "easy")          app.drill_cfg.difficulty = sb::DrillDifficulty::Easy;
+    else if (cli.drill_difficulty == "standard") app.drill_cfg.difficulty = sb::DrillDifficulty::Standard;
+    else if (cli.drill_difficulty == "hard")     app.drill_cfg.difficulty = sb::DrillDifficulty::Hard;
+    if (cli.drill_duration > 0.0f) app.drill_cfg.duration_s = std::clamp(cli.drill_duration, 1.0f, 120.0f);
+    if (cli.drill_seed >= 0) app.drill_cfg.seed = static_cast<uint32_t>(cli.drill_seed);
+    if (!cli.drill.empty()) {
+        if (cli.drill == "track")       app.drill_cfg.type = sb::DrillType::SmoothTrack;
+        else if (cli.drill == "ladder") app.drill_cfg.type = sb::DrillType::VerticalLadder;
+        else                            app.drill_cfg.type = sb::DrillType::StaticGrid;
+        app.start_drill();
+    }
+    if (!cli.ui_focus.empty()) app.ui_scroll_to = cli.ui_focus; // alias of --ui-scroll-to range|drills|mouse
+
     bool applied_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
     (void)applied_fullscreen;
     bool cli_overrides_applied = false; // the first sync applies ini/CLI state without re-saving it
@@ -623,6 +671,10 @@ int main(int argc, char** argv) {
                     if (key == SDLK_R) {
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
+                        continue;
+                    }
+                    if (key == SDLK_G && !app.fpv_mode) {
+                        app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
                     }
                     if (key == SDLK_V && app.fpv_mode) {

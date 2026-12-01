@@ -55,6 +55,7 @@ struct RangeTarget {
     float       move_phase = 0.0f;
     float       hit_flash_timer = 0.0f;
     int         hit_count = 0;
+    bool        hidden = false; // Temporarily cleared from the lane (strafe dummy / drill mode); skipped by render & hitscan
 };
 
 struct GymMap {

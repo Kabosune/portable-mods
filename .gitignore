@@ -25,6 +25,8 @@ Thumbs.db
 imgui.ini
 sandbox_settings.ini
 **/sandbox_settings.ini
+aim_drills.csv
+**/aim_drills.csv
 
 # Android Gradle / NDK build outputs
 .gradle/

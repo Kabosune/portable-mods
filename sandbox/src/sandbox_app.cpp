@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 
 namespace sb {
 
@@ -20,6 +21,15 @@ void SDLCALL SandboxApp::weapon_audio_callback(void* userdata, SDL_AudioStream* 
 bool SandboxApp::init(const std::string& fpv_data_dir) {
     gym = GymMap::build();
     input.init();
+
+    // Aiming Range strafe dummy + drill CSV (same writable data dir as sandbox_settings.ini)
+    dummy.reset();
+    if (!data_dir.empty()) {
+        const char back = data_dir.back();
+        drill_csv_path = data_dir + ((back == '/' || back == '\\') ? "" : "/") + "aim_drills.csv";
+    }
+    load_drill_bests_csv(drill_csv_path, drill_best);
+    update_range_lane_visibility();
 
     // Initialize quake-movement
     set_qm_preset(QM_PRESET_QUAKE_VQ3);
@@ -118,6 +128,128 @@ void SandboxApp::reset_aim_stats() {
         t.hit_count = 0;
         t.hit_flash_timer = 0.0f;
     }
+    dummy.stats.reset();
+}
+
+void SandboxApp::reset_dummy() {
+    dummy.reset();
+    dummy.stats.reset();
+    update_range_lane_visibility();
+}
+
+Vec3 SandboxApp::eye_position() const {
+    return {player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + smoothed_eye_h};
+}
+
+Vec3 SandboxApp::current_shot_dir() const {
+    const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
+    const float cf[3] = {basis.forward.x, basis.forward.y, basis.forward.z};
+    const float cr[3] = {basis.right.x,   basis.right.y,   basis.right.z};
+    const float cu[3] = {basis.up.x,      basis.up.y,      basis.up.z};
+    float dir_arr[3] = {};
+    fa_compute_shot_dir(cf, cr, cu, fa_out.reticle_deg, dir_arr);
+    return {dir_arr[0], dir_arr[1], dir_arr[2]};
+}
+
+void SandboxApp::update_range_lane_visibility() {
+    const bool drill_on = drill.active();
+    const float dummy_row_y = StrafeDummy::lane_center_for_distance(dummy.cfg.distance_m).y;
+    const bool clear_for_dummy = dummy.cfg.enabled && range_clear_lane;
+    for (auto& t : gym.targets) {
+        // Drills: clear the whole range. Dummy: clear classic targets in front of / level with the dummy row.
+        t.hidden = drill_on || (clear_for_dummy && t.base_pos.y <= dummy_row_y + 1.0f);
+    }
+}
+
+void SandboxApp::start_drill() {
+    if (fpv_mode) {
+        drill_status = "Switch to FPS mode (F) to run drills";
+        return;
+    }
+    teleport(TeleportId::AimingRange);
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    drill.start(drill_cfg, eye, cam_yaw_rad);
+    drill_summary_open = false;
+    drill_input_time[0] = drill_input_time[1] = drill_input_time[2] = 0.0f;
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "Started %s (%s, seed %u)", drill_type_name(drill_cfg.type),
+                  drill_difficulty_name(drill_cfg.difficulty), drill_cfg.seed);
+    drill_status = buf;
+    update_range_lane_visibility();
+}
+
+void SandboxApp::stop_drill() {
+    drill.stop();
+    drill_summary_open = false;
+    update_range_lane_visibility();
+}
+
+DrillSettingsSnapshot SandboxApp::drill_settings_snapshot() const {
+    auto f2s = [](float v, int prec) {
+        char b[32];
+        std::snprintf(b, sizeof(b), "%.*f", prec, static_cast<double>(v));
+        return std::string(b);
+    };
+    // Dominant aim input device during the run (+gyro when gyro aim is enabled and a gyro is present)
+    const char* dev_names[3] = {"kbm", "gamepad", "touch"};
+    int dev = -1;
+    float best_t = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        if (drill_input_time[i] > best_t) {
+            best_t = drill_input_time[i];
+            dev = i;
+        }
+    }
+    std::string device = dev >= 0 ? dev_names[dev] : (input.has_gamepad() ? "gamepad" : (touch_controls_enabled ? "touch" : "kbm"));
+    if (wa_player.gyro_cfg.mode != WA_GYRO_OFF && input.has_gyro()) device += "+gyro";
+    if (range_bot != RangeBot::Off) device = "bot"; // scripted --range-bot capture, not a human run
+
+    const auto& sc = wa_player.stick_cfg;
+    const auto& gc = wa_player.gyro_cfg;
+    return {
+        {"input_device", device},
+        {"gamepad", input.has_gamepad() ? input.gamepad_name() : std::string("none")},
+        {"move_preset", qm_preset_name(qm_preset)},
+        {"aim_preset", fa_preset_name(fa_bank.cfg.preset)},
+        {"world_fovy_deg", f2s(base_world_fovy_deg, 1)},
+        {"mouse_sens_deg_per_px", f2s(mouse_sens_deg_per_px, 3)},
+        {"wa_curve", wa_curve_name(sc.curve)},
+        {"wa_sensitivity", f2s(sc.sensitivity, 3)},
+        {"wa_vertical_sens", f2s(sc.vertical_sens, 3)},
+        {"wa_full_stick_deg_per_sec", f2s(full_stick_deg_per_sec, 1)},
+        {"wa_inner_deadzone", f2s(sc.inner_deadzone, 3)},
+        {"wa_outer_deadzone", f2s(sc.outer_deadzone, 3)},
+        {"gyro_mode", wa_gyro_mode_name(gc.mode)},
+        {"gyro_space", wa_gyro_space_name(gc.space)},
+        {"gyro_sensitivity", f2s(gc.sensitivity, 3)},
+        {"touch_controls", touch_controls_enabled ? "1" : "0"},
+        {"touch_preset", touch_fps_preset_name(touch.fps_preset())},
+        {"touch_look_sens", f2s(touch.look_sensitivity(), 1)},
+        {"fire_rpm", f2s(weapon_fire.fire_rpm, 0)},
+        {"physics_tick_hz", std::to_string(physics_tick_hz)},
+    };
+}
+
+void SandboxApp::finish_drill_run() {
+    DrillSummary& s = drill.summary_mut();
+    const int t = static_cast<int>(s.type);
+    const int d = static_cast<int>(s.difficulty);
+    s.previous_best = drill_best[t][d];
+    s.new_best = (s.previous_best < 0) || (s.score > s.previous_best);
+    if (s.new_best) drill_best[t][d] = s.score;
+
+    char ts[32] = "unknown";
+    const std::time_t now = std::time(nullptr);
+    if (const std::tm* lt = std::localtime(&now)) {
+        std::strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%S", lt);
+    }
+    if (append_drill_csv(drill_csv_path, s, ts, drill_settings_snapshot())) {
+        drill_status = "Run logged to " + drill_csv_path;
+    } else {
+        drill_status = "Could not write " + drill_csv_path;
+    }
+    drill_summary_open = true;
+    update_range_lane_visibility();
 }
 
 void SandboxApp::set_fpv_launch_pad(int pad_index) {
@@ -280,6 +412,22 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.reticle_color[1]          = reticle.color[1];
     s.reticle_color[2]          = reticle.color[2];
     s.reticle_opacity           = reticle.opacity;
+
+    s.range_dummy_enabled  = dummy.cfg.enabled;
+    s.range_dummy_pattern  = static_cast<int>(dummy.cfg.pattern);
+    s.range_dummy_speed    = dummy.cfg.max_speed_mps;
+    s.range_dummy_jitter   = dummy.cfg.jitter;
+    s.range_dummy_distance = dummy.cfg.distance_m;
+    s.range_dummy_crouch   = dummy.cfg.crouch;
+    s.range_dummy_jump     = dummy.cfg.jump;
+    s.range_dummy_hp       = dummy.cfg.hp_enabled;
+    s.range_dummy_seed     = static_cast<int>(dummy.cfg.seed);
+    s.range_clear_lane     = range_clear_lane;
+    s.drill_type           = static_cast<int>(drill_cfg.type);
+    s.drill_difficulty     = static_cast<int>(drill_cfg.difficulty);
+    s.drill_seed           = static_cast<int>(drill_cfg.seed);
+    s.drill_grid_alive     = drill_cfg.grid_alive;
+    s.drill_duration_s     = drill_cfg.duration_s;
     return s;
 }
 
@@ -361,6 +509,26 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     reticle.color[1]          = std::clamp(s.reticle_color[1], 0.0f, 1.0f);
     reticle.color[2]          = std::clamp(s.reticle_color[2], 0.0f, 1.0f);
     reticle.opacity           = std::clamp(s.reticle_opacity, 0.10f, 1.00f);
+
+    const bool dummy_changed = dummy.cfg.seed != static_cast<uint32_t>(std::max(0, s.range_dummy_seed)) ||
+                               dummy.cfg.distance_m != s.range_dummy_distance;
+    dummy.cfg.enabled       = s.range_dummy_enabled;
+    dummy.cfg.pattern       = static_cast<DummyPattern>(std::clamp(s.range_dummy_pattern, 0, static_cast<int>(DummyPattern::Count) - 1));
+    dummy.cfg.max_speed_mps = std::clamp(s.range_dummy_speed, 0.5f, 9.0f);
+    dummy.cfg.jitter        = std::clamp(s.range_dummy_jitter, 0.0f, 1.0f);
+    dummy.cfg.distance_m    = (s.range_dummy_distance <= 17) ? 10 : (s.range_dummy_distance <= 37 ? 25 : 50);
+    dummy.cfg.crouch        = s.range_dummy_crouch;
+    dummy.cfg.jump          = s.range_dummy_jump;
+    dummy.cfg.hp_enabled    = s.range_dummy_hp;
+    dummy.cfg.seed          = static_cast<uint32_t>(std::max(0, s.range_dummy_seed));
+    range_clear_lane        = s.range_clear_lane;
+    if (dummy_changed) dummy.reset();
+    drill_cfg.type       = static_cast<DrillType>(std::clamp(s.drill_type, 0, static_cast<int>(DrillType::Count) - 1));
+    drill_cfg.difficulty = static_cast<DrillDifficulty>(std::clamp(s.drill_difficulty, 0, static_cast<int>(DrillDifficulty::Count) - 1));
+    drill_cfg.seed       = static_cast<uint32_t>(std::max(0, s.drill_seed));
+    drill_cfg.grid_alive = std::clamp(s.drill_grid_alive, 1, 5);
+    drill_cfg.duration_s = std::clamp(s.drill_duration_s, 5.0f, 120.0f);
+    update_range_lane_visibility();
 }
 
 bool SandboxApp::save_settings() {
@@ -632,27 +800,35 @@ void SandboxApp::step_fps_physics(const InputFrame& in, float dt_sec) {
 }
 
 void SandboxApp::fire_hitscan() {
-    const Vec3 eye = {
-        player_char.feet_pos.x,
-        player_char.feet_pos.y,
-        player_char.feet_pos.z + smoothed_eye_h,
-    };
+    const Vec3 eye = eye_position();
     const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
-    const float cf[3] = {basis.forward.x, basis.forward.y, basis.forward.z};
-    const float cr[3] = {basis.right.x,   basis.right.y,   basis.right.z};
-    const float cu[3] = {basis.up.x,      basis.up.y,      basis.up.z};
-
-    float dir_arr[3] = {};
-    fa_compute_shot_dir(cf, cr, cu, fa_out.reticle_deg, dir_arr);
-    const Vec3 shot_dir{dir_arr[0], dir_arr[1], dir_arr[2]};
+    const Vec3 shot_dir = current_shot_dir();
 
     const float max_dist = 180.0f;
-    const RaycastHit hit = physics.raycast_hitscan(eye, shot_dir, max_dist, gym.targets);
-    const Vec3 end_pt = hit.hit ? hit.point : (eye + shot_dir * max_dist);
+    RaycastHit hit = physics.raycast_hitscan(eye, shot_dir, max_dist, gym.targets);
+    float nearest = hit.hit ? hit.distance : max_dist;
+
+    // Drill targets (drill mode) or the strafe dummy's zone hitboxes, occluded by anything nearer
+    int drill_hit_idx = -1;
+    DummyHit dummy_hit{};
+    if (drill.active()) {
+        const float dd = drill.raycast(eye, shot_dir, nearest);
+        drill_hit_idx = drill.on_shot(eye, shot_dir, nearest);
+        if (drill_hit_idx >= 0 && dd >= 0.0f) nearest = dd;
+    } else {
+        dummy_hit = dummy.raycast(eye, shot_dir, nearest);
+        if (dummy_hit.hit) nearest = dummy_hit.distance;
+    }
+    if (drill_hit_idx >= 0 || dummy_hit.hit) {
+        hit.target_id = -1; // a range target in front of the classic target / wall took the round
+    }
+    const bool any_hit = hit.hit || drill_hit_idx >= 0 || dummy_hit.hit;
+    const Vec3 end_pt = any_hit ? (eye + shot_dir * nearest) : (eye + shot_dir * max_dist);
 
     // Start tracer slightly below/right of eye so the beam visibly tracks toward the reticle impact point
     const Vec3 muzzle_world = eye + basis.forward * 0.45f + basis.right * (0.14f * (1.0f - fa_out.ads_amount)) - basis.up * 0.10f;
-    tracers.push_back({muzzle_world, end_pt, hit.target_id >= 0, 0.12f, 0.12f});
+    const bool tracer_on_target = hit.target_id >= 0 || drill_hit_idx >= 0 || dummy_hit.hit;
+    tracers.push_back({muzzle_world, end_pt, tracer_on_target, 0.12f, 0.12f});
 
     // Damped spring recoil kick + subtle roll & brief muzzle flash
     shot_visual_seq++;
@@ -666,10 +842,36 @@ void SandboxApp::fire_hitscan() {
     // Synthesize crisp gunshot audio
     weapon_audio.trigger_gunshot();
 
-    const bool hit_target = (hit.target_id >= 0);
+    const bool hit_target = (hit.target_id >= 0) || drill_hit_idx >= 0 || dummy_hit.hit;
     aim_stats.record_shot(hit_target);
+    hit_marker_headshot = false;
 
-    if (hit_target) {
+    if (dummy_hit.hit) {
+        const DummyShotResult r = dummy.apply_hit(dummy_hit);
+        const bool head = (r.zone == DummyZone::Head);
+        if (head) weapon_audio.trigger_headshot_confirm();
+        else      weapon_audio.trigger_hit_confirm();
+        hit_marker_timer = head ? 0.32f : 0.22f;
+        hit_marker_was_target = true;
+        hit_marker_headshot = head;
+        char buf[160];
+        if (r.killed) {
+            std::snprintf(buf, sizeof(buf), "%sKILL  Dummy %s (%.1fm)  TTK %.0f ms  [%d kills]",
+                          head ? "HEADSHOT " : "", dummy_zone_name(r.zone), dummy_hit.distance,
+                          r.ttk_s * 1000.0f, dummy.stats.kills);
+        } else if (dummy.cfg.hp_enabled) {
+            std::snprintf(buf, sizeof(buf), "%sDummy %s (%.1fm)  -%.0f HP  (%.0f left)",
+                          head ? "HEADSHOT! " : "", dummy_zone_name(r.zone), dummy_hit.distance, r.damage, dummy.hp());
+        } else {
+            std::snprintf(buf, sizeof(buf), "%sDummy %s (%.1fm)", head ? "HEADSHOT! " : "",
+                          dummy_zone_name(r.zone), dummy_hit.distance);
+        }
+        last_hit_text = buf;
+    } else if (drill_hit_idx >= 0) {
+        weapon_audio.trigger_hit_confirm();
+        hit_marker_timer = 0.22f;
+        hit_marker_was_target = true;
+    } else if (hit_target) {
         weapon_audio.trigger_hit_confirm();
         hit_marker_timer = 0.22f;
         hit_marker_was_target = true;
@@ -688,6 +890,87 @@ void SandboxApp::fire_hitscan() {
         std::snprintf(buf, sizeof(buf), "World hit (%.1fm)", hit.distance);
         last_hit_text = buf;
     }
+}
+
+void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active) {
+    // Track which device is driving aim during a drill run (snapshot column for A/B comparisons)
+    if (drill.phase() == DrillPhase::Running) {
+        if (std::fabs(in.mouse_dx) + std::fabs(in.mouse_dy) > 0.0f) drill_input_time[0] += dt;
+        const bool gyro_live = wa_player.gyro_cfg.mode != WA_GYRO_OFF && input.has_gyro() &&
+                               (std::fabs(last_gyro_out_deg[0]) + std::fabs(last_gyro_out_deg[1]) > 1e-4f);
+        if (std::hypot(in.look_stick_x, in.look_stick_y) > 0.15f || (gyro_live && input.has_gamepad())) drill_input_time[1] += dt;
+        if (std::fabs(touch_look_dx) + std::fabs(touch_look_dy) > 0.0f || (gyro_live && !input.has_gamepad())) drill_input_time[2] += dt;
+    }
+
+    const bool drill_was_active = drill.active();
+    constexpr float kRangeDt = 1.0f / 120.0f;
+    range_sim_accum = std::min(range_sim_accum + dt, kRangeDt * 12.0f);
+    const Vec3 eye = eye_position();
+    const Vec3 aim = current_shot_dir();
+    while (range_sim_accum >= kRangeDt) {
+        range_sim_time += kRangeDt;
+        if (!drill.active()) dummy.step(kRangeDt, eye);
+        // Drills pause while gameplay input is locked (menu open without controller bypass, FPV mode)
+        if (gameplay_active) drill.step(kRangeDt, eye, aim);
+        range_sim_accum -= kRangeDt;
+    }
+    if (drill.phase() == DrillPhase::Finished && !drill_summary_open) {
+        finish_drill_run();
+    }
+    if (drill_was_active != drill.active()) update_range_lane_visibility();
+
+    range_boxes.clear();
+    if (!drill.active()) dummy.append_render_boxes(range_boxes);
+    drill.append_render_boxes(range_boxes);
+}
+
+void SandboxApp::apply_range_bot(float dt, InputFrame& in) {
+    if (range_bot == RangeBot::Off || fpv_mode) return;
+    const Vec3 eye = eye_position();
+    Vec3 target{};
+    bool have = false;
+    float tol_deg = 0.15f;
+    if (range_bot == RangeBot::Drill) {
+        if (drill.phase() == DrillPhase::Running) {
+            float aim_deg[2] = {0.0f, 0.0f};
+            drill.aim_angles(current_shot_dir(), aim_deg);
+            float best = 1e9f;
+            for (const auto& t : drill.targets()) {
+                if (!t.alive) continue;
+                const float dx = wrap_deg(t.yaw_deg - aim_deg[0]);
+                const float dy = t.pitch_deg - aim_deg[1];
+                const float d2 = dx * dx + dy * dy;
+                if (d2 < best) {
+                    best = d2;
+                    Vec3 c{}, h{};
+                    float yaw = 0.0f;
+                    drill.target_world_box(t, c, h, yaw);
+                    target = c;
+                    tol_deg = 0.3f * t.size_deg;
+                    have = true;
+                }
+            }
+        }
+    } else if (dummy.active() && !drill.active()) {
+        target = dummy.zone_aim_point(range_bot == RangeBot::DummyHead ? DummyZone::Head : DummyZone::UpperBody);
+        have = true;
+    }
+    in.fire_held = false;
+    in.fire_pressed = false;
+    if (!have) return;
+
+    // Human-ish capped turn rate so drill time-to-target metrics are non-trivial
+    const Vec3 want = normalize(target - eye);
+    const float max_step = (range_bot == RangeBot::Drill ? 420.0f : 900.0f) * kDegToRad * dt;
+    const float dyaw = wrap_deg((dir_yaw_rad(want) - cam_yaw_rad) * kRadToDeg) * kDegToRad;
+    const float dpitch = dir_pitch_rad(want) - cam_pitch_rad;
+    cam_yaw_rad += std::clamp(dyaw, -max_step, max_step);
+    cam_pitch_rad += std::clamp(dpitch, -max_step, max_step);
+
+    const Vec3 shot = current_shot_dir();
+    const float err_deg = std::acos(std::clamp(dot(shot, want), -1.0f, 1.0f)) * kRadToDeg;
+    in.fire_held = err_deg < tol_deg;
+    in.fire_pressed = in.fire_held;
 }
 
 void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
@@ -821,6 +1104,9 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         // Aim runs once per rendered frame with exact dt for smooth 1:1 mouse/touch/gyro/spring response
         step_fps_aim(in, dt, active_fps, touch_look_dx, touch_look_dy);
 
+        // Optional scripted range bot (--range-bot) overrides camera aim + trigger for smoke captures
+        apply_range_bot(dt, in);
+
         // Continuous full-auto (default) or semi-auto hitscan fire at configured RPM
         const int shots = weapon_fire.update(dt, active_fps, in.fire_held, in.fire_pressed);
         for (int s = 0; s < shots; ++s) {
@@ -857,6 +1143,17 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         edge_latch.clear();
     }
 
+    // Gamepad Back/Select (rising edge) starts or restarts the selected drill
+    {
+        const bool back_now = routing.allow_gamepad && input.is_back_held();
+        if (back_now && !prev_gp_back && !fpv_mode) start_drill();
+        prev_gp_back = back_now;
+    }
+
+    // Aiming Range: strafe dummy + drill session on a fixed sim clock
+    step_range(dt, in, touch_look_dx, touch_look_dy,
+               !fpv_mode && (routing.allow_kbm || routing.allow_gamepad));
+
     // Update FPV host channel / keyboard arm & reset pulses every frame (gamepad bypasses menu when enabled!)
     const bool allow_fpv_rc = fpv_mode && (routing.allow_gamepad || allow_touch_gameplay);
     fpv.apply_host_controls(in, allow_fpv_rc, input.has_gamepad(), dt, touch_rc_active ? &touch_rc : nullptr);
@@ -887,7 +1184,7 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         proj = mat4_perspective(current_world_fovy, aspect, 0.08f, 450.0f);
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h);
+        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &range_boxes);
 
         // Separate depth-cleared weapon viewmodel pass using independent viewmodel FOV
         const float barrel_offset[3] = {0.19f, -0.135f, 0.0f};
@@ -921,7 +1218,7 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
 
         const bool draw_drone = (fpv_cam_view != FpvCamView::Fpv);
         glBindFramebuffer(GL_FRAMEBUFFER, renderer.fbo_handle());
-        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(draw_drone), fb_w, fb_h);
+        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(draw_drone), fb_w, fb_h, &range_boxes);
 
         if (fpv_cam_view == FpvCamView::Fpv) {
             fpv.render_fpv_video_and_osd(renderer.fbo_color_tex(), fb_w, fb_h, fb_w, fb_h, win_w, win_h, true, fpv_cam_view);
