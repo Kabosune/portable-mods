@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 
 namespace sb {
@@ -27,9 +28,15 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     select_weapon(WeaponId::AutoRifle);
     if (!data_dir.empty()) {
         const char back = data_dir.back();
-        drill_csv_path = data_dir + ((back == '/' || back == '\\') ? "" : "/") + "aim_drills.csv";
+        const std::string sep = (back == '/' || back == '\\') ? "" : "/";
+        drill_csv_path   = data_dir + sep + "aim_drills.csv";
+        adv_history_path = data_dir + sep + "aim_trainer_history.json";
+        adv_csv_path     = data_dir + sep + "aim_trainer_runs.csv";
     }
     load_drill_bests_csv(drill_csv_path, drill_best);
+    if (adv_trainer.load_history_json(adv_history_path)) {
+        adv_trainer.last_io_status = "Loaded history from " + adv_history_path;
+    }
     update_range_lane_visibility();
 
     // Initialize quake-movement
@@ -46,6 +53,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     fa_reset_state(&fa_state);
     fa_out = {};
     fa_out.show_reticle = fa_bank.cfg.reticle.show_hip;
+    auto_fill_adv_settings_tag();
 
     // Initialize Jolt Physics world from unified gym mesh
     const TeleportPoint spawn = GymMap::get_teleport(TeleportId::HubSpawn);
@@ -191,6 +199,7 @@ void SandboxApp::start_drill() {
         drill_status = "Switch to FPS mode (F) to run drills";
         return;
     }
+    if (adv_trainer.active()) stop_adv_trainer();
     teleport(TeleportId::AimingRange);
     const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
     drill.start(drill_cfg, eye, cam_yaw_rad);
@@ -207,6 +216,123 @@ void SandboxApp::stop_drill() {
     drill.stop();
     drill_summary_open = false;
     update_range_lane_visibility();
+}
+
+void SandboxApp::auto_fill_adv_settings_tag() {
+    const float cm = mouse_cm_per_360(mouse_sens_deg_per_px, mouse_dpi);
+    if (touch_controls_enabled) {
+        std::snprintf(adv_settings_tag, sizeof(adv_settings_tag), "Touch %.0f FOV%.0f",
+                      touch.look_sensitivity(), base_world_fovy_deg);
+    } else if (wa_player.gyro_cfg.mode != WA_GYRO_OFF && input.has_gyro()) {
+        std::snprintf(adv_settings_tag, sizeof(adv_settings_tag), "Gyro %.1fx FOV%.0f",
+                      wa_player.gyro_cfg.sensitivity, base_world_fovy_deg);
+    } else if (input.has_gamepad()) {
+        std::snprintf(adv_settings_tag, sizeof(adv_settings_tag), "Pad %.2fx FOV%.0f",
+                      wa_player.stick_cfg.sensitivity, base_world_fovy_deg);
+    } else {
+        std::snprintf(adv_settings_tag, sizeof(adv_settings_tag), "KBM %.0fcm FOV%.0f",
+                      cm, base_world_fovy_deg);
+    }
+}
+
+aa_settings_snapshot_t SandboxApp::build_adv_settings_snapshot() const {
+    aa_settings_snapshot_t snap{};
+    if (adv_settings_tag[0] != '\0') {
+        std::snprintf(snap.tag, sizeof(snap.tag), "%s", adv_settings_tag);
+    } else {
+        std::snprintf(snap.tag, sizeof(snap.tag), "KBM %.0fcm FOV%.0f",
+                      mouse_cm_per_360(mouse_sens_deg_per_px, mouse_dpi), base_world_fovy_deg);
+    }
+    std::snprintf(snap.scenario_name, sizeof(snap.scenario_name), "%s", adv_scenario_name(adv_trainer_cfg.scenario));
+    std::snprintf(snap.difficulty_name, sizeof(snap.difficulty_name), "%s%s",
+                  adv_difficulty_name(adv_trainer_cfg.difficulty),
+                  adv_trainer_cfg.adaptive_difficulty ? " (Adaptive)" : "");
+    std::snprintf(snap.weapon, sizeof(snap.weapon), "%s", weapon_key(current_weapon));
+    const char* dev_str = adv_bot_enabled ? "bot"
+        : (wa_player.gyro_cfg.mode != WA_GYRO_OFF && input.has_gyro()) ? "gyro"
+        : touch_controls_enabled ? "touch"
+        : input.has_gamepad() ? "gamepad" : "kbm";
+    std::snprintf(snap.input_device, sizeof(snap.input_device), "%s", dev_str);
+    std::snprintf(snap.curve, sizeof(snap.curve), "%s", wa_curve_name(wa_player.stick_cfg.curve));
+    snap.sens_cm_per_360 = mouse_cm_per_360(mouse_sens_deg_per_px, mouse_dpi);
+    snap.stick_sens      = wa_player.stick_cfg.sensitivity;
+    snap.gyro_sens       = wa_player.gyro_cfg.sensitivity;
+    snap.fov_deg         = base_world_fovy_deg;
+    snap.free_aim_active = (!fa_force_original_aim && fa_bank.cfg.preset != FA_PRESET_CLASSIC) ? 1 : 0;
+    snap.seed            = adv_trainer_cfg.seed;
+    return snap;
+}
+
+void SandboxApp::start_adv_trainer() {
+    if (fpv_mode) {
+        adv_trainer.last_io_status = "Switch to FPS mode (F) to run Advanced Trainer";
+        return;
+    }
+    if (drill.active()) stop_drill();
+    teleport(TeleportId::AdvancedTrainer);
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    adv_trainer.start(adv_trainer_cfg, eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time);
+    adv_report_open    = false;
+    adv_trends_open    = false;
+    adv_finish_handled = false;
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "Started %s (%s%s, seed %u)",
+                  adv_scenario_name(adv_trainer_cfg.scenario),
+                  adv_difficulty_name(adv_trainer_cfg.difficulty),
+                  adv_trainer_cfg.adaptive_difficulty ? " Adaptive" : "",
+                  adv_trainer_cfg.seed);
+    adv_trainer.last_io_status = buf;
+}
+
+void SandboxApp::start_adv_auto_routine() {
+    if (fpv_mode) {
+        adv_trainer.last_io_status = "Switch to FPS mode (F) to run Auto-Routine";
+        return;
+    }
+    if (drill.active()) stop_drill();
+    teleport(TeleportId::AdvancedTrainer);
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    adv_trainer.start_auto_routine(eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time);
+    adv_trainer_cfg.scenario = adv_trainer.config().scenario;
+    adv_report_open    = false;
+    adv_trends_open    = false;
+    adv_finish_handled = false;
+    adv_trainer.last_io_status = "Auto-Routine launched (weakest skills queued)";
+}
+
+void SandboxApp::advance_adv_auto_routine() {
+    if (fpv_mode) return;
+    if (drill.active()) stop_drill();
+    teleport(TeleportId::AdvancedTrainer);
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    if (adv_trainer.advance_auto_routine(eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time)) {
+        adv_trainer_cfg.scenario = adv_trainer.config().scenario;
+        adv_report_open    = false;
+        adv_trends_open    = false;
+        adv_finish_handled = false;
+    }
+}
+
+void SandboxApp::stop_adv_trainer() {
+    adv_trainer.stop();
+    adv_trainer.cancel_routine();
+    adv_finish_handled = false;
+}
+
+void SandboxApp::finish_adv_trainer_run() {
+    adv_finish_handled = true;
+    if (adv_persist_to_disk) {
+        const bool ok_json = adv_trainer.save_history_json(adv_history_path);
+        const bool ok_csv  = adv_trainer.append_run_csv(adv_csv_path, adv_trainer.last_summary());
+        if (ok_json && ok_csv) {
+            adv_trainer.last_io_status = "Saved to " + adv_history_path + " & " + adv_csv_path;
+        } else {
+            adv_trainer.last_io_status = "Warning: could not save trainer history/CSV";
+        }
+    } else {
+        adv_trainer.last_io_status = "Run complete (deterministic smoke mode)";
+    }
+    adv_report_open = true;
 }
 
 DrillSettingsSnapshot SandboxApp::drill_settings_snapshot() const {
@@ -897,6 +1023,7 @@ void SandboxApp::fire_hitscan() {
     float last_classic_dist = 0.0f;
     bool  any_world_hit     = false;
     float first_world_dist  = max_dist;
+    AdvShotFeedback adv_fb{};
 
     if (drill.active()) {
         std::vector<float> d_dists;
@@ -919,6 +1046,23 @@ void SandboxApp::fire_hitscan() {
                     ? (eye + pellet_dirs[static_cast<size_t>(p)] * near_d) : (eye + pellet_dirs[static_cast<size_t>(p)] * max_dist);
                 tracers.push_back({muzzle_world, end_pt, hit_d, 0.11f, 0.11f});
             }
+        }
+    } else if (adv_trainer.active()) {
+        std::vector<float> a_dists;
+        std::vector<bool>  a_hits;
+        const float dmg_nom = weapon_damage_at_distance(w, adv_trainer.config().distance_m);
+        const float player_spd = qm_state.horiz_speed * qm_speed_scale;
+        adv_fb = adv_trainer.on_shot_pellets(
+            range_sim_time, eye, pellet_dirs, world_dists,
+            static_cast<int>(current_weapon), dmg_nom, player_spd, &a_dists, &a_hits);
+        for (int p = 0; p < pellets; ++p) {
+            const bool hit_a = (static_cast<size_t>(p) < a_hits.size()) && a_hits[static_cast<size_t>(p)];
+            if (hit_a) pellets_hit_total++;
+            const float near_d = (hit_a && static_cast<size_t>(p) < a_dists.size() && a_dists[static_cast<size_t>(p)] >= 0.0f)
+                ? a_dists[static_cast<size_t>(p)] : world_dists[static_cast<size_t>(p)];
+            const Vec3 end_pt = (hit_a || world_hits[static_cast<size_t>(p)].hit)
+                ? (eye + pellet_dirs[static_cast<size_t>(p)] * near_d) : (eye + pellet_dirs[static_cast<size_t>(p)] * max_dist);
+            tracers.push_back({muzzle_world, end_pt, hit_a, 0.12f, 0.12f});
         }
     } else {
         for (int p = 0; p < pellets; ++p) {
@@ -1037,6 +1181,17 @@ void SandboxApp::fire_hitscan() {
         weapon_audio.trigger_hit_confirm();
         hit_marker_timer = 0.22f;
         hit_marker_was_target = true;
+    } else if (adv_trainer.active() && adv_fb.hit) {
+        if (adv_fb.killed) {
+            weapon_audio.trigger_headshot_confirm();
+            hit_marker_timer = 0.28f;
+            hit_marker_was_target = true;
+            hit_marker_headshot = true;
+        } else {
+            weapon_audio.trigger_hit_confirm();
+            hit_marker_timer = 0.20f;
+            hit_marker_was_target = true;
+        }
     } else if (last_classic_id >= 0) {
         weapon_audio.trigger_hit_confirm();
         hit_marker_timer = 0.22f;
@@ -1075,21 +1230,53 @@ void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx,
     range_sim_accum = std::min(range_sim_accum + dt, kRangeDt * 12.0f);
     const Vec3 eye = eye_position();
     const Vec3 aim = current_shot_dir();
+
+    // Determine dominant input device for AdvancedTrainer analytics sample
+    const bool gyro_live = wa_player.gyro_cfg.mode != WA_GYRO_OFF && input.has_gyro() &&
+                           (std::fabs(last_gyro_out_deg[0]) + std::fabs(last_gyro_out_deg[1]) > 1e-4f);
+    aa_input_device_t adv_dev = AA_DEV_KBM;
+    if (adv_bot_enabled) {
+        adv_dev = AA_DEV_BOT;
+    } else if (gyro_live) {
+        adv_dev = AA_DEV_GYRO;
+    } else if (std::fabs(touch_look_dx) + std::fabs(touch_look_dy) > 0.0f) {
+        adv_dev = AA_DEV_TOUCH;
+    } else if (std::hypot(in.look_stick_x, in.look_stick_y) > 0.15f) {
+        adv_dev = AA_DEV_GAMEPAD;
+    } else if (std::fabs(in.mouse_dx) + std::fabs(in.mouse_dy) > 0.0f) {
+        adv_dev = AA_DEV_KBM;
+    } else if (touch_controls_enabled) {
+        adv_dev = AA_DEV_TOUCH;
+    } else if (input.has_gamepad()) {
+        adv_dev = AA_DEV_GAMEPAD;
+    }
+    const float adv_raw_x = in.mouse_dx + touch_look_dx + last_wa_stick_out[0] * 10.0f + last_gyro_out_deg[0];
+    const float adv_raw_y = in.mouse_dy + touch_look_dy + last_wa_stick_out[1] * 10.0f + last_gyro_out_deg[1];
+    const float adv_spd   = qm_state.horiz_speed * qm_speed_scale;
+
     while (range_sim_accum >= kRangeDt) {
         range_sim_time += kRangeDt;
         if (!drill.active()) dummies.step(kRangeDt, eye);
-        // Drills pause while gameplay input is locked (menu open without controller bypass, FPV mode)
-        if (gameplay_active) drill.step(kRangeDt, eye, aim);
+        // Drills & Advanced Trainer pause while gameplay input is locked (menu open without controller bypass, FPV mode)
+        if (gameplay_active) {
+            drill.step(kRangeDt, eye, aim);
+            adv_trainer.step(kRangeDt, range_sim_time, eye, aim, fa_out.reticle_deg,
+                             current_world_fovy, adv_dev, adv_raw_x, adv_raw_y, adv_spd, player_char.on_ground);
+        }
         range_sim_accum -= kRangeDt;
     }
     if (drill.phase() == DrillPhase::Finished && !drill_summary_open) {
         finish_drill_run();
+    }
+    if (adv_trainer.phase() == AdvPhase::Finished && !adv_finish_handled) {
+        finish_adv_trainer_run();
     }
     if (drill_was_active != drill.active()) update_range_lane_visibility();
 
     range_boxes.clear();
     if (!drill.active()) dummies.append_render_boxes(range_boxes);
     drill.append_render_boxes(range_boxes);
+    adv_trainer.append_render_boxes(range_boxes);
 }
 
 void SandboxApp::apply_range_bot(float dt, InputFrame& in) {
@@ -1152,6 +1339,64 @@ void SandboxApp::apply_range_bot(float dt, InputFrame& in) {
     in.fire_pressed = in.fire_held;
 }
 
+void SandboxApp::apply_adv_bot(float dt, InputFrame& in) {
+    if (!adv_bot_enabled || fpv_mode || !adv_trainer.active()) return;
+    if (adv_trainer.phase() != AdvPhase::Running) {
+        in.fire_held = false;
+        in.fire_pressed = false;
+        return;
+    }
+
+    const Vec3 eye = eye_position();
+    float aim_deg[2] = {0.0f, 0.0f};
+    adv_trainer.aim_angles(current_shot_dir(), aim_deg);
+
+    const AdvTarget* chosen = nullptr;
+    float best_d2 = 1e9f;
+    for (const auto& t : adv_trainer.targets()) {
+        if (!t.alive) continue;
+        const float dx = wrap_deg(t.yaw_deg - aim_deg[0]);
+        const float dy = t.pitch_deg - aim_deg[1];
+        const float d2 = dx * dx + dy * dy;
+        if (d2 < best_d2) {
+            best_d2 = d2;
+            chosen = &t;
+        }
+    }
+    in.fire_held = false;
+    in.fire_pressed = false;
+    if (!chosen) return;
+
+    Vec3 c{}, h{};
+    float yaw = 0.0f;
+    adv_trainer.target_world_box(*chosen, c, h, yaw);
+
+    // Subtle human-like oscillation so bot captures show realistic curved trails, replays & non-zero RMS error
+    const float t_sec = static_cast<float>(sim_time_sec);
+    const float sway_yaw_rad   = (0.38f * std::sin(t_sec * 6.3f) + 0.18f * std::cos(t_sec * 11.1f)) * kDegToRad;
+    const float sway_pitch_rad = (0.24f * std::cos(t_sec * 5.7f)) * kDegToRad;
+
+    const Vec3 want = normalize(c - eye);
+    const float max_step = 290.0f * kDegToRad * dt;
+    const float dyaw   = wrap_deg((dir_yaw_rad(want) + sway_yaw_rad - cam_yaw_rad) * kRadToDeg) * kDegToRad;
+    const float dpitch = (dir_pitch_rad(want) + sway_pitch_rad) - cam_pitch_rad;
+    cam_yaw_rad   += std::clamp(dyaw, -max_step, max_step);
+    cam_pitch_rad  = std::clamp(cam_pitch_rad + std::clamp(dpitch, -max_step, max_step),
+                                -89.0f * kDegToRad, 89.0f * kDegToRad);
+
+    if (adv_trainer.config().scenario == AdvScenarioId::MovementAiming) {
+        in.move_right = (std::sin(t_sec * 2.2f) >= 0.0f) ? 1.0f : -1.0f;
+    }
+
+    if (!chosen->is_tracking) {
+        const Vec3 shot = current_shot_dir();
+        const float err_deg = std::acos(std::clamp(dot(shot, want), -1.0f, 1.0f)) * kRadToDeg;
+        const float tol_deg = std::max(0.40f, 0.46f * chosen->size_deg);
+        in.fire_held = err_deg < tol_deg;
+        in.fire_pressed = in.fire_held;
+    }
+}
+
 void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     const float dt = std::clamp(real_dt_sec, 0.0001f, 0.1f);
     sim_time_sec += dt;
@@ -1160,8 +1405,9 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     }
 
     // Sync touch adapter mode / UI gate (mods/touch-controls presets: FPS Two-Thumb/Claw, FPV Mode-2)
+    const bool modal_ui_open = ui_open || adv_report_open || adv_trends_open;
     touch.set_fpv_mode(fpv_mode);
-    touch.set_ui_open(ui_open);
+    touch.set_ui_open(modal_ui_open);
     touch.set_overlay_open(fpv.overlay_is_open());
     TouchFrameOutput touch_out{};
     if (touch_controls_enabled) {
@@ -1201,7 +1447,8 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     // Evaluate menu bypass policy + gamepad Start-button rising-edge toggle
     const bool start_held = input.is_start_held();
     const MenuRoutingResult routing = menu_router.evaluate(
-        window_focused, ui_open, fpv.overlay_wants_input(), controller_bypasses_menu, start_held);
+        window_focused, ui_open || adv_report_open || adv_trends_open, fpv.overlay_wants_input(),
+        controller_bypasses_menu, start_held);
     if (routing.toggle_ui) {
         if (fpv.overlay_is_open()) {
             fpv.set_overlay_open(false);
@@ -1283,8 +1530,9 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         // Aim runs once per rendered frame with exact dt for smooth 1:1 mouse/touch/gyro/spring response
         step_fps_aim(in, dt, active_fps, touch_look_dx, touch_look_dy);
 
-        // Optional scripted range bot (--range-bot) overrides camera aim + trigger for smoke captures
+        // Optional scripted range / advanced-trainer bot overrides camera aim + trigger for smoke captures
         apply_range_bot(dt, in);
+        apply_adv_bot(dt, in);
 
         // Continuous full-auto (default) or semi-auto hitscan fire at configured RPM
         const int shots = weapon_fire.update(dt, active_fps, in.fire_held, in.fire_pressed);

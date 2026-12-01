@@ -31,6 +31,7 @@ enum class TeleportId {
     MovementWing,
     AimingRange,
     FpvYard,
+    AdvancedTrainer,
     Count
 };
 

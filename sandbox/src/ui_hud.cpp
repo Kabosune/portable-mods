@@ -1,6 +1,7 @@
 #include "ui_hud.h"
 
 #include "imgui.h"
+#include "trainer_ui.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -271,8 +272,9 @@ static void draw_scope_overlay(ImDrawList* dl, float w, float h, float cx, float
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
     if (!app.show_hud) return;
 
-    // Draw HUD behind ImGui windows while the Tuning Panel is open so reticle/speedometer never obscure controls
-    ImDrawList* dl = app.ui_open ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
+    // Draw HUD behind ImGui windows while the Tuning Panel or Trainer Analytics popups are open so reticle/speedometer never obscure controls
+    const bool any_ui_modal = app.ui_open || app.adv_report_open || app.adv_trends_open;
+    ImDrawList* dl = any_ui_modal ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
     const float w = static_cast<float>(win_w);
     const float h = static_cast<float>(win_h);
     const float aspect = w / std::max(1.0f, h);
@@ -1255,6 +1257,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     draw_always_visible_hud(app, win_w, win_h);
     draw_touch_overlay(app);
     draw_drill_summary_window(app, win_w, win_h);
+    draw_trainer_overlays_and_windows(app, win_w, win_h);
 
     if (!app.ui_open) return;
 
@@ -1426,6 +1429,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::Button("Aiming Range", ImVec2(108, 0)))   app.teleport(TeleportId::AimingRange);
             ImGui::SameLine();
             if (ImGui::Button("FPV Yard", ImVec2(92, 0)))        app.teleport(TeleportId::FpvYard);
+            if (ImGui::Button("Advanced Trainer", ImVec2(142, 0))) app.teleport(TeleportId::AdvancedTrainer);
 
             if (ImGui::Button("Reset Player (R)"))          app.reset_player();
             ImGui::SameLine();
@@ -1760,6 +1764,14 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Text("Motors RPM: M1=%.0f  M2=%.0f  M3=%.0f  M4=%.0f",
                             fr.motors[0].rpm, fr.motors[1].rpm, fr.motors[2].rpm, fr.motors[3].rpm);
             }
+            ImGui::EndTabItem();
+        }
+
+        // ===================================================================
+        // TAB 6: Advanced Aim Trainer (Phase 3)
+        // ===================================================================
+        if (ImGui::BeginTabItem("Trainer", nullptr, tab_flags(5))) {
+            draw_trainer_tab(app);
             ImGui::EndTabItem();
         }
 

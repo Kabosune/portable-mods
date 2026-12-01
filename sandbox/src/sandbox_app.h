@@ -1,5 +1,6 @@
 #pragma once
 
+#include "advanced_trainer.h"
 #include "aim_drills.h"
 #include "control_helpers.h"
 #include "fpv_bridge.h"
@@ -53,7 +54,7 @@ struct SandboxApp {
 #endif
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
     bool       fullscreen_persisted     = true;  // last fullscreen choice written to the ini (F11 persistence)
@@ -167,6 +168,18 @@ struct SandboxApp {
     bool                   prev_gp_back        = false;
     float                  drill_input_time[3] = {0.0f, 0.0f, 0.0f}; // kbm / gamepad / touch aim activity during a run
 
+    // Phase 3: Advanced Aim Trainer (separate South Studio Wing + mods/aim-analytics)
+    AdvancedTrainer        adv_trainer;
+    AdvTrainerConfig       adv_trainer_cfg{};
+    char                   adv_settings_tag[48]  = "";
+    std::string            adv_history_path      = "aim_trainer_history.json";
+    std::string            adv_csv_path          = "aim_trainer_runs.csv";
+    bool                   adv_persist_to_disk   = true;
+    bool                   adv_report_open       = false;
+    bool                   adv_trends_open       = false;
+    bool                   adv_bot_enabled       = false;
+    bool                   adv_finish_handled    = false;
+
     bool init(const std::string& fpv_data_dir);
     void init_gl();
     void shutdown();
@@ -185,6 +198,12 @@ struct SandboxApp {
     bool  scope_view_active() const { return weapon().scoped && ads_amount > 0.85f && !fpv_mode; }
     void start_drill();
     void stop_drill();
+    void start_adv_trainer();
+    void start_adv_auto_routine();
+    void advance_adv_auto_routine();
+    void stop_adv_trainer();
+    void auto_fill_adv_settings_tag();
+    aa_settings_snapshot_t build_adv_settings_snapshot() const;
     void update_range_lane_visibility();
     Vec3 eye_position() const;
     Vec3 current_shot_dir() const;
@@ -219,7 +238,9 @@ private:
     void fire_hitscan();
     void step_range(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);
     void apply_range_bot(float dt, InputFrame& in);
+    void apply_adv_bot(float dt, InputFrame& in);
     void finish_drill_run();
+    void finish_adv_trainer_run();
 };
 
 } // namespace sb

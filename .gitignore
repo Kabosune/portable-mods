@@ -27,6 +27,10 @@ sandbox_settings.ini
 **/sandbox_settings.ini
 aim_drills.csv
 **/aim_drills.csv
+aim_trainer_history.json
+**/aim_trainer_history.json
+aim_trainer_runs.csv
+**/aim_trainer_runs.csv
 
 # Android Gradle / NDK build outputs
 .gradle/

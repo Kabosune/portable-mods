@@ -1,4 +1,5 @@
 #include "control_helpers.h"
+#include "advanced_trainer.h"
 #include "aim_drills.h"
 #include "gym_map.h"
 #include "physics_world.h"
@@ -2012,6 +2013,233 @@ static void test_range_weapons_ads_and_mouse() {
     std::filesystem::remove(csv, ec);
 }
 
+static void test_advanced_trainer(const sb::GymMap& gym, sb::PhysicsWorld& physics) {
+    using namespace sb;
+    const TeleportPoint tp = GymMap::get_teleport(TeleportId::AdvancedTrainer);
+    const RaycastHit floor_hit = physics.raycast_world({tp.position.x, tp.position.y, 3.0f}, {0.0f, 0.0f, -1.0f}, 10.0f);
+    CHECK(floor_hit.hit && floor_hit.normal.z > 0.99f && tp.position.y < -18.0f && std::fabs(tp.yaw_rad - kPi) < 0.01f,
+          "AdvancedTrainer teleport sits on South Studio Wing floor facing -Y");
+    // Verify classic Aiming Range targets at +Y remain intact
+    CHECK(gym.targets.size() >= 11 && gym.targets[0].base_pos.y > 20.0f,
+          "Classic Aiming Range (+Y) remains untouched alongside South Studio Wing");
+
+    const Vec3 anchor_eye{tp.position.x, tp.position.y, tp.position.z + PhysicsWorld::kStandEyeHeight};
+    aa_settings_snapshot_t snap{};
+    std::snprintf(snap.tag, sizeof(snap.tag), "UnitTest 32cm FOV75");
+    std::snprintf(snap.weapon, sizeof(snap.weapon), "auto");
+    std::snprintf(snap.input_device, sizeof(snap.input_device), "kbm");
+    snap.sens_cm_per_360 = 32.0f;
+    snap.fov_deg = 75.0f;
+
+    // 1. All 8 scenarios instantiate, render finite boxes, and transition Countdown -> Running -> Finished cleanly
+    bool all_scenarios_ok = true;
+    bool hp_bar_seen = false;
+    bool move_markers_seen = false;
+    for (int s = 0; s < kAdvScenarioCount; ++s) {
+        AdvancedTrainer tr{};
+        AdvTrainerConfig cfg{};
+        cfg.scenario = static_cast<AdvScenarioId>(s);
+        cfg.difficulty = AdvDifficulty::Standard;
+        cfg.duration_s = 3.0f;
+        cfg.countdown_s = 0.25f;
+        cfg.seed = 1001u + static_cast<uint32_t>(s);
+
+        double t_sim = 0.0;
+        const float dt = 1.0f / 60.0f;
+        const float ret[2] = {0.0f, 0.0f};
+        tr.start(cfg, anchor_eye, tp.yaw_rad, snap, t_sim);
+        if (tr.phase() != AdvPhase::Countdown) all_scenarios_ok = false;
+
+        bool saw_running = false;
+        for (int f = 0; f < 220; ++f) {
+            t_sim += dt;
+            const Vec3 aim = tr.dir_from_angles(std::sin(static_cast<float>(t_sim) * 2.0f) * 6.0f, 4.0f);
+            tr.step(dt, t_sim, anchor_eye, aim, ret, 75.0f, AA_DEV_KBM, 0.5f, 0.0f, 0.0f, true);
+            if (tr.phase() == AdvPhase::Running && !saw_running) {
+                saw_running = true;
+                std::vector<RenderBox> boxes;
+                tr.append_render_boxes(boxes);
+                if (tr.targets().empty() || boxes.empty()) all_scenarios_ok = false;
+                if (cfg.scenario == AdvScenarioId::SpeedSwitching && boxes.size() >= tr.targets().size() * 3) hp_bar_seen = true;
+                if (cfg.scenario == AdvScenarioId::MovementAiming && boxes.size() >= tr.targets().size() * 3 + 2) move_markers_seen = true;
+                for (const auto& b : boxes) {
+                    if (!std::isfinite(b.center.x) || !std::isfinite(b.center.y) || !std::isfinite(b.center.z) ||
+                        !std::isfinite(b.half.x) || !std::isfinite(b.half.z)) {
+                        all_scenarios_ok = false;
+                    }
+                }
+            }
+            if (tr.phase() == AdvPhase::Finished) break;
+        }
+        if (!saw_running || tr.phase() != AdvPhase::Finished || !tr.last_summary().valid) {
+            all_scenarios_ok = false;
+        }
+    }
+    CHECK(all_scenarios_ok && hp_bar_seen && move_markers_seen,
+          "All 8 AdvancedTrainer scenarios run Countdown->Running->Finished with valid targets, HP bars & movement markers");
+
+    // 2. Hit/kill scoring (StaticClicking 1-shot kill & SpeedSwitching multi-shot HP kill & PreciseTracking on-target)
+    {
+        AdvancedTrainer tr{};
+        AdvTrainerConfig cfg{};
+        cfg.scenario = AdvScenarioId::StaticClicking;
+        cfg.duration_s = 3.0f;
+        cfg.countdown_s = 0.0f;
+        cfg.seed = 4242u;
+        double t_sim = 0.0;
+        const float dt = 1.0f / 60.0f;
+        const float ret[2] = {0.0f, 0.0f};
+        tr.start(cfg, anchor_eye, tp.yaw_rad, snap, t_sim);
+        int kills = 0;
+        for (int f = 0; f < 190 && tr.phase() == AdvPhase::Running; ++f) {
+            t_sim += dt;
+            const auto& tgt = tr.targets()[0];
+            const Vec3 aim = tr.dir_from_angles(tgt.yaw_deg, tgt.pitch_deg);
+            tr.step(dt, t_sim, anchor_eye, aim, ret, 75.0f, AA_DEV_KBM, 1.0f, 0.0f, 0.0f, true);
+            if ((f % 12) == 6 && tr.phase() == AdvPhase::Running) {
+                std::vector<Vec3> dirs{aim};
+                std::vector<float> maxd{180.0f};
+                const AdvShotFeedback fb = tr.on_shot_pellets(t_sim, anchor_eye, dirs, maxd, 0, 18.0f, 0.0f);
+                if (fb.killed) kills++;
+            }
+        }
+        CHECK(tr.phase() == AdvPhase::Finished && kills >= 10 && tr.last_summary().score > 0 &&
+              tr.last_summary().metrics.accuracy_pct > 95.0f,
+              "StaticClicking registers hits, 1-shot kills, accuracy, and positive final score");
+    }
+    {
+        // SpeedSwitching: 35 HP -> first 18 dmg hit wounds, second 18 dmg hit kills
+        AdvancedTrainer tr{};
+        AdvTrainerConfig cfg{};
+        cfg.scenario = AdvScenarioId::SpeedSwitching;
+        cfg.duration_s = 3.0f;
+        cfg.countdown_s = 0.0f;
+        cfg.seed = 777u;
+        tr.start(cfg, anchor_eye, tp.yaw_rad, snap, 0.0);
+        const auto& tgt = tr.targets()[0];
+        const Vec3 aim = tr.dir_from_angles(tgt.yaw_deg, tgt.pitch_deg);
+        std::vector<Vec3> dirs{aim};
+        std::vector<float> maxd{180.0f};
+        const AdvShotFeedback f1 = tr.on_shot_pellets(0.1, anchor_eye, dirs, maxd, 0, 18.0f, 0.0f);
+        const AdvShotFeedback f2 = tr.on_shot_pellets(0.2, anchor_eye, dirs, maxd, 0, 18.0f, 0.0f);
+        CHECK(f1.hit && !f1.killed && f2.hit && f2.killed,
+              "SpeedSwitching applies multi-shot damage and eliminates target once HP reaches 0");
+    }
+
+    // 3. Adaptive difficulty (~75% target): 100% tracking raises diff_level, 0% tracking lowers diff_level
+    {
+        AdvancedTrainer hi{}, lo{};
+        AdvTrainerConfig cfg{};
+        cfg.scenario = AdvScenarioId::PreciseTracking;
+        cfg.difficulty = AdvDifficulty::Standard;
+        cfg.adaptive_difficulty = true;
+        cfg.duration_s = 10.0f;
+        cfg.countdown_s = 0.0f;
+        cfg.seed = 55u;
+        hi.start(cfg, anchor_eye, tp.yaw_rad, snap, 0.0);
+        lo.start(cfg, anchor_eye, tp.yaw_rad, snap, 0.0);
+        const float start_diff = hi.adaptive_diff_level();
+        const float dt = 1.0f / 60.0f;
+        const float ret[2] = {0.0f, 0.0f};
+        double t_sim = 0.0;
+        for (int f = 0; f < 300; ++f) { // 5.0 s > 4.0 s adapt window
+            t_sim += dt;
+            const auto& th = hi.targets()[0];
+            hi.step(dt, t_sim, anchor_eye, hi.dir_from_angles(th.yaw_deg, th.pitch_deg), ret, 75.0f, AA_DEV_KBM, 0.0f, 0.0f, 0.0f, true);
+            lo.step(dt, t_sim, anchor_eye, lo.dir_from_angles(-35.0f, -15.0f), ret, 75.0f, AA_DEV_KBM, 0.0f, 0.0f, 0.0f, true);
+        }
+        CHECK(hi.adaptive_diff_level() > start_diff + 0.02f && lo.adaptive_diff_level() < start_diff - 0.02f,
+              "Adaptive difficulty increases on >75% tracking accuracy and decreases on <75% tracking accuracy");
+    }
+
+    // 4. Fixed seed determinism
+    {
+        AdvancedTrainer a{}, b{};
+        AdvTrainerConfig cfg{};
+        cfg.scenario = AdvScenarioId::DynamicClicking;
+        cfg.duration_s = 5.0f;
+        cfg.countdown_s = 0.0f;
+        cfg.seed = 9009u;
+        a.start(cfg, anchor_eye, tp.yaw_rad, snap, 0.0);
+        b.start(cfg, anchor_eye, tp.yaw_rad, snap, 0.0);
+        const float ret[2] = {0.0f, 0.0f};
+        bool det_ok = (a.targets().size() == b.targets().size());
+        for (int f = 0; f < 60 && det_ok; ++f) {
+            const double ts = static_cast<double>(f + 1) / 60.0;
+            const Vec3 aim = a.dir_from_angles(0.0f, 4.0f);
+            a.step(1.0f / 60.0f, ts, anchor_eye, aim, ret, 75.0f, AA_DEV_KBM, 0.0f, 0.0f, 0.0f, true);
+            b.step(1.0f / 60.0f, ts, anchor_eye, aim, ret, 75.0f, AA_DEV_KBM, 0.0f, 0.0f, 0.0f, true);
+            for (size_t i = 0; i < a.targets().size(); ++i) {
+                if (std::fabs(a.targets()[i].yaw_deg - b.targets()[i].yaw_deg) > 1e-5f ||
+                    std::fabs(a.targets()[i].pitch_deg - b.targets()[i].pitch_deg) > 1e-5f) {
+                    det_ok = false;
+                }
+            }
+        }
+        CHECK(det_ok, "Fixed seed determinism yields bit-identical target trajectories across runs");
+    }
+
+    // 5. seed_demo_history, analytics radar/A-B/coaching, auto-routine progression, and JSON+CSV persistence round-trip
+    {
+        AdvancedTrainer tr{};
+        tr.seed_demo_history();
+        CHECK(tr.session().count >= 10 && tr.last_summary().valid && tr.last_worst_replay().valid &&
+              tr.last_worst_replay().count >= 30 && tr.last_tip_count() >= 2 &&
+              tr.personal_best(AdvScenarioId::StaticClicking) >= 2000,
+              "seed_demo_history populates session history, replay path, PBs, and >=2 coaching tips");
+
+        aa_session_summary_t ss{};
+        aa_session_summarize(&tr.session(), &ss);
+        bool radar_populated = true;
+        for (int i = 0; i < AA_RADAR_SKILL_COUNT; ++i) {
+            if (ss.skill_profile[i] <= 0.0f || ss.skill_profile[i] > 100.0f) radar_populated = false;
+        }
+        char tags[16][48] = {};
+        const int ntags = aa_list_snapshot_tags(&tr.session(), tags, 16);
+        aa_ab_compare_t ab{};
+        aa_compare_snapshots(&tr.session(), "KBM 28cm FOV75", "KBM 38cm FOV75", &ab);
+        CHECK(radar_populated && ntags >= 2 && ab.valid && ab.rating_b > ab.rating_a,
+              "Session analytics produces 6-axis radar profile and Settings A/B comparison deltas");
+
+        // Auto-routine progression through weakest skills
+        tr.start_auto_routine(anchor_eye, tp.yaw_rad, snap, 0.0);
+        const int rcnt = tr.routine_count();
+        int steps = 1;
+        while (tr.has_next_routine_step()) {
+            if (tr.advance_auto_routine(anchor_eye, tp.yaw_rad, snap, static_cast<double>(steps))) steps++;
+        }
+        const bool extra_adv = tr.advance_auto_routine(anchor_eye, tp.yaw_rad, snap, 99.0);
+        CHECK(rcnt >= 2 && steps == rcnt && !extra_adv && !tr.routine_active(),
+              "Auto-routine queues weakest skills and advances cleanly through completion");
+
+        // JSON + CSV persistence round-trip
+        const std::string jpath = (std::filesystem::temp_directory_path() / "portable_mods_adv_trainer_test.json").string();
+        const std::string cpath = (std::filesystem::temp_directory_path() / "portable_mods_adv_trainer_test.csv").string();
+        std::error_code ec;
+        std::filesystem::remove(jpath, ec);
+        std::filesystem::remove(cpath, ec);
+
+        const bool saved_j = tr.save_history_json(jpath);
+        AdvancedTrainer loaded{};
+        const bool loaded_j = loaded.load_history_json(jpath);
+        const bool csv1 = tr.append_run_csv(cpath, tr.last_summary());
+        const bool csv2 = tr.append_run_csv(cpath, tr.last_summary());
+        int csv_lines = 0;
+        {
+            std::ifstream in(cpath);
+            std::string line;
+            while (std::getline(in, line)) if (!line.empty()) csv_lines++;
+        }
+        CHECK(saved_j && loaded_j && loaded.session().count == tr.session().count &&
+              loaded.personal_best(AdvScenarioId::StaticClicking) == tr.personal_best(AdvScenarioId::StaticClicking) &&
+              csv1 && csv2 && csv_lines == 3,
+              "AdvancedTrainer JSON session history round-trips and CSV appends header once + run rows");
+
+        std::filesystem::remove(jpath, ec);
+        std::filesystem::remove(cpath, ec);
+    }
+}
+
 int main() {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
@@ -2031,6 +2259,9 @@ int main() {
     test_range_strafe_dummy();
     test_range_drills();
     test_range_weapons_ads_and_mouse();
+    if (phys_ok) {
+        test_advanced_trainer(gym, physics);
+    }
     test_libfpv_integration(gym);
 
     physics.shutdown();

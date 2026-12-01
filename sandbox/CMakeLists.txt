@@ -174,6 +174,7 @@ add_library(sandbox_sim STATIC
   src/gym_map.cpp
   src/range_dummy.cpp
   src/aim_drills.cpp
+  src/advanced_trainer.cpp
   src/weapons.cpp
   src/physics_world.cpp
   src/weapon_audio.cpp
@@ -199,6 +200,7 @@ set(SANDBOX_APP_SOURCES
   src/fpv_bridge.cpp
   src/sandbox_app.cpp
   src/ui_hud.cpp
+  src/trainer_ui.cpp
 )
 
 if(ANDROID)

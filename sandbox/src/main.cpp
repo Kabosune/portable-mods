@@ -28,8 +28,8 @@ struct CliOptions {
     std::string screenshot_path;
     std::string mode          = "fps";      // fps | fpv
     std::string fpv_view      = "fpv";      // fpv | chase | los
-    std::string teleport      = "hub";      // hub | movement | aim | fpv
-    std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv
+    std::string teleport      = "hub";      // hub | movement | aim | fpv | trainer
+    std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer
     std::string fpv_data_dir;
     bool        ui_open       = false;
     bool        debug_ellipse = false;
@@ -61,6 +61,17 @@ struct CliOptions {
     float       drill_duration = 0.0f;
     int         drill_seed    = -1;
     std::string ui_focus;                   // range | drills
+    // Phase 3: Advanced Aim Trainer CLI flags
+    std::string adv_scenario;               // static | dynamic | precise | reactive | speed | evasive | vertical | movement
+    std::string adv_difficulty;             // easy | standard | hard
+    float       adv_duration  = 0.0f;
+    float       adv_countdown = -1.0f;
+    int         adv_seed      = -1;
+    bool        adv_adaptive  = false;
+    bool        adv_bot       = false;
+    bool        show_report   = false;
+    bool        show_trends   = false;
+    bool        seed_demo_history = false;
 };
 
 static CliOptions parse_cli(int argc, char** argv) {
@@ -105,6 +116,16 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--drill-duration") o.drill_duration = static_cast<float>(std::atof(next().c_str()));
         else if (a == "--drill-seed")    o.drill_seed = std::max(0, std::atoi(next().c_str()));
         else if (a == "--ui-focus")      o.ui_focus = next();
+        else if (a == "--adv-scenario")  o.adv_scenario = next();
+        else if (a == "--adv-difficulty") o.adv_difficulty = next();
+        else if (a == "--adv-duration")  o.adv_duration = static_cast<float>(std::atof(next().c_str()));
+        else if (a == "--adv-countdown") o.adv_countdown = static_cast<float>(std::atof(next().c_str()));
+        else if (a == "--adv-seed")      o.adv_seed = std::max(0, std::atoi(next().c_str()));
+        else if (a == "--adv-adaptive")  o.adv_adaptive = true;
+        else if (a == "--adv-bot")       o.adv_bot = true;
+        else if (a == "--show-report")   o.show_report = true;
+        else if (a == "--show-trends")   o.show_trends = true;
+        else if (a == "--seed-demo-history") o.seed_demo_history = true;
         else if (a == "--demo-stick") {
             const std::string val = next();
             float sx = 0.0f, sy = 0.0f;
@@ -124,7 +145,19 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "weighty" || name == "weighty-aim") return 2;
     if (name == "freeaim" || name == "free-aim") return 3;
     if (name == "fpv" || name == "drone") return 4;
+    if (name == "trainer" || name == "adv" || name == "advanced") return 5;
     return -1;
+}
+
+static sb::AdvScenarioId parse_adv_scenario(const std::string& name) {
+    if (name == "dynamic")  return sb::AdvScenarioId::DynamicClicking;
+    if (name == "precise")  return sb::AdvScenarioId::PreciseTracking;
+    if (name == "reactive") return sb::AdvScenarioId::ReactiveTracking;
+    if (name == "speed")    return sb::AdvScenarioId::SpeedSwitching;
+    if (name == "evasive")  return sb::AdvScenarioId::EvasiveSwitching;
+    if (name == "vertical") return sb::AdvScenarioId::VerticalFlicks;
+    if (name == "movement") return sb::AdvScenarioId::MovementAiming;
+    return sb::AdvScenarioId::StaticClicking;
 }
 
 static void apply_imgui_style(bool mobile_touch, float mobile_scale) {
@@ -365,6 +398,8 @@ int main(int argc, char** argv) {
     if (cli.teleport == "movement")      app.teleport(sb::TeleportId::MovementWing);
     else if (cli.teleport == "aim")      app.teleport(sb::TeleportId::AimingRange);
     else if (cli.teleport == "fpv")      app.teleport(sb::TeleportId::FpvYard);
+    else if (cli.teleport == "trainer" || cli.teleport == "adv" || cli.teleport == "advanced")
+                                         app.teleport(sb::TeleportId::AdvancedTrainer);
     else                                 app.teleport(sb::TeleportId::HubSpawn);
 
     if (cli.fpv_view == "chase")         app.fpv_cam_view = sb::FpvCamView::Chase;
@@ -440,6 +475,27 @@ int main(int argc, char** argv) {
     }
     if (!cli.ui_focus.empty()) app.ui_scroll_to = cli.ui_focus; // alias of --ui-scroll-to range|drills|mouse
 
+    // Phase 3: Advanced Aim Trainer CLI overrides
+    if (cli.smoke_frames > 0) app.adv_persist_to_disk = false;
+    if (cli.seed_demo_history) {
+        aa_session_init(&app.adv_trainer.session());
+        app.adv_trainer.seed_demo_history();
+    }
+    if (cli.adv_difficulty == "easy")          app.adv_trainer_cfg.difficulty = sb::AdvDifficulty::Easy;
+    else if (cli.adv_difficulty == "standard") app.adv_trainer_cfg.difficulty = sb::AdvDifficulty::Standard;
+    else if (cli.adv_difficulty == "hard")     app.adv_trainer_cfg.difficulty = sb::AdvDifficulty::Hard;
+    if (cli.adv_duration > 0.0f)  app.adv_trainer_cfg.duration_s  = std::clamp(cli.adv_duration, 3.0f, 180.0f);
+    if (cli.adv_countdown >= 0.0f) app.adv_trainer_cfg.countdown_s = std::clamp(cli.adv_countdown, 0.0f, 5.0f);
+    if (cli.adv_seed >= 0)        app.adv_trainer_cfg.seed        = static_cast<uint32_t>(cli.adv_seed);
+    if (cli.adv_adaptive)         app.adv_trainer_cfg.adaptive_difficulty = true;
+    if (cli.adv_bot)              app.adv_bot_enabled = true;
+    if (!cli.adv_scenario.empty()) {
+        app.adv_trainer_cfg.scenario = parse_adv_scenario(cli.adv_scenario);
+        app.start_adv_trainer();
+    }
+    if (cli.show_report) app.adv_report_open = true;
+    if (cli.show_trends) app.adv_trends_open = true;
+
     bool applied_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
     (void)applied_fullscreen;
     bool cli_overrides_applied = false; // the first sync applies ini/CLI state without re-saving it
@@ -449,7 +505,8 @@ int main(int argc, char** argv) {
 #if defined(__ANDROID__)
         SDL_SetWindowRelativeMouseMode(window, false);
 #else
-        const bool capture = (cli.smoke_frames == 0) && !app.ui_open && !app.fpv.overlay_wants_input() &&
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open;
+        const bool capture = (cli.smoke_frames == 0) && !any_ui && !app.fpv.overlay_wants_input() &&
                              !app.fpv_mode && !app.touch_controls_enabled;
         SDL_SetWindowRelativeMouseMode(window, capture);
 #endif
@@ -538,7 +595,7 @@ int main(int argc, char** argv) {
             std::lock_guard<std::mutex> lock(lifecycle_mtx);
             app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
             app.touch.set_display_scale(std::max(1.0f, cur_ui_scale));
-            app.touch.set_ui_open(app.ui_open);
+            app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open);
             app.touch.set_overlay_open(app.fpv.overlay_is_open());
             // Display cutout / rounded-corner safe area -> tc_settings_t safe_* fractions
             SDL_Rect safe{};
@@ -577,7 +634,7 @@ int main(int argc, char** argv) {
                 if (app.touch_controls_enabled) {
                     std::lock_guard<std::mutex> lock(lifecycle_mtx);
                     const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
-                    const bool overlay_or_ui = app.ui_open || app.fpv.overlay_wants_input();
+                    const bool overlay_or_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.fpv.overlay_wants_input();
                     if (e.type == SDL_EVENT_FINGER_DOWN) {
                         const bool claimed = app.touch.on_finger_down(fid, e.tfinger.x, e.tfinger.y);
                         if (claimed) {
@@ -630,7 +687,8 @@ int main(int argc, char** argv) {
                 e.type == SDL_EVENT_KEY_UP ||
                 e.type == SDL_EVENT_MOUSE_BUTTON_UP ||
                 (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST);
-            if ((app.ui_open || is_release_or_win) && !(app.controller_bypasses_menu && is_gamepad_event)) {
+            const bool any_imgui_open = app.ui_open || app.adv_report_open || app.adv_trends_open;
+            if ((any_imgui_open || is_release_or_win) && !(app.controller_bypasses_menu && is_gamepad_event)) {
                 ImGui_ImplSDL3_ProcessEvent(&e);
             }
 
@@ -671,10 +729,13 @@ int main(int argc, char** argv) {
                     continue;
                 }
 
-                // Tab, Esc, or Android Back button toggles our Tuning Panel (unless libfpv's own overlay is open)
+                // Tab, Esc, or Android Back button toggles our Tuning Panel (or closes standalone Trainer popups first)
                 if (key == SDLK_TAB || key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
                     if (app.fpv.overlay_is_open()) {
                         app.fpv.set_overlay_open(false);
+                    } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open)) {
+                        app.adv_report_open = false;
+                        app.adv_trends_open = false;
                     } else {
                         app.ui_open = !app.ui_open;
                         if (app.ui_open) app.fpv.release_all_keys();
@@ -683,7 +744,7 @@ int main(int argc, char** argv) {
                     continue;
                 }
 
-                if (!app.ui_open && !app.fpv.overlay_wants_input()) {
+                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.fpv.overlay_wants_input()) {
                     if (key == SDLK_F1) {
                         app.show_hud = !app.show_hud;
                         continue;
@@ -718,7 +779,7 @@ int main(int argc, char** argv) {
             // Always invoke handle_sdl_event so KEY_UP releases always clear libfpv held-key state
             app.fpv.handle_sdl_event(e, app.fpv_mode, !app.ui_open);
 
-            const bool capture_now = !app.ui_open && !app.fpv.overlay_wants_input();
+            const bool capture_now = !app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.fpv.overlay_wants_input();
             app.input.process_event(e, capture_now);
         }
 

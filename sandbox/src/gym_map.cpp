@@ -112,26 +112,27 @@ GymMap GymMap::build() {
     MeshData& m = gym.static_mesh;
 
     // -----------------------------------------------------------------------
-    // 1. Unified Main Ground Floor (Z = 0, covers all three wings cleanly)
-    //    X: [-90, +120], Y: [-60, +100]
+    // 1. Unified Main Ground Floor (Z = 0, covers all wings cleanly)
+    //    X: [-90, +120], Y: [-110, +100]
     // -----------------------------------------------------------------------
     const Vec3 floor_col{0.46f, 0.49f, 0.53f};
-    m.add_box({15.0f, 20.0f, -0.5f}, {105.0f, 80.0f, 0.5f}, floor_col, 1.0f);
+    m.add_box({15.0f, -5.0f, -0.5f}, {105.0f, 105.0f, 0.5f}, floor_col, 1.0f);
 
     // Subtle perimeter low curb walls so player/drone have clear arena boundaries
     const Vec3 wall_col{0.34f, 0.37f, 0.42f};
-    m.add_box({ 15.0f, 100.0f, 4.0f}, {105.0f, 0.5f, 4.0f}, wall_col, 0.5f);
-    m.add_box({ 15.0f, -60.0f, 4.0f}, {105.0f, 0.5f, 4.0f}, wall_col, 0.5f);
-    m.add_box({-90.0f,  20.0f, 4.0f}, {  0.5f, 80.0f, 4.0f}, wall_col, 0.5f);
-    m.add_box({120.0f,  20.0f, 4.0f}, {  0.5f, 80.0f, 4.0f}, wall_col, 0.5f);
+    m.add_box({ 15.0f,  100.0f, 4.0f}, {105.0f, 0.5f, 4.0f}, wall_col, 0.5f);
+    m.add_box({ 15.0f, -110.0f, 4.0f}, {105.0f, 0.5f, 4.0f}, wall_col, 0.5f);
+    m.add_box({-90.0f,   -5.0f, 4.0f}, {  0.5f, 105.0f, 4.0f}, wall_col, 0.5f);
+    m.add_box({120.0f,   -5.0f, 4.0f}, {  0.5f, 105.0f, 4.0f}, wall_col, 0.5f);
 
     // Hub Spawn Plaza landmark pad at (0, -6, 0)
     m.add_box({0.0f, -6.0f, 0.02f}, {4.5f, 4.5f, 0.02f}, {0.26f, 0.58f, 0.78f}, 1.0f);
 
-    // Color-coded floor signposts leading to the 3 wings
+    // Color-coded floor signposts leading to the wings
     m.add_box({-10.0f, -6.0f, 0.015f}, {3.0f, 1.5f, 0.015f}, {0.92f, 0.56f, 0.16f}, 1.0f); // Movement Wing (-X)
     m.add_box({  0.0f,  6.0f, 0.015f}, {2.0f, 3.5f, 0.015f}, {0.82f, 0.25f, 0.25f}, 1.0f); // Aiming Range (+Y)
     m.add_box({ 14.0f, -6.0f, 0.015f}, {3.5f, 1.5f, 0.015f}, {0.20f, 0.76f, 0.42f}, 1.0f); // FPV Yard (+X)
+    m.add_box({  0.0f, -14.5f, 0.015f}, {2.5f, 2.5f, 0.015f}, {0.52f, 0.34f, 0.92f}, 1.0f); // Advanced Trainer (-Y)
 
     // -----------------------------------------------------------------------
     // 2. Movement Wing (X: -66 .. -14, Y: -32 .. +44)
@@ -293,6 +294,40 @@ GymMap GymMap::build() {
     m.add_box({37.5f, 26.5f, 2.3f}, {0.4f, 0.4f, 2.3f}, {0.45f, 0.48f, 0.52f}, 0.5f);
     m.add_box({46.5f, 26.5f, 2.3f}, {0.4f, 0.4f, 2.3f}, {0.45f, 0.48f, 0.52f}, 0.5f);
 
+    // -----------------------------------------------------------------------
+    // 5. Advanced Aim Trainer Wing (X: -20 .. +20, Y: -56 .. -18)
+    //    Separate from the classic Aiming Range (+Y). Clean high-contrast studio
+    //    backdrop, wide strafe deck for movement-aiming scenarios, and calibration lines.
+    // -----------------------------------------------------------------------
+    {
+        const Vec3 studio_wall{0.20f, 0.23f, 0.29f};
+        const Vec3 studio_back{0.15f, 0.18f, 0.24f};
+        const Vec3 studio_floor{0.28f, 0.31f, 0.37f};
+        const Vec3 accent_cyan{0.18f, 0.80f, 0.94f};
+        const Vec3 accent_violet{0.58f, 0.36f, 0.96f};
+
+        // Elevated studio floor mat (subtle 2cm mat with clean 1m grid)
+        m.add_box({0.0f, -37.0f, 0.01f}, {19.5f, 19.0f, 0.01f}, studio_floor, 1.0f);
+        // Side acoustic walls & tall studio backstop wall (8.5m high for vertical flick scenarios)
+        m.add_box({-20.0f, -37.0f, 4.25f}, {0.40f, 19.5f, 4.25f}, studio_wall, 0.5f);
+        m.add_box({ 20.0f, -37.0f, 4.25f}, {0.40f, 19.5f, 4.25f}, studio_wall, 0.5f);
+        m.add_box({  0.0f, -56.5f, 4.50f}, {20.4f,  0.5f, 4.50f}, studio_back, 0.5f);
+        // Entrance archway pillars at Y = -18 (wide 16m opening from Hub)
+        m.add_box({-14.0f, -18.0f, 3.0f}, {6.0f, 0.40f, 3.0f}, studio_wall, 0.5f);
+        m.add_box({ 14.0f, -18.0f, 3.0f}, {6.0f, 0.40f, 3.0f}, studio_wall, 0.5f);
+        m.add_box({  0.0f, -18.0f, 5.6f}, {8.4f, 0.45f, 0.45f}, accent_violet, 0.0f);
+        // Subtle horizontal accent strips on backstop & side walls for spatial horizon reference
+        m.add_box({  0.0f, -55.9f, 1.62f}, {19.2f, 0.06f, 0.05f}, accent_cyan, 0.0f);
+        m.add_box({  0.0f, -55.9f, 5.20f}, {19.2f, 0.06f, 0.05f}, accent_violet, 0.0f);
+        m.add_box({-19.5f, -37.0f, 1.62f}, {0.06f, 18.5f, 0.05f}, accent_cyan * 0.8f, 0.0f);
+        m.add_box({ 19.5f, -37.0f, 1.62f}, {0.06f, 18.5f, 0.05f}, accent_cyan * 0.8f, 0.0f);
+        // Strafe deck firing-zone boundary stripe at Y = -25 (open deck Y = -19..-25 for movement aiming)
+        m.add_box({0.0f, -25.0f, 0.02f}, {14.0f, 0.14f, 0.015f}, accent_cyan, 0.0f);
+        // Distance calibration stripes at 12m (Y=-34) and 24m (Y=-46) from firing line Y=-22
+        m.add_box({0.0f, -34.0f, 0.02f}, {16.0f, 0.12f, 0.015f}, accent_violet, 0.0f);
+        m.add_box({0.0f, -46.0f, 0.02f}, {16.0f, 0.12f, 0.015f}, {0.92f, 0.46f, 0.24f}, 0.0f);
+    }
+
     return gym;
 }
 
@@ -318,6 +353,8 @@ TeleportPoint GymMap::get_teleport(TeleportId id) {
         return {"Aiming Range", {0.0f, 14.0f, 0.05f}, 0.0f, -0.02f};
     case TeleportId::FpvYard:
         return {"FPV Yard", {30.0f, -10.0f, 0.05f}, -0.95f, -0.04f};
+    case TeleportId::AdvancedTrainer:
+        return {"Advanced Trainer", {0.0f, -22.0f, 0.05f}, kPi, 0.0f};
     case TeleportId::HubSpawn:
     default:
         return {"Hub Spawn", {0.0f, -6.0f, 0.05f}, 0.0f, -0.04f};
