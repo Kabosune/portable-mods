@@ -1,15 +1,13 @@
 #pragma once
 
-// Sandbox weapons (auto rifle, semi-auto battle rifle, scoped sniper), host-owned ADS blend,
-// hit-scan spread, and mouse sensitivity conversions. Pure (no GL / SDL / ImGui) so it is unit-tested.
-//
-// ADS is owned by the sandbox host, not by the free-aim mod: free-aim's Force Original Aim / Classic
-// bypass zeroes its own ads_amount by contract, so the host blends its own amount from the aim input
-// and the current weapon's ADS time, and drives FOV zoom, viewmodel raise, scope overlay and ADS
-// sensitivity from it. Free-aim still receives the aim input for its internal behaviour when active.
+// Sandbox weapons (auto rifle, FAL-style semi-auto battle rifle, scoped sniper, pump shotgun),
+// host-owned ADS blend with true optical magnification (tan-space blend), natural focal-length
+// zoom sensitivity (mods/zoom-sens), hit-scan spread/pellets/falloff, and mouse sens conversions.
+// Pure (no GL / SDL / ImGui) so it is unit-tested headlessly.
 
 #include "math_types.h"
 #include "range_common.h"
+#include "zoom_sens.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,38 +18,56 @@ enum class WeaponId : int {
     AutoRifle = 0,
     BattleRifle,
     Sniper,
+    Shotgun,
     Count
 };
 constexpr int kWeaponCount = static_cast<int>(WeaponId::Count);
 
 const char* weapon_name(WeaponId id);
-const char* weapon_key(WeaponId id); // ini / csv token: auto | battle | sniper
+const char* weapon_key(WeaponId id); // ini / csv token: auto | battle | sniper | shotgun
 
 struct WeaponStats {
-    float damage          = 18.0f;  // body (upper-body x1) damage per round; zone multipliers apply on top
-    bool  auto_fire       = true;
-    float rpm             = 600.0f; // full-auto cadence or semi-auto fire-rate cap
-    bool  follow_fa_ads   = false;  // ADS zoom/time/sens come from the free-aim profile (auto rifle legacy feel)
-    float ads_zoom        = 1.3f;   // FOV zoom at full ADS (1..8)
-    float ads_time        = 0.18f;  // seconds hip -> full ADS
-    float ads_sens        = 1.0f;   // look multiplier at full ADS (all inputs); "scoped sensitivity" for the sniper
-    float hip_spread_deg  = 0.0f;   // random cone (full angle) when not aiming; scales to ads_spread_deg at full ADS
-    float ads_spread_deg  = 0.0f;
-    float recoil_pitch_deg = 0.0f;  // camera kick per shot (recovers)
-    float recoil_yaw_deg   = 0.0f;  // +/- random horizontal kick per shot
-    float recoil_recover_hz = 8.0f; // exponential recovery rate of the remaining kick
-    float viewmodel_kick  = 1.0f;   // visual viewmodel recoil scale
-    bool  scoped          = false;  // scope overlay + hidden viewmodel at full ADS
-    float audio_pitch     = 1.0f;   // gunshot synth pitch / length scale
-    float audio_length    = 1.0f;
-    float muzzle_z        = -0.605f; // viewmodel-space muzzle position (flash)
+    float damage            = 18.0f;  // body (upper-body x1) damage per round/pellet; zone multipliers apply on top
+    int   pellet_count      = 1;      // pellets fired per trigger pull (8 for pump shotgun)
+    float falloff_start_m   = 0.0f;   // full damage up to this range (m)
+    float falloff_end_m     = 0.0f;   // linear falloff reaches falloff_min_mult at this range (<= start disables)
+    float falloff_min_mult  = 1.0f;   // minimum damage multiplier at/beyond falloff_end_m
+    bool  auto_fire         = true;
+    float rpm               = 600.0f; // full-auto cadence or semi-auto fire-rate cap
+    bool  follow_fa_ads     = false;  // ADS zoom/time come from the free-aim profile (auto rifle legacy feel)
+    float ads_zoom          = 1.3f;   // true optical magnification at full ADS (1..8)
+    float ads_time          = 0.18f;  // seconds hip -> full ADS
+    float hip_spread_deg    = 0.0f;   // random cone (full angle) when not aiming; scales to ads_spread_deg at full ADS
+    float ads_spread_deg    = 0.0f;
+    float recoil_pitch_deg  = 0.0f;   // camera kick per shot (recovers)
+    float recoil_yaw_deg    = 0.0f;   // +/- random horizontal kick per shot
+    float recoil_recover_hz = 8.0f;   // exponential recovery rate of the remaining kick
+    float viewmodel_kick    = 1.0f;   // visual viewmodel recoil scale
+    bool  scoped            = false;  // scope overlay + hidden viewmodel at full ADS
+    bool  is_shotgun        = false;  // triggers dedicated pump-shotgun blast + rack audio
+    float audio_pitch       = 1.0f;   // gunshot synth pitch / length scale
+    float audio_length      = 1.0f;
+    float muzzle_z          = -0.605f; // viewmodel-space muzzle position (flash)
 };
 
 WeaponStats weapon_defaults(WeaponId id);
 
-// Shots to kill `hp` with `damage` x `mult` per round (>= 1).
-inline int shots_to_kill(float hp, float damage, float mult) {
-    const float per = std::max(1e-3f, damage * mult);
+// Linear distance falloff multiplier in [falloff_min_mult, 1.0].
+inline float weapon_falloff_mult(const WeaponStats& w, float dist_m) {
+    if (w.falloff_end_m <= w.falloff_start_m || w.falloff_min_mult >= 0.999f) return 1.0f;
+    if (dist_m <= w.falloff_start_m) return 1.0f;
+    if (dist_m >= w.falloff_end_m)   return std::clamp(w.falloff_min_mult, 0.05f, 1.0f);
+    const float t = (dist_m - w.falloff_start_m) / (w.falloff_end_m - w.falloff_start_m);
+    return 1.0f + (std::clamp(w.falloff_min_mult, 0.05f, 1.0f) - 1.0f) * t;
+}
+
+inline float weapon_damage_at_distance(const WeaponStats& w, float dist_m) {
+    return w.damage * weapon_falloff_mult(w, dist_m);
+}
+
+// Shots to kill `hp` with `damage` x `mult` per trigger pull (>= 1).
+inline int shots_to_kill(float hp, float damage, float mult, int pellets = 1) {
+    const float per = std::max(1e-3f, damage * mult * static_cast<float>(std::max(1, pellets)));
     return std::max(1, static_cast<int>(std::ceil(hp / per - 1e-4f)));
 }
 
@@ -67,21 +83,33 @@ struct HostAds {
     float amount() const { return blend * blend * (3.0f - 2.0f * blend); }
 };
 
-// World vertical FOV at a given ADS amount and zoom.
+// World vertical FOV at a given ADS amount and true optical magnification (blended in tan space).
 inline float ads_world_fovy(float base_fovy_deg, float zoom, float ads_amount) {
-    const float z = std::clamp(zoom, 1.0f, 8.0f);
-    return base_fovy_deg / (1.0f + (z - 1.0f) * std::clamp(ads_amount, 0.0f, 1.0f));
+    return zs_magnified_fov(base_fovy_deg, std::clamp(zoom, 1.0f, 8.0f), std::clamp(ads_amount, 0.0f, 1.0f));
 }
 
-// Look-input multiplier the host applies for ADS: lerp(1, weapon_ads_sens, host_ads), divided by the part
-// free-aim already applies internally when it is active (its ads_sens over its own ADS blend), so the two
-// never stack. With free-aim forced off / Classic, fa_active = false and the host applies the full amount.
-inline float host_ads_look_scale(float weapon_ads_sens, float host_ads, bool fa_active, float fa_ads_sens, float fa_ads_amount) {
-    const float want = 1.0f + (weapon_ads_sens - 1.0f) * std::clamp(host_ads, 0.0f, 1.0f);
+// Predict free-aim's smoothstepped ads_amount after stepping by dt (mirrors free_aim.c).
+inline float fa_predict_ads_amount(float cur_blend, bool aiming, float dt, float fa_ads_time) {
+    const float t = std::clamp(fa_ads_time, 0.01f, 5.0f);
+    const float stepv = std::max(0.0f, dt) / t;
+    const float goal = aiming ? 1.0f : 0.0f;
+    float b = std::clamp(cur_blend, 0.0f, 1.0f);
+    if (b < goal) b = std::min(goal, b + stepv);
+    else if (b > goal) b = std::max(goal, b - stepv);
+    return b * b * (3.0f - 2.0f * b);
+}
+
+// Natural focal-length (0% monitor-distance) zoom look multiplier for the current world FOV:
+//   k = tan(current_fovy / 2) / tan(base_fovy / 2)   (equals 1/M at full zoom).
+// When free-aim is active, divides out free-aim's internal ads_sens factor so the net look scale
+// after fa_step() is always exactly k (never double-scaled). Never apply this to Flick Stick.
+inline float natural_zoom_look_scale(float current_fovy_deg, float base_fovy_deg,
+                                     bool fa_active, float fa_ads_sens, float fa_ads_next) {
+    const float k = zs_focal_scale(current_fovy_deg, base_fovy_deg);
     const float fa_part = fa_active
-        ? 1.0f + (std::clamp(fa_ads_sens, 0.1f, 1.0f) - 1.0f) * std::clamp(fa_ads_amount, 0.0f, 1.0f)
+        ? 1.0f + (std::clamp(fa_ads_sens, 0.1f, 1.0f) - 1.0f) * std::clamp(fa_ads_next, 0.0f, 1.0f)
         : 1.0f;
-    return want / std::max(0.05f, fa_part);
+    return k / std::max(0.05f, fa_part);
 }
 
 // Random cone spread (full-angle degrees) around dir_unit; uniform over the disk.

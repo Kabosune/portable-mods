@@ -28,7 +28,7 @@ struct ViewmodelRenderParams {
     float muzzle_flash       = 0.0f; // 0..1 brief flash intensity
     float muzzle_flash_angle = 0.0f; // radians around barrel axis
     float viewmodel_fovy_deg = 54.0f;
-    int   weapon             = 0;        // 0 auto rifle, 1 battle rifle, 2 sniper
+    int   weapon             = 0;        // 0 auto rifle, 1 battle rifle, 2 sniper, 3 shotgun
     float muzzle_z           = -0.605f;  // muzzle flash position along the barrel
 };
 
@@ -107,6 +107,7 @@ private:
     GpuMesh weapon_mesh_;
     GpuMesh battle_rifle_mesh_;
     GpuMesh sniper_mesh_;
+    GpuMesh shotgun_mesh_;
     GpuMesh muzzle_flash_mesh_;
     GpuMesh drone_body_mesh_;
     GpuMesh drone_prop_mesh_;

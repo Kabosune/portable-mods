@@ -176,6 +176,35 @@ static MeshData build_sniper_viewmodel_mesh() {
     return m;
 }
 
+static MeshData build_shotgun_viewmodel_mesh() {
+    // Original box-built 12-gauge pump shotgun: matte receiver, heavy barrel + underbarrel mag tube,
+    // ribbed walnut pump fore-end & stock, ejection port, brass bead front sight.
+    MeshData m{};
+    const Vec3 steel{0.15f, 0.16f, 0.18f};
+    const Vec3 steel_hi{0.34f, 0.36f, 0.40f};
+    const Vec3 wood{0.46f, 0.25f, 0.12f};
+    const Vec3 wood_dark{0.34f, 0.18f, 0.09f};
+    const Vec3 brass{0.96f, 0.78f, 0.24f};
+
+    m.add_box({0.0f, -0.018f, -0.22f}, {0.030f, 0.036f, 0.12f}, steel);          // chunky receiver
+    m.add_box({0.031f, -0.008f, -0.20f}, {0.003f, 0.013f, 0.042f}, steel_hi);    // ejection port plate
+    m.add_box({0.0f,  0.009f, -0.50f}, {0.015f, 0.015f, 0.17f}, steel);          // heavy top barrel
+    m.add_box({0.0f, -0.022f, -0.48f}, {0.014f, 0.014f, 0.15f}, steel_hi);       // underbarrel mag tube
+    m.add_box({0.0f, -0.006f, -0.61f}, {0.016f, 0.026f, 0.009f}, steel_hi);      // barrel clamp
+    // Ribbed walnut pump fore-end around mag tube
+    m.add_box({0.0f, -0.024f, -0.43f}, {0.024f, 0.024f, 0.085f}, wood);
+    for (int i = -2; i <= 2; ++i) {
+        m.add_box({0.0f, -0.024f, -0.43f + static_cast<float>(i) * 0.028f}, {0.026f, 0.025f, 0.006f}, wood_dark);
+    }
+    // Wood grip & stock
+    m.add_box({0.0f, -0.056f, -0.08f}, {0.022f, 0.036f, 0.042f}, wood);
+    m.add_box({0.0f, -0.046f,  0.02f}, {0.027f, 0.048f, 0.075f}, wood_dark);
+    // Ventilated sight rib + bright brass bead sight at muzzle
+    m.add_box({0.0f,  0.026f, -0.48f}, {0.008f, 0.005f, 0.15f}, steel_hi);
+    m.add_box({0.0f,  0.035f, -0.64f}, {0.0045f, 0.0065f, 0.0045f}, brass);
+    return m;
+}
+
 static MeshData build_muzzle_flash_mesh() {
     // Emissive starburst fins centered at local origin (placed at barrel muzzle in render_viewmodel)
     MeshData m{};
@@ -259,6 +288,7 @@ bool Renderer::init(const MeshData& gym_mesh) {
     weapon_mesh_.upload(build_weapon_viewmodel_mesh());
     battle_rifle_mesh_.upload(build_battle_rifle_viewmodel_mesh());
     sniper_mesh_.upload(build_sniper_viewmodel_mesh());
+    shotgun_mesh_.upload(build_shotgun_viewmodel_mesh());
     muzzle_flash_mesh_.upload(build_muzzle_flash_mesh());
     drone_body_mesh_.upload(build_drone_body_mesh());
     drone_prop_mesh_.upload(build_drone_prop_mesh());
@@ -271,6 +301,7 @@ void Renderer::shutdown() {
     weapon_mesh_.destroy();
     battle_rifle_mesh_.destroy();
     sniper_mesh_.destroy();
+    shotgun_mesh_.destroy();
     muzzle_flash_mesh_.destroy();
     drone_body_mesh_.destroy();
     drone_prop_mesh_.destroy();
@@ -459,6 +490,7 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
 
     if (vm.weapon == 1)      battle_rifle_mesh_.draw();
     else if (vm.weapon == 2) sniper_mesh_.draw();
+    else if (vm.weapon == 3) shotgun_mesh_.draw();
     else                     weapon_mesh_.draw();
 
     // Brief emissive muzzle flash starburst at barrel tip during firing

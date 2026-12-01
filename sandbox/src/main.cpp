@@ -414,9 +414,10 @@ int main(int argc, char** argv) {
     }
     if (cli.dummy_per_row > 0) app.dummies.per_row = std::clamp(cli.dummy_per_row, 1, sb::kDummyMaxPerRow);
     if (cli.dummy_seed >= 0) app.dummies.cfg.seed = static_cast<uint32_t>(cli.dummy_seed);
-    if (cli.weapon == "battle")      app.select_weapon(sb::WeaponId::BattleRifle);
-    else if (cli.weapon == "sniper") app.select_weapon(sb::WeaponId::Sniper);
-    else if (cli.weapon == "auto")   app.select_weapon(sb::WeaponId::AutoRifle);
+    if (cli.weapon == "battle")       app.select_weapon(sb::WeaponId::BattleRifle);
+    else if (cli.weapon == "sniper")  app.select_weapon(sb::WeaponId::Sniper);
+    else if (cli.weapon == "shotgun") app.select_weapon(sb::WeaponId::Shotgun);
+    else if (cli.weapon == "auto")    app.select_weapon(sb::WeaponId::AutoRifle);
     app.force_ads_hold = cli.ads_hold;
     if (cli.force_original_aim) app.fa_force_original_aim = true;
     if (!cli.dummy.empty() || !cli.dummy_pattern.empty() || cli.dummy_dist > 0 || cli.dummy_seed >= 0 ||
@@ -697,8 +698,8 @@ int main(int argc, char** argv) {
                         else app.reset_player();
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3) && !app.fpv_mode) {
-                        app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1/2/3 = Auto / Battle / Sniper
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode) {
+                        app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
                     if (key == SDLK_G && !app.fpv_mode) {

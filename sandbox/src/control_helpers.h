@@ -270,6 +270,8 @@ struct KeyPulseTimer {
 struct AimStats {
     int shots_fired    = 0;
     int target_hits    = 0;
+    int pellets_fired  = 0;
+    int pellets_hit    = 0;
     int current_streak = 0;
     int best_streak    = 0;
 
@@ -279,8 +281,16 @@ struct AimStats {
             : 0.0f;
     }
 
-    void record_shot(bool hit_target) {
+    float pellet_hit_pct() const {
+        return pellets_fired > 0
+            ? (100.0f * static_cast<float>(pellets_hit) / static_cast<float>(pellets_fired))
+            : 0.0f;
+    }
+
+    void record_shot(bool hit_target, int shot_pellets = 1, int shot_pellets_hit = -1) {
         shots_fired++;
+        pellets_fired += std::max(1, shot_pellets);
+        pellets_hit   += (shot_pellets_hit >= 0) ? shot_pellets_hit : (hit_target ? 1 : 0);
         if (hit_target) {
             target_hits++;
             current_streak++;
@@ -295,6 +305,8 @@ struct AimStats {
     void reset() {
         shots_fired    = 0;
         target_hits    = 0;
+        pellets_fired  = 0;
+        pellets_hit    = 0;
         current_streak = 0;
         best_streak    = 0;
     }

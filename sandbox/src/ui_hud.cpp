@@ -321,7 +321,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           "Enter: Arm | W/S: Hover | A/D: Yaw | Arrows: Pitch/Roll | R: Reset Drone | V: Cam | F: FPS | F11: Full");
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Tuning UI  |  1/2/3 or D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  F1: HUD");
+                          "Tab/Esc/Start: Tuning UI  |  1-4 or D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  F1: HUD");
         }
         // Touch overlay: centered just below the Reset / Mode / Menu pills (free of every preset's buttons)
         const float max_box_w = app.touch_controls_enabled ? std::max(220.0f, w * 0.42f) : (w - 28.0f);
@@ -350,11 +350,21 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             int n = 0;
             std::snprintf(st[n++], sizeof(st[0]), "AIM RANGE  |  Acc: %5.1f%%  |  %s", app.aim_stats.accuracy_pct(),
                           weapon_name(app.current_weapon));
-            std::snprintf(st[n++], sizeof(st[0]), "Hits: %d / %d  |  Streak: %d (Best %d)",
-                          app.aim_stats.target_hits,
-                          app.aim_stats.shots_fired,
-                          app.aim_stats.current_streak,
-                          app.aim_stats.best_streak);
+            if (app.aim_stats.pellets_fired > app.aim_stats.shots_fired) {
+                std::snprintf(st[n++], sizeof(st[0]), "Hits: %d / %d  |  Pellets: %d/%d (%.0f%%)  |  Streak: %d",
+                              app.aim_stats.target_hits,
+                              app.aim_stats.shots_fired,
+                              app.aim_stats.pellets_hit,
+                              app.aim_stats.pellets_fired,
+                              app.aim_stats.pellet_hit_pct(),
+                              app.aim_stats.current_streak);
+            } else {
+                std::snprintf(st[n++], sizeof(st[0]), "Hits: %d / %d  |  Streak: %d (Best %d)",
+                              app.aim_stats.target_hits,
+                              app.aim_stats.shots_fired,
+                              app.aim_stats.current_streak,
+                              app.aim_stats.best_streak);
+            }
             if (show_dummy_stats) {
                 std::snprintf(st[n++], sizeof(st[0]), "Dummy  Head %d | Upper %d | Limbs %d | HS %.0f%%",
                               ds.zone_hits[0], ds.zone_hits[1], ds.zone_hits[2], ds.headshot_pct());
@@ -973,16 +983,25 @@ static void draw_weapon_section(SandboxApp& app) {
         weapon_name(WeaponId::AutoRifle),
         weapon_name(WeaponId::BattleRifle),
         weapon_name(WeaponId::Sniper),
+        weapon_name(WeaponId::Shotgun),
     };
     int wi = static_cast<int>(app.current_weapon);
-    if (ImGui::Combo("Weapon (1/2/3, D-pad)", &wi, names, kWeaponCount)) app.select_weapon(static_cast<WeaponId>(wi));
+    if (ImGui::Combo("Weapon (1-4, D-pad)", &wi, names, kWeaponCount)) app.select_weapon(static_cast<WeaponId>(wi));
     WeaponStats& w = app.weapons[static_cast<int>(app.current_weapon)];
     const float hp = app.dummies.cfg.max_hp;
-    ImGui::TextDisabled("Shots to kill (%.0f HP): head %d | body %d | limbs %d", hp,
-                        shots_to_kill(hp, w.damage, app.dummies.cfg.head_mult),
-                        shots_to_kill(hp, w.damage, app.dummies.cfg.upper_mult),
-                        shots_to_kill(hp, w.damage, app.dummies.cfg.limb_mult));
-    ImGui::SliderFloat("Damage (body)", &w.damage, 1.0f, 150.0f, "%.0f");
+    if (w.pellet_count > 1) {
+        ImGui::TextDisabled("%d pellets x %.0f dmg (%.0f%% at >=%.0fm) | close STK: head %d | body %d",
+                            w.pellet_count, w.damage, w.falloff_min_mult * 100.0f, w.falloff_end_m,
+                            shots_to_kill(hp, w.damage, app.dummies.cfg.head_mult, w.pellet_count),
+                            shots_to_kill(hp, w.damage, app.dummies.cfg.upper_mult, w.pellet_count));
+        ImGui::SliderFloat("Damage (per pellet)", &w.damage, 1.0f, 50.0f, "%.0f");
+    } else {
+        ImGui::TextDisabled("Shots to kill (%.0f HP): head %d | body %d | limbs %d", hp,
+                            shots_to_kill(hp, w.damage, app.dummies.cfg.head_mult),
+                            shots_to_kill(hp, w.damage, app.dummies.cfg.upper_mult),
+                            shots_to_kill(hp, w.damage, app.dummies.cfg.limb_mult));
+        ImGui::SliderFloat("Damage (body)", &w.damage, 1.0f, 150.0f, "%.0f");
+    }
     const char* fire_modes[] = {"Continuous (Full-Auto)", "Semi-Auto"};
     int fm_idx = w.auto_fire ? 0 : 1;
     if (ImGui::Combo("Fire Mode", &fm_idx, fire_modes, 2)) w.auto_fire = (fm_idx == 0);
@@ -990,17 +1009,14 @@ static void draw_weapon_section(SandboxApp& app) {
     std::snprintf(rpm_fmt, sizeof(rpm_fmt), "%%.0f RPM (%.1f/s)", std::clamp(w.rpm, 60.0f, 1500.0f) / 60.0f);
     ImGui::SliderFloat(w.auto_fire ? "Fire Rate (RPM)" : "Fire Rate Cap (RPM)", &w.rpm, 60.0f, 1500.0f, rpm_fmt);
     if (w.follow_fa_ads) {
-        ImGui::TextDisabled("ADS zoom %.2fx / %.2f s / sens %.2f follow the Free-Aim tab (ADS section)",
-                            app.weapon_ads_zoom(), app.weapon_ads_time(), app.weapon_ads_sens());
+        ImGui::TextDisabled("ADS zoom %.2fx / %.2f s follow the Free-Aim tab (ADS section)",
+                            app.weapon_ads_zoom(), app.weapon_ads_time());
     } else {
-        ImGui::SliderFloat("ADS Zoom", &w.ads_zoom, 1.0f, 8.0f, "%.2fx");
+        ImGui::SliderFloat("ADS Magnification", &w.ads_zoom, 1.0f, 8.0f, "%.2fx");
         ImGui::SliderFloat("ADS Time", &w.ads_time, 0.05f, 0.8f, "%.2f s");
-        ImGui::SliderFloat(w.scoped ? "Scoped Sensitivity" : "ADS Sensitivity", &w.ads_sens, 0.05f, 1.5f, "%.2fx");
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Look multiplier (mouse, stick, gyro, touch) at full ADS.\n"
-                              "Applied by the sandbox, so it works with free-aim forced off.");
-        }
     }
+    ImGui::TextDisabled("Zoom sens: auto focal-length (0%% MD, %.2fx now / %.2fx at full %.2fx zoom)",
+                        app.zoom_sens_scale(), 1.0f / std::max(1.0f, app.weapon_ads_zoom()), app.weapon_ads_zoom());
     if (w.hip_spread_deg > 0.0f || w.recoil_pitch_deg > 0.0f) {
         ImGui::TextDisabled("Hip spread %.1f deg -> %.1f ADS | recoil %.1f deg up, +/-%.2f side",
                             w.hip_spread_deg, w.ads_spread_deg, w.recoil_pitch_deg, w.recoil_yaw_deg);
@@ -1035,11 +1051,7 @@ static void draw_mouse_section(SandboxApp& app) {
     if (ImGui::InputFloat("Valorant sens", &val, 0.01f, 0.1f, "%.3f")) {
         sens = std::clamp(mouse_deg_from_game_sens(val, kValorantYawDegPerCount), kMouseSensMin, kMouseSensMax);
     }
-    ImGui::SliderFloat("ADS Multiplier", &app.mouse_ads_mult, 0.1f, 3.0f, "%.2fx");
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Extra mouse multiplier while aiming down sights (all weapons).\n"
-                          "Stacks with the weapon's ADS / scoped sensitivity.");
-    }
+    ImGui::TextDisabled("Zoom sensitivity: automatic focal-length matching (tan ratio, no slider needed)");
     ImGui::Checkbox("Invert Y (mouse)", &app.mouse_invert_y);
 }
 
@@ -1127,9 +1139,9 @@ static void draw_range_dummy_section(SandboxApp& app) {
                 static_cast<int>(sq.dummies.size()), ds.total_hits(), ds.headshot_pct(), ds.kills,
                 app.last_dummy_ttk_s * 1000.0f, ds.best_ttk_s * 1000.0f);
     draw_dummy_zone_table(ds);
-    ImGui::TextDisabled("By weapon: Auto %d hits/%d kills | Battle %d/%d | Sniper %d/%d",
+    ImGui::TextDisabled("By weapon: Auto %d/%d | Battle %d/%d | Sniper %d/%d | Shotgun %d/%d",
                         ds.weapon_hits[0], ds.weapon_kills[0], ds.weapon_hits[1], ds.weapon_kills[1],
-                        ds.weapon_hits[2], ds.weapon_kills[2]);
+                        ds.weapon_hits[2], ds.weapon_kills[2], ds.weapon_hits[3], ds.weapon_kills[3]);
 }
 
 static void draw_drill_section(SandboxApp& app) {
@@ -1345,7 +1357,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::Checkbox("Fullscreen (F11 / Alt+Enter)", &app.fullscreen);
             ImGui::SliderFloat("World Vertical FOV", &app.base_world_fovy_deg, 50.0f, 110.0f, "%.1f deg");
             ImGui::SliderFloat("Viewmodel FOV", &app.viewmodel_fovy_deg, 35.0f, 90.0f, "%.1f deg");
-            ImGui::TextDisabled("Mouse sensitivity, DPI, Invert Y & ADS multiplier: see Mouse (top of this tab)");
+            ImGui::TextDisabled("Mouse sensitivity, DPI & Invert Y: see Mouse (top of this tab)");
             ImGui::Checkbox("Always-Visible HUD (F1)", &app.show_hud);
             ImGui::SameLine();
             ImGui::Checkbox("ADS Toggle Mode (RMB / L2)", &app.ads_toggle_mode);
@@ -1616,13 +1628,13 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             chg |= ImGui::SliderFloat("Edge Smoothing (s)", &fc.edge_smoothing, 0.0f, 0.5f, "%.2f");
 
             if (ImGui::CollapsingHeader("ADS, Sway & Edge Auto-Turn")) {
-                chg |= ImGui::SliderFloat("ADS Zoom",         &fc.ads_zoom, 1.0f, 3.0f, "%.2fx");
-                chg |= ImGui::SliderFloat("ADS Time (s)",     &fc.ads_time, 0.05f, 0.6f, "%.2f");
-                chg |= ImGui::SliderFloat("ADS Zone Scale",   &fc.ads_zone, 0.0f, 2.0f, "%.2f");
-                chg |= ImGui::SliderFloat("ADS Sensitivity",  &fc.ads_sens, 0.1f, 1.0f, "%.2f");
-                chg |= ImGui::SliderFloat("Camera Sway",      &fc.camera_sway, 0.0f, 2.0f, "%.2f");
-                chg |= ImGui::SliderFloat("Walk Sway",        &fc.walk_sway, 0.0f, 2.0f, "%.2f");
-                chg |= ImGui::SliderFloat("Edge Auto-Turn",   &fc.edge_turn_speed, 0.0f, 240.0f, "%.0f deg/s");
+                chg |= ImGui::SliderFloat("ADS Magnification", &fc.ads_zoom, 1.0f, 3.0f, "%.2fx");
+                chg |= ImGui::SliderFloat("ADS Time (s)",      &fc.ads_time, 0.05f, 0.6f, "%.2f");
+                chg |= ImGui::SliderFloat("ADS Zone Scale",    &fc.ads_zone, 0.0f, 2.0f, "%.2f");
+                ImGui::TextDisabled("Zoom sensitivity is automatic (0%% focal-length via mods/zoom-sens)");
+                chg |= ImGui::SliderFloat("Camera Sway",       &fc.camera_sway, 0.0f, 2.0f, "%.2f");
+                chg |= ImGui::SliderFloat("Walk Sway",         &fc.walk_sway, 0.0f, 2.0f, "%.2f");
+                chg |= ImGui::SliderFloat("Edge Auto-Turn",    &fc.edge_turn_speed, 0.0f, 240.0f, "%.0f deg/s");
             }
             if (ImGui::CollapsingHeader("Reticle & Diagnostics", ImGuiTreeNodeFlags_DefaultOpen)) {
                 bool sh_hip = fc.reticle.show_hip != 0;

@@ -162,11 +162,6 @@ float SandboxApp::weapon_ads_time() const {
     return std::clamp(w.follow_fa_ads ? fa_bank.cfg.ads_time : w.ads_time, 0.01f, 2.0f);
 }
 
-float SandboxApp::weapon_ads_sens() const {
-    const WeaponStats& w = weapon();
-    return std::clamp(w.follow_fa_ads ? fa_bank.cfg.ads_sens : w.ads_sens, 0.05f, 2.0f);
-}
-
 Vec3 SandboxApp::eye_position() const {
     return {player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + smoothed_eye_h};
 }
@@ -244,12 +239,12 @@ DrillSettingsSnapshot SandboxApp::drill_settings_snapshot() const {
         {"world_fovy_deg", f2s(base_world_fovy_deg, 1)},
         {"weapon", weapon_key(current_weapon)},
         {"weapon_damage", f2s(weapon().damage, 1)},
+        {"weapon_pellets", std::to_string(weapon().pellet_count)},
         {"weapon_ads_zoom", f2s(weapon_ads_zoom(), 2)},
-        {"weapon_ads_sens", f2s(weapon_ads_sens(), 3)},
+        {"zoom_sens_mode", "focal_length_0pct"},
         {"mouse_sens_deg_per_px", f2s(mouse_sens_deg_per_px, 4)},
         {"mouse_dpi", f2s(mouse_dpi, 0)},
         {"mouse_cm_per_360", f2s(mouse_cm_per_360(mouse_sens_deg_per_px, mouse_dpi), 1)},
-        {"mouse_ads_mult", f2s(mouse_ads_mult, 2)},
         {"mouse_invert_y", mouse_invert_y ? "1" : "0"},
         {"wa_curve", wa_curve_name(sc.curve)},
         {"wa_sensitivity", f2s(sc.sensitivity, 3)},
@@ -392,7 +387,6 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.viewmodel_fovy_deg       = viewmodel_fovy_deg;
     s.mouse_sens_deg_per_px    = mouse_sens_deg_per_px;
     s.mouse_dpi                = mouse_dpi;
-    s.mouse_ads_mult           = mouse_ads_mult;
     s.mouse_invert_y           = mouse_invert_y;
     s.show_hud                 = show_hud;
     s.ads_toggle_mode          = ads_toggle_mode;
@@ -479,7 +473,6 @@ SandboxSettings SandboxApp::capture_settings() const {
         s.weapon_rpm[i]      = weapons[i].rpm;
         s.weapon_ads_zoom[i] = weapons[i].ads_zoom;
         s.weapon_ads_time[i] = weapons[i].ads_time;
-        s.weapon_ads_sens[i] = weapons[i].ads_sens;
     }
     return s;
 }
@@ -491,7 +484,6 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
         weapons[i].rpm       = std::clamp(s.weapon_rpm[i], 60.0f, 1500.0f);
         weapons[i].ads_zoom  = std::clamp(s.weapon_ads_zoom[i], 1.0f, 8.0f);
         weapons[i].ads_time  = std::clamp(s.weapon_ads_time[i], 0.01f, 2.0f);
-        weapons[i].ads_sens  = std::clamp(s.weapon_ads_sens[i], 0.05f, 2.0f);
     }
     // Legacy auto_fire / fire_rpm keys are the Auto Rifle (equal to weapon[0] whenever both are present)
     weapons[0].auto_fire = s.auto_fire;
@@ -509,7 +501,6 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     viewmodel_fovy_deg       = std::clamp(s.viewmodel_fovy_deg, 35.0f, 90.0f);
     mouse_sens_deg_per_px    = std::clamp(s.mouse_sens_deg_per_px, kMouseSensMin, kMouseSensMax);
     mouse_dpi                = std::clamp(s.mouse_dpi, 50.0f, 32000.0f);
-    mouse_ads_mult           = std::clamp(s.mouse_ads_mult, 0.1f, 3.0f);
     mouse_invert_y           = s.mouse_invert_y;
     show_hud                 = s.show_hud;
     ads_toggle_mode          = s.ads_toggle_mode;
@@ -701,17 +692,21 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
 
     const bool aiming_now = (ads_toggle_mode ? ads_toggled_on : in.ads_held) || force_ads_hold;
 
-    // Host-owned ADS (independent of free-aim, whose Force Original Aim / Classic bypass zeroes its own
-    // ads_amount): drives FOV zoom, viewmodel raise, scope overlay and ADS look sensitivity.
+    // Host-owned ADS (independent of free-aim): true optical magnification blended in tan space.
     host_ads.step(aiming_now, dt_sec, weapon_ads_time());
     ads_amount = host_ads.amount();
-    const bool fa_active = !fa_force_original_aim && fa_bank.cfg.preset != FA_PRESET_CLASSIC;
-    const float look_scale = host_ads_look_scale(weapon_ads_sens(), ads_amount, fa_active,
-                                                 fa_bank.cfg.ads_sens, fa_out.ads_amount);
-    const float mouse_scale = look_scale * (1.0f + (mouse_ads_mult - 1.0f) * ads_amount);
+    current_world_fovy = ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), ads_amount);
 
-    // 0. Flick Stick (optional): the right stick flicks/turns yaw instead of being a rate stick.
-    //    Force Original Aim returns the stick to plain rate look (wa_process_flick outputs 0).
+    // Natural focal-length (0% monitor-distance) zoom sensitivity using live mid-transition FOV:
+    //   k = tan(current_world_fovy / 2) / tan(base_world_fovy_deg / 2)   (== 1/M at full zoom).
+    // Applied to mouse, right stick (weighty-aim), gyro, and touch look; NEVER to Flick Stick.
+    // When free-aim is active, divides out free-aim's internal ads_sens so net look scale is always exact k.
+    const bool  fa_active   = !fa_force_original_aim && fa_bank.cfg.preset != FA_PRESET_CLASSIC;
+    const float fa_ads_next = fa_predict_ads_amount(fa_state.ads_blend, aiming_now, dt_sec, fa_bank.cfg.ads_time);
+    const float look_scale  = natural_zoom_look_scale(current_world_fovy, base_world_fovy_deg,
+                                                      fa_active, fa_bank.cfg.ads_sens, fa_ads_next);
+
+    // 0. Flick Stick (optional): absolute-angle yaw flicks/turns — intentionally NOT scaled by zoom.
     const bool flick_on = wa_player.flick_cfg.enabled != 0 && !wa_force_original_aim;
     last_flick_yaw_deg = wa_process_flick(&wa_player.flick_cfg, &wa_player.flick_state,
                                           raw_x, raw_y, dt_sec, wa_force_original_aim ? 1 : 0);
@@ -743,12 +738,9 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     }
 
     // 2. weighty-aim GyroWiki gyro pipeline (degrees/frame directly; never passes through stick curve)
-    // Pause While Using Look Stick: in flick mode gyro only pauses while a flick is playing
-    // (turning the held stick and fine gyro aim combine), otherwise past a 0.15 deflection.
     const int stick_moving = flick_on ? wa_flick_is_flicking(&wa_player.flick_state)
                                       : ((raw_stick_mag > 0.15f) ? 1 : 0);
     if (wa_player.gyro_cfg.mode == WA_GYRO_OFF) {
-        // Keep sensor availability & auto-calibration warm even while gyro aim mode is Off
         wa_gyro_menu_tick(&wa_player.gyro_cfg, &wa_player.gyro_state, &in.sensor, dt_sec);
         last_gyro_out_deg[0] = 0.0f;
         last_gyro_out_deg[1] = 0.0f;
@@ -764,20 +756,16 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
             wa_force_original_aim ? 1 : 0,
             last_gyro_out_deg);
     }
-    // Any settled calibration (manual or auto) answers the first-play calibration prompt
     if (!gyro_calib_prompted && wa_player.gyro_state.calibrated) gyro_calib_prompted = true;
 
     // 3. Raw mouse + touch look delta -> degrees (+yaw right, +pitch up; SDL mouse_dy is +down so negate)
-    //    Mouse uses the Mouse-section sensitivity (+ optional Invert Y) and the ADS multipliers.
     const float mouse_y_sign = mouse_invert_y ? 1.0f : -1.0f;
     const float mouse_deg[2] = {
-        in.mouse_dx * mouse_sens_deg_per_px * mouse_scale + touch_look_dx_deg * look_scale,
-        in.mouse_dy * mouse_y_sign * mouse_sens_deg_per_px * mouse_scale + touch_look_dy_deg * look_scale,
+        (in.mouse_dx * mouse_sens_deg_per_px + touch_look_dx_deg) * look_scale,
+        (in.mouse_dy * mouse_y_sign * mouse_sens_deg_per_px + touch_look_dy_deg) * look_scale,
     };
 
-    // 4. Current world FOV (zoomed smoothly by the host ADS blend and the weapon's zoom)
-    current_world_fovy = ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), ads_amount);
-
+    // 4. Feed free-aim with fov_scale = tan(cur/2)/tan(hip/2) so ellipse & reticle stay screen-space consistent
     fa_input_t fin{};
     fin.stick_deg[0]           = stick_deg[0] * look_scale;
     fin.stick_deg[1]           = stick_deg[1] * look_scale;
@@ -791,7 +779,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     fin.aiming                 = aiming_now ? 1 : 0;
     fin.gameplay_active        = 1;
     fin.move_fraction          = std::clamp(qm_state.horiz_speed / std::max(1.0f, qm_params.max_speed), 0.0f, 1.0f);
-    fin.fov_scale              = fa_fov_scale(current_world_fovy, base_world_fovy_deg);
+    fin.fov_scale              = zs_focal_scale(current_world_fovy, base_world_fovy_deg);
 
     fa_step(&fa_bank.cfg, &fa_state, &fin, fa_force_original_aim ? 1 : 0, &fa_out);
 
@@ -881,42 +869,113 @@ void SandboxApp::fire_hitscan() {
     const Vec3 eye = eye_position();
     const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
     const WeaponStats& w = weapon();
-    // Hip-fire cone shrinks to the ADS cone as the host ADS blend rises (scoping matters for the sniper)
+    // Hip-fire cone shrinks to the ADS cone as the host ADS blend rises
     const float spread = w.hip_spread_deg + (w.ads_spread_deg - w.hip_spread_deg) * ads_amount;
-    const Vec3 shot_dir = apply_spread(current_shot_dir(), spread, spread_rng);
-
+    const Vec3 base_dir = current_shot_dir();
+    const int pellets = std::max(1, w.pellet_count);
     const float max_dist = 180.0f;
-    RaycastHit hit = physics.raycast_hitscan(eye, shot_dir, max_dist, gym.targets);
-    float nearest = hit.hit ? hit.distance : max_dist;
-
-    // Drill targets (drill mode) or the strafe dummy's zone hitboxes, occluded by anything nearer
-    int drill_hit_idx = -1;
-    DummyHit dummy_hit{};
-    if (drill.active()) {
-        const float dd = drill.raycast(eye, shot_dir, nearest);
-        drill_hit_idx = drill.on_shot(eye, shot_dir, nearest);
-        if (drill_hit_idx >= 0 && dd >= 0.0f) nearest = dd;
-    } else {
-        dummy_hit = dummies.raycast(eye, shot_dir, nearest, &last_hit_dummy);
-        if (dummy_hit.hit) nearest = dummy_hit.distance;
-    }
-    if (drill_hit_idx >= 0 || dummy_hit.hit) {
-        hit.target_id = -1; // a range target in front of the classic target / wall took the round
-    }
-    const bool any_hit = hit.hit || drill_hit_idx >= 0 || dummy_hit.hit;
-    const Vec3 end_pt = any_hit ? (eye + shot_dir * nearest) : (eye + shot_dir * max_dist);
-
-    // Start tracer slightly below/right of eye so the beam visibly tracks toward the reticle impact point
     const Vec3 muzzle_world = eye + basis.forward * 0.45f + basis.right * (0.14f * (1.0f - ads_amount)) - basis.up * 0.10f;
-    const bool tracer_on_target = hit.target_id >= 0 || drill_hit_idx >= 0 || dummy_hit.hit;
-    tracers.push_back({muzzle_world, end_pt, tracer_on_target, 0.12f, 0.12f});
+
+    std::vector<Vec3> pellet_dirs(static_cast<size_t>(pellets));
+    std::vector<RaycastHit> world_hits(static_cast<size_t>(pellets));
+    std::vector<float> world_dists(static_cast<size_t>(pellets));
+    for (int p = 0; p < pellets; ++p) {
+        pellet_dirs[static_cast<size_t>(p)] = apply_spread(base_dir, spread, spread_rng);
+        world_hits[static_cast<size_t>(p)] = physics.raycast_hitscan(eye, pellet_dirs[static_cast<size_t>(p)], max_dist, gym.targets);
+        world_dists[static_cast<size_t>(p)] = world_hits[static_cast<size_t>(p)].hit ? world_hits[static_cast<size_t>(p)].distance : max_dist;
+    }
+
+    int   pellets_hit_total = 0;
+    int   pellets_hit_dummy = 0;
+    int   pellets_head      = 0;
+    float dummy_total_dmg   = 0.0f;
+    float dummy_first_dist  = 0.0f;
+    bool  dummy_any_killed  = false;
+    float dummy_kill_ttk    = 0.0f;
+    DummyZone dummy_best_zone = DummyZone::LowerLimbs;
+    int   last_classic_id   = -1;
+    float last_classic_dist = 0.0f;
+    bool  any_world_hit     = false;
+    float first_world_dist  = max_dist;
+
+    if (drill.active()) {
+        std::vector<float> d_dists;
+        std::vector<int>   d_indices;
+        if (pellets == 1) {
+            const float dd = drill.raycast(eye, pellet_dirs[0], world_dists[0]);
+            const int idx = drill.on_shot(eye, pellet_dirs[0], world_dists[0]);
+            const bool hit_d = idx >= 0;
+            if (hit_d) pellets_hit_total = 1;
+            const float near_d = (hit_d && dd >= 0.0f) ? dd : world_dists[0];
+            const Vec3 end_pt = (hit_d || world_hits[0].hit) ? (eye + pellet_dirs[0] * near_d) : (eye + pellet_dirs[0] * max_dist);
+            tracers.push_back({muzzle_world, end_pt, hit_d, 0.12f, 0.12f});
+        } else {
+            pellets_hit_total = drill.on_shot_pellets(eye, pellet_dirs, world_dists, &d_dists, &d_indices);
+            for (int p = 0; p < pellets; ++p) {
+                const bool hit_d = d_indices[static_cast<size_t>(p)] >= 0;
+                const float near_d = (hit_d && d_dists[static_cast<size_t>(p)] >= 0.0f)
+                    ? d_dists[static_cast<size_t>(p)] : world_dists[static_cast<size_t>(p)];
+                const Vec3 end_pt = (hit_d || world_hits[static_cast<size_t>(p)].hit)
+                    ? (eye + pellet_dirs[static_cast<size_t>(p)] * near_d) : (eye + pellet_dirs[static_cast<size_t>(p)] * max_dist);
+                tracers.push_back({muzzle_world, end_pt, hit_d, 0.11f, 0.11f});
+            }
+        }
+    } else {
+        for (int p = 0; p < pellets; ++p) {
+            const Vec3& dir = pellet_dirs[static_cast<size_t>(p)];
+            RaycastHit hit = world_hits[static_cast<size_t>(p)];
+            float nearest = world_dists[static_cast<size_t>(p)];
+            int hit_dummy_idx = -1;
+            const DummyHit dhit = dummies.raycast(eye, dir, nearest, &hit_dummy_idx);
+            bool tracer_target = false;
+
+            if (dhit.hit && hit_dummy_idx >= 0) {
+                nearest = dhit.distance;
+                hit.target_id = -1;
+                tracer_target = true;
+                pellets_hit_total++;
+                pellets_hit_dummy++;
+                last_hit_dummy = hit_dummy_idx;
+                if (pellets_hit_dummy == 1) dummy_first_dist = dhit.distance;
+                StrafeDummy& dummy = dummies.dummies[static_cast<size_t>(hit_dummy_idx)];
+                const float dmg_at_dist = weapon_damage_at_distance(w, dhit.distance);
+                const DummyShotResult r = dummy.apply_hit(dhit, dmg_at_dist, static_cast<int>(current_weapon));
+                dummy_total_dmg += r.damage;
+                if (static_cast<int>(r.zone) < static_cast<int>(dummy_best_zone)) dummy_best_zone = r.zone;
+                if (r.zone == DummyZone::Head) pellets_head++;
+                if (r.killed) {
+                    dummy_any_killed = true;
+                    dummy_kill_ttk = r.ttk_s;
+                    last_dummy_ttk_s = r.ttk_s;
+                }
+            } else if (hit.target_id >= 0) {
+                tracer_target = true;
+                pellets_hit_total++;
+                last_classic_id = hit.target_id;
+                last_classic_dist = hit.distance;
+                for (auto& t : gym.targets) {
+                    if (t.id == hit.target_id) {
+                        t.hit_flash_timer = 0.22f;
+                        t.hit_count++;
+                        break;
+                    }
+                }
+            } else if (hit.hit) {
+                if (!any_world_hit) first_world_dist = hit.distance;
+                any_world_hit = true;
+            }
+
+            const bool any_h = dhit.hit || hit.hit;
+            const Vec3 end_pt = any_h ? (eye + dir * nearest) : (eye + dir * max_dist);
+            tracers.push_back({muzzle_world, end_pt, tracer_target, 0.12f, 0.12f});
+        }
+    }
 
     // Damped spring recoil kick + subtle roll & brief muzzle flash
     shot_visual_seq++;
     const float vk = std::max(0.2f, w.viewmodel_kick);
     recoil_vel         = std::min(recoil_vel + 16.5f * vk, 22.0f * vk);
     recoil_kick        = std::min(1.15f * vk, recoil_kick + 0.35f * vk);
-    // Camera recoil (battle rifle / sniper): pitch kick + small random yaw, recovered over time in step_frame
     if (w.recoil_pitch_deg > 0.0f || w.recoil_yaw_deg > 0.0f) {
         const float kick = w.recoil_pitch_deg * (1.0f - 0.35f * ads_amount);
         cam_pitch_rad = std::clamp(cam_pitch_rad + kick * kDegToRad, -89.0f * kDegToRad, 89.0f * kDegToRad);
@@ -928,57 +987,75 @@ void SandboxApp::fire_hitscan() {
     muzzle_flash_timer = 0.045f;
     muzzle_flash_angle = static_cast<float>(shot_visual_seq) * 1.17f;
 
-    // Synthesize crisp gunshot audio
-    weapon_audio.trigger_gunshot(w.audio_pitch, w.audio_length);
+    // Synthesize distinct per-weapon gunshot audio
+    if (w.is_shotgun) weapon_audio.trigger_shotgun_blast();
+    else              weapon_audio.trigger_gunshot(w.audio_pitch, w.audio_length);
 
-    const bool hit_target = (hit.target_id >= 0) || drill_hit_idx >= 0 || dummy_hit.hit;
-    aim_stats.record_shot(hit_target);
+    // Stats count a trigger pull once (hit = any pellet hit), and also track per-pellet hit %
+    const bool hit_target = pellets_hit_total > 0;
+    aim_stats.record_shot(hit_target, pellets, pellets_hit_total);
     hit_marker_headshot = false;
 
-    if (dummy_hit.hit) {
-        StrafeDummy& dummy = dummies.dummies[static_cast<size_t>(last_hit_dummy)];
-        const DummyShotResult r = dummy.apply_hit(dummy_hit, w.damage, static_cast<int>(current_weapon));
-        if (r.killed) last_dummy_ttk_s = r.ttk_s;
-        const bool head = (r.zone == DummyZone::Head);
+    if (pellets_hit_dummy > 0) {
+        const bool head = pellets_head > 0;
         if (head) weapon_audio.trigger_headshot_confirm();
         else      weapon_audio.trigger_hit_confirm();
         hit_marker_timer = head ? 0.32f : 0.22f;
         hit_marker_was_target = true;
         hit_marker_headshot = head;
-        char buf[160];
-        if (r.killed) {
-            std::snprintf(buf, sizeof(buf), "%sKILL  Dummy %s (%.1fm)  TTK %.0f ms  [%s]",
-                          head ? "HEADSHOT " : "", dummy_zone_name(r.zone), dummy_hit.distance,
-                          r.ttk_s * 1000.0f, weapon_name(current_weapon));
-        } else if (dummy.cfg.hp_enabled) {
-            std::snprintf(buf, sizeof(buf), "%sDummy %s (%.1fm)  -%.0f HP  (%.0f left)",
-                          head ? "HEADSHOT! " : "", dummy_zone_name(r.zone), dummy_hit.distance, r.damage, dummy.hp());
+        const StrafeDummy& dummy = dummies.dummies[static_cast<size_t>(std::max(0, last_hit_dummy))];
+        char buf[192];
+        if (pellets > 1) {
+            if (dummy_any_killed) {
+                std::snprintf(buf, sizeof(buf), "%sKILL  %d/%d pellets (%d head)  -%.0f HP (%.1fm)  TTK %.0f ms",
+                              head ? "HEADSHOT " : "", pellets_hit_dummy, pellets, pellets_head,
+                              dummy_total_dmg, dummy_first_dist, dummy_kill_ttk * 1000.0f);
+            } else if (dummy.cfg.hp_enabled) {
+                std::snprintf(buf, sizeof(buf), "%s%d/%d pellets (%d head, %.1fm)  -%.0f HP  (%.0f left)",
+                              head ? "HEADSHOT! " : "", pellets_hit_dummy, pellets, pellets_head,
+                              dummy_first_dist, dummy_total_dmg, dummy.hp());
+            } else {
+                std::snprintf(buf, sizeof(buf), "%s%d/%d pellets (%d head, %.1fm)",
+                              head ? "HEADSHOT! " : "", pellets_hit_dummy, pellets, pellets_head, dummy_first_dist);
+            }
         } else {
-            std::snprintf(buf, sizeof(buf), "%sDummy %s (%.1fm)", head ? "HEADSHOT! " : "",
-                          dummy_zone_name(r.zone), dummy_hit.distance);
+            if (dummy_any_killed) {
+                std::snprintf(buf, sizeof(buf), "%sKILL  Dummy %s (%.1fm)  TTK %.0f ms  [%s]",
+                              head ? "HEADSHOT " : "", dummy_zone_name(dummy_best_zone), dummy_first_dist,
+                              dummy_kill_ttk * 1000.0f, weapon_name(current_weapon));
+            } else if (dummy.cfg.hp_enabled) {
+                std::snprintf(buf, sizeof(buf), "%sDummy %s (%.1fm)  -%.0f HP  (%.0f left)",
+                              head ? "HEADSHOT! " : "", dummy_zone_name(dummy_best_zone), dummy_first_dist,
+                              dummy_total_dmg, dummy.hp());
+            } else {
+                std::snprintf(buf, sizeof(buf), "%sDummy %s (%.1fm)", head ? "HEADSHOT! " : "",
+                              dummy_zone_name(dummy_best_zone), dummy_first_dist);
+            }
         }
         last_hit_text = buf;
-    } else if (drill_hit_idx >= 0) {
+    } else if (drill.active() && hit_target) {
         weapon_audio.trigger_hit_confirm();
         hit_marker_timer = 0.22f;
         hit_marker_was_target = true;
-    } else if (hit_target) {
+    } else if (last_classic_id >= 0) {
         weapon_audio.trigger_hit_confirm();
         hit_marker_timer = 0.22f;
         hit_marker_was_target = true;
-        for (auto& t : gym.targets) {
-            if (t.id == hit.target_id) {
-                t.hit_flash_timer = 0.22f;
-                t.hit_count++;
-                char buf[128];
-                std::snprintf(buf, sizeof(buf), "HIT: %s (%.1fm, hits=%d)", t.label.c_str(), hit.distance, t.hit_count);
+        for (const auto& t : gym.targets) {
+            if (t.id == last_classic_id) {
+                char buf[160];
+                if (pellets > 1) {
+                    std::snprintf(buf, sizeof(buf), "HIT: %s (%d/%d pellets, %.1fm)", t.label.c_str(), pellets_hit_total, pellets, last_classic_dist);
+                } else {
+                    std::snprintf(buf, sizeof(buf), "HIT: %s (%.1fm, hits=%d)", t.label.c_str(), last_classic_dist, t.hit_count);
+                }
                 last_hit_text = buf;
                 break;
             }
         }
-    } else if (hit.hit) {
+    } else if (any_world_hit) {
         char buf[128];
-        std::snprintf(buf, sizeof(buf), "World hit (%.1fm)", hit.distance);
+        std::snprintf(buf, sizeof(buf), "World hit (%.1fm)", first_world_dist);
         last_hit_text = buf;
     }
 }

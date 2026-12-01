@@ -27,6 +27,8 @@ public:
     // Trigger a short punchy gunshot (~105 ms) with slight per-shot pitch randomization.
     // pitch / length scale the procedural shot per weapon (1 = original auto rifle).
     void trigger_gunshot(float pitch = 1.0f, float length = 1.0f);
+    // Trigger a distinct pump-action shotgun blast (deep chest thump + wide blast + mechanical pump rack).
+    void trigger_shotgun_blast();
     // Trigger a crisp high-pitched hit-confirm tick/ping (~36 ms) when enabled.
     void trigger_hit_confirm();
     // Trigger a distinct two-note rising headshot "ding" (~140 ms) when hit-confirm is enabled.
@@ -44,6 +46,7 @@ private:
     enum class VoiceKind : uint8_t {
         None = 0,
         Gunshot,
+        ShotgunBlast,
         HitConfirm,
         HeadshotConfirm,
     };

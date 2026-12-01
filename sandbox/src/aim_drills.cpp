@@ -445,14 +445,48 @@ float DrillSession::raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_in
 int DrillSession::on_shot(Vec3 eye, Vec3 dir_unit, float world_max_dist) {
     if (phase_ != DrillPhase::Running) return -1;
     metrics_.shots++;
+    metrics_.pellets_fired++;
     int idx = -1;
     raycast(eye, dir_unit, world_max_dist, &idx);
     if (idx >= 0) {
         metrics_.hits++;
+        metrics_.pellets_hit++;
         targets_[static_cast<size_t>(idx)].flash = 0.2f;
         if (cfg_.type != DrillType::SmoothTrack) kill_target(idx);
     }
     return idx;
+}
+
+int DrillSession::on_shot_pellets(Vec3 eye, const std::vector<Vec3>& dirs, const std::vector<float>& world_max_dists,
+                                  std::vector<float>* out_hit_dists, std::vector<int>* out_hit_indices) {
+    if (out_hit_dists)   out_hit_dists->assign(dirs.size(), -1.0f);
+    if (out_hit_indices) out_hit_indices->assign(dirs.size(), -1);
+    if (phase_ != DrillPhase::Running || dirs.empty()) return 0;
+    metrics_.shots++;
+    metrics_.pellets_fired += static_cast<int>(dirs.size());
+
+    int pellets_hit = 0;
+    std::vector<int> targets_to_kill;
+    for (size_t i = 0; i < dirs.size(); ++i) {
+        const float max_d = (i < world_max_dists.size()) ? world_max_dists[i] : 180.0f;
+        int idx = -1;
+        const float d = raycast(eye, dirs[i], max_d, &idx);
+        if (idx >= 0) {
+            pellets_hit++;
+            metrics_.pellets_hit++;
+            targets_[static_cast<size_t>(idx)].flash = 0.2f;
+            if (out_hit_dists)   (*out_hit_dists)[i] = d;
+            if (out_hit_indices) (*out_hit_indices)[i] = idx;
+            if (cfg_.type != DrillType::SmoothTrack) {
+                if (std::find(targets_to_kill.begin(), targets_to_kill.end(), idx) == targets_to_kill.end()) {
+                    targets_to_kill.push_back(idx);
+                }
+            }
+        }
+    }
+    if (pellets_hit > 0) metrics_.hits++;
+    for (int idx : targets_to_kill) kill_target(idx);
+    return pellets_hit;
 }
 
 void DrillSession::append_render_boxes(std::vector<RenderBox>& out) const {
@@ -487,7 +521,7 @@ void DrillSession::append_render_boxes(std::vector<RenderBox>& out) const {
 // ---------------------------------------------------------------------------
 static const char* kDrillCsvFixedCols =
     "timestamp,drill,difficulty,seed,duration_s,target_deg,spacing_deg,track_speed_deg_s,"
-    "shots,hits,accuracy_pct,kills,mean_ttt_ms,mean_ttk_ms,overshoot_h,overshoot_v,undershoot_h,undershoot_v,"
+    "shots,hits,accuracy_pct,pellets_fired,pellets_hit,pellet_hit_pct,kills,mean_ttt_ms,mean_ttk_ms,overshoot_h,overshoot_v,undershoot_h,undershoot_v,"
     "on_target_pct,score,new_best";
 
 std::string drill_csv_header(const DrillSettingsSnapshot& snap) {
@@ -505,7 +539,8 @@ std::string drill_csv_row(const DrillSummary& s, const std::string& timestamp, c
     o << csv_escape(timestamp) << ',' << drill_type_key(s.type) << ',' << difficulty_key(s.difficulty) << ',' << s.seed
       << ',' << fmt_f(s.duration_s, 2) << ',' << fmt_f(s.preset.target_deg, 2) << ',' << fmt_f(s.preset.spacing_deg, 2)
       << ',' << fmt_f(s.preset.track_speed_deg_s, 1) << ',' << m.shots << ',' << m.hits << ','
-      << fmt_f(m.accuracy_pct(), 2) << ',' << m.kills << ',' << fmt_f(m.mean_ttt_ms(), 1) << ','
+      << fmt_f(m.accuracy_pct(), 2) << ',' << m.pellets_fired << ',' << m.pellets_hit << ','
+      << fmt_f(m.pellet_hit_pct(), 2) << ',' << m.kills << ',' << fmt_f(m.mean_ttt_ms(), 1) << ','
       << fmt_f(m.mean_ttk_ms(), 1) << ',' << m.overshoot_h << ',' << m.overshoot_v << ',' << m.undershoot_h << ','
       << m.undershoot_v << ',' << fmt_f(m.on_target_pct(), 2) << ',' << s.score << ',' << (s.new_best ? 1 : 0);
     for (const auto& kv : snap) {

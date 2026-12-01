@@ -80,7 +80,8 @@ struct SandboxApp {
     // Weapons: per-weapon stats (editable), selection, host-owned ADS, camera recoil & spread
     WeaponStats          weapons[kWeaponCount] = {weapon_defaults(WeaponId::AutoRifle),
                                                   weapon_defaults(WeaponId::BattleRifle),
-                                                  weapon_defaults(WeaponId::Sniper)};
+                                                  weapon_defaults(WeaponId::Sniper),
+                                                  weapon_defaults(WeaponId::Shotgun)};
     WeaponId             current_weapon     = WeaponId::AutoRifle;
     HostAds              host_ads{};
     bool                 force_ads_hold     = false; // CLI --ads-hold (scripted ADS captures)
@@ -122,7 +123,6 @@ struct SandboxApp {
     float       full_stick_deg_per_sec = 210.0f;
     float       mouse_sens_deg_per_px  = 0.11f; // degrees per mouse count (Mouse section)
     float       mouse_dpi              = 800.0f;
-    float       mouse_ads_mult         = 1.0f;  // extra mouse multiplier while ADS (all weapons)
     bool        mouse_invert_y         = false;
     bool        ui_scroll_mouse_once   = false; // "Mouse settings" shortcut scrolls the Sandbox tab once
     float       last_look_stick_mag    = 0.0f;
@@ -177,10 +177,11 @@ struct SandboxApp {
     void reset_dummy();
     void select_weapon(WeaponId id);
     const WeaponStats& weapon() const { return weapons[static_cast<int>(current_weapon)]; }
-    // Effective ADS zoom / time / sens for the current weapon (auto rifle follows the free-aim profile)
+    // Effective ADS zoom / time for the current weapon (auto rifle follows the free-aim profile)
     float weapon_ads_zoom() const;
     float weapon_ads_time() const;
-    float weapon_ads_sens() const;
+    // Live focal-length zoom sensitivity scale k = tan(current_fovy/2) / tan(hip_fovy/2)
+    float zoom_sens_scale() const { return zs_focal_scale(current_world_fovy, base_world_fovy_deg); }
     bool  scope_view_active() const { return weapon().scoped && ads_amount > 0.85f && !fpv_mode; }
     void start_drill();
     void stop_drill();

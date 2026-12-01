@@ -6,6 +6,7 @@ const char* weapon_name(WeaponId id) {
     switch (id) {
     case WeaponId::BattleRifle: return "Battle Rifle (semi)";
     case WeaponId::Sniper:      return "Scoped Sniper";
+    case WeaponId::Shotgun:     return "Pump Shotgun";
     default:                    return "Auto Rifle";
     }
 }
@@ -14,6 +15,7 @@ const char* weapon_key(WeaponId id) {
     switch (id) {
     case WeaponId::BattleRifle: return "battle";
     case WeaponId::Sniper:      return "sniper";
+    case WeaponId::Shotgun:     return "shotgun";
     default:                    return "auto";
     }
 }
@@ -22,52 +24,75 @@ WeaponStats weapon_defaults(WeaponId id) {
     WeaponStats w{};
     switch (id) {
     case WeaponId::BattleRifle:
-        // Full-power semi-auto rifle feel: hard-hitting, deliberate, clear recoil that settles back
-        w.damage = 36.0f;
-        w.auto_fire = false;
-        w.rpm = 650.0f;
-        w.ads_zoom = 1.4f;
-        w.ads_time = 0.22f;
-        w.ads_sens = 0.80f;
-        w.hip_spread_deg = 0.8f;
-        w.ads_spread_deg = 0.0f;
-        w.recoil_pitch_deg = 1.6f;
-        w.recoil_yaw_deg = 0.35f;
+        // FAL-style full-power semi-auto rifle: 2x true optical magnification, deliberate recoil
+        w.damage            = 36.0f;
+        w.pellet_count      = 1;
+        w.auto_fire         = false;
+        w.rpm               = 650.0f;
+        w.ads_zoom          = 2.0f;
+        w.ads_time          = 0.22f;
+        w.hip_spread_deg    = 0.8f;
+        w.ads_spread_deg    = 0.0f;
+        w.recoil_pitch_deg  = 1.6f;
+        w.recoil_yaw_deg    = 0.35f;
         w.recoil_recover_hz = 8.0f;
-        w.viewmodel_kick = 1.7f;
-        w.audio_pitch = 0.80f;
-        w.audio_length = 1.30f;
-        w.muzzle_z = -0.70f;
+        w.viewmodel_kick    = 1.7f;
+        w.audio_pitch       = 0.80f;
+        w.audio_length      = 1.30f;
+        w.muzzle_z          = -0.70f;
         break;
     case WeaponId::Sniper:
-        // One-shot head, two-shot body at 100 HP; slow bolt cadence; real scope
-        w.damage = 60.0f;
-        w.auto_fire = false;
-        w.rpm = 60.0f; // ~1 s bolt cycle (WeaponFireController floor)
-        w.ads_zoom = 5.0f;
-        w.ads_time = 0.30f;
-        w.ads_sens = 0.22f;
-        w.hip_spread_deg = 3.0f;
-        w.ads_spread_deg = 0.0f;
-        w.recoil_pitch_deg = 3.5f;
-        w.recoil_yaw_deg = 0.5f;
+        // One-shot head, two-shot body at 100 HP; slow bolt cadence; 5x true optical scope
+        w.damage            = 60.0f;
+        w.pellet_count      = 1;
+        w.auto_fire         = false;
+        w.rpm               = 60.0f;
+        w.ads_zoom          = 5.0f;
+        w.ads_time          = 0.30f;
+        w.hip_spread_deg    = 3.0f;
+        w.ads_spread_deg    = 0.0f;
+        w.recoil_pitch_deg  = 3.5f;
+        w.recoil_yaw_deg    = 0.5f;
         w.recoil_recover_hz = 5.0f;
-        w.viewmodel_kick = 2.4f;
-        w.scoped = true;
-        w.audio_pitch = 0.62f;
-        w.audio_length = 1.80f;
-        w.muzzle_z = -0.80f;
+        w.viewmodel_kick    = 2.4f;
+        w.scoped            = true;
+        w.audio_pitch       = 0.62f;
+        w.audio_length      = 1.80f;
+        w.muzzle_z          = -0.80f;
+        break;
+    case WeaponId::Shotgun:
+        // Pump-action 12-gauge: ~70 RPM, 8 pellets in a 5.5 deg hip cone (tighter 3.4 deg ADS),
+        // 12 dmg/pellet close range with linear falloff from 8m to 30% at 25m, headshot mult per pellet.
+        w.damage            = 12.0f;
+        w.pellet_count      = 8;
+        w.falloff_start_m   = 8.0f;
+        w.falloff_end_m     = 25.0f;
+        w.falloff_min_mult  = 0.30f;
+        w.auto_fire         = false;
+        w.rpm               = 70.0f;
+        w.ads_zoom          = 1.25f;
+        w.ads_time          = 0.22f;
+        w.hip_spread_deg    = 5.5f;
+        w.ads_spread_deg    = 3.4f;
+        w.recoil_pitch_deg  = 2.8f;
+        w.recoil_yaw_deg    = 0.6f;
+        w.recoil_recover_hz = 6.5f;
+        w.viewmodel_kick    = 2.1f;
+        w.is_shotgun        = true;
+        w.audio_pitch       = 0.72f;
+        w.audio_length      = 1.45f;
+        w.muzzle_z          = -0.66f;
         break;
     case WeaponId::AutoRifle:
     default:
-        // Existing sandbox rifle: full-auto 600 RPM, ADS feel from the free-aim profile, 18 damage
-        w.damage = 18.0f;
-        w.auto_fire = true;
-        w.rpm = 600.0f;
+        // Existing sandbox rifle: full-auto 600 RPM, ADS zoom/time from free-aim profile, 18 damage
+        w.damage        = 18.0f;
+        w.pellet_count  = 1;
+        w.auto_fire     = true;
+        w.rpm           = 600.0f;
         w.follow_fa_ads = true;
-        w.ads_zoom = 1.3f;
-        w.ads_time = 0.18f;
-        w.ads_sens = 0.65f;
+        w.ads_zoom      = 1.3f;
+        w.ads_time      = 0.18f;
         break;
     }
     return w;
@@ -78,7 +103,6 @@ Vec3 apply_spread(Vec3 dir, float spread_deg, RangeRng& rng) {
     const float r_max = std::tan(0.5f * spread_deg * kDegToRad);
     const float r = r_max * std::sqrt(rng.uniform());
     const float a = rng.uniform() * 2.0f * kPi;
-    // Orthonormal basis around dir
     const Vec3 up = (std::fabs(dir.z) < 0.95f) ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{1.0f, 0.0f, 0.0f};
     const Vec3 u = normalize(cross(dir, up));
     const Vec3 v = cross(u, dir);

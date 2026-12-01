@@ -1757,18 +1757,57 @@ static void test_range_weapons_ads_and_mouse() {
     const WeaponStats ar = weapon_defaults(WeaponId::AutoRifle);
     const WeaponStats br = weapon_defaults(WeaponId::BattleRifle);
     const WeaponStats sn = weapon_defaults(WeaponId::Sniper);
+    const WeaponStats sg = weapon_defaults(WeaponId::Shotgun);
     CHECK(std::fabs(ar.damage - 18.0f) < 1e-4f && ar.auto_fire && std::fabs(ar.rpm - 600.0f) < 1e-3f && ar.follow_fa_ads,
           "Auto Rifle keeps full-auto 600 RPM and deals 18 damage by default");
     CHECK(!br.auto_fire && br.damage >= 35.0f && br.damage <= 40.0f && br.rpm >= 600.0f && br.rpm <= 700.0f &&
-          br.ads_zoom >= 1.3f && br.ads_zoom <= 1.5f && br.recoil_pitch_deg > 0.5f && br.hip_spread_deg > 0.0f,
-          "Battle Rifle: semi-auto, 35-40 damage, 600-700 RPM cap, 1.3-1.5x iron-sight zoom, real recoil");
-    CHECK(sn.scoped && !sn.auto_fire && sn.ads_zoom >= 4.0f && sn.ads_zoom <= 6.0f && sn.ads_sens < 0.5f &&
+          std::fabs(br.ads_zoom - 2.0f) < 1e-4f && br.recoil_pitch_deg > 0.5f && br.hip_spread_deg > 0.0f,
+          "Battle Rifle: semi-auto, 35-40 damage, 600-700 RPM cap, 2.0x true magnification zoom, real recoil");
+    CHECK(sn.scoped && !sn.auto_fire && sn.ads_zoom >= 4.0f && sn.ads_zoom <= 6.0f &&
           sn.hip_spread_deg > sn.ads_spread_deg && sn.rpm <= 80.0f,
-          "Sniper: scoped 4-6x, slow fire, own scoped sensitivity, hip spread > scoped spread");
+          "Sniper: scoped 5x true magnification, slow fire, hip spread > scoped spread");
+    CHECK(!sg.auto_fire && sg.pellet_count == 8 && sg.rpm >= 65.0f && sg.rpm <= 75.0f &&
+          std::fabs(sg.damage - 12.0f) < 1e-4f && sg.hip_spread_deg >= 5.0f && sg.hip_spread_deg <= 6.5f &&
+          sg.ads_spread_deg < sg.hip_spread_deg && std::fabs(sg.ads_zoom - 1.25f) < 1e-4f && sg.is_shotgun,
+          "Shotgun: pump ~70 RPM, 8 pellets, 5-6 deg hip / tighter ADS, 1.25x zoom, 12 dmg/pellet");
+    // Shotgun linear distance falloff (full up to 8m -> 30% by 25m)
+    CHECK(std::fabs(weapon_falloff_mult(sg, 5.0f) - 1.0f) < 1e-4f &&
+          std::fabs(weapon_falloff_mult(sg, 8.0f) - 1.0f) < 1e-4f &&
+          std::fabs(weapon_falloff_mult(sg, 16.5f) - 0.65f) < 1e-3f &&
+          std::fabs(weapon_falloff_mult(sg, 25.0f) - 0.30f) < 1e-4f &&
+          std::fabs(weapon_falloff_mult(sg, 40.0f) - 0.30f) < 1e-4f &&
+          std::fabs(weapon_damage_at_distance(sg, 25.0f) - 3.6f) < 1e-3f,
+          "Shotgun falloff: 100% close range (<=8m), linear to 30% (3.6 dmg/pellet) at 25m+");
+    // Shotgun audio synth renders finite, audible audio and expires
+    {
+        WeaponAudioSynth sga{};
+        sga.trigger_shotgun_blast();
+        const bool active = sga.active_voice_count() == 1;
+        std::vector<float> pcm(static_cast<size_t>(WeaponAudioSynth::kSampleRate) * 2); // 1.0 s
+        sga.render_stereo(pcm.data(), WeaponAudioSynth::kSampleRate);
+        float pk = 0.0f;
+        bool finite = true;
+        for (float v : pcm) {
+            finite = finite && std::isfinite(v);
+            pk = std::max(pk, std::fabs(v));
+        }
+        CHECK(active && finite && pk > 0.1f && pk <= 1.0f && sga.active_voice_count() == 0,
+              "Shotgun blast + pump rack audio renders finite audible PCM and expires cleanly");
+    }
+    // Shotgun stats: 1 shot per trigger pull + pellet hit %
+    {
+        AimStats st{};
+        st.record_shot(true, 8, 5);
+        st.record_shot(false, 8, 0);
+        CHECK(st.shots_fired == 2 && st.target_hits == 1 && st.pellets_fired == 16 && st.pellets_hit == 5 &&
+              std::fabs(st.accuracy_pct() - 50.0f) < 1e-3f && std::fabs(st.pellet_hit_pct() - 31.25f) < 1e-3f,
+              "AimStats counts shotgun blasts once (any pellet = hit) and tracks pellets hit %");
+    }
     StrafeDummyConfig dc{};
     CHECK(shots_to_kill(dc.max_hp, sn.damage, dc.head_mult) == 1 && shots_to_kill(dc.max_hp, sn.damage, dc.upper_mult) == 2 &&
-          shots_to_kill(dc.max_hp, ar.damage, dc.upper_mult) == 6 && shots_to_kill(dc.max_hp, br.damage, dc.head_mult) == 1,
-          "Shots-to-kill at 100 HP: sniper 1 head / 2 body, auto rifle 6 body, battle rifle 1 head");
+          shots_to_kill(dc.max_hp, ar.damage, dc.upper_mult) == 6 && shots_to_kill(dc.max_hp, br.damage, dc.head_mult) == 1 &&
+          shots_to_kill(dc.max_hp, sg.damage, dc.head_mult, sg.pellet_count) == 1,
+          "Shots-to-kill at 100 HP: sniper 1 head / 2 body, auto rifle 6 body, battle rifle 1 head, shotgun 1 close head");
 
     const Vec3 viewer{0.0f, 14.0f, 1.6f};
     const Vec3 fwd{0.0f, 1.0f, 0.0f};
@@ -1864,19 +1903,43 @@ static void test_range_weapons_ads_and_mouse() {
     }
     CHECK(fout.ads_amount == 0.0f && ads.amount() > 0.999f,
           "Free-aim forced off reports ads_amount 0 (mod contract) while the host ADS blend still reaches 1");
-    CHECK(std::fabs(ads_world_fovy(75.0f, sn.ads_zoom, ads.amount()) - 75.0f / sn.ads_zoom) < 0.01f &&
+    const float sn_fovy = ads_world_fovy(75.0f, sn.ads_zoom, ads.amount());
+    const float br_fovy = ads_world_fovy(75.0f, br.ads_zoom, 1.0f);
+    CHECK(std::fabs(zs_effective_magnification(sn_fovy, 75.0f) - sn.ads_zoom) < 1e-3f &&
+          std::fabs(zs_effective_magnification(br_fovy, 75.0f) - 2.0f) < 1e-3f &&
           std::fabs(ads_world_fovy(75.0f, sn.ads_zoom, 0.0f) - 75.0f) < 1e-4f,
-          "Host ADS drives the world FOV zoom (sniper scope) independently of free-aim");
-    const float scale_off = host_ads_look_scale(sn.ads_sens, 1.0f, false, fcfg.ads_sens, 0.0f);
-    const float scale_on = host_ads_look_scale(fcfg.ads_sens, 1.0f, true, fcfg.ads_sens, 1.0f);
-    const float scale_hip = host_ads_look_scale(sn.ads_sens, 0.0f, false, fcfg.ads_sens, 0.0f);
-    CHECK(std::fabs(scale_off - sn.ads_sens) < 1e-4f && std::fabs(scale_on - 1.0f) < 1e-4f && std::fabs(scale_hip - 1.0f) < 1e-4f,
-          "ADS look scale: full weapon multiplier with free-aim off, no double-scaling when free-aim is active");
+          "Host ADS drives true optical magnification (tan-space) independently of free-aim (2x FAL, 5x Sniper)");
+    const float k_sn_off = natural_zoom_look_scale(sn_fovy, 75.0f, false, fcfg.ads_sens, 0.0f);
+    const float k_sn_on  = natural_zoom_look_scale(sn_fovy, 75.0f, true, fcfg.ads_sens, 1.0f);
+    const float k_hip    = natural_zoom_look_scale(75.0f, 75.0f, false, fcfg.ads_sens, 0.0f);
+    // When free-aim is active, fa_step multiplies by fcfg.ads_sens, so k_sn_on * fcfg.ads_sens == 1/5
+    CHECK(std::fabs(k_sn_off - 0.20f) < 1e-4f &&
+          std::fabs(k_sn_on * fcfg.ads_sens - 0.20f) < 1e-4f &&
+          std::fabs(k_hip - 1.0f) < 1e-4f,
+          "Natural focal-length zoom sensitivity yields exact 1/M (0.20 at 5x) with free-aim off or on");
+    // Mid-transition zoom sensitivity tracks live world FOV smoothly
     HostAds half{};
     half.step(true, 0.09f, 0.18f);
     const float mid = half.amount();
+    const float mid_fovy = ads_world_fovy(75.0f, 5.0f, mid);
+    const float mid_k = zs_focal_scale(mid_fovy, 75.0f);
+    CHECK(mid > 0.4f && mid < 0.6f && mid_k > 0.20f && mid_k < 1.0f &&
+          std::fabs(mid_k - (1.0f + (0.20f - 1.0f) * mid)) < 1e-4f,
+          "Mid-transition focal-length scale tracks live tangent-blended FOV smoothly");
     half.step(false, 0.5f, 0.18f);
-    CHECK(mid > 0.4f && mid < 0.6f && half.amount() == 0.0f, "Host ADS blends over ADS time and releases back to hip");
+    CHECK(half.amount() == 0.0f, "Host ADS releases back to hip cleanly");
+    // Flick Stick exclusion: 90 deg right flick remains 90 deg even while fully scoped at 5x
+    {
+        wa_flick_cfg_t flc{};
+        wa_flick_cfg_defaults(&flc);
+        flc.enabled = 1;
+        flc.flick_time = 0.0f; // instant snap for deterministic sum
+        wa_flick_state_t fls{};
+        wa_flick_state_init(&fls);
+        const float flick_deg = wa_process_flick(&flc, &fls, 1.0f, 0.0f, 1.0f / 60.0f, 0);
+        CHECK(std::fabs(flick_deg - 90.0f) < 0.5f && std::fabs(zs_focal_scale(sn_fovy, 75.0f) - 0.20f) < 1e-4f,
+              "Flick Stick produces 1:1 absolute 90-deg turn independent of zoom sensitivity scaling");
+    }
 
     // 5. Hip-fire spread cone
     RangeRng rng{7u};
@@ -1899,17 +1962,16 @@ static void test_range_weapons_ads_and_mouse() {
           std::fabs(mouse_cm_per_360(0.022f, 1600.0f) - mouse_cm_per_360(0.044f, 800.0f)) < 1e-3f,
           "cm/360 = 360 / sens / DPI * 2.54 (CS2 2.0 @ 800 DPI = 26.0 cm)");
 
-    // 7. Settings: new keys round-trip, legacy keys keep working
+    // 7. Settings: new keys round-trip, legacy keys (incl. removed mouse_ads_mult / *_ads_sens) keep loading without error
     SandboxSettings ws{};
     ws.mouse_sens_deg_per_px = 0.0123f; // below the old 0.02 floor
     ws.mouse_dpi = 1600.0f;
-    ws.mouse_ads_mult = 0.75f;
     ws.mouse_invert_y = true;
-    ws.weapon_selected = 2;
+    ws.weapon_selected = 3; // Shotgun
     ws.weapon_damage[1] = 38.0f;
     ws.weapon_rpm[1] = 680.0f;
     ws.weapon_ads_zoom[2] = 6.0f;
-    ws.weapon_ads_sens[2] = 0.3f;
+    ws.weapon_damage[3] = 14.0f;
     ws.fire_rpm = 777.0f;
     ws.auto_fire = false;
     ws.weapon_rpm[0] = 777.0f;
@@ -1917,17 +1979,19 @@ static void test_range_weapons_ads_and_mouse() {
     SandboxSettings wb{};
     const bool wparsed = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(ws), wb);
     CHECK(wparsed && std::fabs(wb.mouse_sens_deg_per_px - 0.0123f) < 1e-5f && std::fabs(wb.mouse_dpi - 1600.0f) < 1e-3f &&
-          std::fabs(wb.mouse_ads_mult - 0.75f) < 1e-4f && wb.mouse_invert_y && wb.weapon_selected == 2 &&
+          wb.mouse_invert_y && wb.weapon_selected == 3 &&
           std::fabs(wb.weapon_damage[1] - 38.0f) < 1e-3f && std::fabs(wb.weapon_rpm[1] - 680.0f) < 1e-3f &&
-          std::fabs(wb.weapon_ads_zoom[2] - 6.0f) < 1e-3f && std::fabs(wb.weapon_ads_sens[2] - 0.3f) < 1e-4f &&
+          std::fabs(wb.weapon_ads_zoom[2] - 6.0f) < 1e-3f && std::fabs(wb.weapon_damage[3] - 14.0f) < 1e-3f &&
           std::fabs(wb.weapon_rpm[0] - 777.0f) < 1e-3f && !wb.weapon_auto[0],
-          "Mouse (sens/DPI/ADS mult/invert Y) and per-weapon settings round-trip through the INI");
+          "Mouse (sens/DPI/invert Y) and 4-weapon settings round-trip through the INI");
     SandboxSettings legacy{};
-    const bool lparsed = deserialize_sandbox_settings_ini("auto_fire=0\nfire_rpm=450\nmouse_sens_deg_per_px=0.25\n", legacy);
+    const bool lparsed = deserialize_sandbox_settings_ini(
+        "auto_fire=0\nfire_rpm=450\nmouse_sens_deg_per_px=0.25\nmouse_ads_mult=0.65\nsniper_ads_sens=0.22\nbattle_ads_sens=0.80\n",
+        legacy);
     CHECK(lparsed && !legacy.weapon_auto[0] && std::fabs(legacy.weapon_rpm[0] - 450.0f) < 1e-3f &&
           std::fabs(legacy.mouse_sens_deg_per_px - 0.25f) < 1e-5f && std::fabs(legacy.mouse_dpi - 800.0f) < 1e-3f &&
-          std::fabs(legacy.weapon_damage[0] - 18.0f) < 1e-3f,
-          "Old ini files (auto_fire / fire_rpm / mouse_sens_deg_per_px) still load into the Auto Rifle and Mouse settings");
+          std::fabs(legacy.weapon_damage[0] - 18.0f) < 1e-3f && std::fabs(legacy.weapon_ads_zoom[1] - 2.0f) < 1e-3f,
+          "Old ini files (incl. removed mouse_ads_mult & *_ads_sens keys) load cleanly without error");
 
     // 8. Drill CSV gets a fresh header when the settings snapshot columns change (weapon column added)
     const std::string csv = (std::filesystem::temp_directory_path() / "portable_mods_aim_drills_hdr_test.csv").string();

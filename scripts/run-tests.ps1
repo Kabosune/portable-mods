@@ -88,6 +88,13 @@ $tests = @(
             (Join-Path $RepoRoot 'mods\touch-controls\core\test_touch_controls.c')
         )
         Include = (Join-Path $RepoRoot 'mods\touch-controls\core')
+    },
+    @{
+        Name    = 'test_zoom_sens'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\zoom-sens\core\test_zoom_sens.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\zoom-sens\core')
     }
 )
 

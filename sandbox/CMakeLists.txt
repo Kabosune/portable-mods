@@ -159,6 +159,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/weighty-aim/core"
   "${MODS_DIR}/free-aim/core"
   "${MODS_DIR}/touch-controls/core"
+  "${MODS_DIR}/zoom-sens/core"
 )
 if(NOT MSVC)
   target_compile_options(portable_mod_cores PRIVATE -Wall -Wextra)

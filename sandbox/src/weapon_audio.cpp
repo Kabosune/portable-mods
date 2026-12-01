@@ -82,6 +82,19 @@ void WeaponAudioSynth::trigger_gunshot(float pitch, float length) {
     v.pitch_mult = (1.0f + jitter * 0.045f) * std::clamp(pitch, 0.3f, 2.0f);
 }
 
+void WeaponAudioSynth::trigger_shotgun_blast() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Voice& v = alloc_voice_locked();
+    v = {};
+    v.kind          = VoiceKind::ShotgunBlast;
+    v.sample_index  = 0;
+    v.total_samples = (kSampleRate * 540) / 1000; // 210 ms boom + mechanical pump rack at 280..480 ms
+    seed_counter_  += 0x9E3779B9u;
+    v.rng_state     = seed_counter_ ^ 0xD1B54A32u;
+    const float jitter = next_signed_unit(v.rng_state);
+    v.pitch_mult = 1.0f + jitter * 0.03f;
+}
+
 void WeaponAudioSynth::trigger_hit_confirm() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!hit_confirm_enabled_) return;
@@ -201,6 +214,51 @@ void WeaponAudioSynth::render_stereo(float* out_stereo, int frame_count) {
                 const float env = attack * fade_out;
                 mix_l += (body + crack + tail_l) * env;
                 mix_r += (body + crack + tail_r) * env;
+            } else if (v.kind == VoiceKind::ShotgunBlast) {
+                const float attack = std::min(1.0f, t / 0.0018f);
+                const float fade_out = (rem < 640)
+                    ? (0.5f - 0.5f * std::cos(kPi * static_cast<float>(rem) / 640.0f))
+                    : 1.0f;
+
+                // 1. Heavy 12-gauge sub-boom: 135 Hz -> 36 Hz
+                const float sub_freq = (36.0f + 99.0f * std::exp(-t / 0.028f)) * v.pitch_mult;
+                v.phase_body += kTwoPi * sub_freq * kInvSr;
+                if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
+                const float sub_env = std::exp(-t / 0.060f);
+                const float sub = std::sin(v.phase_body) * sub_env * 0.92f;
+
+                // 2. Wide stereo blast scatter noise
+                const float white_l = next_signed_unit(v.rng_state);
+                const float white_r = 0.45f * white_l + 0.55f * next_signed_unit(v.rng_state);
+                const float hp = kHpAlpha * (v.hp_prev_out + white_l - v.hp_prev_in);
+                v.hp_prev_in  = white_l;
+                v.hp_prev_out = hp;
+                v.bp_lp_state += (hp - v.bp_lp_state) * 0.52f;
+                const float blast_crack = v.bp_lp_state * std::exp(-t / 0.032f) * 0.86f;
+
+                v.lp_body_l += (white_l - v.lp_body_l) * 0.11f;
+                v.lp_body_r += (white_r - v.lp_body_r) * 0.11f;
+                const float blast_tail = std::exp(-t / 0.075f) * 0.88f;
+
+                // 3. Mechanical pump-action rack ("chk-chk" at 285 ms and 415 ms)
+                float pump = 0.0f;
+                if (t >= 0.285f && t < 0.355f) {
+                    const float tp = t - 0.285f;
+                    const float pe = std::sin(std::min(1.0f, tp / 0.070f) * kPi) * std::exp(-tp / 0.028f);
+                    v.phase_overtone += kTwoPi * (1450.0f * v.pitch_mult) * kInvSr;
+                    if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
+                    pump = (v.bp_lp_state * 0.38f + std::sin(v.phase_overtone) * 0.14f) * pe;
+                } else if (t >= 0.415f && t < 0.490f) {
+                    const float tp = t - 0.415f;
+                    const float pe = std::sin(std::min(1.0f, tp / 0.075f) * kPi) * std::exp(-tp / 0.026f);
+                    v.phase_overtone += kTwoPi * (1850.0f * v.pitch_mult) * kInvSr;
+                    if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
+                    pump = (v.bp_lp_state * 0.42f + std::sin(v.phase_overtone) * 0.18f) * pe;
+                }
+
+                const float env = attack * fade_out;
+                mix_l += (sub + blast_crack + v.lp_body_l * blast_tail + pump) * env;
+                mix_r += (sub + blast_crack + v.lp_body_r * blast_tail + pump) * env;
             } else if (v.kind == VoiceKind::HitConfirm) {
                 // Crisp dual-harmonic tick/ping (~36 ms)
                 const float attack = std::min(1.0f, t / 0.0006f);

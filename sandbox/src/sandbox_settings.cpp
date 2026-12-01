@@ -139,7 +139,6 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
 
     oss << "[mouse]\n";
     oss << "mouse_dpi=" << s.mouse_dpi << "\n";
-    oss << "mouse_ads_mult=" << s.mouse_ads_mult << "\n";
     oss << "mouse_invert_y=" << (s.mouse_invert_y ? 1 : 0) << "\n\n";
 
     oss << "[weapons]\n";
@@ -153,12 +152,12 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         }
         oss << k << "_ads_zoom=" << s.weapon_ads_zoom[i] << "\n";
         oss << k << "_ads_time=" << s.weapon_ads_time[i] << "\n";
-        oss << k << "_ads_sens=" << s.weapon_ads_sens[i] << "\n";
     }
     return oss.str();
 }
 
-// Per-weapon keys: <auto|battle|sniper>_<damage|auto_fire|rpm|ads_zoom|ads_time|ads_sens>
+// Per-weapon keys: <auto|battle|sniper|shotgun>_<damage|auto_fire|rpm|ads_zoom|ads_time>
+// Legacy *_ads_sens keys are accepted without error and ignored (zoom sensitivity is automatic focal-length).
 static bool parse_weapon_key(const std::string& key, const std::string& val, SandboxSettings& s) {
     for (int i = 0; i < kWeaponCount; ++i) {
         const std::string p = std::string(weapon_key(static_cast<WeaponId>(i))) + "_";
@@ -169,7 +168,7 @@ static bool parse_weapon_key(const std::string& key, const std::string& val, San
         else if (f == "rpm")       s.weapon_rpm[i] = parse_float(val, s.weapon_rpm[i], 60.0f, 1500.0f);
         else if (f == "ads_zoom")  s.weapon_ads_zoom[i] = parse_float(val, s.weapon_ads_zoom[i], 1.0f, 8.0f);
         else if (f == "ads_time")  s.weapon_ads_time[i] = parse_float(val, s.weapon_ads_time[i], 0.01f, 2.0f);
-        else if (f == "ads_sens")  s.weapon_ads_sens[i] = parse_float(val, s.weapon_ads_sens[i], 0.05f, 2.0f);
+        else if (f == "ads_sens")  { (void)val; /* legacy key ignored */ }
         else return false;
         if (i == 0) {
             s.auto_fire = s.weapon_auto[0];
@@ -279,7 +278,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "range_dummy_per_row")       { s.range_dummy_per_row = parse_int(val, s.range_dummy_per_row, 1, 3); parsed_keys++; }
         else if (key == "range_dummy_respawn_s")     { s.range_dummy_respawn_s = parse_float(val, s.range_dummy_respawn_s, 0.0f, 10.0f); parsed_keys++; }
         else if (key == "mouse_dpi")                 { s.mouse_dpi = parse_float(val, s.mouse_dpi, 50.0f, 32000.0f); parsed_keys++; }
-        else if (key == "mouse_ads_mult")            { s.mouse_ads_mult = parse_float(val, s.mouse_ads_mult, 0.1f, 3.0f); parsed_keys++; }
+        else if (key == "mouse_ads_mult")            { (void)val; parsed_keys++; /* legacy key ignored */ }
         else if (key == "mouse_invert_y")            { s.mouse_invert_y = parse_bool(val, s.mouse_invert_y); parsed_keys++; }
         else if (key == "weapon_selected")           { s.weapon_selected = parse_int(val, s.weapon_selected, 0, kWeaponCount - 1); parsed_keys++; }
         else if (parse_weapon_key(key, val, s))      { parsed_keys++; }

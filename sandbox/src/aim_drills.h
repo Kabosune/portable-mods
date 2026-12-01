@@ -68,6 +68,8 @@ struct DrillTarget {
 struct DrillMetrics {
     int   shots        = 0;
     int   hits         = 0;
+    int   pellets_fired = 0;
+    int   pellets_hit   = 0;
     int   kills        = 0;
     float elapsed_s    = 0.0f;
     float on_target_s  = 0.0f;
@@ -79,6 +81,7 @@ struct DrillMetrics {
     std::vector<float> ttk_s; // spawn -> kill
 
     float accuracy_pct() const { return shots > 0 ? 100.0f * static_cast<float>(hits) / static_cast<float>(shots) : 0.0f; }
+    float pellet_hit_pct() const { return pellets_fired > 0 ? 100.0f * static_cast<float>(pellets_hit) / static_cast<float>(pellets_fired) : 0.0f; }
     float on_target_pct() const { return elapsed_s > 0.0f ? 100.0f * on_target_s / elapsed_s : 0.0f; }
     float mean_ttt_ms() const;
     float mean_ttk_ms() const;
@@ -114,6 +117,10 @@ public:
     // Register a fired round. world_max_dist = distance to first static-world hit (occlusion).
     // Returns index of the hit target or -1.
     int on_shot(Vec3 eye, Vec3 dir_unit, float world_max_dist);
+    // Register a multi-pellet blast (shotgun): counts as 1 shot (1 hit if any pellet hits),
+    // records per-pellet hits, and returns the number of pellets that hit.
+    int on_shot_pellets(Vec3 eye, const std::vector<Vec3>& dirs, const std::vector<float>& world_max_dists,
+                        std::vector<float>* out_hit_dists = nullptr, std::vector<int>* out_hit_indices = nullptr);
     // Nearest-hit distance of a ray against live drill targets (for tracers); <0 if none.
     float raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_index = nullptr) const;
 

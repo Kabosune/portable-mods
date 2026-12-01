@@ -25,7 +25,6 @@ struct SandboxSettings {
     float viewmodel_fovy_deg   = 54.0f;
     float mouse_sens_deg_per_px = 0.11f; // degrees per mouse count (legacy key, still the source of truth)
     float mouse_dpi             = 800.0f;
-    float mouse_ads_mult        = 1.0f;
     bool  mouse_invert_y        = false;
     bool  show_hud             = true;
     bool  ads_toggle_mode      = false;
@@ -113,14 +112,13 @@ struct SandboxSettings {
     int   drill_grid_alive     = 3;
     float drill_duration_s     = 30.0f;
 
-    // Weapons (index = sb::WeaponId: 0 Auto Rifle, 1 Battle Rifle, 2 Sniper)
+    // Weapons (index = sb::WeaponId: 0 Auto Rifle, 1 Battle Rifle, 2 Sniper, 3 Shotgun)
     int   weapon_selected      = 0;
-    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 60.0f};
-    bool  weapon_auto[kWeaponCount]     = {true, false, false};
-    float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f};
-    float weapon_ads_zoom[kWeaponCount] = {1.3f, 1.4f, 5.0f};
-    float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f};
-    float weapon_ads_sens[kWeaponCount] = {0.65f, 0.80f, 0.22f};
+    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 60.0f, 12.0f};
+    bool  weapon_auto[kWeaponCount]     = {true, false, false, false};
+    float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f, 70.0f};
+    float weapon_ads_zoom[kWeaponCount] = {1.3f, 2.0f, 5.0f, 1.25f};
+    float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f, 0.22f};
 };
 
 // Serialize/deserialize to/from plain-text INI string or file path.
