@@ -367,27 +367,54 @@ bool SandboxApp::save_settings() {
     const SandboxSettings s = capture_settings();
     if (save_sandbox_settings_file(settings_path, s)) {
         settings_status = "Saved to " + settings_path;
+        fullscreen_persisted = s.fullscreen;
+        mark_player_prefs_persisted();
         return true;
     }
     settings_status = "Failed to save " + settings_path;
     return false;
 }
 
-bool SandboxApp::persist_fullscreen_choice() {
+bool SandboxApp::persist_player_prefs() {
     // Keep every other saved value as it is on disk (or defaults on a fresh install) and only
-    // record the player's windowed/fullscreen choice, so F11 sticks without an explicit Save.
-    SandboxSettings s{};
-    (void)load_sandbox_settings_file(settings_path, s);
-    s.fullscreen = fullscreen;
-    if (!save_sandbox_settings_file(settings_path, s)) return false;
-    fullscreen_persisted = fullscreen;
+    // record the player's quick choices, so they stick without an explicit Save. The fullscreen
+    // key keeps the last *player* choice, never a one-run --windowed / --fullscreen override.
+    PlayerQuickPrefs p{};
+    p.fullscreen       = fullscreen_persisted;
+    p.wa_gyro_mode     = static_cast<int>(wa_player.gyro_cfg.mode);
+    p.wa_flick_enabled = wa_player.flick_cfg.enabled != 0;
+    if (!save_player_quick_prefs(settings_path, p)) return false;
+    mark_player_prefs_persisted();
     return true;
+}
+
+bool SandboxApp::persist_fullscreen_choice() {
+    const bool prev = fullscreen_persisted;
+    fullscreen_persisted = fullscreen;
+    if (persist_player_prefs()) return true;
+    fullscreen_persisted = prev;
+    return false;
+}
+
+void SandboxApp::persist_player_prefs_if_changed() {
+    if (static_cast<int>(wa_player.gyro_cfg.mode) != gyro_mode_persisted ||
+        (wa_player.flick_cfg.enabled != 0) != flick_persisted) {
+        if (!persist_player_prefs()) {
+            mark_player_prefs_persisted(); // don't retry every frame on a read-only location
+        }
+    }
+}
+
+void SandboxApp::mark_player_prefs_persisted() {
+    gyro_mode_persisted = static_cast<int>(wa_player.gyro_cfg.mode);
+    flick_persisted     = wa_player.flick_cfg.enabled != 0;
 }
 
 bool SandboxApp::load_settings(bool apply_fullscreen) {
     SandboxSettings s = capture_settings();
     if (load_sandbox_settings_file(settings_path, s)) {
         apply_settings(s, apply_fullscreen);
+        mark_player_prefs_persisted();
         settings_status = "Loaded " + settings_path;
         return true;
     }

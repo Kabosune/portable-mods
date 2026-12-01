@@ -995,6 +995,63 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
               "Fullscreen defaults ON, missing key stays ON, saved windowed choice (fullscreen=0) persists");
     }
 
+    // 4e. Gyro Mode + Flick Stick on/off persist: INI round-trip and the quick-pref writer that
+    //     remembers them without Save Settings (keeps every other saved value).
+    {
+        for (int m = 0; m < WA_GYRO_COUNT; ++m) {
+            for (const bool flick : {false, true}) {
+                sb::SandboxSettings src{};
+                src.wa_gyro_mode     = m;
+                src.wa_flick_enabled = flick;
+                sb::SandboxSettings dst{};
+                const bool ok = sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(src), dst);
+                CHECK(ok && dst.wa_gyro_mode == m && dst.wa_flick_enabled == flick,
+                      "Gyro Mode (Off/Always On/While Aiming) and Flick Stick on/off round-trip through INI");
+            }
+        }
+
+        const std::string qp_path =
+            (std::filesystem::temp_directory_path() / "portable_mods_quick_prefs_test.ini").string();
+        std::error_code ec;
+        std::filesystem::remove(qp_path, ec);
+        sb::PlayerQuickPrefs qp{};
+        qp.fullscreen = false;
+        qp.wa_gyro_mode = static_cast<int>(WA_GYRO_AIMING);
+        qp.wa_flick_enabled = true;
+        const bool fresh_ok = sb::save_player_quick_prefs(qp_path, qp); // fresh install: no file yet
+        sb::SandboxSettings fresh{};
+        const bool fresh_load = sb::load_sandbox_settings_file(qp_path, fresh);
+        CHECK(fresh_ok && fresh_load && fresh.wa_gyro_mode == static_cast<int>(WA_GYRO_AIMING) &&
+              fresh.wa_flick_enabled && !fresh.fullscreen &&
+              std::fabs(fresh.wa_gyro_sensitivity - sb::SandboxSettings{}.wa_gyro_sensitivity) < 1e-5f,
+              "Quick prefs create the INI on a fresh install with defaults for everything else");
+
+        sb::SandboxSettings saved{};
+        saved.wa_gyro_sensitivity = 4.25f;
+        saved.fire_rpm = 900.0f;
+        saved.wa_gyro_mode = static_cast<int>(WA_GYRO_ALWAYS);
+        sb::save_sandbox_settings_file(qp_path, saved);
+        qp.wa_gyro_mode = static_cast<int>(WA_GYRO_OFF);
+        qp.wa_flick_enabled = false;
+        qp.fullscreen = true;
+        sb::save_player_quick_prefs(qp_path, qp);
+        sb::SandboxSettings back{};
+        sb::load_sandbox_settings_file(qp_path, back);
+        CHECK(back.wa_gyro_mode == static_cast<int>(WA_GYRO_OFF) && !back.wa_flick_enabled && back.fullscreen &&
+              std::fabs(back.wa_gyro_sensitivity - 4.25f) < 1e-4f && std::fabs(back.fire_rpm - 900.0f) < 1e-3f,
+              "Quick prefs rewrite only Gyro Mode / Flick / fullscreen and keep other saved settings");
+        std::filesystem::remove(qp_path, ec);
+
+        // Reset Gyro Tuning keeps the mode (does not switch gyro off)
+        wa_gyro_cfg_t rg{};
+        sb::apply_sandbox_gyro_defaults(rg);
+        rg.mode = WA_GYRO_AIMING;
+        rg.sensitivity = 7.0f;
+        sb::reset_sandbox_gyro_tuning(rg);
+        CHECK(rg.mode == WA_GYRO_AIMING && std::fabs(rg.sensitivity - 2.5f) < 1e-5f,
+              "Reset Gyro Tuning restores tuning but keeps Gyro Mode");
+    }
+
     // 5. Default ReticleConfig provides high-contrast neon-green outlined crosshair+dot
     sb::ReticleConfig rdef{};
     CHECK(rdef.style == sb::ReticleStyle::CrosshairDot && rdef.outline &&

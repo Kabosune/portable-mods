@@ -229,6 +229,15 @@ bool save_sandbox_settings_file(const std::string& path, const SandboxSettings& 
     return ofs.good();
 }
 
+bool save_player_quick_prefs(const std::string& path, const PlayerQuickPrefs& p) {
+    SandboxSettings s{};
+    (void)load_sandbox_settings_file(path, s);
+    s.fullscreen       = p.fullscreen;
+    s.wa_gyro_mode     = std::clamp(p.wa_gyro_mode, 0, WA_GYRO_COUNT - 1);
+    s.wa_flick_enabled = p.wa_flick_enabled;
+    return save_sandbox_settings_file(path, s);
+}
+
 bool load_sandbox_settings_file(const std::string& path, SandboxSettings& out) {
     std::ifstream ifs(path, std::ios::binary);
     if (!ifs.is_open()) return false;

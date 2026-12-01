@@ -36,6 +36,9 @@ struct CliOptions {
     bool        fullscreen    = false;      // --fullscreen: force fullscreen for this run
     bool        windowed      = false;      // --windowed: force a window for this run (not saved)
     bool        gyro_advanced = false;      // --ui-gyro-advanced: expand gyro Advanced + Diagnostics
+    int         player_gyro   = -1;         // --player-set-gyro off|always|aiming: change Gyro Mode at frame 30
+    int         player_flick  = -1;         // --player-set-flick 0|1: change Flick Stick at frame 30
+                                            // (both act like a player's menu change, so they are remembered)
     bool        touch_ui      = false;
     bool        demo_stick    = false;
     bool        flick_stick   = false;      // --flick-stick: enable Flick Stick for this run
@@ -63,6 +66,11 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--fullscreen")    o.fullscreen = true;
         else if (a == "--windowed")      o.windowed = true;
         else if (a == "--ui-gyro-advanced") o.gyro_advanced = true;
+        else if (a == "--player-set-gyro") {
+            const std::string v = next();
+            o.player_gyro = (v == "always") ? WA_GYRO_ALWAYS : (v == "aiming") ? WA_GYRO_AIMING : WA_GYRO_OFF;
+        }
+        else if (a == "--player-set-flick") o.player_flick = (next() == "1") ? 1 : 0;
         else if (a == "--touch-ui")      o.touch_ui = true;
         else if (a == "--flick-stick")   o.flick_stick = true;
         else if (a == "--ui-scroll-to")  o.ui_scroll_to = next();
@@ -346,6 +354,11 @@ int main(int argc, char** argv) {
         app.fullscreen = false;
     }
     app.ui_gyro_advanced_open = cli.gyro_advanced;
+    // Gyro Mode / Flick Stick as loaded (plus any one-run CLI override such as --flick-stick)
+    // count as saved; only a change the player makes from here on is written to the ini.
+    app.mark_player_prefs_persisted();
+    SDL_Log("[sandbox] Gyro Mode: %s | Flick Stick: %s",
+            wa_gyro_mode_name(app.wa_player.gyro_cfg.mode), app.wa_player.flick_cfg.enabled ? "On" : "Off");
     if (cli.flick_stick) app.wa_player.flick_cfg.enabled = 1;
     app.ui_scroll_to = cli.ui_scroll_to;
     if (cli.demo_stick) {
@@ -635,7 +648,16 @@ int main(int argc, char** argv) {
         const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0 || (cli.smoke_frames > 0);
         {
             std::lock_guard<std::mutex> lock(lifecycle_mtx);
+            if (rendered_frames == 30 && (cli.player_gyro >= 0 || cli.player_flick >= 0)) {
+                if (cli.player_gyro >= 0)  app.wa_player.gyro_cfg.mode = static_cast<wa_gyro_mode_t>(cli.player_gyro);
+                if (cli.player_flick >= 0) app.wa_player.flick_cfg.enabled = cli.player_flick;
+                SDL_Log("[sandbox] Player changed Gyro Mode: %s | Flick Stick: %s",
+                        wa_gyro_mode_name(app.wa_player.gyro_cfg.mode), app.wa_player.flick_cfg.enabled ? "On" : "Off");
+            }
             app.step_frame(dt, focused);
+            // Remember Gyro Mode / Flick Stick on/off immediately (desktop has no save-on-exit;
+            // Android also saves everything on pause). Deterministic smoke runs never write.
+            if (cli.smoke_frames == 0) app.persist_player_prefs_if_changed();
         }
 
         // Sync fullscreen & mouse capture after step_frame (handles Start button toggle & UI checkbox changes)

@@ -54,6 +54,8 @@ struct SandboxApp {
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
     bool       fullscreen_persisted     = true;  // last fullscreen choice written to the ini (F11 persistence)
+    int        gyro_mode_persisted      = 0;     // last Gyro Mode written to the ini
+    bool       flick_persisted          = false; // last Flick Stick on/off written to the ini
 
     // Writable storage & local settings INI persistence + high-contrast reticle config
     std::string   data_dir;
@@ -147,6 +149,9 @@ struct SandboxApp {
     void            apply_settings(const SandboxSettings& s, bool apply_fullscreen = true);
     bool            save_settings();
     bool            persist_fullscreen_choice(); // rewrite only the ini's fullscreen key (F11 / checkbox)
+    bool            persist_player_prefs();      // rewrite fullscreen / gyro mode / flick on-off keys
+    void            persist_player_prefs_if_changed(); // write gyro mode / flick when the player changed them
+    void            mark_player_prefs_persisted();     // current gyro mode / flick count as already saved
     bool            load_settings(bool apply_fullscreen = true);
     void            reset_all_defaults();
 

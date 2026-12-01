@@ -98,4 +98,13 @@ bool        deserialize_sandbox_settings_ini(const std::string& text, SandboxSet
 bool save_sandbox_settings_file(const std::string& path, const SandboxSettings& s);
 bool load_sandbox_settings_file(const std::string& path, SandboxSettings& out);
 
+// Player choices that are remembered without pressing Save Settings: they are rewritten in the
+// ini the moment they change, keeping every other saved value (defaults on a fresh install).
+struct PlayerQuickPrefs {
+    bool fullscreen       = true;
+    int  wa_gyro_mode     = 0;     // wa_gyro_mode_t: Off / Always On / While Aiming
+    bool wa_flick_enabled = false;
+};
+bool save_player_quick_prefs(const std::string& path, const PlayerQuickPrefs& p);
+
 } // namespace sb
