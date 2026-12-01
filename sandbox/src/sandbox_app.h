@@ -3,6 +3,7 @@
 #include "advanced_trainer.h"
 #include "aim_drills.h"
 #include "control_helpers.h"
+#include "duel_arena.h"
 #include "fpv_bridge.h"
 #include "free_aim.h"
 #include "gym_map.h"
@@ -180,6 +181,25 @@ struct SandboxApp {
     bool                   adv_bot_enabled       = false;
     bool                   adv_finish_handled    = false;
 
+    // Phase 4: 1v1 Duel Arena vs Humanlike Bot
+    struct DamageIndicator {
+        Vec3  source_pos{};
+        float time_left = 0.0f;
+        float max_time  = 0.85f;
+        float damage    = 0.0f;
+        bool  headshot  = false;
+    };
+    DuelArena                    duel;
+    DuelConfig                   duel_cfg{};
+    bool                         duel_summary_open      = false;
+    bool                         duel_finish_handled    = false;
+    bool                         duel_player_bot        = false; // CLI --duel-player-bot for automated captures
+    float                        duel_damage_flash      = 0.0f;  // 0..1 screen crimson flash intensity
+    std::vector<DamageIndicator> duel_damage_indicators;
+    aa_recommendation_t          duel_tips[AA_MAX_RECOMMENDATIONS]{};
+    int                          duel_tip_count         = 0;
+    std::string                  duel_status;
+
     bool init(const std::string& fpv_data_dir);
     void init_gl();
     void shutdown();
@@ -202,6 +222,9 @@ struct SandboxApp {
     void start_adv_auto_routine();
     void advance_adv_auto_routine();
     void stop_adv_trainer();
+    void start_duel();
+    void stop_duel();
+    void finish_duel_match();
     void auto_fill_adv_settings_tag();
     aa_settings_snapshot_t build_adv_settings_snapshot() const;
     void update_range_lane_visibility();
@@ -239,6 +262,7 @@ private:
     void step_range(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);
     void apply_range_bot(float dt, InputFrame& in);
     void apply_adv_bot(float dt, InputFrame& in);
+    void apply_duel_player_bot(float dt, InputFrame& in);
     void finish_drill_run();
     void finish_adv_trainer_run();
 };

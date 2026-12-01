@@ -62,26 +62,35 @@ void MeshData::add_box(Vec3 center, Vec3 h, Vec3 color, float grid_scale, float 
 }
 
 void MeshData::add_ramp(Vec3 base_center, float width, float run_y, float height_z, Vec3 color, float grid_scale) {
+    add_ramp_oriented(base_center, width, run_y, height_z, 0.0f, color, grid_scale);
+}
+
+void MeshData::add_ramp_oriented(Vec3 base_center, float width, float run_len, float height_z, float yaw_rad, Vec3 color, float grid_scale) {
     const float hx = width * 0.5f;
-    const float y0 = base_center.y;
-    const float y1 = base_center.y + run_y;
-    const float z0 = base_center.z;
-    const float z1 = base_center.z + height_z;
+    const float cs = std::cos(yaw_rad);
+    const float sn = std::sin(yaw_rad);
+    auto pt = [&](float x, float y, float z) -> Vec3 {
+        return {
+            base_center.x + x * cs - y * sn,
+            base_center.y + x * sn + y * cs,
+            base_center.z + z,
+        };
+    };
 
-    const Vec3 bl = {base_center.x - hx, y0, z0};
-    const Vec3 br = {base_center.x + hx, y0, z0};
-    const Vec3 tr_base = {base_center.x + hx, y1, z0};
-    const Vec3 tl_base = {base_center.x - hx, y1, z0};
-    const Vec3 tr_top  = {base_center.x + hx, y1, z1};
-    const Vec3 tl_top  = {base_center.x - hx, y1, z1};
+    const Vec3 bl      = pt(-hx, 0.0f,    0.0f);
+    const Vec3 br      = pt( hx, 0.0f,    0.0f);
+    const Vec3 tr_base = pt( hx, run_len, 0.0f);
+    const Vec3 tl_base = pt(-hx, run_len, 0.0f);
+    const Vec3 tr_top  = pt( hx, run_len, height_z);
+    const Vec3 tl_top  = pt(-hx, run_len, height_z);
 
-    // Sloped face facing -Y and +Z (players slide downhill toward -Y)
+    // Sloped face facing local -Y and +Z
     add_quad(bl, br, tr_top, tl_top, color, grid_scale);
-    // Back vertical face (+Y)
+    // Back vertical face (local +Y)
     add_quad(tr_base, tl_base, tl_top, tr_top, color * 0.82f, grid_scale);
-    // Left vertical triangle (-X)
+    // Left vertical triangle (local -X)
     add_tri(tl_base, bl, tl_top, color * 0.88f, grid_scale);
-    // Right vertical triangle (+X)
+    // Right vertical triangle (local +X)
     add_tri(br, tr_base, tr_top, color * 0.88f, grid_scale);
     // Bottom face (-Z)
     add_quad(bl, tl_base, tr_base, br, color * 0.7f, 0.0f);
@@ -328,6 +337,102 @@ GymMap GymMap::build() {
         m.add_box({0.0f, -46.0f, 0.02f}, {16.0f, 0.12f, 0.015f}, {0.92f, 0.46f, 0.24f}, 0.0f);
     }
 
+    // -----------------------------------------------------------------------
+    // 6. Symmetric 1v1 Duel Arena (X: -22 .. +22, Y: -104 .. -60, Center Y = -82)
+    //    Perfect North/South and East/West mirror symmetry: cover pillars, peek boxes,
+    //    waist-high center barrier, and twin elevated side decks with dual ramps.
+    //    All static boxes/ramps compile directly into Jolt MeshShape for physics & LOS.
+    // -----------------------------------------------------------------------
+    {
+        const float cy = -82.0f;
+        const Vec3 arena_floor{0.25f, 0.28f, 0.34f};
+        const Vec3 arena_wall{0.22f, 0.25f, 0.31f};
+        const Vec3 pillar_col{0.36f, 0.41f, 0.49f};
+        const Vec3 crate_col{0.44f, 0.47f, 0.54f};
+        const Vec3 deck_col{0.31f, 0.36f, 0.44f};
+        const Vec3 ramp_col{0.38f, 0.46f, 0.56f};
+        const Vec3 north_accent{0.16f, 0.80f, 0.96f}; // Player / North side cyan
+        const Vec3 south_accent{0.96f, 0.38f, 0.22f}; // Bot / South side crimson-orange
+        const Vec3 mid_gold{0.94f, 0.78f, 0.24f};
+
+        // Arena floor mat (X: -21.5..+21.5, Y: -103.5..-60.5) & center divider stripe
+        m.add_box({0.0f, cy, 0.01f}, {21.5f, 21.5f, 0.01f}, arena_floor, 1.0f);
+        m.add_box({0.0f, cy, 0.022f}, {21.2f, 0.14f, 0.012f}, mid_gold, 0.0f);
+
+        // 4 Perimeter enclosure walls (4.8 m high)
+        m.add_box({-22.0f, cy,     2.4f}, { 0.45f, 22.45f, 2.4f}, arena_wall, 0.5f);
+        m.add_box({ 22.0f, cy,     2.4f}, { 0.45f, 22.45f, 2.4f}, arena_wall, 0.5f);
+        m.add_box({  0.0f, -60.0f, 2.4f}, {22.45f,  0.45f, 2.4f}, arena_wall, 0.5f);
+        m.add_box({  0.0f, -104.0f,2.4f}, {22.45f,  0.45f, 2.4f}, arena_wall, 0.5f);
+
+        // Side orientation trim strips (North cyan, South crimson-orange)
+        m.add_box({  0.0f,  -60.52f, 2.8f}, {21.2f, 0.06f, 0.10f}, north_accent, 0.0f);
+        m.add_box({  0.0f, -103.48f, 2.8f}, {21.2f, 0.06f, 0.10f}, south_accent, 0.0f);
+        m.add_box({-21.48f, -71.0f,  2.8f}, { 0.06f, 10.2f, 0.08f}, north_accent * 0.85f, 0.0f);
+        m.add_box({ 21.48f, -71.0f,  2.8f}, { 0.06f, 10.2f, 0.08f}, north_accent * 0.85f, 0.0f);
+        m.add_box({-21.48f, -93.0f,  2.8f}, { 0.06f, 10.2f, 0.08f}, south_accent * 0.85f, 0.0f);
+        m.add_box({ 21.48f, -93.0f,  2.8f}, { 0.06f, 10.2f, 0.08f}, south_accent * 0.85f, 0.0f);
+
+        // Symmetric Spawn Pads: North Player (0, -64.5), South Bot (0, -99.5)
+        m.add_box({0.0f, -64.5f, 0.022f}, {2.4f, 1.8f, 0.014f}, north_accent * 0.72f, 1.0f);
+        m.add_box({0.0f, -99.5f, 0.022f}, {2.4f, 1.8f, 0.014f}, south_accent * 0.72f, 1.0f);
+
+        // Center low barrier (1.05 m high: standing eye 1.62m sees over it; crouch 0.94m breaks LOS)
+        m.add_box({0.0f, cy, 0.525f}, {2.0f, 0.55f, 0.525f}, crate_col, 1.0f);
+        m.add_box({0.0f, cy, 1.06f},  {2.04f, 0.58f, 0.03f}, mid_gold, 0.0f);
+
+        // Mid-line tall full-cover pillars (3.5 m high, split center lane from side ramp lanes)
+        for (float sx : {-6.5f, 6.5f}) {
+            m.add_box({sx, cy, 1.75f}, {1.15f, 1.15f, 1.75f}, pillar_col, 1.0f);
+            m.add_box({sx, cy, 3.54f}, {1.20f, 1.20f, 0.06f}, mid_gold * 0.9f, 0.0f);
+        }
+
+        // Symmetric North/South tall peek boxes (2.7 m high) flanking the center lane
+        // Center lane X in [-2.85, +2.85] remains open for immediate long-lane sightlines,
+        // while stepping behind X = +-3.8 provides clean full-cover peek geometry.
+        for (float sy : {-73.0f, -91.0f}) {
+            const Vec3 trim = (sy > cy) ? north_accent : south_accent;
+            for (float sx : {-3.8f, 3.8f}) {
+                m.add_box({sx, sy, 1.35f}, {0.95f, 0.65f, 1.35f}, pillar_col * 0.96f, 1.0f);
+                m.add_box({sx, sy, 2.74f}, {0.98f, 0.68f, 0.04f}, trim * 0.85f, 0.0f);
+            }
+        }
+
+        // Symmetric North/South outer crouch/flank cover crates (1.35 m high) near ramp approaches
+        for (float sy : {-68.0f, -96.0f}) {
+            const Vec3 trim = (sy > cy) ? north_accent : south_accent;
+            for (float sx : {-9.5f, 9.5f}) {
+                m.add_box({sx, sy, 0.675f}, {1.40f, 0.55f, 0.675f}, crate_col, 1.0f);
+                m.add_box({sx, sy, 1.37f},  {1.43f, 0.58f, 0.03f},  trim * 0.80f, 0.0f);
+            }
+        }
+
+        // Twin Symmetric Elevated Side Platforms (X = +-15.5, Y = -87..-77, Top Z = 2.0 m)
+        // with dual walkable 18.4-deg ramps on both North and South ends + inner chest parapet
+        for (float sx : {-15.5f, 15.5f}) {
+            // Main deck block (X: sx +- 3.2, Y: -87 .. -77, Z: 0 .. 2.0)
+            m.add_box({sx, cy, 1.0f}, {3.2f, 5.0f, 1.0f}, deck_col, 1.0f);
+            // South ramp: Y = -93 -> -87, Z = 0 -> 2.0 (rises along +Y)
+            m.add_ramp_oriented({sx, -93.0f, 0.0f}, 5.2f, 6.0f, 2.0f, 0.0f, ramp_col, 1.0f);
+            // North ramp: Y = -71 -> -77, Z = 0 -> 2.0 (rises along -Y)
+            m.add_ramp_oriented({sx, -71.0f, 0.0f}, 5.2f, 6.0f, 2.0f, kPi,  ramp_col, 1.0f);
+            // Inner chest-high parapet (Z: 2.0 .. 3.05 m) centered along inner deck edge
+            const float inner_x = (sx < 0.0f) ? (sx + 2.95f) : (sx - 2.95f);
+            m.add_box({inner_x, cy, 2.525f}, {0.22f, 1.9f, 0.525f}, crate_col * 1.06f, 0.5f);
+            m.add_box({inner_x, cy, 3.08f},  {0.25f, 1.93f, 0.03f}, mid_gold * 0.9f, 0.0f);
+        }
+
+        gym.duel_arena.center           = {0.0f, cy, 0.0f};
+        gym.duel_arena.min_x            = -21.2f;
+        gym.duel_arena.max_x            =  21.2f;
+        gym.duel_arena.min_y            = -103.2f;
+        gym.duel_arena.max_y            =  -60.8f;
+        gym.duel_arena.player_spawn     = {0.0f, -64.5f, 0.05f};
+        gym.duel_arena.player_spawn_yaw = kPi;
+        gym.duel_arena.bot_spawn        = {0.0f, -99.5f, 0.05f};
+        gym.duel_arena.bot_spawn_yaw    = 0.0f;
+    }
+
     return gym;
 }
 
@@ -355,6 +460,8 @@ TeleportPoint GymMap::get_teleport(TeleportId id) {
         return {"FPV Yard", {30.0f, -10.0f, 0.05f}, -0.95f, -0.04f};
     case TeleportId::AdvancedTrainer:
         return {"Advanced Trainer", {0.0f, -22.0f, 0.05f}, kPi, 0.0f};
+    case TeleportId::DuelArena:
+        return {"1v1 Duel Arena", {0.0f, -64.5f, 0.05f}, kPi, -0.02f};
     case TeleportId::HubSpawn:
     default:
         return {"Hub Spawn", {0.0f, -6.0f, 0.05f}, 0.0f, -0.04f};

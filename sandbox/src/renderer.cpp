@@ -433,9 +433,9 @@ void Renderer::render_world(
         line_data.reserve(tracers.size() * 14);
         for (const auto& b : tracers) {
             const float a = std::clamp(b.time_left / std::max(0.01f, b.max_time), 0.0f, 1.0f);
-            const float r = b.hit_target ? 1.0f : 0.95f;
-            const float g = b.hit_target ? 0.92f : 0.72f;
-            const float bl = b.hit_target ? 0.25f : 0.30f;
+            const float r = b.is_enemy ? 1.00f : (b.hit_target ? 1.0f : 0.95f);
+            const float g = b.is_enemy ? (b.hit_target ? 0.18f : 0.38f) : (b.hit_target ? 0.92f : 0.72f);
+            const float bl = b.is_enemy ? 0.14f : (b.hit_target ? 0.25f : 0.30f);
             const float v0[7] = {b.start.x, b.start.y, b.start.z, r, g, bl, a * 0.45f};
             const float v1[7] = {b.end.x,   b.end.y,   b.end.z,   r, g, bl, a};
             line_data.insert(line_data.end(), v0, v0 + 7);

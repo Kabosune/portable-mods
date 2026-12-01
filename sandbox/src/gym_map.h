@@ -24,6 +24,8 @@ struct MeshData {
     void add_box(Vec3 center, Vec3 half_extents, Vec3 color, float grid_scale = 0.0f, float yaw_rad = 0.0f);
     // Axis-aligned ramp rising along +Y (or rotated by yaw_rad) from z0 to z0+height over run length.
     void add_ramp(Vec3 base_center, float width, float run_y, float height_z, Vec3 color, float grid_scale = 1.0f);
+    // Oriented ramp starting at base_center (z0) rising along local +Y rotated by yaw_rad around +Z.
+    void add_ramp_oriented(Vec3 base_center, float width, float run_len, float height_z, float yaw_rad, Vec3 color, float grid_scale = 1.0f);
 };
 
 enum class TeleportId {
@@ -32,6 +34,7 @@ enum class TeleportId {
     AimingRange,
     FpvYard,
     AdvancedTrainer,
+    DuelArena,
     Count
 };
 
@@ -59,12 +62,30 @@ struct RangeTarget {
     bool        hidden = false; // Temporarily cleared from the lane (strafe dummy / drill mode); skipped by render & hitscan
 };
 
+struct DuelArenaLayout {
+    Vec3  center{0.0f, -82.0f, 0.0f};
+    float min_x = -21.2f;
+    float max_x =  21.2f;
+    float min_y = -103.2f;
+    float max_y =  -60.8f;
+    Vec3  player_spawn{0.0f, -64.5f, 0.05f}; // North side facing South (-Y, yaw = kPi)
+    float player_spawn_yaw = kPi;
+    Vec3  bot_spawn{0.0f, -99.5f, 0.05f};    // South side facing North (+Y, yaw = 0)
+    float bot_spawn_yaw = 0.0f;
+
+    bool contains(Vec3 pos) const {
+        return pos.x >= min_x - 1.0f && pos.x <= max_x + 1.0f &&
+               pos.y >= min_y - 1.0f && pos.y <= max_y + 1.0f;
+    }
+};
+
 struct GymMap {
     MeshData                   static_mesh;
     std::vector<RangeTarget>   targets;
     Vec3                       drone_spawn{38.0f, -6.0f, 0.15f};
     Vec3                       ramp30_sample_xy{-24.0f, 14.0f, 0.0f}; // Known 30-deg surf ramp test point
     Vec3                       wall_lane_center{-50.0f, 8.0f, 1.5f};  // Known wall-bounce corridor test point
+    DuelArenaLayout            duel_arena{};
 
     static GymMap build();
 

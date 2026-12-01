@@ -175,6 +175,7 @@ add_library(sandbox_sim STATIC
   src/range_dummy.cpp
   src/aim_drills.cpp
   src/advanced_trainer.cpp
+  src/duel_arena.cpp
   src/weapons.cpp
   src/physics_world.cpp
   src/weapon_audio.cpp

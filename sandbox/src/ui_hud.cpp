@@ -273,7 +273,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     if (!app.show_hud) return;
 
     // Draw HUD behind ImGui windows while the Tuning Panel or Trainer Analytics popups are open so reticle/speedometer never obscure controls
-    const bool any_ui_modal = app.ui_open || app.adv_report_open || app.adv_trends_open;
+    const bool any_ui_modal = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
     ImDrawList* dl = any_ui_modal ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
     const float w = static_cast<float>(win_w);
     const float h = static_cast<float>(win_h);
@@ -1430,6 +1430,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SameLine();
             if (ImGui::Button("FPV Yard", ImVec2(92, 0)))        app.teleport(TeleportId::FpvYard);
             if (ImGui::Button("Advanced Trainer", ImVec2(142, 0))) app.teleport(TeleportId::AdvancedTrainer);
+            ImGui::SameLine();
+            if (ImGui::Button("1v1 Duel Arena", ImVec2(126, 0))) app.teleport(TeleportId::DuelArena);
 
             if (ImGui::Button("Reset Player (R)"))          app.reset_player();
             ImGui::SameLine();

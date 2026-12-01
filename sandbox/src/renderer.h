@@ -16,6 +16,7 @@ struct TracerBeam {
     bool  hit_target = false;
     float time_left  = 0.0f;
     float max_time   = 0.14f;
+    bool  is_enemy   = false;
 };
 
 struct ViewmodelRenderParams {

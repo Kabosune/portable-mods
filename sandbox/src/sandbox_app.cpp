@@ -200,6 +200,7 @@ void SandboxApp::start_drill() {
         return;
     }
     if (adv_trainer.active()) stop_adv_trainer();
+    if (duel.active()) stop_duel();
     teleport(TeleportId::AimingRange);
     const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
     drill.start(drill_cfg, eye, cam_yaw_rad);
@@ -269,6 +270,7 @@ void SandboxApp::start_adv_trainer() {
         return;
     }
     if (drill.active()) stop_drill();
+    if (duel.active()) stop_duel();
     teleport(TeleportId::AdvancedTrainer);
     const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
     adv_trainer.start(adv_trainer_cfg, eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time);
@@ -290,6 +292,7 @@ void SandboxApp::start_adv_auto_routine() {
         return;
     }
     if (drill.active()) stop_drill();
+    if (duel.active()) stop_duel();
     teleport(TeleportId::AdvancedTrainer);
     const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
     adv_trainer.start_auto_routine(eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time);
@@ -333,6 +336,62 @@ void SandboxApp::finish_adv_trainer_run() {
         adv_trainer.last_io_status = "Run complete (deterministic smoke mode)";
     }
     adv_report_open = true;
+}
+
+void SandboxApp::start_duel() {
+    if (fpv_mode) {
+        duel_status = "Switch to FPS mode (F) to start a 1v1 Duel";
+        return;
+    }
+    if (drill.active()) stop_drill();
+    if (adv_trainer.active()) stop_adv_trainer();
+    teleport(TeleportId::DuelArena);
+    aa_settings_snapshot_t snap = build_adv_settings_snapshot();
+    if (duel_player_bot) {
+        std::snprintf(snap.input_device, sizeof(snap.input_device), "bot");
+    }
+    duel.start_match(duel_cfg, gym.duel_arena, snap, range_sim_time);
+    duel_summary_open   = false;
+    duel_finish_handled = false;
+    adv_report_open     = false;
+    adv_trends_open     = false;
+    ui_open             = false;
+    duel_damage_flash   = 0.0f;
+    duel_damage_indicators.clear();
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "1v1 Duel started vs %s Bot (%s, First to %d)",
+                  duel_difficulty_name(duel_cfg.difficulty),
+                  weapon_name(duel_cfg.bot_weapon),
+                  duel_cfg.first_to_rounds);
+    duel_status = buf;
+}
+
+void SandboxApp::stop_duel() {
+    duel.stop_match();
+    duel_finish_handled = false;
+    duel_damage_flash   = 0.0f;
+    duel_damage_indicators.clear();
+}
+
+void SandboxApp::finish_duel_match() {
+    duel_finish_handled = true;
+    const aa_run_summary_t& sum = duel.last_summary();
+    if (sum.valid) {
+        adv_trainer.record_external_run(sum, &duel.last_worst_replay());
+        duel_tip_count = aa_generate_recommendations(&sum, &adv_trainer.session(), duel_tips, AA_MAX_RECOMMENDATIONS);
+        if (adv_persist_to_disk) {
+            const bool ok_json = adv_trainer.save_history_json(adv_history_path);
+            const bool ok_csv  = adv_trainer.append_run_csv(adv_csv_path, sum);
+            if (ok_json && ok_csv) {
+                duel_status = "Match logged to " + adv_history_path + " & " + adv_csv_path;
+            } else {
+                duel_status = "Warning: could not persist duel history/CSV";
+            }
+        } else {
+            duel_status = "Match complete (deterministic smoke mode)";
+        }
+    }
+    duel_summary_open = true;
 }
 
 DrillSettingsSnapshot SandboxApp::drill_settings_snapshot() const {
@@ -1024,6 +1083,7 @@ void SandboxApp::fire_hitscan() {
     bool  any_world_hit     = false;
     float first_world_dist  = max_dist;
     AdvShotFeedback adv_fb{};
+    DuelPlayerShotFeedback duel_fb{};
 
     if (drill.active()) {
         std::vector<float> d_dists;
@@ -1046,6 +1106,22 @@ void SandboxApp::fire_hitscan() {
                     ? (eye + pellet_dirs[static_cast<size_t>(p)] * near_d) : (eye + pellet_dirs[static_cast<size_t>(p)] * max_dist);
                 tracers.push_back({muzzle_world, end_pt, hit_d, 0.11f, 0.11f});
             }
+        }
+    } else if (duel.active()) {
+        std::vector<float> b_dists;
+        std::vector<bool>  b_hits;
+        const float player_spd = qm_state.horiz_speed * qm_speed_scale;
+        duel_fb = duel.on_player_shot_pellets(
+            range_sim_time, eye, pellet_dirs, world_dists,
+            static_cast<int>(current_weapon), w, player_spd, &b_dists, &b_hits);
+        for (int p = 0; p < pellets; ++p) {
+            const bool hit_b = (static_cast<size_t>(p) < b_hits.size()) && b_hits[static_cast<size_t>(p)];
+            if (hit_b) pellets_hit_total++;
+            const float near_d = (hit_b && static_cast<size_t>(p) < b_dists.size() && b_dists[static_cast<size_t>(p)] >= 0.0f)
+                ? b_dists[static_cast<size_t>(p)] : world_dists[static_cast<size_t>(p)];
+            const Vec3 end_pt = (hit_b || world_hits[static_cast<size_t>(p)].hit)
+                ? (eye + pellet_dirs[static_cast<size_t>(p)] * near_d) : (eye + pellet_dirs[static_cast<size_t>(p)] * max_dist);
+            tracers.push_back({muzzle_world, end_pt, hit_b, 0.12f, 0.12f, false});
         }
     } else if (adv_trainer.active()) {
         std::vector<float> a_dists;
@@ -1181,6 +1257,23 @@ void SandboxApp::fire_hitscan() {
         weapon_audio.trigger_hit_confirm();
         hit_marker_timer = 0.22f;
         hit_marker_was_target = true;
+    } else if (duel_fb.hit) {
+        const bool head = duel_fb.head_pellets > 0;
+        if (head || duel_fb.killed) weapon_audio.trigger_headshot_confirm();
+        else                        weapon_audio.trigger_hit_confirm();
+        hit_marker_timer = (head || duel_fb.killed) ? 0.30f : 0.22f;
+        hit_marker_was_target = true;
+        hit_marker_headshot = head;
+        char buf[192];
+        if (duel_fb.killed) {
+            std::snprintf(buf, sizeof(buf), "%sELIMINATED BOT (%s, %.1fm)  -%.0f HP",
+                          head ? "HEADSHOT " : "", dummy_zone_name(duel_fb.best_zone), duel_fb.first_dist, duel_fb.damage);
+        } else {
+            std::snprintf(buf, sizeof(buf), "%sBot %s (%.1fm)  -%.0f HP  (%.0f left)",
+                          head ? "HEADSHOT! " : "", dummy_zone_name(duel_fb.best_zone), duel_fb.first_dist,
+                          duel_fb.damage, duel.bot_hp());
+        }
+        last_hit_text = buf;
     } else if (adv_trainer.active() && adv_fb.hit) {
         if (adv_fb.killed) {
             weapon_audio.trigger_headshot_confirm();
@@ -1257,11 +1350,49 @@ void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx,
     while (range_sim_accum >= kRangeDt) {
         range_sim_time += kRangeDt;
         if (!drill.active()) dummies.step(kRangeDt, eye);
-        // Drills & Advanced Trainer pause while gameplay input is locked (menu open without controller bypass, FPV mode)
+        // Drills, Advanced Trainer & Duel Arena pause while gameplay input is locked (menu open without controller bypass, FPV mode)
         if (gameplay_active) {
             drill.step(kRangeDt, eye, aim);
             adv_trainer.step(kRangeDt, range_sim_time, eye, aim, fa_out.reticle_deg,
                              current_world_fovy, adv_dev, adv_raw_x, adv_raw_y, adv_spd, player_char.on_ground);
+            if (duel.active()) {
+                DuelStepEvents dev{};
+                duel.step(kRangeDt, range_sim_time, &physics, player_char.feet_pos, eye, aim,
+                          cam_yaw_rad, player_char.crouching, fa_out.reticle_deg, current_world_fovy,
+                          duel_player_bot ? AA_DEV_BOT : adv_dev, adv_raw_x, adv_raw_y, adv_spd,
+                          player_char.on_ground, dev);
+                if (dev.respawn_player) {
+                    physics.teleport_player(dev.respawn_pos);
+                    player_char = physics.query_character_state();
+                    qm_state_init(&qm_state, &qm_params);
+                    qm_state.pos[0] = player_char.feet_pos.x;
+                    qm_state.pos[1] = player_char.feet_pos.y;
+                    qm_state.pos[2] = player_char.feet_pos.z;
+                    cam_yaw_rad = dev.respawn_yaw_rad;
+                    cam_pitch_rad = -0.02f;
+                    smoothed_eye_h = player_char.eye_height;
+                    fa_reset_state(&fa_state);
+                    duel_damage_flash = 0.0f;
+                    duel_damage_indicators.clear();
+                }
+                for (const auto& bs : dev.bot_shots) {
+                    tracers.push_back({bs.muzzle_pos, bs.hit_point, bs.hit_player, 0.16f, 0.16f, true});
+                    if (bs.is_first_pellet) {
+                        const WeaponStats bw = weapon_defaults(bs.weapon);
+                        if (bw.is_shotgun) weapon_audio.trigger_shotgun_blast();
+                        else               weapon_audio.trigger_gunshot(bw.audio_pitch * 0.92f, bw.audio_length * 0.85f);
+                    }
+                }
+                for (const auto& pd : dev.player_damage) {
+                    const bool head = (pd.zone == DummyZone::Head);
+                    weapon_audio.trigger_player_damaged(head);
+                    duel_damage_flash = std::min(1.0f, std::max(duel_damage_flash, head ? 0.92f : 0.65f));
+                    duel_damage_indicators.push_back({pd.source_pos, 0.90f, 0.90f, pd.damage, head});
+                    if (duel_damage_indicators.size() > 8) {
+                        duel_damage_indicators.erase(duel_damage_indicators.begin());
+                    }
+                }
+            }
         }
         range_sim_accum -= kRangeDt;
     }
@@ -1271,12 +1402,16 @@ void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx,
     if (adv_trainer.phase() == AdvPhase::Finished && !adv_finish_handled) {
         finish_adv_trainer_run();
     }
+    if (duel.match_over() && !duel_finish_handled) {
+        finish_duel_match();
+    }
     if (drill_was_active != drill.active()) update_range_lane_visibility();
 
     range_boxes.clear();
     if (!drill.active()) dummies.append_render_boxes(range_boxes);
     drill.append_render_boxes(range_boxes);
     adv_trainer.append_render_boxes(range_boxes);
+    duel.append_render_boxes(range_boxes);
 }
 
 void SandboxApp::apply_range_bot(float dt, InputFrame& in) {
@@ -1397,6 +1532,46 @@ void SandboxApp::apply_adv_bot(float dt, InputFrame& in) {
     }
 }
 
+void SandboxApp::apply_duel_player_bot(float dt, InputFrame& in) {
+    if (!duel_player_bot || fpv_mode || !duel.active()) return;
+    in.fire_held = false;
+    in.fire_pressed = false;
+    if (!duel.fighting() || !duel.bot_alive()) return;
+
+    const Vec3 eye = eye_position();
+    const Vec3 target = duel.bot_zone_aim_point((static_cast<int>(sim_time_sec * 2.0) % 3 == 0)
+                                                    ? DummyZone::Head : DummyZone::UpperBody);
+    const Vec3 delta = target - eye;
+    const float dist = std::max(0.5f, length(delta));
+    const Vec3 want = delta / dist;
+    const float t_sec = static_cast<float>(sim_time_sec);
+
+    // Move forward slightly into the center lane & ADAD strafe for realistic duel exchanges
+    if (dist > 14.0f) in.move_forward = 0.75f;
+    else if (dist < 8.0f) in.move_forward = -0.5f;
+    in.move_right = (std::sin(t_sec * 2.4f) >= 0.0f) ? 0.85f : -0.85f;
+
+    const float sway_y = 0.55f * std::sin(t_sec * 5.2f) * kDegToRad;
+    const float sway_p = 0.35f * std::cos(t_sec * 4.7f) * kDegToRad;
+    const float max_step = 280.0f * kDegToRad * dt;
+    const float dyaw = wrap_deg((dir_yaw_rad(want) + sway_y - cam_yaw_rad) * kRadToDeg) * kDegToRad;
+    const float dpitch = (dir_pitch_rad(want) + sway_p) - cam_pitch_rad;
+    cam_yaw_rad += std::clamp(dyaw, -max_step, max_step);
+    cam_pitch_rad = std::clamp(cam_pitch_rad + std::clamp(dpitch, -max_step, max_step),
+                               -89.0f * kDegToRad, 89.0f * kDegToRad);
+
+    // Fire only when LOS to bot is unobstructed and aim is close
+    const RaycastHit wh = physics.raycast_world(eye, want, dist - 0.15f);
+    if (!wh.hit) {
+        const Vec3 shot = current_shot_dir();
+        const float err_deg = std::acos(std::clamp(dot(shot, want), -1.0f, 1.0f)) * kRadToDeg;
+        if (err_deg < 3.2f) {
+            in.fire_held = true;
+            in.fire_pressed = (static_cast<int>(sim_time_sec * 10.0) % 2 == 0);
+        }
+    }
+}
+
 void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     const float dt = std::clamp(real_dt_sec, 0.0001f, 0.1f);
     sim_time_sec += dt;
@@ -1405,7 +1580,7 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     }
 
     // Sync touch adapter mode / UI gate (mods/touch-controls presets: FPS Two-Thumb/Claw, FPV Mode-2)
-    const bool modal_ui_open = ui_open || adv_report_open || adv_trends_open;
+    const bool modal_ui_open = ui_open || adv_report_open || adv_trends_open || duel_summary_open;
     touch.set_fpv_mode(fpv_mode);
     touch.set_ui_open(modal_ui_open);
     touch.set_overlay_open(fpv.overlay_is_open());
@@ -1447,7 +1622,7 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     // Evaluate menu bypass policy + gamepad Start-button rising-edge toggle
     const bool start_held = input.is_start_held();
     const MenuRoutingResult routing = menu_router.evaluate(
-        window_focused, ui_open || adv_report_open || adv_trends_open, fpv.overlay_wants_input(),
+        window_focused, modal_ui_open, fpv.overlay_wants_input(),
         controller_bypasses_menu, start_held);
     if (routing.toggle_ui) {
         if (fpv.overlay_is_open()) {
@@ -1516,6 +1691,12 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     }
     muzzle_flash_timer = std::max(0.0f, muzzle_flash_timer - dt);
     hit_marker_timer   = std::max(0.0f, hit_marker_timer - dt);
+    duel_damage_flash  = std::max(0.0f, duel_damage_flash - dt * 2.2f);
+    for (auto& di : duel_damage_indicators) di.time_left -= dt;
+    duel_damage_indicators.erase(
+        std::remove_if(duel_damage_indicators.begin(), duel_damage_indicators.end(),
+                       [](const DamageIndicator& d) { return d.time_left <= 0.0f; }),
+        duel_damage_indicators.end());
     for (auto& tr : tracers) tr.time_left -= dt;
     tracers.erase(std::remove_if(tracers.begin(), tracers.end(),
                                  [](const TracerBeam& b) { return b.time_left <= 0.0f; }),
@@ -1530,9 +1711,10 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         // Aim runs once per rendered frame with exact dt for smooth 1:1 mouse/touch/gyro/spring response
         step_fps_aim(in, dt, active_fps, touch_look_dx, touch_look_dy);
 
-        // Optional scripted range / advanced-trainer bot overrides camera aim + trigger for smoke captures
+        // Optional scripted range / advanced-trainer / duel-demo bot overrides camera aim + trigger for smoke captures
         apply_range_bot(dt, in);
         apply_adv_bot(dt, in);
+        apply_duel_player_bot(dt, in);
 
         // Continuous full-auto (default) or semi-auto hitscan fire at configured RPM
         const int shots = weapon_fire.update(dt, active_fps, in.fire_held, in.fire_pressed);

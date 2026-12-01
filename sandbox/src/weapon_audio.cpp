@@ -122,6 +122,18 @@ void WeaponAudioSynth::trigger_headshot_confirm() {
     v.pitch_mult    = 1.0f + next_signed_unit(v.rng_state) * 0.01f;
 }
 
+void WeaponAudioSynth::trigger_player_damaged(bool headshot) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Voice& v = alloc_voice_locked();
+    v = {};
+    v.kind          = VoiceKind::PlayerDamaged;
+    v.sample_index  = 0;
+    v.total_samples = (kSampleRate * (headshot ? 155 : 110)) / 1000;
+    seed_counter_  += 0x6C8E9CF5u;
+    v.rng_state     = seed_counter_ ^ 0x27D4EB2Du;
+    v.pitch_mult    = headshot ? 1.35f : 1.0f;
+}
+
 void WeaponAudioSynth::clear_voices() {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& v : voices_) {
@@ -296,6 +308,22 @@ void WeaponAudioSynth::render_stereo(float* out_stereo, int frame_count) {
                 const float env = std::exp(-tn / (second ? 0.050f : 0.022f));
                 const float bell = (std::sin(v.phase_body) * 0.75f + std::sin(v.phase_overtone) * 0.18f) * env * 0.62f;
                 const float s = bell * attack * fade_out;
+                mix_l += s;
+                mix_r += s;
+            } else if (v.kind == VoiceKind::PlayerDamaged) {
+                // Punchy low body impact thud + crisp armor/helmet crunch on headshot
+                const float attack = std::min(1.0f, t / 0.0012f);
+                const float fade_out = (rem < 480)
+                    ? (0.5f - 0.5f * std::cos(kPi * static_cast<float>(rem) / 480.0f))
+                    : 1.0f;
+                const float thud_freq = (48.0f + 92.0f * std::exp(-t / 0.022f)) * v.pitch_mult;
+                v.phase_body += kTwoPi * thud_freq * kInvSr;
+                if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
+                const float thud = std::sin(v.phase_body) * std::exp(-t / 0.036f) * 0.85f;
+                const float noise = next_signed_unit(v.rng_state);
+                v.lp_body_l += (noise - v.lp_body_l) * 0.18f;
+                const float crunch = v.lp_body_l * std::exp(-t / 0.020f) * (v.pitch_mult > 1.1f ? 0.65f : 0.35f);
+                const float s = (thud + crunch) * attack * fade_out;
                 mix_l += s;
                 mix_r += s;
             }

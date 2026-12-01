@@ -1113,6 +1113,19 @@ static void draw_trainer_trends_window(SandboxApp& app, int win_w, int win_h) {
                     if (pb >= 0) ImGui::TextColored(ImVec4(1.0f, 0.88f, 0.36f, 1.0f), "%d", pb);
                     else         ImGui::TextDisabled("--");
                 }
+                {
+                    int duel_pb = -1;
+                    for (int i = 0; i < sess.count; ++i) {
+                        if (sess.runs[i].valid && sess.runs[i].skill == AA_SKILL_DUEL) {
+                            duel_pb = std::max(duel_pb, sess.runs[i].score);
+                        }
+                    }
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted("1v1 Duel Arena");
+                    ImGui::TableNextColumn();
+                    if (duel_pb >= 0) ImGui::TextColored(ImVec4(1.0f, 0.62f, 0.32f, 1.0f), "%d", duel_pb);
+                    else              ImGui::TextDisabled("--");
+                }
                 ImGui::EndTable();
             }
 
@@ -1170,6 +1183,295 @@ static void draw_trainer_trends_window(SandboxApp& app, int win_w, int win_h) {
             }
             ImGui::EndTable();
         }
+    }
+
+    ImGui::End();
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4: 1v1 Duel Arena Live HUD, Damage Flash & Directional Damage Indicator
+// ---------------------------------------------------------------------------
+static void draw_duel_live_overlay(const SandboxApp& app, int win_w, int win_h) {
+    if (!app.duel.active() || app.fpv_mode) return;
+
+    const bool any_panel = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+    ImDrawList* dl = any_panel ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
+    const float w = static_cast<float>(win_w);
+    const float h = static_cast<float>(win_h);
+    const float cx = w * 0.5f;
+    const float cy = h * 0.5f;
+    const float sc = std::max(1.0f, app.ui_layout_scale);
+
+    // 1. Crimson Screen-Edge Damage Flash (when player takes damage inside an active duel)
+    if (app.duel_damage_flash > 0.01f) {
+        const float a = std::clamp(app.duel_damage_flash, 0.0f, 1.0f);
+        const float band = std::min(w, h) * (0.065f + 0.045f * a);
+        const ImU32 c_outer = rgba_u32(235, 24, 24, 0.44f * a);
+        const ImU32 c_inner = rgba_u32(235, 24, 24, 0.0f);
+        // Top, bottom, left, right gradient bands
+        dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(w, band), c_outer, c_outer, c_inner, c_inner);
+        dl->AddRectFilledMultiColor(ImVec2(0, h - band), ImVec2(w, h), c_inner, c_inner, c_outer, c_outer);
+        dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(band, h), c_outer, c_inner, c_inner, c_outer);
+        dl->AddRectFilledMultiColor(ImVec2(w - band, 0), ImVec2(w, h), c_inner, c_outer, c_outer, c_inner);
+    }
+
+    // 2. Directional Damage Indicators (pointing toward bot shot direction relative to player yaw)
+    if (!app.duel_damage_indicators.empty()) {
+        const float cs = std::cos(app.cam_yaw_rad);
+        const float sn = std::sin(app.cam_yaw_rad);
+        const float fwd_x = -sn, fwd_y = cs;
+        const float rgt_x =  cs, rgt_y = sn;
+        const float radius = std::min(w, h) * 0.165f;
+        const float half_arc = 0.24f; // ~27 deg wedge
+
+        for (const auto& ind : app.duel_damage_indicators) {
+            const float fade = std::clamp(ind.time_left / std::max(0.05f, ind.max_time), 0.0f, 1.0f);
+            const float dx = ind.source_pos.x - app.player_char.feet_pos.x;
+            const float dy = ind.source_pos.y - app.player_char.feet_pos.y;
+            const float len = std::hypot(dx, dy);
+            if (len < 1e-3f) continue;
+            const float rx = dx / len;
+            const float ry = dy / len;
+            const float lx = rx * rgt_x + ry * rgt_y; // + right on screen
+            const float ly = rx * fwd_x + ry * fwd_y; // + up on screen (-Y)
+            const float ang = std::atan2(-ly, lx);
+
+            const float r_in  = radius - 7.0f * sc;
+            const float r_out = radius + 8.0f * sc;
+            const float r_tip = radius + 16.0f * sc;
+            const ImVec2 p_l_in (cx + std::cos(ang - half_arc) * r_in,  cy + std::sin(ang - half_arc) * r_in);
+            const ImVec2 p_l_out(cx + std::cos(ang - half_arc) * r_out, cy + std::sin(ang - half_arc) * r_out);
+            const ImVec2 p_tip  (cx + std::cos(ang) * r_tip,            cy + std::sin(ang) * r_tip);
+            const ImVec2 p_mid  (cx + std::cos(ang) * (r_in + 2.0f),    cy + std::sin(ang) * (r_in + 2.0f));
+            const ImVec2 p_r_out(cx + std::cos(ang + half_arc) * r_out, cy + std::sin(ang + half_arc) * r_out);
+            const ImVec2 p_r_in (cx + std::cos(ang + half_arc) * r_in,  cy + std::sin(ang + half_arc) * r_in);
+
+            const ImU32 fill_c = ind.headshot
+                ? rgba_u32(255, 64, 48, 0.90f * fade)
+                : rgba_u32(255, 42, 42, 0.80f * fade);
+            const ImU32 edge_c = rgba_u32(255, 224, 180, 0.85f * fade);
+
+            dl->AddTriangleFilled(p_l_in, p_l_out, p_tip, fill_c);
+            dl->AddTriangleFilled(p_l_in, p_tip,   p_mid, fill_c);
+            dl->AddTriangleFilled(p_mid,  p_tip,   p_r_out, fill_c);
+            dl->AddTriangleFilled(p_mid,  p_r_out, p_r_in, fill_c);
+            dl->AddLine(p_l_out, p_tip, edge_c, 2.0f * sc);
+            dl->AddLine(p_tip, p_r_out, edge_c, 2.0f * sc);
+        }
+    }
+
+    if (!app.show_hud) return;
+
+    // 3. Top-Center 1v1 Duel Scoreboard & Player / Bot HP Bars
+    const DuelArena& d = app.duel;
+    const auto& cfg = d.config();
+    const float lh = ImGui::GetTextLineHeight();
+    const float card_w = std::min(w - 28.0f, 440.0f * sc);
+    const float card_h = lh * 2.4f + 28.0f * sc;
+    const float y0 = app.touch_controls_enabled
+        ? (app.touch.top_pills_bottom_y() + lh * 2.0f + 42.0f * sc)
+        : 76.0f;
+    const ImVec2 p0(cx - card_w * 0.5f, y0);
+    const ImVec2 p1(cx + card_w * 0.5f, y0 + card_h);
+
+    dl->AddRectFilled(p0, p1, IM_COL32(12, 15, 24, 224), 7.0f);
+    dl->AddRect(p0, p1, IM_COL32(84, 118, 158, 210), 7.0f, 0, 1.5f);
+
+    char hdr_left[48], hdr_mid[64], hdr_right[64];
+    std::snprintf(hdr_left,  sizeof(hdr_left),  "YOU  %d", d.player_rounds());
+    std::snprintf(hdr_mid,   sizeof(hdr_mid),   "R%d  (FT%d)", d.round_number(), cfg.first_to_rounds);
+    std::snprintf(hdr_right, sizeof(hdr_right), "%d  BOT (%s)", d.bot_rounds(), duel_difficulty_name(cfg.difficulty));
+
+    const float pad_x = 14.0f * sc;
+    const float row1_y = p0.y + 7.0f * sc;
+    dl->AddText(ImVec2(p0.x + pad_x, row1_y), IM_COL32(72, 232, 255, 255), hdr_left);
+    const ImVec2 mid_sz = ImGui::CalcTextSize(hdr_mid);
+    dl->AddText(ImVec2(cx - mid_sz.x * 0.5f, row1_y), IM_COL32(232, 238, 248, 245), hdr_mid);
+    const ImVec2 r_sz = ImGui::CalcTextSize(hdr_right);
+    dl->AddText(ImVec2(p1.x - pad_x - r_sz.x, row1_y), IM_COL32(255, 114, 78, 255), hdr_right);
+
+    // Dual HP bars
+    const float bar_y0 = row1_y + lh + 7.0f * sc;
+    const float bar_h  = std::max(14.0f, lh + 2.0f);
+    const float gap_c  = 18.0f * sc;
+    const float bar_w  = std::max(60.0f, (card_w - 2.0f * pad_x - gap_c) * 0.5f);
+
+    // Player HP bar (left, fills left-to-right)
+    const float p_frac = std::clamp(d.player_hp() / std::max(1.0f, cfg.player_max_hp), 0.0f, 1.0f);
+    const ImVec2 pb0(p0.x + pad_x, bar_y0);
+    const ImVec2 pb1(pb0.x + bar_w, bar_y0 + bar_h);
+    dl->AddRectFilled(pb0, pb1, IM_COL32(22, 28, 38, 235), 3.0f);
+    if (p_frac > 0.001f) {
+        const ImU32 pcol = (p_frac > 0.35f) ? IM_COL32(46, 214, 152, 240) : IM_COL32(246, 72, 62, 245);
+        dl->AddRectFilled(pb0, ImVec2(pb0.x + bar_w * p_frac, pb1.y), pcol, 3.0f);
+    }
+    dl->AddRect(pb0, pb1, IM_COL32(82, 206, 236, 170), 3.0f);
+    char p_hp_txt[32];
+    std::snprintf(p_hp_txt, sizeof(p_hp_txt), "HP %.0f", std::ceil(d.player_hp()));
+    dl->AddText(ImVec2(pb0.x + 6.0f, bar_y0 + 1.0f), IM_COL32(248, 252, 255, 255), p_hp_txt);
+
+    // Bot HP bar (right, fills right-to-left)
+    const float b_frac = std::clamp(d.bot_hp() / std::max(1.0f, cfg.bot_max_hp), 0.0f, 1.0f);
+    const ImVec2 bb0(p1.x - pad_x - bar_w, bar_y0);
+    const ImVec2 bb1(p1.x - pad_x, bar_y0 + bar_h);
+    dl->AddRectFilled(bb0, bb1, IM_COL32(22, 28, 38, 235), 3.0f);
+    if (b_frac > 0.001f) {
+        dl->AddRectFilled(ImVec2(bb1.x - bar_w * b_frac, bb0.y), bb1, IM_COL32(244, 92, 58, 240), 3.0f);
+    }
+    dl->AddRect(bb0, bb1, IM_COL32(244, 112, 82, 170), 3.0f);
+    char b_hp_txt[40];
+    std::snprintf(b_hp_txt, sizeof(b_hp_txt), "BOT %.0f", std::ceil(d.bot_hp()));
+    const ImVec2 b_sz = ImGui::CalcTextSize(b_hp_txt);
+    dl->AddText(ImVec2(bb1.x - b_sz.x - 6.0f, bar_y0 + 1.0f), IM_COL32(255, 246, 240, 255), b_hp_txt);
+
+    // Phase banner below scoreboard during Countdown or RoundOver
+    if (d.phase() == DuelPhase::Countdown || d.phase() == DuelPhase::RoundOver) {
+        char banner[96];
+        ImU32 bcol = IM_COL32(255, 214, 96, 255);
+        if (d.phase() == DuelPhase::Countdown) {
+            std::snprintf(banner, sizeof(banner), "ROUND %d  —  FIGHT IN %.1f s", d.round_number(), std::max(0.0f, d.phase_timer()));
+        } else {
+            std::snprintf(banner, sizeof(banner), "%s  (%d - %d)",
+                          d.last_round_player_won() ? "ROUND WON!" : "ROUND LOST!",
+                          d.player_rounds(), d.bot_rounds());
+            bcol = d.last_round_player_won() ? IM_COL32(82, 242, 146, 255) : IM_COL32(255, 102, 84, 255);
+        }
+        const ImVec2 bsz = ImGui::CalcTextSize(banner);
+        const ImVec2 bp0(cx - bsz.x * 0.5f - 16.0f, p1.y + 8.0f);
+        const ImVec2 bp1(cx + bsz.x * 0.5f + 16.0f, bp0.y + lh + 12.0f);
+        dl->AddRectFilled(bp0, bp1, IM_COL32(12, 15, 24, 224), 5.0f);
+        dl->AddRect(bp0, bp1, bcol, 5.0f, 0, 1.5f);
+        dl->AddText(ImVec2(bp0.x + 16.0f, bp0.y + 6.0f), bcol, banner);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4: End-of-Match 1v1 Duel Summary Window
+// ---------------------------------------------------------------------------
+static void draw_duel_summary_window(SandboxApp& app, int win_w, int win_h) {
+    if (!app.duel_summary_open) return;
+
+    const float sc = std::max(1.0f, app.ui_layout_scale);
+    const bool compact = app.mobile_ui_mode || win_w < static_cast<int>(760.0f * sc);
+    const float ww = std::min(static_cast<float>(win_w) - 24.0f, compact ? (620.0f * sc) : 760.0f);
+    const float wh = std::min(static_cast<float>(win_h) - 24.0f, compact ? (580.0f * sc) : 560.0f);
+
+    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(win_w) * 0.5f, static_cast<float>(win_h) * 0.5f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(ww, wh), ImGuiCond_Appearing);
+    ImGui::SetNextWindowBgAlpha(0.96f);
+
+    if (!ImGui::Begin("1v1 Duel Arena - Match Summary", &app.duel_summary_open,
+                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::End();
+        return;
+    }
+
+    const aa_run_summary_t& sum = app.duel.last_summary();
+    if (!sum.valid) {
+        ImGui::TextWrapped("No completed 1v1 Duel match recorded yet. Start a duel from the Trainer tab.");
+        if (ImGui::Button("Start 1v1 Duel")) app.start_duel();
+        ImGui::SameLine();
+        if (ImGui::Button("Close")) app.duel_summary_open = false;
+        ImGui::End();
+        return;
+    }
+
+    const aa_run_metrics_t& m = sum.metrics;
+    const bool won = app.duel.player_won_match();
+    const ImVec4 title_col = won ? ImVec4(0.36f, 0.96f, 0.58f, 1.0f) : ImVec4(1.0f, 0.44f, 0.36f, 1.0f);
+    ImGui::TextColored(title_col, "%s   %d - %d", won ? "VICTORY" : "DEFEAT",
+                       app.duel.player_rounds(), app.duel.bot_rounds());
+    ImGui::SameLine(0.0f, 16.0f);
+    ImGui::TextDisabled("vs %s Bot (%s) | Tag: %s",
+                        duel_difficulty_name(app.duel.config().difficulty),
+                        weapon_name(app.duel.config().bot_weapon),
+                        sum.settings.tag[0] ? sum.settings.tag : "Default");
+
+    ImGui::Text("Match Score: %d", sum.score);
+    ImGui::SameLine(0.0f, 18.0f);
+    ImGui::TextColored(ImVec4(0.42f, 0.88f, 1.0f, 1.0f), "Duel Rating: %.0f / 100", safe_f(m.skill_rating));
+    ImGui::SameLine(0.0f, 18.0f);
+    ImGui::TextDisabled("Duration: %.1f s", safe_f(m.duration_s));
+
+    // Action buttons
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.56f, 0.72f, 0.95f));
+    if (ImGui::Button("Rematch")) app.start_duel();
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    if (ImGui::Button("Trends & A/B Compare")) {
+        app.adv_trends_open = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Full Analytics Report")) {
+        app.adv_report_open = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Close")) {
+        app.duel_summary_open = false;
+        app.duel.dismiss();
+    }
+
+    ImGui::SeparatorText("Duel Performance Metrics");
+
+    const int cols = compact ? 2 : 3;
+    if (ImGui::BeginTable("duel_sum_tbl", cols, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchSame)) {
+        auto item = [](const char* k, const char* fmt, auto... v) {
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled("%s", k);
+            ImGui::SameLine();
+            ImGui::Text(fmt, v...);
+        };
+        ImGui::TableNextRow();
+        item("Round Win Rate:", "%.1f%% (%d/%d)", safe_f(m.duel_win_rate_pct), m.duel_rounds_won, m.duel_rounds_played);
+        item("Avg Round TTK:",  "%.0f ms", safe_f(m.duel_ttk_ms));
+        if (cols == 2) ImGui::TableNextRow();
+        item("Time to 1st Dmg:", "%.0f ms", safe_f(m.duel_time_to_first_dmg_ms));
+
+        ImGui::TableNextRow();
+        item("Damage Dealt:",   "%.0f", safe_f(m.duel_damage_dealt));
+        item("Damage Taken:",   "%.0f", safe_f(m.duel_damage_taken));
+        if (cols == 2) ImGui::TableNextRow();
+        item("1st-Sight Xhair Err:", "%.2f deg", safe_f(m.duel_crosshair_placement_err_deg));
+
+        ImGui::TableNextRow();
+        item("Accuracy:",       "%.1f%% (%d/%d)", safe_f(m.accuracy_pct), m.hits, m.shots);
+        item("Headshot %:",     "%.1f%% (U %.0f%% / L %.0f%%)", safe_f(m.headshot_pct), safe_f(m.upper_pct), safe_f(m.limb_pct));
+        if (cols == 2) ImGui::TableNextRow();
+        item("Moving Acc:",     "%.1f%% (Stand %.1f%%)", safe_f(m.acc_moving_pct), safe_f(m.acc_standing_pct));
+        ImGui::EndTable();
+    }
+
+    ImGui::TextDisabled("Bot telemetry: %d shots fired | %d hits | %d headshots | Avg player shot speed: %.1f m/s",
+                        app.duel.bot_shots_fired(), app.duel.bot_shots_hit(), app.duel.bot_headshots(),
+                        safe_f(m.mean_shot_speed_mps));
+
+    ImGui::Spacing();
+    ImGui::SeparatorText("Coaching Insights");
+    if (app.duel_tip_count > 0) {
+        for (int i = 0; i < app.duel_tip_count; ++i) {
+            ImGui::PushID(i);
+            ImGui::TextColored(ImVec4(1.0f, 0.84f, 0.36f, 1.0f), "%d. %s", i + 1, app.duel_tips[i].title);
+            ImGui::TextWrapped("%s", app.duel_tips[i].detail);
+            if (app.duel_tips[i].suggested_skill != AA_SKILL_DUEL) {
+                const AdvScenarioId sug = adv_scenario_for_skill(app.duel_tips[i].suggested_skill);
+                char blbl[64];
+                std::snprintf(blbl, sizeof(blbl), "Practice %s", adv_scenario_name(sug));
+                if (ImGui::SmallButton(blbl)) {
+                    app.duel_summary_open = false;
+                    app.adv_trainer_cfg.scenario = sug;
+                    app.start_adv_trainer();
+                }
+            }
+            ImGui::PopID();
+        }
+    } else {
+        ImGui::TextDisabled("Solid match! Keep pre-aiming corners at head height and counter-strafing before shots.");
+    }
+
+    if (!app.duel_status.empty()) {
+        ImGui::Spacing();
+        ImGui::TextDisabled("%s", app.duel_status.c_str());
     }
 
     ImGui::End();
@@ -1285,12 +1587,86 @@ void draw_trainer_tab(SandboxApp& app) {
     if (!app.adv_trainer.last_io_status.empty()) {
         ImGui::TextDisabled("%s", app.adv_trainer.last_io_status.c_str());
     }
+
+    // -----------------------------------------------------------------------
+    // Phase 4: 1v1 Duel Arena vs Humanlike Bot
+    // -----------------------------------------------------------------------
+    ImGui::Spacing();
+    ImGui::SeparatorText("1v1 Duel Arena vs Humanlike Bot");
+    if (ImGui::Button("Teleport to Duel Arena")) {
+        app.teleport(TeleportId::DuelArena);
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("Symmetric South Arena (-Y)");
+
+    DuelConfig& dc = app.duel_cfg;
+    const char* duel_diffs[kDuelDifficultyCount] = {
+        duel_difficulty_name(DuelDifficulty::Easy),
+        duel_difficulty_name(DuelDifficulty::Medium),
+        duel_difficulty_name(DuelDifficulty::Hard),
+        duel_difficulty_name(DuelDifficulty::Pro),
+    };
+    int ddi = static_cast<int>(dc.difficulty);
+    if (ImGui::Combo("Bot Difficulty", &ddi, duel_diffs, kDuelDifficultyCount)) {
+        dc.apply_difficulty_preset(static_cast<DuelDifficulty>(std::clamp(ddi, 0, kDuelDifficultyCount - 1)));
+    }
+
+    const char* wep_names[kWeaponCount] = {
+        weapon_name(WeaponId::AutoRifle),
+        weapon_name(WeaponId::BattleRifle),
+        weapon_name(WeaponId::Sniper),
+        weapon_name(WeaponId::Shotgun),
+    };
+    int bwi = static_cast<int>(dc.bot_weapon);
+    if (ImGui::Combo("Bot Weapon", &bwi, wep_names, kWeaponCount)) {
+        dc.bot_weapon = static_cast<WeaponId>(std::clamp(bwi, 0, kWeaponCount - 1));
+    }
+
+    ImGui::SliderInt("First to Rounds", &dc.first_to_rounds, 1, 15);
+    ImGui::SliderFloat("Player Max HP", &dc.player_max_hp, 25.0f, 250.0f, "%.0f HP");
+    ImGui::SliderFloat("Bot Max HP",    &dc.bot_max_hp,    25.0f, 250.0f, "%.0f HP");
+
+    if (ImGui::TreeNode("Advanced Bot Sliders")) {
+        auto& bp = dc.bot_params;
+        ImGui::SliderFloat("Reaction Delay",       &bp.reaction_ms,           100.0f, 550.0f, "%.0f ms");
+        ImGui::SliderFloat("Aim Error (Noise)",    &bp.aim_error_deg,           0.3f,   7.0f, "%.2f deg");
+        ImGui::SliderFloat("Tracking Skill",       &bp.tracking_skill,         0.10f,  0.98f, "%.2f");
+        ImGui::SliderFloat("Strafe Aggressiveness",&bp.strafe_aggressiveness,  0.00f,  1.00f, "%.2f");
+        ImGui::SliderFloat("Headshot Bias",        &bp.headshot_bias,          0.00f,  0.90f, "%.2f");
+        if (ImGui::SmallButton("Reset to Preset")) {
+            dc.apply_difficulty_preset(dc.difficulty);
+        }
+        ImGui::TreePop();
+    }
+
+    ImGui::Spacing();
+    if (app.duel.active()) {
+        if (ImGui::Button("Restart Duel")) app.start_duel();
+        ImGui::SameLine();
+        if (ImGui::Button("Stop Duel")) app.stop_duel();
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.45f, 0.90f, 1.0f, 1.0f), "Score %d - %d (R%d)",
+                           app.duel.player_rounds(), app.duel.bot_rounds(), app.duel.round_number());
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.76f, 0.28f, 0.20f, 0.95f));
+        if (ImGui::Button("Start 1v1 Duel")) app.start_duel();
+        ImGui::PopStyleColor();
+        if (app.duel.last_summary().valid) {
+            ImGui::SameLine();
+            if (ImGui::Button("Last Duel Summary")) app.duel_summary_open = true;
+        }
+    }
+    if (!app.duel_status.empty()) {
+        ImGui::TextDisabled("%s", app.duel_status.c_str());
+    }
 }
 
 void draw_trainer_overlays_and_windows(SandboxApp& app, int win_w, int win_h) {
     draw_trainer_live_overlay(app, win_w, win_h);
+    draw_duel_live_overlay(app, win_w, win_h);
     draw_trainer_report_window(app, win_w, win_h);
     draw_trainer_trends_window(app, win_w, win_h);
+    draw_duel_summary_window(app, win_w, win_h);
 }
 
 } // namespace sb

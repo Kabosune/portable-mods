@@ -33,6 +33,8 @@ public:
     void trigger_hit_confirm();
     // Trigger a distinct two-note rising headshot "ding" (~140 ms) when hit-confirm is enabled.
     void trigger_headshot_confirm();
+    // Trigger a low punchy player-damaged thud (~110 ms) for 1v1 Duel Arena feedback.
+    void trigger_player_damaged(bool headshot = false);
     // Silence all active voices immediately.
     void clear_voices();
 
@@ -49,6 +51,7 @@ private:
         ShotgunBlast,
         HitConfirm,
         HeadshotConfirm,
+        PlayerDamaged,
     };
 
     struct Voice {

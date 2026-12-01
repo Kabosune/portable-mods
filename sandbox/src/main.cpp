@@ -28,7 +28,7 @@ struct CliOptions {
     std::string screenshot_path;
     std::string mode          = "fps";      // fps | fpv
     std::string fpv_view      = "fpv";      // fpv | chase | los
-    std::string teleport      = "hub";      // hub | movement | aim | fpv | trainer
+    std::string teleport      = "hub";      // hub | movement | aim | fpv | trainer | duel
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer
     std::string fpv_data_dir;
     bool        ui_open       = false;
@@ -72,6 +72,15 @@ struct CliOptions {
     bool        show_report   = false;
     bool        show_trends   = false;
     bool        seed_demo_history = false;
+    // Phase 4: 1v1 Duel Arena CLI flags
+    bool        duel_start        = false;
+    std::string duel_difficulty;            // easy | medium | hard | pro
+    int         duel_rounds       = 0;
+    std::string duel_bot_weapon;            // auto | battle | sniper | shotgun
+    float       duel_countdown    = -1.0f;
+    int         duel_seed         = -1;
+    bool        duel_player_bot   = false;
+    bool        duel_show_summary = false;
 };
 
 static CliOptions parse_cli(int argc, char** argv) {
@@ -126,6 +135,14 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--show-report")   o.show_report = true;
         else if (a == "--show-trends")   o.show_trends = true;
         else if (a == "--seed-demo-history") o.seed_demo_history = true;
+        else if (a == "--duel-start")        o.duel_start = true;
+        else if (a == "--duel-difficulty")   o.duel_difficulty = next();
+        else if (a == "--duel-rounds")       o.duel_rounds = std::atoi(next().c_str());
+        else if (a == "--duel-bot-weapon")   o.duel_bot_weapon = next();
+        else if (a == "--duel-countdown")    o.duel_countdown = static_cast<float>(std::atof(next().c_str()));
+        else if (a == "--duel-seed")         o.duel_seed = std::max(0, std::atoi(next().c_str()));
+        else if (a == "--duel-player-bot")   o.duel_player_bot = true;
+        else if (a == "--duel-show-summary") o.duel_show_summary = true;
         else if (a == "--demo-stick") {
             const std::string val = next();
             float sx = 0.0f, sy = 0.0f;
@@ -400,6 +417,8 @@ int main(int argc, char** argv) {
     else if (cli.teleport == "fpv")      app.teleport(sb::TeleportId::FpvYard);
     else if (cli.teleport == "trainer" || cli.teleport == "adv" || cli.teleport == "advanced")
                                          app.teleport(sb::TeleportId::AdvancedTrainer);
+    else if (cli.teleport == "duel" || cli.teleport == "arena")
+                                         app.teleport(sb::TeleportId::DuelArena);
     else                                 app.teleport(sb::TeleportId::HubSpawn);
 
     if (cli.fpv_view == "chase")         app.fpv_cam_view = sb::FpvCamView::Chase;
@@ -496,6 +515,30 @@ int main(int argc, char** argv) {
     if (cli.show_report) app.adv_report_open = true;
     if (cli.show_trends) app.adv_trends_open = true;
 
+    // Phase 4: 1v1 Duel Arena CLI overrides
+    if (cli.duel_difficulty == "easy")        app.duel_cfg.apply_difficulty_preset(sb::DuelDifficulty::Easy);
+    else if (cli.duel_difficulty == "medium") app.duel_cfg.apply_difficulty_preset(sb::DuelDifficulty::Medium);
+    else if (cli.duel_difficulty == "hard")   app.duel_cfg.apply_difficulty_preset(sb::DuelDifficulty::Hard);
+    else if (cli.duel_difficulty == "pro")    app.duel_cfg.apply_difficulty_preset(sb::DuelDifficulty::Pro);
+    if (cli.duel_rounds > 0)                  app.duel_cfg.first_to_rounds = std::clamp(cli.duel_rounds, 1, 15);
+    if (cli.duel_countdown >= 0.0f)           app.duel_cfg.round_countdown_s = std::clamp(cli.duel_countdown, 0.0f, 5.0f);
+    if (cli.duel_seed >= 0)                   app.duel_cfg.seed = static_cast<uint32_t>(cli.duel_seed);
+    if (cli.duel_bot_weapon == "battle")      app.duel_cfg.bot_weapon = sb::WeaponId::BattleRifle;
+    else if (cli.duel_bot_weapon == "sniper") app.duel_cfg.bot_weapon = sb::WeaponId::Sniper;
+    else if (cli.duel_bot_weapon == "shotgun")app.duel_cfg.bot_weapon = sb::WeaponId::Shotgun;
+    else if (cli.duel_bot_weapon == "auto")   app.duel_cfg.bot_weapon = sb::WeaponId::AutoRifle;
+    if (cli.duel_player_bot)                  app.duel_player_bot = true;
+    if (cli.duel_start) {
+        app.start_duel();
+    }
+    if (cli.duel_show_summary) {
+        if (!app.duel.last_summary().valid) {
+            app.duel.seed_demo_summary(app.duel_cfg, app.build_adv_settings_snapshot());
+            app.finish_duel_match();
+        }
+        app.duel_summary_open = true;
+    }
+
     bool applied_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
     (void)applied_fullscreen;
     bool cli_overrides_applied = false; // the first sync applies ini/CLI state without re-saving it
@@ -505,7 +548,7 @@ int main(int argc, char** argv) {
 #if defined(__ANDROID__)
         SDL_SetWindowRelativeMouseMode(window, false);
 #else
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open;
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
         const bool capture = (cli.smoke_frames == 0) && !any_ui && !app.fpv.overlay_wants_input() &&
                              !app.fpv_mode && !app.touch_controls_enabled;
         SDL_SetWindowRelativeMouseMode(window, capture);
@@ -595,7 +638,7 @@ int main(int argc, char** argv) {
             std::lock_guard<std::mutex> lock(lifecycle_mtx);
             app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
             app.touch.set_display_scale(std::max(1.0f, cur_ui_scale));
-            app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open);
+            app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open);
             app.touch.set_overlay_open(app.fpv.overlay_is_open());
             // Display cutout / rounded-corner safe area -> tc_settings_t safe_* fractions
             SDL_Rect safe{};
@@ -634,7 +677,7 @@ int main(int argc, char** argv) {
                 if (app.touch_controls_enabled) {
                     std::lock_guard<std::mutex> lock(lifecycle_mtx);
                     const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
-                    const bool overlay_or_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.fpv.overlay_wants_input();
+                    const bool overlay_or_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.fpv.overlay_wants_input();
                     if (e.type == SDL_EVENT_FINGER_DOWN) {
                         const bool claimed = app.touch.on_finger_down(fid, e.tfinger.x, e.tfinger.y);
                         if (claimed) {
@@ -687,7 +730,7 @@ int main(int argc, char** argv) {
                 e.type == SDL_EVENT_KEY_UP ||
                 e.type == SDL_EVENT_MOUSE_BUTTON_UP ||
                 (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST);
-            const bool any_imgui_open = app.ui_open || app.adv_report_open || app.adv_trends_open;
+            const bool any_imgui_open = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
             if ((any_imgui_open || is_release_or_win) && !(app.controller_bypasses_menu && is_gamepad_event)) {
                 ImGui_ImplSDL3_ProcessEvent(&e);
             }
@@ -729,13 +772,14 @@ int main(int argc, char** argv) {
                     continue;
                 }
 
-                // Tab, Esc, or Android Back button toggles our Tuning Panel (or closes standalone Trainer popups first)
+                // Tab, Esc, or Android Back button toggles our Tuning Panel (or closes standalone Trainer/Duel popups first)
                 if (key == SDLK_TAB || key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
                     if (app.fpv.overlay_is_open()) {
                         app.fpv.set_overlay_open(false);
-                    } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open)) {
+                    } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open || app.duel_summary_open)) {
                         app.adv_report_open = false;
                         app.adv_trends_open = false;
+                        app.duel_summary_open = false;
                     } else {
                         app.ui_open = !app.ui_open;
                         if (app.ui_open) app.fpv.release_all_keys();
@@ -744,7 +788,7 @@ int main(int argc, char** argv) {
                     continue;
                 }
 
-                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.fpv.overlay_wants_input()) {
+                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.fpv.overlay_wants_input()) {
                     if (key == SDLK_F1) {
                         app.show_hud = !app.show_hud;
                         continue;
@@ -779,7 +823,7 @@ int main(int argc, char** argv) {
             // Always invoke handle_sdl_event so KEY_UP releases always clear libfpv held-key state
             app.fpv.handle_sdl_event(e, app.fpv_mode, !app.ui_open);
 
-            const bool capture_now = !app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.fpv.overlay_wants_input();
+            const bool capture_now = !app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.fpv.overlay_wants_input();
             app.input.process_event(e, capture_now);
         }
 

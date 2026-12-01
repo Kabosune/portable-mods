@@ -1,6 +1,7 @@
 #include "control_helpers.h"
 #include "advanced_trainer.h"
 #include "aim_drills.h"
+#include "duel_arena.h"
 #include "gym_map.h"
 #include "physics_world.h"
 #include "range_dummy.h"
@@ -2240,6 +2241,259 @@ static void test_advanced_trainer(const sb::GymMap& gym, sb::PhysicsWorld& physi
     }
 }
 
+static void test_duel_arena(const sb::GymMap& gym, sb::PhysicsWorld& physics) {
+    using namespace sb;
+    const DuelArenaLayout& lay = gym.duel_arena;
+
+    // 1. Symmetric arena geometry, cover pillars, ramps, and elevated decks in Jolt
+    {
+        const TeleportPoint tp = GymMap::get_teleport(TeleportId::DuelArena);
+        const float dp = std::fabs(lay.player_spawn.y - lay.center.y);
+        const float db = std::fabs(lay.bot_spawn.y - lay.center.y);
+        const RaycastHit g_p = physics.raycast_world({lay.player_spawn.x, lay.player_spawn.y, 1.0f}, {0, 0, -1}, 3.0f);
+        const RaycastHit g_b = physics.raycast_world({lay.bot_spawn.x, lay.bot_spawn.y, 1.0f}, {0, 0, -1}, 3.0f);
+        // Center-lane standing eye LOS is clear over waist-high 1.05 m center barrier
+        const Vec3 p_eye{lay.player_spawn.x, lay.player_spawn.y, 1.62f};
+        const Vec3 b_eye{lay.bot_spawn.x, lay.bot_spawn.y, 1.62f};
+        const Vec3 dir_pb = normalize(b_eye - p_eye);
+        const RaycastHit los_mid = physics.raycast_world(p_eye, dir_pb, length(b_eye - p_eye) - 0.1f);
+        // Crouch height (0.94 m) across center IS blocked by 1.05 m center barrier
+        const Vec3 p_crouch{0.0f, -77.0f, 0.90f};
+        const Vec3 b_crouch{0.0f, -87.0f, 0.90f};
+        const RaycastHit los_crouch = physics.raycast_world(p_crouch, normalize(b_crouch - p_crouch), 10.0f);
+        // Tall mid pillars at X = +-6.5, Y = -82 block standing LOS symmetrically
+        const RaycastHit pil_w = physics.raycast_world({-6.5f, -76.0f, 1.62f}, {0, -1, 0}, 12.0f);
+        const RaycastHit pil_e = physics.raycast_world({ 6.5f, -76.0f, 1.62f}, {0, -1, 0}, 12.0f);
+        // Twin elevated side platforms at X = +-15.5, Y = -82 (top Z = 2.0 m) + mid-ramp elevation (~1.0 m)
+        const RaycastHit deck_w = physics.raycast_world({-15.5f, -82.0f, 4.0f}, {0, 0, -1}, 5.0f);
+        const RaycastHit deck_e = physics.raycast_world({ 15.5f, -82.0f, 4.0f}, {0, 0, -1}, 5.0f);
+        const RaycastHit ramp_n = physics.raycast_world({-15.5f, -74.0f, 4.0f}, {0, 0, -1}, 5.0f);
+        const RaycastHit ramp_s = physics.raycast_world({ 15.5f, -90.0f, 4.0f}, {0, 0, -1}, 5.0f);
+
+        CHECK(length(tp.position - lay.player_spawn) < 1e-3f && std::fabs(dp - db) < 1e-3f &&
+              g_p.hit && g_b.hit && !los_mid.hit && los_crouch.hit &&
+              pil_w.hit && pil_e.hit && std::fabs(pil_w.distance - pil_e.distance) < 0.05f &&
+              deck_w.hit && deck_e.hit && std::fabs(deck_w.point.z - 2.0f) < 0.05f &&
+              std::fabs(deck_e.point.z - 2.0f) < 0.05f &&
+              ramp_n.hit && ramp_s.hit && ramp_n.point.z > 0.7f && ramp_n.point.z < 1.3f &&
+              std::fabs(ramp_n.point.z - ramp_s.point.z) < 0.08f,
+              "Duel Arena has symmetric spawns, open center lane, crouch barrier, twin cover pillars, and 2m elevated ramp decks");
+    }
+
+    aa_settings_snapshot_t snap{};
+    std::snprintf(snap.tag, sizeof(snap.tag), "DuelTest 32cm");
+    std::snprintf(snap.weapon, sizeof(snap.weapon), "auto");
+    snap.sens_cm_per_360 = 32.0f;
+    snap.fov_deg = 75.0f;
+
+    // 2. Strict LOS blocked by cover (zero wallhacks: no shots or damage behind solid cover)
+    {
+        DuelArena arena{};
+        DuelConfig cfg{};
+        cfg.apply_difficulty_preset(DuelDifficulty::Pro);
+        cfg.round_countdown_s = 0.0f;
+        cfg.seed = 101u;
+        arena.start_match(cfg, lay, snap, 0.0);
+        // Place player and bot directly on opposite sides of the West tall cover pillar (-6.5, -82)
+        const Vec3 p_feet{-6.5f, -75.0f, 0.0f};
+        const Vec3 p_eye{-6.5f, -75.0f, 1.62f};
+        const Vec3 p_aim{0.0f, -1.0f, 0.0f};
+        const float ret[2] = {0.0f, 0.0f};
+        const float dt = 1.0f / 60.0f;
+        int shots_while_blocked = 0;
+        float dmg_while_blocked = 0.0f;
+        bool ever_saw_through_cover = false;
+        for (int f = 0; f < 45; ++f) {
+            arena.debug_set_bot_state({-6.5f, -89.0f, 0.0f}, kPi);
+            DuelStepEvents ev{};
+            arena.step(dt, static_cast<double>(f + 1) * dt, &physics, p_feet, p_eye, p_aim,
+                       kPi, false, ret, 75.0f, AA_DEV_KBM, 0.0f, 0.0f, 0.0f, true, ev);
+            if (arena.bot_has_los()) ever_saw_through_cover = true;
+            shots_while_blocked += static_cast<int>(ev.bot_shots.size());
+            for (const auto& d : ev.player_damage) dmg_while_blocked += d.damage;
+        }
+        CHECK(!ever_saw_through_cover && shots_while_blocked == 0 && dmg_while_blocked == 0.0f &&
+              std::fabs(arena.player_hp() - cfg.player_max_hp) < 1e-4f,
+              "Duel bot strictly respects Jolt static cover LOS (zero wallhacks / zero shots through cover)");
+    }
+
+    // 3. Reaction delay + humanlike aim imperfection + difficulty preset monotonicity (Pro > Easy)
+    {
+        const DuelBotParams pe = duel_bot_preset(DuelDifficulty::Easy);
+        const DuelBotParams pm = duel_bot_preset(DuelDifficulty::Medium);
+        const DuelBotParams ph = duel_bot_preset(DuelDifficulty::Hard);
+        const DuelBotParams pp = duel_bot_preset(DuelDifficulty::Pro);
+        const bool presets_mono = (pe.reaction_ms > pm.reaction_ms && pm.reaction_ms > ph.reaction_ms && ph.reaction_ms > pp.reaction_ms) &&
+                                  (pe.aim_error_deg > pm.aim_error_deg && pm.aim_error_deg > ph.aim_error_deg && ph.aim_error_deg > pp.aim_error_deg) &&
+                                  (pe.tracking_skill < pm.tracking_skill && pm.tracking_skill < ph.tracking_skill && ph.tracking_skill < pp.tracking_skill) &&
+                                  (pe.headshot_bias < pm.headshot_bias && pm.headshot_bias < ph.headshot_bias && ph.headshot_bias < pp.headshot_bias);
+
+        // Easy bot must NOT fire during its initial reaction window (< 0.25 s vs 380 ms reaction)
+        DuelArena react_test{};
+        DuelConfig rcfg{};
+        rcfg.apply_difficulty_preset(DuelDifficulty::Easy);
+        rcfg.round_countdown_s = 0.0f;
+        rcfg.seed = 202u;
+        react_test.start_match(rcfg, lay, snap, 0.0);
+        const float dt = 1.0f / 60.0f;
+        const float ret[2] = {0.0f, 0.0f};
+        int early_shots = 0;
+        for (int f = 0; f < 14; ++f) { // 0.233 s
+            DuelStepEvents ev{};
+            react_test.step(dt, static_cast<double>(f + 1) * dt, &physics, lay.player_spawn,
+                            lay.player_spawn + Vec3{0, 0, 1.62f}, {0, -1, 0}, kPi, false,
+                            ret, 75.0f, AA_DEV_KBM, 0.0f, 0.0f, 0.0f, true, ev);
+            early_shots += static_cast<int>(ev.bot_shots.size());
+        }
+
+        // Compare Easy vs Pro damage output against a strafing player over 6 s (high HP so round stays active)
+        auto run_bot_trial = [&](DuelDifficulty diff, float& out_dmg, int& out_shots, int& out_hits, int& out_hs) {
+            DuelArena a{};
+            DuelConfig c{};
+            c.apply_difficulty_preset(diff);
+            c.bot_weapon = WeaponId::AutoRifle;
+            c.player_max_hp = 300.0f;
+            c.first_to_rounds = 10;
+            c.round_countdown_s = 0.0f;
+            c.round_end_pause_s = 0.1f;
+            c.seed = 303u;
+            a.start_match(c, lay, snap, 0.0);
+            out_dmg = 0.0f;
+            double t = 0.0;
+            for (int f = 0; f < 360; ++f) { // 6 s at 60 Hz
+                t += dt;
+                // Player strafes inside center lane (X in [-1.8, +1.8], Y = -76) so bot has open LOS
+                const float px = 1.8f * std::sin(static_cast<float>(t) * 2.8f);
+                const Vec3 pf{px, -76.0f, 0.0f};
+                const Vec3 pe_pos{px, -76.0f, 1.62f};
+                DuelStepEvents ev{};
+                a.step(dt, t, &physics, pf, pe_pos, {0, -1, 0}, kPi, false,
+                       ret, 75.0f, AA_DEV_KBM, 0.0f, 0.0f, 4.5f, true, ev);
+                for (const auto& d : ev.player_damage) out_dmg += d.damage;
+            }
+            out_shots = a.bot_shots_fired();
+            out_hits  = a.bot_shots_hit();
+            out_hs    = a.bot_headshots();
+        };
+
+        float dmg_easy = 0.0f, dmg_pro = 0.0f;
+        int sh_easy = 0, hi_easy = 0, hs_easy = 0;
+        int sh_pro  = 0, hi_pro  = 0, hs_pro  = 0;
+        run_bot_trial(DuelDifficulty::Easy, dmg_easy, sh_easy, hi_easy, hs_easy);
+        run_bot_trial(DuelDifficulty::Pro,  dmg_pro,  sh_pro,  hi_pro,  hs_pro);
+
+        const bool pro_not_perfect_hs = (sh_pro > 5) && (hs_pro < sh_pro);
+        CHECK(presets_mono && early_shots == 0 && sh_pro > 5 && dmg_pro > dmg_easy && pro_not_perfect_hs,
+              "Duel bot obeys reaction delay, exhibits humanlike imperfection (not 100% headshots), and scales monotonically (Pro > Easy)");
+    }
+
+    // 4. Arena-only player damage + hurt audio synthesis check
+    {
+        DuelArena a{};
+        DuelConfig c{};
+        c.apply_difficulty_preset(DuelDifficulty::Pro);
+        c.round_countdown_s = 0.0f;
+        a.start_match(c, lay, snap, 0.0);
+        const Vec3 hub_pos = GymMap::get_teleport(TeleportId::HubSpawn).position;
+        const float ret[2] = {0.0f, 0.0f};
+        float dmg_outside = 0.0f;
+        for (int f = 0; f < 60; ++f) {
+            DuelStepEvents ev{};
+            // Even with nullptr physics (unobstructed ray), player outside arena bounds must NEVER take damage
+            a.step(1.0f / 60.0f, static_cast<double>(f + 1) / 60.0, nullptr,
+                   hub_pos, hub_pos + Vec3{0, 0, 1.62f}, {0, -1, 0}, kPi, false,
+                   ret, 75.0f, AA_DEV_KBM, 0.0f, 0.0f, 0.0f, true, ev);
+            for (const auto& d : ev.player_damage) dmg_outside += d.damage;
+        }
+        WeaponAudioSynth synth{};
+        synth.trigger_player_damaged(true);
+        std::vector<float> pcm(2048 * 2, 0.0f);
+        synth.render_stereo(pcm.data(), 2048);
+        float peak = 0.0f;
+        bool finite_audio = true;
+        for (float v : pcm) {
+            if (!std::isfinite(v) || std::fabs(v) > 1.001f) finite_audio = false;
+            peak = std::max(peak, std::fabs(v));
+        }
+        CHECK(dmg_outside == 0.0f && std::fabs(a.player_hp() - c.player_max_hp) < 1e-4f &&
+              finite_audio && peak > 0.05f,
+              "Player takes zero damage outside the Duel Arena, and player-damaged audio cue synthesizes cleanly");
+    }
+
+    // 5. Round scoring, first-to-N match completion, duel analytics & AdvancedTrainer persistence
+    {
+        DuelArena a{};
+        DuelConfig c{};
+        c.apply_difficulty_preset(DuelDifficulty::Medium);
+        c.first_to_rounds = 2;
+        c.player_max_hp = 100.0f;
+        c.bot_max_hp = 100.0f;
+        c.round_countdown_s = 0.0f;
+        c.round_end_pause_s = 0.15f;
+        c.seed = 404u;
+        a.start_match(c, lay, snap, 0.0);
+
+        const WeaponStats rifle = weapon_defaults(WeaponId::BattleRifle); // 36 body, 144 headshot
+        const float dt = 1.0f / 60.0f;
+        const float ret[2] = {0.0f, 0.0f};
+        double t = 0.0;
+        int respawns_seen = 0;
+
+        for (int f = 0; f < 300 && !a.match_over(); ++f) {
+            t += dt;
+            const Vec3 p_feet = lay.player_spawn;
+            const Vec3 p_eye  = p_feet + Vec3{0.0f, 0.0f, 1.62f};
+            const Vec3 head   = a.bot_zone_aim_point(DummyZone::Head);
+            const Vec3 to_h   = normalize(head - p_eye);
+
+            DuelStepEvents ev{};
+            a.step(dt, t, &physics, p_feet, p_eye, to_h, kPi, false,
+                   ret, 75.0f, AA_DEV_KBM, 0.5f, 0.0f, 1.5f, true, ev);
+            if (ev.respawn_player) respawns_seen++;
+
+            // After 0.25 s into each round, fire a clean headshot to win the round
+            if (a.fighting() && (f % 30 == 18)) {
+                std::vector<Vec3> dirs{to_h};
+                std::vector<float> maxd{180.0f};
+                a.on_player_shot_pellets(t, p_eye, dirs, maxd, static_cast<int>(WeaponId::BattleRifle), rifle, 1.5f);
+            }
+        }
+
+        const aa_run_summary_t& sum = a.last_summary();
+        const aa_run_metrics_t& m   = sum.metrics;
+        CHECK(a.match_over() && a.player_won_match() && a.player_rounds() == 2 && respawns_seen >= 2 &&
+              sum.valid && sum.skill == AA_SKILL_DUEL && sum.score > 0 &&
+              m.duel_rounds_played == 2 && m.duel_rounds_won == 2 &&
+              std::fabs(m.duel_win_rate_pct - 100.0f) < 1e-2f &&
+              m.duel_damage_dealt >= 200.0f && m.duel_ttk_ms > 50.0f &&
+              m.headshot_pct > 90.0f,
+              "Duel round scoring, respawn, first-to-N match completion & aim-analytics duel metrics all compute accurately");
+
+        // Record into AdvancedTrainer shared history & round-trip through JSON + CSV
+        AdvancedTrainer tr{};
+        tr.record_external_run(sum, &a.last_worst_replay());
+        const std::string jpath = (std::filesystem::temp_directory_path() / "portable_mods_duel_test.json").string();
+        const std::string cpath = (std::filesystem::temp_directory_path() / "portable_mods_duel_test.csv").string();
+        std::error_code ec;
+        std::filesystem::remove(jpath, ec);
+        std::filesystem::remove(cpath, ec);
+
+        const bool ok_save = tr.save_history_json(jpath);
+        const bool ok_csv  = tr.append_run_csv(cpath, sum);
+        AdvancedTrainer loaded{};
+        const bool ok_load = loaded.load_history_json(jpath);
+        CHECK(tr.session().count == 1 && ok_save && ok_csv && ok_load &&
+              loaded.session().count == 1 &&
+              loaded.session().runs[0].skill == AA_SKILL_DUEL &&
+              loaded.session().runs[0].score == sum.score &&
+              std::fabs(loaded.session().runs[0].metrics.duel_win_rate_pct - 100.0f) < 1e-2f,
+              "Completed duel match logs into AdvancedTrainer history via record_external_run() and persists to JSON/CSV");
+
+        std::filesystem::remove(jpath, ec);
+        std::filesystem::remove(cpath, ec);
+    }
+}
+
 int main() {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
@@ -2261,6 +2515,7 @@ int main() {
     test_range_weapons_ads_and_mouse();
     if (phys_ok) {
         test_advanced_trainer(gym, physics);
+        test_duel_arena(gym, physics);
     }
     test_libfpv_integration(gym);
 
