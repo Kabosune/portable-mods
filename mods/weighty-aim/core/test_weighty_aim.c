@@ -1053,91 +1053,6 @@ static void test_flick_stick(void) {
     }
 }
 
-static void test_gyro_active_gate(void) {
-    static const wa_gyro_space_t spaces[] = {
-        WA_GYRO_SPACE_PLAYER, WA_GYRO_SPACE_LOCAL, WA_GYRO_SPACE_LOCAL_ROLL,
-        WA_GYRO_SPACE_LOCAL_BOTH, WA_GYRO_SPACE_WORLD,
-    };
-    const float dt = 1.0f / 120.0f;
-    wa_gyro_cfg_t cfg;
-    wa_gyro_state_t st;
-    wa_gyro_sensor_t sensor;
-    float out[2];
-
-    memset(&sensor, 0, sizeof(sensor));
-    sensor.available = 1;
-    sensor.accel[1] = 9.81f;
-
-    for (size_t s = 0; s < sizeof(spaces) / sizeof(spaces[0]); ++s) {
-        gyro_plain_cfg(&cfg);
-        cfg.space = spaces[s];
-        wa_gyro_state_init(&st);
-        st.calibrated = 1;
-
-        /* A perfectly still hand (zero output) still counts as actively aiming */
-        sensor.gyro_deg_s[0] = sensor.gyro_deg_s[1] = sensor.gyro_deg_s[2] = 0.0f;
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
-        CHECK(wa_gyro_is_active(&st) && out[0] == 0.0f && out[1] == 0.0f,
-              "Still gyro hand is active (every space)");
-
-        /* Paused frames (dt 0) keep the flag */
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.0f, 0, out);
-        CHECK(wa_gyro_is_active(&st), "dt 0 preserves the active flag");
-
-        /* Off / force original / no sensor -> inactive */
-        cfg.mode = WA_GYRO_OFF;
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
-        CHECK(!wa_gyro_is_active(&st), "Gyro Off is not active");
-        cfg.mode = WA_GYRO_ALWAYS;
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 1, out);
-        CHECK(!wa_gyro_is_active(&st), "Force Original Aim is not active");
-        sensor.available = 0;
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
-        CHECK(!wa_gyro_is_active(&st), "No gyro is not active");
-        sensor.available = 1;
-
-        /* While Aiming without ADS -> inactive; with ADS -> active */
-        cfg.mode = WA_GYRO_AIMING;
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
-        CHECK(!wa_gyro_is_active(&st), "While Aiming without ADS is not active");
-        wa_process_gyro(&cfg, &st, &sensor, 1, 0, 0, dt, 0, out);
-        CHECK(wa_gyro_is_active(&st), "While Aiming with ADS is active");
-        cfg.mode = WA_GYRO_ALWAYS;
-
-        /* Button modes */
-        cfg.button_mode = WA_GYRO_BUTTON_OFF_WHILE_HELD;
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1, dt, 0, out);
-        CHECK(!wa_gyro_is_active(&st), "Off While Held: held button deactivates gyro");
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
-        CHECK(wa_gyro_is_active(&st), "Off While Held: release reactivates gyro");
-        cfg.button_mode = WA_GYRO_BUTTON_ON_WHILE_HELD;
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
-        CHECK(!wa_gyro_is_active(&st), "On While Held: released button is inactive");
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1, dt, 0, out);
-        CHECK(wa_gyro_is_active(&st), "On While Held: held button is active");
-        cfg.button_mode = WA_GYRO_BUTTON_ALWAYS_ON;
-
-        /* Pause While Using Look Stick */
-        cfg.pause_with_stick = 1;
-        wa_process_gyro(&cfg, &st, &sensor, 0, 1, 0, dt, 0, out);
-        CHECK(!wa_gyro_is_active(&st), "Paused for the look stick is not active");
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
-        CHECK(wa_gyro_is_active(&st), "Stick released: gyro active again");
-        cfg.pause_with_stick = 0;
-
-        /* Calibrating and menu ticks -> inactive */
-        wa_gyro_start_calibration(&st);
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
-        CHECK(!wa_gyro_is_active(&st), "Calibrating is not active");
-        st.calib_time = 0.0f;
-        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
-        CHECK(wa_gyro_is_active(&st), "Active again after calibration");
-        wa_gyro_menu_tick(&cfg, &st, &sensor, dt);
-        CHECK(!wa_gyro_is_active(&st), "Menu tick clears the active flag");
-    }
-    CHECK(!wa_gyro_is_active(NULL), "NULL state is not active");
-}
-
 /* Regression: a slow steady deliberate pan must not be learned as drift by auto-calibrate
  * (it used to be, and the learned bias then dragged the crosshair back as soon as the hand
  * stopped). Real drift changes still apply: small ones at once, larger ones once confirmed. */
@@ -1216,13 +1131,12 @@ int main(void) {
     test_resets_force_original_and_safety();
     test_gyro_settings_set();
     test_flick_stick();
-    test_gyro_active_gate();
     test_autocal_ignores_slow_pans();
 
     if (g_failures > 0) {
         fprintf(stderr, "weighty_aim tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("weighty_aim tests: ALL PASSED (10 suites)\n");
+    printf("weighty_aim tests: ALL PASSED (9 suites)\n");
     return 0;
 }

@@ -172,10 +172,6 @@ void wa_gyro_set_accel_preset(wa_gyro_cfg_t* cfg, wa_gyro_accel_preset_t preset)
     cfg->accel_preset = preset;
 }
 
-int wa_gyro_is_active(const wa_gyro_state_t* state) {
-    return (state && state->active) ? 1 : 0;
-}
-
 int wa_gyro_has_gravity(const wa_gyro_state_t* state) {
     if (!state) {
         return 0;
@@ -767,7 +763,6 @@ void wa_gyro_menu_tick(
     if (!isfinite(dt) || dt <= 0.0f || dt > 0.25f) {
         dt = 1.0f / 60.0f;
     }
-    state->active = 0;
     float rate[3];
     (void)wa_gyro_sample(cfg, state, sensor, dt, rate);
 }
@@ -797,7 +792,6 @@ void wa_process_gyro(
         return;
     }
 
-    state->active = 0; /* set again below once every gate passes */
     if (force_original_aim || cfg->mode == WA_GYRO_OFF) {
         state->smooth[0] = 0.0f;
         state->smooth[1] = 0.0f;
@@ -826,7 +820,6 @@ void wa_process_gyro(
         state->smooth[1] = 0.0f;
         return;
     }
-    state->active = 1;
 
     /* Per-axis yaw/roll inversion is applied to the source axes (after bias
      * removal) so it composes with every Gyro Space mapping below. Pitch

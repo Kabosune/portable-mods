@@ -354,78 +354,11 @@ static void test_weighty_aim_and_free_aim_composition() {
     const int rlen = fa_format_telemetry_csv_row(csv_row, sizeof(csv_row), 0.25f, dt, &bank.cfg, &fa_st, in_d, &fa_out, cam_d, 75.0f);
     CHECK(hlen > 20 && rlen > 20, "free-aim CSV telemetry header and row format cleanly");
 
-    // Regression: free-aim recenter must not fire while gyro is aiming with the stick at rest.
-    // Real pipeline (sandbox gyro defaults: tightening 2.5, smoothing 3), 144 Hz, steady hand.
-    {
-        wa_player_t g{};
-        wa_player_init(&g);
-        sb::apply_sandbox_gyro_defaults(g.gyro_cfg);
-        g.gyro_cfg.mode           = WA_GYRO_ALWAYS;
-        g.gyro_cfg.auto_calibrate = 0;
-        g.gyro_state.calibrated   = 1;
-        fa_profile_bank_t gb{};
-        fa_profile_bank_init(&gb);
-        fa_profile_apply_preset(&gb, FA_PRESET_WEIGHTY);
-        fa_state_t gst{};
-        fa_reset_state(&gst);
-        fa_output_t gout{};
-        const float gdt = 1.0f / 144.0f;
-        wa_gyro_sensor_t gs{};
-        gs.available = 1;
-        gs.accel[1]  = 9.81f;
-
-        float max_catchup = 0.0f;
-        auto run = [&](float yaw_dps, int frames, int button_held, bool use_flag, float* max_gyro_step) {
-            float cam = 0.0f;
-            for (int i = 0; i < frames; ++i) {
-                // Steady-hand tremor: +-0.15 deg/s around the commanded rate
-                gs.gyro_deg_s[1] = yaw_dps + ((i & 1) ? 0.15f : -0.15f);
-                float gd[2] = {};
-                wa_process_gyro(&g.gyro_cfg, &g.gyro_state, &gs, 0, 0, button_held, gdt, 0, gd);
-                if (max_gyro_step) *max_gyro_step = std::max(*max_gyro_step, std::hypot(gd[0], gd[1]));
-                fa_input_t fin{};
-                fin.gyro_deg[0] = gd[0];
-                fin.gyro_deg[1] = gd[1];
-                fin.full_stick_deg_per_sec = 210.0f;
-                fin.dt_sec = gdt;
-                fin.gameplay_active = 1;
-                fin.fov_scale = 1.0f;
-                fin.hold_recenter = (use_flag && wa_gyro_is_active(&g.gyro_state)) ? 1 : 0;
-                fa_step(&gb.cfg, &gst, &fin, 0, &gout);
-                cam += gout.cam_delta_deg[0];
-                max_catchup = std::max(max_catchup, gst.last_catchup_rate);
-            }
-            return cam;
-        };
-
-        run(-60.0f, 30, 0, true, nullptr); // turn right: reticle leaves centre
-        run(0.0f, 58, 0, true, nullptr);   // ~0.4 s: hand settles, Camera Lead's tail fades
-        const float off = gst.target[0];
-        float max_step = 0.0f;
-        max_catchup = 0.0f;
-        const float cam_drift = run(0.0f, 432, 0, true, &max_step); // 3 s still hand
-        CHECK(off > 1.0f && max_step < 1e-4f,
-              "Steady gyro hold yields sub-0.0001 deg/frame output (why free-aim saw it as idle)");
-        CHECK(max_catchup == 0.0f && std::fabs(cam_drift) < 0.05f && std::fabs(gst.target[0] - off) < 0.05f,
-              "No free-aim recenter while gyro aims with the stick at rest");
-
-        // Gyro button Off While Held switches gyro off -> recenter is allowed again
-        g.gyro_cfg.button_mode = WA_GYRO_BUTTON_OFF_WHILE_HELD;
-        run(0.0f, 720, 1, true, nullptr);
-        CHECK(std::fabs(gst.target[0]) < 0.2f, "Recenter resumes while the gyro button turns gyro off");
-        g.gyro_cfg.button_mode = WA_GYRO_BUTTON_ALWAYS_ON;
-
-        // Control: the pre-fix behaviour (flag ignored) recenters during the same steady hold
-        fa_reset_state(&gst);
-        run(-60.0f, 30, 0, false, nullptr);
-        const float off2 = gst.target[0];
-        run(0.0f, 432, 0, false, nullptr);
-        CHECK(gst.target[0] < off2 - 0.5f, "Without hold_recenter the steady gyro hold is recentered (the bug)");
-    }
-
-    // Regression: the free-aim CROSSHAIR must not be dragged back after a slow steady gyro pan.
+    // Regression: the crosshair's WORLD aim must not be dragged after a slow steady gyro pan
+    // (auto-calibrate used to learn the pan as drift and creep the aim back once the hand stopped).
     // Real pipeline with sandbox gyro defaults (auto-calibrate ON), stick at rest, 60 and 144 Hz,
-    // Always On and While Aiming. Tracks the reticle offset every frame.
+    // Always On and While Aiming. Tracks world aim = camera yaw + reticle offset every frame; the
+    // on-screen offset may ease back to centre (Catch-Up is world-stable), the world aim may not.
     for (const float hz : {60.0f, 144.0f}) {
         for (const int while_aiming : {0, 1}) {
             wa_player_t g{};
@@ -443,7 +376,8 @@ static void test_weighty_aim_and_free_aim_composition() {
             wa_gyro_sensor_t gs{};
             gs.available = 1;
             gs.accel[1]  = 9.81f;
-            float peak = 0.0f, pulled = 0.0f;
+            float cam = 0.0f, settled = 0.0f, max_drift = 0.0f;
+            bool have_settled = false;
             const int frames = static_cast<int>(5.0f * hz);
             for (int i = 0; i < frames; ++i) {
                 const float t = static_cast<float>(i) * gdt;
@@ -459,15 +393,16 @@ static void test_weighty_aim_and_free_aim_composition() {
                 fin.aiming = while_aiming;
                 fin.gameplay_active = 1;
                 fin.fov_scale = 1.0f;
-                fin.hold_recenter = wa_gyro_is_active(&g.gyro_state);
-                const float prev = gst.display[0];
                 fa_step(&gb.cfg, &gst, &fin, 0, &gout);
-                const float d = gst.display[0] - prev;
-                if (gst.display[0] > 0.0f && d < 0.0f) pulled -= d; // movement back toward / past centre
-                peak = std::max(peak, gst.display[0]);
+                cam += gout.cam_delta_deg[0];
+                const float world = cam + gout.reticle_deg[0];
+                if (t >= 2.5f) { // hand stopped at 2.0 s; allow 0.5 s for the reticle spring to settle
+                    if (!have_settled) { settled = world; have_settled = true; }
+                    max_drift = std::max(max_drift, std::fabs(world - settled));
+                }
             }
-            CHECK(peak > 1.0f && pulled < 0.1f && gout.reticle_deg[0] > peak - 0.1f,
-                  "Crosshair holds its offset after a slow gyro pan (auto-calibrate on, 60/144 Hz, Always On/While Aiming)");
+            CHECK(have_settled && settled > 5.0f && max_drift < 0.15f,
+                  "Crosshair world aim holds after a slow gyro pan (auto-calibrate on, 60/144 Hz, Always On/While Aiming)");
         }
     }
 }

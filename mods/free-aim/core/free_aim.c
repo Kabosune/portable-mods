@@ -651,10 +651,8 @@ void fa_step(
         }
     }
 
-    /* 7. Camera Lead & Jerk-Free Catch-Up. Idle (and so recenter) needs no input above the
-     * per-frame noise floor AND no host-reported deliberate aim: a steady gyro hold produces
-     * deltas below 0.0001 deg/frame (tightening/smoothing, high frame rates) yet is not idle. */
-    if (req_len > 0.0001f || in->hold_recenter) {
+    /* 7. Camera Lead & Jerk-Free Catch-Up */
+    if (req_len > 0.0001f) {
         state->idle_time = 0.0f;
     } else {
         state->idle_time += dt;

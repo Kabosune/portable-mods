@@ -166,7 +166,6 @@ typedef struct wa_gyro_state {
     int   recal_count;   /* Consecutive agreeing still windows that disagree with the bias */
     float grav[3];       /* Smoothed unit gravity vector from accelerometer */
     float smooth[2];     /* Smoothed (yaw, pitch) rates in deg/s */
-    int   active;        /* 1 while gyro is actively aiming (last wa_process_gyro passed every gate) */
 } wa_gyro_state_t;
 
 /* ---- Flick Stick (JibbSmart / GyroWiki) ---- */
@@ -269,15 +268,6 @@ void wa_gyro_set_accel_preset(wa_gyro_cfg_t* cfg, wa_gyro_accel_preset_t preset)
  * Hosts call this after UI edits / config loads.
  */
 void wa_gyro_sanitize_accel(wa_gyro_cfg_t* cfg);
-
-/*
- * Non-zero while gyro is actively aiming: the last wa_process_gyro() call had a gyro, mode on,
- * not While-Aiming-without-ADS, not calibrating, not blocked by the gyro button or Pause While
- * Using Look Stick, and not forced original. A still hand still counts (deliberate aim), so hosts
- * use this to hold off "idle" behaviour such as free-aim recenter (fa_input_t.hold_recenter).
- * wa_gyro_menu_tick() clears it (gyro is not aiming while menus run instead of gameplay).
- */
-int wa_gyro_is_active(const wa_gyro_state_t* state);
 
 /* Non-zero once an accelerometer has produced a gravity estimate (World / Player spaces). */
 int wa_gyro_has_gravity(const wa_gyro_state_t* state);

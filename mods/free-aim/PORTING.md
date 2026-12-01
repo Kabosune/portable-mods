@@ -53,7 +53,6 @@ Every frame, `fa_step()` runs in this exact order:
 7. **Camera Lead & Jerk-Free Catch-Up:**
    - Both transfer angular offset from `target` into the camera AND shift `display` by the exact same delta so the weapon stays locked on the same world point.
    - `idle_time` resets on any look input; both pause (`rate = 0`, `lead_ramp = 0`) during edge overflow or Edge Auto-Turn.
-   - **Deliberate aim without deltas (`hold_recenter`):** `idle_time` also stays `0` while the host sets `fa_input_t.hold_recenter`. Set it while gyro is actively aiming (with weighty-aim: gyro mode on and `wa_gyro_is_active()`), and during host-side turns that bypass free-aim, such as a flick stick. A steady gyro hand produces per-frame deltas below the `0.0001°` input floor, especially at high frame rates, and is not idle. Without the flag, Catch-Up recenters the camera mid-aim.
    - **Camera Lead (when moving / before `recenter_delay`):** `rate = camera_lead * edgeness * lead_input * smoothstep(lead_ramp)`, where `lead_input` tracks `clamp(input_speed / (0.5 * full_stick_speed), 0, 1)` smoothed with `tau = 0.1s`, and `lead_ramp` eases back over `0.3s` after edge turns.
    - **Jerk-Free Catch-Up (when `idle_time > recenter_delay`):** See Section 2.1 below.
 8. **ADS pull (`ads_zone < 1.0`) & exaggeration (`ads_zone > 1.0`):**
