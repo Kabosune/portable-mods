@@ -95,6 +95,14 @@ $tests = @(
             (Join-Path $RepoRoot 'mods\zoom-sens\core\test_zoom_sens.c')
         )
         Include = (Join-Path $RepoRoot 'mods\zoom-sens\core')
+    },
+    @{
+        Name    = 'test_aim_analytics'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\aim-analytics\core\aim_analytics.c'),
+            (Join-Path $RepoRoot 'mods\aim-analytics\core\test_aim_analytics.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\aim-analytics\core')
     }
 )
 
