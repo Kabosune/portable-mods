@@ -120,7 +120,7 @@ void wa_gyro_cfg_defaults(wa_gyro_cfg_t* cfg) {
     memset(cfg, 0, sizeof(*cfg));
     cfg->mode = WA_GYRO_OFF;
     cfg->sensitivity = 2.5f;
-    cfg->vertical = 0.90f;
+    cfg->vertical = 0.75f;
     cfg->space = WA_GYRO_SPACE_PLAYER;
     cfg->invert_y = 0;
     cfg->invert_yaw = 0;

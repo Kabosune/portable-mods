@@ -171,6 +171,8 @@ static void test_gyro_pipeline_and_calibration(void) {
     wa_gyro_cfg_defaults(&cfg);
     wa_gyro_state_init(&st);
 
+    CHECK(approx(cfg.vertical, 0.75f, 1e-5f), "Gyro vertical (pitch) share defaults to 75% of horizontal");
+
     /* Initial status before any sample */
     CHECK(wa_gyro_status(&st) == WA_GYRO_STATUS_NOT_FOUND, "Status is NOT_FOUND initially");
     CHECK(strcmp(wa_gyro_status_text(&st), "No gyro found on this controller") == 0, "Exact NOT_FOUND text");
@@ -396,6 +398,7 @@ static void test_resets_force_original_and_safety(void) {
 
     p.gyro_cfg.mode = WA_GYRO_ALWAYS;
     p.gyro_cfg.sensitivity = 8.0f;
+    p.gyro_cfg.vertical = 1.5f;
 
     /* Separate resets */
     wa_reset_stick_response(&p.stick_cfg);
@@ -412,6 +415,7 @@ static void test_resets_force_original_and_safety(void) {
     wa_reset_gyro(&p.gyro_cfg);
     CHECK(p.gyro_cfg.mode == WA_GYRO_ALWAYS && approx(p.gyro_cfg.sensitivity, 2.5f, 1e-5f),
           "wa_reset_gyro restores tuning defaults while keeping current mode");
+    CHECK(approx(p.gyro_cfg.vertical, 0.75f, 1e-5f), "wa_reset_gyro restores gyro vertical share to 75%");
 
     /* Force Original Aim: 1:1 pass-through, forces builtin deadzone, blocks gyro, preserves settings */
     p.stick_cfg.curve = WA_CURVE_BALANCED;

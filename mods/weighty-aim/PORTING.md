@@ -71,7 +71,7 @@ Use `wa_build_curve_graph()` to drive the menu widget:
 - **Not a stick:** Gyro never passes through stick curves, stick deadzones, or turn boost. Treat it like mouse look — real degrees in, in-game degrees out — added to the mouse look path so ADS sensitivity or free-aim applies automatically.
 - **Mode:** `Off` / `Always On` / `While Aiming` (default `Off`).
 - **Sensitivity:** `0.1–20.0` in-game degrees per real degree (`1.0 = 1:1`, default `2.5`).
-- **Vertical Sensitivity:** `0%–200%` of horizontal (default `90%`).
+- **Vertical Sensitivity:** `0%–200%` of horizontal (default `75%`; scales pitch only).
 - **Invert Pitch / Yaw / Roll:** three independent toggles (default all off).
   - **Pitch** (`invert_y`) flips the vertical output.
   - **Yaw** (`invert_yaw`) and **Roll** (`invert_roll`) negate that controller axis (after bias removal) *before* the Gyro Space mapping, so they compose with every space: in `Local (Yaw)` / `Local (Roll)` they flip horizontal direction; in `Local (Yaw + Roll)` inverting one axis changes whether turning and tilting agree; in `Player (Auto)` inverting both flips horizontal output.

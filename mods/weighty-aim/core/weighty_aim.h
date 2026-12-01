@@ -102,7 +102,7 @@ typedef struct wa_stick_state {
 typedef struct wa_gyro_cfg {
     wa_gyro_mode_t  mode;             /* Default: WA_GYRO_OFF */
     float           sensitivity;      /* In-game deg per real deg: 0.1..20.0, default 2.5 */
-    float           vertical;         /* Vertical share of horizontal: 0.0..2.0, default 0.90 */
+    float           vertical;         /* Vertical share of horizontal: 0.0..2.0, default 0.75 */
     wa_gyro_space_t space;            /* Default: WA_GYRO_SPACE_PLAYER */
     int             invert_y;         /* 0 = normal, 1 = invert pitch (vertical output) */
     int             invert_yaw;       /* 0 = normal, 1 = invert controller yaw axis input */
