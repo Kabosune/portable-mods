@@ -518,6 +518,61 @@ static void test_spring_projection_tools_and_safety(void) {
           "NaN/Inf inputs produce finite outputs");
 }
 
+/* Regression: a steady gyro hold produces sub-noise-floor deltas; hold_recenter must keep
+ * Catch-Up from recentering (camera drifting) while the player is still aiming. */
+static void test_hold_recenter_for_gyro_aim(void) {
+    fa_cfg_t cfg;
+    fa_preset_defaults(FA_PRESET_WEIGHTY, &cfg);
+    cfg.camera_lead = 0.0f;
+    cfg.camera_share = 0.0f;
+    cfg.recenter_speed = 1.5f;
+    cfg.recenter_delay = 0.25f;
+
+    fa_state_t st;
+    fa_reset_state(&st);
+    fa_output_t out;
+    float dt = 1.0f / 144.0f;
+    fa_input_t in = make_base_input(dt);
+
+    for (int f = 0; f < 8; ++f) {
+        in.gyro_deg[0] = 0.75f;
+        fa_step(&cfg, &st, &in, 0, &out);
+    }
+    float held = st.target[0];
+    CHECK(held > 2.0f, "Gyro moved the reticle off centre");
+
+    /* Steady hand: 5e-5 deg/frame (below the 1e-4 idle floor) for 2 s with hold_recenter */
+    float cam = 0.0f;
+    in.gyro_deg[0] = 5e-5f;
+    in.hold_recenter = 1;
+    for (int f = 0; f < 288; ++f) {
+        fa_step(&cfg, &st, &in, 0, &out);
+        cam += out.cam_delta_deg[0];
+        CHECK(st.idle_time == 0.0f && st.last_catchup_rate == 0.0f, "hold_recenter keeps Catch-Up off");
+    }
+    CHECK(fabsf(cam) < 0.05f && st.target[0] >= held - 0.05f, "No recenter drift during a steady gyro hold");
+
+    /* Gyro stops aiming (off / button / stick pause): recenter resumes after the delay */
+    in.hold_recenter = 0;
+    in.gyro_deg[0] = 0.0f;
+    for (int f = 0; f < 720; ++f) {
+        fa_step(&cfg, &st, &in, 0, &out);
+    }
+    CHECK(fabsf(st.target[0]) < 0.1f, "Recenter resumes once gyro is no longer aiming");
+
+    /* Control: the same sub-floor steady hold without the flag is (wrongly) treated as idle */
+    fa_reset_state(&st);
+    for (int f = 0; f < 8; ++f) {
+        in.gyro_deg[0] = 0.75f;
+        fa_step(&cfg, &st, &in, 0, &out);
+    }
+    in.gyro_deg[0] = 5e-5f;
+    for (int f = 0; f < 288; ++f) {
+        fa_step(&cfg, &st, &in, 0, &out);
+    }
+    CHECK(st.target[0] < held - 0.5f, "Without hold_recenter a steady gyro hold recenters (the bug)");
+}
+
 int main(void) {
     test_presets_and_force_original();
     test_ellipse_conservation_drag_and_edge_overflow();
@@ -525,6 +580,7 @@ int main(void) {
     test_camera_lead_and_jerk_free_catchup();
     test_ads_fov_sway_and_aim_assist();
     test_spring_projection_tools_and_safety();
+    test_hold_recenter_for_gyro_aim();
 
     if (g_failures == 0) {
         printf("test_free_aim: ALL TESTS PASSED\n");

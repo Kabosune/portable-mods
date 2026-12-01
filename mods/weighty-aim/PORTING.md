@@ -105,6 +105,7 @@ Use `wa_build_curve_graph()` to drive the menu widget:
   3. **Acceleration** (JibbSmart; Advanced raw values: Slow Sensitivity, Fast Sensitivity `0–40`, Accel Start At `0–495 deg/s`, Accel Full At `5–500 deg/s`; Start is kept at least `5 deg/s` below Full by `wa_gyro_sanitize_accel`): `sens = lerp(slow, fast, clamp((speed - start) / (full - start), 0, 1))`.
   4. **Output Degrees:** `out_yaw = -yaw * sens * dt * (invert_x ? -1 : 1)`, `out_pitch = pitch * sens * vertical * dt * (invert_y ? -1 : 1)`. Verify sign conventions against **[GAME]**'s camera (SDL convention: `x = pitch`, `y = yaw` where `+` turns left, `z = roll`).
 - **Smoothing State Reset:** Reset the smoothing filter state whenever gyro is off, forced original, paused by stick, blocked by the gyro button, calibrating, or set to `While Aiming` while not aiming.
+- **Active flag (`wa_gyro_is_active`):** `1` after a `wa_process_gyro()` frame that passed every gate above, even when the output is `0` (a still hand is deliberate aim). It is `0` on those gated frames, and `wa_gyro_menu_tick()` also clears it. Hosts use it to keep idle behaviour, such as free-aim's Catch-Up recenter (`fa_input_t.hold_recenter`), from firing during a steady gyro hold.
 
 ### 2.8 Flick Stick (JibbSmart's GyroWiki, Optional)
 Reference: JibbSmart, *Good Gyro Controls Part 2: The Flick Stick* (GyroWiki). Core API: `wa_flick_cfg_t`, `wa_flick_state_t`, `wa_process_flick()`.

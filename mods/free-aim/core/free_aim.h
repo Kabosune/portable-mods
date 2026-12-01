@@ -157,6 +157,10 @@ typedef struct fa_input {
     float fov_scale;               /* FOV scale from fa_fov_scale() (<=0 defaults to 1.0) */
     int   assist_locked;           /* 1 if host auto-aim is locked onto a target */
     float assist_target_deg[2];    /* Auto-aim target angle from camera centre (yaw, pitch deg) */
+    int   hold_recenter;           /* 1 while the player is deliberately aiming in a way the deltas
+                                    * above cannot show: gyro actively aiming (a still hand is still
+                                    * aim) or a host-side turn that bypasses free-aim (flick stick).
+                                    * Keeps the idle timer at 0 so Catch-Up / recenter never fires. */
 } fa_input_t;
 
 /* Per-frame output */

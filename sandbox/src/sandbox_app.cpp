@@ -517,6 +517,13 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     fin.gameplay_active        = 1;
     fin.move_fraction          = std::clamp(qm_state.horiz_speed / std::max(1.0f, qm_params.max_speed), 0.0f, 1.0f);
     fin.fov_scale              = fa_fov_scale(current_world_fovy, base_world_fovy_deg);
+    // Gyro actively aiming (still hand included) or a flick-stick turn/flick (which bypasses
+    // free-aim and writes cam_yaw directly) is deliberate aim: hold off free-aim recenter.
+    fin.hold_recenter          = (wa_player.gyro_cfg.mode != WA_GYRO_OFF &&
+                                  wa_gyro_is_active(&wa_player.gyro_state)) ||
+                                 (flick_on && (wa_player.flick_state.engaged ||
+                                               wa_flick_is_flicking(&wa_player.flick_state)))
+                                     ? 1 : 0;
 
     fa_step(&fa_bank.cfg, &fa_state, &fin, fa_force_original_aim ? 1 : 0, &fa_out);
 
