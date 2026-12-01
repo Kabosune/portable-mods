@@ -1138,6 +1138,75 @@ static void test_gyro_active_gate(void) {
     CHECK(!wa_gyro_is_active(NULL), "NULL state is not active");
 }
 
+/* Regression: a slow steady deliberate pan must not be learned as drift by auto-calibrate
+ * (it used to be, and the learned bias then dragged the crosshair back as soon as the hand
+ * stopped). Real drift changes still apply: small ones at once, larger ones once confirmed. */
+static void test_autocal_ignores_slow_pans(void) {
+    const float dt = 1.0f / 144.0f;
+    wa_gyro_cfg_t cfg;
+    wa_gyro_state_t st;
+    wa_gyro_sensor_t sensor;
+    float out[2];
+
+    gyro_plain_cfg(&cfg);
+    cfg.auto_calibrate = 1;
+    memset(&sensor, 0, sizeof(sensor));
+    sensor.available = 1;
+    sensor.accel[1] = 9.81f; /* yaw about gravity: the accelerometer cannot see the pan */
+
+    static const float pans[] = { 1.0f, 3.0f, 8.0f };
+    for (size_t p = 0; p < sizeof(pans) / sizeof(pans[0]); ++p) {
+        wa_gyro_state_init(&st);
+        st.calibrated = 1;
+        float min_out = 1e9f;
+        for (int i = 0; i < 3 * 144; ++i) { /* 3 s steady pan with light tremor */
+            sensor.gyro_deg_s[1] = pans[p] + ((i & 1) ? 0.1f : -0.1f);
+            wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
+            if (i > 144 && fabsf(out[0]) / dt < min_out) min_out = fabsf(out[0]) / dt;
+        }
+        CHECK(fabsf(st.bias[1]) < 0.05f, "Steady slow pan is not learned as gyro bias");
+        CHECK(min_out > pans[p] * 0.5f, "Gyro keeps turning through a long slow pan");
+        float back = 0.0f;
+        for (int i = 0; i < 2 * 144; ++i) { /* hand stops */
+            sensor.gyro_deg_s[1] = (i & 1) ? 0.1f : -0.1f;
+            wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
+            back += out[0];
+        }
+        CHECK(fabsf(back) < 0.05f, "No reverse creep after a slow pan stops");
+    }
+
+    /* Small real drift change applies after one still window */
+    wa_gyro_state_init(&st);
+    st.calibrated = 1;
+    for (int i = 0; i < 160; ++i) {
+        sensor.gyro_deg_s[1] = 0.2f;
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
+    }
+    CHECK(approx(st.bias[1], 0.2f, 0.02f), "Small drift change is corrected by one still window");
+
+    /* Larger real drift change applies once it repeats for ~5 s of stillness */
+    wa_gyro_state_init(&st);
+    st.calibrated = 1;
+    for (int i = 0; i < 4 * 144 + 100; ++i) {
+        sensor.gyro_deg_s[1] = 1.5f;
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
+    }
+    CHECK(st.bias[1] == 0.0f, "Larger bias change waits for confirmation");
+    for (int i = 0; i < 2 * 144; ++i) {
+        sensor.gyro_deg_s[1] = 1.5f;
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
+    }
+    CHECK(approx(st.bias[1], 1.5f, 0.02f), "Persistent larger drift is learned after ~5 still windows");
+
+    /* Uncalibrated first window still calibrates at once */
+    wa_gyro_state_init(&st);
+    for (int i = 0; i < 160; ++i) {
+        sensor.gyro_deg_s[1] = 1.5f;
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, dt, 0, out);
+    }
+    CHECK(st.calibrated && approx(st.bias[1], 1.5f, 0.02f), "First auto-calibration applies immediately");
+}
+
 int main(void) {
     test_curves_and_bezier();
     test_radial_deadzone_and_diagonals();
@@ -1148,11 +1217,12 @@ int main(void) {
     test_gyro_settings_set();
     test_flick_stick();
     test_gyro_active_gate();
+    test_autocal_ignores_slow_pans();
 
     if (g_failures > 0) {
         fprintf(stderr, "weighty_aim tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("weighty_aim tests: ALL PASSED (9 suites)\n");
+    printf("weighty_aim tests: ALL PASSED (10 suites)\n");
     return 0;
 }

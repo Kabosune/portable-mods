@@ -422,6 +422,54 @@ static void test_weighty_aim_and_free_aim_composition() {
         run(0.0f, 432, 0, false, nullptr);
         CHECK(gst.target[0] < off2 - 0.5f, "Without hold_recenter the steady gyro hold is recentered (the bug)");
     }
+
+    // Regression: the free-aim CROSSHAIR must not be dragged back after a slow steady gyro pan.
+    // Real pipeline with sandbox gyro defaults (auto-calibrate ON), stick at rest, 60 and 144 Hz,
+    // Always On and While Aiming. Tracks the reticle offset every frame.
+    for (const float hz : {60.0f, 144.0f}) {
+        for (const int while_aiming : {0, 1}) {
+            wa_player_t g{};
+            wa_player_init(&g);
+            sb::apply_sandbox_gyro_defaults(g.gyro_cfg);
+            g.gyro_cfg.mode         = while_aiming ? WA_GYRO_AIMING : WA_GYRO_ALWAYS;
+            g.gyro_state.calibrated = 1;
+            fa_profile_bank_t gb{};
+            fa_profile_bank_init(&gb);
+            fa_profile_apply_preset(&gb, FA_PRESET_WEIGHTY);
+            fa_state_t gst{};
+            fa_reset_state(&gst);
+            fa_output_t gout{};
+            const float gdt = 1.0f / hz;
+            wa_gyro_sensor_t gs{};
+            gs.available = 1;
+            gs.accel[1]  = 9.81f;
+            float peak = 0.0f, pulled = 0.0f;
+            const int frames = static_cast<int>(5.0f * hz);
+            for (int i = 0; i < frames; ++i) {
+                const float t = static_cast<float>(i) * gdt;
+                // 3 deg/s steady pan right for 2 s, then a still hand (light tremor throughout)
+                gs.gyro_deg_s[1] = (t < 2.0f ? -3.0f : 0.0f) + ((i & 1) ? 0.1f : -0.1f);
+                float gd[2] = {};
+                wa_process_gyro(&g.gyro_cfg, &g.gyro_state, &gs, while_aiming, 0, 0, gdt, 0, gd);
+                fa_input_t fin{};
+                fin.gyro_deg[0] = gd[0];
+                fin.gyro_deg[1] = gd[1];
+                fin.full_stick_deg_per_sec = 210.0f;
+                fin.dt_sec = gdt;
+                fin.aiming = while_aiming;
+                fin.gameplay_active = 1;
+                fin.fov_scale = 1.0f;
+                fin.hold_recenter = wa_gyro_is_active(&g.gyro_state);
+                const float prev = gst.display[0];
+                fa_step(&gb.cfg, &gst, &fin, 0, &gout);
+                const float d = gst.display[0] - prev;
+                if (gst.display[0] > 0.0f && d < 0.0f) pulled -= d; // movement back toward / past centre
+                peak = std::max(peak, gst.display[0]);
+            }
+            CHECK(peak > 1.0f && pulled < 0.1f && gout.reticle_deg[0] > peak - 0.1f,
+                  "Crosshair holds its offset after a slow gyro pan (auto-calibrate on, 60/144 Hz, Always On/While Aiming)");
+        }
+    }
 }
 
 static void test_libfpv_integration(const sb::GymMap& gym) {

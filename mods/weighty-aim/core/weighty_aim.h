@@ -162,6 +162,8 @@ typedef struct wa_gyro_state {
     float still_sum[3];  /* Running gyro sum of the current still window */
     int   still_count;   /* Samples in the current still window */
     float still_grav[3]; /* Gravity direction when the still window started */
+    float recal_pending[3]; /* Mean of the last still window that disagreed with the bias */
+    int   recal_count;   /* Consecutive agreeing still windows that disagree with the bias */
     float grav[3];       /* Smoothed unit gravity vector from accelerometer */
     float smooth[2];     /* Smoothed (yaw, pitch) rates in deg/s */
     int   active;        /* 1 while gyro is actively aiming (last wa_process_gyro passed every gate) */

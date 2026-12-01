@@ -12,6 +12,8 @@
 #define WA_GYRO_STILL_DEG       2.0f  /* Max per-axis deviation from the window mean (deg/s) */
 #define WA_GYRO_STILL_MAX_DRIFT 10.0f /* Window mean above this is real motion, not drift (deg/s) */
 #define WA_GYRO_STILL_GRAV_DOT  0.9997f /* Gravity must stay within ~1.4 deg of the window start */
+#define WA_GYRO_RECAL_MAX_DELTA 0.3f  /* Once calibrated, a window may move the bias by <= this (deg/s) */
+#define WA_GYRO_RECAL_CONFIRM   5     /* ...or by more only after this many agreeing windows (~5 s) */
 #define WA_GYRO_YAW_RELAX       1.41f
 #define WA_BOOST_RELEASE_SEC  0.1f
 
@@ -655,6 +657,7 @@ static int wa_gyro_sample(
                     st->bias[i] = st->calib_sum[i] / (float)st->calib_count;
                 }
                 st->calibrated = 1;
+                st->recal_count = 0;
             }
         }
     } else if (cfg->auto_calibrate) {
@@ -706,10 +709,38 @@ static int wa_gyro_sample(
             if (fabsf(mean[0]) < WA_GYRO_STILL_MAX_DRIFT &&
                 fabsf(mean[1]) < WA_GYRO_STILL_MAX_DRIFT &&
                 fabsf(mean[2]) < WA_GYRO_STILL_MAX_DRIFT) {
+                /* A slow, steady deliberate turn (e.g. a 1-3 deg/s pan about gravity, which leaves
+                 * the accelerometer unchanged) looks exactly like a still window. Once calibrated,
+                 * only small bias corrections apply at once; a larger one must repeat for
+                 * WA_GYRO_RECAL_CONFIRM consecutive windows, otherwise a pan would be learned as
+                 * drift and pull the aim back the other way as soon as the hand stops. */
+                float delta = 0.0f;
+                float pend_delta = 0.0f;
                 for (int i = 0; i < 3; ++i) {
-                    st->bias[i] = mean[i];
+                    float d = fabsf(mean[i] - st->bias[i]);
+                    float p = fabsf(mean[i] - st->recal_pending[i]);
+                    if (d > delta) delta = d;
+                    if (p > pend_delta) pend_delta = p;
                 }
-                st->calibrated = 1;
+                int accept = 1;
+                if (st->calibrated && delta > WA_GYRO_RECAL_MAX_DELTA) {
+                    if (st->recal_count > 0 && pend_delta <= WA_GYRO_RECAL_MAX_DELTA) {
+                        st->recal_count++;
+                    } else {
+                        st->recal_count = 1;
+                    }
+                    for (int i = 0; i < 3; ++i) {
+                        st->recal_pending[i] = mean[i];
+                    }
+                    accept = (st->recal_count >= WA_GYRO_RECAL_CONFIRM);
+                }
+                if (accept) {
+                    for (int i = 0; i < 3; ++i) {
+                        st->bias[i] = mean[i];
+                    }
+                    st->calibrated = 1;
+                    st->recal_count = 0;
+                }
             }
             st->still_time = 0.0f;
             st->still_count = 0;
