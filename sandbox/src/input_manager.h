@@ -81,10 +81,13 @@ public:
 
     // Poll current Start button state directly (always live regardless of menu state)
     bool is_start_held() const;
-    // Back/Select/View button (Aiming Range drill start/restart)
+    // Back/Select/View button (switches controller focus between UI navigation and gameplay)
     bool is_back_held() const;
     // Any SDL_GamepadButton (weapon cycle on the D-pad)
     bool is_button_held(SDL_GamepadButton b) const;
+
+    // Raw opened SDL_Gamepad handle for ImGui_ImplSDL3 manual gamepad navigation when UI has controller focus
+    SDL_Gamepad* gamepad_handle() const { return gamepad_; }
 
     // Build current input snapshot with independent KB+Mouse and Gamepad gating.
     InputFrame sample(bool allow_kbm, bool allow_gamepad);

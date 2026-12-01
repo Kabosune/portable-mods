@@ -44,6 +44,7 @@ struct SandboxApp {
     bool       show_hud                 = true;
     bool       fullscreen               = false;
     bool       controller_bypasses_menu = true;
+    bool       controller_ui_focus      = false; // Select/View: controller drives ImGui UI instead of gameplay
     bool       ads_toggle_mode          = false;
     bool       ads_toggled_on           = false;
 #if defined(__ANDROID__)
@@ -108,8 +109,9 @@ struct SandboxApp {
     float           sim_accumulator  = 0.0f;
     double          sim_time_sec     = 0.0;
     float           fps_smoothed     = 60.0f;
-    InputEdgeLatch  edge_latch{};
-    MenuInputRouter menu_router{};
+    InputEdgeLatch          edge_latch{};
+    MenuInputRouter         menu_router{};
+    ControllerUiFocusRouter ui_focus_router{};
 
     // 1. quake-movement state
     qm_preset_id_t qm_preset      = QM_PRESET_QUAKE_VQ3;
@@ -166,7 +168,6 @@ struct SandboxApp {
     double                 range_sim_time      = 0.0;
     std::vector<RenderBox> range_boxes;
     bool                   hit_marker_headshot = false;
-    bool                   prev_gp_back        = false;
     float                  drill_input_time[3] = {0.0f, 0.0f, 0.0f}; // kbm / gamepad / touch aim activity during a run
 
     // Phase 3: Advanced Aim Trainer (separate South Studio Wing + mods/aim-analytics)

@@ -751,6 +751,50 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
     CHECK(r_focused_press.toggle_ui && ui_open != ui_before_unfocused,
           "Focused gamepad Start press toggles ui_open cleanly after unfocused press was ignored");
 
+    // Select/View (SDL_GAMEPAD_BUTTON_BACK) controller-to-UI focus toggle
+    {
+        sb::ControllerUiFocusRouter fr{};
+        sb::MenuInputRouter mr{};
+        bool panel_open = false;
+        bool ui_focus = false;
+
+        // 1. UI closed + Select/View opens Tuning Panel and gives controller focus to UI (blocks gameplay gamepad)
+        auto f1 = fr.evaluate(true, panel_open, false, ui_focus, true);
+        if (f1.open_tuning_panel) panel_open = true;
+        ui_focus = f1.controller_ui_focus;
+        auto m1 = mr.evaluate(true, panel_open, false, true && !ui_focus, false);
+        CHECK(f1.open_tuning_panel && panel_open && ui_focus && !m1.allow_gamepad && !m1.allow_kbm,
+              "Select/View from closed UI opens Tuning Panel and routes controller exclusively to ImGui UI");
+
+        // Holding Select/View continuously does not re-toggle
+        auto f_hold = fr.evaluate(true, panel_open, false, ui_focus, true);
+        CHECK(!f_hold.open_tuning_panel && f_hold.controller_ui_focus,
+              "Holding Select/View continuously does not re-toggle controller UI focus");
+
+        // 2. Release then press Select/View while UI is open -> returns controller focus to gameplay (bypass live)
+        (void)fr.evaluate(true, panel_open, false, ui_focus, false);
+        auto f2 = fr.evaluate(true, panel_open, false, ui_focus, true);
+        ui_focus = f2.controller_ui_focus;
+        auto m2 = mr.evaluate(true, panel_open, false, true && !ui_focus, false);
+        CHECK(!f2.open_tuning_panel && panel_open && !ui_focus && m2.allow_gamepad && !m2.allow_kbm,
+              "Second Select/View press while UI is open switches controller back to gameplay (Controller -> Game)");
+
+        // 3. Release then press Select/View again while UI is open -> switches controller back to UI
+        (void)fr.evaluate(true, panel_open, false, ui_focus, false);
+        auto f3 = fr.evaluate(true, panel_open, false, ui_focus, true);
+        ui_focus = f3.controller_ui_focus;
+        CHECK(ui_focus, "Third Select/View press while UI is open switches controller back to UI (Controller -> UI)");
+
+        // 4. Closing all UI windows automatically clears controller_ui_focus so gameplay is never stuck dead
+        (void)fr.evaluate(true, panel_open, false, ui_focus, false);
+        panel_open = false;
+        auto f4 = fr.evaluate(true, panel_open, false, ui_focus, false);
+        ui_focus = f4.controller_ui_focus;
+        auto m4 = mr.evaluate(true, panel_open, false, true && !ui_focus, false);
+        CHECK(!ui_focus && m4.allow_gamepad && m4.allow_kbm,
+              "Closing all UI windows automatically clears controller UI focus and restores full gameplay input");
+    }
+
     // Regression (P1-2): Gamepad L2 ADS toggle works during normal FPS gameplay AND during UI open with controller bypass ON
     {
         sb::MenuInputRouter ads_router{};

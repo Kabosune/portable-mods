@@ -1580,7 +1580,10 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     }
 
     // Sync touch adapter mode / UI gate (mods/touch-controls presets: FPS Two-Thumb/Claw, FPV Mode-2)
-    const bool modal_ui_open = ui_open || adv_report_open || adv_trends_open || duel_summary_open;
+    bool modal_ui_open = ui_open || adv_report_open || adv_trends_open || duel_summary_open;
+    if (!modal_ui_open) {
+        controller_ui_focus = false;
+    }
     touch.set_fpv_mode(fpv_mode);
     touch.set_ui_open(modal_ui_open);
     touch.set_overlay_open(fpv.overlay_is_open());
@@ -1594,7 +1597,9 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
                 ui_open = !ui_open;
                 if (ui_open) fpv.release_all_keys();
             }
-            touch.set_ui_open(ui_open);
+            modal_ui_open = ui_open || adv_report_open || adv_trends_open || duel_summary_open;
+            if (!modal_ui_open) controller_ui_focus = false;
+            touch.set_ui_open(modal_ui_open);
             touch.set_overlay_open(fpv.overlay_is_open());
         }
         if (touch_out.toggle_mode_pressed) {
@@ -1619,17 +1624,40 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         }
     }
 
+    // Evaluate Select/View (SDL_GAMEPAD_BUTTON_BACK) controller-to-UI focus toggle first
+    {
+        const bool back_held = input.is_back_held();
+        const ControllerUiFocusResult focus_res = ui_focus_router.evaluate(
+            window_focused, modal_ui_open, fpv.overlay_wants_input(), controller_ui_focus, back_held);
+        if (focus_res.open_tuning_panel) {
+            ui_open = true;
+            fpv.release_all_keys();
+            modal_ui_open = true;
+        }
+        controller_ui_focus = focus_res.controller_ui_focus;
+    }
+
     // Evaluate menu bypass policy + gamepad Start-button rising-edge toggle
+    // When controller_ui_focus is active, gameplay gamepad input is paused so ImGui owns the controller cleanly.
     const bool start_held = input.is_start_held();
+    const bool effective_bypass = controller_bypasses_menu && !controller_ui_focus;
     const MenuRoutingResult routing = menu_router.evaluate(
         window_focused, modal_ui_open, fpv.overlay_wants_input(),
-        controller_bypasses_menu, start_held);
+        effective_bypass, start_held);
     if (routing.toggle_ui) {
         if (fpv.overlay_is_open()) {
             fpv.set_overlay_open(false);
+        } else if (!ui_open && (adv_report_open || adv_trends_open || duel_summary_open)) {
+            adv_report_open   = false;
+            adv_trends_open   = false;
+            duel_summary_open = false;
         } else {
             ui_open = !ui_open;
             if (ui_open) fpv.release_all_keys();
+        }
+        modal_ui_open = ui_open || adv_report_open || adv_trends_open || duel_summary_open;
+        if (!modal_ui_open) {
+            controller_ui_focus = false;
         }
     }
 
@@ -1774,13 +1802,6 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         } else {
             recoil_debt_deg = 0.0f;
         }
-    }
-
-    // Gamepad Back/Select (rising edge) starts or restarts the selected drill
-    {
-        const bool back_now = routing.allow_gamepad && input.is_back_held();
-        if (back_now && !prev_gp_back && !fpv_mode) start_drill();
-        prev_gp_back = back_now;
     }
 
     // Aiming Range: strafe dummy + drill session on a fixed sim clock

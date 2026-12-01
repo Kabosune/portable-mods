@@ -555,6 +555,32 @@ int main(int argc, char** argv) {
 #endif
     };
 
+    bool         imgui_gp_active = false;
+    SDL_Gamepad* imgui_gp_bound  = nullptr;
+    auto sync_imgui_gamepad = [&]() {
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+        if (!any_ui && app.controller_ui_focus) {
+            app.controller_ui_focus = false;
+        }
+        SDL_Gamepad* gp = app.input.gamepad_handle();
+        const bool want_nav = any_ui && app.controller_ui_focus && !app.fpv.overlay_wants_input() && (gp != nullptr);
+        if (want_nav) {
+            io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+        } else {
+            io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        }
+        if (want_nav != imgui_gp_active || (want_nav && gp != imgui_gp_bound)) {
+            if (want_nav) {
+                ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, &gp, 1);
+                imgui_gp_bound = gp;
+            } else {
+                ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
+                imgui_gp_bound = nullptr;
+            }
+            imgui_gp_active = want_nav;
+        }
+    };
+
     auto sync_fullscreen = [&]() {
 #if defined(__ANDROID__)
         return;
@@ -725,13 +751,17 @@ int main(int argc, char** argv) {
                 e.type == SDL_EVENT_JOYSTICK_BUTTON_UP;
 
             // Always forward release & window events to Dear ImGui so keys/buttons never stick across panel toggles.
-            // When controller_bypasses_menu is ON, keep gamepad events routed exclusively to gameplay.
+            // Forward gamepad events to ImGui ONLY while Select/View controller-UI focus is active (never fighting gameplay).
             const bool is_release_or_win =
                 e.type == SDL_EVENT_KEY_UP ||
                 e.type == SDL_EVENT_MOUSE_BUTTON_UP ||
                 (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST);
             const bool any_imgui_open = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
-            if ((any_imgui_open || is_release_or_win) && !(app.controller_bypasses_menu && is_gamepad_event)) {
+            const bool is_back_button_ev =
+                (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
+                e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK;
+            const bool allow_gp_to_imgui = any_imgui_open && app.controller_ui_focus && !app.fpv.overlay_wants_input() && !is_back_button_ev;
+            if ((any_imgui_open || is_release_or_win) && (!is_gamepad_event || allow_gp_to_imgui)) {
                 ImGui_ImplSDL3_ProcessEvent(&e);
             }
 
@@ -784,7 +814,11 @@ int main(int argc, char** argv) {
                         app.ui_open = !app.ui_open;
                         if (app.ui_open) app.fpv.release_all_keys();
                     }
+                    if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open) {
+                        app.controller_ui_focus = false;
+                    }
                     sync_mouse_capture();
+                    sync_imgui_gamepad();
                     continue;
                 }
 
@@ -846,9 +880,10 @@ int main(int argc, char** argv) {
             if (cli.smoke_frames == 0) app.persist_player_prefs_if_changed();
         }
 
-        // Sync fullscreen & mouse capture after step_frame (handles Start button toggle & UI checkbox changes)
+        // Sync fullscreen, mouse capture & ImGui gamepad nav after step_frame (handles Start/Select toggles)
         sync_fullscreen();
         sync_mouse_capture();
+        sync_imgui_gamepad();
 
         int fb_w = 0, fb_h = 0, win_w = 0, win_h = 0;
         SDL_GetWindowSizeInPixels(window, &fb_w, &fb_h);
@@ -883,6 +918,7 @@ int main(int argc, char** argv) {
         // Apply any fullscreen or UI/mode/overlay changes toggled from ImGui immediately on this frame
         sync_fullscreen();
         sync_mouse_capture();
+        sync_imgui_gamepad();
 
         for (GLenum err = glGetError(); err != GL_NO_ERROR; err = glGetError()) {
             std::fprintf(stderr, "[sandbox] OpenGL error: 0x%X\n", err);
@@ -909,6 +945,7 @@ int main(int argc, char** argv) {
     if (text_input_active) {
         SDL_StopTextInput(window);
     }
+    ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
     app.shutdown();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();

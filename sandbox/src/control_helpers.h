@@ -215,6 +215,49 @@ struct MenuInputRouter {
     }
 };
 
+// Pure routing policy for Select / View (SDL_GAMEPAD_BUTTON_BACK) controller UI focus toggle.
+// - When all UI windows are closed: pressing Select/View opens the Tuning Panel and routes the
+//   controller to ImGui navigation (blocking gameplay inputs).
+// - When any UI window is open: pressing Select/View toggles controller focus between driving
+//   the ImGui UI and driving gameplay (when Controller Bypasses Menu is enabled).
+// - Whenever all UI windows close, controller UI focus automatically resets to false.
+struct ControllerUiFocusResult {
+    bool open_tuning_panel   = false;
+    bool controller_ui_focus = false;
+};
+
+struct ControllerUiFocusRouter {
+    bool prev_back = false;
+
+    void reset() {
+        prev_back = false;
+    }
+
+    ControllerUiFocusResult evaluate(
+        bool window_focused,
+        bool any_ui_open,
+        bool fpv_overlay_wants_input,
+        bool current_ui_focus,
+        bool back_held) {
+        ControllerUiFocusResult r{};
+        const bool back_pressed = window_focused && !fpv_overlay_wants_input && back_held && !prev_back;
+        prev_back = back_held;
+
+        bool focus = current_ui_focus;
+        if (!any_ui_open) {
+            focus = false;
+            if (back_pressed) {
+                r.open_tuning_panel = true;
+                focus = true;
+            }
+        } else if (back_pressed) {
+            focus = !focus;
+        }
+        r.controller_ui_focus = focus;
+        return r;
+    }
+};
+
 // Uniform ADS toggle policy for both RMB (KB+Mouse) and L2 (Gamepad) across normal
 // FPS gameplay and Tuning Panel controller-bypass modes.
 inline bool should_toggle_ads(

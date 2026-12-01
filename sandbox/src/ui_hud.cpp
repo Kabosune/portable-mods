@@ -314,10 +314,13 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           app.fpv_mode
                               ? "Touch Mode-2 Gimbals  |  Tap MENU for Settings  |  Tap ARM to fly"
                               : "Left Stick: Move  |  Right Drag: Look  |  Tap MENU for Settings");
-        } else if (app.ui_open) {
+        } else if (app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open) {
+            const char* ctrl_mode = app.controller_ui_focus
+                ? "Select/View: Controller -> UI"
+                : (app.controller_bypasses_menu ? "Select/View: Controller -> Game" : "Select/View: UI Focus");
             std::snprintf(line2, sizeof(line2),
-                          "UI UNLOCKED%s  |  Tab/Esc/Start: Resume  |  F11: Fullscreen  |  F8: libfpv Menu",
-                          app.controller_bypasses_menu ? " [Gamepad Bypass ON]" : "");
+                          "UI UNLOCKED  |  %s  |  Tab/Esc/Start: Resume  |  F11: Full",
+                          ctrl_mode);
         } else if (app.fpv_mode) {
             std::snprintf(line2, sizeof(line2),
                           "Enter: Arm | W/S: Hover | A/D: Yaw | Arrows: Pitch/Roll | R: Reset Drone | V: Cam | F: FPS | F11: Full");
@@ -1179,11 +1182,11 @@ static void draw_drill_section(SandboxApp& app) {
     if (ImGui::InputInt("Drill Seed", &seed)) c.seed = static_cast<uint32_t>(std::max(0, seed));
 
     if (app.drill.active()) {
-        if (ImGui::Button("Restart Drill (G / Back)")) app.start_drill();
+        if (ImGui::Button("Restart Drill (G)")) app.start_drill();
         ImGui::SameLine();
         if (ImGui::Button("Stop Drill")) app.stop_drill();
     } else {
-        if (ImGui::Button("Start Drill (G / Back)")) app.start_drill();
+        if (ImGui::Button("Start Drill (G)")) app.start_drill();
     }
     const int best = app.drill_best[static_cast<int>(c.type)][static_cast<int>(c.difficulty)];
     if (best >= 0) ImGui::Text("Personal best: %d", best);
@@ -1279,6 +1282,20 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     if (!ImGui::Begin("Portable Mods Testing Sandbox - Tuning Panel", &app.ui_open)) {
         ImGui::End();
         return;
+    }
+
+    // Clear status badge showing where controller inputs are routed (Select/View switches UI <-> Game)
+    {
+        const ImVec4 badge_col = app.controller_ui_focus
+            ? ImVec4(0.38f, 0.88f, 1.00f, 1.0f)
+            : (app.controller_bypasses_menu ? ImVec4(0.42f, 0.94f, 0.58f, 1.0f) : ImVec4(0.76f, 0.82f, 0.90f, 1.0f));
+        const char* badge_txt = app.controller_ui_focus
+            ? "Select/View: Controller -> UI  (D-pad/Stick navigates menus; press Select/View for Game)"
+            : (app.controller_bypasses_menu
+                   ? "Select/View: Controller -> Game  (live-test while panel open; press Select/View for UI)"
+                   : "Select/View: Controller paused in UI  (press Select/View to navigate UI)");
+        ImGui::TextColored(badge_col, "%s", badge_txt);
+        ImGui::Separator();
     }
 
     ImGui::PushItemWidth(compact_mobile ? -std::min(190.0f * s, panel_w * 0.36f) : -185.0f);
