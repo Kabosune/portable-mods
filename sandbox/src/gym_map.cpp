@@ -242,7 +242,8 @@ GymMap GymMap::build() {
 
     // The 10 / 25 / 50 m rows (Y = 24 / 39 / 64) are the strafe dummies' lanes: no static boxes sit in
     // them any more, so dummies strafe freely. The old static plates were replaced by clay discs
-    // (range_discs.h) thrown from two wall-mounted launchers high above the dummy plane.
+    // (range_discs.h) thrown from launchers high above the dummy plane: near set on the side walls + an
+    // overhead gantry centre launcher, far set (left / centre / right) on the backstop.
     {
         const Vec3 housing{0.22f, 0.30f, 0.26f};
         const Vec3 stripe{0.98f, 0.55f, 0.14f};
@@ -256,7 +257,17 @@ GymMap GymMap::build() {
             // Far pair: housings on the backstop (inner face Y = 75.5) behind the 50 m row, high up
             m.add_box({sx * kDiscFarLauncherX, 75.12f, kDiscFarLauncherZ - 0.05f}, {0.55f, 0.37f, 0.32f}, housing, 1.0f);
             m.add_box({sx * kDiscFarLauncherX, 74.82f, kDiscFarLauncherZ + 0.30f}, {0.56f, 0.06f, 0.03f}, stripe, 0.0f);
+            // Gantry posts on top of the side walls (walls are 5 m tall)
+            m.add_box({sx * 14.0f, kDiscGantryY, 5.0f + (kDiscGantryZ + 0.18f - 5.0f) * 0.5f},
+                      {0.18f, 0.18f, (kDiscGantryZ + 0.18f - 5.0f) * 0.5f}, housing * 0.85f, 0.0f);
         }
+        // Near centre: overhead gantry beam wall to wall + a hanging launcher, throwing downrange
+        m.add_box({0.0f, kDiscGantryY, kDiscGantryZ}, {14.2f, 0.16f, 0.16f}, housing * 0.9f, 0.0f);
+        m.add_box({0.0f, kDiscGantryY + 0.10f, kDiscNearCentreZ + 0.17f}, {0.42f, 0.32f, 0.26f}, housing, 1.0f);
+        m.add_box({0.0f, kDiscGantryY - 0.24f, kDiscNearCentreZ + 0.30f}, {0.43f, 0.03f, 0.06f}, stripe, 0.0f);
+        // Far centre: on the backstop centre line, a little higher than the far side launchers
+        m.add_box({0.0f, 75.12f, kDiscFarCentreZ - 0.05f}, {0.55f, 0.37f, 0.32f}, housing, 1.0f);
+        m.add_box({0.0f, 74.82f, kDiscFarCentreZ + 0.30f}, {0.56f, 0.06f, 0.03f}, stripe, 0.0f);
     }
 
     // Moving / Strafing targets (near, mid, far)

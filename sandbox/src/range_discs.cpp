@@ -10,14 +10,16 @@ static constexpr float kChipBurstS = 0.07f; // non-lethal hit spark duration
 
 const char* disc_launchers_name(DiscLaunchers l) {
     switch (l) {
-    case DiscLaunchers::Near: return "Near pair";
-    case DiscLaunchers::Far:  return "Far pair";
-    default:                  return "Both";
+    case DiscLaunchers::Near: return "Near set (3)";
+    case DiscLaunchers::Far:  return "Far set (3)";
+    default:                  return "Both (6)";
     }
 }
 
 Vec3 DiscThrower::launcher_pos(int launcher) {
     const int l = std::clamp(launcher, 0, kDiscLauncherCount - 1);
+    if (l == 4) return {0.0f, kDiscNearCentreY, kDiscNearCentreZ};
+    if (l == 5) return {0.0f, kDiscFarLauncherY, kDiscFarCentreZ};
     const float sx = (l & 1) ? 1.0f : -1.0f;
     if (launcher_is_far(l)) return {sx * kDiscFarLauncherX, kDiscFarLauncherY, kDiscFarLauncherZ};
     return {sx * kDiscLauncherX, kDiscLauncherY, kDiscLauncherZ};
@@ -26,7 +28,14 @@ Vec3 DiscThrower::launcher_pos(int launcher) {
 Vec3 DiscThrower::launch_velocity(int launcher, float speed, float angle_deg, float heading_deg) {
     const int l = std::clamp(launcher, 0, kDiscLauncherCount - 1);
     const float a  = angle_deg * kDegToRad;
-    // Near: straight across (+heading = downrange). Far: across, turned toward the shooter (-Y).
+    const float horiz_c = speed * std::cos(a);
+    if (launcher_is_centre(l)) {
+        // Centre: near throws downrange (+Y), far toward the shooter (-Y); +heading turns toward +X
+        const float hc = heading_deg * kDegToRad;
+        const float fwd = (l == 4) ? 1.0f : -1.0f;
+        return {horiz_c * std::sin(hc), fwd * horiz_c * std::cos(hc), speed * std::sin(a)};
+    }
+    // Near side: straight across (+heading = downrange). Far side: across, turned toward the shooter (-Y).
     const float base = launcher_is_far(l) ? -kDiscFarHeadingDeg : 0.0f;
     const float hd = (base + heading_deg) * kDegToRad;
     const float across = (l & 1) ? -1.0f : 1.0f; // left launchers throw toward +X
@@ -43,15 +52,25 @@ float DiscThrower::apex_z(Vec3 p0, Vec3 v0, float gravity) {
     return p0.z + v0.z * v0.z / (2.0f * std::max(0.1f, gravity));
 }
 
-int DiscThrower::launch_order(DiscLaunchers set, const int** out) {
-    static const int kNear[] = {0, 1};
-    static const int kFar[]  = {2, 3};
-    static const int kBoth[] = {0, 3, 1, 2}; // near / far alternate, and each pair alternates sides
+int DiscThrower::active_launchers(DiscLaunchers set, const int** out) {
+    static const int kNear[] = {0, 4, 1};
+    static const int kFar[]  = {2, 5, 3};
+    static const int kBoth[] = {0, 4, 1, 2, 5, 3};
     switch (set) {
-    case DiscLaunchers::Near: *out = kNear; return 2;
-    case DiscLaunchers::Far:  *out = kFar;  return 2;
-    default:                  *out = kBoth; return 4;
+    case DiscLaunchers::Near: *out = kNear; return 3;
+    case DiscLaunchers::Far:  *out = kFar;  return 3;
+    default:                  *out = kBoth; return 6;
     }
+}
+
+int DiscThrower::effective_max_in_flight() const {
+    if (cfg.max_in_flight <= 0) return active_launcher_count();
+    return std::clamp(cfg.max_in_flight, 1, kDiscMaxInFlight);
+}
+
+float DiscThrower::next_interval() {
+    const float j = std::max(0.0f, cfg.interval_jitter_s);
+    return std::max(kDiscMinIntervalS, cfg.launch_interval_s + rng_.range(-j, j));
 }
 
 float DiscThrower::clamped_radius() const { return std::clamp(cfg.radius, 0.08f, 1.0f); }
@@ -61,31 +80,30 @@ void DiscThrower::reset() {
     discs_.clear();
     shards_.clear();
     bursts_.clear();
-    relaunch_timers_.clear();
-    sim_time_     = 0.0f;
-    since_launch_ = 0.0f;
-    next_slot_    = 0;
-    // First disc leaves after the relaunch delay (a beat to get ready), not on frame 0
-    relaunch_timers_.push_back(std::max(0.05f, cfg.relaunch_delay_s));
+    sim_time_       = 0.0f;
+    since_last_end_ = 1e3f;
+    // Random start phases spread over one full (jittered) interval: the span is cut into one slot per
+    // launcher, slots are shuffled, and each launcher starts at a random point inside its slot (never at
+    // its edges), so no two launchers ever start in sync.
+    const float span = std::max(kDiscMinIntervalS, cfg.launch_interval_s + std::max(0.0f, cfg.interval_jitter_s));
+    int slot[kDiscLauncherCount];
+    for (int l = 0; l < kDiscLauncherCount; ++l) slot[l] = l;
+    for (int l = kDiscLauncherCount - 1; l > 0; --l) std::swap(slot[l], slot[rng_.range_int(0, l)]);
+    const float w = span / static_cast<float>(kDiscLauncherCount);
+    for (int l = 0; l < kDiscLauncherCount; ++l) {
+        launcher_timer_[l] = kDiscFirstLaunchS + (static_cast<float>(slot[l]) + rng_.range(0.15f, 0.85f)) * w;
+    }
 }
 
-void DiscThrower::launch_one() {
-    const int* order = nullptr;
-    const int n = launch_order(cfg.launchers, &order);
-    int launcher;
-    if (cfg.alternate_sides) {
-        launcher = order[next_slot_ % n];
-        next_slot_ = (next_slot_ + 1) % n;
-    } else {
-        launcher = order[rng_.range_int(0, n - 1)];
-    }
+void DiscThrower::launch_one(int launcher) {
     const float speed   = std::max(1.0f, cfg.launch_speed + rng_.range(-cfg.speed_spread, cfg.speed_spread));
     const float angle   = std::clamp(cfg.launch_angle_deg + rng_.range(-cfg.angle_spread_deg, cfg.angle_spread_deg), 5.0f, 85.0f);
-    const float heading = rng_.range(-cfg.heading_spread_deg, cfg.heading_spread_deg);
+    float heading = rng_.range(-cfg.heading_spread_deg, cfg.heading_spread_deg);
+    if (launcher_is_centre(launcher)) heading += rng_.range(-kDiscCentreFanDeg, kDiscCentreFanDeg);
 
     ClayDisc d{};
     d.launcher   = launcher;
-    d.side       = launcher & 1;
+    d.side       = launcher_side(launcher);
     d.launch_pos = launcher_pos(launcher);
     d.launch_vel = launch_velocity(launcher, speed, angle, heading);
     d.pos        = d.launch_pos;
@@ -95,13 +113,12 @@ void DiscThrower::launch_one() {
     d.hp         = d.max_hp;
     discs_.push_back(d);
     stats.launched++;
-    since_launch_ = 0.0f;
 }
 
 void DiscThrower::step(float dt) {
     if (dt <= 0.0f) return;
-    sim_time_     += dt;
-    since_launch_ += dt;
+    sim_time_       += dt;
+    since_last_end_ += dt;
     const float g = std::clamp(cfg.gravity, 0.5f, 40.0f);
 
     // Shard debris (visual only): tumble + gravity, retire before it could reach dummy height
@@ -127,11 +144,14 @@ void DiscThrower::step(float dt) {
         const Vec3 p = ballistic_position(d.launch_pos, d.launch_vel, g, d.age);
         const float vz = d.launch_vel.z - g * d.age;
         const bool below = vz < 0.0f && p.z < floor_z;
-        const bool walled = std::fabs(p.x) > kDiscMaxAbsX || p.y < 13.0f || p.y > 75.0f;
+        // Wall: retire when the disc edge reaches the wall it is flying toward (a big disc can start overlapping
+        // the wall it is thrown away from)
+        const bool walled = (std::fabs(p.x) + clamped_radius() > kDiscMaxAbsX && p.x * d.launch_vel.x > 0.0f) ||
+                            p.y < 13.0f || p.y > 75.0f;
         if (below || walled || d.age > kDiscMaxFlightS) {
             stats.misses++; // damaged-but-unbroken discs count as misses too
             stats.streak = 0;
-            relaunch_timers_.push_back(std::max(0.0f, cfg.relaunch_delay_s));
+            since_last_end_ = 0.0f;
             discs_.erase(discs_.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
         }
@@ -139,20 +159,27 @@ void DiscThrower::step(float dt) {
         ++i;
     }
 
-    for (auto& t : relaunch_timers_) t -= dt;
-    relaunch_timers_.erase(std::remove_if(relaunch_timers_.begin(), relaunch_timers_.end(),
-                                          [](float t) { return t <= 0.0f; }),
-                           relaunch_timers_.end());
-
     if (!cfg.enabled) {
         // Disabled: no launches; anything airborne is cleared so the range is empty
         discs_.clear();
         return;
     }
-    const int max_air = std::clamp(cfg.max_in_flight, 1, kDiscMaxInFlight);
-    const int busy = static_cast<int>(discs_.size() + relaunch_timers_.size());
-    if (busy < max_air && since_launch_ >= std::max(0.1f, cfg.launch_interval_s)) {
-        launch_one();
+    // Independent launchers: each counts down its own jittered interval. A due launcher fires when the
+    // in-flight cap has room (and, right after a disc ended at the cap, once the relaunch delay passed);
+    // otherwise it stays due and fires as soon as a slot frees.
+    const int* act = nullptr;
+    const int n = active_launchers(cfg.launchers, &act);
+    const int cap = effective_max_in_flight();
+    for (int k = 0; k < n; ++k) {
+        const int l = act[k];
+        launcher_timer_[l] -= dt;
+        if (launcher_timer_[l] > 0.0f) continue;
+        if (static_cast<int>(discs_.size()) >= cap) continue;
+        const bool was_full = static_cast<int>(discs_.size()) + 1 >= cap;
+        if (was_full && since_last_end_ < std::max(0.0f, cfg.relaunch_delay_s)) continue;
+        launch_one(l);
+        // Next interval counts from now; only the sub-frame overshoot is carried (a wait at the cap is not)
+        launcher_timer_[l] = std::max(kDiscMinIntervalS, next_interval() + std::max(launcher_timer_[l], -dt));
     }
 }
 
@@ -234,7 +261,7 @@ void DiscThrower::break_disc(int index, Vec3 shooter_pos) {
     stats.best_streak = std::max(stats.best_streak, stats.streak);
     stats.last_break_dist_m = length(d.pos - shooter_pos);
     stats.last_break_air_s  = d.age;
-    relaunch_timers_.push_back(std::max(0.0f, cfg.relaunch_delay_s));
+    since_last_end_ = 0.0f;
 
     bursts_.push_back({d.pos, kBurstS, kBurstS, 1.0f});
     // Shatter: 10 shards fan out radially in the disc plane plus some carry-on momentum (sizes scale with the disc)

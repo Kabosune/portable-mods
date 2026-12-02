@@ -113,14 +113,14 @@ struct SandboxSettings {
     float range_disc_speed           = 14.5f;  // m/s
     float range_disc_angle_deg       = 50.0f;
     float range_disc_gravity         = 9.81f;
-    float range_disc_radius          = 0.30f;  // m
-    float range_disc_interval_s      = 1.2f;
+    float range_disc_radius          = 0.32f;  // m
+    float range_disc_interval_s      = 3.5f;   // per launcher (each launcher runs its own timer)
+    float range_disc_interval_jitter = 1.5f;   // +/- s per throw
     float range_disc_relaunch_s      = 0.6f;
     float range_disc_angle_spread    = 6.0f;   // +/- deg
     float range_disc_speed_spread    = 1.2f;   // +/- m/s
     float range_disc_heading_spread  = 8.0f;   // +/- deg
-    int   range_disc_max_in_flight   = 1;      // 1..3
-    bool  range_disc_alternate       = true;
+    int   range_disc_max_in_flight   = 0;      // 0 = Auto (one per active launcher), else 1..6
     int   range_disc_launchers       = 2;      // 0 near pair, 1 far pair, 2 both
     float range_disc_hp              = 75.0f;  // Disc HP (kDiscDefaultHp; own value, not the dummies' HP)
     int   drill_type           = 0;      // 0 Static Grid, 1 Smooth Track, 2 Vertical Ladder
@@ -141,7 +141,9 @@ struct SandboxSettings {
 // Settings file revision (ini key settings_rev). Rev 1 = no key. Rev 2 changed two defaults:
 // sniper damage 60 -> 75 and Disc HP 50 -> 75. Loading a rev-1 ini moves a value that still equals the
 // old default to the new one (it was never a player choice); anything saved by rev 2+ is kept as-is.
-constexpr int kSandboxSettingsRevision = 2;
+// Rev 3: disc size 0.30 -> 0.32 m and independent launcher timers (per-launcher interval 1.2 -> 3.5 s,
+// Max discs in flight 1 -> Auto); old defaults move the same way.
+constexpr int kSandboxSettingsRevision = 3;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);
