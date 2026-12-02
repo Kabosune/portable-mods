@@ -1362,6 +1362,59 @@ static void test_look_edge_turn(void) {
     CHECK(o->look_edge == 0 && o->look_dx == 0.0f, "Lifting stops edge-turn");
 }
 
+static void test_weapon_switch_and_hud_toggle(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+
+    int wpn = find_btn(&ctx, TC_ACTION_WEAPON_NEXT);
+    CHECK(wpn >= 0, "FPS Two-Thumb preset includes Weapon Next button");
+    CHECK(ctx.eff.buttons[wpn].pos[0] > 0.80f && ctx.eff.buttons[wpn].pos[1] < 0.35f,
+          "Two-Thumb Weapon button sits in upper-right clear of center sightline");
+    CHECK(strcmp(tc_action_name(TC_ACTION_WEAPON_NEXT), "Weapon Next") == 0, "Weapon Next action name");
+    CHECK(strcmp(tc_action_name(TC_ACTION_WEAPON_PREV), "Weapon Prev") == 0, "Weapon Prev action name");
+    CHECK(strcmp(tc_action_name(TC_ACTION_HUD_TOGGLE), "HUD") == 0, "HUD Toggle action name");
+
+    /* Tapping Weapon claims the touch (does not leak to look pad) and fires a 1-frame press edge */
+    const float wx = ctx.eff.buttons[wpn].pos[0];
+    const float wy = ctx.eff.buttons[wpn].pos[1];
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 71, wx, wy) == TC_CLAIM_BUTTON, "Weapon button claims touch");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 71, wx + 0.03f, wy);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->just_pressed[TC_ACTION_WEAPON_NEXT] && o->held[TC_ACTION_WEAPON_NEXT] &&
+              approx(o->look_dx, 0.0f, 1e-6f) && approx(o->look_dy, 0.0f, 1e-6f),
+          "Weapon tap triggers rising edge without moving look camera");
+    tc_touch(&ctx, TC_TOUCH_UP, 71, wx, wy);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->just_pressed[TC_ACTION_WEAPON_NEXT] && o->just_released[TC_ACTION_WEAPON_NEXT],
+          "Weapon edge clears on release");
+
+    /* Claw preset also has Weapon Next clear of upper-right Jump/Crouch and lower-right Fire */
+    tc_set_preset(&ctx, TC_PRESET_FPS_CLAW);
+    int cwpn = find_btn(&ctx, TC_ACTION_WEAPON_NEXT);
+    CHECK(cwpn >= 0 && ctx.eff.buttons[cwpn].pos[0] > 0.80f &&
+              ctx.eff.buttons[cwpn].pos[1] > 0.35f && ctx.eff.buttons[cwpn].pos[1] < 0.62f,
+          "FPS Claw preset includes Weapon Next button in open mid-right slot");
+
+    /* Host-added HUD toggle action fires edge cleanly */
+    tc_button_cfg_t hud;
+    tc_button_cfg_defaults(&hud);
+    hud.action = TC_ACTION_HUD_TOGGLE;
+    hud.shape  = TC_SHAPE_RRECT;
+    hud.pos[0] = 0.55f;
+    hud.pos[1] = 0.05f;
+    hud.half_w = 0.06f;
+    hud.radius = 0.032f;
+    int hidx = tc_layout_add_button(&ctx.layout, &hud);
+    tc_rebuild(&ctx);
+    CHECK(hidx >= 0, "Added HUD toggle button");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 72, ctx.eff.buttons[hidx].pos[0], ctx.eff.buttons[hidx].pos[1]) == TC_CLAIM_BUTTON,
+          "HUD toggle claims touch");
+    o = tc_update(&ctx, DT);
+    CHECK(o->just_pressed[TC_ACTION_HUD_TOGGLE] != 0, "HUD toggle emits rising edge");
+    tc_touch(&ctx, TC_TOUCH_UP, 72, 0.55f, 0.05f);
+    tc_update(&ctx, DT);
+}
+
 int main(void) {
     test_multitouch_isolation();
     test_stick_math();
@@ -1384,11 +1437,12 @@ int main(void) {
     test_look_accel_curve();
     test_look_accel_frame_rate();
     test_look_edge_turn();
+    test_weapon_switch_and_hud_toggle();
 
     if (g_failures > 0) {
         fprintf(stderr, "touch_controls tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("touch_controls tests: ALL PASSED (21 suites)\n");
+    printf("touch_controls tests: ALL PASSED (22 suites)\n");
     return 0;
 }

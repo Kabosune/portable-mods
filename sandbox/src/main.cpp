@@ -397,6 +397,7 @@ int main(int argc, char** argv) {
     if (cli.touch_ui) {
         app.touch_controls_enabled = true;
         app.mobile_ui_mode         = true;
+        app.hud_expanded           = false;
     }
     app.input.gamepads_disabled = cli.no_gamepad;
     if (!app.init(fpv_data_dir)) {
@@ -841,6 +842,10 @@ int main(int argc, char** argv) {
                 if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.fpv.overlay_wants_input()) {
                     if (key == SDLK_F1) {
                         app.show_hud = !app.show_hud;
+                        continue;
+                    }
+                    if (key == SDLK_H) {
+                        app.hud_expanded = !app.hud_expanded;
                         continue;
                     }
                     if (key == SDLK_F) {

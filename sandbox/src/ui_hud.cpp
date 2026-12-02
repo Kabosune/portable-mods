@@ -320,28 +320,123 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     const float w = static_cast<float>(win_w);
     const float h = static_cast<float>(win_h);
     const float aspect = w / std::max(1.0f, h);
+    ImFont* font = ImGui::GetFont();
+    const float base_fs = ImGui::GetFontSize();
+    const float lh = ImGui::GetTextLineHeight();
+    const float s  = std::max(1.0f, app.ui_layout_scale);
+    const float safe_l = app.touch_controls_enabled ? app.touch.ctx().settings.safe_left * w : 0.0f;
+    const float safe_r = app.touch_controls_enabled ? app.touch.ctx().settings.safe_right * w : 0.0f;
+    const float safe_t = app.touch_controls_enabled ? app.touch.ctx().settings.safe_top * h : 0.0f;
+    const float safe_b = app.touch_controls_enabled ? app.touch.ctx().settings.safe_bottom * h : 0.0f;
 
-    // 1. Top-left compact status bar (centered under the touch pills when touch controls are on)
-    float touch_status_bottom = 0.0f;
-    {
-        char line1[192];
-        if (!app.fpv_mode) {
-            if (app.touch_controls_enabled) {
-                std::snprintf(line1, sizeof(line1), "FPS | %s | %s | %s | %.0f FPS",
+    // Touch HUD placement: Two-Thumb has a wide-open top corner on the move-stick side, keeping
+    // the entire center sightline clear even when expanded. Claw / FPV place expanded cards high
+    // under the top pills so they stay clear of upper-corner Fire/Jump/Arm/FltMode controls.
+    const bool touch_corner_hud = app.touch_controls_enabled && !app.fpv_mode &&
+                                  app.touch.active_preset() == TC_PRESET_FPS_TWO_THUMB;
+    const bool corner_on_right  = app.touch_controls_enabled && app.touch.left_handed();
+    const float corner_margin   = 10.0f * s;
+    float corner_x0 = safe_l + corner_margin;
+    float corner_max_w = std::max(180.0f, w * 0.30f);
+    if (touch_corner_hud) {
+        if (!corner_on_right) {
+            corner_x0 = safe_l + corner_margin;
+            const float pills_l = app.touch.top_pills_left_x();
+            if (pills_l > corner_x0 + 120.0f) {
+                corner_max_w = std::min(w * 0.34f, pills_l - corner_x0 - 8.0f * s);
+            }
+        } else {
+            const float pills_r = app.touch.top_pills_right_x();
+            const float right_edge = w - safe_r - corner_margin;
+            if (right_edge > pills_r + 120.0f) {
+                corner_max_w = std::min(w * 0.34f, right_edge - pills_r - 8.0f * s);
+            }
+        }
+    }
+
+    auto fit_font_size = [&](const char* text, float want_fs, float max_text_w) -> float {
+        const ImVec2 ts = font->CalcTextSizeA(want_fs, FLT_MAX, 0.0f, text);
+        if (ts.x > max_text_w && ts.x > 1.0f) {
+            return std::max(10.0f, want_fs * (max_text_w / ts.x));
+        }
+        return want_fs;
+    };
+
+    // 1. Top status banner (collapsible: hidden by default on touch; compact 1-line chip on desktop when collapsed)
+    float center_top_bottom = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() : 0.0f;
+    float corner_bottom     = safe_t + corner_margin;
+    if (app.touch_controls_enabled) {
+        if (app.hud_expanded) {
+            char status_line[192];
+            if (!app.fpv_mode) {
+                std::snprintf(status_line, sizeof(status_line), "%s | %s | %s | %.0f FPS",
                               qm_preset_name(app.qm_preset),
-                              app.fa_force_original_aim ? "Off (original)" : fa_preset_name(app.fa_bank.cfg.preset),
-                              weapon_name(app.current_weapon),
+                              app.fa_force_original_aim ? "Original" : fa_preset_name(app.fa_bank.cfg.preset),
+                              weapon_short_name(app.current_weapon),
                               app.fps_smoothed);
             } else {
-                std::snprintf(line1, sizeof(line1), "MODE: FPS  |  Move: %s  |  Aim: %s  |  [%d] %s %s %.0f RPM  |  %.0f FPS",
-                              qm_preset_name(app.qm_preset),
-                              app.fa_force_original_aim ? "Off (original)" : fa_preset_name(app.fa_bank.cfg.preset),
-                              static_cast<int>(app.current_weapon) + 1,
-                              weapon_name(app.current_weapon),
-                              app.weapon().auto_fire ? "AUTO" : "SEMI",
-                              app.weapon().rpm,
+                const char* cam_str = (app.fpv_cam_view == FpvCamView::Fpv) ? "FPV"
+                                    : (app.fpv_cam_view == FpvCamView::Chase) ? "Chase" : "LOS";
+                std::snprintf(status_line, sizeof(status_line), "FPV (%s) | %s | %.0f FPS",
+                              cam_str,
+                              (app.fpv.frame().flags & FPV_DRONE_ARMED) ? "ARMED" : "DISARMED",
                               app.fps_smoothed);
             }
+            const float pad_x = 9.0f * s;
+            const float pad_y = 5.0f * s;
+            const float max_bw = touch_corner_hud ? corner_max_w : std::max(220.0f, w * 0.44f);
+            const float fs = fit_font_size(status_line, std::max(11.0f, base_fs * 0.78f), std::max(40.0f, max_bw - 2.0f * pad_x));
+            const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, status_line);
+            const float box_w = std::min(max_bw, ts.x + 2.0f * pad_x);
+            const float box_h = ts.y + 2.0f * pad_y;
+            ImVec2 p0{};
+            if (touch_corner_hud) {
+                const float x = corner_on_right ? (w - safe_r - corner_margin - box_w) : corner_x0;
+                p0 = ImVec2(x, safe_t + corner_margin);
+            } else {
+                p0 = ImVec2((w - box_w) * 0.5f, center_top_bottom + 6.0f * s);
+            }
+            const ImVec2 p1(p0.x + box_w, p0.y + box_h);
+            dl->AddRectFilled(p0, p1, IM_COL32(14, 18, 24, 188), 6.0f);
+            dl->AddRect(p0, p1, IM_COL32(90, 120, 155, 155), 6.0f);
+            dl->AddText(font, fs, ImVec2(p0.x + pad_x, p0.y + pad_y), IM_COL32(238, 244, 252, 255), status_line);
+            if (touch_corner_hud) corner_bottom = p1.y;
+            else                  center_top_bottom = p1.y;
+        }
+    } else if (!app.hud_expanded) {
+        // Desktop collapsed mode: unobtrusive 1-line corner chip
+        char chip[160];
+        if (!app.fpv_mode) {
+            std::snprintf(chip, sizeof(chip), "[%d] %s  |  %.0f FPS  |  H: HUD+",
+                          static_cast<int>(app.current_weapon) + 1,
+                          weapon_short_name(app.current_weapon),
+                          app.fps_smoothed);
+        } else {
+            const char* cam_str = (app.fpv_cam_view == FpvCamView::Fpv) ? "FPV"
+                                : (app.fpv_cam_view == FpvCamView::Chase) ? "Chase" : "LOS";
+            std::snprintf(chip, sizeof(chip), "FPV (%s)  |  %s  |  %.0f FPS  |  H: HUD+",
+                          cam_str,
+                          (app.fpv.frame().flags & FPV_DRONE_ARMED) ? "ARMED" : "DISARMED",
+                          app.fps_smoothed);
+        }
+        const ImVec2 ts = ImGui::CalcTextSize(chip);
+        const ImVec2 p0(14.0f, 14.0f);
+        const ImVec2 p1(p0.x + ts.x + 20.0f, p0.y + ts.y + 12.0f);
+        dl->AddRectFilled(p0, p1, IM_COL32(14, 18, 24, 175), 6.0f);
+        dl->AddRect(p0, p1, IM_COL32(90, 120, 155, 145), 6.0f);
+        dl->AddText(ImVec2(p0.x + 10.0f, p0.y + 6.0f), IM_COL32(226, 236, 248, 245), chip);
+    } else {
+        // Desktop expanded mode: top-left 2-line status banner
+        char line1[192];
+        if (!app.fpv_mode) {
+            std::snprintf(line1, sizeof(line1), "MODE: FPS  |  Move: %s  |  Aim: %s  |  [%d] %s %s %.0f RPM  |  %.0f FPS",
+                          qm_preset_name(app.qm_preset),
+                          app.fa_force_original_aim ? "Off (original)" : fa_preset_name(app.fa_bank.cfg.preset),
+                          static_cast<int>(app.current_weapon) + 1,
+                          weapon_name(app.current_weapon),
+                          app.weapon().auto_fire ? "AUTO" : "SEMI",
+                          app.weapon().rpm,
+                          app.fps_smoothed);
         } else {
             const char* cam_str = (app.fpv_cam_view == FpvCamView::Fpv) ? "FPV"
                                 : (app.fpv_cam_view == FpvCamView::Chase) ? "Chase" : "LOS";
@@ -351,12 +446,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           app.fps_smoothed);
         }
         char line2[200];
-        if (app.touch_controls_enabled) {
-            std::snprintf(line2, sizeof(line2),
-                          app.fpv_mode
-                              ? "Touch Mode-2 Gimbals  |  Tap MENU for Settings  |  Tap ARM to fly"
-                              : "Left Stick: Move  |  Right Drag: Look  |  Tap MENU for Settings");
-        } else if (app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open) {
+        if (app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open) {
             const char* ctrl_mode = app.controller_ui_focus
                 ? "Select/View: Controller -> UI"
                 : (app.controller_bypasses_menu ? "Select/View: Controller -> Game" : "Select/View: UI Focus");
@@ -365,40 +455,37 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           ctrl_mode);
         } else if (app.fpv_mode) {
             std::snprintf(line2, sizeof(line2),
-                          "Enter: Arm | W/S: Hover | A/D: Yaw | Arrows: Pitch/Roll | R: Reset Drone | V: Cam | F: FPS | F11: Full");
+                          "Enter: Arm | W/S: Hover | A/D: Yaw | Arrows: Pitch/Roll | R: Reset | V: Cam | F: FPS | H: Compact");
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Tuning UI  |  1-4 or D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  F1: HUD");
+                          "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  H: Compact  |  F1: HUD");
         }
-        // Touch overlay: centered just below the Reset / Mode / Menu pills (free of every preset's buttons)
-        const float max_box_w = app.touch_controls_enabled ? std::max(220.0f, w * 0.42f) : (w - 28.0f);
-        const float box_w = std::min(max_box_w, std::max(ImGui::CalcTextSize(line1).x, ImGui::CalcTextSize(line2).x) + 24.0f);
-        const ImVec2 p0 = app.touch_controls_enabled
-            ? ImVec2((w - box_w) * 0.5f, app.touch.top_pills_bottom_y() + 8.0f * std::max(1.0f, app.ui_layout_scale))
-            : ImVec2(14.0f, 14.0f);
-        touch_status_bottom = p0.y + ImGui::GetTextLineHeight() * 2.0f + 22.0f;
-        const ImVec2 p1(p0.x + box_w, p0.y + ImGui::GetTextLineHeight() * 2.0f + 22.0f);
+        const float box_w = std::min(w - 28.0f, std::max(ImGui::CalcTextSize(line1).x, ImGui::CalcTextSize(line2).x) + 24.0f);
+        const ImVec2 p0(14.0f, 14.0f);
+        const ImVec2 p1(p0.x + box_w, p0.y + lh * 2.0f + 22.0f);
         dl->AddRectFilled(p0, p1, IM_COL32(14, 18, 24, 195), 6.0f);
         dl->AddRect(p0, p1, IM_COL32(90, 120, 155, 165), 6.0f);
         dl->PushClipRect(p0, p1, true);
         dl->AddText(ImVec2(p0.x + 12.0f, p0.y + 8.0f), IM_COL32(238, 244, 252, 255), line1);
-        dl->AddText(ImVec2(p0.x + 12.0f, p0.y + 12.0f + ImGui::GetTextLineHeight()), IM_COL32(170, 190, 212, 235), line2);
+        dl->AddText(ImVec2(p0.x + 12.0f, p0.y + 12.0f + lh), IM_COL32(170, 190, 212, 235), line2);
         dl->PopClipRect();
     }
 
     if (!app.fpv_mode) {
-        // 1b. Top-right Aiming Range stats badge (offset below top touch pills when touch overlay is active)
-        float badge_bottom = app.touch_controls_enabled ? touch_status_bottom : 0.0f;
+        // 1b. Aiming Range stats badge (collapsible via HUD pill / H key; placed in open corner away from crosshair)
         const DummyStats ds = app.dummies.aggregate_stats();
         const bool show_dummy_stats = app.dummies.cfg.enabled && !app.drill.active() &&
                                       (ds.total_hits() > 0 || app.last_teleport == TeleportId::AimingRange);
-        if (app.aim_stats.shots_fired > 0 || app.last_teleport == TeleportId::AimingRange) {
+        const bool show_range_badge = app.hud_expanded && !app.drill.active() &&
+                                      !app.adv_trainer.active() && !app.duel.active() &&
+                                      (app.aim_stats.shots_fired > 0 || app.last_teleport == TeleportId::AimingRange);
+        if (show_range_badge) {
             char st[5][128];
             int n = 0;
-            std::snprintf(st[n++], sizeof(st[0]), "AIM RANGE  |  Acc: %5.1f%%  |  %s", app.aim_stats.accuracy_pct(),
-                          weapon_name(app.current_weapon));
+            std::snprintf(st[n++], sizeof(st[0]), "AIM RANGE | Acc %5.1f%% | %s", app.aim_stats.accuracy_pct(),
+                          weapon_short_name(app.current_weapon));
             if (app.aim_stats.pellets_fired > app.aim_stats.shots_fired) {
-                std::snprintf(st[n++], sizeof(st[0]), "Hits: %d / %d  |  Pellets: %d/%d (%.0f%%)  |  Streak: %d",
+                std::snprintf(st[n++], sizeof(st[0]), "Hits %d/%d | Pellets %d/%d (%.0f%%) | Strk %d",
                               app.aim_stats.target_hits,
                               app.aim_stats.shots_fired,
                               app.aim_stats.pellets_hit,
@@ -406,7 +493,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                               app.aim_stats.pellet_hit_pct(),
                               app.aim_stats.current_streak);
             } else {
-                std::snprintf(st[n++], sizeof(st[0]), "Hits: %d / %d  |  Streak: %d (Best %d)",
+                std::snprintf(st[n++], sizeof(st[0]), "Hits %d/%d | Streak %d (Best %d)",
                               app.aim_stats.target_hits,
                               app.aim_stats.shots_fired,
                               app.aim_stats.current_streak,
@@ -414,40 +501,61 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             }
             const DiscStats& dst = app.discs.stats;
             if (app.discs_active() && dst.launched > 0) {
-                std::snprintf(st[n++], sizeof(st[0]), "Discs  Broken %d / %d (%.0f%%) | Hits %d | Streak %d (Best %d)",
-                              dst.breaks, dst.breaks + dst.misses, dst.break_pct(), dst.hits, dst.streak, dst.best_streak);
+                std::snprintf(st[n++], sizeof(st[0]), "Discs %d/%d (%.0f%%) | Hits %d | Best %d",
+                              dst.breaks, dst.breaks + dst.misses, dst.break_pct(), dst.hits, dst.best_streak);
             }
             if (show_dummy_stats) {
-                std::snprintf(st[n++], sizeof(st[0]), "Dummy  Head %d | Upper %d | Limbs %d | HS %.0f%%",
+                std::snprintf(st[n++], sizeof(st[0]), "Dummy H:%d U:%d L:%d | HS %.0f%%",
                               ds.zone_hits[0], ds.zone_hits[1], ds.zone_hits[2], ds.headshot_pct());
                 if (app.dummies.cfg.hp_enabled) {
                     const int li = app.last_hit_dummy;
                     const float hp = (li >= 0 && li < static_cast<int>(app.dummies.dummies.size()))
                         ? app.dummies.dummies[static_cast<size_t>(li)].hp() : app.dummies.cfg.max_hp;
-                    std::snprintf(st[n++], sizeof(st[0]), "Kills %d | TTK %.0f ms (Best %.0f) | HP %.0f",
+                    std::snprintf(st[n++], sizeof(st[0]), "Kills %d | TTK %.0fms (Best %.0f) | HP %.0f",
                                   ds.kills, app.last_dummy_ttk_s * 1000.0f, ds.best_ttk_s * 1000.0f, hp);
                 }
             }
+            const float pad_x = app.touch_controls_enabled ? 9.0f * s : 12.0f;
+            const float pad_y = app.touch_controls_enabled ? 6.0f * s : 8.0f;
+            const float row_gap = app.touch_controls_enabled ? 2.5f * s : 4.0f;
+            const float max_bw = touch_corner_hud ? corner_max_w
+                               : (app.touch_controls_enabled ? std::max(220.0f, w * 0.44f) : std::max(260.0f, w * 0.42f));
+            float fs = app.touch_controls_enabled ? std::max(10.5f, base_fs * 0.74f) : base_fs;
+            for (int i = 0; i < n; ++i) {
+                fs = std::min(fs, fit_font_size(st[i], fs, std::max(40.0f, max_bw - 2.0f * pad_x)));
+            }
             float tw = 0.0f;
-            for (int i = 0; i < n; ++i) tw = std::max(tw, ImGui::CalcTextSize(st[i]).x);
-            const float sw = tw + 24.0f;
-            const float s  = std::max(1.0f, app.ui_layout_scale);
-            const float lh = ImGui::GetTextLineHeight();
-            const float top_y = app.touch_controls_enabled ? (touch_status_bottom + 8.0f * s) : 14.0f;
-            const ImVec2 sp0 = app.touch_controls_enabled ? ImVec2((w - sw) * 0.5f, top_y) : ImVec2(w - sw - 14.0f, top_y);
-            const ImVec2 sp1(sp0.x + sw, top_y + lh * static_cast<float>(n) + 4.0f * static_cast<float>(n - 1) + 18.0f);
-            dl->AddRectFilled(sp0, sp1, IM_COL32(14, 18, 24, 195), 6.0f);
-            dl->AddRect(sp0, sp1, IM_COL32(130, 165, 110, 175), 6.0f);
+            float line_h = fs * 1.15f;
+            for (int i = 0; i < n; ++i) {
+                const ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, st[i]);
+                tw = std::max(tw, sz.x);
+                line_h = std::max(line_h, sz.y);
+            }
+            const float sw = std::min(max_bw, tw + 2.0f * pad_x);
+            const float sh = line_h * static_cast<float>(n) + row_gap * static_cast<float>(n - 1) + 2.0f * pad_y;
+            ImVec2 sp0{};
+            if (touch_corner_hud) {
+                const float x = corner_on_right ? (w - safe_r - corner_margin - sw) : corner_x0;
+                sp0 = ImVec2(x, corner_bottom + 6.0f * s);
+            } else if (app.touch_controls_enabled) {
+                sp0 = ImVec2((w - sw) * 0.5f, center_top_bottom + 6.0f * s);
+            } else {
+                sp0 = ImVec2(w - sw - 14.0f, 14.0f);
+            }
+            const ImVec2 sp1(sp0.x + sw, sp0.y + sh);
+            dl->AddRectFilled(sp0, sp1, IM_COL32(14, 18, 24, 188), 6.0f);
+            dl->AddRect(sp0, sp1, IM_COL32(130, 165, 110, 165), 6.0f);
             for (int i = 0; i < n; ++i) {
                 const ImU32 col = (i == 0) ? IM_COL32(230, 252, 212, 255)
                                 : (i == 1) ? IM_COL32(182, 214, 192, 235)
                                            : IM_COL32(255, 206, 150, 240);
-                dl->AddText(ImVec2(sp0.x + 12.0f, sp0.y + 8.0f + static_cast<float>(i) * (lh + 4.0f)), col, st[i]);
+                dl->AddText(font, fs, ImVec2(sp0.x + pad_x, sp0.y + pad_y + static_cast<float>(i) * (line_h + row_gap)), col, st[i]);
             }
-            badge_bottom = sp1.y;
+            if (touch_corner_hud)            corner_bottom = sp1.y;
+            else if (app.touch_controls_enabled) center_top_bottom = sp1.y;
         }
 
-        // 1c. Drill HUD: countdown / time left / live metrics (top-center; below the badges on touch)
+        // 1c. Drill HUD: countdown / time left / live metrics (top-center; directly under top pills on touch)
         if (app.drill.active()) {
             const DrillMetrics& m = app.drill.metrics();
             char d1[128];
@@ -470,10 +578,10 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                 std::snprintf(d2, sizeof(d2), "Kills %d  |  Acc %5.1f%%  |  TTT %.0f ms  |  Score %d",
                               m.kills, m.accuracy_pct(), m.mean_ttt_ms(), drill_score(app.drill.config().type, m));
             }
-            const float lh = ImGui::GetTextLineHeight();
-            const float bw = std::max(ImGui::CalcTextSize(d1).x, ImGui::CalcTextSize(d2).x) + 28.0f;
-            const float s  = std::max(1.0f, app.ui_layout_scale);
-            const float y0 = std::max(touch_status_bottom, badge_bottom) + 8.0f * s;
+            const float bw = std::min(w - 28.0f, std::max(ImGui::CalcTextSize(d1).x, ImGui::CalcTextSize(d2).x) + 28.0f);
+            const float y0 = app.touch_controls_enabled
+                ? (center_top_bottom + 8.0f * s)
+                : (app.hud_expanded ? 76.0f : 14.0f);
             const ImVec2 p0((w - bw) * 0.5f, y0);
             const ImVec2 p1(p0.x + bw, y0 + lh * 2.0f + 22.0f);
             dl->AddRectFilled(p0, p1, IM_COL32(20, 14, 30, 215), 6.0f);
@@ -576,61 +684,116 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             }
         }
 
-        // Last shot telemetry toast
-        if (!app.last_hit_text.empty()) {
-            const float tw = std::max(230.0f, ImGui::CalcTextSize(app.last_hit_text.c_str()).x + 24.0f);
-            const ImVec2 tp(w * 0.5f - tw * 0.5f, h - 134.0f);
-            dl->AddRectFilled(tp, ImVec2(tp.x + tw, tp.y + 24.0f), IM_COL32(16, 20, 26, 175), 4.0f);
-            dl->AddText(ImVec2(tp.x + 12.0f, tp.y + 4.0f), IM_COL32(255, 224, 120, 255), app.last_hit_text.c_str());
-        }
-
-        // 4. Bottom-center Quake Speedometer (hidden behind a full scope view)
+        // 4. Bottom-center Quake Speedometer (font-scaled for high-DPI; compact when touch HUD is collapsed)
+        float speedo_top_y = h - safe_b - 14.0f * s;
         if (!scoped) {
-            const float box_w = 340.0f;
-            const float box_h = 84.0f;
-            const ImVec2 p0(w * 0.5f - box_w * 0.5f, h - box_h - 18.0f);
-            const ImVec2 p1(p0.x + box_w, p0.y + box_h);
-            dl->AddRectFilled(p0, p1, IM_COL32(14, 18, 24, 205), 8.0f);
-            dl->AddRect(p0, p1, IM_COL32(90, 125, 165, 180), 8.0f);
-
+            const bool compact_speedo = app.touch_controls_enabled && !app.hud_expanded;
             const float spd_mps = app.qm_state.horiz_speed * app.qm_speed_scale;
             const float spd_ups = spd_mps * kMpsToUps;
             const float pk_mps  = app.qm_state.peak_speed * app.qm_speed_scale;
             const float slope_deg = std::acos(std::clamp(app.player_char.slope_normal.z, -1.0f, 1.0f)) * kRadToDeg;
 
             char spd_line[128];
-            std::snprintf(spd_line, sizeof(spd_line), "%5.2f m/s   (%4.0f UPS)   Peak: %.1f",
-                          spd_mps, spd_ups, pk_mps);
-            dl->AddText(ImVec2(p0.x + 14.0f, p0.y + 10.0f), IM_COL32(245, 250, 255, 255), spd_line);
+            if (compact_speedo) {
+                std::snprintf(spd_line, sizeof(spd_line), "%4.1f m/s (%4.0f UPS) | Pk %.1f", spd_mps, spd_ups, pk_mps);
+            } else {
+                std::snprintf(spd_line, sizeof(spd_line), "%5.2f m/s (%4.0f UPS) | Peak %.1f", spd_mps, spd_ups, pk_mps);
+            }
+            char state_line[128] = "";
+            if (!compact_speedo) {
+                std::snprintf(state_line, sizeof(state_line), "State: %-6s | %s | Slope %4.1f deg",
+                              qm_mode_name(app.qm_state.mode),
+                              app.player_char.on_ground ? "GROUND" : "AIR",
+                              slope_deg);
+            }
 
-            char state_line[128];
-            std::snprintf(state_line, sizeof(state_line), "State: %-6s | Ground: %s | Slope: %4.1f deg",
-                          qm_mode_name(app.qm_state.mode),
-                          app.player_char.on_ground ? "YES" : "AIR",
-                          slope_deg);
-            dl->AddText(ImVec2(p0.x + 14.0f, p0.y + 30.0f), IM_COL32(175, 205, 232, 240), state_line);
+            const float pad_x = app.touch_controls_enabled ? 9.0f * s : 12.0f;
+            const float pad_y = app.touch_controls_enabled ? 5.0f * s : 8.0f;
+            const float gap_y = app.touch_controls_enabled ? 3.0f * s : 4.0f;
+            // On touch, stay strictly inside the open gap between the left move stick and Dash button
+            const float max_box_w = app.touch_controls_enabled ? std::max(210.0f, w * 0.275f) : std::max(320.0f, w * 0.40f);
+            const float want_fs = app.touch_controls_enabled ? std::max(10.5f, base_fs * (compact_speedo ? 0.72f : 0.70f)) : base_fs;
+            float fs = fit_font_size(spd_line, want_fs, std::max(60.0f, max_box_w - 2.0f * pad_x));
+            if (!compact_speedo) {
+                fs = std::min(fs, fit_font_size(state_line, fs, std::max(60.0f, max_box_w - 2.0f * pad_x)));
+            }
+            const ImVec2 sz1 = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, spd_line);
+            const ImVec2 sz2 = compact_speedo ? ImVec2(0.0f, 0.0f) : font->CalcTextSizeA(fs, FLT_MAX, 0.0f, state_line);
+            const float line_h = std::max(sz1.y, sz2.y);
+
+            const bool show_pips = app.qm_params.dash_enabled && app.qm_params.dash_max_stamina > 0;
+            const float bar_h = compact_speedo ? std::max(5.0f, 4.5f * s) : std::max(7.0f, 6.0f * s);
+            const float pip_h = std::max(4.0f, 3.5f * s);
+
+            const float min_box_w = app.touch_controls_enabled ? 170.0f : 310.0f;
+            const float box_w = std::clamp(std::max(sz1.x, sz2.x) + 2.0f * pad_x, min_box_w, max_box_w);
+            float box_h = pad_y + line_h + gap_y + bar_h + pad_y;
+            if (!compact_speedo) box_h += line_h + gap_y;
+            if (show_pips)       box_h += pip_h + gap_y;
+
+            const float bottom_pad = safe_b + (app.touch_controls_enabled ? 8.0f * s : 16.0f);
+            const ImVec2 p0(w * 0.5f - box_w * 0.5f, h - box_h - bottom_pad);
+            const ImVec2 p1(p0.x + box_w, p0.y + box_h);
+            speedo_top_y = p0.y;
+
+            dl->AddRectFilled(p0, p1, IM_COL32(14, 18, 24, compact_speedo ? 182 : 202), 8.0f);
+            dl->AddRect(p0, p1, IM_COL32(90, 125, 165, 175), 8.0f);
+
+            float cur_y = p0.y + pad_y;
+            dl->AddText(font, fs, ImVec2(p0.x + pad_x, cur_y), IM_COL32(245, 250, 255, 255), spd_line);
+            cur_y += line_h + gap_y;
+
+            if (!compact_speedo) {
+                dl->AddText(font, fs, ImVec2(p0.x + pad_x, cur_y), IM_COL32(175, 205, 232, 240), state_line);
+                cur_y += line_h + gap_y;
+            }
 
             // Color-coded horizontal speed bar (0..22 m/s)
-            const ImVec2 bar0(p0.x + 14.0f, p0.y + 52.0f);
-            const ImVec2 bar1(p1.x - 14.0f, p0.y + 68.0f);
+            const ImVec2 bar0(p0.x + pad_x, cur_y);
+            const ImVec2 bar1(p1.x - pad_x, cur_y + bar_h);
             dl->AddRectFilled(bar0, bar1, IM_COL32(34, 42, 52, 230), 3.0f);
             const float frac = std::clamp(spd_mps / 22.0f, 0.0f, 1.0f);
             const ImU32 bar_col = (spd_mps < 9.5f)  ? IM_COL32(72, 196, 255, 240)
                                 : (spd_mps < 14.5f) ? IM_COL32(84, 235, 136, 240)
                                                     : IM_COL32(255, 152, 56, 245);
             dl->AddRectFilled(bar0, ImVec2(bar0.x + (bar1.x - bar0.x) * frac, bar1.y), bar_col, 3.0f);
+            cur_y += bar_h + gap_y;
 
             // Dash stamina pips when dash is enabled
-            if (app.qm_params.dash_enabled && app.qm_params.dash_max_stamina > 0) {
+            if (show_pips) {
                 const int pips = std::min(app.qm_params.dash_max_stamina, 5);
+                const float pip_w = std::max(12.0f, 12.0f * s);
+                const float pip_step = pip_w + 3.0f * s;
                 for (int i = 0; i < pips; ++i) {
                     const float fill = std::clamp(app.qm_state.stamina - static_cast<float>(i), 0.0f, 1.0f);
-                    const ImVec2 sp0(p1.x - 14.0f - static_cast<float>(pips - i) * 20.0f, p0.y + 72.0f);
-                    const ImVec2 sp1(sp0.x + 16.0f, sp0.y + 6.0f);
+                    const ImVec2 sp0(p1.x - pad_x - static_cast<float>(pips - i) * pip_step + 3.0f * s, cur_y);
+                    const ImVec2 sp1(sp0.x + pip_w, sp0.y + pip_h);
                     dl->AddRectFilled(sp0, sp1, IM_COL32(42, 48, 58, 220), 2.0f);
-                    dl->AddRectFilled(sp0, ImVec2(sp0.x + 16.0f * fill, sp1.y), IM_COL32(190, 120, 255, 255), 2.0f);
+                    dl->AddRectFilled(sp0, ImVec2(sp0.x + pip_w * fill, sp1.y), IM_COL32(190, 120, 255, 255), 2.0f);
                 }
             }
+        }
+
+        // 5. Last shot / DISC BREAK telemetry toast (stacked strictly ABOVE speedometer, auto-fades, clear of Dash & stick)
+        if (!app.last_hit_text.empty() && app.last_hit_timer > 0.0f) {
+            const float fade = std::clamp(app.last_hit_timer / 0.6f, 0.0f, 1.0f);
+            const float pad_tx = app.touch_controls_enabled ? 8.0f * s : 12.0f;
+            const float pad_ty = app.touch_controls_enabled ? 4.0f * s : 5.0f;
+            const float max_toast_w = app.touch_controls_enabled
+                ? std::max(210.0f, w * 0.275f)
+                : std::max(260.0f, w * 0.70f);
+            const float want_tfs = app.touch_controls_enabled ? std::max(10.0f, base_fs * 0.72f) : base_fs;
+            const float tfs = fit_font_size(app.last_hit_text.c_str(), want_tfs, std::max(60.0f, max_toast_w - 2.0f * pad_tx));
+            const ImVec2 ts = font->CalcTextSizeA(tfs, FLT_MAX, 0.0f, app.last_hit_text.c_str());
+            const float tw = std::min(max_toast_w, ts.x + 2.0f * pad_tx);
+            const float th = ts.y + 2.0f * pad_ty;
+            const ImVec2 tp(w * 0.5f - tw * 0.5f, speedo_top_y - th - 8.0f * s);
+            const int bg_a  = static_cast<int>(185.0f * fade);
+            const int brd_a = static_cast<int>(145.0f * fade);
+            const int txt_a = static_cast<int>(255.0f * fade);
+            dl->AddRectFilled(tp, ImVec2(tp.x + tw, tp.y + th), IM_COL32(16, 20, 26, bg_a), 5.0f);
+            dl->AddRect(tp, ImVec2(tp.x + tw, tp.y + th), IM_COL32(255, 210, 95, brd_a), 5.0f);
+            dl->AddText(font, tfs, ImVec2(tp.x + (tw - ts.x) * 0.5f, tp.y + pad_ty), IM_COL32(255, 224, 120, txt_a), app.last_hit_text.c_str());
         }
     }
 
@@ -703,11 +866,19 @@ static void draw_touch_overlay(const SandboxApp& app) {
             break;
         case TC_DRAW_BUTTON: {
             const bool accent = it.action == TC_ACTION_FIRE || it.action == TC_ACTION_ARM || it.action == TC_ACTION_MENU;
+            const bool weapon_btn = it.action == TC_ACTION_WEAPON_NEXT || it.action == TC_ACTION_WEAPON_PREV;
+            const bool hud_on_btn = it.action == TC_ACTION_HUD_TOGGLE && app.hud_expanded;
             const ImU32 fill = it.active
                 ? (accent ? touch_col(245, 120, 56, 0.92f * a) : touch_col(95, 195, 255, 0.88f * a))
-                : (accent ? touch_col(196, 76, 44, 0.80f * a)  : touch_col(20, 28, 40, 0.78f * a));
+                : (accent ? touch_col(196, 76, 44, 0.80f * a)
+                          : (weapon_btn ? touch_col(32, 44, 58, 0.82f * a)
+                                        : (hud_on_btn ? touch_col(28, 66, 84, 0.82f * a)
+                                                      : touch_col(20, 28, 40, 0.78f * a))));
             const ImU32 border = it.active ? touch_col(255, 255, 255, a)
-                                           : (accent ? touch_col(255, 170, 118, 0.92f * a) : touch_col(160, 195, 232, 0.80f * a));
+                                           : (accent ? touch_col(255, 170, 118, 0.92f * a)
+                                                     : (weapon_btn ? touch_col(245, 200, 108, 0.90f * a)
+                                                                   : (hud_on_btn ? touch_col(108, 220, 255, 0.90f * a)
+                                                                                 : touch_col(160, 195, 232, 0.80f * a))));
             if (it.shape == TC_SHAPE_RRECT) {
                 const ImVec2 p0(it.px - it.prx, it.py - it.pry);
                 const ImVec2 p1(it.px + it.prx, it.py + it.pry);
@@ -1558,6 +1729,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::TextDisabled("Mouse sensitivity, DPI & Invert Y: see Mouse (top of this tab)");
             ImGui::Checkbox("Always-Visible HUD (F1)", &app.show_hud);
             ImGui::SameLine();
+            ImGui::Checkbox("Expanded HUD Info (H)", &app.hud_expanded);
             ImGui::Checkbox("ADS Toggle Mode (RMB / L2)", &app.ads_toggle_mode);
 
             // --- Controls ---

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace sb {
 
@@ -81,12 +82,14 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
 
     // Sandbox-specific extra controls
     if (preset == TC_PRESET_FPS_TWO_THUMB) {
-        add_circle(l, kTouchActionDash, 0.655f, 0.86f, 0.065f, "Dash");
+        add_circle(l, kTouchActionDash, 0.675f, 0.86f, 0.065f, "Dash");
     } else if (preset == TC_PRESET_FPS_CLAW) {
-        add_circle(l, kTouchActionDash, 0.70f, 0.20f, 0.06f, "Dash");
+        add_circle(l, kTouchActionDash, 0.70f, 0.24f, 0.06f, "Dash");
     } else if (preset == TC_PRESET_FPV_MODE_2) {
         add_rrect(l, kTouchActionFpvCam, 0.92f, 0.20f, 0.07f, 0.035f, "Cam");
     }
+    // Compact HUD expand/collapse toggle pill on the top utility bar
+    add_rrect(l, TC_ACTION_HUD_TOGGLE, 0.553f, 0.052f, 0.060f, 0.032f, hud_expanded_ ? "HUD -" : "HUD +");
 
     // Look sensitivity: tc output per ss unit of travel -> radians (converted to degrees on output)
     const float sens_rad = look_sens_deg_ / kRad2Deg;
@@ -113,17 +116,36 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
         // ADS is always momentary: SandboxApp applies hold vs toggle (ads_toggle_mode) itself
         if (b.action == TC_ACTION_ALT_FIRE) b.behavior = TC_BEHAVIOR_MOMENTARY;
 
-        if (b.action == TC_ACTION_MENU)        set_label(b, (ui_open_ || overlay_open_) ? "Close" : "Menu");
-        if (b.action == TC_ACTION_MODE_SWITCH) set_label(b, fpv_mode_ ? "FPS" : "FPV");
-        if (b.action == TC_ACTION_RESET)       set_label(b, "Reset");
+        // Compact 4-pill top utility bar: Reset | FPV/FPS | HUD +/- | Menu/Close
+        if (b.action == TC_ACTION_RESET) {
+            b.pos[0] = 0.340f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
+            set_label(b, "Reset");
+        } else if (b.action == TC_ACTION_MODE_SWITCH) {
+            b.pos[0] = 0.447f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
+            set_label(b, fpv_mode_ ? "FPS" : "FPV");
+        } else if (b.action == TC_ACTION_HUD_TOGGLE) {
+            b.pos[0] = 0.553f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
+            set_label(b, hud_expanded_ ? "HUD -" : "HUD +");
+        } else if (b.action == TC_ACTION_MENU) {
+            b.pos[0] = 0.660f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
+            set_label(b, (ui_open_ || overlay_open_) ? "Close" : "Menu");
+        } else if (b.action == TC_ACTION_WEAPON_NEXT) {
+            set_label(b, weapon_label_);
+        }
 
         if (b.shape == TC_SHAPE_CIRCLE) {
             b.radius = std::max(b.radius, need_r);
         } else {
             b.radius = std::max(b.radius, need_r);
-            // Pills: comfortable width, capped so the 0.12-spaced utility bar never overlaps
-            const float cap = std::max(b.radius, 0.054f * sx / std::max(0.1f, scale_));
-            b.half_w = std::clamp(std::max(b.half_w, b.radius * 1.7f), b.radius, cap);
+            if (is_top_bar_action(b.action)) {
+                // Compact top pills capped so the 4-pill bar (0.106 spacing) never overlaps even at 48dp floor
+                const float cap = std::max(b.radius, 0.047f * sx / std::max(0.1f, scale_));
+                b.half_w = std::clamp(std::max(b.half_w, b.radius * 1.25f), b.radius, cap);
+            } else {
+                // Side pills (Weapon, Arm, Flt Mode, Cam) get room for full short labels
+                const float cap = std::max(b.radius, 0.075f * sx / std::max(0.1f, scale_));
+                b.half_w = std::clamp(std::max(b.half_w, b.radius * 1.55f), b.radius, cap);
+            }
             b.corner = b.radius * 0.55f;
         }
     }
@@ -205,6 +227,22 @@ void TouchInputAdapter::set_overlay_open(bool overlay_open) {
         overlay_open_ = overlay_open;
         if (overlay_open_) tc_reset_all(&ctx_);
         refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::set_hud_expanded(bool expanded) {
+    if (hud_expanded_ != expanded) {
+        hud_expanded_ = expanded;
+        refresh_layout(false); // Cosmetic rebuild: HUD + <-> HUD - without releasing held fingers
+    }
+}
+
+void TouchInputAdapter::set_weapon_label(const char* short_name) {
+    char next_lbl[TC_LABEL_LEN];
+    std::snprintf(next_lbl, sizeof(next_lbl), "Wpn: %s", (short_name && short_name[0]) ? short_name : "Auto");
+    if (std::strcmp(weapon_label_, next_lbl) != 0) {
+        std::snprintf(weapon_label_, sizeof(weapon_label_), "%s", next_lbl);
+        refresh_layout(false); // Cosmetic rebuild: fingers stay down
     }
 }
 
@@ -335,6 +373,8 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
     // Gameplay is silent while the Tuning Panel / libfpv overlay owns the screen
     if (ui_open_ || overlay_open_) return out;
 
+    out.toggle_hud_pressed = o->just_pressed[TC_ACTION_HUD_TOGGLE] != 0;
+
     if (!fpv_mode_) {
         out.move_x      = o->stick[0].x;
         out.move_y      = o->stick[0].y;
@@ -352,11 +392,13 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
         out.fire_held   = o->held[TC_ACTION_FIRE] != 0;
         out.ads_held    = o->held[TC_ACTION_ALT_FIRE] != 0;
 
-        out.jump_pressed   = o->just_pressed[TC_ACTION_JUMP] != 0;
-        out.crouch_pressed = o->just_pressed[TC_ACTION_CROUCH] != 0;
-        out.dash_pressed   = o->just_pressed[kTouchActionDash] != 0;
-        out.fire_pressed   = o->just_pressed[TC_ACTION_FIRE] != 0;
-        out.ads_pressed    = o->just_pressed[TC_ACTION_ALT_FIRE] != 0;
+        out.jump_pressed        = o->just_pressed[TC_ACTION_JUMP] != 0;
+        out.crouch_pressed      = o->just_pressed[TC_ACTION_CROUCH] != 0;
+        out.dash_pressed        = o->just_pressed[kTouchActionDash] != 0;
+        out.fire_pressed        = o->just_pressed[TC_ACTION_FIRE] != 0;
+        out.ads_pressed         = o->just_pressed[TC_ACTION_ALT_FIRE] != 0;
+        out.weapon_next_pressed = o->just_pressed[TC_ACTION_WEAPON_NEXT] != 0;
+        out.weapon_prev_pressed = o->just_pressed[TC_ACTION_WEAPON_PREV] != 0;
     } else {
         out.fpv_throttle = o->stick[0].y;
         out.fpv_yaw      = o->stick[0].x;
@@ -395,12 +437,38 @@ float TouchInputAdapter::top_pills_bottom_y() const {
     for (int i = 0; i < all.count; ++i) {
         const tc_draw_item_t& it = all.items[i];
         if (it.kind == TC_DRAW_BUTTON && it.py < vp_h_ * 0.5f &&
-            (is_utility_action(it.action) || it.action == TC_ACTION_ARM ||
+            (is_top_bar_action(it.action) || it.action == TC_ACTION_ARM ||
              it.action == TC_ACTION_FLIGHT_MODE || it.action == kTouchActionFpvCam)) {
             bottom = std::max(bottom, it.py + it.pry);
         }
     }
     return bottom;
+}
+
+float TouchInputAdapter::top_pills_left_x() const {
+    tc_draw_list_t all{};
+    tc_build_draw_list(&ctx_, &all);
+    float left = vp_w_;
+    for (int i = 0; i < all.count; ++i) {
+        const tc_draw_item_t& it = all.items[i];
+        if (it.kind == TC_DRAW_BUTTON && is_top_bar_action(it.action)) {
+            left = std::min(left, it.px - it.prx);
+        }
+    }
+    return left;
+}
+
+float TouchInputAdapter::top_pills_right_x() const {
+    tc_draw_list_t all{};
+    tc_build_draw_list(&ctx_, &all);
+    float right = 0.0f;
+    for (int i = 0; i < all.count; ++i) {
+        const tc_draw_item_t& it = all.items[i];
+        if (it.kind == TC_DRAW_BUTTON && is_top_bar_action(it.action)) {
+            right = std::max(right, it.px + it.prx);
+        }
+    }
+    return right;
 }
 
 } // namespace sb

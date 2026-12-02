@@ -134,6 +134,7 @@ void SandboxApp::reset_player() {
 void SandboxApp::reset_aim_stats() {
     aim_stats.reset();
     last_hit_text.clear();
+    last_hit_timer = 0.0f;
     for (auto& t : gym.targets) {
         t.hit_count = 0;
         t.hit_flash_timer = 0.0f;
@@ -164,6 +165,7 @@ void SandboxApp::select_weapon(WeaponId id) {
     weapon_fire.reset();
     bolt.reset();
     recoil_debt_deg = 0.0f;
+    touch.set_weapon_label(weapon_short_name(current_weapon));
 }
 
 float SandboxApp::weapon_ads_zoom() const {
@@ -1369,6 +1371,7 @@ void SandboxApp::fire_hitscan() {
             }
         }
         last_hit_text = buf;
+        last_hit_timer = 3.2f;
     } else if (disc_fb.valid) {
         weapon_audio.trigger_hit_confirm();
         hit_marker_timer = 0.22f;
@@ -1386,6 +1389,7 @@ void SandboxApp::fire_hitscan() {
                           disc_fb.distance, disc_fb.damage, disc_fb.hp_left, pel);
         }
         last_hit_text = buf;
+        last_hit_timer = 3.2f;
     } else if (drill.active() && hit_target) {
         weapon_audio.trigger_hit_confirm();
         hit_marker_timer = 0.22f;
@@ -1407,6 +1411,7 @@ void SandboxApp::fire_hitscan() {
                           duel_fb.damage, duel.bot_hp());
         }
         last_hit_text = buf;
+        last_hit_timer = 3.2f;
     } else if (adv_trainer.active() && adv_fb.hit) {
         if (adv_fb.killed) {
             weapon_audio.trigger_headshot_confirm();
@@ -1431,6 +1436,7 @@ void SandboxApp::fire_hitscan() {
                     std::snprintf(buf, sizeof(buf), "HIT: %s (%.1fm, hits=%d)", t.label.c_str(), last_classic_dist, t.hit_count);
                 }
                 last_hit_text = buf;
+                last_hit_timer = 3.2f;
                 break;
             }
         }
@@ -1438,6 +1444,7 @@ void SandboxApp::fire_hitscan() {
         char buf[128];
         std::snprintf(buf, sizeof(buf), "World hit (%.1fm)", first_world_dist);
         last_hit_text = buf;
+        last_hit_timer = 2.0f;
     }
 }
 
@@ -1737,6 +1744,8 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     touch.set_fpv_mode(fpv_mode);
     touch.set_ui_open(modal_ui_open);
     touch.set_overlay_open(fpv.overlay_is_open());
+    touch.set_hud_expanded(hud_expanded);
+    touch.set_weapon_label(weapon_short_name(current_weapon));
     TouchFrameOutput touch_out{};
     if (touch_controls_enabled) {
         touch_out = touch.sample_and_consume(dt);
@@ -1755,6 +1764,10 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         if (touch_out.toggle_mode_pressed) {
             toggle_fpv_mode();
             touch.set_fpv_mode(fpv_mode);
+        }
+        if (touch_out.toggle_hud_pressed) {
+            hud_expanded = !hud_expanded;
+            touch.set_hud_expanded(hud_expanded);
         }
         if (touch_out.reset_pressed) {
             if (fpv_mode) {
@@ -1835,6 +1848,11 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             in.ads_held        = in.ads_held        || touch_out.ads_held;
             in.kbm_ads_pressed = in.kbm_ads_pressed || touch_out.ads_pressed;
             in.ads_pressed     = in.ads_pressed     || touch_out.ads_pressed;
+            if (touch_out.weapon_next_pressed) {
+                select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
+            } else if (touch_out.weapon_prev_pressed) {
+                select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
+            }
             touch_look_dx = touch_out.look_dx_deg;
             touch_look_dy = touch_out.look_dy_deg;
         } else if (!input.has_gamepad()) {
@@ -1869,6 +1887,10 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     }
     muzzle_flash_timer = std::max(0.0f, muzzle_flash_timer - dt);
     hit_marker_timer   = std::max(0.0f, hit_marker_timer - dt);
+    if (last_hit_timer > 0.0f) {
+        last_hit_timer = std::max(0.0f, last_hit_timer - dt);
+        if (last_hit_timer <= 0.0f) last_hit_text.clear();
+    }
     duel_damage_flash  = std::max(0.0f, duel_damage_flash - dt * 2.2f);
     for (auto& di : duel_damage_indicators) di.time_left -= dt;
     duel_damage_indicators.erase(

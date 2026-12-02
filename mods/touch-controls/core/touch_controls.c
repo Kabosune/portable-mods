@@ -105,6 +105,9 @@ const char* tc_action_name(tc_action_t action) {
     case TC_ACTION_USE:         return "Use";
     case TC_ACTION_CUSTOM1:     return "Custom 1";
     case TC_ACTION_CUSTOM2:     return "Custom 2";
+    case TC_ACTION_WEAPON_NEXT: return "Weapon Next";
+    case TC_ACTION_WEAPON_PREV: return "Weapon Prev";
+    case TC_ACTION_HUD_TOGGLE:  return "HUD";
     default:                    return "Unknown";
     }
 }
@@ -280,6 +283,7 @@ void tc_layout_preset(tc_preset_t preset, tc_layout_t* out) {
         tc_add_circle(out, TC_ACTION_JUMP, 0.92f, 0.80f, 0.085f, TC_BEHAVIOR_MOMENTARY, 0, "Jump");
         tc_add_circle(out, TC_ACTION_CROUCH, 0.92f, 0.54f, 0.07f, TC_BEHAVIOR_MOMENTARY, 0, "Crouch");
         tc_add_circle(out, TC_ACTION_ALT_FIRE, 0.80f, 0.40f, 0.065f, TC_BEHAVIOR_TOGGLE, 0, "ADS");
+        tc_add_rrect(out, TC_ACTION_WEAPON_NEXT, 0.91f, 0.24f, 0.085f, 0.042f, "Weapon");
         tc_add_utility_bar(out);
         break;
     }
@@ -304,6 +308,7 @@ void tc_layout_preset(tc_preset_t preset, tc_layout_t* out) {
         tc_add_circle(out, TC_ACTION_ALT_FIRE, 0.22f, 0.16f, 0.06f, TC_BEHAVIOR_TOGGLE, 0, "ADS");
         tc_add_circle(out, TC_ACTION_JUMP, 0.92f, 0.24f, 0.085f, TC_BEHAVIOR_MOMENTARY, 0, "Jump");
         tc_add_circle(out, TC_ACTION_CROUCH, 0.80f, 0.16f, 0.06f, TC_BEHAVIOR_MOMENTARY, 0, "Crouch");
+        tc_add_rrect(out, TC_ACTION_WEAPON_NEXT, 0.91f, 0.49f, 0.085f, 0.042f, "Weapon");
         /* Right-thumb fallback Fire for comfort */
         tc_add_circle(out, TC_ACTION_FIRE, 0.86f, 0.74f, 0.08f, TC_BEHAVIOR_MOMENTARY, 1, "Fire");
         tc_add_utility_bar(out);

@@ -51,9 +51,11 @@ struct SandboxApp {
 #if defined(__ANDROID__)
     bool       touch_controls_enabled   = true;
     bool       mobile_ui_mode           = true;
+    bool       hud_expanded             = false; // Compact HUD by default on Android/touch; 1-tap HUD pill expands
 #else
     bool       touch_controls_enabled   = false;
     bool       mobile_ui_mode           = false;
+    bool       hud_expanded             = true;  // Corner HUD panels on desktop; H key collapses/expands
 #endif
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
@@ -105,6 +107,7 @@ struct SandboxApp {
     float                hit_marker_timer   = 0.0f;
     bool                 hit_marker_was_target = false;
     std::string          last_hit_text;
+    float                last_hit_timer     = 0.0f;
     AimStats             aim_stats{};
 
     // Fixed-timestep physics clock, menu router & edge-input latch

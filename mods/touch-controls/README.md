@@ -100,6 +100,8 @@ Built-in actions (`tc_action_t`):
 | `TC_ACTION_MENU` | Menu / settings toggle. |
 | `TC_ACTION_SPRINT` | Driven by the move stick's outer ring. |
 | `TC_ACTION_RELOAD`, `TC_ACTION_USE`, `TC_ACTION_CUSTOM1/2` | Host-defined. |
+| `TC_ACTION_WEAPON_NEXT`, `TC_ACTION_WEAPON_PREV` | Cycle next / previous weapon (`WEAPON_NEXT` included in FPS presets). |
+| `TC_ACTION_HUD_TOGGLE` | Toggle / expand collapsible HUD overlays (host-added). |
 
 ### 3.5 Layout Presets (`tc_layout_preset()` / `tc_set_preset()`)
 

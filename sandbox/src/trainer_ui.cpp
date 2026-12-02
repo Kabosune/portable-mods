@@ -669,9 +669,11 @@ static void draw_trainer_live_overlay(const SandboxApp& app, int win_w, int win_
         const float sc = std::max(1.0f, app.ui_layout_scale);
         const float lh = ImGui::GetTextLineHeight();
         const float bw = std::min(w - 28.0f, std::max(ImGui::CalcTextSize(l1).x, ImGui::CalcTextSize(l2).x) + 28.0f);
+        const bool touch_center_status = app.touch_controls_enabled && app.hud_expanded &&
+                                         app.touch.active_preset() != TC_PRESET_FPS_TWO_THUMB;
         const float y0 = app.touch_controls_enabled
-            ? (app.touch.top_pills_bottom_y() + lh * 2.0f + 44.0f * sc)
-            : 76.0f;
+            ? (app.touch.top_pills_bottom_y() + (touch_center_status ? (lh + 24.0f * sc) : (8.0f * sc)))
+            : (app.hud_expanded ? 76.0f : 14.0f);
         const ImVec2 p0((w - bw) * 0.5f, y0);
         const ImVec2 p1(p0.x + bw, y0 + lh * 2.0f + 24.0f);
 
@@ -1268,9 +1270,11 @@ static void draw_duel_live_overlay(const SandboxApp& app, int win_w, int win_h) 
     const float lh = ImGui::GetTextLineHeight();
     const float card_w = std::min(w - 28.0f, 440.0f * sc);
     const float card_h = lh * 2.4f + 28.0f * sc;
+    const bool touch_center_status = app.touch_controls_enabled && app.hud_expanded &&
+                                     app.touch.active_preset() != TC_PRESET_FPS_TWO_THUMB;
     const float y0 = app.touch_controls_enabled
-        ? (app.touch.top_pills_bottom_y() + lh * 2.0f + 42.0f * sc)
-        : 76.0f;
+        ? (app.touch.top_pills_bottom_y() + (touch_center_status ? (lh + 22.0f * sc) : (8.0f * sc)))
+        : (app.hud_expanded ? 76.0f : 14.0f);
     const ImVec2 p0(cx - card_w * 0.5f, y0);
     const ImVec2 p1(cx + card_w * 0.5f, y0 + card_h);
 

@@ -11,6 +11,15 @@ const char* weapon_name(WeaponId id) {
     }
 }
 
+const char* weapon_short_name(WeaponId id) {
+    switch (id) {
+    case WeaponId::BattleRifle: return "Battle";
+    case WeaponId::Sniper:      return "Sniper";
+    case WeaponId::Shotgun:     return "Shotgun";
+    default:                    return "Auto";
+    }
+}
+
 const char* weapon_key(WeaponId id) {
     switch (id) {
     case WeaponId::BattleRifle: return "battle";

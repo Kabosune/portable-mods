@@ -58,7 +58,10 @@ typedef enum tc_action {
     TC_ACTION_USE         = 13,
     TC_ACTION_CUSTOM1     = 14,
     TC_ACTION_CUSTOM2     = 15,
-    TC_ACTION_COUNT       = 16
+    TC_ACTION_WEAPON_NEXT = 16, /* Cycle / next weapon */
+    TC_ACTION_WEAPON_PREV = 17, /* Previous weapon */
+    TC_ACTION_HUD_TOGGLE  = 18, /* Toggle / expand HUD overlays */
+    TC_ACTION_COUNT       = 19
 } tc_action_t;
 
 typedef enum tc_touch_phase {

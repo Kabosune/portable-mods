@@ -24,6 +24,7 @@ enum class WeaponId : int {
 constexpr int kWeaponCount = static_cast<int>(WeaponId::Count);
 
 const char* weapon_name(WeaponId id);
+const char* weapon_short_name(WeaponId id); // compact label for touch button / compact HUD
 const char* weapon_key(WeaponId id); // ini / csv token: auto | battle | sniper | shotgun
 
 struct WeaponStats {

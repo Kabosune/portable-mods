@@ -84,11 +84,14 @@ struct TouchFrameOutput {
     bool dash_pressed        = false;
     bool fire_pressed        = false;
     bool ads_pressed         = false;
+    bool weapon_next_pressed = false;
+    bool weapon_prev_pressed = false;
     bool fpv_arm_pressed     = false;
     bool fpv_flight_mode_pressed = false;
     bool fpv_cam_pressed     = false;
     bool reset_pressed       = false;
     bool toggle_mode_pressed = false;
+    bool toggle_hud_pressed  = false;
     bool toggle_menu_pressed = false;
 
     bool any_gameplay_touch  = false;
@@ -114,9 +117,12 @@ public:
     void set_fpv_mode(bool fpv_mode);
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
     void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
+    void set_hud_expanded(bool expanded);       // Syncs HUD + / HUD - pill label
+    void set_weapon_label(const char* short_name); // Syncs "Wpn: <short_name>" pill label
     bool fpv_mode() const { return fpv_mode_; }
     bool ui_open() const { return ui_open_; }
     bool overlay_open() const { return overlay_open_; }
+    bool hud_expanded() const { return hud_expanded_; }
 
     // User settings
     void  set_fps_preset(TouchFpsPreset preset);
@@ -150,13 +156,18 @@ public:
 
     // Rendering helpers
     int   build_draw_list(tc_draw_list_t* out) const; // Already filtered by UI / overlay gate
-    float top_pills_bottom_y() const;               // Bottom pixel edge of Reset/Mode/Menu pills
+    float top_pills_bottom_y() const;               // Bottom pixel edge of top utility pills
+    float top_pills_left_x() const;                 // Leftmost pixel edge of centered top utility bar
+    float top_pills_right_x() const;                // Rightmost pixel edge of centered top utility bar
     int   active_finger_count() const;
     const tc_ctx_t& ctx() const { return ctx_; }
     tc_preset_t active_preset() const { return ctx_.layout.preset; }
 
     static bool is_utility_action(tc_action_t a) {
         return a == TC_ACTION_MENU || a == TC_ACTION_MODE_SWITCH || a == TC_ACTION_RESET;
+    }
+    static bool is_top_bar_action(tc_action_t a) {
+        return is_utility_action(a) || a == TC_ACTION_HUD_TOGGLE;
     }
 
 private:
@@ -177,6 +188,8 @@ private:
     bool fpv_mode_     = false;
     bool ui_open_      = false;
     bool overlay_open_ = false;
+    bool hud_expanded_ = false;
+    char weapon_label_[TC_LABEL_LEN] = "Wpn: Auto";
 
     TouchFpsPreset fps_preset_ = TouchFpsPreset::TwoThumb;
     float look_sens_deg_ = kDefaultLookSensDeg;
