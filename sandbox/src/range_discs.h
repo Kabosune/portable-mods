@@ -1,12 +1,14 @@
 #pragma once
 
 // Aiming Range clay discs: small round targets thrown on a ballistic (gravity) arc, clay-pigeon style,
-// from two launcher pairs: a near pair on the side walls (between the 10 m and 25 m dummy rows) and a
-// far pair high on the backstop behind the 50 m row, which throws across and toward the shooter.
+// from two launcher sets of three: the near set (side walls between the 10 m and 25 m dummy rows + a
+// centre launcher under an overhead gantry) and the far set high on the backstop behind the 50 m row
+// (left / centre / right, throwing toward the shooter). Every active launcher runs its own timer with a
+// jittered interval and a random start phase, so throws never fall into a fixed rhythm and several discs
+// can be in the air at once (cap: Max discs in flight, Auto = one per active launcher).
 // Discs have their own HP (kDiscDefaultHp = 75, "Disc HP" slider) and take the same per-weapon damage
 // as a dummy's body. A non-lethal hit chips the disc (spark + tint + HP bar); the hit that empties its
-// HP shatters it. A disc that drops out of play unbroken is a miss. Either
-// way the next disc launches after a short delay.
+// HP shatters it. A disc that drops out of play unbroken is a miss.
 //
 // Discs live in their own air space: a disc is retired the moment its arc would drop below retire_z(),
 // which keeps its edge well above the tallest strafe dummy (incl. jump + HP bar). They never overlap
@@ -26,15 +28,18 @@ namespace sb {
 constexpr float kDiscDefaultLaunchSpeed    = 14.5f; // m/s at the launcher mouth
 constexpr float kDiscDefaultLaunchAngleDeg = 50.0f; // elevation above horizontal
 constexpr float kDiscDefaultGravity        = 9.81f; // m/s^2 (lower = floatier, higher arcs)
-constexpr float kDiscDefaultRadius         = 0.30f; // m ("Disc size"; hitbox, visuals and shatter all scale with it)
+constexpr float kDiscDefaultRadius         = 0.32f; // m ("Disc size"; hitbox, visuals and shatter all scale with it)
 constexpr float kDiscMinRadius             = 0.10f; // Disc size slider range (radius, m)
 constexpr float kDiscMaxRadius             = 0.80f;
-constexpr float kDiscDefaultLaunchInterval = 1.2f;  // s between consecutive launches
-constexpr float kDiscDefaultRelaunchDelay  = 0.6f;  // s after a break / miss before that slot relaunches
+constexpr float kDiscDefaultLaunchInterval = 3.5f;  // s: base interval of EACH launcher's own timer
+constexpr float kDiscDefaultIntervalJitter = 1.5f;  // s: each interval is base +/- a random jitter up to this
+constexpr float kDiscFirstLaunchS          = 0.4f;  // s: earliest first throw after a reset (+ random phase)
+constexpr float kDiscMinIntervalS          = 0.3f;
+constexpr float kDiscDefaultRelaunchDelay  = 0.6f;  // s: at the in-flight cap, gap after a disc ends before the next throw
 constexpr float kDiscDefaultAngleSpreadDeg = 6.0f;  // +/- random elevation spread
 constexpr float kDiscDefaultSpeedSpread    = 1.2f;  // +/- random launch speed spread (m/s)
 constexpr float kDiscDefaultHeadingSpreadDeg = 8.0f; // +/- random heading spread
-constexpr int   kDiscMaxInFlight           = 3;
+constexpr int   kDiscMaxInFlight           = 6;     // slider max (one per launcher); 0 = Auto
 constexpr float kDiscHitFlashS             = 0.16f; // non-lethal hit tint flash
 constexpr float kDiscDefaultHp             = 75.0f; // "Disc HP" (its own value, not linked to the dummies' HP)
 constexpr float kDiscMinHp                 = 1.0f;  // 1 = any hit breaks it
@@ -48,15 +53,22 @@ constexpr float kDiscFarLauncherX   = 10.0f;  // far pair: |X| of the mouths on 
 constexpr float kDiscFarLauncherY   = 74.6f;  // far pair: just in front of the backstop (behind the 50 m row, Y 64)
 constexpr float kDiscFarLauncherZ   = 6.5f;   // far pair: mouth height (backstop is 8 m tall)
 constexpr float kDiscFarHeadingDeg  = 45.0f;  // far pair: throw direction turned this far from "across" toward the shooter
+constexpr float kDiscGantryY        = 31.5f;  // near centre: overhead gantry across the range (on top of the side walls)
+constexpr float kDiscGantryZ        = 6.35f;  //   gantry beam centre height
+constexpr float kDiscNearCentreY    = 32.05f; // near centre: mouth just downrange of the gantry, throwing downrange (+Y)
+constexpr float kDiscNearCentreZ    = 5.75f;
+constexpr float kDiscFarCentreZ     = 7.0f;   // far centre: on the backstop centre line, throwing toward the shooter
+constexpr float kDiscCentreFanDeg   = 30.0f;  // centre launchers fan their throws randomly +/- this (plus heading spread)
 constexpr float kDiscMinPlayZ       = 3.30f;  // disc centre never goes below this while in play
-constexpr float kDiscMaxAbsX        = 13.55f; // inside the side walls (inner face 13.65)
+constexpr float kDiscMaxAbsX        = 13.6f;  // disc EDGE stays inside the side walls (inner face 13.65)
 constexpr float kDiscMaxFlightS     = 8.0f;   // safety retire time
 constexpr float kDummyMaxReachZ     = 2.75f;  // tallest dummy point: 1.78 m + ~0.6 m jump + HP bar
 
-// Which launcher pairs throw. Launcher indices: 0 near-left, 1 near-right, 2 far-left, 3 far-right.
+// Which launcher sets throw. Launcher indices: 0 near-left, 1 near-right, 2 far-left, 3 far-right,
+// 4 near-centre (gantry), 5 far-centre (backstop).
 enum class DiscLaunchers : int { Near = 0, Far = 1, Both = 2, Count };
 const char* disc_launchers_name(DiscLaunchers l);
-constexpr int kDiscLauncherCount = 4;
+constexpr int kDiscLauncherCount = 6;
 
 struct DiscConfig {
     bool     enabled            = true;
@@ -64,13 +76,13 @@ struct DiscConfig {
     float    launch_angle_deg   = kDiscDefaultLaunchAngleDeg;
     float    gravity            = kDiscDefaultGravity;
     float    radius             = kDiscDefaultRadius;
-    float    launch_interval_s  = kDiscDefaultLaunchInterval;
+    float    launch_interval_s  = kDiscDefaultLaunchInterval; // per launcher
+    float    interval_jitter_s  = kDiscDefaultIntervalJitter; // per throw: interval = base +/- U(0, jitter)
     float    relaunch_delay_s   = kDiscDefaultRelaunchDelay;
     float    angle_spread_deg   = kDiscDefaultAngleSpreadDeg;
     float    speed_spread       = kDiscDefaultSpeedSpread;
     float    heading_spread_deg = kDiscDefaultHeadingSpreadDeg;
-    int      max_in_flight      = 1;     // 1..kDiscMaxInFlight discs airborne at once
-    bool     alternate_sides    = true;  // cycle the active launchers in turn (else random launcher)
+    int      max_in_flight      = 0;     // Max discs in flight: 0 = Auto (one per active launcher), else 1..6
     DiscLaunchers launchers     = DiscLaunchers::Both;
     // HP of a newly launched disc ("Disc HP"). <= 0 also means break on the first hit.
     float    max_hp             = kDiscDefaultHp;
@@ -82,8 +94,8 @@ struct ClayDisc {
     Vec3     launch_vel{};
     Vec3     pos{};
     float    age       = 0.0f;
-    int      launcher  = 0;  // 0..3 (see DiscLaunchers)
-    int      side      = 0;  // 0 = left (-X), 1 = right (+X)
+    int      launcher  = 0;  // 0..5 (see DiscLaunchers)
+    int      side      = 0;  // 0 = left (-X), 1 = right (+X), 2 = centre
     uint32_t serial    = 0;
     float    max_hp    = 100.0f;
     float    hp        = 100.0f;
@@ -152,19 +164,27 @@ public:
     DiscConfig cfg{};
     DiscStats  stats{};
 
-    // Launcher mouth (0 near-left, 1 near-right, 2 far-left, 3 far-right).
+    // Launcher mouth (0 near-left, 1 near-right, 2 far-left, 3 far-right, 4 near-centre, 5 far-centre).
     static Vec3 launcher_pos(int launcher);
-    static bool launcher_is_far(int launcher) { return launcher >= 2; }
-    // Initial velocity: elevation `angle_deg`; near launchers throw straight across the range, far
-    // launchers across and toward the shooter (kDiscFarHeadingDeg); `heading_deg` turns that
-    // direction further (+ = downrange / away from the shooter).
+    static bool launcher_is_far(int launcher) { return launcher == 2 || launcher == 3 || launcher == 5; }
+    static bool launcher_is_centre(int launcher) { return launcher >= 4; }
+    static int  launcher_side(int launcher) { return launcher_is_centre(launcher) ? 2 : (launcher & 1); }
+    // Initial velocity: elevation `angle_deg`; near side launchers throw straight across the range, far side
+    // launchers across and toward the shooter (kDiscFarHeadingDeg), the near centre straight downrange and
+    // the far centre straight toward the shooter; `heading_deg` turns that direction further
+    // (side launchers: + = downrange; centre launchers: + = toward +X).
     static Vec3 launch_velocity(int launcher, float speed, float angle_deg, float heading_deg);
     // Exact ballistic position after `t` seconds (constant gravity along -Z).
     static Vec3 ballistic_position(Vec3 p0, Vec3 v0, float gravity, float t);
     // Highest point of an arc launched with v0.
     static float apex_z(Vec3 p0, Vec3 v0, float gravity);
-    // Launch order for a launcher set (alternate mode cycles it): Near {0,1}, Far {2,3}, Both {0,3,1,2}.
-    static int launch_order(DiscLaunchers set, const int** out);
+    // Launchers of a set: Near {0,4,1}, Far {2,5,3}, Both = all six. Returns the count.
+    static int active_launchers(DiscLaunchers set, const int** out);
+    int  active_launcher_count() const { const int* o = nullptr; return active_launchers(cfg.launchers, &o); }
+    // In-flight cap actually used (Auto = active launcher count).
+    int  effective_max_in_flight() const;
+    // Seconds until a launcher's next throw (<= 0 = due, waiting for a free slot).
+    float launcher_timer(int launcher) const { return launcher_timer_[std::clamp(launcher, 0, kDiscLauncherCount - 1)]; }
 
     // Clear discs / shards / timers and reseed. Keeps stats.
     void reset();
@@ -192,7 +212,8 @@ public:
     float radius() const { return clamped_radius(); }
 
 private:
-    void launch_one();
+    void launch_one(int launcher);
+    float next_interval();
     float clamped_radius() const;
 
     struct Burst { Vec3 pos; float life; float max_life; float scale; };
@@ -202,9 +223,8 @@ private:
     std::vector<DiscShard> shards_;
     std::vector<Burst>     bursts_;         // brief bright flash where a disc broke / was chipped
     float                  sim_time_       = 0.0f;
-    float                  since_launch_   = 0.0f; // time since the last launch
-    std::vector<float>     relaunch_timers_;       // one per retired disc whose relaunch delay is running
-    int                    next_slot_      = 0;    // position in launch_order()
+    float                  launcher_timer_[kDiscLauncherCount] = {}; // each launcher's own countdown
+    float                  since_last_end_ = 1e3f; // time since a disc last broke / left play
     uint32_t               serial_         = 0;
 };
 

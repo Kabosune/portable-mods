@@ -676,7 +676,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.range_disc_speed_spread   = discs.cfg.speed_spread;
     s.range_disc_heading_spread = discs.cfg.heading_spread_deg;
     s.range_disc_max_in_flight  = discs.cfg.max_in_flight;
-    s.range_disc_alternate      = discs.cfg.alternate_sides;
+    s.range_disc_interval_jitter = discs.cfg.interval_jitter_s;
     s.range_disc_launchers      = static_cast<int>(discs.cfg.launchers);
     s.range_disc_hp             = discs.cfg.max_hp;
     s.drill_type           = static_cast<int>(drill_cfg.type);
@@ -829,8 +829,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     discs.cfg.angle_spread_deg   = std::clamp(s.range_disc_angle_spread, 0.0f, 20.0f);
     discs.cfg.speed_spread       = std::clamp(s.range_disc_speed_spread, 0.0f, 5.0f);
     discs.cfg.heading_spread_deg = std::clamp(s.range_disc_heading_spread, 0.0f, 25.0f);
-    discs.cfg.max_in_flight      = std::clamp(s.range_disc_max_in_flight, 1, kDiscMaxInFlight);
-    discs.cfg.alternate_sides    = s.range_disc_alternate;
+    discs.cfg.max_in_flight      = std::clamp(s.range_disc_max_in_flight, 0, kDiscMaxInFlight);
+    discs.cfg.interval_jitter_s  = std::clamp(s.range_disc_interval_jitter, 0.0f, 5.0f);
     discs.cfg.launchers          = static_cast<DiscLaunchers>(std::clamp(s.range_disc_launchers, 0, static_cast<int>(DiscLaunchers::Count) - 1));
     discs.cfg.max_hp             = std::clamp(s.range_disc_hp, kDiscMinHp, kDiscMaxHp);
     drill_cfg.type       = static_cast<DrillType>(std::clamp(s.drill_type, 0, static_cast<int>(DrillType::Count) - 1));

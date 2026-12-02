@@ -2713,38 +2713,56 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     CHECK(v0.x > 0.0f && v1.x < 0.0f && DiscThrower::launcher_pos(0).x < 0.0f && DiscThrower::launcher_pos(1).x > 0.0f,
           "Left launcher throws toward +X, right launcher toward -X (across the range)");
 
-    // ---------------- 2. Simulation: launches, out-of-play misses, relaunch, alternate sides ----------------
+    // ---------------- 2. Simulation: six launchers, independent jittered timers, cap ----------------
+    constexpr float dt = 1.0f / 120.0f;
+    // Launcher layout: near set = side walls + overhead-gantry centre, far set = backstop left / centre / right
+    {
+        const Vec3 nc = DiscThrower::launcher_pos(4), fc = DiscThrower::launcher_pos(5);
+        const Vec3 ncv = DiscThrower::launch_velocity(4, 14.5f, 50.0f, 0.0f);
+        const Vec3 fcv = DiscThrower::launch_velocity(5, 14.5f, 50.0f, 0.0f);
+        const int* o = nullptr;
+        const int nn = DiscThrower::active_launchers(DiscLaunchers::Near, &o);
+        bool near_set = nn == 3;
+        for (int k = 0; k < nn; ++k) near_set = near_set && !DiscThrower::launcher_is_far(o[k]);
+        const int nf = DiscThrower::active_launchers(DiscLaunchers::Far, &o);
+        bool far_set = nf == 3;
+        for (int k = 0; k < nf; ++k) far_set = far_set && DiscThrower::launcher_is_far(o[k]);
+        CHECK(kDiscLauncherCount == 6 && std::fabs(nc.x) < 1e-6f && nc.y > 24.0f + 1.0f && nc.y < 39.0f - 1.0f &&
+              nc.z > 5.0f && std::fabs(nc.z - kDiscNearCentreZ) < 1e-6f && kDiscGantryZ > kDiscNearCentreZ &&
+              std::fabs(fc.x) < 1e-6f && fc.y > 70.0f && fc.z >= kDiscFarLauncherZ && ncv.y > 0.0f && fcv.y < 0.0f &&
+              DiscThrower::launcher_side(4) == 2 && DiscThrower::launcher_side(5) == 2 && near_set && far_set &&
+              DiscThrower::active_launchers(DiscLaunchers::Both, &o) == 6,
+              "Third launcher per set: near centre under a high gantry between the 10/25 m rows (throws downrange), far centre on the backstop");
+    }
+
     DiscThrower th{};
     th.cfg.launchers = DiscLaunchers::Near;
     th.reset();
-    constexpr float dt = 1.0f / 120.0f;
-    float min_z = 1e9f, max_abs_x = 0.0f, min_y = 1e9f, max_y = -1e9f;
-    int sides_seen[2] = {0, 0};
-    int last_side = -1;
-    bool alternated = true;
-    uint32_t last_serial = 0;
-    for (int i = 0; i < static_cast<int>(30.0f / dt); ++i) {
+    float min_z = 1e9f, max_abs_x = 0.0f, side_min_y = 1e9f, side_max_y = -1e9f;
+    int per_launcher[kDiscLauncherCount] = {};
+    uint32_t th_serial = 0;
+    for (int i = 0; i < static_cast<int>(40.0f / dt); ++i) {
         th.step(dt);
         for (const auto& d : th.discs()) {
             min_z = std::min(min_z, d.pos.z - th.cfg.radius);
             max_abs_x = std::max(max_abs_x, std::fabs(d.pos.x) + th.cfg.radius);
-            min_y = std::min(min_y, d.pos.y);
-            max_y = std::max(max_y, d.pos.y);
-            if (d.serial != last_serial) {
-                if (last_side >= 0 && d.side == last_side) alternated = false;
-                last_side = d.side;
-                last_serial = d.serial;
-                sides_seen[d.side]++;
+            if (!DiscThrower::launcher_is_centre(d.launcher)) {
+                side_min_y = std::min(side_min_y, d.pos.y);
+                side_max_y = std::max(side_max_y, d.pos.y);
+            }
+            if (d.serial > th_serial) {
+                th_serial = d.serial;
+                per_launcher[d.launcher]++;
             }
         }
     }
-    CHECK(th.stats.launched >= 8 && th.stats.misses >= th.stats.launched - 1 && th.stats.hits == 0,
-          "Unshot discs keep launching: every miss falls out of play and a new disc relaunches (>= 8 in 30 s)");
-    CHECK(alternated && sides_seen[0] > 0 && sides_seen[1] > 0, "Near pair: discs alternate between the left and right launchers");
+    CHECK(th.stats.launched >= 15 && th.stats.misses >= th.stats.launched - th.effective_max_in_flight() && th.stats.hits == 0 &&
+          per_launcher[0] > 0 && per_launcher[1] > 0 && per_launcher[4] > 0 && per_launcher[2] + per_launcher[3] + per_launcher[5] == 0,
+          "Near set: all three near launchers (left, right, gantry centre) keep throwing; unshot discs fall out of play as misses");
     CHECK(min_z > kDummyMaxReachZ + 0.1f && min_z >= kDiscMinPlayZ - th.cfg.radius - 1e-3f,
           "Disc arcs never reach dummy height: lowest disc edge stays above the tallest dummy point (jump + HP bar)");
-    CHECK(max_abs_x <= 13.65f + 1e-3f && min_y > 24.0f + 1.0f && max_y < 39.0f - 1.0f,
-          "Near-pair arcs stay inside the side walls and between the 10 m and 25 m dummy rows (Y 24 / 39)");
+    CHECK(max_abs_x <= 13.65f + 1e-3f && side_min_y > 24.0f + 1.0f && side_max_y < 39.0f - 1.0f,
+          "Near side launchers' arcs stay inside the side walls and between the 10 m and 25 m dummy rows (Y 24 / 39)");
 
     // Far launcher pair: behind the 50 m row, higher, throwing across and toward the shooter
     const Vec3 fl = DiscThrower::launcher_pos(2), fr = DiscThrower::launcher_pos(3);
@@ -2753,21 +2771,28 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     CHECK(fl.x < 0.0f && fr.x > 0.0f && fl.y > 64.0f + 5.0f && fl.y < 75.5f && fl.z > kDiscLauncherZ + 2.0f &&
           fv.x > 0.0f && fv_r.x < 0.0f && fv.y < 0.0f && fv_r.y < 0.0f,
           "Far launchers sit high on the backstop behind the 50 m row and throw across and toward the shooter");
+
+    // Independence: Both (default), Auto cap = 6. Record every launch (time, launcher) over 90 s.
     DiscThrower both{};
-    both.reset(); // default launcher set = Both
+    both.reset();
+    float first_due[kDiscLauncherCount];
+    for (int l = 0; l < kDiscLauncherCount; ++l) first_due[l] = both.launcher_timer(l);
     std::vector<int> order_seen;
+    std::vector<float> launch_t[kDiscLauncherCount];
     uint32_t both_serial = 0;
-    float far_min_z = 1e9f, far_max_abs_x = 0.0f, far_min_y = 1e9f, far_max_y = -1e9f;
-    int far_count = 0;
-    for (int i = 0; i < static_cast<int>(40.0f / dt); ++i) {
+    int max_air = 0;
+    float far_min_z = 1e9f, far_max_abs_x = 0.0f, far_min_y = 1e9f, far_max_y = -1e9f, all_min_z = 1e9f;
+    for (int i = 0; i < static_cast<int>(90.0f / dt); ++i) {
         both.step(dt);
+        max_air = std::max(max_air, static_cast<int>(both.discs().size()));
         for (const auto& d : both.discs()) {
-            if (d.serial != both_serial) {
+            all_min_z = std::min(all_min_z, d.pos.z - both.cfg.radius);
+            if (d.serial > both_serial) {
                 both_serial = d.serial;
                 order_seen.push_back(d.launcher);
+                launch_t[d.launcher].push_back(both.sim_time());
             }
             if (DiscThrower::launcher_is_far(d.launcher)) {
-                far_count++;
                 far_min_z = std::min(far_min_z, d.pos.z - both.cfg.radius);
                 far_max_abs_x = std::max(far_max_abs_x, std::fabs(d.pos.x) + both.cfg.radius);
                 far_min_y = std::min(far_min_y, d.pos.y);
@@ -2775,14 +2800,67 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
             }
         }
     }
-    bool order_ok = order_seen.size() >= 8;
-    const int expect[4] = {0, 3, 1, 2};
-    for (size_t k = 0; k < order_seen.size() && order_ok; ++k) order_ok = order_seen[k] == expect[k % 4];
-    CHECK(both.cfg.launchers == DiscLaunchers::Both && order_ok,
-          "Both launcher sets (default): near and far alternate, each pair alternating sides (NL, FR, NR, FL, ...)");
-    CHECK(far_count > 0 && far_min_z > kDummyMaxReachZ + 0.1f && far_max_abs_x <= 13.65f + 1e-3f &&
+    // Start phases all differ (>= 0.05 s apart) -> they never start in sync
+    bool desync = true;
+    for (int a2 = 0; a2 < kDiscLauncherCount; ++a2)
+        for (int b2 = a2 + 1; b2 < kDiscLauncherCount; ++b2) desync = desync && std::fabs(first_due[a2] - first_due[b2]) > 0.05f;
+    // No fixed rotation: the launch order is not periodic with the launcher count
+    bool periodic = order_seen.size() >= 12;
+    for (size_t k = 6; k < order_seen.size() && periodic; ++k) periodic = order_seen[k] == order_seen[k - 6];
+    // Each launcher's own intervals vary (jitter), never undercut base - jitter, and average near the base
+    // (a due launcher may wait a little longer only while the in-flight cap is full)
+    bool all_fired = true, jittered = true, in_range = true;
+    for (int l = 0; l < kDiscLauncherCount; ++l) {
+        all_fired = all_fired && launch_t[l].size() >= 8;
+        float mn = 1e9f, mx = 0.0f, sum = 0.0f;
+        for (size_t k = 1; k < launch_t[l].size(); ++k) {
+            const float iv = launch_t[l][k] - launch_t[l][k - 1];
+            mn = std::min(mn, iv);
+            mx = std::max(mx, iv);
+            sum += iv;
+            if (iv < both.cfg.launch_interval_s - both.cfg.interval_jitter_s - 0.02f) in_range = false;
+        }
+        const float mean = launch_t[l].size() > 1 ? sum / static_cast<float>(launch_t[l].size() - 1) : 0.0f;
+        if (std::fabs(mean - both.cfg.launch_interval_s) > 0.8f) in_range = false;
+        jittered = jittered && (mx - mn) > 0.5f;
+    }
+    CHECK(both.cfg.launchers == DiscLaunchers::Both && both.cfg.max_in_flight == 0 && both.effective_max_in_flight() == 6,
+          "Defaults: Both sets (6 launchers), Max discs in flight = Auto (one per active launcher = 6)");
+    if (!(desync && !periodic && all_fired && jittered && in_range)) {
+        std::printf("  independence detail: desync=%d periodic=%d all_fired=%d jittered=%d in_range=%d\n",
+                    desync ? 1 : 0, periodic ? 1 : 0, all_fired ? 1 : 0, jittered ? 1 : 0, in_range ? 1 : 0);
+    }
+    CHECK(desync && !periodic && all_fired && jittered && in_range,
+          "Independent launchers: random start phases, no fixed rotation, every launcher's interval jitters within base +/- jitter");
+    CHECK(max_air >= 3 && max_air <= 6, "Several discs are in the air at once from independent launchers (cap 6 respected)");
+    CHECK(far_min_z > kDummyMaxReachZ + 0.1f && all_min_z > kDummyMaxReachZ + 0.1f && far_max_abs_x <= 13.65f + 1e-3f &&
           far_max_y <= 75.0f && far_min_y < 64.0f,
-          "Far-pair arcs cross over the 50 m row toward the shooter, stay inside the walls and never reach dummy height");
+          "Far-set arcs cross over the 50 m row toward the shooter, stay inside the walls; no disc from any launcher reaches dummy height");
+
+    // Cap respected when lowered; Auto follows the active set
+    DiscThrower capped{};
+    capped.cfg.max_in_flight = 2;
+    capped.cfg.launch_interval_s = 0.8f;
+    capped.reset();
+    int capped_max = 0;
+    for (int i = 0; i < static_cast<int>(40.0f / dt); ++i) {
+        capped.step(dt);
+        capped_max = std::max(capped_max, static_cast<int>(capped.discs().size()));
+    }
+    DiscThrower near_auto{};
+    near_auto.cfg.launchers = DiscLaunchers::Near;
+    CHECK(capped_max == 2 && capped.stats.launched > 20 && near_auto.effective_max_in_flight() == 3,
+          "Max discs in flight 2 is never exceeded (busy launchers wait for a slot); Auto with the Near set = 3");
+
+    // Different seeds -> different launch sequences (randomized, not scripted)
+    DiscThrower s1d{}, s2d{};
+    s2d.cfg.seed = 777u;
+    s1d.reset();
+    s2d.reset();
+    bool phases_differ = false;
+    for (int l = 0; l < kDiscLauncherCount; ++l) phases_differ = phases_differ || std::fabs(s1d.launcher_timer(l) - s2d.launcher_timer(l)) > 1e-3f;
+    CHECK(phases_differ, "Launcher start phases come from the seeded RNG (a different seed gives a different schedule)");
+
     DiscThrower far_only{};
     far_only.cfg.launchers = DiscLaunchers::Far;
     far_only.reset();
@@ -2793,7 +2871,7 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
         for (const auto& d : far_only.discs()) only_far = only_far && DiscThrower::launcher_is_far(d.launcher);
         far_launched = far_only.stats.launched;
     }
-    CHECK(only_far && far_launched >= 4, "Launcher set Far throws only from the far pair");
+    CHECK(only_far && far_launched >= 6, "Launcher set Far throws only from the far set (left / centre / right)");
 
     // Max-radius / max-spread config still never dips toward the dummies
     DiscThrower wild{};
@@ -2817,6 +2895,7 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     // ---------------- 3. HP (same as the dummies) -> chip -> break -> delayed relaunch ----------------
     DiscThrower hb{};
     hb.cfg.launchers = DiscLaunchers::Near;
+    hb.cfg.max_in_flight = 1;
     hb.reset();
     while (hb.discs().empty()) hb.step(dt);
     for (int i = 0; i < 40; ++i) hb.step(dt); // let it climb
@@ -2853,11 +2932,13 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     {
         DiscThrower sn{};
         sn.cfg.launchers = DiscLaunchers::Near;
+        sn.cfg.max_in_flight = 1;
         sn.reset();
         while (sn.discs().empty()) sn.step(dt);
         const DiscDamageResult one_shot = sn.damage_disc(0, weapon_defaults(WeaponId::Sniper).damage, eye, sn.discs().front().pos);
         DiscThrower ar{};
         ar.cfg.launchers = DiscLaunchers::Near;
+        ar.cfg.max_in_flight = 1;
         ar.reset();
         while (ar.discs().empty()) ar.step(dt);
         int ar_hits = 0;
@@ -2875,8 +2956,8 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
         relaunch_t += dt;
     }
     CHECK(hb.stats.launched == launched_before + 1 && relaunch_t >= hb.cfg.relaunch_delay_s - 1e-3f &&
-          relaunch_t <= std::max(hb.cfg.relaunch_delay_s, hb.cfg.launch_interval_s) + 0.05f,
-          "After a break the next disc launches after the relaunch delay (not instantly, not stalled)");
+          relaunch_t <= hb.cfg.relaunch_delay_s + hb.cfg.launch_interval_s + hb.cfg.interval_jitter_s + 0.05f,
+          "At the cap (1), the next disc launches no sooner than the relaunch delay after a break, and not stalled");
     bool shards_high = true;
     for (int i = 0; i < 120; ++i) {
         hb.step(dt);
@@ -2887,12 +2968,14 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     // One-hit mode (max_hp <= 0) and a damaged disc that lands = miss
     DiscThrower one{};
     one.cfg.launchers = DiscLaunchers::Near;
+    one.cfg.max_in_flight = 1;
     one.cfg.max_hp = 0.0f;
     one.reset();
     while (one.discs().empty()) one.step(dt);
     const DiscDamageResult one_hit = one.damage_disc(0, 1.0f, eye, one.discs().front().pos);
     DiscThrower dmg_miss{};
     dmg_miss.cfg.launchers = DiscLaunchers::Near;
+    dmg_miss.cfg.max_in_flight = 1;
     dmg_miss.reset();
     while (dmg_miss.discs().empty()) dmg_miss.step(dt);
     dmg_miss.damage_disc(0, 20.0f, eye, dmg_miss.discs().front().pos);
@@ -2905,6 +2988,7 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     auto size_probe = [&](float radius, float& hit_gap, float& vis_r, float& shard_max) {
         DiscThrower z{};
         z.cfg.launchers = DiscLaunchers::Near;
+        z.cfg.max_in_flight = 1;
         z.cfg.radius = radius;
         z.reset();
         while (z.discs().empty()) z.step(dt);
@@ -2941,8 +3025,7 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     sq.cfg.jump = true;
     sq.rebuild();
     DiscThrower many{};
-    many.cfg.max_in_flight = 3;
-    many.cfg.launch_interval_s = 0.4f;
+    many.cfg.launch_interval_s = 1.0f; // 6 launchers, Auto cap 6: a busy sky
     many.reset();
     bool disjoint = true;
     float lane_span_seen = 0.0f;
@@ -2968,7 +3051,7 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
         }
     }
     for (size_t di = 0; di < sq.dummies.size(); ++di) lane_span_seen = std::max(lane_span_seen, max_x[di] - min_x[di]);
-    CHECK(disjoint, "20 s of 9 jump-strafing dummies + 3 discs in flight: discs never overlap any dummy hitbox");
+    CHECK(disjoint, "20 s of 9 jump-strafing dummies + up to 6 discs in flight: discs never overlap any dummy hitbox");
     CHECK(lane_span_seen > 4.0f, "Dummies use their full-width lanes (> 4 m of strafe travel observed)");
     if (physics) {
         // Nothing static stands in the rows between the walls at dummy height: sweep rays along each row
@@ -3083,14 +3166,16 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     ds.range_disc_gravity = 6.0f;
     ds.range_disc_radius = 0.45f;
     ds.range_disc_max_in_flight = 2;
-    ds.range_disc_alternate = false;
+    ds.range_disc_interval_jitter = 2.25f;
     ds.range_disc_launchers = 1;
     ds.range_disc_hp = 120.0f;
     SandboxSettings dr{};
     const bool ok = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(ds), dr);
     CHECK(ok && !dr.range_discs_enabled && std::fabs(dr.range_disc_speed - 17.5f) < 1e-3f &&
           std::fabs(dr.range_disc_gravity - 6.0f) < 1e-3f && std::fabs(dr.range_disc_radius - 0.45f) < 1e-3f &&
-          dr.range_disc_max_in_flight == 2 && !dr.range_disc_alternate && dr.range_disc_launchers == 1 &&
+          dr.range_disc_max_in_flight == 2 && std::fabs(dr.range_disc_interval_jitter - 2.25f) < 1e-3f &&
+          SandboxSettings{}.range_disc_max_in_flight == 0 && std::fabs(SandboxSettings{}.range_disc_interval_s - kDiscDefaultLaunchInterval) < 1e-4f &&
+          std::fabs(SandboxSettings{}.range_disc_interval_jitter - kDiscDefaultIntervalJitter) < 1e-4f && dr.range_disc_launchers == 1 &&
           std::fabs(dr.range_disc_hp - 120.0f) < 1e-3f &&
           SandboxSettings{}.range_disc_launchers == 2 &&
           std::fabs(SandboxSettings{}.range_disc_speed - kDiscDefaultLaunchSpeed) < 1e-4f &&
@@ -3108,9 +3193,21 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
         CHECK(std::fabs(old_defaults.range_disc_hp - 75.0f) < 1e-3f && std::fabs(old_defaults.weapon_damage[si] - 75.0f) < 1e-3f &&
               std::fabs(old_custom.range_disc_hp - 120.0f) < 1e-3f && std::fabs(old_custom.weapon_damage[si] - 90.0f) < 1e-3f &&
               std::fabs(new_kept.range_disc_hp - 50.0f) < 1e-3f && std::fabs(new_kept.weapon_damage[si] - 60.0f) < 1e-3f &&
-              ser.find("settings_rev=2") != std::string::npos &&
+              ser.find("settings_rev=" + std::to_string(kSandboxSettingsRevision)) != std::string::npos &&
               std::fabs(SandboxSettings{}.weapon_damage[si] - weapon_defaults(WeaponId::Sniper).damage) < 1e-6f,
               "Older ini: old defaults (Disc HP 50, sniper 60) move to 75 / 75; custom values and rev-2 saves are kept");
+    }
+    {
+        SandboxSettings r2_defaults{}, r2_custom{}, r3_kept{};
+        deserialize_sandbox_settings_ini("settings_rev=2\nrange_disc_radius=0.3\nrange_disc_interval_s=1.2\nrange_disc_max_in_flight=1\n", r2_defaults);
+        deserialize_sandbox_settings_ini("settings_rev=2\nrange_disc_radius=0.45\nrange_disc_interval_s=2\nrange_disc_max_in_flight=2\n", r2_custom);
+        deserialize_sandbox_settings_ini("settings_rev=3\nrange_disc_radius=0.3\nrange_disc_max_in_flight=1\n", r3_kept);
+        CHECK(std::fabs(kDiscDefaultRadius - 0.32f) < 1e-6f && std::fabs(SandboxSettings{}.range_disc_radius - 0.32f) < 1e-6f &&
+              std::fabs(r2_defaults.range_disc_radius - 0.32f) < 1e-4f && std::fabs(r2_defaults.range_disc_interval_s - 3.5f) < 1e-4f &&
+              r2_defaults.range_disc_max_in_flight == 0 && std::fabs(r2_custom.range_disc_radius - 0.45f) < 1e-4f &&
+              std::fabs(r2_custom.range_disc_interval_s - 2.0f) < 1e-4f && r2_custom.range_disc_max_in_flight == 2 &&
+              std::fabs(r3_kept.range_disc_radius - 0.30f) < 1e-4f && r3_kept.range_disc_max_in_flight == 1,
+              "Rev 3: old disc defaults (size 0.30, interval 1.2, 1 in flight) load as 0.32 / 3.5 / Auto; custom values and rev-3 saves are kept");
     }
 }
 

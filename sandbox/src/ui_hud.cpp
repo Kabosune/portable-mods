@@ -1256,9 +1256,6 @@ static void draw_range_disc_section(SandboxApp& app) {
     if (!ImGui::CollapsingHeader("Aiming Range: Clay Discs", ImGuiTreeNodeFlags_DefaultOpen)) return;
     DiscConfig& c = app.discs.cfg;
     ImGui::Checkbox("Discs Enabled", &c.enabled);
-    ImGui::SameLine();
-    ImGui::Checkbox("Alternate Launchers", &c.alternate_sides);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cycle the active launchers in turn (near / far alternate, left / right alternate).\nOff = random launcher.");
 
     // Disc size first and prominent: hitbox, visuals and shatter all scale with it
     char size_fmt[64];
@@ -1273,8 +1270,9 @@ static void draw_range_disc_section(SandboxApp& app) {
         app.reset_discs();
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Near pair: side walls between the 10 m and 25 m rows, throwing across.\n"
-                          "Far pair: high on the backstop behind the 50 m row, throwing across and toward you.");
+        ImGui::SetTooltip("Near set: side walls between the 10 m and 25 m rows (throwing across) + a centre launcher\n"
+                          "under the overhead gantry (throwing downrange).\n"
+                          "Far set: left / centre / right high on the backstop behind the 50 m row, throwing toward you.");
     }
     ImGui::SliderFloat("Disc HP", &c.max_hp, kDiscMinHp, kDiscMaxHp, "%.0f HP");
     if (ImGui::IsItemHovered()) {
@@ -1290,10 +1288,18 @@ static void draw_range_disc_section(SandboxApp& app) {
     ImGui::SliderFloat("Launch Speed", &c.launch_speed, 4.0f, 30.0f, "%.1f m/s");
     ImGui::SliderFloat("Launch Angle", &c.launch_angle_deg, 15.0f, 80.0f, "%.0f deg");
     ImGui::SliderFloat("Gravity", &c.gravity, 2.0f, 25.0f, "%.2f m/s^2");
-    ImGui::SliderFloat("Launch Interval", &c.launch_interval_s, 0.2f, 10.0f, "%.1f s");
+    ImGui::SliderFloat("Launch Interval (each)", &c.launch_interval_s, 0.5f, 10.0f, "%.1f s");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every active launcher runs its own timer with this base interval.");
+    ImGui::SliderFloat("Interval Jitter", &c.interval_jitter_s, 0.0f, 5.0f, "+/- %.1f s");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Each throw's interval is the base +/- a random amount up to this; launchers also start at\nrandom phases, so they never fall into a fixed rhythm.");
+    char cap_fmt[48];
+    if (c.max_in_flight <= 0) std::snprintf(cap_fmt, sizeof(cap_fmt), "Auto (%d)", app.discs.active_launcher_count());
+    else                      std::snprintf(cap_fmt, sizeof(cap_fmt), "%%d");
+    ImGui::SliderInt("Max discs in flight", &c.max_in_flight, 0, kDiscMaxInFlight, cap_fmt);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cap on discs airborne at once. Auto (0) = one per active launcher.\nA launcher that is due while the cap is full waits for a free slot.");
     ImGui::SliderFloat("Relaunch Delay", &c.relaunch_delay_s, 0.0f, 5.0f, "%.1f s");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pause after a disc breaks or falls out of play before its slot throws again.");
-    ImGui::SliderInt("Discs in Flight", &c.max_in_flight, 1, kDiscMaxInFlight);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("At the in-flight cap: pause after a disc breaks or falls out of play before the next throw.");
+    ImGui::Text("In the air: %d / %d", static_cast<int>(app.discs.discs().size()), app.discs.effective_max_in_flight());
     if (ImGui::TreeNode("Randomness")) {
         ImGui::SliderFloat("Angle Spread", &c.angle_spread_deg, 0.0f, 20.0f, "+/- %.1f deg");
         ImGui::SliderFloat("Speed Spread", &c.speed_spread, 0.0f, 5.0f, "+/- %.1f m/s");

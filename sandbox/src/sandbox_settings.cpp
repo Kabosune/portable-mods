@@ -153,7 +153,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "range_disc_speed_spread=" << s.range_disc_speed_spread << "\n";
     oss << "range_disc_heading_spread=" << s.range_disc_heading_spread << "\n";
     oss << "range_disc_max_in_flight=" << s.range_disc_max_in_flight << "\n";
-    oss << "range_disc_alternate=" << (s.range_disc_alternate ? 1 : 0) << "\n";
+    oss << "range_disc_interval_jitter=" << s.range_disc_interval_jitter << "\n";
     oss << "range_disc_launchers=" << s.range_disc_launchers << "\n";
     oss << "range_disc_hp=" << s.range_disc_hp << "\n";
     oss << "drill_type=" << s.drill_type << "\n";
@@ -336,8 +336,9 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "range_disc_angle_spread")   { s.range_disc_angle_spread = parse_float(val, s.range_disc_angle_spread, 0.0f, 20.0f); parsed_keys++; }
         else if (key == "range_disc_speed_spread")   { s.range_disc_speed_spread = parse_float(val, s.range_disc_speed_spread, 0.0f, 5.0f); parsed_keys++; }
         else if (key == "range_disc_heading_spread") { s.range_disc_heading_spread = parse_float(val, s.range_disc_heading_spread, 0.0f, 25.0f); parsed_keys++; }
-        else if (key == "range_disc_max_in_flight")  { s.range_disc_max_in_flight = parse_int(val, s.range_disc_max_in_flight, 1, 3); parsed_keys++; }
-        else if (key == "range_disc_alternate")      { s.range_disc_alternate = parse_bool(val, s.range_disc_alternate); parsed_keys++; }
+        else if (key == "range_disc_max_in_flight")  { s.range_disc_max_in_flight = parse_int(val, s.range_disc_max_in_flight, 0, 6); parsed_keys++; }
+        else if (key == "range_disc_interval_jitter") { s.range_disc_interval_jitter = parse_float(val, s.range_disc_interval_jitter, 0.0f, 5.0f); parsed_keys++; }
+        else if (key == "range_disc_alternate")      { parsed_keys++; /* legacy: launchers now run independent timers */ }
         else if (key == "range_disc_launchers")      { s.range_disc_launchers = parse_int(val, s.range_disc_launchers, 0, 2); parsed_keys++; }
         else if (key == "range_disc_hp")             { s.range_disc_hp = parse_float(val, s.range_disc_hp, 1.0f, 300.0f); parsed_keys++; }
         else if (key == "drill_type")                { s.drill_type = parse_int(val, s.drill_type, 0, 2); parsed_keys++; }
@@ -356,6 +357,11 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         const int sniper = static_cast<int>(WeaponId::Sniper);
         if (std::fabs(s.weapon_damage[sniper] - 60.0f) < 1e-3f) s.weapon_damage[sniper] = 75.0f;
         if (std::fabs(s.range_disc_hp - 50.0f) < 1e-3f) s.range_disc_hp = 75.0f;
+    }
+    if (settings_rev < 3) {
+        if (std::fabs(s.range_disc_radius - 0.30f) < 1e-3f) s.range_disc_radius = 0.32f;
+        if (std::fabs(s.range_disc_interval_s - 1.2f) < 1e-3f) s.range_disc_interval_s = 3.5f;
+        if (s.range_disc_max_in_flight == 1) s.range_disc_max_in_flight = 0; // old default -> Auto
     }
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a
