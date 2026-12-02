@@ -1236,7 +1236,7 @@ static void draw_range_disc_section(SandboxApp& app) {
     ImGui::SliderFloat("Disc HP", &c.max_hp, kDiscMinHp, kDiscMaxHp, "%.0f HP");
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Each hit deals the weapon's body damage (same as on a dummy); the disc shatters when its HP runs out.\n"
-                          "Default 50: sniper 1 shot, battle rifle 2, auto rifle 3. 1 = any hit breaks it.\n"
+                          "Default 75: sniper 1 shot, battle rifle 3, auto rifle 5. 1 = any hit breaks it.\n"
                           "Applies to the next disc launched.");
     }
     c.max_hp = std::clamp(c.max_hp, kDiscMinHp, kDiscMaxHp);

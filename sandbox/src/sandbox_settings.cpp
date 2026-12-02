@@ -40,7 +40,8 @@ static int parse_int(const std::string& val, int fallback, int lo, int hi) {
 
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     std::ostringstream oss;
-    oss << "# portable-mods Testing Sandbox local settings (gitignored)\n\n";
+    oss << "# portable-mods Testing Sandbox local settings (gitignored)\n";
+    oss << "settings_rev=" << kSandboxSettingsRevision << "\n\n";
 
     oss << "[weapon]\n";
     oss << "auto_fire=" << (s.auto_fire ? 1 : 0) << "\n";
@@ -201,6 +202,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     std::string line;
     int parsed_keys = 0;
     bool saw_gyro_mode = false;
+    int  settings_rev = 1; // files written before settings_rev existed
     bool saw_phone_gyro = false;
 
     while (std::getline(iss, line)) {
@@ -301,6 +303,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "mouse_ads_mult")            { (void)val; parsed_keys++; /* legacy key ignored */ }
         else if (key == "mouse_invert_y")            { s.mouse_invert_y = parse_bool(val, s.mouse_invert_y); parsed_keys++; }
         else if (key == "weapon_selected")           { s.weapon_selected = parse_int(val, s.weapon_selected, 0, kWeaponCount - 1); parsed_keys++; }
+        else if (key == "settings_rev")              { settings_rev = parse_int(val, 1, 1, 1000); }
         else if (parse_weapon_key(key, val, s))      { parsed_keys++; }
         else if (key == "range_dummy_crouch")        { s.range_dummy_crouch = parse_bool(val, s.range_dummy_crouch); parsed_keys++; }
         else if (key == "range_dummy_jump")          { s.range_dummy_jump = parse_bool(val, s.range_dummy_jump); parsed_keys++; }
@@ -330,6 +333,13 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
 
     if (s.wa_outer_deadzone < s.wa_inner_deadzone + 0.05f) {
         s.wa_outer_deadzone = std::min(1.0f, s.wa_inner_deadzone + 0.05f);
+    }
+
+    // Rev 1 -> 2 default changes: a saved value equal to the old default was never a player choice
+    if (settings_rev < 2) {
+        const int sniper = static_cast<int>(WeaponId::Sniper);
+        if (std::fabs(s.weapon_damage[sniper] - 60.0f) < 1e-3f) s.weapon_damage[sniper] = 75.0f;
+        if (std::fabs(s.range_disc_hp - 50.0f) < 1e-3f) s.range_disc_hp = 75.0f;
     }
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a

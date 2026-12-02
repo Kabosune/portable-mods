@@ -3,7 +3,7 @@
 // Aiming Range clay discs: small round targets thrown on a ballistic (gravity) arc, clay-pigeon style,
 // from two launcher pairs: a near pair on the side walls (between the 10 m and 25 m dummy rows) and a
 // far pair high on the backstop behind the 50 m row, which throws across and toward the shooter.
-// Discs have their own HP (kDiscDefaultHp = 50, "Disc HP" slider) and take the same per-weapon damage
+// Discs have their own HP (kDiscDefaultHp = 75, "Disc HP" slider) and take the same per-weapon damage
 // as a dummy's body. A non-lethal hit chips the disc (spark + tint + HP bar); the hit that empties its
 // HP shatters it. A disc that drops out of play unbroken is a miss. Either
 // way the next disc launches after a short delay.
@@ -36,7 +36,7 @@ constexpr float kDiscDefaultSpeedSpread    = 1.2f;  // +/- random launch speed s
 constexpr float kDiscDefaultHeadingSpreadDeg = 8.0f; // +/- random heading spread
 constexpr int   kDiscMaxInFlight           = 3;
 constexpr float kDiscHitFlashS             = 0.16f; // non-lethal hit tint flash
-constexpr float kDiscDefaultHp             = 50.0f; // "Disc HP" (its own value, not linked to the dummies' HP)
+constexpr float kDiscDefaultHp             = 75.0f; // "Disc HP" (its own value, not linked to the dummies' HP)
 constexpr float kDiscMinHp                 = 1.0f;  // 1 = any hit breaks it
 constexpr float kDiscMaxHp                 = 300.0f;
 

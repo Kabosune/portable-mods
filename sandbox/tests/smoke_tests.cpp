@@ -1912,6 +1912,13 @@ static void test_range_weapons_ads_and_mouse() {
           shots_to_kill(dc.max_hp, ar.damage, dc.upper_mult) == 6 && shots_to_kill(dc.max_hp, br.damage, dc.head_mult) == 1 &&
           shots_to_kill(dc.max_hp, sg.damage, dc.head_mult, sg.pellet_count) == 1,
           "Shots-to-kill at 100 HP: sniper 1 head / 2 body, auto rifle 6 body, battle rifle 1 head, shotgun 1 close head");
+    CHECK(std::fabs(sn.damage - 75.0f) < 1e-3f && shots_to_kill(dc.max_hp, sn.damage, dc.limb_mult) == 2 &&
+          std::fabs(dc.head_mult - 4.0f) < 1e-6f && std::fabs(dc.upper_mult - 1.0f) < 1e-6f && std::fabs(dc.limb_mult - 0.75f) < 1e-6f &&
+          shots_to_kill(dc.max_hp, ar.damage, dc.head_mult) == 2 && shots_to_kill(dc.max_hp, ar.damage, dc.limb_mult) == 8 &&
+          shots_to_kill(dc.max_hp, br.damage, dc.upper_mult) == 3 && shots_to_kill(dc.max_hp, br.damage, dc.limb_mult) == 4 &&
+          shots_to_kill(dc.max_hp, sg.damage, dc.upper_mult, sg.pellet_count) == 2 &&
+          shots_to_kill(dc.max_hp, sg.damage, dc.limb_mult, sg.pellet_count) == 2,
+          "Sniper buffed to 75 (zone mults unchanged): STK head/upper/limbs = sniper 1/2/2, auto 2/6/8, battle 1/3/4, shotgun (close, all pellets) 1/2/2");
 
     const Vec3 viewer{0.0f, 14.0f, 1.6f};
     const Vec3 fwd{0.0f, 1.0f, 0.0f};
@@ -1921,7 +1928,7 @@ static void test_range_weapons_ads_and_mouse() {
     for (int i = 0; i < 10; ++i) d.step(1.0f / 120.0f, viewer);
     const DummyShotResult s1 = d.apply_hit(d.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f), sn.damage, 2);
     const DummyShotResult s2 = d.apply_hit(d.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f), sn.damage, 2);
-    CHECK(!s1.killed && std::fabs(s1.damage - 60.0f) < 1e-3f && s2.killed && d.stats.weapon_hits[2] == 2 &&
+    CHECK(!s1.killed && std::fabs(s1.damage - 75.0f) < 1e-3f && s2.killed && d.stats.weapon_hits[2] == 2 &&
           d.stats.weapon_kills[2] == 1 && d.stats.weapon_hits[0] == 0,
           "Dummy takes per-weapon damage (sniper body x2 = kill) and records hits/kills per weapon");
 
@@ -2746,25 +2753,27 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     CHECK(dh.hit && dh.index == 0 && std::fabs(dh.distance - (length(target.pos - eye) - hb.cfg.radius)) < 0.02f &&
           !miss.hit && !blocked.hit,
           "Disc raycast: hits the facing disc at radius distance, misses just above it, respects a nearer world hit");
-    CHECK(std::fabs(kDiscDefaultHp - 50.0f) < 1e-6f && std::fabs(DiscConfig{}.max_hp - kDiscDefaultHp) < 1e-6f &&
+    CHECK(std::fabs(kDiscDefaultHp - 75.0f) < 1e-6f && std::fabs(DiscConfig{}.max_hp - kDiscDefaultHp) < 1e-6f &&
           std::fabs(SandboxSettings{}.range_disc_hp - kDiscDefaultHp) < 1e-6f &&
-          std::fabs(target.max_hp - 50.0f) < 1e-6f && std::fabs(target.hp - target.max_hp) < 1e-6f,
-          "Discs launch with their own Disc HP (kDiscDefaultHp = 50, not linked to the dummies' HP)");
+          std::fabs(target.max_hp - 75.0f) < 1e-6f && std::fabs(target.hp - target.max_hp) < 1e-6f,
+          "Discs launch with their own Disc HP (kDiscDefaultHp = 75, not linked to the dummies' HP)");
     const float battle_dmg = weapon_damage_at_distance(weapon_defaults(WeaponId::BattleRifle), dh.distance) * StrafeDummyConfig{}.upper_mult;
     const DiscDamageResult chip = hb.damage_disc(dh.index, battle_dmg, eye, dh.point);
-    CHECK(chip.valid && !chip.broke && std::fabs(chip.damage - 36.0f) < 1e-3f && std::fabs(chip.hp_left - 14.0f) < 1e-3f &&
+    CHECK(chip.valid && !chip.broke && std::fabs(chip.damage - 36.0f) < 1e-3f && std::fabs(chip.hp_left - 39.0f) < 1e-3f &&
           hb.discs().size() == 1 && hb.discs().front().hit_flash > 0.0f && hb.shards().size() == 3 &&
           hb.stats.hits == 1 && hb.stats.breaks == 0,
-          "Non-lethal battle-rifle hit: Disc -36 HP (14 left), it keeps flying with a tint flash + 3 chips, counted as a hit not a break");
+          "Non-lethal battle-rifle hit: Disc -36 HP (39 left), it keeps flying with a tint flash + 3 chips, counted as a hit not a break");
     std::vector<RenderDisc> rdiscs;
     std::vector<RenderBox> rboxes;
     hb.append_render(rdiscs, rboxes, eye);
     CHECK(rdiscs.size() >= 2 && rdiscs[0].emissive > 0.2f && rboxes.size() >= 2 + 3,
           "A damaged disc renders flashed, with a spark puff and a floating HP bar (bg + fill)");
+    const DiscDamageResult chip2 = hb.damage_disc(0, battle_dmg, eye, dh.point);
     const DiscDamageResult kill = hb.damage_disc(0, battle_dmg, eye, dh.point);
-    CHECK(kill.valid && kill.broke && kill.hits == 2 && hb.discs().empty() && hb.stats.hits == 2 && hb.stats.breaks == 1 &&
+    CHECK(chip2.valid && !chip2.broke && std::fabs(chip2.hp_left - 3.0f) < 1e-3f &&
+          kill.valid && kill.broke && kill.hits == 3 && hb.discs().empty() && hb.stats.hits == 3 && hb.stats.breaks == 1 &&
           hb.stats.streak == 1 && hb.shards().size() >= 10 && hb.stats.last_break_air_s > 0.3f && hb.stats.last_break_dist_m > 10.0f,
-          "Second battle-rifle hit empties the HP: the disc shatters (10 shards + flash) and counts a break (distance + air time)");
+          "Battle rifle vs 75 HP: 39 -> 3 left, the third hit empties the HP: the disc shatters (10 shards + flash) and counts a break");
     {
         DiscThrower sn{};
         sn.cfg.launchers = DiscLaunchers::Near;
@@ -2780,8 +2789,8 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
             ar.damage_disc(0, weapon_defaults(WeaponId::AutoRifle).damage, eye, ar.discs().front().pos);
             ar_hits++;
         }
-        CHECK(one_shot.broke && one_shot.hits == 1 && ar_hits == 3,
-              "50 HP discs: sniper (60) breaks one in a single hit, auto rifle (18) takes 3 hits");
+        CHECK(one_shot.broke && one_shot.hits == 1 && ar_hits == 5,
+              "75 HP discs: sniper (75) breaks one in a single hit, auto rifle (18) takes 5 hits");
     }
     float relaunch_t = 0.0f;
     const int launched_before = hb.stats.launched;
@@ -2901,8 +2910,8 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     // ---------------- 5. Sniper bolt cycle timing == fire cooldown ----------------
     const WeaponStats sn = weapon_defaults(WeaponId::Sniper);
     CHECK(sn.bolt_action && !weapon_defaults(WeaponId::AutoRifle).bolt_action && std::fabs(sn.rpm - 60.0f) < 1e-3f &&
-          std::fabs(sn.damage - 60.0f) < 1e-3f,
-          "Only the sniper is bolt-action; its fire rate (60 RPM) and damage (60) are unchanged");
+          std::fabs(sn.damage - 75.0f) < 1e-3f,
+          "Only the sniper is bolt-action; its fire rate stays 60 RPM, base damage is the buffed 75");
     const BoltPose locked = bolt_cycle_pose(1.0f);
     const BoltPose mid_pull = bolt_cycle_pose(0.5f * (kBoltLiftEnd + kBoltPullEnd));
     const BoltPose lifted = bolt_cycle_pose(kBoltLiftEnd);
@@ -3011,6 +3020,22 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
           std::fabs(SandboxSettings{}.range_disc_speed - kDiscDefaultLaunchSpeed) < 1e-4f &&
           std::fabs(SandboxSettings{}.range_disc_radius - kDiscDefaultRadius) < 1e-4f,
           "Clay disc tunables persist through the settings ini (defaults match range_discs.h constants)");
+
+    // Settings revision 2: old-default values in an older ini move to the new defaults; player choices stay
+    {
+        SandboxSettings old_defaults{}, old_custom{}, new_kept{};
+        deserialize_sandbox_settings_ini("[aim_range]\nrange_disc_hp=50\n[weapons]\nsniper_damage=60\n", old_defaults);
+        deserialize_sandbox_settings_ini("[aim_range]\nrange_disc_hp=120\n[weapons]\nsniper_damage=90\n", old_custom);
+        deserialize_sandbox_settings_ini("settings_rev=2\n[aim_range]\nrange_disc_hp=50\n[weapons]\nsniper_damage=60\n", new_kept);
+        const int si = static_cast<int>(WeaponId::Sniper);
+        const std::string ser = serialize_sandbox_settings_ini(SandboxSettings{});
+        CHECK(std::fabs(old_defaults.range_disc_hp - 75.0f) < 1e-3f && std::fabs(old_defaults.weapon_damage[si] - 75.0f) < 1e-3f &&
+              std::fabs(old_custom.range_disc_hp - 120.0f) < 1e-3f && std::fabs(old_custom.weapon_damage[si] - 90.0f) < 1e-3f &&
+              std::fabs(new_kept.range_disc_hp - 50.0f) < 1e-3f && std::fabs(new_kept.weapon_damage[si] - 60.0f) < 1e-3f &&
+              ser.find("settings_rev=2") != std::string::npos &&
+              std::fabs(SandboxSettings{}.weapon_damage[si] - weapon_defaults(WeaponId::Sniper).damage) < 1e-6f,
+              "Older ini: old defaults (Disc HP 50, sniper 60) move to 75 / 75; custom values and rev-2 saves are kept");
+    }
 }
 
 int main() {

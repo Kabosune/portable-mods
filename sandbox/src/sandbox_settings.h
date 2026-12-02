@@ -122,7 +122,7 @@ struct SandboxSettings {
     int   range_disc_max_in_flight   = 1;      // 1..3
     bool  range_disc_alternate       = true;
     int   range_disc_launchers       = 2;      // 0 near pair, 1 far pair, 2 both
-    float range_disc_hp              = 50.0f;  // Disc HP (kDiscDefaultHp; own value, not the dummies' HP)
+    float range_disc_hp              = 75.0f;  // Disc HP (kDiscDefaultHp; own value, not the dummies' HP)
     int   drill_type           = 0;      // 0 Static Grid, 1 Smooth Track, 2 Vertical Ladder
     int   drill_difficulty     = 1;      // 0 Easy, 1 Standard, 2 Hard
     int   drill_seed           = 1337;
@@ -131,12 +131,17 @@ struct SandboxSettings {
 
     // Weapons (index = sb::WeaponId: 0 Auto Rifle, 1 Battle Rifle, 2 Sniper, 3 Shotgun)
     int   weapon_selected      = 0;
-    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 60.0f, 12.0f};
+    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 75.0f, 12.0f};
     bool  weapon_auto[kWeaponCount]     = {true, false, false, false};
     float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f, 70.0f};
     float weapon_ads_zoom[kWeaponCount] = {1.3f, 2.0f, 5.0f, 1.25f};
     float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f, 0.22f};
 };
+
+// Settings file revision (ini key settings_rev). Rev 1 = no key. Rev 2 changed two defaults:
+// sniper damage 60 -> 75 and Disc HP 50 -> 75. Loading a rev-1 ini moves a value that still equals the
+// old default to the new one (it was never a player choice); anything saved by rev 2+ is kept as-is.
+constexpr int kSandboxSettingsRevision = 2;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

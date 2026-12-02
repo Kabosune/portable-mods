@@ -42,8 +42,8 @@ WeaponStats weapon_defaults(WeaponId id) {
         w.muzzle_z          = -0.70f;
         break;
     case WeaponId::Sniper:
-        // One-shot head, two-shot body at 100 HP; slow bolt cadence; 5x true optical scope
-        w.damage            = 60.0f;
+        // One-shot head, two-shot body / limbs at 100 HP, one-shot 75 HP disc; slow bolt cadence; 5x true optical scope
+        w.damage            = 75.0f;
         w.pellet_count      = 1;
         w.auto_fire         = false;
         w.rpm               = 60.0f;
