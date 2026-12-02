@@ -71,8 +71,10 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "wa_outer_deadzone=" << s.wa_outer_deadzone << "\n";
     oss << "wa_sensitivity=" << s.wa_sensitivity << "\n";
     oss << "wa_vertical_sens=" << s.wa_vertical_sens << "\n";
+    oss << "wa_ads_sensitivity=" << s.wa_ads_sensitivity << "\n";
     oss << "wa_full_stick_deg_per_sec=" << s.wa_full_stick_deg_per_sec << "\n";
     oss << "wa_gyro_mode=" << s.wa_gyro_mode << "\n";
+    oss << "phone_gyro=" << (s.phone_gyro_enabled ? 1 : 0) << "\n";
     oss << "wa_gyro_space=" << s.wa_gyro_space << "\n";
     oss << "wa_gyro_invert_pitch=" << (s.wa_gyro_invert_pitch ? 1 : 0) << "\n";
     oss << "wa_gyro_invert_yaw=" << (s.wa_gyro_invert_yaw ? 1 : 0) << "\n";
@@ -143,6 +145,8 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "range_disc_heading_spread=" << s.range_disc_heading_spread << "\n";
     oss << "range_disc_max_in_flight=" << s.range_disc_max_in_flight << "\n";
     oss << "range_disc_alternate=" << (s.range_disc_alternate ? 1 : 0) << "\n";
+    oss << "range_disc_launchers=" << s.range_disc_launchers << "\n";
+    oss << "range_disc_hp=" << s.range_disc_hp << "\n";
     oss << "drill_type=" << s.drill_type << "\n";
     oss << "drill_difficulty=" << s.drill_difficulty << "\n";
     oss << "drill_seed=" << s.drill_seed << "\n";
@@ -196,6 +200,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     std::istringstream iss(text);
     std::string line;
     int parsed_keys = 0;
+    bool saw_gyro_mode = false;
+    bool saw_phone_gyro = false;
 
     while (std::getline(iss, line)) {
         // Strip inline comments
@@ -236,8 +242,10 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "wa_outer_deadzone")         { s.wa_outer_deadzone = parse_float(val, s.wa_outer_deadzone, 0.10f, 1.00f); parsed_keys++; }
         else if (key == "wa_sensitivity")            { s.wa_sensitivity = parse_float(val, s.wa_sensitivity, 0.25f, 2.50f); parsed_keys++; }
         else if (key == "wa_vertical_sens")          { s.wa_vertical_sens = parse_float(val, s.wa_vertical_sens, 0.25f, 2.00f); parsed_keys++; }
+        else if (key == "wa_ads_sensitivity")        { s.wa_ads_sensitivity = parse_float(val, s.wa_ads_sensitivity, 0.10f, 2.00f); parsed_keys++; }
         else if (key == "wa_full_stick_deg_per_sec") { s.wa_full_stick_deg_per_sec = parse_float(val, s.wa_full_stick_deg_per_sec, 60.0f, 450.0f); parsed_keys++; }
-        else if (key == "wa_gyro_mode")              { s.wa_gyro_mode = parse_int(val, s.wa_gyro_mode, 0, WA_GYRO_COUNT - 1); parsed_keys++; }
+        else if (key == "wa_gyro_mode")              { s.wa_gyro_mode = parse_int(val, s.wa_gyro_mode, 0, WA_GYRO_COUNT - 1); saw_gyro_mode = true; parsed_keys++; }
+        else if (key == "phone_gyro")                { s.phone_gyro_enabled = parse_bool(val, s.phone_gyro_enabled); saw_phone_gyro = true; parsed_keys++; }
         else if (key == "wa_gyro_space")             { s.wa_gyro_space = parse_int(val, s.wa_gyro_space, 0, WA_GYRO_SPACE_COUNT - 1); parsed_keys++; }
         else if (key == "wa_gyro_invert_pitch")      { s.wa_gyro_invert_pitch = parse_bool(val, s.wa_gyro_invert_pitch); parsed_keys++; }
         else if (key == "wa_gyro_invert_yaw")        { s.wa_gyro_invert_yaw = parse_bool(val, s.wa_gyro_invert_yaw); parsed_keys++; }
@@ -311,6 +319,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "range_disc_heading_spread") { s.range_disc_heading_spread = parse_float(val, s.range_disc_heading_spread, 0.0f, 25.0f); parsed_keys++; }
         else if (key == "range_disc_max_in_flight")  { s.range_disc_max_in_flight = parse_int(val, s.range_disc_max_in_flight, 1, 3); parsed_keys++; }
         else if (key == "range_disc_alternate")      { s.range_disc_alternate = parse_bool(val, s.range_disc_alternate); parsed_keys++; }
+        else if (key == "range_disc_launchers")      { s.range_disc_launchers = parse_int(val, s.range_disc_launchers, 0, 2); parsed_keys++; }
+        else if (key == "range_disc_hp")             { s.range_disc_hp = parse_float(val, s.range_disc_hp, 1.0f, 300.0f); parsed_keys++; }
         else if (key == "drill_type")                { s.drill_type = parse_int(val, s.drill_type, 0, 2); parsed_keys++; }
         else if (key == "drill_difficulty")          { s.drill_difficulty = parse_int(val, s.drill_difficulty, 0, 2); parsed_keys++; }
         else if (key == "drill_seed")                { s.drill_seed = parse_int(val, s.drill_seed, 0, 999999); parsed_keys++; }
@@ -321,6 +331,10 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     if (s.wa_outer_deadzone < s.wa_inner_deadzone + 0.05f) {
         s.wa_outer_deadzone = std::min(1.0f, s.wa_inner_deadzone + 0.05f);
     }
+
+    // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a
+    // non-Off mode keeps phone gyro on. (An ini that saved Off keeps everything off.)
+    if (saw_gyro_mode && !saw_phone_gyro && s.wa_gyro_mode != static_cast<int>(WA_GYRO_OFF)) s.phone_gyro_enabled = true;
 
     out = s;
     return parsed_keys > 0;
@@ -340,6 +354,7 @@ bool save_player_quick_prefs(const std::string& path, const PlayerQuickPrefs& p)
     s.fullscreen       = p.fullscreen;
     s.wa_gyro_mode     = std::clamp(p.wa_gyro_mode, 0, WA_GYRO_COUNT - 1);
     s.wa_flick_enabled = p.wa_flick_enabled;
+    s.phone_gyro_enabled = p.phone_gyro;
     return save_sandbox_settings_file(path, s);
 }
 

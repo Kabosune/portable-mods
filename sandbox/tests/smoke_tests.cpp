@@ -1095,6 +1095,61 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
               "Quick prefs rewrite only Gyro Mode / Flick / fullscreen and keep other saved settings");
         std::filesystem::remove(qp_path, ec);
 
+        // 4f. Gyro ON by default for controllers; phone gyro keeps its own opt-in (off by default)
+        {
+            wa_gyro_cfg_t core{};
+            wa_gyro_cfg_defaults(&core);
+            wa_gyro_cfg_t sbx{};
+            sb::apply_sandbox_gyro_defaults(sbx);
+            CHECK(sb::SandboxSettings{}.wa_gyro_mode == static_cast<int>(WA_GYRO_ALWAYS) && sbx.mode == WA_GYRO_ALWAYS &&
+                  std::fabs(sbx.vertical - 0.75f) < 1e-6f && std::fabs(sbx.sensitivity - core.sensitivity) < 1e-6f &&
+                  core.mode == WA_GYRO_OFF && !sb::SandboxSettings{}.phone_gyro_enabled && !sb::PlayerQuickPrefs{}.phone_gyro &&
+                  sb::PlayerQuickPrefs{}.wa_gyro_mode == static_cast<int>(WA_GYRO_ALWAYS),
+                  "Sandbox Gyro Mode defaults to Always On (75% vertical and other gyro defaults unchanged; weighty-aim core stays Off)");
+            const int on = static_cast<int>(WA_GYRO_ALWAYS), off = static_cast<int>(WA_GYRO_OFF);
+            CHECK(sb::gyro_aim_allowed(on, true, false, false) && sb::gyro_aim_allowed(on, true, true, false) &&
+                  !sb::gyro_aim_allowed(on, false, false, false) && !sb::gyro_aim_allowed(on, false, true, false) &&
+                  sb::gyro_aim_allowed(on, false, true, true) && !sb::gyro_aim_allowed(off, true, false, false) &&
+                  !sb::gyro_aim_allowed(off, false, true, true),
+                  "Gyro aim: controller gyro on by default; no gyro = nothing; phone gyro only with Phone Gyro Aim; Off = off");
+            sb::SandboxSettings fresh_g{}, saved_off{}, old_phone{}, new_phone_off{};
+            sb::deserialize_sandbox_settings_ini("fire_rpm=600\n", fresh_g);
+            sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=0\n", saved_off);
+            sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=1\n", old_phone);
+            sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=1\nphone_gyro=0\n", new_phone_off);
+            CHECK(fresh_g.wa_gyro_mode == on && !fresh_g.phone_gyro_enabled && saved_off.wa_gyro_mode == off &&
+                  !saved_off.phone_gyro_enabled && old_phone.wa_gyro_mode == on && old_phone.phone_gyro_enabled &&
+                  !new_phone_off.phone_gyro_enabled,
+                  "Gyro ini: missing key = new default (On), saved Off stays Off, an older ini with gyro on keeps phone gyro on");
+            sb::SandboxSettings pg{};
+            pg.phone_gyro_enabled = true;
+            sb::SandboxSettings pg2{};
+            sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(pg), pg2);
+            CHECK(pg2.phone_gyro_enabled, "Phone Gyro Aim opt-in round-trips through the INI");
+        }
+
+        // 4g. Controller ADS Sensitivity (weighty-aim): 75% default, 100% at hip, persisted
+        {
+            wa_stick_cfg_t sc{};
+            sb::apply_sandbox_wa_defaults(sc);
+            sb::SandboxSettings a{};
+            a.wa_ads_sensitivity = 0.55f;
+            sb::SandboxSettings b{};
+            sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(a), b);
+            CHECK(std::fabs(sb::SandboxSettings{}.wa_ads_sensitivity - 0.75f) < 1e-6f && std::fabs(sc.ads_sensitivity - 0.75f) < 1e-6f &&
+                  std::fabs(wa_stick_ads_multiplier(&sc, 0.0f) - 1.0f) < 1e-6f &&
+                  std::fabs(wa_stick_ads_multiplier(&sc, 1.0f) - 0.75f) < 1e-6f && std::fabs(b.wa_ads_sensitivity - 0.55f) < 1e-5f,
+                  "Controller ADS Sensitivity: defaults 75%, x1.00 at hip / x0.75 at full ADS, persists in the INI");
+            wa_stick_state_t s1{}, s2{};
+            wa_stick_state_init(&s1);
+            wa_stick_state_init(&s2);
+            float hip[2] = {0, 0}, ads[2] = {0, 0};
+            wa_process_stick_ads(&sc, &s1, 0.7f, 0.3f, 0.0f, 1.0f / 60.0f, 0, hip);
+            wa_process_stick_ads(&sc, &s2, 0.7f, 0.3f, 1.0f, 1.0f / 60.0f, 0, ads);
+            CHECK(std::fabs(ads[0] - 0.75f * hip[0]) < 1e-5f && std::fabs(ads[1] - 0.75f * hip[1]) < 1e-5f && hip[0] > 0.1f,
+                  "Sandbox stick path: ADS look-stick output is 75% of the hip output for the same deflection");
+        }
+
         // Reset Gyro Tuning keeps the mode (does not switch gyro off)
         wa_gyro_cfg_t rg{};
         sb::apply_sandbox_gyro_defaults(rg);
@@ -2577,6 +2632,7 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
 
     // ---------------- 2. Simulation: launches, out-of-play misses, relaunch, alternate sides ----------------
     DiscThrower th{};
+    th.cfg.launchers = DiscLaunchers::Near;
     th.reset();
     constexpr float dt = 1.0f / 120.0f;
     float min_z = 1e9f, max_abs_x = 0.0f, min_y = 1e9f, max_y = -1e9f;
@@ -2601,11 +2657,60 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     }
     CHECK(th.stats.launched >= 8 && th.stats.misses >= th.stats.launched - 1 && th.stats.hits == 0,
           "Unshot discs keep launching: every miss falls out of play and a new disc relaunches (>= 8 in 30 s)");
-    CHECK(alternated && sides_seen[0] > 0 && sides_seen[1] > 0, "Discs alternate between the left and right launchers");
+    CHECK(alternated && sides_seen[0] > 0 && sides_seen[1] > 0, "Near pair: discs alternate between the left and right launchers");
     CHECK(min_z > kDummyMaxReachZ + 0.1f && min_z >= kDiscMinPlayZ - th.cfg.radius - 1e-3f,
           "Disc arcs never reach dummy height: lowest disc edge stays above the tallest dummy point (jump + HP bar)");
     CHECK(max_abs_x <= 13.65f + 1e-3f && min_y > 24.0f + 1.0f && max_y < 39.0f - 1.0f,
-          "Disc arcs stay inside the side walls and between the 10 m and 25 m dummy rows (Y 24 / 39)");
+          "Near-pair arcs stay inside the side walls and between the 10 m and 25 m dummy rows (Y 24 / 39)");
+
+    // Far launcher pair: behind the 50 m row, higher, throwing across and toward the shooter
+    const Vec3 fl = DiscThrower::launcher_pos(2), fr = DiscThrower::launcher_pos(3);
+    const Vec3 fv = DiscThrower::launch_velocity(2, 14.5f, 50.0f, 0.0f);
+    const Vec3 fv_r = DiscThrower::launch_velocity(3, 14.5f, 50.0f, 0.0f);
+    CHECK(fl.x < 0.0f && fr.x > 0.0f && fl.y > 64.0f + 5.0f && fl.y < 75.5f && fl.z > kDiscLauncherZ + 2.0f &&
+          fv.x > 0.0f && fv_r.x < 0.0f && fv.y < 0.0f && fv_r.y < 0.0f,
+          "Far launchers sit high on the backstop behind the 50 m row and throw across and toward the shooter");
+    DiscThrower both{};
+    both.reset(); // default launcher set = Both
+    std::vector<int> order_seen;
+    uint32_t both_serial = 0;
+    float far_min_z = 1e9f, far_max_abs_x = 0.0f, far_min_y = 1e9f, far_max_y = -1e9f;
+    int far_count = 0;
+    for (int i = 0; i < static_cast<int>(40.0f / dt); ++i) {
+        both.step(dt);
+        for (const auto& d : both.discs()) {
+            if (d.serial != both_serial) {
+                both_serial = d.serial;
+                order_seen.push_back(d.launcher);
+            }
+            if (DiscThrower::launcher_is_far(d.launcher)) {
+                far_count++;
+                far_min_z = std::min(far_min_z, d.pos.z - both.cfg.radius);
+                far_max_abs_x = std::max(far_max_abs_x, std::fabs(d.pos.x) + both.cfg.radius);
+                far_min_y = std::min(far_min_y, d.pos.y);
+                far_max_y = std::max(far_max_y, d.pos.y);
+            }
+        }
+    }
+    bool order_ok = order_seen.size() >= 8;
+    const int expect[4] = {0, 3, 1, 2};
+    for (size_t k = 0; k < order_seen.size() && order_ok; ++k) order_ok = order_seen[k] == expect[k % 4];
+    CHECK(both.cfg.launchers == DiscLaunchers::Both && order_ok,
+          "Both launcher sets (default): near and far alternate, each pair alternating sides (NL, FR, NR, FL, ...)");
+    CHECK(far_count > 0 && far_min_z > kDummyMaxReachZ + 0.1f && far_max_abs_x <= 13.65f + 1e-3f &&
+          far_max_y <= 75.0f && far_min_y < 64.0f,
+          "Far-pair arcs cross over the 50 m row toward the shooter, stay inside the walls and never reach dummy height");
+    DiscThrower far_only{};
+    far_only.cfg.launchers = DiscLaunchers::Far;
+    far_only.reset();
+    bool only_far = true;
+    int far_launched = 0;
+    for (int i = 0; i < static_cast<int>(20.0f / dt); ++i) {
+        far_only.step(dt);
+        for (const auto& d : far_only.discs()) only_far = only_far && DiscThrower::launcher_is_far(d.launcher);
+        far_launched = far_only.stats.launched;
+    }
+    CHECK(only_far && far_launched >= 4, "Launcher set Far throws only from the far pair");
 
     // Max-radius / max-spread config still never dips toward the dummies
     DiscThrower wild{};
@@ -2626,8 +2731,9 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     CHECK(wild_min_z > kDummyMaxReachZ - 0.01f && wild.stats.launched > 10,
           "Extreme slider settings (0.8 m radius, 3 in flight, flat fast throws) still stay above the dummy plane");
 
-    // ---------------- 3. Hit -> break -> delayed relaunch ----------------
+    // ---------------- 3. HP (same as the dummies) -> chip -> break -> delayed relaunch ----------------
     DiscThrower hb{};
+    hb.cfg.launchers = DiscLaunchers::Near;
     hb.reset();
     while (hb.discs().empty()) hb.step(dt);
     for (int i = 0; i < 40; ++i) hb.step(dt); // let it climb
@@ -2640,10 +2746,43 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     CHECK(dh.hit && dh.index == 0 && std::fabs(dh.distance - (length(target.pos - eye) - hb.cfg.radius)) < 0.02f &&
           !miss.hit && !blocked.hit,
           "Disc raycast: hits the facing disc at radius distance, misses just above it, respects a nearer world hit");
-    hb.break_disc(dh.index, eye);
-    CHECK(hb.discs().empty() && hb.stats.hits == 1 && hb.stats.streak == 1 && !hb.shards().empty() &&
-          hb.stats.last_hit_air_s > 0.3f && hb.stats.last_hit_dist_m > 10.0f,
-          "Breaking a disc removes it, spawns shard debris and records the hit (distance + air time)");
+    CHECK(std::fabs(kDiscDefaultHp - 50.0f) < 1e-6f && std::fabs(DiscConfig{}.max_hp - kDiscDefaultHp) < 1e-6f &&
+          std::fabs(SandboxSettings{}.range_disc_hp - kDiscDefaultHp) < 1e-6f &&
+          std::fabs(target.max_hp - 50.0f) < 1e-6f && std::fabs(target.hp - target.max_hp) < 1e-6f,
+          "Discs launch with their own Disc HP (kDiscDefaultHp = 50, not linked to the dummies' HP)");
+    const float battle_dmg = weapon_damage_at_distance(weapon_defaults(WeaponId::BattleRifle), dh.distance) * StrafeDummyConfig{}.upper_mult;
+    const DiscDamageResult chip = hb.damage_disc(dh.index, battle_dmg, eye, dh.point);
+    CHECK(chip.valid && !chip.broke && std::fabs(chip.damage - 36.0f) < 1e-3f && std::fabs(chip.hp_left - 14.0f) < 1e-3f &&
+          hb.discs().size() == 1 && hb.discs().front().hit_flash > 0.0f && hb.shards().size() == 3 &&
+          hb.stats.hits == 1 && hb.stats.breaks == 0,
+          "Non-lethal battle-rifle hit: Disc -36 HP (14 left), it keeps flying with a tint flash + 3 chips, counted as a hit not a break");
+    std::vector<RenderDisc> rdiscs;
+    std::vector<RenderBox> rboxes;
+    hb.append_render(rdiscs, rboxes, eye);
+    CHECK(rdiscs.size() >= 2 && rdiscs[0].emissive > 0.2f && rboxes.size() >= 2 + 3,
+          "A damaged disc renders flashed, with a spark puff and a floating HP bar (bg + fill)");
+    const DiscDamageResult kill = hb.damage_disc(0, battle_dmg, eye, dh.point);
+    CHECK(kill.valid && kill.broke && kill.hits == 2 && hb.discs().empty() && hb.stats.hits == 2 && hb.stats.breaks == 1 &&
+          hb.stats.streak == 1 && hb.shards().size() >= 10 && hb.stats.last_break_air_s > 0.3f && hb.stats.last_break_dist_m > 10.0f,
+          "Second battle-rifle hit empties the HP: the disc shatters (10 shards + flash) and counts a break (distance + air time)");
+    {
+        DiscThrower sn{};
+        sn.cfg.launchers = DiscLaunchers::Near;
+        sn.reset();
+        while (sn.discs().empty()) sn.step(dt);
+        const DiscDamageResult one_shot = sn.damage_disc(0, weapon_defaults(WeaponId::Sniper).damage, eye, sn.discs().front().pos);
+        DiscThrower ar{};
+        ar.cfg.launchers = DiscLaunchers::Near;
+        ar.reset();
+        while (ar.discs().empty()) ar.step(dt);
+        int ar_hits = 0;
+        while (!ar.discs().empty() && ar_hits < 10) {
+            ar.damage_disc(0, weapon_defaults(WeaponId::AutoRifle).damage, eye, ar.discs().front().pos);
+            ar_hits++;
+        }
+        CHECK(one_shot.broke && one_shot.hits == 1 && ar_hits == 3,
+              "50 HP discs: sniper (60) breaks one in a single hit, auto rifle (18) takes 3 hits");
+    }
     float relaunch_t = 0.0f;
     const int launched_before = hb.stats.launched;
     while (hb.stats.launched == launched_before && relaunch_t < 5.0f) {
@@ -2659,6 +2798,50 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
         for (const auto& sh : hb.shards()) shards_high = shards_high && sh.pos.z >= kDummyMaxReachZ;
     }
     CHECK(shards_high && hb.shards().empty(), "Shard debris is short-lived and retired before it could reach dummy height");
+
+    // One-hit mode (max_hp <= 0) and a damaged disc that lands = miss
+    DiscThrower one{};
+    one.cfg.launchers = DiscLaunchers::Near;
+    one.cfg.max_hp = 0.0f;
+    one.reset();
+    while (one.discs().empty()) one.step(dt);
+    const DiscDamageResult one_hit = one.damage_disc(0, 1.0f, eye, one.discs().front().pos);
+    DiscThrower dmg_miss{};
+    dmg_miss.cfg.launchers = DiscLaunchers::Near;
+    dmg_miss.reset();
+    while (dmg_miss.discs().empty()) dmg_miss.step(dt);
+    dmg_miss.damage_disc(0, 20.0f, eye, dmg_miss.discs().front().pos);
+    while (!dmg_miss.discs().empty()) dmg_miss.step(dt);
+    CHECK(one_hit.broke && one.stats.breaks == 1 && dmg_miss.stats.hits == 1 && dmg_miss.stats.breaks == 0 &&
+          dmg_miss.stats.misses == 1 && dmg_miss.stats.streak == 0 && dmg_miss.stats.break_pct() == 0.0f,
+          "Disc HP <= 0 = break on the first hit; a damaged disc that falls out of play unbroken counts as a miss");
+
+    // Disc size: hitbox, visual and shatter all scale with the radius
+    auto size_probe = [&](float radius, float& hit_gap, float& vis_r, float& shard_max) {
+        DiscThrower z{};
+        z.cfg.launchers = DiscLaunchers::Near;
+        z.cfg.radius = radius;
+        z.reset();
+        while (z.discs().empty()) z.step(dt);
+        for (int i = 0; i < 30; ++i) z.step(dt);
+        const Vec3 c = z.discs().front().pos;
+        const DiscHit h = z.raycast(eye, normalize(c - eye), 180.0f);
+        hit_gap = length(c - eye) - h.distance;
+        std::vector<RenderDisc> rd;
+        std::vector<RenderBox> rb;
+        z.append_render(rd, rb, eye);
+        vis_r = rd.empty() ? 0.0f : rd[0].radius;
+        z.break_disc(0, eye);
+        shard_max = 0.0f;
+        for (const auto& sh : z.shards()) shard_max = std::max(shard_max, sh.half.x);
+    };
+    float g_small = 0, v_small = 0, s_small = 0, g_big = 0, v_big = 0, s_big = 0;
+    size_probe(kDiscMinRadius, g_small, v_small, s_small);
+    size_probe(kDiscMaxRadius, g_big, v_big, s_big);
+    CHECK(std::fabs(g_small - kDiscMinRadius) < 0.01f && std::fabs(g_big - kDiscMaxRadius) < 0.01f &&
+          std::fabs(v_small - kDiscMinRadius) < 1e-4f && std::fabs(v_big - kDiscMaxRadius) < 1e-4f &&
+          s_big > s_small * 4.0f && kDiscMinRadius <= 0.10f && kDiscMaxRadius >= 0.80f,
+          "Disc size (0.10-0.80 m radius) scales the hitbox, the rendered disc and the shatter shards together");
 
     DiscThrower off{};
     off.cfg.enabled = false;
@@ -2816,11 +2999,15 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     ds.range_disc_radius = 0.45f;
     ds.range_disc_max_in_flight = 2;
     ds.range_disc_alternate = false;
+    ds.range_disc_launchers = 1;
+    ds.range_disc_hp = 120.0f;
     SandboxSettings dr{};
     const bool ok = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(ds), dr);
     CHECK(ok && !dr.range_discs_enabled && std::fabs(dr.range_disc_speed - 17.5f) < 1e-3f &&
           std::fabs(dr.range_disc_gravity - 6.0f) < 1e-3f && std::fabs(dr.range_disc_radius - 0.45f) < 1e-3f &&
-          dr.range_disc_max_in_flight == 2 && !dr.range_disc_alternate &&
+          dr.range_disc_max_in_flight == 2 && !dr.range_disc_alternate && dr.range_disc_launchers == 1 &&
+          std::fabs(dr.range_disc_hp - 120.0f) < 1e-3f &&
+          SandboxSettings{}.range_disc_launchers == 2 &&
           std::fabs(SandboxSettings{}.range_disc_speed - kDiscDefaultLaunchSpeed) < 1e-4f &&
           std::fabs(SandboxSettings{}.range_disc_radius - kDiscDefaultRadius) < 1e-4f,
           "Clay disc tunables persist through the settings ini (defaults match range_discs.h constants)");

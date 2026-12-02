@@ -253,6 +253,9 @@ GymMap GymMap::build() {
             m.add_box({sx * 13.10f, kDiscLauncherY, kDiscLauncherZ + 0.30f}, {0.06f, 0.56f, 0.03f}, stripe, 0.0f);
             // Support strut down to a wall plate (well above dummy height)
             m.add_box({sx * 13.50f, kDiscLauncherY, kDiscLauncherZ - 0.72f}, {0.12f, 0.12f, 0.36f}, housing * 0.85f, 0.0f);
+            // Far pair: housings on the backstop (inner face Y = 75.5) behind the 50 m row, high up
+            m.add_box({sx * kDiscFarLauncherX, 75.12f, kDiscFarLauncherZ - 0.05f}, {0.55f, 0.37f, 0.32f}, housing, 1.0f);
+            m.add_box({sx * kDiscFarLauncherX, 74.82f, kDiscFarLauncherZ + 0.30f}, {0.56f, 0.06f, 0.03f}, stripe, 0.0f);
         }
     }
 

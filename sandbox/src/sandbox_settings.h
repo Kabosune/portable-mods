@@ -44,8 +44,10 @@ struct SandboxSettings {
     float wa_outer_deadzone         = kSandboxWaOuterDeadzone;
     float wa_sensitivity            = 1.0f;
     float wa_vertical_sens          = 0.80f;
+    float wa_ads_sensitivity        = 0.75f;  // controller look-stick multiplier while ADS / scoped (weighty-aim)
     float wa_full_stick_deg_per_sec = 210.0f;
-    int   wa_gyro_mode              = static_cast<int>(WA_GYRO_OFF);
+    int   wa_gyro_mode              = static_cast<int>(kSandboxDefaultGyroMode); // Always On: controller gyro aims out of the box
+    bool  phone_gyro_enabled        = false; // Phone Gyro Aim: lets the device's own gyro drive aim (touch play)
     int   wa_gyro_space             = static_cast<int>(kSandboxDefaultGyroSpace); // Local on Android, Player on desktop
     bool  wa_gyro_invert_pitch      = false;
     bool  wa_gyro_invert_yaw        = false;
@@ -119,6 +121,8 @@ struct SandboxSettings {
     float range_disc_heading_spread  = 8.0f;   // +/- deg
     int   range_disc_max_in_flight   = 1;      // 1..3
     bool  range_disc_alternate       = true;
+    int   range_disc_launchers       = 2;      // 0 near pair, 1 far pair, 2 both
+    float range_disc_hp              = 50.0f;  // Disc HP (kDiscDefaultHp; own value, not the dummies' HP)
     int   drill_type           = 0;      // 0 Static Grid, 1 Smooth Track, 2 Vertical Ladder
     int   drill_difficulty     = 1;      // 0 Easy, 1 Standard, 2 Hard
     int   drill_seed           = 1337;
@@ -145,8 +149,9 @@ bool load_sandbox_settings_file(const std::string& path, SandboxSettings& out);
 // ini the moment they change, keeping every other saved value (defaults on a fresh install).
 struct PlayerQuickPrefs {
     bool fullscreen       = true;
-    int  wa_gyro_mode     = 0;     // wa_gyro_mode_t: Off / Always On / While Aiming
+    int  wa_gyro_mode     = static_cast<int>(kSandboxDefaultGyroMode); // wa_gyro_mode_t: Off / Always On / While Aiming
     bool wa_flick_enabled = false;
+    bool phone_gyro       = false;
 };
 bool save_player_quick_prefs(const std::string& path, const PlayerQuickPrefs& p);
 

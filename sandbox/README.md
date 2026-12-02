@@ -118,7 +118,9 @@ Capture headless/automated visual verification screenshots:
 - `--force-original-aim` — Start with free-aim's Force Original Aim on (ADS still works: the sandbox owns ADS)
 - `--drill grid|track|ladder` — Auto-start an Aim Drill (with `--drill-difficulty easy|standard|hard`, `--drill-duration <s>`, `--drill-seed <N>`)
 - `--range-bot head|body|drill|discs` — Scripted aim + fire at the dummy's head/chest, at drill targets, or at airborne clay discs (for repeatable smoke captures; CSV rows are tagged `input_device=bot`)
-- `--range-bot-shots <N>` — Stop the scripted range bot after N shots (e.g. `1` to watch a full sniper bolt cycle and its ready cue)
+- `--range-bot-shots <N>` — Stop the scripted range bot after N shots (e.g. `1` to watch a full sniper bolt cycle and its ready cue; `0` = track without firing)
+- `--disc-launchers near|far|both` / `--disc-size <radius m>` — Clay disc launcher set and size for this run
+- `--no-gamepad` — Ignore connected controllers for this run (clean captures while a controller is in use elsewhere)
 - `--adv-scenario static|dynamic|precise|reactive|speed|evasive|vertical|movement` — Auto-start an Advanced Aim Trainer scenario (with `--adv-difficulty easy|standard|hard`, `--adv-duration <s>`, `--adv-countdown <s>`, `--adv-seed <N>`, `--adv-adaptive`, `--adv-bot`)
 - `--show-report` / `--show-trends` / `--seed-demo-history` — Open the Post-Run Report or Trends & Settings A/B Compare windows (optionally seeded with synthetic multi-session history)
 - `--duel-start` — Auto-start a 1v1 Duel Arena match (with `--duel-difficulty easy|medium|hard|pro`, `--duel-rounds <N>`, `--duel-bot-weapon auto|battle|sniper|shotgun`, `--duel-countdown <s>`, `--duel-seed <N>`, `--duel-player-bot`, `--duel-show-summary`)
@@ -136,10 +138,16 @@ The Aiming Range (`--teleport aim`) keeps its 3 sine-wave box movers. The 10 / 2
 - **Rows & lanes:** by default **one dummy stands in each of the 10, 25 and 50 m rows**. Toggle rows and set **Dummies per Row** (1–3, up to 9 dummies). No static target stands in any row, so each row is split into three full-width lanes (centre `[-3.8, 3.8]`, left `[-12.3, -4.7]`, right `[4.7, 12.3]` m). Each dummy strafes freely inside its own lane, and dummies brake early so they never run into a neighbour. The first slot is staggered per row (10 m centre, 25 m right, 50 m left) so a one-per-row squad spreads across the view. **Clear Lane** (off by default) hides the moving box targets in front of or level with the farthest dummy row.
 - Hit testing uses the dummy's yaw-oriented per-part boxes. The dummy is stepped on a fixed 120 Hz range clock, not on render frames.
 
-**Clay discs** (`src/range_discs.h`, Sandbox tab → *Aiming Range: Clay Discs*) — small round discs launched clay-pigeon style from two launchers mounted on the side walls (`X ±12.95`, `Y 31.5` between the 10 m and 25 m rows, `Z 3.75` m). Each disc flies an exact ballistic arc (initial velocity + gravity) across the range and always turns its face to the shooter, so it reads as a circle and its hitbox is the disc radius.
-- **Hit:** the disc shatters into tumbling shards with a short flash, a crackle "shatter" sound, the hit-confirm tick + hit marker, and a `DISC BREAK  20.2m  air 0.37s | Discs 5/7 (71%) streak 2` toast. **Miss:** a disc that drops out of play (or reaches a wall) counts as a miss. Either way the next disc launches after the relaunch delay.
+**Clay discs** (`src/range_discs.h`, Sandbox tab → *Aiming Range: Clay Discs*) — small round discs launched clay-pigeon style. Each disc flies an exact ballistic arc (initial velocity + gravity) and always turns its face to the shooter, so it reads as a circle and its hitbox is the disc radius. Two launcher pairs (**Launchers**: Near pair / Far pair / Both, default Both):
+- **Near pair:** on the side walls (`X ±12.95`, `Y 31.5` between the 10 m and 25 m rows, `Z 3.75` m), throwing straight across.
+- **Far pair:** high on the backstop behind the 50 m row (`X ±10`, `Y 74.6`, `Z 6.5` m), throwing across and 45° toward the shooter, so the discs arc over the 50 m row.
+- With Both and *Alternate Launchers* on, throws cycle near-left, far-right, near-right, far-left (off = random launcher).
+- **HP:** discs have their own **Disc HP** (`kDiscDefaultHp` = 50, slider 1–300, `range_disc_hp` in the ini; not linked to the dummies' HP) and take the same per-weapon damage as a dummy's body (weapon falloff × the upper-body multiplier): at 50 HP the sniper breaks a disc in one hit, the battle rifle in two, the auto rifle in three. Shotgun pellets on the same disc add up into one hit per trigger pull.
+- **Non-lethal hit:** hit marker + tick, a small spark puff and a few chips, a hot tint flash, a floating HP bar over the disc, the disc darkening as it loses HP, and a toast like `Disc (20.2m)  -36 HP  (14 left)`.
+- **Break (HP reaches 0):** the disc shatters into tumbling shards with a short flash, a crackle "shatter" sound, the hit-confirm tick + hit marker, and a `DISC BREAK  20.2m  air 0.91s  (2 hits) | Broken 5/7 (71%) streak 2` toast. **Miss:** a disc that drops out of play (or reaches a wall) unbroken, damaged or not, counts as a miss. Either way the next disc launches after the relaunch delay.
+- **Disc size** (radius 0.10–0.80 m, default 0.30): the hitbox, the rendered disc, the HP bar and the shatter shards all scale with it.
 - **Never in the dummies' space:** a descending disc is retired the moment its centre would drop below `kDiscMinPlayZ` (3.3 m; raised automatically for big discs so the disc edge stays ≥ 0.25 m above the tallest dummy point, 2.75 m incl. jump + HP bar). Shard debris is also retired before it reaches that height. Tests sweep 9 jump-strafing dummies against 3 discs in flight to confirm they never overlap.
-- **Stats:** discs thrown / broken / missed, hit %, streak and best streak in the Sandbox tab and the HUD badge (`Discs  Hit 5 / 7 (71%) | Streak 2 (Best 4)`). Disc hits also count as hits in the range accuracy (`AimStats`). Reset with *Reset Aim Stats*.
+- **Stats:** thrown, hits (damaging shots on discs), broken, missed (fell out of play unbroken), break % (= broken / (broken + missed)), streak (consecutive breaks) and best streak in the Sandbox tab and the HUD badge (`Discs  Broken 5 / 7 (71%) | Hits 12 | Streak 2 (Best 4)`). Disc hits also count as hits in the range accuracy (`AimStats`). Reset with *Reset Aim Stats*.
 - **Only in the free range:** discs do not launch, render or take hits during Aim Drills, the Advanced Aim Trainer or the 1v1 Duel Arena.
 - **Tunable** (sliders, persisted in the INI as `range_disc_*`; defaults are the `kDiscDefault*` constants):
 
@@ -148,12 +156,14 @@ The Aiming Range (`--teleport aim`) keeps its 3 sine-wave box movers. The 10 / 2
 | Launch Speed | 14.5 m/s | 4–30 |
 | Launch Angle | 50° | 15–80° |
 | Gravity | 9.81 m/s² | 2–25 |
-| Disc Radius | 0.30 m | 0.10–0.80 |
+| Disc size (radius) | 0.30 m | 0.10–0.80 |
+| Launchers | Both | Near pair / Far pair / Both |
+| Disc HP | 50 | 1–300 |
 | Launch Interval (min time between launches) | 1.2 s | 0.2–10 |
 | Relaunch Delay (after a break / miss) | 0.6 s | 0–5 |
 | Discs in Flight | 1 | 1–3 |
 | Angle / Speed / Heading spread | ±6° / ±1.2 m/s / ±8° | 0–20° / 0–5 / 0–25° |
-| Alternate L/R launchers | on | off = random side |
+| Alternate Launchers | on | off = random launcher |
 
 **Weapons** (Sandbox tab → *Weapon*; keys `1`–`4`; gamepad D-pad Right / Left cycles). Each weapon has its own editable damage, fire mode, RPM, ADS optical magnification & time, procedural viewmodel, and distinct procedural gunshot audio. Stats persist in the INI.
 | Weapon | Fire | Damage (body) | ADS Magnification | Notes |
@@ -164,6 +174,10 @@ The Aiming Range (`--teleport aim`) keeps its 3 sine-wave box movers. The 10 / 2
 | **Pump Shotgun** | Pump cadence (70 RPM) | **8 pellets × 12 dmg** (100% ≤ 8 m, linear falloff to 30% at ≥ 25 m) | **1.25× zoom**, 0.22 s | `5.5°` hip spread cone (`3.4°` ADS), per-pellet hitboxes & headshot multiplier, dedicated blast + mechanical pump-rack synth audio |
 
 **Sniper bolt cycle & "next shot ready" cue:** after each sniper shot the viewmodel works the bolt over the existing fire interval (1.0 s at 60 RPM): settle (0–12%), lift the handle (12–30%), pull back (30–52%), push forward (52–76%), lock down (76–100%). The rifle comes in, rises and cants slightly so the handle is on screen even from the hip. The lock finishes on the **exact frame** the next shot is allowed (`BoltCycleTracker` only reads the `WeaponFireController` cooldown; fire rate and damage are unchanged). Each phase has a short metallic click, and the lock plays a crisp "clack-tick". The reticle shows a thin amber arc that fills clockwise during the cycle, and at the lock a green ring pops outward with four ticks (~0.24 s). Fully scoped (viewmodel hidden), the same arc runs around the scope centre, the red centre dot stays dim until the bolt locks, and the ready cue also flares the dot and glints the lens rim.
+
+**Controller ADS Sensitivity** (Weighty Aim tab, under Vertical Sensitivity; `wa_ads_sensitivity` in the ini; 10–200 %, default **75 %**): the right-stick look rate is multiplied by `1 + (ADS% - 1) × ads_amount` (100 % at the hip, the setting at full ADS / scoped, blended through the ADS transition), on top of the automatic focal-length zoom scaling below. Mouse, touch look, gyro and Flick Stick are not affected. It lives in weighty-aim's stick config (`wa_stick_cfg_t::ads_sensitivity`, `wa_stick_ads_multiplier()` / `wa_process_stick_ads()`), so it travels to game ports with the rest of the controller stick settings.
+
+**Gyro aim defaults:** Gyro Mode defaults to **Always On** in the sandbox, so a DualSense / DualShock 4 / Switch Pro or other gyro controller aims with gyro straight away (75 % vertical and every other gyro default unchanged; the first-play calibration prompt appears until the gyro settles). A controller without a gyro has nothing to process, so nothing changes. The phone's own gyro (Android) has a separate **Phone Gyro Aim** opt-in (`phone_gyro`, default off), so touch play is unchanged. An ini that saved `wa_gyro_mode=0` keeps gyro off; an older ini that saved gyro on keeps phone gyro on. The weighty-aim core default (`wa_gyro_cfg_defaults`) stays Off.
 
 **Host-owned ADS & Natural Focal-Length Zoom Sensitivity (`mods/zoom-sens`):** Free-aim's Force Original Aim / Classic bypass reports `ads_amount = 0` by contract, so the host blends its own ADS amount from aim input (RMB, L2, touch ADS, toggle-ADS mode) over the weapon's ADS time. World FOV blends smoothly in tangent space (`zs_magnified_fov()`), and look sensitivity automatically scales by exact 0% monitor-distance focal-length ratio `k = tan(current_fovy/2) / tan(hip_fovy/2)` (`1/M` at full zoom — no manual ADS sensitivity slider needed). Scaling applies uniformly to mouse, right stick, gyro, and touch look, while **never** scaling Flick Stick. When free-aim is active, its internal `ads_sens` is divided out so scaling never stacks.
 
@@ -235,7 +249,7 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ## Local Settings Persistence
 
-Click **Save Settings** in the `Sandbox` tab to write your local preferences (fullscreen, RPM, fire mode, gun audio volume/mute, hit-confirm sound, FOV, controller menu bypass, `weighty-aim` deadzones/curve, and active presets, and Aiming Range dummy/drill/weapon options) to `sandbox_settings.ini` beside the executable. The file is listed in `.gitignore` and auto-loads on interactive launch. The desktop sandbox launches in borderless desktop fullscreen by default (fresh install or no `fullscreen` key); toggling with `F11` / `Alt+Enter` / the checkbox immediately writes just `fullscreen=0|1` to the ini (other saved values untouched), so a player who switches to windowed stays windowed. **Gyro Mode** (`wa_gyro_mode`: Off / Always On / While Aiming) and **Flick Stick** on/off (`wa_flick_enabled`) are remembered the same way: the moment the player changes them, just those keys (plus the last fullscreen choice) are rewritten. One-run CLI overrides such as `--windowed` or `--flick-stick` are never saved. Reset Gyro Tuning keeps the mode.
+Click **Save Settings** in the `Sandbox` tab to write your local preferences (fullscreen, RPM, fire mode, gun audio volume/mute, hit-confirm sound, FOV, controller menu bypass, `weighty-aim` deadzones/curve, and active presets, and Aiming Range dummy/drill/weapon options) to `sandbox_settings.ini` beside the executable. The file is listed in `.gitignore` and auto-loads on interactive launch. The desktop sandbox launches in borderless desktop fullscreen by default (fresh install or no `fullscreen` key); toggling with `F11` / `Alt+Enter` / the checkbox immediately writes just `fullscreen=0|1` to the ini (other saved values untouched), so a player who switches to windowed stays windowed. **Gyro Mode** (`wa_gyro_mode`: Off / Always On / While Aiming; default **Always On**, so a controller with a gyro aims with it out of the box) and **Flick Stick** on/off (`wa_flick_enabled`) are remembered the same way: the moment the player changes them, just those keys (plus the last fullscreen choice) are rewritten. One-run CLI overrides such as `--windowed` or `--flick-stick` are never saved. Reset Gyro Tuning keeps the mode.
 
 ---
 

@@ -62,6 +62,8 @@ struct SandboxApp {
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
     bool       fullscreen_persisted     = true;  // last fullscreen choice written to the ini (F11 persistence)
     int        gyro_mode_persisted      = 0;     // last Gyro Mode written to the ini
+    bool       phone_gyro_enabled       = false; // Phone Gyro Aim opt-in for the device's own gyro (touch play)
+    bool       phone_gyro_persisted     = false;
     bool       flick_persisted          = false; // last Flick Stick on/off written to the ini
 
     // Writable storage & local settings INI persistence + high-contrast reticle config
@@ -235,6 +237,11 @@ struct SandboxApp {
     void auto_fill_adv_settings_tag();
     aa_settings_snapshot_t build_adv_settings_snapshot() const;
     void update_range_lane_visibility();
+    // Gyro drives aim this frame: Gyro Mode on and a controller gyro (or the opted-in phone gyro) present
+    bool gyro_aim_active() const {
+        return gyro_aim_allowed(static_cast<int>(wa_player.gyro_cfg.mode), input.has_controller_gyro(),
+                                input.has_device_gyro(), phone_gyro_enabled);
+    }
     // Clay discs run in the free Aiming Range only (not during drills, the Advanced Trainer or the Duel Arena)
     bool discs_active() const { return discs.cfg.enabled && !drill.active() && !adv_trainer.active() && !duel.active(); }
     void reset_discs();

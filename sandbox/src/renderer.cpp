@@ -113,7 +113,7 @@ static MeshData build_weapon_viewmodel_mesh() {
     // Receiver body
     m.add_box({0.0f, -0.02f, -0.26f}, {0.028f, 0.038f, 0.14f}, gun_dark);
     // Upper slide / rail
-    m.add_box({0.0f,  0.024f, -0.27f}, {0.024f, 0.014f, 0.15f}, gun_mid);
+    m.add_box({0.0f,  0.024f, -0.2715f}, {0.024f, 0.014f, 0.1485f}, gun_mid); // rear face 1.5 mm ahead of the receiver's (no coplanar faces)
     // Barrel shroud + muzzle tip
     m.add_box({0.0f,  0.012f, -0.48f}, {0.014f, 0.014f, 0.09f}, gun_dark);
     m.add_box({0.0f,  0.012f, -0.58f}, {0.017f, 0.017f, 0.018f}, accent);
@@ -137,13 +137,13 @@ static MeshData build_battle_rifle_viewmodel_mesh() {
     const Vec3 sight_glow{1.00f, 0.66f, 0.16f};
     m.add_box({0.0f, -0.018f, -0.25f}, {0.030f, 0.040f, 0.17f}, steel);        // receiver
     m.add_box({0.0f,  0.026f, -0.27f}, {0.022f, 0.012f, 0.16f}, steel_hi);     // top cover
-    m.add_box({0.0f, -0.004f, -0.50f}, {0.030f, 0.030f, 0.10f}, olive);        // handguard
+    m.add_box({0.0f, -0.004f, -0.5105f}, {0.0315f, 0.030f, 0.0925f}, olive);   // handguard (2 mm into the receiver, 1.5 mm proud of its sides: no shared faces)
     m.add_box({0.0f,  0.008f, -0.66f}, {0.012f, 0.012f, 0.07f}, steel);        // barrel
     m.add_box({0.0f,  0.008f, -0.71f}, {0.020f, 0.020f, 0.022f}, steel_hi);    // muzzle brake
     m.add_box({0.0f, -0.100f, -0.27f}, {0.022f, 0.060f, 0.040f}, steel);       // box magazine
     m.add_box({0.0f, -0.085f, -0.12f}, {0.020f, 0.048f, 0.026f}, olive_dark);  // pistol grip
     m.add_box({0.0f, -0.030f, -0.03f}, {0.026f, 0.040f, 0.070f}, olive);       // stock (toward the camera)
-    m.add_box({-0.020f, 0.032f, -0.40f}, {0.004f, 0.010f, 0.008f}, steel);     // side charging handle
+    m.add_box({-0.0350f, 0.004f, -0.37f}, {0.004f, 0.010f, 0.008f}, steel);    // side charging handle (1 mm off the receiver's left side)
     // Rear aperture (two posts) + hooded front post
     m.add_box({-0.012f, 0.046f, -0.13f}, {0.004f, 0.011f, 0.008f}, steel);
     m.add_box({ 0.012f, 0.046f, -0.13f}, {0.004f, 0.011f, 0.008f}, steel);
@@ -162,7 +162,7 @@ static MeshData build_sniper_viewmodel_mesh() {
     const Vec3 lens{0.20f, 0.55f, 0.85f};
     m.add_box({0.0f, -0.020f, -0.24f}, {0.028f, 0.034f, 0.15f}, steel);        // receiver
     m.add_box({0.0f, -0.030f, -0.42f}, {0.034f, 0.030f, 0.12f}, sand);         // fore-end
-    m.add_box({0.0f,  0.004f, -0.68f}, {0.011f, 0.011f, 0.16f}, steel);        // long barrel
+    m.add_box({0.0f,  0.004f, -0.6775f}, {0.011f, 0.011f, 0.1575f}, steel);    // long barrel (tip ends inside the brake)
     m.add_box({0.0f,  0.004f, -0.82f}, {0.018f, 0.018f, 0.020f}, steel_hi);    // muzzle brake
     m.add_box({0.0f, -0.075f, -0.10f}, {0.022f, 0.045f, 0.030f}, sand);        // grip
     m.add_box({0.0f, -0.040f, -0.00f}, {0.028f, 0.046f, 0.080f}, sand);        // stock
@@ -173,7 +173,7 @@ static MeshData build_sniper_viewmodel_mesh() {
     m.add_box({0.0f, 0.049f, -0.27f}, {0.016f, 0.016f, 0.15f}, steel_hi);
     m.add_box({0.0f, 0.049f, -0.44f}, {0.024f, 0.024f, 0.035f}, steel);
     m.add_box({0.0f, 0.049f, -0.11f}, {0.020f, 0.020f, 0.020f}, steel);
-    m.add_box({0.0f, 0.049f, -0.478f}, {0.019f, 0.019f, 0.003f}, lens);
+    m.add_box({0.0f, 0.049f, -0.479f}, {0.019f, 0.019f, 0.003f}, lens);       // 1 mm in front of the objective bell
     return m;
 }
 
@@ -259,7 +259,7 @@ static MeshData build_shotgun_viewmodel_mesh() {
     m.add_box({0.0f, -0.056f, -0.08f}, {0.022f, 0.036f, 0.042f}, wood);
     m.add_box({0.0f, -0.046f,  0.02f}, {0.027f, 0.048f, 0.075f}, wood_dark);
     // Ventilated sight rib + bright brass bead sight at muzzle
-    m.add_box({0.0f,  0.026f, -0.48f}, {0.008f, 0.005f, 0.15f}, steel_hi);
+    m.add_box({0.0f,  0.026f, -0.4815f}, {0.008f, 0.005f, 0.1485f}, steel_hi); // rib rear face 1.5 mm ahead of the barrel's
     m.add_box({0.0f,  0.035f, -0.64f}, {0.0045f, 0.0065f, 0.0045f}, brass);
     return m;
 }
@@ -485,6 +485,7 @@ void Renderer::render_world(
             const Mat4 m = mat4_mul(mat4_translate(d.center),
                                     mat4_mul(mat4_rot_z(yaw), mat4_mul(mat4_rot_x(pitch), mat4_scale({d.radius, d.radius, d.radius}))));
             glUniformMatrix4fv(loc_model, 1, GL_FALSE, m.m);
+            glUniform3f(loc_tint, d.tint.x, d.tint.y, d.tint.z);
             glUniform1f(loc_emis, d.emissive);
             clay_disc_mesh_.draw();
         }
@@ -543,7 +544,8 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     glDisable(GL_CULL_FACE);
 
     const float aspect = static_cast<float>(vp_w) / static_cast<float>(std::max(1, vp_h));
-    const Mat4 proj = mat4_perspective(vm.viewmodel_fovy_deg, aspect, 0.03f, 5.0f);
+    // Tight near/far for the viewmodel pass (the gun is within ~1 m): better depth precision on 16-bit depth buffers
+    const Mat4 proj = mat4_perspective(vm.viewmodel_fovy_deg, aspect, 0.03f, 2.0f);
 
     // Hip resting position in camera space (+X right, +Y up, -Z forward); ADS centers barrel
     const Vec3 hip_base{0.19f, -0.17f, -0.05f};

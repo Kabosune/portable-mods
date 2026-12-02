@@ -1,12 +1,16 @@
 #pragma once
 
-// Aiming Range clay discs: small round targets thrown on a ballistic (gravity) arc from two
-// launchers mounted high on the range side walls, clay-pigeon style. Hit = the disc shatters into
-// shards; a miss falls out of play. Either way the next disc launches after a short delay.
+// Aiming Range clay discs: small round targets thrown on a ballistic (gravity) arc, clay-pigeon style,
+// from two launcher pairs: a near pair on the side walls (between the 10 m and 25 m dummy rows) and a
+// far pair high on the backstop behind the 50 m row, which throws across and toward the shooter.
+// Discs have their own HP (kDiscDefaultHp = 50, "Disc HP" slider) and take the same per-weapon damage
+// as a dummy's body. A non-lethal hit chips the disc (spark + tint + HP bar); the hit that empties its
+// HP shatters it. A disc that drops out of play unbroken is a miss. Either
+// way the next disc launches after a short delay.
 //
-// Discs live in their own air space: launchers sit between the 10 m and 25 m dummy rows (Y = 31.5),
-// and a disc is retired the moment its arc would drop below kDiscMinPlayZ, which is well above the
-// tallest strafe dummy (incl. jump + HP bar). They never overlap the dummies' lanes or hitboxes.
+// Discs live in their own air space: a disc is retired the moment its arc would drop below retire_z(),
+// which keeps its edge well above the tallest strafe dummy (incl. jump + HP bar). They never overlap
+// the dummies' lanes or hitboxes.
 // Pure simulation (no GL / SDL): stepped on the fixed range clock and unit-tested headlessly.
 
 #include "math_types.h"
@@ -22,22 +26,37 @@ namespace sb {
 constexpr float kDiscDefaultLaunchSpeed    = 14.5f; // m/s at the launcher mouth
 constexpr float kDiscDefaultLaunchAngleDeg = 50.0f; // elevation above horizontal
 constexpr float kDiscDefaultGravity        = 9.81f; // m/s^2 (lower = floatier, higher arcs)
-constexpr float kDiscDefaultRadius         = 0.30f; // m (disc faces the shooter; hitbox = this radius)
+constexpr float kDiscDefaultRadius         = 0.30f; // m ("Disc size"; hitbox, visuals and shatter all scale with it)
+constexpr float kDiscMinRadius             = 0.10f; // Disc size slider range (radius, m)
+constexpr float kDiscMaxRadius             = 0.80f;
 constexpr float kDiscDefaultLaunchInterval = 1.2f;  // s between consecutive launches
 constexpr float kDiscDefaultRelaunchDelay  = 0.6f;  // s after a break / miss before that slot relaunches
 constexpr float kDiscDefaultAngleSpreadDeg = 6.0f;  // +/- random elevation spread
 constexpr float kDiscDefaultSpeedSpread    = 1.2f;  // +/- random launch speed spread (m/s)
-constexpr float kDiscDefaultHeadingSpreadDeg = 8.0f; // +/- random heading spread (downrange / uprange)
+constexpr float kDiscDefaultHeadingSpreadDeg = 8.0f; // +/- random heading spread
 constexpr int   kDiscMaxInFlight           = 3;
+constexpr float kDiscHitFlashS             = 0.16f; // non-lethal hit tint flash
+constexpr float kDiscDefaultHp             = 50.0f; // "Disc HP" (its own value, not linked to the dummies' HP)
+constexpr float kDiscMinHp                 = 1.0f;  // 1 = any hit breaks it
+constexpr float kDiscMaxHp                 = 300.0f;
 
-// ---- Range geometry (Aiming Range: X -14..14 walls, firing line Y = 14) ----
-constexpr float kDiscLauncherX      = 12.95f; // |X| of the launcher mouths (housings sit on the side walls)
-constexpr float kDiscLauncherY      = 31.5f;  // between the 10 m (Y 24) and 25 m (Y 39) dummy rows
-constexpr float kDiscLauncherZ      = 3.75f;  // launcher mouth height
+// ---- Range geometry (Aiming Range: X -14..14 walls, firing line Y = 14, backstop face Y = 75.5) ----
+constexpr float kDiscLauncherX      = 12.95f; // near pair: |X| of the mouths (housings on the side walls)
+constexpr float kDiscLauncherY      = 31.5f;  // near pair: between the 10 m (Y 24) and 25 m (Y 39) dummy rows
+constexpr float kDiscLauncherZ      = 3.75f;  // near pair: mouth height
+constexpr float kDiscFarLauncherX   = 10.0f;  // far pair: |X| of the mouths on the backstop
+constexpr float kDiscFarLauncherY   = 74.6f;  // far pair: just in front of the backstop (behind the 50 m row, Y 64)
+constexpr float kDiscFarLauncherZ   = 6.5f;   // far pair: mouth height (backstop is 8 m tall)
+constexpr float kDiscFarHeadingDeg  = 45.0f;  // far pair: throw direction turned this far from "across" toward the shooter
 constexpr float kDiscMinPlayZ       = 3.30f;  // disc centre never goes below this while in play
 constexpr float kDiscMaxAbsX        = 13.55f; // inside the side walls (inner face 13.65)
 constexpr float kDiscMaxFlightS     = 8.0f;   // safety retire time
 constexpr float kDummyMaxReachZ     = 2.75f;  // tallest dummy point: 1.78 m + ~0.6 m jump + HP bar
+
+// Which launcher pairs throw. Launcher indices: 0 near-left, 1 near-right, 2 far-left, 3 far-right.
+enum class DiscLaunchers : int { Near = 0, Far = 1, Both = 2, Count };
+const char* disc_launchers_name(DiscLaunchers l);
+constexpr int kDiscLauncherCount = 4;
 
 struct DiscConfig {
     bool     enabled            = true;
@@ -51,7 +70,10 @@ struct DiscConfig {
     float    speed_spread       = kDiscDefaultSpeedSpread;
     float    heading_spread_deg = kDiscDefaultHeadingSpreadDeg;
     int      max_in_flight      = 1;     // 1..kDiscMaxInFlight discs airborne at once
-    bool     alternate_sides    = true;  // left / right launchers alternate (else random side)
+    bool     alternate_sides    = true;  // cycle the active launchers in turn (else random launcher)
+    DiscLaunchers launchers     = DiscLaunchers::Both;
+    // HP of a newly launched disc ("Disc HP"). <= 0 also means break on the first hit.
+    float    max_hp             = kDiscDefaultHp;
     uint32_t seed               = 4242u;
 };
 
@@ -59,9 +81,14 @@ struct ClayDisc {
     Vec3     launch_pos{};
     Vec3     launch_vel{};
     Vec3     pos{};
-    float    age    = 0.0f;
-    int      side   = 0;  // 0 = left launcher (-X, throws toward +X), 1 = right launcher
-    uint32_t serial = 0;
+    float    age       = 0.0f;
+    int      launcher  = 0;  // 0..3 (see DiscLaunchers)
+    int      side      = 0;  // 0 = left (-X), 1 = right (+X)
+    uint32_t serial    = 0;
+    float    max_hp    = 100.0f;
+    float    hp        = 100.0f;
+    float    hit_flash = 0.0f; // s left of the non-lethal hit tint
+    int      hits      = 0;    // damaging shots taken
 };
 
 struct DiscShard {
@@ -82,18 +109,31 @@ struct DiscHit {
     Vec3  point{};
 };
 
+struct DiscDamageResult {
+    bool  valid     = false;
+    bool  broke     = false;
+    float damage    = 0.0f;
+    float hp_left   = 0.0f;
+    float max_hp    = 0.0f;
+    float distance  = 0.0f;
+    float air_s     = 0.0f;
+    int   hits      = 0;     // damaging shots this disc has taken (incl. this one)
+};
+
 struct DiscStats {
     int   launched     = 0;
-    int   hits         = 0;
-    int   misses       = 0; // fell out of play / hit a wall unbroken
-    int   streak       = 0;
+    int   hits         = 0; // damaging shots that landed on a disc (one per disc per trigger pull)
+    int   breaks       = 0; // discs shattered (HP emptied)
+    int   misses       = 0; // discs that fell out of play / hit a wall unbroken (damaged or not)
+    int   streak       = 0; // consecutive breaks (a miss resets it)
     int   best_streak  = 0;
-    float last_hit_dist_m  = 0.0f;
-    float last_hit_air_s   = 0.0f;
+    float last_break_dist_m = 0.0f;
+    float last_break_air_s  = 0.0f;
 
-    float hit_pct() const {
-        const int n = hits + misses;
-        return n > 0 ? 100.0f * static_cast<float>(hits) / static_cast<float>(n) : 0.0f;
+    // Share of finished discs that were broken
+    float break_pct() const {
+        const int n = breaks + misses;
+        return n > 0 ? 100.0f * static_cast<float>(breaks) / static_cast<float>(n) : 0.0f;
     }
     void reset() { *this = DiscStats{}; }
 };
@@ -104,6 +144,7 @@ struct RenderDisc {
     float radius   = 0.3f;
     Vec3  face_toward{};
     float emissive = 0.0f;
+    Vec3  tint{1.0f, 1.0f, 1.0f};
 };
 
 class DiscThrower {
@@ -111,15 +152,19 @@ public:
     DiscConfig cfg{};
     DiscStats  stats{};
 
-    // Launcher mouth for a side (0 = left / -X, 1 = right / +X).
-    static Vec3 launcher_pos(int side);
-    // Initial velocity: elevation `angle_deg`, heading across the range toward the other wall,
-    // rotated by `heading_deg` (+ = downrange, +Y).
-    static Vec3 launch_velocity(int side, float speed, float angle_deg, float heading_deg);
+    // Launcher mouth (0 near-left, 1 near-right, 2 far-left, 3 far-right).
+    static Vec3 launcher_pos(int launcher);
+    static bool launcher_is_far(int launcher) { return launcher >= 2; }
+    // Initial velocity: elevation `angle_deg`; near launchers throw straight across the range, far
+    // launchers across and toward the shooter (kDiscFarHeadingDeg); `heading_deg` turns that
+    // direction further (+ = downrange / away from the shooter).
+    static Vec3 launch_velocity(int launcher, float speed, float angle_deg, float heading_deg);
     // Exact ballistic position after `t` seconds (constant gravity along -Z).
     static Vec3 ballistic_position(Vec3 p0, Vec3 v0, float gravity, float t);
     // Highest point of an arc launched with v0.
     static float apex_z(Vec3 p0, Vec3 v0, float gravity);
+    // Launch order for a launcher set (alternate mode cycles it): Near {0,1}, Far {2,3}, Both {0,3,1,2}.
+    static int launch_order(DiscLaunchers set, const int** out);
 
     // Clear discs / shards / timers and reseed. Keeps stats.
     void reset();
@@ -128,32 +173,38 @@ public:
 
     // Nearest disc along the ray within max_dist (ray vs disc-radius sphere: the disc faces the shooter).
     DiscHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const;
-    // Shatter a disc from a confirmed hit: removes it, spawns shards, updates stats.
+    // Apply one trigger pull's damage to a disc (sum of its pellets). Non-lethal: chip spark, tint flash,
+    // HP bar. Lethal (HP reaches 0, or any hit when max_hp <= 0): shatter via break_disc().
+    // Removing a disc shifts later indices: apply several in descending index order.
+    DiscDamageResult damage_disc(int index, float damage, Vec3 shooter_pos, Vec3 hit_point);
+    // Shatter a disc: removes it, spawns shards + flash, counts a break.
     void break_disc(int index, Vec3 shooter_pos);
 
     const std::vector<ClayDisc>&  discs()  const { return discs_; }
     const std::vector<DiscShard>& shards() const { return shards_; }
     float sim_time() const { return sim_time_; }
 
-    void append_render(std::vector<RenderDisc>& discs_out, std::vector<RenderBox>& shards_out, Vec3 viewer) const;
+    void append_render(std::vector<RenderDisc>& discs_out, std::vector<RenderBox>& boxes_out, Vec3 viewer) const;
 
     // Lowest centre height a descending disc of this radius may reach before it is retired: kDiscMinPlayZ,
     // raised for big discs so the disc edge always stays >= 0.25 m above the tallest dummy point.
     static float retire_z(float radius) { return std::max(kDiscMinPlayZ, kDummyMaxReachZ + 0.25f + radius); }
+    float radius() const { return clamped_radius(); }
 
 private:
     void launch_one();
     float clamped_radius() const;
 
+    struct Burst { Vec3 pos; float life; float max_life; float scale; };
+
     RangeRng               rng_{4242u};
     std::vector<ClayDisc>  discs_;
     std::vector<DiscShard> shards_;
-    struct Burst { Vec3 pos; float life; };
-    std::vector<Burst>     bursts_;         // brief bright flash where a disc broke
+    std::vector<Burst>     bursts_;         // brief bright flash where a disc broke / was chipped
     float                  sim_time_       = 0.0f;
     float                  since_launch_   = 0.0f; // time since the last launch
     std::vector<float>     relaunch_timers_;       // one per retired disc whose relaunch delay is running
-    int                    next_side_      = 0;
+    int                    next_slot_      = 0;    // position in launch_order()
     uint32_t               serial_         = 0;
 };
 

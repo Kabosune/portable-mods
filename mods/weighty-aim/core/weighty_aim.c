@@ -200,6 +200,7 @@ void wa_stick_cfg_defaults(wa_stick_cfg_t* cfg) {
     cfg->game_builtin_deadzone = 1;
     cfg->sensitivity = 1.0f;
     cfg->vertical_sens = 0.80f;
+    cfg->ads_sensitivity = 0.75f;
 
     cfg->boost_mode = WA_BOOST_RAMPED;
     cfg->boost_amount = 2.0f;
@@ -273,6 +274,7 @@ void wa_reset_stick_response(wa_stick_cfg_t* cfg) {
     cfg->outer_deadzone = defaults.outer_deadzone;
     cfg->sensitivity = defaults.sensitivity;
     cfg->vertical_sens = defaults.vertical_sens;
+    cfg->ads_sensitivity = defaults.ads_sensitivity;
     cfg->game_builtin_deadzone = defaults.game_builtin_deadzone;
 }
 
@@ -504,6 +506,34 @@ void wa_process_stick(
     out_rate[0] = (rx / mag) * o;
     out_rate[1] = (ry / mag) * o * vert;
     wa_apply_boost(cfg, state, n, dt_sec, out_rate);
+}
+
+float wa_stick_ads_multiplier(const wa_stick_cfg_t* cfg, float ads_amount) {
+    if (!cfg) {
+        return 1.0f;
+    }
+    const float ads = wa_clampf(wa_finite_or(cfg->ads_sensitivity, 1.0f), 0.10f, 2.00f);
+    const float a = wa_clampf(wa_finite_or(ads_amount, 0.0f), 0.0f, 1.0f);
+    return 1.0f + (ads - 1.0f) * a;
+}
+
+void wa_process_stick_ads(
+    const wa_stick_cfg_t* cfg,
+    wa_stick_state_t*     state,
+    float                 stick_x,
+    float                 stick_y,
+    float                 ads_amount,
+    float                 dt_sec,
+    int                   force_original_aim,
+    float                 out_rate[2])
+{
+    wa_process_stick(cfg, state, stick_x, stick_y, dt_sec, force_original_aim, out_rate);
+    if (!out_rate || force_original_aim) {
+        return;
+    }
+    const float m = wa_stick_ads_multiplier(cfg, ads_amount);
+    out_rate[0] *= m;
+    out_rate[1] *= m;
 }
 
 void wa_build_curve_graph(

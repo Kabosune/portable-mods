@@ -230,7 +230,7 @@ void SandboxApp::auto_fill_adv_settings_tag() {
     if (touch_controls_enabled) {
         std::snprintf(adv_settings_tag, sizeof(adv_settings_tag), "Touch %.0f FOV%.0f",
                       touch.look_sensitivity(), base_world_fovy_deg);
-    } else if (wa_player.gyro_cfg.mode != WA_GYRO_OFF && input.has_gyro()) {
+    } else if (gyro_aim_active()) {
         std::snprintf(adv_settings_tag, sizeof(adv_settings_tag), "Gyro %.1fx FOV%.0f",
                       wa_player.gyro_cfg.sensitivity, base_world_fovy_deg);
     } else if (input.has_gamepad()) {
@@ -256,7 +256,7 @@ aa_settings_snapshot_t SandboxApp::build_adv_settings_snapshot() const {
                   adv_trainer_cfg.adaptive_difficulty ? " (Adaptive)" : "");
     std::snprintf(snap.weapon, sizeof(snap.weapon), "%s", weapon_key(current_weapon));
     const char* dev_str = adv_bot_enabled ? "bot"
-        : (wa_player.gyro_cfg.mode != WA_GYRO_OFF && input.has_gyro()) ? "gyro"
+        : (gyro_aim_active()) ? "gyro"
         : touch_controls_enabled ? "touch"
         : input.has_gamepad() ? "gamepad" : "kbm";
     std::snprintf(snap.input_device, sizeof(snap.input_device), "%s", dev_str);
@@ -417,7 +417,7 @@ DrillSettingsSnapshot SandboxApp::drill_settings_snapshot() const {
         }
     }
     std::string device = dev >= 0 ? dev_names[dev] : (input.has_gamepad() ? "gamepad" : (touch_controls_enabled ? "touch" : "kbm"));
-    if (wa_player.gyro_cfg.mode != WA_GYRO_OFF && input.has_gyro()) device += "+gyro";
+    if (gyro_aim_active()) device += "+gyro";
     if (range_bot != RangeBot::Off) device = "bot"; // scripted --range-bot capture, not a human run
 
     const auto& sc = wa_player.stick_cfg;
@@ -440,6 +440,7 @@ DrillSettingsSnapshot SandboxApp::drill_settings_snapshot() const {
         {"wa_curve", wa_curve_name(sc.curve)},
         {"wa_sensitivity", f2s(sc.sensitivity, 3)},
         {"wa_vertical_sens", f2s(sc.vertical_sens, 3)},
+        {"wa_ads_sensitivity", f2s(sc.ads_sensitivity, 3)},
         {"wa_full_stick_deg_per_sec", f2s(full_stick_deg_per_sec, 1)},
         {"wa_inner_deadzone", f2s(sc.inner_deadzone, 3)},
         {"wa_outer_deadzone", f2s(sc.outer_deadzone, 3)},
@@ -593,8 +594,10 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.wa_outer_deadzone         = wa_player.stick_cfg.outer_deadzone;
     s.wa_sensitivity            = wa_player.stick_cfg.sensitivity;
     s.wa_vertical_sens          = wa_player.stick_cfg.vertical_sens;
+    s.wa_ads_sensitivity        = wa_player.stick_cfg.ads_sensitivity;
     s.wa_full_stick_deg_per_sec = full_stick_deg_per_sec;
     s.wa_gyro_mode              = static_cast<int>(wa_player.gyro_cfg.mode);
+    s.phone_gyro_enabled        = phone_gyro_enabled;
     s.wa_gyro_space             = static_cast<int>(wa_player.gyro_cfg.space);
     s.wa_gyro_invert_pitch      = wa_player.gyro_cfg.invert_y != 0;
     s.wa_gyro_invert_yaw        = wa_player.gyro_cfg.invert_yaw != 0;
@@ -663,6 +666,8 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.range_disc_heading_spread = discs.cfg.heading_spread_deg;
     s.range_disc_max_in_flight  = discs.cfg.max_in_flight;
     s.range_disc_alternate      = discs.cfg.alternate_sides;
+    s.range_disc_launchers      = static_cast<int>(discs.cfg.launchers);
+    s.range_disc_hp             = discs.cfg.max_hp;
     s.drill_type           = static_cast<int>(drill_cfg.type);
     s.drill_difficulty     = static_cast<int>(drill_cfg.difficulty);
     s.drill_seed           = static_cast<int>(drill_cfg.seed);
@@ -722,8 +727,10 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     }
     wa_player.stick_cfg.sensitivity   = std::clamp(s.wa_sensitivity, 0.25f, 2.50f);
     wa_player.stick_cfg.vertical_sens = std::clamp(s.wa_vertical_sens, 0.25f, 2.00f);
+    wa_player.stick_cfg.ads_sensitivity = std::clamp(s.wa_ads_sensitivity, 0.10f, 2.00f);
     full_stick_deg_per_sec            = std::clamp(s.wa_full_stick_deg_per_sec, 60.0f, 450.0f);
     wa_player.gyro_cfg.mode           = static_cast<wa_gyro_mode_t>(std::clamp(s.wa_gyro_mode, 0, WA_GYRO_COUNT - 1));
+    phone_gyro_enabled                = s.phone_gyro_enabled;
     wa_player.gyro_cfg.space          = static_cast<wa_gyro_space_t>(std::clamp(s.wa_gyro_space, 0, WA_GYRO_SPACE_COUNT - 1));
     wa_player.gyro_cfg.invert_y       = s.wa_gyro_invert_pitch ? 1 : 0;
     wa_player.gyro_cfg.invert_yaw     = s.wa_gyro_invert_yaw ? 1 : 0;
@@ -793,7 +800,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     discs.cfg.launch_speed       = std::clamp(s.range_disc_speed, 4.0f, 30.0f);
     discs.cfg.launch_angle_deg   = std::clamp(s.range_disc_angle_deg, 15.0f, 80.0f);
     discs.cfg.gravity            = std::clamp(s.range_disc_gravity, 2.0f, 25.0f);
-    discs.cfg.radius             = std::clamp(s.range_disc_radius, 0.10f, 0.80f);
+    discs.cfg.radius             = std::clamp(s.range_disc_radius, kDiscMinRadius, kDiscMaxRadius);
     discs.cfg.launch_interval_s  = std::clamp(s.range_disc_interval_s, 0.2f, 10.0f);
     discs.cfg.relaunch_delay_s   = std::clamp(s.range_disc_relaunch_s, 0.0f, 5.0f);
     discs.cfg.angle_spread_deg   = std::clamp(s.range_disc_angle_spread, 0.0f, 20.0f);
@@ -801,6 +808,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     discs.cfg.heading_spread_deg = std::clamp(s.range_disc_heading_spread, 0.0f, 25.0f);
     discs.cfg.max_in_flight      = std::clamp(s.range_disc_max_in_flight, 1, kDiscMaxInFlight);
     discs.cfg.alternate_sides    = s.range_disc_alternate;
+    discs.cfg.launchers          = static_cast<DiscLaunchers>(std::clamp(s.range_disc_launchers, 0, static_cast<int>(DiscLaunchers::Count) - 1));
+    discs.cfg.max_hp             = std::clamp(s.range_disc_hp, kDiscMinHp, kDiscMaxHp);
     drill_cfg.type       = static_cast<DrillType>(std::clamp(s.drill_type, 0, static_cast<int>(DrillType::Count) - 1));
     drill_cfg.difficulty = static_cast<DrillDifficulty>(std::clamp(s.drill_difficulty, 0, static_cast<int>(DrillDifficulty::Count) - 1));
     drill_cfg.seed       = static_cast<uint32_t>(std::max(0, s.drill_seed));
@@ -829,6 +838,7 @@ bool SandboxApp::persist_player_prefs() {
     p.fullscreen       = fullscreen_persisted;
     p.wa_gyro_mode     = static_cast<int>(wa_player.gyro_cfg.mode);
     p.wa_flick_enabled = wa_player.flick_cfg.enabled != 0;
+    p.phone_gyro       = phone_gyro_enabled;
     if (!save_player_quick_prefs(settings_path, p)) return false;
     mark_player_prefs_persisted();
     return true;
@@ -844,7 +854,7 @@ bool SandboxApp::persist_fullscreen_choice() {
 
 void SandboxApp::persist_player_prefs_if_changed() {
     if (static_cast<int>(wa_player.gyro_cfg.mode) != gyro_mode_persisted ||
-        (wa_player.flick_cfg.enabled != 0) != flick_persisted) {
+        (wa_player.flick_cfg.enabled != 0) != flick_persisted || phone_gyro_enabled != phone_gyro_persisted) {
         if (!persist_player_prefs()) {
             mark_player_prefs_persisted(); // don't retry every frame on a read-only location
         }
@@ -854,6 +864,7 @@ void SandboxApp::persist_player_prefs_if_changed() {
 void SandboxApp::mark_player_prefs_persisted() {
     gyro_mode_persisted = static_cast<int>(wa_player.gyro_cfg.mode);
     flick_persisted     = wa_player.flick_cfg.enabled != 0;
+    phone_gyro_persisted = phone_gyro_enabled;
 }
 
 bool SandboxApp::load_settings(bool apply_fullscreen) {
@@ -926,13 +937,16 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     last_flick_yaw_deg = wa_process_flick(&wa_player.flick_cfg, &wa_player.flick_state,
                                           raw_x, raw_y, dt_sec, wa_force_original_aim ? 1 : 0);
 
-    // 1. weighty-aim stick response & turn boost (fed a centred stick in flick mode so boost decays)
+    // 1. weighty-aim stick response & turn boost (fed a centred stick in flick mode so boost decays),
+    //    times weighty-aim's controller ADS Sensitivity (100% at hip -> ads_sensitivity at full ADS).
+    //    That multiplier stacks on the zoom-sens look_scale below; mouse / touch / gyro / Flick Stick skip it.
     float stick_rate[2] = {0.0f, 0.0f};
-    wa_process_stick(
+    wa_process_stick_ads(
         &wa_player.stick_cfg,
         &wa_player.stick_state,
         flick_on ? 0.0f : raw_x,
         flick_on ? 0.0f : raw_y,
+        ads_amount,
         dt_sec,
         wa_force_original_aim ? 1 : 0,
         stick_rate);
@@ -955,7 +969,8 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     // 2. weighty-aim GyroWiki gyro pipeline (degrees/frame directly; never passes through stick curve)
     const int stick_moving = flick_on ? wa_flick_is_flicking(&wa_player.flick_state)
                                       : ((raw_stick_mag > 0.15f) ? 1 : 0);
-    if (wa_player.gyro_cfg.mode == WA_GYRO_OFF) {
+    if (!gyro_aim_active()) {
+        // Gyro Mode off, no gyro, or only a phone gyro without the Phone Gyro Aim opt-in: no gyro look at all
         wa_gyro_menu_tick(&wa_player.gyro_cfg, &wa_player.gyro_state, &in.sensor, dt_sec);
         last_gyro_out_deg[0] = 0.0f;
         last_gyro_out_deg[1] = 0.0f;
@@ -1110,7 +1125,12 @@ void SandboxApp::fire_hitscan() {
     DummyZone dummy_best_zone = DummyZone::LowerLimbs;
     int   last_classic_id   = -1;
     float last_classic_dist = 0.0f;
-    int   discs_broken      = 0;
+    // Clay discs: pellets are collected first, then each disc takes the sum of its pellets once per trigger pull
+    struct DiscPellet { int index; float damage; float dist; Vec3 point; };
+    std::vector<DiscPellet> disc_pellets;
+    int   disc_pellets_hit  = 0;
+    bool  disc_any_broke    = false;
+    DiscDamageResult disc_fb{};
     bool  any_world_hit     = false;
     float first_world_dist  = max_dist;
     AdvShotFeedback adv_fb{};
@@ -1184,11 +1204,14 @@ void SandboxApp::fire_hitscan() {
                 ? discs.raycast(eye, dir, (dhit.hit && hit_dummy_idx >= 0) ? dhit.distance : nearest) : DiscHit{};
 
             if (disc_hit.hit) {
+                // Same per-weapon damage as against a dummy's body (weapon falloff x the dummies' upper-body multiplier)
                 nearest = disc_hit.distance;
                 tracer_target = true;
                 pellets_hit_total++;
-                discs_broken++;
-                discs.break_disc(disc_hit.index, eye);
+                disc_pellets_hit++;
+                disc_pellets.push_back({disc_hit.index,
+                                        weapon_damage_at_distance(w, disc_hit.distance) * dummies.cfg.upper_mult,
+                                        disc_hit.distance, disc_hit.point});
                 const Vec3 end_pt = eye + dir * nearest;
                 tracers.push_back({muzzle_world, end_pt, true, 0.12f, 0.12f});
                 continue;
@@ -1232,6 +1255,32 @@ void SandboxApp::fire_hitscan() {
             const Vec3 end_pt = any_h ? (eye + dir * nearest) : (eye + dir * max_dist);
             tracers.push_back({muzzle_world, end_pt, tracer_target, 0.12f, 0.12f});
         }
+
+        // Apply disc damage: one hit per disc per trigger pull, highest index first (a break removes the disc)
+        if (!disc_pellets.empty()) {
+            std::sort(disc_pellets.begin(), disc_pellets.end(),
+                      [](const DiscPellet& a, const DiscPellet& b) { return a.index > b.index; });
+            for (size_t i = 0; i < disc_pellets.size();) {
+                const int idx = disc_pellets[i].index;
+                float dmg = 0.0f;
+                Vec3 point = disc_pellets[i].point;
+                float best = disc_pellets[i].dist;
+                for (; i < disc_pellets.size() && disc_pellets[i].index == idx; ++i) {
+                    dmg += disc_pellets[i].damage;
+                    if (disc_pellets[i].dist < best) {
+                        best = disc_pellets[i].dist;
+                        point = disc_pellets[i].point;
+                    }
+                }
+                const DiscDamageResult r = discs.damage_disc(idx, dmg, eye, point);
+                if (!r.valid) continue;
+                if (r.broke) disc_any_broke = true;
+                // Toast reports the break if any disc broke, otherwise the most damaged disc
+                if (!disc_fb.valid || (r.broke && !disc_fb.broke) || (r.broke == disc_fb.broke && r.damage > disc_fb.damage)) {
+                    disc_fb = r;
+                }
+            }
+        }
     }
 
     // Damped spring recoil kick + subtle roll & brief muzzle flash
@@ -1258,7 +1307,7 @@ void SandboxApp::fire_hitscan() {
     const bool hit_target = pellets_hit_total > 0;
     aim_stats.record_shot(hit_target, pellets, pellets_hit_total);
     hit_marker_headshot = false;
-    if (discs_broken > 0) weapon_audio.trigger_disc_break(); // even when a pellet also hit a dummy
+    if (disc_any_broke) weapon_audio.trigger_disc_break(); // even when a pellet also hit a dummy
 
     if (pellets_hit_dummy > 0) {
         const bool head = pellets_head > 0;
@@ -1297,14 +1346,22 @@ void SandboxApp::fire_hitscan() {
             }
         }
         last_hit_text = buf;
-    } else if (discs_broken > 0) {
+    } else if (disc_fb.valid) {
         weapon_audio.trigger_hit_confirm();
         hit_marker_timer = 0.22f;
         hit_marker_was_target = true;
         const DiscStats& dst = discs.stats;
-        char buf[160];
-        std::snprintf(buf, sizeof(buf), "DISC BREAK  %.1fm  air %.2fs  |  Discs %d/%d (%.0f%%)  streak %d",
-                      dst.last_hit_dist_m, dst.last_hit_air_s, dst.hits, dst.hits + dst.misses, dst.hit_pct(), dst.streak);
+        char pel[32] = "";
+        if (pellets > 1) std::snprintf(pel, sizeof(pel), "  %d/%d pellets", disc_pellets_hit, pellets);
+        char buf[192];
+        if (disc_fb.broke) {
+            std::snprintf(buf, sizeof(buf), "DISC BREAK  %.1fm  air %.2fs  (%d hit%s)%s  |  Broken %d/%d (%.0f%%)  streak %d",
+                          disc_fb.distance, disc_fb.air_s, disc_fb.hits, disc_fb.hits == 1 ? "" : "s", pel,
+                          dst.breaks, dst.breaks + dst.misses, dst.break_pct(), dst.streak);
+        } else {
+            std::snprintf(buf, sizeof(buf), "Disc (%.1fm)  -%.0f HP  (%.0f left)%s",
+                          disc_fb.distance, disc_fb.damage, disc_fb.hp_left, pel);
+        }
         last_hit_text = buf;
     } else if (drill.active() && hit_target) {
         weapon_audio.trigger_hit_confirm();
@@ -1365,7 +1422,7 @@ void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx,
     // Track which device is driving aim during a drill run (snapshot column for A/B comparisons)
     if (drill.phase() == DrillPhase::Running) {
         if (std::fabs(in.mouse_dx) + std::fabs(in.mouse_dy) > 0.0f) drill_input_time[0] += dt;
-        const bool gyro_live = wa_player.gyro_cfg.mode != WA_GYRO_OFF && input.has_gyro() &&
+        const bool gyro_live = gyro_aim_active() &&
                                (std::fabs(last_gyro_out_deg[0]) + std::fabs(last_gyro_out_deg[1]) > 1e-4f);
         if (std::hypot(in.look_stick_x, in.look_stick_y) > 0.15f || (gyro_live && input.has_gamepad())) drill_input_time[1] += dt;
         if (std::fabs(touch_look_dx) + std::fabs(touch_look_dy) > 0.0f || (gyro_live && !input.has_gamepad())) drill_input_time[2] += dt;
@@ -1378,7 +1435,7 @@ void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx,
     const Vec3 aim = current_shot_dir();
 
     // Determine dominant input device for AdvancedTrainer analytics sample
-    const bool gyro_live = wa_player.gyro_cfg.mode != WA_GYRO_OFF && input.has_gyro() &&
+    const bool gyro_live = gyro_aim_active() &&
                            (std::fabs(last_gyro_out_deg[0]) + std::fabs(last_gyro_out_deg[1]) > 1e-4f);
     aa_input_device_t adv_dev = AA_DEV_KBM;
     if (adv_bot_enabled) {

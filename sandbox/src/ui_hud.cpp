@@ -237,7 +237,7 @@ static void draw_reticle_preview_swatch(const ReticleConfig& rc) {
 // player has not answered the prompt (persisted as wa_gyro_calib_prompted).
 static bool gyro_calibration_prompt_wanted(const SandboxApp& app) {
     return !app.gyro_calib_prompted && !app.fpv_mode &&
-           app.wa_player.gyro_cfg.mode != WA_GYRO_OFF &&
+           app.gyro_aim_active() &&
            wa_gyro_status(&app.wa_player.gyro_state) == WA_GYRO_STATUS_UNCALIBRATED;
 }
 
@@ -414,8 +414,8 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             }
             const DiscStats& dst = app.discs.stats;
             if (app.discs_active() && dst.launched > 0) {
-                std::snprintf(st[n++], sizeof(st[0]), "Discs  Hit %d / %d (%.0f%%) | Streak %d (Best %d)",
-                              dst.hits, dst.hits + dst.misses, dst.hit_pct(), dst.streak, dst.best_streak);
+                std::snprintf(st[n++], sizeof(st[0]), "Discs  Broken %d / %d (%.0f%%) | Hits %d | Streak %d (Best %d)",
+                              dst.breaks, dst.breaks + dst.misses, dst.break_pct(), dst.hits, dst.streak, dst.best_streak);
             }
             if (show_dummy_stats) {
                 std::snprintf(st[n++], sizeof(st[0]), "Dummy  Head %d | Upper %d | Limbs %d | HS %.0f%%",
@@ -905,6 +905,14 @@ static void draw_gyro_settings(SandboxApp& app) {
     } else if (status == WA_GYRO_STATUS_CALIBRATING) {
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.35f, 1.0f), "Calibrating... keep the controller still");
     }
+    if (gc.mode != WA_GYRO_OFF && !app.input.has_controller_gyro() && app.input.has_device_gyro()) {
+        // Only the phone's own gyro is present: it needs its own opt-in (touch play is unchanged by default)
+        ImGui::Checkbox("Phone Gyro Aim##gyro_section", &app.phone_gyro_enabled);
+        if (!app.phone_gyro_enabled) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(off: phone gyro not used)");
+        }
+    }
 
     ImGui::SliderFloat("Gyro Sensitivity", &gc.sensitivity, 0.0f, 10.0f, "%.2f");
     if (ImGui::IsItemHovered()) {
@@ -1206,17 +1214,39 @@ static void draw_range_disc_section(SandboxApp& app) {
     DiscConfig& c = app.discs.cfg;
     ImGui::Checkbox("Discs Enabled", &c.enabled);
     ImGui::SameLine();
-    ImGui::Checkbox("Alternate L/R", &c.alternate_sides);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Alternate the left and right wall launchers (off = random side).");
+    ImGui::Checkbox("Alternate Launchers", &c.alternate_sides);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cycle the active launchers in turn (near / far alternate, left / right alternate).\nOff = random launcher.");
+
+    // Disc size first and prominent: hitbox, visuals and shatter all scale with it
+    char size_fmt[64];
+    std::snprintf(size_fmt, sizeof(size_fmt), "%%.2f m radius (%.0f cm across)", c.radius * 200.0f);
+    ImGui::SliderFloat("Disc size", &c.radius, kDiscMinRadius, kDiscMaxRadius, size_fmt);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Disc radius: the hitbox, the disc you see and its shatter debris all scale with it.");
+    int ls = static_cast<int>(c.launchers);
+    const char* set_names[] = {disc_launchers_name(DiscLaunchers::Near), disc_launchers_name(DiscLaunchers::Far),
+                               disc_launchers_name(DiscLaunchers::Both)};
+    if (ImGui::Combo("Launchers", &ls, set_names, 3)) {
+        c.launchers = static_cast<DiscLaunchers>(ls);
+        app.reset_discs();
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Near pair: side walls between the 10 m and 25 m rows, throwing across.\n"
+                          "Far pair: high on the backstop behind the 50 m row, throwing across and toward you.");
+    }
+    ImGui::SliderFloat("Disc HP", &c.max_hp, kDiscMinHp, kDiscMaxHp, "%.0f HP");
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Each hit deals the weapon's body damage (same as on a dummy); the disc shatters when its HP runs out.\n"
+                          "Default 50: sniper 1 shot, battle rifle 2, auto rifle 3. 1 = any hit breaks it.\n"
+                          "Applies to the next disc launched.");
+    }
+    c.max_hp = std::clamp(c.max_hp, kDiscMinHp, kDiscMaxHp);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("Round discs thrown across the range on a gravity arc from wall launchers (Y %.1f, Z %.2f m). "
-                       "They retire below %.2f m, well above the dummy lanes (tallest dummy point ~%.2f m).",
-                       kDiscLauncherY, kDiscLauncherZ, DiscThrower::retire_z(c.radius), kDummyMaxReachZ);
+    ImGui::TextWrapped("Discs retire below %.2f m, well above the dummy lanes (tallest dummy point ~%.2f m).",
+                       DiscThrower::retire_z(c.radius), kDummyMaxReachZ);
     ImGui::PopStyleColor();
     ImGui::SliderFloat("Launch Speed", &c.launch_speed, 4.0f, 30.0f, "%.1f m/s");
     ImGui::SliderFloat("Launch Angle", &c.launch_angle_deg, 15.0f, 80.0f, "%.0f deg");
     ImGui::SliderFloat("Gravity", &c.gravity, 2.0f, 25.0f, "%.2f m/s^2");
-    ImGui::SliderFloat("Disc Radius", &c.radius, 0.10f, 0.80f, "%.2f m");
     ImGui::SliderFloat("Launch Interval", &c.launch_interval_s, 0.2f, 10.0f, "%.1f s");
     ImGui::SliderFloat("Relaunch Delay", &c.relaunch_delay_s, 0.0f, 5.0f, "%.1f s");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pause after a disc breaks or falls out of play before its slot throws again.");
@@ -1241,9 +1271,10 @@ static void draw_range_disc_section(SandboxApp& app) {
         app.reset_discs();
     }
     const DiscStats& st = app.discs.stats;
-    ImGui::Text("Thrown %d | Broken %d | Missed %d | %.0f%% | Streak %d (best %d)", st.launched, st.hits, st.misses,
-                st.hit_pct(), st.streak, st.best_streak);
-    if (st.hits > 0) ImGui::TextDisabled("Last break: %.1f m, %.2f s after launch", st.last_hit_dist_m, st.last_hit_air_s);
+    ImGui::Text("Thrown %d | Hits %d | Broken %d | Missed %d | Break %.0f%% | Streak %d (best %d)", st.launched, st.hits,
+                st.breaks, st.misses, st.break_pct(), st.streak, st.best_streak);
+    ImGui::TextDisabled("Hits = damaging shots on discs; Missed = discs that fell out of play unbroken");
+    if (st.breaks > 0) ImGui::TextDisabled("Last break: %.1f m, %.2f s after launch", st.last_break_dist_m, st.last_break_air_s);
 }
 
 static void draw_drill_section(SandboxApp& app) {
@@ -1521,9 +1552,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 if (ImGui::Checkbox("Left-Handed Mirror", &lefty)) {
                     app.touch.set_left_handed(lefty);
                 }
-                bool phone_gyro = app.wa_player.gyro_cfg.mode != WA_GYRO_OFF;
+                // Separate opt-in for the phone's own gyro (off by default): the controller gyro default
+                // (Gyro Mode Always On) never switches phone gyro on by itself.
+                bool phone_gyro = app.phone_gyro_enabled && app.wa_player.gyro_cfg.mode != WA_GYRO_OFF;
                 if (ImGui::Checkbox("Phone Gyro Aim", &phone_gyro)) {
-                    app.wa_player.gyro_cfg.mode = phone_gyro ? WA_GYRO_ALWAYS : WA_GYRO_OFF;
+                    app.phone_gyro_enabled = phone_gyro;
+                    if (phone_gyro && app.wa_player.gyro_cfg.mode == WA_GYRO_OFF) app.wa_player.gyro_cfg.mode = WA_GYRO_ALWAYS;
                 }
             }
 
@@ -1670,6 +1704,17 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             ImGui::SliderFloat("Sensitivity",          &sc.sensitivity, 0.25f, 2.50f, "%.2fx");
             ImGui::SliderFloat("Vertical Sensitivity", &sc.vertical_sens, 0.25f, 2.00f, "%.2fx");
+            if (app.ui_scroll_to == "ads") ImGui::SetScrollHereY(0.3f);
+            float ads_pct = sc.ads_sensitivity * 100.0f;
+            if (ImGui::SliderFloat("ADS Sensitivity (controller)", &ads_pct, 10.0f, 200.0f, "%.0f%%")) {
+                sc.ads_sensitivity = std::clamp(ads_pct * 0.01f, 0.10f, 2.00f);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Right-stick look multiplier while aiming down sights / scoped (default 75%%).\n"
+                                  "Blends with the ADS transition and stacks on top of the automatic focal-length\n"
+                                  "zoom sensitivity. Mouse, gyro, touch and Flick Stick are not affected.");
+            }
+            ImGui::TextDisabled("Now: x%.2f (ADS %.0f%%)", wa_stick_ads_multiplier(&sc, app.ads_amount), app.ads_amount * 100.0f);
             ImGui::SliderFloat("Inner Deadzone",       &sc.inner_deadzone, 0.0f, 0.40f, "%.2f");
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("Inner radial deadzone threshold (sandbox default: 0.03).");
