@@ -2639,7 +2639,7 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
 
     // ---------------- 2. Simulation: six launchers, independent jittered timers, cap ----------------
     constexpr float dt = 1.0f / 120.0f;
-    // Launcher layout: near set = side walls + overhead-gantry centre, far set = backstop left / centre / right
+    // Launcher layout: near set = side walls + floating centre, far set = backstop left / centre / right
     {
         const Vec3 nc = DiscThrower::launcher_pos(4), fc = DiscThrower::launcher_pos(5);
         const Vec3 ncv = DiscThrower::launch_velocity(4, 14.5f, 50.0f, 0.0f);
@@ -2652,11 +2652,22 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
         bool far_set = nf == 3;
         for (int k = 0; k < nf; ++k) far_set = far_set && DiscThrower::launcher_is_far(o[k]);
         CHECK(kDiscLauncherCount == 6 && std::fabs(nc.x) < 1e-6f && nc.y > 24.0f + 1.0f && nc.y < 39.0f - 1.0f &&
-              nc.z > 5.0f && std::fabs(nc.z - kDiscNearCentreZ) < 1e-6f && kDiscGantryZ > kDiscNearCentreZ &&
+              nc.z > 5.0f && std::fabs(nc.z - kDiscNearCentreZ) < 1e-6f &&
               std::fabs(fc.x) < 1e-6f && fc.y > 70.0f && fc.z >= kDiscFarLauncherZ && ncv.y > 0.0f && fcv.y < 0.0f &&
               DiscThrower::launcher_side(4) == 2 && DiscThrower::launcher_side(5) == 2 && near_set && far_set &&
               DiscThrower::active_launchers(DiscLaunchers::Both, &o) == 6,
-              "Third launcher per set: near centre under a high gantry between the 10/25 m rows (throws downrange), far centre on the backstop");
+              "Third launcher per set: near centre floating high between the 10/25 m rows (throws downrange), far centre on the backstop");
+    }
+    if (physics) {
+        // The old overhead gantry (beam wall to wall at Z 6.35 + posts on the side walls) is gone: nothing to hit there
+        const RaycastHit beam = physics->raycast_hitscan({-13.0f, 31.5f, 6.35f}, {1.0f, 0.0f, 0.0f}, 26.0f, gym.targets);
+        const RaycastHit post_l = physics->raycast_world({-14.0f, 31.5f, 7.5f}, {0.0f, 0.0f, -1.0f}, 5.0f);
+        const RaycastHit post_r = physics->raycast_world({14.0f, 31.5f, 7.5f}, {0.0f, 0.0f, -1.0f}, 5.0f);
+        // ...while the floating launcher housing is still there at its old spot / height
+        const RaycastHit housing = physics->raycast_world({0.0f, 14.0f, kDiscNearCentreZ + 0.17f}, {0.0f, 1.0f, 0.0f}, 30.0f);
+        CHECK(!beam.hit && post_l.hit && post_l.point.z < 5.05f && post_r.hit && post_r.point.z < 5.05f &&
+              housing.hit && std::fabs(housing.point.y - (kDiscNearCentreY - 0.45f - 0.32f)) < 0.05f,
+              "No gantry: nothing collides along the old beam or on top of the side walls; the centre launcher floats at its spot");
     }
 
     DiscThrower th{};
@@ -2682,7 +2693,7 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     }
     CHECK(th.stats.launched >= 15 && th.stats.misses >= th.stats.launched - th.effective_max_in_flight() && th.stats.hits == 0 &&
           per_launcher[0] > 0 && per_launcher[1] > 0 && per_launcher[4] > 0 && per_launcher[2] + per_launcher[3] + per_launcher[5] == 0,
-          "Near set: all three near launchers (left, right, gantry centre) keep throwing; unshot discs fall out of play as misses");
+          "Near set: all three near launchers (left, right, floating centre) keep throwing; unshot discs fall out of play as misses");
     CHECK(min_z > kDummyMaxReachZ + 0.1f && min_z >= kDiscMinPlayZ - th.cfg.radius - 1e-3f,
           "Disc arcs never reach dummy height: lowest disc edge stays above the tallest dummy point (jump + HP bar)");
     CHECK(max_abs_x <= 13.65f + 1e-3f && side_min_y > 24.0f + 1.0f && side_max_y < 39.0f - 1.0f,
@@ -2845,8 +2856,17 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     std::vector<RenderDisc> rdiscs;
     std::vector<RenderBox> rboxes;
     hb.append_render(rdiscs, rboxes, eye);
-    CHECK(rdiscs.size() >= 2 && rdiscs[0].emissive > 0.2f && rboxes.size() >= 2 + 3,
-          "A damaged disc renders flashed, with a spark puff and a floating HP bar (bg + fill)");
+    bool same_size = rdiscs.size() == 1 && std::fabs(rdiscs[0].radius - hb.radius()) < 1e-6f;
+    for (int i = 0; i < 20; ++i) { // across the whole tint flash the disc never grows and no extra puff appears
+        hb.step(1.0f / 120.0f);
+        std::vector<RenderDisc> rd2;
+        std::vector<RenderBox> rb2;
+        hb.append_render(rd2, rb2, eye);
+        same_size = same_size && rd2.size() == hb.discs().size();
+        for (const auto& x : rd2) same_size = same_size && std::fabs(x.radius - hb.radius()) < 1e-6f;
+    }
+    CHECK(same_size && rdiscs[0].emissive > 0.2f && rboxes.size() >= 2 + 3,
+          "Non-lethal hit: the disc flashes and shows chips + an HP bar but keeps its size (no expanding puff or ring)");
     const DiscDamageResult chip2 = hb.damage_disc(0, battle_dmg, eye, dh.point);
     const DiscDamageResult kill = hb.damage_disc(0, battle_dmg, eye, dh.point);
     CHECK(chip2.valid && !chip2.broke && std::fabs(chip2.hp_left - 3.0f) < 1e-3f &&
@@ -3126,12 +3146,21 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
         deserialize_sandbox_settings_ini("settings_rev=2\nrange_disc_radius=0.3\nrange_disc_interval_s=1.2\nrange_disc_max_in_flight=1\n", r2_defaults);
         deserialize_sandbox_settings_ini("settings_rev=2\nrange_disc_radius=0.45\nrange_disc_interval_s=2\nrange_disc_max_in_flight=2\n", r2_custom);
         deserialize_sandbox_settings_ini("settings_rev=3\nrange_disc_radius=0.3\nrange_disc_max_in_flight=1\n", r3_kept);
-        CHECK(std::fabs(kDiscDefaultRadius - 0.32f) < 1e-6f && std::fabs(SandboxSettings{}.range_disc_radius - 0.32f) < 1e-6f &&
-              std::fabs(r2_defaults.range_disc_radius - 0.32f) < 1e-4f && std::fabs(r2_defaults.range_disc_interval_s - 3.5f) < 1e-4f &&
+        CHECK(std::fabs(r2_defaults.range_disc_radius - 0.33f) < 1e-4f && std::fabs(r2_defaults.range_disc_interval_s - 3.5f) < 1e-4f &&
               r2_defaults.range_disc_max_in_flight == 0 && std::fabs(r2_custom.range_disc_radius - 0.45f) < 1e-4f &&
               std::fabs(r2_custom.range_disc_interval_s - 2.0f) < 1e-4f && r2_custom.range_disc_max_in_flight == 2 &&
               std::fabs(r3_kept.range_disc_radius - 0.30f) < 1e-4f && r3_kept.range_disc_max_in_flight == 1,
-              "Rev 3: old disc defaults (size 0.30, interval 1.2, 1 in flight) load as 0.32 / 3.5 / Auto; custom values and rev-3 saves are kept");
+              "Rev 3: old disc defaults (size 0.30, interval 1.2, 1 in flight) load as current size / 3.5 / Auto; custom values and rev-3 saves are kept");
+    }
+    {
+        SandboxSettings r3_default{}, r3_custom{}, r4_kept{};
+        deserialize_sandbox_settings_ini("settings_rev=3\nrange_disc_radius=0.32\n", r3_default);
+        deserialize_sandbox_settings_ini("settings_rev=3\nrange_disc_radius=0.5\n", r3_custom);
+        deserialize_sandbox_settings_ini("settings_rev=4\nrange_disc_radius=0.32\n", r4_kept);
+        CHECK(std::fabs(kDiscDefaultRadius - 0.33f) < 1e-6f && std::fabs(SandboxSettings{}.range_disc_radius - 0.33f) < 1e-6f &&
+              std::fabs(r3_default.range_disc_radius - 0.33f) < 1e-4f && std::fabs(r3_custom.range_disc_radius - 0.5f) < 1e-4f &&
+              std::fabs(r4_kept.range_disc_radius - 0.32f) < 1e-4f,
+              "Rev 4: disc size default 0.33 m; an older ini holding the old default 0.32 loads 0.33, custom sizes and rev-4 saves are kept");
     }
 }
 

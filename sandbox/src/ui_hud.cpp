@@ -1228,7 +1228,7 @@ static void draw_range_disc_section(SandboxApp& app) {
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Near set: side walls between the 10 m and 25 m rows (throwing across) + a centre launcher\n"
-                          "under the overhead gantry (throwing downrange).\n"
+                          "floating high above the 10-25 m gap (throwing downrange).\n"
                           "Far set: left / centre / right high on the backstop behind the 50 m row, throwing toward you.");
     }
     ImGui::SliderFloat("Disc HP", &c.max_hp, kDiscMinHp, kDiscMaxHp, "%.0f HP");
