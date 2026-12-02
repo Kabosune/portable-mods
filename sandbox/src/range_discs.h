@@ -2,7 +2,8 @@
 
 // Aiming Range clay discs: small round targets thrown on a ballistic (gravity) arc, clay-pigeon style,
 // from two launcher sets of three: the near set (side walls between the 10 m and 25 m dummy rows + a
-// centre launcher under an overhead gantry) and the far set high on the backstop behind the 50 m row
+// free-floating centre launcher high above the gap between the 10 m and 25 m rows) and the far set high
+// on the backstop behind the 50 m row
 // (left / centre / right, throwing toward the shooter). Every active launcher runs its own timer with a
 // jittered interval and a random start phase, so throws never fall into a fixed rhythm and several discs
 // can be in the air at once (cap: Max discs in flight, Auto = one per active launcher).
@@ -28,7 +29,7 @@ namespace sb {
 constexpr float kDiscDefaultLaunchSpeed    = 14.5f; // m/s at the launcher mouth
 constexpr float kDiscDefaultLaunchAngleDeg = 50.0f; // elevation above horizontal
 constexpr float kDiscDefaultGravity        = 9.81f; // m/s^2 (lower = floatier, higher arcs)
-constexpr float kDiscDefaultRadius         = 0.32f; // m ("Disc size"; hitbox, visuals and shatter all scale with it)
+constexpr float kDiscDefaultRadius         = 0.33f; // m ("Disc size"; hitbox, visuals and shatter all scale with it)
 constexpr float kDiscMinRadius             = 0.10f; // Disc size slider range (radius, m)
 constexpr float kDiscMaxRadius             = 0.80f;
 constexpr float kDiscDefaultLaunchInterval = 3.5f;  // s: base interval of EACH launcher's own timer
@@ -53,10 +54,8 @@ constexpr float kDiscFarLauncherX   = 10.0f;  // far pair: |X| of the mouths on 
 constexpr float kDiscFarLauncherY   = 74.6f;  // far pair: just in front of the backstop (behind the 50 m row, Y 64)
 constexpr float kDiscFarLauncherZ   = 6.5f;   // far pair: mouth height (backstop is 8 m tall)
 constexpr float kDiscFarHeadingDeg  = 45.0f;  // far pair: throw direction turned this far from "across" toward the shooter
-constexpr float kDiscGantryY        = 31.5f;  // near centre: overhead gantry across the range (on top of the side walls)
-constexpr float kDiscGantryZ        = 6.35f;  //   gantry beam centre height
-constexpr float kDiscNearCentreY    = 32.05f; // near centre: mouth just downrange of the gantry, throwing downrange (+Y)
-constexpr float kDiscNearCentreZ    = 5.75f;
+constexpr float kDiscNearCentreY    = 32.05f; // near centre: free-floating launcher (no supports) between the 10 m and
+constexpr float kDiscNearCentreZ    = 5.75f;  //   25 m rows, high above the dummies, throwing downrange (+Y)
 constexpr float kDiscFarCentreZ     = 7.0f;   // far centre: on the backstop centre line, throwing toward the shooter
 constexpr float kDiscCentreFanDeg   = 30.0f;  // centre launchers fan their throws randomly +/- this (plus heading spread)
 constexpr float kDiscMinPlayZ       = 3.30f;  // disc centre never goes below this while in play
@@ -65,7 +64,7 @@ constexpr float kDiscMaxFlightS     = 8.0f;   // safety retire time
 constexpr float kDummyMaxReachZ     = 2.75f;  // tallest dummy point: 1.78 m + ~0.6 m jump + HP bar
 
 // Which launcher sets throw. Launcher indices: 0 near-left, 1 near-right, 2 far-left, 3 far-right,
-// 4 near-centre (gantry), 5 far-centre (backstop).
+// 4 near-centre (floating), 5 far-centre (backstop).
 enum class DiscLaunchers : int { Near = 0, Far = 1, Both = 2, Count };
 const char* disc_launchers_name(DiscLaunchers l);
 constexpr int kDiscLauncherCount = 6;
@@ -216,12 +215,12 @@ private:
     float next_interval();
     float clamped_radius() const;
 
-    struct Burst { Vec3 pos; float life; float max_life; float scale; };
+    struct Burst { Vec3 pos; float life; float max_life; };
 
     RangeRng               rng_{4242u};
     std::vector<ClayDisc>  discs_;
     std::vector<DiscShard> shards_;
-    std::vector<Burst>     bursts_;         // brief bright flash where a disc broke / was chipped
+    std::vector<Burst>     bursts_;         // brief expanding flash where a disc broke (break only)
     float                  sim_time_       = 0.0f;
     float                  launcher_timer_[kDiscLauncherCount] = {}; // each launcher's own countdown
     float                  since_last_end_ = 1e3f; // time since a disc last broke / left play

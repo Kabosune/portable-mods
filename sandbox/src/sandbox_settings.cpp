@@ -363,6 +363,9 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         if (std::fabs(s.range_disc_interval_s - 1.2f) < 1e-3f) s.range_disc_interval_s = 3.5f;
         if (s.range_disc_max_in_flight == 1) s.range_disc_max_in_flight = 0; // old default -> Auto
     }
+    if (settings_rev < 4) {
+        if (std::fabs(s.range_disc_radius - 0.32f) < 1e-3f) s.range_disc_radius = 0.33f;
+    }
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a
     // non-Off mode keeps phone gyro on. (An ini that saved Off keeps everything off.)

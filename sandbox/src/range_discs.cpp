@@ -6,7 +6,6 @@
 namespace sb {
 
 static constexpr float kBurstS     = 0.10f; // break flash duration
-static constexpr float kChipBurstS = 0.07f; // non-lethal hit spark duration
 
 const char* disc_launchers_name(DiscLaunchers l) {
     switch (l) {
@@ -226,10 +225,9 @@ DiscDamageResult DiscThrower::damage_disc(int index, float damage, Vec3 shooter_
         return res;
     }
 
-    // Non-lethal: tint flash, a small spark puff and a few chips knocked off the hit side
+    // Non-lethal: tint flash (the disc keeps its size: no expanding puff) and a few chips knocked off the hit side
     d.hit_flash = kDiscHitFlashS;
     const float r = clamped_radius();
-    bursts_.push_back({hit_point, kChipBurstS, kChipBurstS, 0.45f});
     const Vec3 away = normalize(hit_point - shooter_pos);
     const float g = std::clamp(cfg.gravity, 0.5f, 40.0f);
     const Vec3 vel_now{d.launch_vel.x, d.launch_vel.y, d.launch_vel.z - g * d.age};
@@ -263,7 +261,7 @@ void DiscThrower::break_disc(int index, Vec3 shooter_pos) {
     stats.last_break_air_s  = d.age;
     since_last_end_ = 0.0f;
 
-    bursts_.push_back({d.pos, kBurstS, kBurstS, 1.0f});
+    bursts_.push_back({d.pos, kBurstS, kBurstS});
     // Shatter: 10 shards fan out radially in the disc plane plus some carry-on momentum (sizes scale with the disc)
     const float g = std::clamp(cfg.gravity, 0.5f, 40.0f);
     const Vec3 vel_now{d.launch_vel.x, d.launch_vel.y, d.launch_vel.z - g * d.age};
@@ -328,7 +326,7 @@ void DiscThrower::append_render(std::vector<RenderDisc>& discs_out, std::vector<
         const float k = std::clamp(bu.life / std::max(1e-3f, bu.max_life), 0.0f, 1.0f);
         RenderDisc rd{};
         rd.center      = bu.pos;
-        rd.radius      = r * bu.scale * (1.0f + 1.8f * (1.0f - k));
+        rd.radius      = r * (1.0f + 1.8f * (1.0f - k));
         rd.face_toward = viewer;
         rd.emissive    = 0.9f * k;
         rd.tint        = {1.3f, 1.15f, 0.9f};
