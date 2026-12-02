@@ -49,6 +49,10 @@ struct WeaponStats {
     float audio_pitch       = 1.0f;   // gunshot synth pitch / length scale
     float audio_length      = 1.0f;
     float muzzle_z          = -0.605f; // viewmodel-space muzzle position (flash)
+    // Viewmodel-space sight line for exact ADS alignment with the free-aim reticle: height of the aim point
+    // (front post tip / bead / scope axis) and z of the rear sight (eye relief = 0.05 m + |sight_z|)
+    float sight_y           = 0.062f;
+    float sight_z           = -0.14f;
 };
 
 WeaponStats weapon_defaults(WeaponId id);

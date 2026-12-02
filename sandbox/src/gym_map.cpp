@@ -258,9 +258,8 @@ GymMap GymMap::build() {
             m.add_box({sx * kDiscFarLauncherX, 75.12f, kDiscFarLauncherZ - 0.05f}, {0.55f, 0.37f, 0.32f}, housing, 1.0f);
             m.add_box({sx * kDiscFarLauncherX, 74.82f, kDiscFarLauncherZ + 0.30f}, {0.56f, 0.06f, 0.03f}, stripe, 0.0f);
         }
-        // Near centre: a free-floating launcher (no beam or supports), mouth just downrange, throwing downrange
-        m.add_box({0.0f, kDiscNearCentreY - 0.45f, kDiscNearCentreZ + 0.17f}, {0.42f, 0.32f, 0.26f}, housing, 1.0f);
-        m.add_box({0.0f, kDiscNearCentreY - 0.79f, kDiscNearCentreZ + 0.30f}, {0.43f, 0.03f, 0.06f}, stripe, 0.0f);
+        // Near centre: no static geometry; it roams along a left-right line and is drawn only for its short
+        // telegraph before each throw (DiscThrower::append_render)
         // Far centre: on the backstop centre line, a little higher than the far side launchers
         m.add_box({0.0f, 75.12f, kDiscFarCentreZ - 0.05f}, {0.55f, 0.37f, 0.32f}, housing, 1.0f);
         m.add_box({0.0f, 74.82f, kDiscFarCentreZ + 0.30f}, {0.56f, 0.06f, 0.03f}, stripe, 0.0f);

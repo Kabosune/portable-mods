@@ -2007,17 +2007,18 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
                               &range_disc_items);
 
         // Separate depth-cleared weapon viewmodel pass using independent viewmodel FOV
-        const float barrel_offset[3] = {0.19f, -0.135f, 0.0f};
+        // ADS: the weapon follows the free-aim reticle exactly. Its sight line (rear sight -> front post / scope
+        // axis) is placed on the ray through the reticle *as drawn on screen* (world-FOV reticle converted into
+        // the viewmodel FOV), so the sights sit on the reticle wherever it has drifted and the shot goes where
+        // the sights point. At the hip only the orientation follows the reticle.
+        const WeaponStats& vw = weapon();
+        const float sight_local[3] = {0.0f, vw.sight_y, vw.sight_z};
+        const float vm_tan_scale = std::tan(0.5f * viewmodel_fovy_deg * kDegToRad) /
+                                   std::tan(0.5f * std::max(1.0f, current_world_fovy) * kDegToRad);
         float pos_off[3] = {0, 0, 0};
         float rot_deg[2] = {0, 0};
-        fa_compute_viewmodel_offset(
-            fa_out.reticle_deg,
-            ads_amount,
-            fa_bank.cfg.ads_height * 0.01f,
-            barrel_offset,
-            0.55f,
-            pos_off,
-            rot_deg);
+        fa_compute_ads_sight_pose(fa_out.reticle_deg, vm_tan_scale, ads_amount, sight_local,
+                                  -kViewmodelHipBase[2] - vw.sight_z, kViewmodelHipBase, pos_off, rot_deg);
 
         ViewmodelRenderParams vm{};
         vm.pos_offset_cam     = {pos_off[0], pos_off[1], pos_off[2]};

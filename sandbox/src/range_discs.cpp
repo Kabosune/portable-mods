@@ -92,6 +92,14 @@ void DiscThrower::reset() {
     for (int l = 0; l < kDiscLauncherCount; ++l) {
         launcher_timer_[l] = kDiscFirstLaunchS + (static_cast<float>(slot[l]) + rng_.range(0.15f, 0.85f)) * w;
     }
+    centre_x_ = rng_.range(-kDiscCentreRoamX, kDiscCentreRoamX);
+}
+
+float DiscThrower::centre_reveal() const {
+    if (!cfg.enabled || cfg.launchers == DiscLaunchers::Far) return 0.0f;
+    const float t = launcher_timer_[4];
+    if (t > kDiscCentreTelegraphS) return 0.0f;
+    return std::clamp((kDiscCentreTelegraphS - t) / 0.12f, 0.0f, 1.0f); // quick pop-in, then held until it throws
 }
 
 void DiscThrower::launch_one(int launcher) {
@@ -104,6 +112,11 @@ void DiscThrower::launch_one(int launcher) {
     d.launcher   = launcher;
     d.side       = launcher_side(launcher);
     d.launch_pos = launcher_pos(launcher);
+    if (launcher == 4) {
+        // Roaming centre launcher: throw from where it appeared, then pick the next spot along the X line
+        d.launch_pos.x = centre_x_;
+        centre_x_ = rng_.range(-kDiscCentreRoamX, kDiscCentreRoamX);
+    }
     d.launch_vel = launch_velocity(launcher, speed, angle, heading);
     d.pos        = d.launch_pos;
     d.age        = 0.0f;
@@ -285,6 +298,23 @@ void DiscThrower::break_disc(int index, Vec3 shooter_pos) {
 
 void DiscThrower::append_render(std::vector<RenderDisc>& discs_out, std::vector<RenderBox>& boxes_out, Vec3 viewer) const {
     const float r = clamped_radius();
+    // Roaming near-centre launcher: only visible for its short telegraph before a throw
+    const float reveal = centre_reveal();
+    if (reveal > 0.0f) {
+        const float s = 0.55f + 0.45f * reveal;
+        RenderBox body{};
+        body.center   = {centre_x_, kDiscNearCentreY - 0.45f, kDiscNearCentreZ + 0.17f};
+        body.half     = Vec3{0.42f, 0.32f, 0.26f} * s;
+        body.color    = {0.22f, 0.30f, 0.26f};
+        body.emissive = 0.10f + 0.45f * (1.0f - reveal);
+        boxes_out.push_back(body);
+        RenderBox stripe{};
+        stripe.center   = {centre_x_, kDiscNearCentreY - 0.45f - 0.34f * s, kDiscNearCentreZ + 0.17f + 0.13f * s};
+        stripe.half     = Vec3{0.43f, 0.03f, 0.06f} * s;
+        stripe.color    = {0.98f, 0.55f, 0.14f};
+        stripe.emissive = 0.6f;
+        boxes_out.push_back(stripe);
+    }
     for (const auto& d : discs_) {
         RenderDisc rd{};
         rd.center      = d.pos;

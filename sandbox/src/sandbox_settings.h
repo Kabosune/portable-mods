@@ -140,7 +140,7 @@ struct SandboxSettings {
 
     // Weapons (index = sb::WeaponId: 0 Auto Rifle, 1 Battle Rifle, 2 Sniper, 3 Shotgun)
     int   weapon_selected      = 0;
-    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 75.0f, 12.0f};
+    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 75.0f, 16.8f};
     bool  weapon_auto[kWeaponCount]     = {true, false, false, false};
     float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f, 70.0f};
     float weapon_ads_zoom[kWeaponCount] = {1.3f, 2.0f, 5.0f, 1.25f};
@@ -153,7 +153,8 @@ struct SandboxSettings {
 // Rev 3: disc size 0.30 -> 0.32 m and independent launcher timers (per-launcher interval 1.2 -> 3.5 s,
 // Max discs in flight 1 -> Auto); old defaults move the same way.
 // Rev 4: disc size 0.32 -> 0.33 m.
-constexpr int kSandboxSettingsRevision = 4;
+// Rev 5: shotgun damage per pellet 12 -> 16.8.
+constexpr int kSandboxSettingsRevision = 5;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

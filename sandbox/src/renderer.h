@@ -20,8 +20,11 @@ struct TracerBeam {
     bool  is_enemy   = false;
 };
 
+// Camera-space hip resting position of the viewmodel origin (+X right, +Y up, -Z forward)
+inline constexpr float kViewmodelHipBase[3] = {0.19f, -0.17f, -0.05f};
+
 struct ViewmodelRenderParams {
-    Vec3  pos_offset_cam{}; // Camera-space offset (+X right, +Y up, -Z forward) from fa_compute_viewmodel_offset
+    Vec3  pos_offset_cam{}; // Camera-space offset (+X right, +Y up, -Z forward) from fa_compute_ads_sight_pose
     float rot_yaw_deg        = 0.0f;
     float rot_pitch_deg      = 0.0f;
     float ads_amount         = 0.0f;

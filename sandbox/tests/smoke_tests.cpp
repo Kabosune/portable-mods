@@ -1947,9 +1947,9 @@ static void test_range_weapons_ads_and_mouse() {
           sn.hip_spread_deg > sn.ads_spread_deg && sn.rpm <= 80.0f,
           "Sniper: scoped 5x true magnification, slow fire, hip spread > scoped spread");
     CHECK(!sg.auto_fire && sg.pellet_count == 8 && sg.rpm >= 65.0f && sg.rpm <= 75.0f &&
-          std::fabs(sg.damage - 12.0f) < 1e-4f && sg.hip_spread_deg >= 5.0f && sg.hip_spread_deg <= 6.5f &&
+          std::fabs(sg.damage - 16.8f) < 1e-4f && sg.hip_spread_deg >= 5.0f && sg.hip_spread_deg <= 6.5f &&
           sg.ads_spread_deg < sg.hip_spread_deg && std::fabs(sg.ads_zoom - 1.25f) < 1e-4f && sg.is_shotgun,
-          "Shotgun: pump ~70 RPM, 8 pellets, 5-6 deg hip / tighter ADS, 1.25x zoom, 12 dmg/pellet");
+          "Shotgun: pump ~70 RPM, 8 pellets, 5-6 deg hip / tighter ADS, 1.25x zoom, 16.8 dmg/pellet (1.4x buff)");
     // Shotgun linear distance falloff (full up to 8m -> 30% by 25m)
     CHECK(std::fabs(weapon_falloff_mult(sg, 5.0f) - 1.0f) < 1e-4f &&
           std::fabs(weapon_falloff_mult(sg, 8.0f) - 1.0f) < 1e-4f &&
@@ -1992,9 +1992,9 @@ static void test_range_weapons_ads_and_mouse() {
           std::fabs(dc.head_mult - 4.0f) < 1e-6f && std::fabs(dc.upper_mult - 1.0f) < 1e-6f && std::fabs(dc.limb_mult - 0.75f) < 1e-6f &&
           shots_to_kill(dc.max_hp, ar.damage, dc.head_mult) == 2 && shots_to_kill(dc.max_hp, ar.damage, dc.limb_mult) == 8 &&
           shots_to_kill(dc.max_hp, br.damage, dc.upper_mult) == 3 && shots_to_kill(dc.max_hp, br.damage, dc.limb_mult) == 4 &&
-          shots_to_kill(dc.max_hp, sg.damage, dc.upper_mult, sg.pellet_count) == 2 &&
-          shots_to_kill(dc.max_hp, sg.damage, dc.limb_mult, sg.pellet_count) == 2,
-          "Sniper buffed to 75 (zone mults unchanged): STK head/upper/limbs = sniper 1/2/2, auto 2/6/8, battle 1/3/4, shotgun (close, all pellets) 1/2/2");
+          shots_to_kill(dc.max_hp, sg.damage, dc.upper_mult, sg.pellet_count) == 1 &&
+          shots_to_kill(dc.max_hp, sg.damage, dc.limb_mult, sg.pellet_count) == 1,
+          "STK head/upper/limbs = sniper 1/2/2, auto 2/6/8, battle 1/3/4, shotgun 16.8 (close, all pellets) 1/1/1");
 
     const Vec3 viewer{0.0f, 14.0f, 1.6f};
     const Vec3 fwd{0.0f, 1.0f, 0.0f};
@@ -2742,8 +2742,37 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
         // ...while the floating launcher housing is still there at its old spot / height
         const RaycastHit housing = physics->raycast_world({0.0f, 14.0f, kDiscNearCentreZ + 0.17f}, {0.0f, 1.0f, 0.0f}, 30.0f);
         CHECK(!beam.hit && post_l.hit && post_l.point.z < 5.05f && post_r.hit && post_r.point.z < 5.05f &&
-              housing.hit && std::fabs(housing.point.y - (kDiscNearCentreY - 0.45f - 0.32f)) < 0.05f,
-              "No gantry: nothing collides along the old beam or on top of the side walls; the centre launcher floats at its spot");
+              !housing.hit,
+              "No gantry and no static centre housing: nothing collides along the old beam, the wall tops or the centre line");
+    }
+    {
+        // Roaming near-centre launcher: random X per throw within +-kDiscCentreRoamX, shown only for its telegraph
+        DiscThrower rc{};
+        rc.cfg.launchers = DiscLaunchers::Near;
+        rc.reset();
+        float mn = 1e9f, mx = -1e9f;
+        int centre_throws = 0;
+        bool shown_before = true, hidden_after = true, hidden_early = true;
+        uint32_t seen = 0;
+        for (int i = 0; i < static_cast<int>(60.0f / dt); ++i) {
+            const float t_before = rc.launcher_timer(4);
+            const float reveal_before = rc.centre_reveal();
+            if (t_before > kDiscCentreTelegraphS + 0.01f && reveal_before > 0.0f) hidden_early = false;
+            rc.step(dt);
+            for (const auto& d : rc.discs()) {
+                if (d.serial <= seen) continue;
+                seen = d.serial;
+                if (d.launcher != 4) continue;
+                centre_throws++;
+                mn = std::min(mn, d.launch_pos.x);
+                mx = std::max(mx, d.launch_pos.x);
+                if (reveal_before < 0.99f) shown_before = false;      // fully shown right before the throw
+                if (rc.centre_reveal() > 0.0f) hidden_after = false;  // gone right after it
+            }
+        }
+        CHECK(centre_throws >= 8 && mn >= -kDiscCentreRoamX && mx <= kDiscCentreRoamX && (mx - mn) > 6.0f &&
+              kDiscCentreRoamX + 1.0f < kDiscLauncherX && shown_before && hidden_after && hidden_early,
+              "Roaming centre launcher: random X per throw inside +-9 m (clear of the side launchers), shown ~0.5 s before each throw, hidden after");
     }
 
     DiscThrower th{};

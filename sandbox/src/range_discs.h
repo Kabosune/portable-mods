@@ -57,6 +57,8 @@ constexpr float kDiscFarHeadingDeg  = 45.0f;  // far pair: throw direction turne
 constexpr float kDiscNearCentreY    = 32.05f; // near centre: free-floating launcher (no supports) between the 10 m and
 constexpr float kDiscNearCentreZ    = 5.75f;  //   25 m rows, high above the dummies, throwing downrange (+Y)
 constexpr float kDiscFarCentreZ     = 7.0f;   // far centre: on the backstop centre line, throwing toward the shooter
+constexpr float kDiscCentreRoamX     = 9.0f;  // near centre: each throw from a random X in [-9, 9] (side launchers at +-12.95)
+constexpr float kDiscCentreTelegraphS = 0.5f; // near centre: appears this long before its throw, gone right after
 constexpr float kDiscCentreFanDeg   = 30.0f;  // centre launchers fan their throws randomly +/- this (plus heading spread)
 constexpr float kDiscMinPlayZ       = 3.30f;  // disc centre never goes below this while in play
 constexpr float kDiscMaxAbsX        = 13.6f;  // disc EDGE stays inside the side walls (inner face 13.65)
@@ -184,6 +186,10 @@ public:
     int  effective_max_in_flight() const;
     // Seconds until a launcher's next throw (<= 0 = due, waiting for a free slot).
     float launcher_timer(int launcher) const { return launcher_timer_[std::clamp(launcher, 0, kDiscLauncherCount - 1)]; }
+    // Near centre launcher: X of its next throw, and how visible it is now (0 hidden .. 1 fully shown; it
+    // pops in during the last kDiscCentreTelegraphS before its throw and disappears when it throws)
+    float centre_x() const { return centre_x_; }
+    float centre_reveal() const;
 
     // Clear discs / shards / timers and reseed. Keeps stats.
     void reset();
@@ -224,6 +230,7 @@ private:
     float                  sim_time_       = 0.0f;
     float                  launcher_timer_[kDiscLauncherCount] = {}; // each launcher's own countdown
     float                  since_last_end_ = 1e3f; // time since a disc last broke / left play
+    float                  centre_x_       = 0.0f; // near centre launcher: X of its next throw
     uint32_t               serial_         = 0;
 };
 

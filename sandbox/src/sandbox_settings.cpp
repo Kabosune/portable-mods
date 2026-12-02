@@ -366,6 +366,10 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     if (settings_rev < 4) {
         if (std::fabs(s.range_disc_radius - 0.32f) < 1e-3f) s.range_disc_radius = 0.33f;
     }
+    if (settings_rev < 5) {
+        const int sg = static_cast<int>(WeaponId::Shotgun);
+        if (std::fabs(s.weapon_damage[sg] - 12.0f) < 1e-3f) s.weapon_damage[sg] = 16.8f;
+    }
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a
     // non-Off mode keeps phone gyro on. (An ini that saved Off keeps everything off.)

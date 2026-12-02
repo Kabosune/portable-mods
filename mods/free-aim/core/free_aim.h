@@ -244,6 +244,29 @@ void fa_compute_shot_dir(
     float       out_dir[3]);
 
 /*
+ * Exact ADS sight alignment for a free-aim reticle (preferred over fa_compute_viewmodel_offset).
+ * At full ADS the weapon's sight line (rear sight point sight_local, looking along the weapon's -Z)
+ * lies exactly on the ray through the reticle as it appears on screen, so the sights sit on the
+ * reticle wherever free-aim has drifted it and the shot goes where the sights point.
+ *   vm_tan_scale = tan(viewmodel_fovy/2) / tan(world_fovy/2): converts the reticle (projected with the
+ *                  world FOV) into the viewmodel pass's FOV so it lands on the same screen point.
+ *   sight_dist   = distance from the eye to the rear sight at full ADS (eye relief, metres).
+ *   hip_pos      = camera-space weapon origin at the hip; the position blends hip -> aligned by ads_amount.
+ * Outputs the camera-space weapon origin offset from hip_pos and the weapon yaw/pitch in degrees,
+ * for a host that orients the weapon as R = RotY(-yaw) * RotX(pitch) (camera space +X right, +Y up,
+ * -Z forward; this maps the weapon's -Z onto the reticle direction exactly).
+ */
+void fa_compute_ads_sight_pose(
+    const float reticle_deg[2],
+    float       vm_tan_scale,
+    float       ads_amount,
+    const float sight_local[3],
+    float       sight_dist,
+    const float hip_pos[3],
+    float       out_pos_offset[3],
+    float       out_rot_deg[2]);
+
+/*
  * Compute camera-space viewmodel position offset (for ADS barrel alignment) and
  * angular offset (yaw, pitch deg) so the weapon aligns with the free-aim line.
  * barrel_offset is camera-space (x, y, z) from weapon origin to muzzle.

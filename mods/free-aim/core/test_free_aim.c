@@ -518,7 +518,39 @@ static void test_spring_projection_tools_and_safety(void) {
           "NaN/Inf inputs produce finite outputs");
 }
 
+#define TDEG(d) ((d) * 0.01745329252f)
+static void test_ads_sight_pose(void) {
+    /* Battle-rifle-like sight: rear sight 6 cm above the origin, 13 cm in front of it */
+    const float sight[3] = {0.0f, 0.06f, -0.13f};
+    const float hip[3] = {0.19f, -0.17f, -0.05f};
+    const float k = tanf(TDEG(27.0f)) / tanf(TDEG(37.5f));
+    const float rets[5][2] = {{0, 0}, {0, 6}, {0, -5}, {7, 0}, {-6, 4}};
+    int ok = 1;
+    for (int r = 0; r < 5; ++r) {
+        float off[3], rot[2];
+        fa_compute_ads_sight_pose(rets[r], k, 1.0f, sight, 0.18f, hip, off, rot);
+        const float pos[3] = {hip[0] + off[0], hip[1] + off[1], hip[2] + off[2]};
+        const float wy = TDEG(rot[0]), wp = TDEG(rot[1]);
+        /* weapon forward and the world position of the rear / front sight points */
+        const float fwd[3] = {cosf(wp) * sinf(wy), sinf(wp), -cosf(wp) * cosf(wy)};
+        for (int pt = 0; pt < 2; ++pt) {
+            const float lz = sight[2] - (pt ? 0.5f : 0.0f);
+            const float y1 = cosf(wp) * sight[1] - sinf(wp) * lz, z1 = sinf(wp) * sight[1] + cosf(wp) * lz;
+            const float p[3] = {pos[0] - sinf(wy) * z1, pos[1] + y1, pos[2] + cosf(wy) * z1};
+            /* projected screen tangents must equal the reticle's tangents in viewmodel FOV */
+            const float tx = p[0] / -p[2], ty = p[1] / -p[2];
+            if (fabsf(tx - tanf(TDEG(rets[r][0])) * k) > 1e-4f || fabsf(ty - tanf(TDEG(rets[r][1])) * k) > 1e-4f) ok = 0;
+        }
+        (void)fwd;
+        float h_off[3], h_rot[2];
+        fa_compute_ads_sight_pose(rets[r], k, 0.0f, sight, 0.18f, hip, h_off, h_rot);
+        if (fabsf(h_off[0]) + fabsf(h_off[1]) + fabsf(h_off[2]) > 1e-6f) ok = 0;
+    }
+    CHECK(ok, "ADS sight pose: rear and front sight project exactly onto the drifted reticle (up/down/side), hip pose unchanged");
+}
+
 int main(void) {
+    test_ads_sight_pose();
     test_presets_and_force_original();
     test_ellipse_conservation_drag_and_edge_overflow();
     test_edge_auto_turn_and_input_gating();
