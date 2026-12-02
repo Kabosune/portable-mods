@@ -1122,6 +1122,49 @@ static void test_autocal_ignores_slow_pans(void) {
     CHECK(st.calibrated && approx(st.bias[1], 1.5f, 0.02f), "First auto-calibration applies immediately");
 }
 
+static void test_ads_stick_multiplier(void) {
+    wa_stick_cfg_t cfg;
+    wa_stick_cfg_defaults(&cfg);
+    CHECK(fabsf(cfg.ads_sensitivity - 0.75f) < 1e-6f, "ADS stick sensitivity defaults to 75%");
+    CHECK(fabsf(wa_stick_ads_multiplier(&cfg, 0.0f) - 1.0f) < 1e-6f, "ADS multiplier is 100% at the hip");
+    CHECK(fabsf(wa_stick_ads_multiplier(&cfg, 1.0f) - 0.75f) < 1e-6f, "ADS multiplier is 75% at full ADS");
+    CHECK(fabsf(wa_stick_ads_multiplier(&cfg, 0.5f) - 0.875f) < 1e-6f, "ADS multiplier blends linearly with the ADS amount");
+
+    /* Same stick input, hip vs ADS: ADS output = 0.75x hip output on both axes */
+    wa_stick_state_t hip_st, ads_st;
+    wa_stick_state_init(&hip_st);
+    wa_stick_state_init(&ads_st);
+    float hip[2] = {0, 0}, ads[2] = {0, 0};
+    for (int i = 0; i < 30; ++i) {
+        wa_process_stick_ads(&cfg, &hip_st, 0.6f, -0.4f, 0.0f, 1.0f / 60.0f, 0, hip);
+        wa_process_stick_ads(&cfg, &ads_st, 0.6f, -0.4f, 1.0f, 1.0f / 60.0f, 0, ads);
+    }
+    float plain[2] = {0, 0};
+    wa_stick_state_t plain_st;
+    wa_stick_state_init(&plain_st);
+    for (int i = 0; i < 30; ++i) wa_process_stick(&cfg, &plain_st, 0.6f, -0.4f, 1.0f / 60.0f, 0, plain);
+    CHECK(fabsf(hip[0] - plain[0]) < 1e-6f && fabsf(hip[1] - plain[1]) < 1e-6f,
+          "Hip (ads_amount 0) stick output equals plain wa_process_stick (100%)");
+    CHECK(fabsf(ads[0] - 0.75f * hip[0]) < 1e-5f && fabsf(ads[1] - 0.75f * hip[1]) < 1e-5f && fabsf(hip[0]) > 0.1f,
+          "Full ADS scales both stick axes by 75%");
+
+    cfg.ads_sensitivity = 5.0f;
+    CHECK(fabsf(wa_stick_ads_multiplier(&cfg, 1.0f) - 2.0f) < 1e-6f, "ADS multiplier clamps to 200%");
+    cfg.ads_sensitivity = 0.0f;
+    CHECK(fabsf(wa_stick_ads_multiplier(&cfg, 1.0f) - 0.10f) < 1e-6f, "ADS multiplier clamps to 10%");
+    CHECK(fabsf(wa_stick_ads_multiplier(NULL, 1.0f) - 1.0f) < 1e-6f, "ADS multiplier is 1 without a config");
+
+    /* Force Original Aim: unscaled 1:1 pass-through even while aiming */
+    cfg.ads_sensitivity = 0.5f;
+    float fo[2] = {0, 0};
+    wa_process_stick_ads(&cfg, &ads_st, 0.3f, 0.2f, 1.0f, 1.0f / 60.0f, 1, fo);
+    CHECK(fabsf(fo[0] - 0.3f) < 1e-6f && fabsf(fo[1] - 0.2f) < 1e-6f, "Force Original Aim ignores the ADS multiplier");
+
+    /* Reset Stick Response restores 75% */
+    wa_reset_stick_response(&cfg);
+    CHECK(fabsf(cfg.ads_sensitivity - 0.75f) < 1e-6f, "Reset Stick Response restores ADS sensitivity to 75%");
+}
+
 int main(void) {
     test_curves_and_bezier();
     test_radial_deadzone_and_diagonals();
@@ -1132,11 +1175,12 @@ int main(void) {
     test_gyro_settings_set();
     test_flick_stick();
     test_autocal_ignores_slow_pans();
+    test_ads_stick_multiplier();
 
     if (g_failures > 0) {
         fprintf(stderr, "weighty_aim tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("weighty_aim tests: ALL PASSED (9 suites)\n");
+    printf("weighty_aim tests: ALL PASSED (10 suites)\n");
     return 0;
 }

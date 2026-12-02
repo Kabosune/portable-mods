@@ -95,6 +95,8 @@ typedef struct wa_stick_cfg {
     int        game_builtin_deadzone;            /* 1 = keep host's built-in deadzone, 0 = bypass it */
     float      sensitivity;                      /* 0.25..2.50, default 1.0 */
     float      vertical_sens;                    /* 0.25..2.00, default 0.80 */
+    float      ads_sensitivity;                  /* 0.10..2.00, default 0.75: look-stick multiplier while
+                                                  * aiming down sights (see wa_stick_ads_multiplier) */
 
     /* Look acceleration ("turn boost") */
     wa_boost_mode_t boost_mode;                  /* Default: WA_BOOST_RAMPED */
@@ -307,6 +309,29 @@ void wa_process_stick(
     wa_stick_state_t*     state,
     float                 stick_x,
     float                 stick_y,
+    float                 dt_sec,
+    int                   force_original_aim,
+    float                 out_rate[2]);
+
+/*
+ * ADS look-stick multiplier: 1.0 at the hip, cfg->ads_sensitivity (clamped 0.10..2.00) at full ADS,
+ * linear in the host's ADS blend `ads_amount` (0 = hip, 1 = fully aimed / scoped; a plain
+ * aiming flag works too). It stacks on top of whatever zoom / FOV scaling the host already applies
+ * (e.g. mods/zoom-sens focal-length scaling), so it is a pure "controller feel" preference.
+ * Stick only: never apply it to mouse, gyro or Flick Stick.
+ */
+float wa_stick_ads_multiplier(const wa_stick_cfg_t* cfg, float ads_amount);
+
+/*
+ * wa_process_stick() followed by the ADS multiplier on both axes.
+ * When force_original_aim != 0 the 1:1 pass-through is returned unscaled.
+ */
+void wa_process_stick_ads(
+    const wa_stick_cfg_t* cfg,
+    wa_stick_state_t*     state,
+    float                 stick_x,
+    float                 stick_y,
+    float                 ads_amount,
     float                 dt_sec,
     int                   force_original_aim,
     float                 out_rate[2]);

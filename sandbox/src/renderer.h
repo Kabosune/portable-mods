@@ -4,6 +4,7 @@
 #include "gym_map.h"
 #include "math_types.h"
 #include "range_common.h"
+#include "range_discs.h"
 
 #include <string>
 #include <vector>
@@ -19,8 +20,11 @@ struct TracerBeam {
     bool  is_enemy   = false;
 };
 
+// Camera-space hip resting position of the viewmodel origin (+X right, +Y up, -Z forward)
+inline constexpr float kViewmodelHipBase[3] = {0.19f, -0.17f, -0.05f};
+
 struct ViewmodelRenderParams {
-    Vec3  pos_offset_cam{}; // Camera-space offset (+X right, +Y up, -Z forward) from fa_compute_viewmodel_offset
+    Vec3  pos_offset_cam{}; // Camera-space offset (+X right, +Y up, -Z forward) from fa_compute_ads_sight_pose
     float rot_yaw_deg        = 0.0f;
     float rot_pitch_deg      = 0.0f;
     float ads_amount         = 0.0f;
@@ -31,6 +35,10 @@ struct ViewmodelRenderParams {
     float viewmodel_fovy_deg = 54.0f;
     int   weapon             = 0;        // 0 auto rifle, 1 battle rifle, 2 sniper, 3 shotgun
     float muzzle_z           = -0.605f;  // muzzle flash position along the barrel
+    // Bolt-action cycle (sniper): handle lift 0..1, bolt pulled back 0..1, ready glint 0..1
+    float bolt_lift          = 0.0f;
+    float bolt_travel        = 0.0f;
+    float bolt_ready_glint   = 0.0f;
 };
 
 struct DroneRenderParams {
@@ -66,7 +74,8 @@ public:
         const DroneRenderParams& drone,
         int vp_w,
         int vp_h,
-        const std::vector<RenderBox>* extra_boxes = nullptr); // Yaw-oriented dynamic boxes (strafe dummy, drill targets)
+        const std::vector<RenderBox>* extra_boxes = nullptr,  // Yaw-oriented dynamic boxes (strafe dummy, drill targets)
+        const std::vector<RenderDisc>* discs = nullptr);      // Clay discs (face the viewer)
 
     // Separate depth-cleared first-person weapon viewmodel pass with independent viewmodel FOV
     void render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int vp_h);
@@ -108,6 +117,8 @@ private:
     GpuMesh weapon_mesh_;
     GpuMesh battle_rifle_mesh_;
     GpuMesh sniper_mesh_;
+    GpuMesh sniper_bolt_mesh_;
+    GpuMesh clay_disc_mesh_;
     GpuMesh shotgun_mesh_;
     GpuMesh muzzle_flash_mesh_;
     GpuMesh drone_body_mesh_;

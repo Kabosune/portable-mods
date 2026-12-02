@@ -49,6 +49,7 @@ sandbox/
 │   ├── touch_input_adapter.h/.cpp# Multi-touch bridge to mods/touch-controls (FPS Two-Thumb/Claw & FPV Mode-2 presets)
 │   ├── range_common.h            # Seeded deterministic RNG, yaw-oriented box raycast, renderer-agnostic RenderBox
 │   ├── range_dummy.h / .cpp      # 13-part human-proportioned strafe dummies (Head / Upper / Limbs) & DummySquad
+│   ├── range_discs.h / .cpp      # Clay discs on ballistic arcs from wall launchers (above the dummy rows), shards & stats
 │   ├── aim_drills.h / .cpp       # Classic Aiming Range timed drills (Static Grid, Smooth Track, Vertical Ladder) + CSV logger
 │   ├── advanced_trainer.h / .cpp # Phase 3 headless 8-scenario Advanced Aim Trainer + Adaptive Difficulty + Auto-Routine + JSON/CSV persistence
 │   ├── duel_arena.h / .cpp       # Phase 4 headless 1v1 Duel Arena + Quake-movement humanlike bot (strict Jolt LOS) + aim-analytics duel metrics
@@ -152,7 +153,7 @@ Matches `qm_physics.h` 1:1:
      - Jolt `ExtendedUpdate` / multi-iteration capsule collide-and-slide (`sweep + clip velocity against hit normals + stair step-up`) integrates the player's position cleanly against the static gym `MeshShape`, preventing tunneling on ramps, corners, and low crouch tunnels.
   3. **Hitscan, Continuous Auto-Fire & Procedural Audio:**
      - `WeaponFireController` supports **Continuous / Full-Auto** (default, configurable `60–1500 RPM`, default `600 RPM`) and **Semi-Auto**, preserving cooldown across release/re-press with zero dropped first shot.
-     - Each shot fires along `fa_compute_shot_dir()` from eye position against Jolt static world geometry and the Aiming Range's static + oscillating/strafing targets, triggers damped spring viewmodel recoil + emissive muzzle flash starburst + fading 3D laser tracer, records `AimStats` (shots, hits, accuracy %, streaks), and synthesizes a soft-limited 48 kHz stereo gunshot (plus a crisp hit-confirm tick on target hits) via `WeaponAudioSynth` over an independent SDL3 `SDL_AudioStream` that coexists safely with `libfpv`'s motor audio stream.
+     - Each shot fires along `fa_compute_shot_dir()` from eye position against Jolt static world geometry, the Aiming Range's oscillating/strafing box targets, strafe dummies and airborne clay discs, triggers damped spring viewmodel recoil + emissive muzzle flash starburst + fading 3D laser tracer, records `AimStats` (shots, hits, accuracy %, streaks), and synthesizes a soft-limited 48 kHz stereo gunshot (plus a crisp hit-confirm tick on target hits) via `WeaponAudioSynth` over an independent SDL3 `SDL_AudioStream` that coexists safely with `libfpv`'s motor audio stream.
   4. **Controller Menu Bypass, `Start` & `Select/View` UI Focus Toggle:**
      - `MenuInputRouter` separates KB+Mouse gating (`allow_kbm`) from Gamepad gating (`allow_gamepad`). When UI is open and `controller_bypasses_menu == true` (default ON), mouse and keyboard drive Dear ImGui while gamepad sticks, triggers, buttons, and gyro/accel keep driving live FPS/FPV gameplay.
      - `ControllerUiFocusRouter` handles rising-edge `SDL_GAMEPAD_BUTTON_BACK` (Select / View): when UI is closed, it opens the Tuning Panel and routes the controller exclusively to ImGui (`ImGuiConfigFlags_NavEnableGamepad` + `ImGui_ImplSDL3_SetGamepadMode(Manual, &gp, 1)`), pausing gameplay gamepad inputs; when any UI window is already open, Select / View toggles controller focus between `Controller -> UI` and `Controller -> Game`. Closing all UI windows automatically clears `controller_ui_focus` and detaches ImGui gamepad nav so gameplay is never blocked.
@@ -183,8 +184,8 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
                       +Y (North)
                  ┌──────────────────┐
                  │   AIMING RANGE   │  Y: +12 .. +76m, X: -18 .. +18m
-                 │ Near / Mid / Far │  Static silhouettes + 3 strafing
-                 │  + Moving Targets│  targets + range distance markers
+                 │ Near / Mid / Far │  Dummy rows (10/25/50 m), clay
+                 │  + Moving Targets│  discs overhead, 3 movers, markers
                  └────────┬─────────┘
                           │
 ┌────────────────────┐    │    ┌──────────────────────────────┐

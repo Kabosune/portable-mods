@@ -53,7 +53,7 @@ struct StrafeDummyConfig {
     float        strafe_max_s    = 0.85f;
     float        jitter          = 0.35f;  // 0..1 reaction jitter: timing spread, random stops & fake-outs
     int          distance_m      = 10;     // 10 / 25 / 50 m row
-    float        lane_x          = 0.0f;   // lane center X (squad assigns slots between the classic targets)
+    float        lane_x          = 0.0f;   // lane center X (squad assigns one of three full-width lane slots)
     float        lane_half_width = 4.0f;   // strafe extent either side of lane center
     bool         crouch          = false;  // random crouch-spam on direction changes
     bool         jump            = false;  // random jump-strafe on direction changes
@@ -171,15 +171,15 @@ private:
     bool     flash_kill_   = false;
 };
 
-// Lane slot inside a row: centered between / beside the classic box targets so dummies never overlap them.
+// Lane slot inside a row. The dummy rows are free of static targets, so lanes span the full range width.
 struct DummyLaneSlot {
     float x;
     float half_width;
 };
 constexpr int kDummyRows       = 3; // 10 / 25 / 50 m
 constexpr int kDummyMaxPerRow  = 3;
-// Slot `i` (0..2) of row `row` (0 = 10 m, 1 = 25 m, 2 = 50 m). wide = Clear Lane mode (slot 0 spans the center).
-DummyLaneSlot dummy_lane_slot(int row, int i, bool wide);
+// Slot `i` (0..2) of row `row` (0 = 10 m, 1 = 25 m, 2 = 50 m).
+DummyLaneSlot dummy_lane_slot(int row, int i);
 
 // A set of strafe dummies spread across the range rows, sharing one config template.
 class DummySquad {
@@ -187,7 +187,6 @@ public:
     StrafeDummyConfig        cfg{};          // template: everything except distance/lane/seed per dummy
     int                      row_mask = 0x7; // bit0 = 10 m, bit1 = 25 m, bit2 = 50 m
     int                      per_row  = 1;   // dummies per enabled row (1..3)
-    bool                     wide_lanes = false; // Clear Lane: first slot uses the full center lane
     std::vector<StrafeDummy> dummies;
 
     // Recreate dummies from rows/per_row (each reseeded from cfg.seed + 101*i). Keeps nothing.

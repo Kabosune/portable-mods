@@ -45,6 +45,16 @@ void add_rrect(tc_layout_t& l, tc_action_t action, float x, float y, float half_
 
 } // namespace
 
+void TouchLookAccel::clamp() {
+    auto c = [](float v, float lo, float hi, float def) { return std::clamp(std::isfinite(v) ? v : def, lo, hi); };
+    threshold     = c(threshold, 0.0f, 6.0f, TC_LOOK_ACCEL_THRESHOLD);
+    amount        = c(amount, 0.01f, 1.0f, TC_LOOK_ACCEL_RECOMMENDED);
+    exponent      = c(exponent, 0.5f, 3.0f, TC_LOOK_ACCEL_EXPONENT);
+    max_mult      = c(max_mult, 1.0f, 5.0f, TC_LOOK_ACCEL_MAX);
+    vertical      = c(vertical, 0.0f, 1.0f, TC_LOOK_ACCEL_Y_SCALE);
+    edge_rate_deg = c(edge_rate_deg, 30.0f, 540.0f, 180.0f);
+}
+
 const char* touch_fps_preset_name(TouchFpsPreset p) {
     switch (p) {
     case TouchFpsPreset::Claw:     return "Claw (3/4-finger)";
@@ -82,6 +92,15 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
     const float sens_rad = look_sens_deg_ / kRad2Deg;
     l.look.sens_x = sens_rad;
     l.look.sens_y = sens_rad * kLookYRatio;
+
+    // Velocity-based look acceleration + optional edge-turn (core math in tc_update)
+    l.look.accel           = look_accel_.enabled ? look_accel_.amount : 0.0f;
+    l.look.accel_threshold = look_accel_.threshold;
+    l.look.accel_exponent  = look_accel_.exponent;
+    l.look.accel_max       = look_accel_.max_mult;
+    l.look.accel_y_scale   = look_accel_.vertical;
+    l.look.edge_turn       = look_accel_.edge_turn ? 1 : 0;
+    l.look.edge_rate       = look_accel_.edge_rate_deg / kRad2Deg;
 
     // Minimum touch target (48dp) in ss units *before* tc applies settings.scale
     const float short_px = std::max(1.0f, std::min(vp_w_, vp_h_));
@@ -206,6 +225,19 @@ void TouchInputAdapter::set_look_sensitivity(float deg) {
     }
 }
 
+void TouchInputAdapter::set_look_accel(const TouchLookAccel& accel) {
+    TouchLookAccel c = accel;
+    c.clamp();
+    const TouchLookAccel& o = look_accel_;
+    const bool same = c.enabled == o.enabled && c.edge_turn == o.edge_turn && c.threshold == o.threshold &&
+                      c.amount == o.amount && c.exponent == o.exponent && c.max_mult == o.max_mult &&
+                      c.vertical == o.vertical && c.edge_rate_deg == o.edge_rate_deg;
+    if (!same) {
+        look_accel_ = c;
+        refresh_layout(false); // Cosmetic rebuild: fingers stay down
+    }
+}
+
 void TouchInputAdapter::set_controls_scale(float scale) {
     const float c = std::clamp(std::isfinite(scale) ? scale : 1.0f, 0.7f, 1.5f);
     if (std::fabs(c - scale_) > 1e-4f) {
@@ -309,6 +341,10 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
         out.look_dx_deg = o->look_dx * kRad2Deg;
         out.look_dy_deg = o->look_dy * kRad2Deg;
         out.look_active = o->look_active != 0;
+        out.look_gain   = o->look_gain;
+        out.look_speed  = o->look_speed;
+        last_look_gain_  = out.look_gain;
+        last_look_speed_ = out.look_speed;
 
         out.jump_held   = o->held[TC_ACTION_JUMP] != 0;
         out.crouch_held = o->held[TC_ACTION_CROUCH] != 0;

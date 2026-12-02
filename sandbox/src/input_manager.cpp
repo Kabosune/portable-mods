@@ -119,7 +119,7 @@ void InputManager::scan_existing_gamepads() {
 }
 
 void InputManager::try_open_gamepad(SDL_JoystickID id) {
-    if (gamepad_) return;
+    if (gamepad_ || gamepads_disabled) return;
     SDL_Gamepad* gp = SDL_OpenGamepad(id);
     if (!gp) return;
 

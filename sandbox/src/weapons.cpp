@@ -40,10 +40,12 @@ WeaponStats weapon_defaults(WeaponId id) {
         w.audio_pitch       = 0.80f;
         w.audio_length      = 1.30f;
         w.muzzle_z          = -0.70f;
+        w.sight_y           = 0.061f;  // front post tip, framed by the rear sight blocks
+        w.sight_z           = -0.13f;
         break;
     case WeaponId::Sniper:
-        // One-shot head, two-shot body at 100 HP; slow bolt cadence; 5x true optical scope
-        w.damage            = 60.0f;
+        // One-shot head, two-shot body / limbs at 100 HP, one-shot 75 HP disc; slow bolt cadence; 5x true optical scope
+        w.damage            = 75.0f;
         w.pellet_count      = 1;
         w.auto_fire         = false;
         w.rpm               = 60.0f;
@@ -56,14 +58,17 @@ WeaponStats weapon_defaults(WeaponId id) {
         w.recoil_recover_hz = 5.0f;
         w.viewmodel_kick    = 2.4f;
         w.scoped            = true;
+        w.bolt_action       = true;
         w.audio_pitch       = 0.62f;
         w.audio_length      = 1.80f;
         w.muzzle_z          = -0.80f;
+        w.sight_y           = 0.049f;  // scope axis
+        w.sight_z           = -0.11f;  // ocular bell
         break;
     case WeaponId::Shotgun:
         // Pump-action 12-gauge: ~70 RPM, 8 pellets in a 5.5 deg hip cone (tighter 3.4 deg ADS),
-        // 12 dmg/pellet close range with linear falloff from 8m to 30% at 25m, headshot mult per pellet.
-        w.damage            = 12.0f;
+        // 16.8 dmg/pellet (1.4x buff of 12) close range with linear falloff from 8m to 30% at 25m, headshot mult per pellet.
+        w.damage            = 16.8f;
         w.pellet_count      = 8;
         w.falloff_start_m   = 8.0f;
         w.falloff_end_m     = 25.0f;
@@ -82,6 +87,8 @@ WeaponStats weapon_defaults(WeaponId id) {
         w.audio_pitch       = 0.72f;
         w.audio_length      = 1.45f;
         w.muzzle_z          = -0.66f;
+        w.sight_y           = 0.042f;  // brass bead tip over the top rib
+        w.sight_z           = -0.20f;
         break;
     case WeaponId::AutoRifle:
     default:
@@ -96,6 +103,78 @@ WeaponStats weapon_defaults(WeaponId id) {
         break;
     }
     return w;
+}
+
+const char* bolt_phase_name(BoltPhase p) {
+    switch (p) {
+    case BoltPhase::Settle: return "Settle";
+    case BoltPhase::Lift:   return "Lift";
+    case BoltPhase::Pull:   return "Pull";
+    case BoltPhase::Push:   return "Push";
+    case BoltPhase::Lock:   return "Lock";
+    default:                return "Locked";
+    }
+}
+
+static float bolt_smooth(float lo, float hi, float x) {
+    const float t = std::clamp((x - lo) / std::max(1e-6f, hi - lo), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+BoltPose bolt_cycle_pose(float p) {
+    BoltPose b{};
+    if (p >= 1.0f) return b; // locked & ready
+    if (p < kBoltSettleEnd) {
+        b.phase = BoltPhase::Settle;
+    } else if (p < kBoltLiftEnd) {
+        b.phase = BoltPhase::Lift;
+        b.lift  = bolt_smooth(kBoltSettleEnd, kBoltLiftEnd, p);
+    } else if (p < kBoltPullEnd) {
+        b.phase  = BoltPhase::Pull;
+        b.lift   = 1.0f;
+        b.travel = bolt_smooth(kBoltLiftEnd, kBoltPullEnd, p);
+    } else if (p < kBoltPushEnd) {
+        b.phase  = BoltPhase::Push;
+        b.lift   = 1.0f;
+        b.travel = 1.0f - bolt_smooth(kBoltPullEnd, kBoltPushEnd, p);
+    } else {
+        b.phase = BoltPhase::Lock;
+        b.lift  = 1.0f - bolt_smooth(kBoltPushEnd, 1.0f, p);
+    }
+    return b;
+}
+
+BoltCycleTracker::Events BoltCycleTracker::update(float cooldown_sec, float interval_sec, float dt) {
+    Events ev{};
+    ready_cue_s = std::max(0.0f, ready_cue_s - std::max(0.0f, dt));
+    // The controller reloads cooldown to the full interval on every shot, so a rise means "just fired"
+    if (cooldown_sec > prev_cooldown + 1e-6f && cooldown_sec > 0.0f) {
+        cycling = true;
+        ready_cue_s = 0.0f;
+        ev.shot_started = true;
+    }
+    prev_cooldown = cooldown_sec;
+    progress = bolt_cycle_progress(cooldown_sec, interval_sec);
+    if (!cycling) {
+        phase = BoltPhase::Locked;
+        progress = 1.0f;
+        return ev;
+    }
+    if (cooldown_sec <= 0.0f) {
+        cycling = false;
+        phase = BoltPhase::Locked;
+        progress = 1.0f;
+        ready_cue_s = kBoltReadyCueS;
+        ev.ready = true;
+        ev.phase_changed = true;
+        ev.phase = BoltPhase::Locked;
+        return ev;
+    }
+    const BoltPhase now = bolt_cycle_pose(progress).phase;
+    ev.phase_changed = now != phase;
+    phase = now;
+    ev.phase = phase;
+    return ev;
 }
 
 Vec3 apply_spread(Vec3 dir, float spread_deg, RangeRng& rng) {

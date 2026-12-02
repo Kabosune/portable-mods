@@ -55,9 +55,26 @@ Call `tc_set_screen(ctx, width_px, height_px)` on startup and on every resize / 
 ### 3.3 Touch-Look Pad (`tc_look_cfg_t`)
 - Relative-drag aiming inside `region` (one finger at a time), ignoring fingers already claimed by buttons/sticks.
 - `sens_x`, `sens_y`, `invert_y`.
-- **Acceleration:** `mult = min(1 + accel * speed_ss_per_sec, accel_max)` (`accel = 0` disables).
-- **Smoothing:** delta-reservoir low-pass with time constant `smoothing` seconds (`0` disables): each frame releases `1 - exp(-dt / smoothing)` of pending travel, so total travel is conserved **exactly** under any variable `dt` (60/90/120 Hz, hitches) and nothing divides by `dt` (tiny or non-finite `dt` can never `NaN`-poison the filter). If finger speed overflows on a tiny `dt`, acceleration saturates at `accel_max`.
-- Outputs `look_dx`, `look_dy` (consumed each `tc_update()`), `look_active`.
+- **Velocity-based acceleration** (`accel`, `accel_threshold`, `accel_exponent`, `accel_max`, `accel_y_scale`, `accel_speed_tau`). Applies to look-pad and drag-to-aim travel:
+  - Finger speed `v` is measured in **ss units per second** (screen-heights/s in landscape), so the curve is resolution and DPI independent, and low-passed with time constant `accel_speed_tau` (default 40 ms) so the gain never jitters, even when touch events arrive slower than frames.
+  - `gain = min(1 + accel * max(0, v - accel_threshold)^accel_exponent, accel_max)`. At or below the threshold the gain is **exactly 1**, so slow, precise aiming is unchanged. An exponent > 1 gives a smooth knee with no kink at the threshold.
+  - Horizontal travel is multiplied by `gain`; vertical by `1 + (gain - 1) * accel_y_scale` (pitch rarely needs a 180).
+  - Frame-rate independence: finger speed is treated as constant within a frame, so the filtered speed follows an exponential from `v0` to `v1` and the applied gain is that curve's Simpson average (`v0`, midpoint, `v1`). A 0.74 ss flick turns the same at 60 and 144 Hz (within 0.3%) and within about 4% at 30 Hz. Tiny or non-finite `dt` never poisons the filter.
+  - `tc_look_cfg_defaults()` leaves `accel = 0` (the library stays linear unless a host opts in) but fills the recommended curve, so setting `accel = TC_LOOK_ACCEL_RECOMMENDED` enables it:
+
+    | Field | Default | Meaning |
+    |---|---|---|
+    | `accel` | `0` (recommended `0.12`) | Curve amount, `0` = off |
+    | `accel_threshold` | `1.5` ss/s | Gain is exactly 1 at or below this speed (≈210°/s of camera at 140°/ss) |
+    | `accel_exponent` | `1.5` | Curve shape above the threshold |
+    | `accel_max` | `2.5` | Multiplier cap |
+    | `accel_y_scale` | `0.5` | Share of the extra gain applied to pitch |
+    | `accel_speed_tau` | `0.04` s | Finger-speed low-pass (`0` = raw per-frame speed, the old behavior) |
+
+    With the recommended curve at 140°/ss, dragging a third of a 20:9 screen width (0.74 ss, 104° linear) over 1 s still turns 104°, a 0.25 s swipe ~145°, a quick 0.17 s flick ~180°, and a 0.12 s snap ~200°. The old linear `mult = min(1 + accel * v, accel_max)` is `accel_threshold = 0`, `accel_exponent = 1`, `accel_speed_tau = 0`.
+- **Edge-turn assist** (`edge_turn`, `edge_width`, `edge_rate`; off by default): while the look-pad finger is held within `edge_width` ss units of the look region's left / right edge (or past it), yaw keeps turning that way at up to `edge_rate` output units per second, ramping in linearly across the zone. The rate is not scaled by sensitivity or acceleration. It only arms after the finger has been outside the edge zone, so a touch that lands near the edge does not start turning by itself. Only the look-pad finger triggers it, not drag-to-aim.
+- **Smoothing:** delta-reservoir low-pass with time constant `smoothing` seconds (`0` disables): each frame releases `1 - exp(-dt / smoothing)` of pending travel, so total travel is conserved **exactly** under any variable `dt` (60/90/120 Hz, hitches) and nothing divides by `dt` (tiny or non-finite `dt` can never `NaN`-poison the filter). If finger speed overflows on a tiny `dt` with `accel_speed_tau = 0`, acceleration saturates at `accel_max`.
+- Outputs `look_dx`, `look_dy` (consumed each `tc_update()`), `look_active`, plus `look_speed` (filtered ss/s), `look_gain` (horizontal multiplier applied this frame) and `look_edge` (`-1` / `0` / `+1` edge-turn direction) for HUDs and tuning UIs.
 
 ### 3.4 Action Buttons (`tc_button_cfg_t`)
 - Normalized `pos`, `radius` (ss), shape `TC_SHAPE_CIRCLE` or `TC_SHAPE_RRECT` (`half_w`, `corner`), `hit_scale` touch slop, `label`.

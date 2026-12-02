@@ -67,7 +67,8 @@ Every frame, `fa_step()` runs in this exact order:
 12. **Outputs & Helpers:**
     - `fa_project_reticle_ndc()` — projects `reticle_deg` using world camera FOV & aspect.
     - `fa_compute_shot_dir()` — unit shot ray matching the projected reticle pixel.
-    - `fa_compute_viewmodel_offset()` — ADS barrel alignment & weapon angular offset.
+    - `fa_compute_viewmodel_offset()` — ADS barrel alignment & weapon angular offset (approximate; uses `ads_height`).
+    - `fa_compute_ads_sight_pose()` — exact ADS sight alignment: puts the weapon's sight line on the ray through the drifted reticle (pass `tan(vm_fov/2)/tan(world_fov/2)` when the viewmodel has its own FOV), so the sights stay on the reticle and the reticle is never covered by the iron sights. Draw the reticle after the viewmodel.
     - `force_original_aim` — global 1:1 bypass returning unmodded camera delta, zero reticle offset, and zero sway/spring without mutating saved settings.
 
 ### 2.1 Jerk-Free Catch-Up Math (C1-Continuous, Zero Overshoot)

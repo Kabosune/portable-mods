@@ -624,9 +624,12 @@ static void test_look_filters(void) {
     o = tc_update(&ctx, DT);
     CHECK(approx(o->look_dx, 0.02f * ctx.eff.look.sens_x, 1e-4f), "Travel delivered after pause");
 
-    /* Acceleration */
-    ctx.layout.look.accel     = 1.0f;
-    ctx.layout.look.accel_max = 3.0f;
+    /* Acceleration (legacy linear curve: no threshold, exponent 1, raw per-frame speed) */
+    ctx.layout.look.accel           = 1.0f;
+    ctx.layout.look.accel_max       = 3.0f;
+    ctx.layout.look.accel_threshold = 0.0f;
+    ctx.layout.look.accel_exponent  = 1.0f;
+    ctx.layout.look.accel_speed_tau = 0.0f;
     tc_rebuild(&ctx);
     float x = 0.6f + 0.02f / sx;
     tc_touch(&ctx, TC_TOUCH_MOVE, 1, x + 0.001f / sx, 0.5f);
@@ -762,9 +765,10 @@ static void test_look_variable_dt(void) {
     CHECK(approx(total, 30.0f * 0.004f * sens, 1e-4f), "Smoothing conserves travel under variable dt");
 
     /* Tiny dt with acceleration: no NaN / INF, speed overflow gives accel_max */
-    ctx.layout.look.smoothing = 0.0f;
-    ctx.layout.look.accel     = 1.0f;
-    ctx.layout.look.accel_max = 3.0f;
+    ctx.layout.look.smoothing       = 0.0f;
+    ctx.layout.look.accel           = 1.0f;
+    ctx.layout.look.accel_max       = 3.0f;
+    ctx.layout.look.accel_speed_tau = 0.0f; /* Raw per-frame speed overflows on a tiny dt */
     tc_rebuild(&ctx);
     x += 0.01f / sx;
     tc_touch(&ctx, TC_TOUCH_MOVE, 1, x, 0.5f);
@@ -1101,6 +1105,263 @@ static void test_ring_hysteresis_and_mirror_parity(void) {
           "Mirrored stick base drawn under finger");
 }
 
+/* Look-pad context with the recommended acceleration curve at the sandbox default sensitivity
+ * (140 deg / ss in radians, vertical 0.8x). Helpers below report degrees (output * R2D). */
+#define R2D 57.29577951f
+static void accel_ctx(tc_ctx_t* ctx) {
+    phone_ctx(ctx, TC_PRESET_FPS_TWO_THUMB);
+    ctx->layout.look.sens_x = 140.0f / R2D;
+    ctx->layout.look.sens_y = 112.0f / R2D;
+    ctx->layout.look.accel  = TC_LOOK_ACCEL_RECOMMENDED;
+    tc_rebuild(ctx);
+}
+
+static float minjerk(float t, float dur) {
+    float s = t / dur;
+    s       = s < 0.0f ? 0.0f : (s > 1.0f ? 1.0f : s);
+    return s * s * s * (10.0f - 15.0f * s + 6.0f * s * s);
+}
+
+/* Drag the look finger along a min-jerk profile of `dist_ss` (horizontal, plus `dist_y_ss`
+ * vertical, +up) over `dur` seconds, rendering frames at `hz` with one touch MOVE per frame
+ * (or per 1/touch_hz when touch_hz > 0, so faster frames see zero-travel gaps). Returns total
+ * look_dx; total look_dy and the peak gain go to the optional outputs. */
+static float drag_flick(tc_ctx_t* ctx, int64_t id, float dist_ss, float dist_y_ss, float dur, float hz, float touch_hz,
+                        float* out_dy, float* out_peak) {
+    const float x0 = 0.62f, y0 = 0.5f;
+    const float sx = ctx->sx, sy = ctx->sy;
+    const float dt = 1.0f / hz;
+    tc_touch(ctx, TC_TOUCH_DOWN, id, x0, y0);
+    float total = 0.0f, total_y = 0.0f, peak = 1.0f;
+    const int frames = (int)ceilf((dur + 0.25f) * hz);
+    for (int i = 1; i <= frames; ++i) {
+        float t = (float)i * dt;
+        if (touch_hz > 0.0f) {
+            t = floorf(t * touch_hz + 1e-4f) / touch_hz;
+        }
+        const float m = minjerk(t, dur);
+        tc_touch(ctx, TC_TOUCH_MOVE, id, x0 + dist_ss * m / sx, y0 - dist_y_ss * m / sy);
+        const tc_output_t* o = tc_update(ctx, dt);
+        total += o->look_dx * R2D;
+        total_y += o->look_dy * R2D;
+        peak = o->look_gain > peak ? o->look_gain : peak;
+    }
+    tc_touch(ctx, TC_TOUCH_UP, id, x0 + dist_ss / sx, y0 - dist_y_ss / sy);
+    tc_update(ctx, dt);
+    if (out_dy) {
+        *out_dy = total_y;
+    }
+    if (out_peak) {
+        *out_peak = peak;
+    }
+    return total;
+}
+
+/* Constant-speed horizontal drag; returns the gain reported on the last frame */
+static float drag_constant(tc_ctx_t* ctx, int64_t id, float speed_ss, float secs, float hz, float* out_total,
+                           float* out_max_gain) {
+    const float dt = 1.0f / hz;
+    float       x  = 0.47f;
+    float       total = 0.0f, gmax = 1.0f, g = 1.0f;
+    tc_touch(ctx, TC_TOUCH_DOWN, id, x, 0.5f);
+    const int frames = (int)lroundf(secs * hz);
+    for (int i = 0; i < frames; ++i) {
+        x += speed_ss * dt / ctx->sx;
+        tc_touch(ctx, TC_TOUCH_MOVE, id, x, 0.5f);
+        const tc_output_t* o = tc_update(ctx, dt);
+        total += o->look_dx * R2D;
+        g    = o->look_gain;
+        gmax = g > gmax ? g : gmax;
+    }
+    tc_touch(ctx, TC_TOUCH_UP, id, x, 0.5f);
+    tc_update(ctx, dt);
+    if (out_total) {
+        *out_total = total;
+    }
+    if (out_max_gain) {
+        *out_max_gain = gmax;
+    }
+    return g;
+}
+
+static void test_look_accel_curve(void) {
+    tc_ctx_t ctx;
+    accel_ctx(&ctx);
+    tc_look_cfg_t def;
+    tc_look_cfg_defaults(&def);
+    CHECK(def.accel == 0.0f && def.edge_turn == 0 && approx(def.accel_threshold, TC_LOOK_ACCEL_THRESHOLD, 1e-6f) &&
+              approx(def.accel_max, TC_LOOK_ACCEL_MAX, 1e-6f) && approx(def.accel_y_scale, TC_LOOK_ACCEL_Y_SCALE, 1e-6f),
+          "Look defaults: accel off (linear library), recommended curve pre-filled, edge-turn off");
+
+    /* Slow, precise drags are untouched: gain exactly 1, total exactly linear */
+    float total = 0.0f, gmax = 0.0f;
+    drag_constant(&ctx, 1, 1.0f, 1.0f, 60.0f, &total, &gmax);
+    CHECK(gmax == 1.0f && approx(total, 1.0f * 140.0f, 0.05f), "Slow drag (1 ss/s, below threshold): gain == 1");
+    drag_constant(&ctx, 2, TC_LOOK_ACCEL_THRESHOLD * 0.98f, 0.3f, 144.0f, &total, &gmax);
+    CHECK(gmax == 1.0f, "Drag just under the threshold: gain == 1 at 144 Hz");
+    float slow_y = 0.0f;
+    drag_flick(&ctx, 3, 0.3f, 0.3f, 1.0f, 60.0f, 0.0f, &slow_y, &gmax);
+    CHECK(gmax == 1.0f && approx(slow_y, 0.3f * 112.0f, 0.05f), "Slow diagonal 1 s drag: both axes linear");
+
+    /* Gain rises monotonically with speed */
+    float g_prev = 1.0f;
+    int   rising = 1;
+    static const float speeds[] = { 2.0f, 3.0f, 4.5f, 6.0f, 7.5f };
+    for (int i = 0; i < 5; ++i) {
+        const float g = drag_constant(&ctx, 10 + i, speeds[i], 0.12f, 60.0f, NULL, NULL);
+        if (!(g > g_prev)) {
+            rising = 0;
+        }
+        g_prev = g;
+    }
+    CHECK(rising, "Steady gain rises with finger speed (2 / 3 / 4.5 / 6 / 7.5 ss/s)");
+    const float g4    = drag_constant(&ctx, 20, 4.0f, 0.25f, 60.0f, NULL, NULL);
+    const float want4 = 1.0f + TC_LOOK_ACCEL_RECOMMENDED * powf(4.0f - TC_LOOK_ACCEL_THRESHOLD, TC_LOOK_ACCEL_EXPONENT);
+    CHECK(approx(g4, want4, 0.01f), "Steady 4 ss/s gain matches 1 + accel * (v - threshold)^exponent");
+
+    /* Cap respected */
+    drag_constant(&ctx, 21, 40.0f, 0.034f, 60.0f, &total, &gmax);
+    CHECK(approx(gmax, TC_LOOK_ACCEL_MAX, 1e-5f), "Very fast drag saturates exactly at accel_max");
+    ctx.layout.look.accel_max = 1.7f;
+    tc_rebuild(&ctx);
+    drag_constant(&ctx, 22, 40.0f, 0.021f, 144.0f, NULL, &gmax);
+    CHECK(approx(gmax, 1.7f, 1e-5f), "Custom accel_max cap respected");
+    ctx.layout.look.accel_max = TC_LOOK_ACCEL_MAX;
+    tc_rebuild(&ctx);
+
+    /* Goal: a quick flick across a third of a 20:9 screen (0.74 ss, 104 deg linear) ~180 deg */
+    float peak = 0.0f;
+    const float flick = drag_flick(&ctx, 30, 2400.0f / 3.0f / 1080.0f, 0.0f, 0.17f, 60.0f, 0.0f, NULL, &peak);
+    CHECK(flick > 160.0f && flick < 210.0f && peak <= TC_LOOK_ACCEL_MAX + 1e-5f,
+          "0.17 s flick over 1/3 of a 20:9 width turns ~180 deg (linear 104)");
+
+    /* Vertical gets only accel_y_scale of the extra gain */
+    float dy = 0.0f;
+    const float dx = drag_flick(&ctx, 31, 0.5f, 0.5f, 0.12f, 60.0f, 0.0f, &dy, &peak);
+    const float gx = dx / (0.5f * 140.0f), gy = dy / (0.5f * 112.0f);
+    CHECK(gx > 1.3f && gy > 1.0f && approx(gy - 1.0f, (gx - 1.0f) * TC_LOOK_ACCEL_Y_SCALE, 0.02f),
+          "Vertical gain = 1 + (gain - 1) * accel_y_scale");
+
+    /* A new gesture starts from rest: no carried-over speed */
+    drag_constant(&ctx, 32, 10.0f, 0.1f, 60.0f, NULL, NULL);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 33, 0.6f, 0.5f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 33, 0.6f + 0.01f / ctx.sx, 0.5f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->look_gain == 1.0f && approx(o->look_dx * R2D, 0.01f * 140.0f, 1e-3f), "Speed resets between gestures");
+    tc_touch(&ctx, TC_TOUCH_UP, 33, 0.6f + 0.01f / ctx.sx, 0.5f);
+    tc_update(&ctx, DT);
+
+    /* accel = 0 disables entirely */
+    ctx.layout.look.accel = 0.0f;
+    tc_rebuild(&ctx);
+    drag_constant(&ctx, 34, 10.0f, 0.1f, 60.0f, &total, &gmax);
+    CHECK(gmax == 1.0f && approx(total, 1.0f * 140.0f, 0.05f), "accel = 0: fast drags stay linear");
+}
+
+static void test_look_accel_frame_rate(void) {
+    static const float hzs[] = { 30.0f, 60.0f, 144.0f };
+    static const float durs[] = { 0.12f, 0.17f, 0.25f, 0.4f };
+    for (int d = 0; d < 4; ++d) {
+        float r[3];
+        for (int h = 0; h < 3; ++h) {
+            tc_ctx_t ctx;
+            accel_ctx(&ctx);
+            r[h] = drag_flick(&ctx, 1, 0.74f, 0.0f, durs[d], hzs[h], 0.0f, NULL, NULL);
+        }
+        const float ref = r[1];
+        char msg[128];
+        snprintf(msg, sizeof(msg), "Flick %.2f s: same turn at 30 / 60 / 144 Hz (%.1f / %.1f / %.1f deg)",
+                 (double)durs[d], (double)r[0], (double)r[1], (double)r[2]);
+        CHECK(fabsf(r[0] - ref) < 0.05f * ref && fabsf(r[2] - ref) < 0.05f * ref, msg);
+    }
+    /* 144 Hz render with 120 Hz touch (some frames carry no travel) stays close to 120 / 120 */
+    tc_ctx_t a, b;
+    accel_ctx(&a);
+    accel_ctx(&b);
+    const float even   = drag_flick(&a, 1, 0.74f, 0.0f, 0.17f, 120.0f, 0.0f, NULL, NULL);
+    const float uneven = drag_flick(&b, 1, 0.74f, 0.0f, 0.17f, 144.0f, 120.0f, NULL, NULL);
+    CHECK(fabsf(uneven - even) < 0.07f * even, "Touch rate below frame rate: speed filter keeps gain steady");
+
+    /* Speed filter state stays finite under tiny / NaN dt */
+    tc_ctx_t c;
+    accel_ctx(&c);
+    tc_touch(&c, TC_TOUCH_DOWN, 1, 0.6f, 0.5f);
+    tc_touch(&c, TC_TOUCH_MOVE, 1, 0.61f, 0.5f);
+    const tc_output_t* o = tc_update(&c, 1e-44f);
+    CHECK(isfinite(o->look_dx) && isfinite(c.look_speed) && o->look_gain >= 1.0f, "Tiny dt: speed filter finite");
+    o = tc_update(&c, NAN);
+    CHECK(isfinite(c.look_speed) && o->look_dx == 0.0f, "NaN dt: speed filter untouched");
+}
+
+static void test_look_edge_turn(void) {
+    tc_ctx_t ctx;
+    accel_ctx(&ctx);
+    const tc_rect_t r = ctx.eff.look.region; /* Two-thumb: x 0.45 .. 1.0 */
+
+    /* Off by default: holding at the edge does nothing */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, 0.75f, 0.5f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, r.x1 - 0.001f, 0.5f);
+    tc_update(&ctx, DT);
+    float held = 0.0f;
+    for (int i = 0; i < 30; ++i) {
+        held += tc_update(&ctx, DT)->look_dx;
+    }
+    CHECK(held == 0.0f, "Edge-turn off by default");
+    tc_touch(&ctx, TC_TOUCH_UP, 1, r.x1 - 0.001f, 0.5f);
+
+    ctx.layout.look.edge_turn = 1;
+    ctx.layout.look.edge_rate = 180.0f / R2D; /* 180 deg/s */
+    tc_rebuild(&ctx);
+    const float w = ctx.eff.look.edge_width;
+
+    /* Drag into the right edge and hold: turns right at edge_rate * depth, frame-rate independent */
+    static const float hzs[] = { 30.0f, 60.0f, 144.0f };
+    float turned[3];
+    const float hold_x = r.x1 - 0.25f * w / ctx.sx; /* 75% deep */
+    for (int h = 0; h < 3; ++h) {
+        tc_touch(&ctx, TC_TOUCH_DOWN, 2, 0.75f, 0.5f);
+        tc_touch(&ctx, TC_TOUCH_MOVE, 2, hold_x, 0.5f);
+        tc_update(&ctx, 1.0f / hzs[h]); /* Drag frame */
+        float sum = 0.0f;
+        int   dir = 0;
+        const int frames = (int)lroundf(hzs[h]);
+        for (int i = 0; i < frames; ++i) {
+            const tc_output_t* o = tc_update(&ctx, 1.0f / hzs[h]);
+            sum += o->look_dx * R2D;
+            dir = o->look_edge;
+        }
+        turned[h] = sum;
+        CHECK(dir == 1, "look_edge reports +1 at the right edge");
+        tc_touch(&ctx, TC_TOUCH_UP, 2, hold_x, 0.5f);
+        tc_update(&ctx, DT);
+    }
+    CHECK(approx(turned[1], 180.0f * 0.75f, 0.5f), "Held 1 s at 75% depth: 0.75 * edge_rate");
+    CHECK(approx(turned[0], turned[1], 0.5f) && approx(turned[2], turned[1], 0.5f), "Edge-turn same at 30/60/144 Hz");
+
+    /* Left edge turns left */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 3, 0.75f, 0.5f);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 3, r.x0, 0.5f);
+    tc_update(&ctx, DT);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->look_edge == -1 && approx(o->look_dx * R2D, -180.0f * DT, 1e-3f), "Left edge turns left at full rate");
+    tc_touch(&ctx, TC_TOUCH_UP, 3, r.x0, 0.5f);
+    tc_update(&ctx, DT);
+
+    /* A touch that lands in the zone does not turn until it has left the zone once */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 4, hold_x, 0.5f);
+    o = tc_update(&ctx, DT);
+    CHECK(o->look_edge == 0 && o->look_dx == 0.0f, "Touch landing in the edge zone does not auto-turn");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 4, 0.75f, 0.5f);
+    tc_update(&ctx, DT);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 4, hold_x, 0.5f);
+    tc_update(&ctx, DT);
+    o = tc_update(&ctx, DT);
+    CHECK(o->look_edge == 1 && o->look_dx > 0.0f, "Re-entering the zone arms edge-turn");
+    tc_touch(&ctx, TC_TOUCH_UP, 4, hold_x, 0.5f);
+    o = tc_update(&ctx, DT);
+    CHECK(o->look_edge == 0 && o->look_dx == 0.0f, "Lifting stops edge-turn");
+}
+
 int main(void) {
     test_multitouch_isolation();
     test_stick_math();
@@ -1120,11 +1381,14 @@ int main(void) {
     test_claw_aim_isolation();
     test_fpv_no_spike_and_shared_actions();
     test_ring_hysteresis_and_mirror_parity();
+    test_look_accel_curve();
+    test_look_accel_frame_rate();
+    test_look_edge_turn();
 
     if (g_failures > 0) {
         fprintf(stderr, "touch_controls tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("touch_controls tests: ALL PASSED (18 suites)\n");
+    printf("touch_controls tests: ALL PASSED (21 suites)\n");
     return 0;
 }

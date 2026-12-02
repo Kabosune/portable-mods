@@ -40,6 +40,7 @@ If **[ENGINE]** supports C/C++ or C FFI, compile `core/weighty_aim.c` directly; 
 ### 2.3 Sensitivity
 - **Sensitivity:** `0.25x–2.5x` (default `1.0x`).
 - **Vertical Sensitivity:** `25%–200%` of horizontal (default `80%`).
+- **ADS Sensitivity (controller):** `10%–200%` (default `75%`, `ads_sensitivity`). Look-stick multiplier while aiming down sights / scoped: `wa_stick_ads_multiplier(cfg, ads_amount)` = `1` at the hip, `ads_sensitivity` at full ADS, linear in the host's ADS blend in between (or use `wa_process_stick_ads()`, which runs `wa_process_stick()` and applies it). It stacks on top of the game's own zoom / FOV sensitivity scaling (e.g. `mods/zoom-sens` focal-length scaling). Stick only: mouse, gyro and Flick Stick are never scaled by it. Force Original Aim returns the unscaled pass-through. Reset Stick Response restores `75%`.
 
 ### 2.4 Look Acceleration ("Turn Boost")
 - **Modes:** `Off` / `Instant` / `Ramped` (default `Ramped`).
@@ -70,7 +71,7 @@ Use `wa_build_curve_graph()` to drive the menu widget:
 ### 2.7 Gyro Aim (JibbSmart's GyroWiki Pipeline)
 - **Not a stick:** Gyro never passes through stick curves, stick deadzones, or turn boost. Treat it like mouse look — real degrees in, in-game degrees out — added to the mouse look path so ADS sensitivity or free-aim applies automatically.
 - **No hard deadzone** (tightening and smoothing replace a deadzone). Flick Stick (2.8) is an optional right-stick mode that pairs with gyro.
-- **Mode:** `Off` / `Always On` / `While Aiming` (default `Off`). This is the master enable that predates the Gyro Button Mode; new ports should expose `Off` / `Always On` and use the button mode for ratcheting.
+- **Mode:** `Off` / `Always On` / `While Aiming` (core default `Off`; the testing sandbox defaults to `Always On` so gyro controllers aim with gyro out of the box, keeping a phone's own gyro behind a separate opt-in). This is the master enable that predates the Gyro Button Mode; new ports should expose `Off` / `Always On` and use the button mode for ratcheting.
 - **Sensitivity (natural units):** `0.0–20.0` in-game degrees per real degree (`1.0` = turning the device 1° turns the camera 1°; default `2.5`; menu slider `0–10`, typed values up to `20`). This is also the *slow* sensitivity when acceleration is on.
 - **Vertical %:** `0%–200%` of horizontal (default `75%`; multiplies pitch only, on top of sensitivity and acceleration).
 - **Gyro Acceleration (simple mode):** `None` (default) / `Low` / `Standard` / `High` / `Custom`. `Low` / `Standard` / `High` give fast sensitivity = `1.5x` / `2x` / `3x` slow, Start At `0`, Full At `75 deg/s`. `Custom` uses the raw values below (`wa_gyro_set_accel_preset` seeds them from the current curve, or fast = 2x slow / Start `0` / Full `75` when coming from `None`).

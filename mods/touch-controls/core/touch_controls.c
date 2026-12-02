@@ -160,9 +160,16 @@ void tc_look_cfg_defaults(tc_look_cfg_t* cfg) {
     cfg->sens_x    = 2.5f;
     cfg->sens_y    = 2.0f;
     cfg->invert_y  = 0;
-    cfg->accel     = 0.0f;
-    cfg->accel_max = 2.0f;
-    cfg->smoothing = 0.0f;
+    cfg->accel           = 0.0f; /* Off; TC_LOOK_ACCEL_RECOMMENDED enables the tuned curve */
+    cfg->accel_max       = TC_LOOK_ACCEL_MAX;
+    cfg->smoothing       = 0.0f;
+    cfg->accel_threshold = TC_LOOK_ACCEL_THRESHOLD;
+    cfg->accel_exponent  = TC_LOOK_ACCEL_EXPONENT;
+    cfg->accel_y_scale   = TC_LOOK_ACCEL_Y_SCALE;
+    cfg->accel_speed_tau = TC_LOOK_ACCEL_SPEED_TAU;
+    cfg->edge_turn       = 0;
+    cfg->edge_width      = TC_LOOK_EDGE_WIDTH;
+    cfg->edge_rate       = TC_LOOK_EDGE_RATE;
 }
 
 void tc_button_cfg_defaults(tc_button_cfg_t* cfg) {
@@ -489,6 +496,13 @@ void tc_rebuild(tc_ctx_t* ctx) {
     lk->accel     = tc_clampf(lk->accel, 0.0f, 10.0f);
     lk->accel_max = tc_clampf(tc_finite_or(lk->accel_max, 1.0f), 1.0f, 10.0f);
     lk->smoothing = tc_clampf(lk->smoothing, 0.0f, 0.25f);
+    lk->accel_threshold = tc_clampf(lk->accel_threshold, 0.0f, 20.0f);
+    lk->accel_exponent  = tc_clampf(tc_finite_or(lk->accel_exponent, 1.0f), 0.25f, 4.0f);
+    lk->accel_y_scale   = tc_clampf(lk->accel_y_scale, 0.0f, 1.0f);
+    lk->accel_speed_tau = tc_clampf(lk->accel_speed_tau, 0.0f, 0.2f);
+    lk->edge_turn       = lk->edge_turn ? 1 : 0;
+    lk->edge_width      = tc_clampf(tc_finite_or(lk->edge_width, TC_LOOK_EDGE_WIDTH), 0.01f, 0.3f);
+    lk->edge_rate       = tc_clampf(lk->edge_rate, 0.0f, 20.0f);
 
     for (int i = 0; i < e->num_buttons; ++i) {
         tc_button_cfg_t* b = &e->buttons[i];
@@ -874,6 +888,70 @@ static void tc_release_slot(tc_ctx_t* ctx, int slot) {
     p->index = -1;
 }
 
+/* ------------------------------------------------------------------------------------------ */
+/* Look acceleration & edge-turn helpers                                                       */
+/* ------------------------------------------------------------------------------------------ */
+
+/* Depth (0..1) of normalized x into the look region's left / right edge-turn zone, ramping
+ * from 0 at the zone's inner boundary to 1 at (or past) the region edge. 0 outside both. */
+static float tc_look_edge_depth(const tc_ctx_t* ctx, float x, int* out_dir) {
+    const tc_look_cfg_t* lk  = &ctx->eff.look;
+    const float          w   = lk->edge_width;
+    const float          dl  = (x - lk->region.x0) * ctx->sx; /* ss distance to the left edge */
+    const float          dr  = (lk->region.x1 - x) * ctx->sx;
+    int                  dir = 0;
+    float                d   = w;
+    if (dl < w && dl <= dr) {
+        dir = -1;
+        d   = dl;
+    } else if (dr < w) {
+        dir = 1;
+        d   = dr;
+    }
+    if (out_dir) {
+        *out_dir = dir;
+    }
+    if (dir == 0 || !(w > 0.0f)) {
+        return 0.0f;
+    }
+    return tc_clampf(1.0f - d / w, 0.0f, 1.0f);
+}
+
+/* One low-pass step of finger speed (ss/s) from `travel` ss units over dt seconds. tau <= 0 gives
+ * the raw per-frame speed (may be +INF on a tiny dt). With tau > 0 the update is
+ * v += (1 - e^(-dt/tau)) * (travel/dt - v), evaluated without dividing by a tiny dt. */
+static float tc_look_speed_step(float v, float travel, float dt, float tau) {
+    if (!isfinite(v)) {
+        v = 0.0f;
+    }
+    if (!(tau > 0.0f)) {
+        return travel / dt;
+    }
+    const float x = dt / tau;
+    float       a, k; /* a = 1 - e^-x, k = a / dt */
+    if (x < 1e-3f) {
+        a = x * (1.0f - 0.5f * x);
+        k = (1.0f - 0.5f * x) / tau;
+    } else {
+        a = 1.0f - expf(-x);
+        k = a / dt;
+    }
+    const float nv = v * (1.0f - a) + travel * k;
+    return isfinite(nv) ? nv : 0.0f;
+}
+
+static float tc_look_accel_gain(const tc_look_cfg_t* lk, float speed) {
+    if (!isfinite(speed)) {
+        return lk->accel_max;
+    }
+    const float over = speed - lk->accel_threshold;
+    if (!(over > 0.0f)) {
+        return 1.0f;
+    }
+    const float g = 1.0f + lk->accel * powf(over, lk->accel_exponent);
+    return isfinite(g) ? tc_clampf(g, 1.0f, lk->accel_max) : lk->accel_max;
+}
+
 static tc_claim_t tc_claim_new(tc_ctx_t* ctx, int slot, float x, float y) {
     tc_pointer_t* p = &ctx->pointers[slot];
 
@@ -917,9 +995,10 @@ static tc_claim_t tc_claim_new(tc_ctx_t* ctx, int slot, float x, float y) {
     /* 3. Look pad */
     const tc_look_cfg_t* lk = &ctx->eff.look;
     if (lk->enabled && ctx->look_slot < 0 && tc_rect_contains(&lk->region, x, y)) {
-        p->claim       = TC_CLAIM_LOOK;
-        p->index       = -1;
-        ctx->look_slot = slot;
+        p->claim             = TC_CLAIM_LOOK;
+        p->index             = -1;
+        ctx->look_slot       = slot;
+        ctx->look_edge_armed = tc_look_edge_depth(ctx, x, NULL) <= 0.0f;
         return TC_CLAIM_LOOK;
     }
 
@@ -955,6 +1034,9 @@ static void tc_pointer_move(tc_ctx_t* ctx, int slot, float x, float y) {
         if (ctx->look_slot == slot && ctx->eff.look.enabled) {
             ctx->look_acc[0] += dx;
             ctx->look_acc[1] += dy;
+            if (tc_look_edge_depth(ctx, x, NULL) <= 0.0f) {
+                ctx->look_edge_armed = 1;
+            }
         }
         break;
     case TC_CLAIM_NONE:
@@ -1048,6 +1130,8 @@ void tc_reset_all(tc_ctx_t* ctx) {
     ctx->look_acc[1]    = 0.0f;
     ctx->look_smooth[0] = 0.0f;
     ctx->look_smooth[1] = 0.0f;
+    ctx->look_speed     = 0.0f;
+    ctx->look_edge_armed = 0;
 }
 
 void tc_reset_latched(tc_ctx_t* ctx) {
@@ -1157,8 +1241,14 @@ const tc_output_t* tc_update(tc_ctx_t* ctx, float dt_sec) {
 
     memset(out->just_pressed, 0, sizeof(out->just_pressed));
     memset(out->just_released, 0, sizeof(out->just_released));
-    out->look_dx = 0.0f;
-    out->look_dy = 0.0f;
+    out->look_dx   = 0.0f;
+    out->look_dy   = 0.0f;
+    out->look_gain = 1.0f;
+    out->look_edge = 0;
+    if (!out->look_active) {
+        ctx->look_speed = 0.0f; /* Every new aiming gesture starts from rest */
+    }
+    out->look_speed = ctx->look_speed;
 
     if (!isfinite(dt_sec) || dt_sec <= 0.0f) {
         return out; /* Paused: keep accumulators, latches, and held states */
@@ -1170,13 +1260,44 @@ const tc_output_t* tc_update(tc_ctx_t* ctx, float dt_sec) {
     float ry = tc_finite_or(ctx->look_acc[1], 0.0f);
     ctx->look_acc[0] = 0.0f;
     ctx->look_acc[1] = 0.0f;
-    float mult = 1.0f;
+    /* Acceleration. Finger speed is treated as constant within the frame, so the low-passed speed
+     * follows an exponential from v0 to v1; the applied gain is that curve's Simpson average
+     * (v0, midpoint, v1). This keeps total turn nearly identical at 30 / 60 / 144 Hz and when
+     * touch events arrive slower than frames. */
+    const float travel = tc_len2(rx, ry);
+    const float tau    = lk->accel_speed_tau;
+    const float v0     = ctx->look_speed;
+    ctx->look_speed    = tc_look_speed_step(v0, travel, dt_sec, tau);
+    float mult         = 1.0f;
     if (lk->accel > 0.0f) {
-        float speed = tc_len2(rx, ry) / dt_sec;
-        mult        = isfinite(speed) ? tc_clampf(1.0f + lk->accel * speed, 1.0f, lk->accel_max) : lk->accel_max;
+        if (tau > 0.0f) {
+            const float vm = tc_look_speed_step(v0, travel, dt_sec, 2.0f * tau); /* Value at dt / 2 */
+            mult           = (tc_look_accel_gain(lk, v0) + 4.0f * tc_look_accel_gain(lk, vm) +
+                              tc_look_accel_gain(lk, ctx->look_speed)) / 6.0f;
+            mult           = tc_clampf(mult, 1.0f, lk->accel_max);
+        } else {
+            mult = tc_look_accel_gain(lk, ctx->look_speed); /* Raw per-frame speed (legacy) */
+        }
     }
+    if (!isfinite(ctx->look_speed)) {
+        ctx->look_speed = 0.0f; /* Raw-speed mode on a tiny dt: gain already saturated */
+    }
+    const float mult_y = 1.0f + (mult - 1.0f) * lk->accel_y_scale;
     float ox = rx * lk->sens_x * mult;
-    float oy = ry * lk->sens_y * mult * (lk->invert_y ? -1.0f : 1.0f);
+    float oy = ry * lk->sens_y * mult_y * (lk->invert_y ? -1.0f : 1.0f);
+    out->look_speed = ctx->look_speed;
+    out->look_gain  = mult;
+
+    /* Edge-turn assist: constant-rate yaw (not scaled by sens / accel) while held at an edge */
+    if (lk->enabled && lk->edge_turn && lk->edge_rate > 0.0f && ctx->look_edge_armed && ctx->look_slot >= 0 &&
+        ctx->look_slot < TC_MAX_POINTERS && ctx->pointers[ctx->look_slot].used) {
+        int   dir   = 0;
+        float depth = tc_look_edge_depth(ctx, ctx->pointers[ctx->look_slot].x, &dir);
+        if (depth > 0.0f && dir != 0) {
+            ox += (float)dir * lk->edge_rate * depth * dt_sec;
+            out->look_edge = dir;
+        }
+    }
     /* Delta reservoir: each frame releases a time-constant fraction of the pending travel.
      * Total travel is conserved exactly under any dt sequence and nothing divides by dt. */
     ctx->look_smooth[0] += ox;
