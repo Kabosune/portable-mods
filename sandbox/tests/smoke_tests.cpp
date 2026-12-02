@@ -1956,8 +1956,8 @@ static void test_range_weapons_ads_and_mouse() {
           std::fabs(weapon_falloff_mult(sg, 16.5f) - 0.65f) < 1e-3f &&
           std::fabs(weapon_falloff_mult(sg, 25.0f) - 0.30f) < 1e-4f &&
           std::fabs(weapon_falloff_mult(sg, 40.0f) - 0.30f) < 1e-4f &&
-          std::fabs(weapon_damage_at_distance(sg, 25.0f) - 3.6f) < 1e-3f,
-          "Shotgun falloff: 100% close range (<=8m), linear to 30% (3.6 dmg/pellet) at 25m+");
+          std::fabs(weapon_damage_at_distance(sg, 25.0f) - 5.04f) < 1e-3f,
+          "Shotgun falloff: 100% close range (<=8m), linear to 30% (5.04 dmg/pellet) at 25m+");
     // Shotgun audio synth renders finite, audible audio and expires
     {
         WeaponAudioSynth sga{};
