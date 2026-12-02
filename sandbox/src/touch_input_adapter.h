@@ -35,6 +35,23 @@ const char* touch_fps_preset_name(TouchFpsPreset p);
 constexpr tc_action_t kTouchActionDash   = TC_ACTION_CUSTOM1;
 constexpr tc_action_t kTouchActionFpvCam = TC_ACTION_CUSTOM2;
 
+// Touch look acceleration (velocity-based, mods/touch-controls tc_look_cfg_t accel_* / edge_*).
+// Finger speed is in screen-heights per second (tc short-side units in landscape), so the
+// curve feels the same on any resolution or DPI. Defaults: slow aiming is untouched; a quick
+// flick across a third of the screen turns ~180 deg at the default 140 deg/swipe sensitivity.
+struct TouchLookAccel {
+    bool  enabled       = true;
+    float threshold     = TC_LOOK_ACCEL_THRESHOLD;   // screen-heights/s with gain exactly 1 (0..6)
+    float amount        = TC_LOOK_ACCEL_RECOMMENDED; // gain per (speed over threshold)^exponent (0.01..1)
+    float exponent      = TC_LOOK_ACCEL_EXPONENT;    // 0.5..3 (1 = linear ramp)
+    float max_mult      = TC_LOOK_ACCEL_MAX;         // multiplier cap (1..5)
+    float vertical      = TC_LOOK_ACCEL_Y_SCALE;     // share of the extra gain applied to pitch (0..1)
+    bool  edge_turn     = false;                     // keep turning while held at the look-zone edge
+    float edge_rate_deg = 180.0f;                    // deg/s at the very edge (30..540)
+
+    void clamp();
+};
+
 struct TouchFrameOutput {
     // FPS move stick [-1, +1] (+x right, +y forward)
     float move_x = 0.0f;
@@ -44,6 +61,8 @@ struct TouchFrameOutput {
     float look_dx_deg = 0.0f;
     float look_dy_deg = 0.0f;
     bool  look_active = false;
+    float look_gain   = 1.0f;  // Acceleration multiplier applied this frame (1 = none)
+    float look_speed  = 0.0f;  // Filtered finger speed, screen-heights/s
 
     // FPV Mode-2 sticks: throttle is non-centering [-1 idle .. +1 full], others self-centering
     float fpv_throttle = -1.0f;
@@ -110,6 +129,10 @@ public:
     float opacity() const { return opacity_; }
     void  set_left_handed(bool mirror);
     bool  left_handed() const { return left_handed_; }
+    void  set_look_accel(const TouchLookAccel& accel); // Clamped to the UI ranges
+    const TouchLookAccel& look_accel() const { return look_accel_; }
+    float last_look_gain() const { return last_look_gain_; }   // From the latest FPS sample
+    float last_look_speed() const { return last_look_speed_; } // screen-heights/s
 
     // Finger events (normalized SDL_EVENT_FINGER_* coordinates). Returns true if claimed.
     bool on_finger_down(int64_t finger_id, float nx, float ny);
@@ -160,6 +183,9 @@ private:
     float scale_         = 1.0f;
     float opacity_       = 0.75f;
     bool  left_handed_   = false;
+    TouchLookAccel look_accel_{};
+    float last_look_gain_  = 1.0f;
+    float last_look_speed_ = 0.0f;
 };
 
 } // namespace sb

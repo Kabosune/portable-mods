@@ -939,6 +939,41 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
           std::fabs(dst.reticle_opacity - src.reticle_opacity) < 1e-3f,
           "SandboxSettings INI save/load round-trip preserves all fields including reticle settings");
 
+    // 4a. Touch look acceleration keys: defaults match the tc recommended curve, round-trip through INI
+    {
+        const sb::SandboxSettings d{};
+        const sb::TouchLookAccel la{};
+        CHECK(d.touch_look_accel && la.enabled && !d.touch_edge_turn &&
+              std::fabs(d.touch_accel_threshold - TC_LOOK_ACCEL_THRESHOLD) < 1e-6f &&
+              std::fabs(d.touch_accel_amount - TC_LOOK_ACCEL_RECOMMENDED) < 1e-6f &&
+              std::fabs(d.touch_accel_exponent - TC_LOOK_ACCEL_EXPONENT) < 1e-6f &&
+              std::fabs(d.touch_accel_max - TC_LOOK_ACCEL_MAX) < 1e-6f &&
+              std::fabs(d.touch_accel_vertical - TC_LOOK_ACCEL_Y_SCALE) < 1e-6f &&
+              std::fabs(d.touch_edge_rate - la.edge_rate_deg) < 1e-6f,
+              "Touch look accel settings default ON with the tc recommended curve; edge-turn OFF");
+
+        sb::SandboxSettings a{};
+        a.touch_look_accel      = false;
+        a.touch_accel_threshold = 2.25f;
+        a.touch_accel_amount    = 0.31f;
+        a.touch_accel_exponent  = 2.0f;
+        a.touch_accel_max       = 3.5f;
+        a.touch_accel_vertical  = 0.2f;
+        a.touch_edge_turn       = true;
+        a.touch_edge_rate       = 240.0f;
+        const std::string path = (std::filesystem::temp_directory_path() / "portable_mods_touch_accel_test.ini").string();
+        const bool ok_save = sb::save_sandbox_settings_file(path, a);
+        sb::SandboxSettings b{};
+        const bool ok_load = sb::load_sandbox_settings_file(path, b);
+        std::error_code ec2;
+        std::filesystem::remove(path, ec2);
+        CHECK(ok_save && ok_load && !b.touch_look_accel && b.touch_edge_turn &&
+              std::fabs(b.touch_accel_threshold - 2.25f) < 1e-4f && std::fabs(b.touch_accel_amount - 0.31f) < 1e-4f &&
+              std::fabs(b.touch_accel_exponent - 2.0f) < 1e-4f && std::fabs(b.touch_accel_max - 3.5f) < 1e-4f &&
+              std::fabs(b.touch_accel_vertical - 0.2f) < 1e-4f && std::fabs(b.touch_edge_rate - 240.0f) < 1e-3f,
+              "Touch look accel + edge-turn settings round-trip through INI");
+    }
+
     // 4b. Full gyro settings set: defaults mirror weighty-aim, round-trip, and legacy INIs pick up defaults
     {
         wa_gyro_cfg_t gdef{};
@@ -1433,6 +1468,47 @@ static void test_android_gles3_shaders_sensors_and_touch() {
         const sb::TouchFrameOutput cl = t.sample_and_consume(1.0f / 60.0f);
         CHECK(t.active_finger_count() == 0 && !cl.fire_held && std::fabs(cl.move_x) < 1e-6f,
               "TouchInputAdapter::clear_all (tc_reset_all) releases every finger on background / focus loss");
+    }
+
+    // 3e. Touch look acceleration through the adapter: slow drags 1:1, quick third-of-screen flick ~180 deg
+    {
+        // 20:9 phone landscape; min-jerk flick of `dist_ss` short-side units over `dur` seconds at 60 Hz
+        auto flick = [](sb::TouchInputAdapter& t, float dist_ss, float dur) {
+            const float sx = 2400.0f / 1080.0f;
+            float total = 0.0f;
+            t.on_finger_down(901, 0.55f, 0.5f);
+            for (int i = 1; i <= static_cast<int>((dur + 0.2f) * 60.0f); ++i) {
+                const float u = std::min(1.0f, i / 60.0f / dur);
+                const float m = u * u * u * (10.0f - 15.0f * u + 6.0f * u * u);
+                t.on_finger_motion(901, 0.55f + dist_ss * m / sx, 0.5f);
+                total += t.sample_and_consume(1.0f / 60.0f).look_dx_deg;
+            }
+            t.on_finger_up(901);
+            t.sample_and_consume(1.0f / 60.0f);
+            return total;
+        };
+        sb::TouchInputAdapter t{};
+        t.set_viewport(2400.0f, 1080.0f);
+        t.set_look_sensitivity(140.0f);
+        const float third = 2400.0f / 3.0f / 1080.0f;
+        const float slow  = flick(t, third, 1.0f);
+        const float quick = flick(t, third, 0.17f);
+        sb::TouchLookAccel off = t.look_accel();
+        off.enabled = false;
+        t.set_look_accel(off);
+        const float quick_off = flick(t, third, 0.17f);
+        CHECK(t.look_accel().enabled == false && std::fabs(slow - third * 140.0f) < 0.5f &&
+                  std::fabs(quick_off - third * 140.0f) < 0.5f && quick > 160.0f && quick < 210.0f,
+              "Touch look accel (default ON): 1 s drag stays 1:1, 0.17 s third-of-screen flick turns ~180 deg");
+
+        sb::TouchLookAccel wild{};
+        wild.threshold = -5.0f;
+        wild.max_mult  = 99.0f;
+        wild.edge_rate_deg = 1e9f;
+        t.set_look_accel(wild);
+        CHECK(t.look_accel().threshold == 0.0f && t.look_accel().max_mult == 5.0f &&
+                  t.look_accel().edge_rate_deg == 540.0f && t.ctx().eff.look.accel_max == 5.0f,
+              "TouchLookAccel clamps to UI ranges and reaches tc_look_cfg_t");
     }
 }
 

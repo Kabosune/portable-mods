@@ -63,7 +63,15 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "touch_look_sens=" << s.touch_look_sens << "\n";
     oss << "touch_scale=" << s.touch_scale << "\n";
     oss << "touch_opacity=" << s.touch_opacity << "\n";
-    oss << "touch_left_handed=" << (s.touch_left_handed ? 1 : 0) << "\n\n";
+    oss << "touch_left_handed=" << (s.touch_left_handed ? 1 : 0) << "\n";
+    oss << "touch_look_accel=" << (s.touch_look_accel ? 1 : 0) << "\n";
+    oss << "touch_accel_threshold=" << s.touch_accel_threshold << "\n";
+    oss << "touch_accel_amount=" << s.touch_accel_amount << "\n";
+    oss << "touch_accel_exponent=" << s.touch_accel_exponent << "\n";
+    oss << "touch_accel_max=" << s.touch_accel_max << "\n";
+    oss << "touch_accel_vertical=" << s.touch_accel_vertical << "\n";
+    oss << "touch_edge_turn=" << (s.touch_edge_turn ? 1 : 0) << "\n";
+    oss << "touch_edge_rate=" << s.touch_edge_rate << "\n\n";
 
     oss << "[weighty_aim]\n";
     oss << "wa_curve=" << s.wa_curve << "\n";
@@ -219,6 +227,14 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "touch_scale")               { s.touch_scale = parse_float(val, s.touch_scale, 0.7f, 1.5f); parsed_keys++; }
         else if (key == "touch_opacity")             { s.touch_opacity = parse_float(val, s.touch_opacity, 0.25f, 1.0f); parsed_keys++; }
         else if (key == "touch_left_handed")         { s.touch_left_handed = parse_bool(val, s.touch_left_handed); parsed_keys++; }
+        else if (key == "touch_look_accel")          { s.touch_look_accel = parse_bool(val, s.touch_look_accel); parsed_keys++; }
+        else if (key == "touch_accel_threshold")     { s.touch_accel_threshold = parse_float(val, s.touch_accel_threshold, 0.0f, 6.0f); parsed_keys++; }
+        else if (key == "touch_accel_amount")        { s.touch_accel_amount = parse_float(val, s.touch_accel_amount, 0.01f, 1.0f); parsed_keys++; }
+        else if (key == "touch_accel_exponent")      { s.touch_accel_exponent = parse_float(val, s.touch_accel_exponent, 0.5f, 3.0f); parsed_keys++; }
+        else if (key == "touch_accel_max")           { s.touch_accel_max = parse_float(val, s.touch_accel_max, 1.0f, 5.0f); parsed_keys++; }
+        else if (key == "touch_accel_vertical")      { s.touch_accel_vertical = parse_float(val, s.touch_accel_vertical, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "touch_edge_turn")           { s.touch_edge_turn = parse_bool(val, s.touch_edge_turn); parsed_keys++; }
+        else if (key == "touch_edge_rate")           { s.touch_edge_rate = parse_float(val, s.touch_edge_rate, 30.0f, 540.0f); parsed_keys++; }
         else if (key == "wa_curve")                  { s.wa_curve = parse_int(val, s.wa_curve, 0, WA_CURVE_COUNT - 1); parsed_keys++; }
         else if (key == "wa_inner_deadzone")         { s.wa_inner_deadzone = parse_float(val, s.wa_inner_deadzone, 0.0f, 0.40f); parsed_keys++; }
         else if (key == "wa_outer_deadzone")         { s.wa_outer_deadzone = parse_float(val, s.wa_outer_deadzone, 0.10f, 1.00f); parsed_keys++; }

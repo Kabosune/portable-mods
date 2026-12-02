@@ -104,7 +104,7 @@ Capture headless/automated visual verification screenshots:
 - `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer` — Select a specific Tuning Panel tab on startup
 - `--debug-ellipse` — Enable the `free-aim` debug ellipse overlay at startup
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
-- `--ui-scroll-to <gyro|flick|mouse|range|drills>` — Scroll the Tuning Panel so that section is on screen (for captures; `--ui-focus` is an alias)
+- `--ui-scroll-to <gyro|flick|mouse|range|drills|touch>` — Scroll the Tuning Panel so that section is on screen (`touch` = Touch Look Acceleration / Edge Turn, with `--touch-ui`) (for captures; `--ui-focus` is an alias)
 - `--flick-stick` — Enable Flick Stick for this run (not saved unless you press Save)
 - `--smoke-frames <N>` — Render `N` deterministic frames, check for OpenGL errors, and exit
 - `--screenshot <path.png>` — Save the final frame as PNG when `--smoke-frames` completes

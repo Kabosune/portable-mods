@@ -697,6 +697,49 @@ static const char* gyro_space_hint(wa_gyro_space_t space) {
 }
 
 // Advanced per-source-axis inversion (applied before the Gyro Space mapping)
+// Touch look acceleration + edge-turn (mods/touch-controls tc_look_cfg_t, via TouchInputAdapter)
+static void draw_touch_look_accel(SandboxApp& app) {
+    if (app.ui_scroll_to == "touch") ImGui::SetScrollHereY(0.0f);
+    TouchLookAccel la = app.touch.look_accel();
+    bool changed = ImGui::Checkbox("Touch Look Acceleration", &la.enabled);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Fast swipes turn further; slow, precise drags stay exactly 1:1.\n"
+                          "Gain = 1 + Amount x (speed - Threshold)^Exponent, capped at Max.\n"
+                          "Speed is in screen-heights per second, so it feels the same on any phone.");
+    }
+    if (la.enabled) {
+        ImGui::Indent();
+        changed |= ImGui::SliderFloat("Accel Threshold", &la.threshold, 0.0f, 6.0f, "%.2f screens/s");
+        changed |= ImGui::SliderFloat("Accel Amount", &la.amount, 0.01f, 1.0f, "%.2f");
+        changed |= ImGui::SliderFloat("Accel Exponent", &la.exponent, 0.5f, 3.0f, "%.2f");
+        changed |= ImGui::SliderFloat("Accel Max", &la.max_mult, 1.0f, 5.0f, "%.2fx");
+        changed |= ImGui::SliderFloat("Accel Vertical", &la.vertical, 0.0f, 1.0f, "%.2f");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Share of the extra gain applied to pitch (0 = vertical stays 1:1).");
+        if (ImGui::Button("Reset Accel Defaults")) {
+            const bool edge = la.edge_turn;
+            const float rate = la.edge_rate_deg;
+            la = TouchLookAccel{};
+            la.edge_turn = edge;
+            la.edge_rate_deg = rate;
+            changed = true;
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("now %.2fx @ %.1f screens/s", app.touch.last_look_gain(), app.touch.last_look_speed());
+        ImGui::Unindent();
+    }
+    changed |= ImGui::Checkbox("Edge Turn", &la.edge_turn);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Hold the look finger at the left / right edge of the look zone\n"
+                          "to keep turning (arms once the finger has left the edge zone).");
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!la.edge_turn);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
+    changed |= ImGui::SliderFloat("Edge Rate", &la.edge_rate_deg, 30.0f, 540.0f, "%.0f deg/s");
+    ImGui::EndDisabled();
+    if (changed) app.touch.set_look_accel(la);
+}
+
 static void draw_gyro_axis_invert_toggles(wa_gyro_cfg_t& gc) {
     ImGui::TextUnformatted("Invert Source Axis:");
     ImGui::SameLine();
@@ -1412,6 +1455,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                                        TouchInputAdapter::kMaxLookSensDeg, "%.0f deg/swipe")) {
                     app.touch.set_look_sensitivity(tsens);
                 }
+                draw_touch_look_accel(app);
                 float tscale = app.touch.controls_scale();
                 if (ImGui::SliderFloat("Touch Controls Scale", &tscale, 0.7f, 1.5f, "%.2fx")) {
                     app.touch.set_controls_scale(tscale);

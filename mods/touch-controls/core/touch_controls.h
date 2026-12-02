@@ -116,15 +116,45 @@ typedef struct tc_stick_cfg {
                                         (-1 = any direction, 0.25 = forward-ish for Sprint) */
 } tc_stick_cfg_t;
 
+/* Recommended look-acceleration curve (tc_look_cfg_defaults fills every field except `accel`,
+ * which stays 0 = off so the library is linear unless a host opts in). Finger speed is in ss
+ * units per second (screen-heights/s in landscape), so it is resolution and DPI independent.
+ * At the default 2.5 rad / ss sensitivity class (140 deg / ss), drags slower than ~1.5 ss/s
+ * (210 deg/s of camera) are untouched; a ~0.15-0.2 s flick across a third of a 20:9 screen
+ * (0.74 ss, 104 deg linear) turns ~165-200 deg. */
+#define TC_LOOK_ACCEL_RECOMMENDED  0.12f /* Gain per (ss/s above threshold)^exponent */
+#define TC_LOOK_ACCEL_THRESHOLD    1.5f  /* ss/s: gain is exactly 1 at or below this speed */
+#define TC_LOOK_ACCEL_EXPONENT     1.5f  /* > 1 = smooth knee (zero slope at the threshold) */
+#define TC_LOOK_ACCEL_MAX          2.5f  /* Multiplier cap */
+#define TC_LOOK_ACCEL_Y_SCALE      0.5f  /* Vertical gets this fraction of the extra gain */
+#define TC_LOOK_ACCEL_SPEED_TAU    0.04f /* Finger-speed low-pass (s): steady gain, no jitter */
+#define TC_LOOK_EDGE_WIDTH         0.08f /* Edge-turn zone width (ss units) */
+#define TC_LOOK_EDGE_RATE          3.0f  /* Edge-turn rate at the very edge (output units / s) */
+
 typedef struct tc_look_cfg {
     int       enabled;
     tc_rect_t region;     /* Relative-drag look region (normalized) */
     float     sens_x;     /* Output per ss unit of horizontal travel (0..50) */
     float     sens_y;     /* Output per ss unit of vertical travel (0..50) */
     int       invert_y;   /* 1 = dragging up looks down */
-    float     accel;      /* Gain added per (ss unit / s) of finger speed (0 = off) */
-    float     accel_max;  /* Cap on the acceleration multiplier (>= 1) */
-    float     smoothing;  /* Low-pass time constant in seconds (0 = off, 0..0.25) */
+    /* Velocity-based acceleration (applies to look-pad and drag-to-aim travel):
+     *   v    = finger speed (ss/s), low-passed with time constant accel_speed_tau
+     *   gain = min(1 + accel * max(0, v - accel_threshold)^accel_exponent, accel_max)
+     *   x travel *= gain,  y travel *= 1 + (gain - 1) * accel_y_scale */
+    float     accel;           /* Curve amount (0 = off, 0..10) */
+    float     accel_max;       /* Cap on the acceleration multiplier (1..10) */
+    float     smoothing;       /* Output low-pass time constant in seconds (0 = off, 0..0.25) */
+    float     accel_threshold; /* Speed (ss/s) at or below which gain is exactly 1 (0..20) */
+    float     accel_exponent;  /* Exponent on speed above threshold (0.25..4, 1 = linear) */
+    float     accel_y_scale;   /* Fraction of the extra gain applied vertically (0..1) */
+    float     accel_speed_tau; /* Finger-speed low-pass time constant, s (0 = raw per frame, 0..0.2) */
+    /* Edge-turn assist: while the look-pad finger sits within edge_width of the look region's
+     * left / right edge (or past it), keep turning that way at up to edge_rate per second
+     * (ramping in over the zone). Arms only once the finger has been outside the zone, so a
+     * touch that lands near the edge does not start turning by itself. Look-pad finger only. */
+    int       edge_turn;       /* 1 = enabled (default 0) */
+    float     edge_width;      /* Zone width in ss units (0.01..0.3) */
+    float     edge_rate;       /* Output units per second at full depth (0..20; not scaled by sens) */
 } tc_look_cfg_t;
 
 typedef struct tc_button_cfg {
@@ -174,6 +204,9 @@ typedef struct tc_output {
     float          look_dx;      /* Per-frame look delta (+right) */
     float          look_dy;      /* Per-frame look delta (+up) */
     int            look_active;  /* 1 while a look-pad or drag-to-aim finger is down */
+    float          look_speed;   /* Filtered finger speed (ss/s) driving acceleration */
+    float          look_gain;    /* Horizontal acceleration multiplier applied this frame (>= 1) */
+    int            look_edge;    /* Edge-turn direction this frame: -1 left, 0 none, +1 right */
     unsigned char  held[TC_ACTION_COUNT];
     unsigned char  just_pressed[TC_ACTION_COUNT];
     unsigned char  just_released[TC_ACTION_COUNT];
@@ -226,6 +259,8 @@ typedef struct tc_ctx {
     int               look_slot;        /* Look-pad pointer slot, -1 if none */
     float             look_acc[2];      /* Accumulated raw look travel (ss units, +y up) */
     float             look_smooth[2];   /* Low-pass filter state */
+    float             look_speed;       /* Low-passed finger speed (ss/s) */
+    int               look_edge_armed;  /* Look finger has been outside the edge-turn zones */
     tc_action_state_t actions[TC_ACTION_COUNT];
     tc_output_t       out;
 } tc_ctx_t;

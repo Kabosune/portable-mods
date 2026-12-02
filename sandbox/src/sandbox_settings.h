@@ -37,6 +37,15 @@ struct SandboxSettings {
     float touch_scale              = 1.0f;   // 0.7 .. 1.5
     float touch_opacity            = 0.75f;  // 0.25 .. 1.0
     bool  touch_left_handed        = false;
+    // Touch look acceleration (sb::TouchLookAccel / tc_look_cfg_t accel_*; speeds in screen-heights/s)
+    bool  touch_look_accel         = true;
+    float touch_accel_threshold    = 1.5f;   // 0..6 sh/s: slower drags keep gain 1
+    float touch_accel_amount       = 0.12f;  // 0.01..1
+    float touch_accel_exponent     = 1.5f;   // 0.5..3
+    float touch_accel_max          = 2.5f;   // 1..5 x
+    float touch_accel_vertical     = 0.5f;   // 0..1 share of the extra gain on pitch
+    bool  touch_edge_turn          = false;
+    float touch_edge_rate          = 180.0f; // 30..540 deg/s
 
     // weighty-aim key stick/gyro preferences (sandbox defaults: 0.03 inner, 0.98 outer)
     int   wa_curve                  = static_cast<int>(WA_CURVE_BALANCED);

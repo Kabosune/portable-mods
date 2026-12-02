@@ -581,6 +581,17 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.touch_scale              = touch.controls_scale();
     s.touch_opacity            = touch.opacity();
     s.touch_left_handed        = touch.left_handed();
+    {
+        const TouchLookAccel& la = touch.look_accel();
+        s.touch_look_accel      = la.enabled;
+        s.touch_accel_threshold = la.threshold;
+        s.touch_accel_amount    = la.amount;
+        s.touch_accel_exponent  = la.exponent;
+        s.touch_accel_max       = la.max_mult;
+        s.touch_accel_vertical  = la.vertical;
+        s.touch_edge_turn       = la.edge_turn;
+        s.touch_edge_rate       = la.edge_rate_deg;
+    }
 
     s.wa_curve                  = static_cast<int>(wa_player.stick_cfg.curve);
     s.wa_inner_deadzone         = wa_player.stick_cfg.inner_deadzone;
@@ -695,6 +706,18 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     touch.set_controls_scale(s.touch_scale);
     touch.set_opacity(s.touch_opacity);
     touch.set_left_handed(s.touch_left_handed);
+    {
+        TouchLookAccel la;
+        la.enabled       = s.touch_look_accel;
+        la.threshold     = s.touch_accel_threshold;
+        la.amount        = s.touch_accel_amount;
+        la.exponent      = s.touch_accel_exponent;
+        la.max_mult      = s.touch_accel_max;
+        la.vertical      = s.touch_accel_vertical;
+        la.edge_turn     = s.touch_edge_turn;
+        la.edge_rate_deg = s.touch_edge_rate;
+        touch.set_look_accel(la);
+    }
 
     wa_select_curve(&wa_player.stick_cfg, static_cast<wa_curve_t>(std::clamp(s.wa_curve, 0, WA_CURVE_COUNT - 1)));
     wa_player.stick_cfg.inner_deadzone = std::clamp(s.wa_inner_deadzone, 0.0f, 0.40f);
