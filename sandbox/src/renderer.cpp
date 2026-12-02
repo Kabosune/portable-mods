@@ -548,7 +548,7 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     const Mat4 proj = mat4_perspective(vm.viewmodel_fovy_deg, aspect, 0.03f, 2.0f);
 
     // Hip resting position in camera space (+X right, +Y up, -Z forward); ADS centers barrel
-    const Vec3 hip_base{0.19f, -0.17f, -0.05f};
+    const Vec3 hip_base{kViewmodelHipBase[0], kViewmodelHipBase[1], kViewmodelHipBase[2]};
     // Working the bolt (sniper): the rifle comes in toward the centre, rises and cants toward the handle so
     // the bolt throw is on screen even from the hip (fades out as ADS centres the rifle anyway)
     const float bolt_work = (vm.weapon == 2) ? std::clamp(std::max(vm.bolt_lift, vm.bolt_travel), 0.0f, 1.0f) : 0.0f;

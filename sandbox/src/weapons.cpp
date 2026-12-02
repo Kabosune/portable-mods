@@ -40,6 +40,8 @@ WeaponStats weapon_defaults(WeaponId id) {
         w.audio_pitch       = 0.80f;
         w.audio_length      = 1.30f;
         w.muzzle_z          = -0.70f;
+        w.sight_y           = 0.061f;  // front post tip, framed by the rear sight blocks
+        w.sight_z           = -0.13f;
         break;
     case WeaponId::Sniper:
         // One-shot head, two-shot body / limbs at 100 HP, one-shot 75 HP disc; slow bolt cadence; 5x true optical scope
@@ -60,11 +62,13 @@ WeaponStats weapon_defaults(WeaponId id) {
         w.audio_pitch       = 0.62f;
         w.audio_length      = 1.80f;
         w.muzzle_z          = -0.80f;
+        w.sight_y           = 0.049f;  // scope axis
+        w.sight_z           = -0.11f;  // ocular bell
         break;
     case WeaponId::Shotgun:
         // Pump-action 12-gauge: ~70 RPM, 8 pellets in a 5.5 deg hip cone (tighter 3.4 deg ADS),
-        // 12 dmg/pellet close range with linear falloff from 8m to 30% at 25m, headshot mult per pellet.
-        w.damage            = 12.0f;
+        // 16.8 dmg/pellet (1.4x buff of 12) close range with linear falloff from 8m to 30% at 25m, headshot mult per pellet.
+        w.damage            = 16.8f;
         w.pellet_count      = 8;
         w.falloff_start_m   = 8.0f;
         w.falloff_end_m     = 25.0f;
@@ -83,6 +87,8 @@ WeaponStats weapon_defaults(WeaponId id) {
         w.audio_pitch       = 0.72f;
         w.audio_length      = 1.45f;
         w.muzzle_z          = -0.66f;
+        w.sight_y           = 0.042f;  // brass bead tip over the top rib
+        w.sight_z           = -0.20f;
         break;
     case WeaponId::AutoRifle:
     default:

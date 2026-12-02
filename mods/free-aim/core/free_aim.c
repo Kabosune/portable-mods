@@ -981,6 +981,56 @@ void fa_compute_viewmodel_offset(
     }
 }
 
+void fa_compute_ads_sight_pose(
+    const float reticle_deg[2],
+    float       vm_tan_scale,
+    float       ads_amount,
+    const float sight_local[3],
+    float       sight_dist,
+    const float hip_pos[3],
+    float       out_pos_offset[3],
+    float       out_rot_deg[2])
+{
+    float yaw = reticle_deg ? fa_clampf(fa_finite_or(reticle_deg[0], 0.0f), -80.0f, 80.0f) : 0.0f;
+    float pitch = reticle_deg ? fa_clampf(fa_finite_or(reticle_deg[1], 0.0f), -80.0f, 80.0f) : 0.0f;
+    float k = fa_clampf(fa_finite_or(vm_tan_scale, 1.0f), 0.01f, 100.0f);
+    float ads = fa_clampf(fa_finite_or(ads_amount, 0.0f), 0.0f, 1.0f);
+    float t = fa_clampf(fa_finite_or(sight_dist, 0.2f), 0.01f, 10.0f);
+
+    /* Reticle direction in viewmodel camera space (same screen point as the world-FOV reticle) */
+    float dx = tanf(FA_DEG2RAD(yaw)) * k;
+    float dy = tanf(FA_DEG2RAD(pitch)) * k;
+    float inv = 1.0f / sqrtf(dx * dx + dy * dy + 1.0f);
+    float d[3] = {dx * inv, dy * inv, -inv};
+
+    /* Weapon orientation that maps its -Z onto d: d = (cos p sin y, sin p, -cos p cos y) */
+    float wy = atan2f(d[0], -d[2]);
+    float wp = asinf(fa_clampf(d[1], -1.0f, 1.0f));
+    if (out_rot_deg) {
+        out_rot_deg[0] = wy * (180.0f / FA_PI);
+        out_rot_deg[1] = wp * (180.0f / FA_PI);
+    }
+    if (!out_pos_offset) {
+        return;
+    }
+
+    /* R * sight_local with R = RotY(-wy) * RotX(wp) */
+    float sx = sight_local ? fa_finite_or(sight_local[0], 0.0f) : 0.0f;
+    float sy = sight_local ? fa_finite_or(sight_local[1], 0.0f) : 0.0f;
+    float sz = sight_local ? fa_finite_or(sight_local[2], 0.0f) : 0.0f;
+    float cp = cosf(wp), sp = sinf(wp), cy = cosf(wy), syw = sinf(wy);
+    float y1 = cp * sy - sp * sz;
+    float z1 = sp * sy + cp * sz;
+    float rs[3] = {cy * sx - syw * z1, y1, syw * sx + cy * z1};
+
+    /* Aligned origin: rear sight on the reticle ray at sight_dist */
+    for (int i = 0; i < 3; ++i) {
+        float hip = hip_pos ? fa_finite_or(hip_pos[i], 0.0f) : 0.0f;
+        float aligned = d[i] * t - rs[i];
+        out_pos_offset[i] = (aligned - hip) * ads;
+    }
+}
+
 void fa_get_debug_info(const fa_state_t* state, fa_debug_info_t* out_info) {
     if (!out_info) {
         return;
