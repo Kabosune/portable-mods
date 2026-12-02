@@ -173,6 +173,7 @@ endif()
 add_library(sandbox_sim STATIC
   src/gym_map.cpp
   src/range_dummy.cpp
+  src/range_discs.cpp
   src/aim_drills.cpp
   src/advanced_trainer.cpp
   src/duel_arena.cpp

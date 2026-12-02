@@ -35,6 +35,12 @@ public:
     void trigger_headshot_confirm();
     // Trigger a low punchy player-damaged thud (~110 ms) for 1v1 Duel Arena feedback.
     void trigger_player_damaged(bool headshot = false);
+    // Short metallic bolt-handling click for one bolt-action phase (1 = lift, 2 = pull back, 3 = push forward).
+    void trigger_bolt_mech(int stage);
+    // Crisp two-part "clack-tick" when the bolt locks: the next shot is ready.
+    void trigger_bolt_ready();
+    // Bright crackling shatter when a clay disc breaks (~150 ms).
+    void trigger_disc_break();
     // Silence all active voices immediately.
     void clear_voices();
 
@@ -52,6 +58,9 @@ private:
         HitConfirm,
         HeadshotConfirm,
         PlayerDamaged,
+        BoltMech,
+        BoltReady,
+        DiscBreak,
     };
 
     struct Voice {
@@ -66,6 +75,7 @@ private:
         float     hp_prev_in     = 0.0f;
         float     hp_prev_out    = 0.0f;
         float     bp_lp_state    = 0.0f;
+        int       variant        = 0;
         uint32_t  rng_state      = 1u;
     };
 

@@ -134,6 +134,44 @@ void WeaponAudioSynth::trigger_player_damaged(bool headshot) {
     v.pitch_mult    = headshot ? 1.35f : 1.0f;
 }
 
+void WeaponAudioSynth::trigger_bolt_mech(int stage) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Voice& v = alloc_voice_locked();
+    v = {};
+    v.kind          = VoiceKind::BoltMech;
+    v.sample_index  = 0;
+    // 1 = handle lift (short click), 2 = pull back (longer slide), 3 = push forward (slide)
+    v.variant       = std::clamp(stage, 1, 3);
+    v.total_samples = (kSampleRate * (v.variant == 1 ? 32 : (v.variant == 2 ? 70 : 60))) / 1000;
+    seed_counter_  += 0x2545F491u;
+    v.rng_state     = seed_counter_ ^ 0x1B873593u;
+    v.pitch_mult    = (v.variant == 1 ? 1.25f : (v.variant == 2 ? 0.85f : 1.0f)) * (1.0f + next_signed_unit(v.rng_state) * 0.03f);
+}
+
+void WeaponAudioSynth::trigger_bolt_ready() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Voice& v = alloc_voice_locked();
+    v = {};
+    v.kind          = VoiceKind::BoltReady;
+    v.sample_index  = 0;
+    v.total_samples = (kSampleRate * 75) / 1000; // 75 ms clack + bright tick
+    seed_counter_  += 0x2545F491u;
+    v.rng_state     = seed_counter_ ^ 0x68E31DA4u;
+    v.pitch_mult    = 1.0f + next_signed_unit(v.rng_state) * 0.01f;
+}
+
+void WeaponAudioSynth::trigger_disc_break() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Voice& v = alloc_voice_locked();
+    v = {};
+    v.kind          = VoiceKind::DiscBreak;
+    v.sample_index  = 0;
+    v.total_samples = (kSampleRate * 150) / 1000;
+    seed_counter_  += 0x2545F491u;
+    v.rng_state     = seed_counter_ ^ 0x7A3C9E11u;
+    v.pitch_mult    = 1.0f + next_signed_unit(v.rng_state) * 0.06f;
+}
+
 void WeaponAudioSynth::clear_voices() {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& v : voices_) {
@@ -326,6 +364,71 @@ void WeaponAudioSynth::render_stereo(float* out_stereo, int frame_count) {
                 const float s = (thud + crunch) * attack * fade_out;
                 mix_l += s;
                 mix_r += s;
+            } else if (v.kind == VoiceKind::BoltMech) {
+                // Metallic bolt handling: band-passed noise "scrape" + short ringing steel partial
+                const float attack = std::min(1.0f, t / 0.0006f);
+                const float fade_out = (rem < 240)
+                    ? (0.5f - 0.5f * std::cos(kPi * static_cast<float>(rem) / 240.0f))
+                    : 1.0f;
+                const float white = next_signed_unit(v.rng_state);
+                const float hp = kHpAlpha * (v.hp_prev_out + white - v.hp_prev_in);
+                v.hp_prev_in  = white;
+                v.hp_prev_out = hp;
+                v.bp_lp_state += (hp - v.bp_lp_state) * 0.30f;
+                const bool slide = v.variant >= 2;
+                const float scrape_env = slide ? (std::sin(std::min(1.0f, t / 0.060f) * kPi) * 0.55f + std::exp(-t / 0.006f) * 0.6f)
+                                               : std::exp(-t / 0.005f);
+                v.phase_body += kTwoPi * 2900.0f * v.pitch_mult * kInvSr;
+                if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
+                const float ring = std::sin(v.phase_body) * std::exp(-t / 0.009f) * 0.22f;
+                const float s = (v.bp_lp_state * scrape_env * 0.42f + ring) * attack * fade_out;
+                mix_l += s * 0.9f;
+                mix_r += s;
+            } else if (v.kind == VoiceKind::BoltReady) {
+                // Bolt locks: low "clack" thunk then a bright high tick 18 ms later (the ready cue)
+                const float attack = std::min(1.0f, t / 0.0005f);
+                const float fade_out = (rem < 240)
+                    ? (0.5f - 0.5f * std::cos(kPi * static_cast<float>(rem) / 240.0f))
+                    : 1.0f;
+                const float white = next_signed_unit(v.rng_state);
+                v.lp_body_l += (white - v.lp_body_l) * 0.35f;
+                const float clack = v.lp_body_l * std::exp(-t / 0.007f) * 0.55f;
+                v.phase_body += kTwoPi * (420.0f * v.pitch_mult) * kInvSr;
+                if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
+                const float thunk = std::sin(v.phase_body) * std::exp(-t / 0.012f) * 0.35f;
+                float tick = 0.0f;
+                if (t >= 0.018f) {
+                    const float tt = t - 0.018f;
+                    v.phase_overtone += kTwoPi * (3600.0f * v.pitch_mult) * kInvSr;
+                    if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
+                    tick = std::sin(v.phase_overtone) * std::exp(-tt / 0.010f) * 0.30f;
+                }
+                const float s = (clack + thunk + tick) * attack * fade_out;
+                mix_l += s;
+                mix_r += s;
+            } else if (v.kind == VoiceKind::DiscBreak) {
+                // Clay shatter: grainy bright crackle + brittle high partials
+                const float attack = std::min(1.0f, t / 0.0008f);
+                const float fade_out = (rem < 480)
+                    ? (0.5f - 0.5f * std::cos(kPi * static_cast<float>(rem) / 480.0f))
+                    : 1.0f;
+                const float white_l = next_signed_unit(v.rng_state);
+                const float white_r = 0.5f * white_l + 0.5f * next_signed_unit(v.rng_state);
+                const float hp = kHpAlpha * (v.hp_prev_out + white_l - v.hp_prev_in);
+                v.hp_prev_in  = white_l;
+                v.hp_prev_out = hp;
+                const float grains = 0.55f + 0.45f * std::fabs(std::sin(t * 210.0f * v.pitch_mult));
+                const float crackle = hp * std::exp(-t / 0.045f) * grains * 0.70f;
+                v.phase_body     += kTwoPi * 3150.0f * v.pitch_mult * kInvSr;
+                v.phase_overtone += kTwoPi * 4870.0f * v.pitch_mult * kInvSr;
+                if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
+                if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
+                const float brittle = (std::sin(v.phase_body) * 0.6f + std::sin(v.phase_overtone) * 0.4f) * std::exp(-t / 0.020f) * 0.25f;
+                v.lp_body_l += (white_r - v.lp_body_l) * 0.25f;
+                const float s_l = (crackle + brittle) * attack * fade_out;
+                const float s_r = (crackle * 0.6f + v.lp_body_l * std::exp(-t / 0.040f) * 0.30f + brittle) * attack * fade_out;
+                mix_l += s_l;
+                mix_r += s_r;
             }
 
             v.sample_index++;

@@ -269,6 +269,48 @@ static void draw_scope_overlay(ImDrawList* dl, float w, float h, float cx, float
     dl->AddCircleFilled(c, 2.2f, IM_COL32(255, 40, 30, A), 12);
 }
 
+// Sniper bolt cycle feedback. Hip / partial ADS: a thin amber arc fills clockwise around the reticle
+// over the fire interval. Full scope (viewmodel hidden): the same arc around the scope centre, and the
+// red centre dot is dimmed until the bolt locks. When it locks (next shot allowed) a quick green ring
+// pops outward with four ticks, the centre dot flares and, scoped, the lens rim glints.
+static void draw_bolt_cycle_indicator(ImDrawList* dl, float cx, float cy, float w, float h, bool scoped,
+                                      const BoltCycleTracker& b) {
+    const float cue = b.ready_cue();
+    if (!b.cycling && cue <= 0.0f) return;
+    const ImVec2 c(cx, cy);
+    const float lens_r = 0.46f * std::min(w, h);
+    const float r = scoped ? std::max(22.0f, lens_r * 0.11f) : 17.0f;
+    const float th = scoped ? 2.6f : 2.0f;
+    if (b.cycling) {
+        const float p = std::clamp(b.progress, 0.0f, 1.0f);
+        // Dark track (reads on bright or orange backgrounds) + amber fill clockwise from 12 o'clock
+        dl->AddCircle(c, r, IM_COL32(0, 0, 0, scoped ? 90 : 70), 48, th + 1.5f);
+        const float a0 = -0.5f * kPi;
+        dl->PathArcTo(c, r, a0, a0 + 2.0f * kPi * p, 48);
+        dl->PathStroke(IM_COL32(255, 190, 70, scoped ? 230 : 200), ImDrawFlags_None, th);
+        if (scoped) dl->AddCircleFilled(c, 3.0f, IM_COL32(0, 0, 0, 160), 12); // dim the red dot while cycling
+    }
+    if (cue > 0.0f) {
+        const float k = cue;          // 1 -> 0 over kBoltReadyCueS
+        const float grow = 1.0f - k;
+        const int a = static_cast<int>(255.0f * std::sqrt(k));
+        const ImU32 green = IM_COL32(120, 255, 150, a);
+        const float rr = r + grow * (scoped ? 16.0f : 10.0f);
+        dl->AddCircle(c, rr + 1.0f, IM_COL32(0, 0, 0, a / 2), 48, th + 2.5f * k);
+        dl->AddCircle(c, rr, green, 48, th + 1.5f * k);
+        for (int i = 0; i < 4; ++i) {
+            const float ang = 0.5f * kPi * static_cast<float>(i);
+            const ImVec2 d(std::cos(ang), std::sin(ang));
+            const float t0 = rr + 3.0f, t1 = rr + 3.0f + (scoped ? 9.0f : 6.0f) * k;
+            dl->AddLine(ImVec2(cx + d.x * t0, cy + d.y * t0), ImVec2(cx + d.x * t1, cy + d.y * t1), green, 2.0f);
+        }
+        if (scoped) {
+            dl->AddCircleFilled(c, 2.2f + 2.0f * k, IM_COL32(255, 70, 50, 255), 12);
+            dl->AddCircle(c, lens_r - 4.0f, IM_COL32(150, 255, 170, static_cast<int>(110.0f * k)), 160, 4.0f);
+        }
+    }
+}
+
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
     if (!app.show_hud) return;
 
@@ -351,7 +393,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         const bool show_dummy_stats = app.dummies.cfg.enabled && !app.drill.active() &&
                                       (ds.total_hits() > 0 || app.last_teleport == TeleportId::AimingRange);
         if (app.aim_stats.shots_fired > 0 || app.last_teleport == TeleportId::AimingRange) {
-            char st[4][128];
+            char st[5][128];
             int n = 0;
             std::snprintf(st[n++], sizeof(st[0]), "AIM RANGE  |  Acc: %5.1f%%  |  %s", app.aim_stats.accuracy_pct(),
                           weapon_name(app.current_weapon));
@@ -369,6 +411,11 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                               app.aim_stats.shots_fired,
                               app.aim_stats.current_streak,
                               app.aim_stats.best_streak);
+            }
+            const DiscStats& dst = app.discs.stats;
+            if (app.discs_active() && dst.launched > 0) {
+                std::snprintf(st[n++], sizeof(st[0]), "Discs  Hit %d / %d (%.0f%%) | Streak %d (Best %d)",
+                              dst.hits, dst.hits + dst.misses, dst.hit_pct(), dst.streak, dst.best_streak);
             }
             if (show_dummy_stats) {
                 std::snprintf(st[n++], sizeof(st[0]), "Dummy  Head %d | Upper %d | Limbs %d | HS %.0f%%",
@@ -505,6 +552,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         } else if (app.fa_out.show_reticle) {
             draw_reticle_shape(dl, rx, ry, app.reticle);
         }
+        if (app.weapon().bolt_action) draw_bolt_cycle_indicator(dl, rx, ry, w, h, scoped, app.bolt);
 
         // Hit marker X flash at reticle position
         if (app.hit_marker_timer > 0.0f && app.hit_marker_was_target) {
@@ -1074,9 +1122,9 @@ static void draw_range_dummy_section(SandboxApp& app) {
     ImGui::SameLine();
     layout_dirty |= ImGui::Checkbox("Clear Lane", &app.range_clear_lane);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Hide the classic box targets in front of / level with the farthest dummy row\n"
-                          "and give each row's first dummy the full-width center lane.\n"
-                          "Off by default: dummies use lanes between the classic targets.");
+        ImGui::SetTooltip("Hide the moving box targets in front of / level with the farthest dummy row.\n"
+                          "The dummy rows themselves have no static targets: each dummy gets a full-width lane\n"
+                          "and the old static plates are now clay discs flying high above the rows.");
     }
     ImGui::TextUnformatted("Rows:");
     for (int r = 0; r < kDummyRows; ++r) {
@@ -1147,6 +1195,55 @@ static void draw_range_dummy_section(SandboxApp& app) {
     ImGui::TextDisabled("By weapon: Auto %d/%d | Battle %d/%d | Sniper %d/%d | Shotgun %d/%d",
                         ds.weapon_hits[0], ds.weapon_kills[0], ds.weapon_hits[1], ds.weapon_kills[1],
                         ds.weapon_hits[2], ds.weapon_kills[2], ds.weapon_hits[3], ds.weapon_kills[3]);
+}
+
+static void draw_range_disc_section(SandboxApp& app) {
+    if (app.ui_scroll_to == "discs") {
+        ImGui::SetNextItemOpen(true);
+        ImGui::SetScrollHereY(0.0f);
+    }
+    if (!ImGui::CollapsingHeader("Aiming Range: Clay Discs", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    DiscConfig& c = app.discs.cfg;
+    ImGui::Checkbox("Discs Enabled", &c.enabled);
+    ImGui::SameLine();
+    ImGui::Checkbox("Alternate L/R", &c.alternate_sides);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Alternate the left and right wall launchers (off = random side).");
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("Round discs thrown across the range on a gravity arc from wall launchers (Y %.1f, Z %.2f m). "
+                       "They retire below %.2f m, well above the dummy lanes (tallest dummy point ~%.2f m).",
+                       kDiscLauncherY, kDiscLauncherZ, DiscThrower::retire_z(c.radius), kDummyMaxReachZ);
+    ImGui::PopStyleColor();
+    ImGui::SliderFloat("Launch Speed", &c.launch_speed, 4.0f, 30.0f, "%.1f m/s");
+    ImGui::SliderFloat("Launch Angle", &c.launch_angle_deg, 15.0f, 80.0f, "%.0f deg");
+    ImGui::SliderFloat("Gravity", &c.gravity, 2.0f, 25.0f, "%.2f m/s^2");
+    ImGui::SliderFloat("Disc Radius", &c.radius, 0.10f, 0.80f, "%.2f m");
+    ImGui::SliderFloat("Launch Interval", &c.launch_interval_s, 0.2f, 10.0f, "%.1f s");
+    ImGui::SliderFloat("Relaunch Delay", &c.relaunch_delay_s, 0.0f, 5.0f, "%.1f s");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pause after a disc breaks or falls out of play before its slot throws again.");
+    ImGui::SliderInt("Discs in Flight", &c.max_in_flight, 1, kDiscMaxInFlight);
+    if (ImGui::TreeNode("Randomness")) {
+        ImGui::SliderFloat("Angle Spread", &c.angle_spread_deg, 0.0f, 20.0f, "+/- %.1f deg");
+        ImGui::SliderFloat("Speed Spread", &c.speed_spread, 0.0f, 5.0f, "+/- %.1f m/s");
+        ImGui::SliderFloat("Heading Spread", &c.heading_spread_deg, 0.0f, 25.0f, "+/- %.1f deg");
+        ImGui::TreePop();
+    }
+    const Vec3 p0 = DiscThrower::launcher_pos(0);
+    const Vec3 v0 = DiscThrower::launch_velocity(0, c.launch_speed, c.launch_angle_deg, 0.0f);
+    ImGui::TextDisabled("Nominal arc: apex %.1f m, ~%.1f s in the air", DiscThrower::apex_z(p0, v0, c.gravity),
+                        (v0.z + std::sqrt(std::max(0.0f, v0.z * v0.z + 2.0f * c.gravity * (p0.z - kDiscMinPlayZ)))) /
+                            std::max(0.1f, c.gravity));
+    if (ImGui::Button("Reset Discs")) app.reset_discs();
+    ImGui::SameLine();
+    if (ImGui::Button("Defaults##discs")) {
+        const bool en = c.enabled;
+        c = DiscConfig{};
+        c.enabled = en;
+        app.reset_discs();
+    }
+    const DiscStats& st = app.discs.stats;
+    ImGui::Text("Thrown %d | Broken %d | Missed %d | %.0f%% | Streak %d (best %d)", st.launched, st.hits, st.misses,
+                st.hit_pct(), st.streak, st.best_streak);
+    if (st.hits > 0) ImGui::TextDisabled("Last break: %.1f m, %.2f s after launch", st.last_hit_dist_m, st.last_hit_air_s);
 }
 
 static void draw_drill_section(SandboxApp& app) {
@@ -1469,6 +1566,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                                 app.player_char.feet_pos.x, app.player_char.feet_pos.y, app.player_char.feet_pos.z);
 
             draw_range_dummy_section(app);
+            draw_range_disc_section(app);
             draw_drill_section(app);
 
             ImGui::SeparatorText("Local Settings (sandbox_settings.ini)");

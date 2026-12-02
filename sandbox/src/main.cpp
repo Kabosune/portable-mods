@@ -55,7 +55,8 @@ struct CliOptions {
     bool        ads_hold      = false;      // hold ADS (scripted captures)
     bool        force_original_aim = false; // free-aim Force Original Aim (ADS-without-free-aim captures)
     int         dummy_seed    = -1;
-    std::string range_bot;                  // head | body | drill (scripted aim + fire for captures)
+    std::string range_bot;                  // head | body | drill | discs (scripted aim + fire for captures)
+    int         range_bot_shots = -1;       // --range-bot-shots N: stop the scripted bot after N shots
     std::string drill;                      // grid | track | ladder (auto-start)
     std::string drill_difficulty;           // easy | standard | hard
     float       drill_duration = 0.0f;
@@ -120,6 +121,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--ads-hold")      o.ads_hold = true;
         else if (a == "--force-original-aim") o.force_original_aim = true;
         else if (a == "--range-bot")     o.range_bot = next();
+        else if (a == "--range-bot-shots") o.range_bot_shots = std::atoi(next().c_str());
         else if (a == "--drill")         o.drill = next();
         else if (a == "--drill-difficulty") o.drill_difficulty = next();
         else if (a == "--drill-duration") o.drill_duration = static_cast<float>(std::atof(next().c_str()));
@@ -481,6 +483,8 @@ int main(int argc, char** argv) {
     if (cli.range_bot == "head")       app.range_bot = sb::SandboxApp::RangeBot::DummyHead;
     else if (cli.range_bot == "body")  app.range_bot = sb::SandboxApp::RangeBot::DummyBody;
     else if (cli.range_bot == "drill") app.range_bot = sb::SandboxApp::RangeBot::Drill;
+    else if (cli.range_bot == "discs") app.range_bot = sb::SandboxApp::RangeBot::Discs;
+    app.range_bot_shot_limit = cli.range_bot_shots;
     if (cli.drill_difficulty == "easy")          app.drill_cfg.difficulty = sb::DrillDifficulty::Easy;
     else if (cli.drill_difficulty == "standard") app.drill_cfg.difficulty = sb::DrillDifficulty::Standard;
     else if (cli.drill_difficulty == "hard")     app.drill_cfg.difficulty = sb::DrillDifficulty::Hard;

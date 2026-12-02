@@ -131,6 +131,18 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "range_dummy_hp=" << (s.range_dummy_hp ? 1 : 0) << "\n";
     oss << "range_dummy_seed=" << s.range_dummy_seed << "\n";
     oss << "range_clear_lane=" << (s.range_clear_lane ? 1 : 0) << "\n";
+    oss << "range_discs_enabled=" << (s.range_discs_enabled ? 1 : 0) << "\n";
+    oss << "range_disc_speed=" << s.range_disc_speed << "\n";
+    oss << "range_disc_angle_deg=" << s.range_disc_angle_deg << "\n";
+    oss << "range_disc_gravity=" << s.range_disc_gravity << "\n";
+    oss << "range_disc_radius=" << s.range_disc_radius << "\n";
+    oss << "range_disc_interval_s=" << s.range_disc_interval_s << "\n";
+    oss << "range_disc_relaunch_s=" << s.range_disc_relaunch_s << "\n";
+    oss << "range_disc_angle_spread=" << s.range_disc_angle_spread << "\n";
+    oss << "range_disc_speed_spread=" << s.range_disc_speed_spread << "\n";
+    oss << "range_disc_heading_spread=" << s.range_disc_heading_spread << "\n";
+    oss << "range_disc_max_in_flight=" << s.range_disc_max_in_flight << "\n";
+    oss << "range_disc_alternate=" << (s.range_disc_alternate ? 1 : 0) << "\n";
     oss << "drill_type=" << s.drill_type << "\n";
     oss << "drill_difficulty=" << s.drill_difficulty << "\n";
     oss << "drill_seed=" << s.drill_seed << "\n";
@@ -287,6 +299,18 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "range_dummy_hp")            { s.range_dummy_hp = parse_bool(val, s.range_dummy_hp); parsed_keys++; }
         else if (key == "range_dummy_seed")          { s.range_dummy_seed = parse_int(val, s.range_dummy_seed, 0, 999999); parsed_keys++; }
         else if (key == "range_clear_lane")          { s.range_clear_lane = parse_bool(val, s.range_clear_lane); parsed_keys++; }
+        else if (key == "range_discs_enabled")       { s.range_discs_enabled = parse_bool(val, s.range_discs_enabled); parsed_keys++; }
+        else if (key == "range_disc_speed")          { s.range_disc_speed = parse_float(val, s.range_disc_speed, 4.0f, 30.0f); parsed_keys++; }
+        else if (key == "range_disc_angle_deg")      { s.range_disc_angle_deg = parse_float(val, s.range_disc_angle_deg, 15.0f, 80.0f); parsed_keys++; }
+        else if (key == "range_disc_gravity")        { s.range_disc_gravity = parse_float(val, s.range_disc_gravity, 2.0f, 25.0f); parsed_keys++; }
+        else if (key == "range_disc_radius")         { s.range_disc_radius = parse_float(val, s.range_disc_radius, 0.10f, 0.80f); parsed_keys++; }
+        else if (key == "range_disc_interval_s")     { s.range_disc_interval_s = parse_float(val, s.range_disc_interval_s, 0.2f, 10.0f); parsed_keys++; }
+        else if (key == "range_disc_relaunch_s")     { s.range_disc_relaunch_s = parse_float(val, s.range_disc_relaunch_s, 0.0f, 5.0f); parsed_keys++; }
+        else if (key == "range_disc_angle_spread")   { s.range_disc_angle_spread = parse_float(val, s.range_disc_angle_spread, 0.0f, 20.0f); parsed_keys++; }
+        else if (key == "range_disc_speed_spread")   { s.range_disc_speed_spread = parse_float(val, s.range_disc_speed_spread, 0.0f, 5.0f); parsed_keys++; }
+        else if (key == "range_disc_heading_spread") { s.range_disc_heading_spread = parse_float(val, s.range_disc_heading_spread, 0.0f, 25.0f); parsed_keys++; }
+        else if (key == "range_disc_max_in_flight")  { s.range_disc_max_in_flight = parse_int(val, s.range_disc_max_in_flight, 1, 3); parsed_keys++; }
+        else if (key == "range_disc_alternate")      { s.range_disc_alternate = parse_bool(val, s.range_disc_alternate); parsed_keys++; }
         else if (key == "drill_type")                { s.drill_type = parse_int(val, s.drill_type, 0, 2); parsed_keys++; }
         else if (key == "drill_difficulty")          { s.drill_difficulty = parse_int(val, s.drill_difficulty, 0, 2); parsed_keys++; }
         else if (key == "drill_seed")                { s.drill_seed = parse_int(val, s.drill_seed, 0, 999999); parsed_keys++; }

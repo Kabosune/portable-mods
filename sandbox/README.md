@@ -117,7 +117,8 @@ Capture headless/automated visual verification screenshots:
 - `--ads-hold` — Hold ADS for the whole run (scripted ADS / scope captures)
 - `--force-original-aim` — Start with free-aim's Force Original Aim on (ADS still works: the sandbox owns ADS)
 - `--drill grid|track|ladder` — Auto-start an Aim Drill (with `--drill-difficulty easy|standard|hard`, `--drill-duration <s>`, `--drill-seed <N>`)
-- `--range-bot head|body|drill` — Scripted aim + fire at the dummy's head/chest or at drill targets (for repeatable smoke captures; CSV rows are tagged `input_device=bot`)
+- `--range-bot head|body|drill|discs` — Scripted aim + fire at the dummy's head/chest, at drill targets, or at airborne clay discs (for repeatable smoke captures; CSV rows are tagged `input_device=bot`)
+- `--range-bot-shots <N>` — Stop the scripted range bot after N shots (e.g. `1` to watch a full sniper bolt cycle and its ready cue)
 - `--adv-scenario static|dynamic|precise|reactive|speed|evasive|vertical|movement` — Auto-start an Advanced Aim Trainer scenario (with `--adv-difficulty easy|standard|hard`, `--adv-duration <s>`, `--adv-countdown <s>`, `--adv-seed <N>`, `--adv-adaptive`, `--adv-bot`)
 - `--show-report` / `--show-trends` / `--seed-demo-history` — Open the Post-Run Report or Trends & Settings A/B Compare windows (optionally seeded with synthetic multi-session history)
 - `--duel-start` — Auto-start a 1v1 Duel Arena match (with `--duel-difficulty easy|medium|hard|pro`, `--duel-rounds <N>`, `--duel-bot-weapon auto|battle|sniper|shotgun`, `--duel-countdown <s>`, `--duel-seed <N>`, `--duel-player-bot`, `--duel-show-summary`)
@@ -126,28 +127,49 @@ Capture headless/automated visual verification screenshots:
 
 ## Aiming Range: Strafe Dummies, Weapons & Aim Drills
 
-The Aiming Range (`--teleport aim`) keeps its 8 static box targets and 3 sine-wave movers, and adds:
+The Aiming Range (`--teleport aim`) keeps its 3 sine-wave box movers. The 10 / 25 / 50 m rows belong to the strafe dummies: the 8 static box plates that used to stand in those rows (and blocked the dummies' lanes) were replaced by **clay discs** thrown high above the rows. The range adds:
 
 **Strafe dummies** — an original, box-built ~1.78 m mannequin (head, neck, chest, abdomen, pelvis, arms, legs) whose hitboxes match the visible body. The head is deliberately small, as in competitive FPS hitboxes.
 - **Hit zones:** Head / Upper Body (neck, chest, abdomen) / Lower & Limbs (pelvis, arms, legs). Each zone's hits are tracked separately and shown in the HUD badge and the Sandbox tab. Headshots get a gold X marker, a `HEADSHOT` tag, a red head flash and a distinct two-note "ding". Body hits keep the classic red X and tick.
 - **Damage (optional, on by default):** 100 HP; each round deals the **current weapon's damage** (Auto Rifle 18) × head 4.0 / upper 1.0 / limbs 0.75. A **Respawn Delay** slider (default 1.2 s) sets how long a killed dummy stays down. Time-to-kill (first damage → kill), best TTK, and hits/kills per weapon are tracked. A floating HP bar shows over each dummy. HP and multipliers are under **Damage Model**.
 - **Movement:** `Static`, `Strafe (ADAD)` or `Random Walk`. The dummy accelerates and decelerates at a capped rate (32 m/s² by default, so counter-strafes take about 0.15 s), up to a configurable max speed (5 m/s by default). Strafe lengths, direction changes, brief counter-strafe stops and occasional fake-outs are drawn from a seeded RNG, and **Reaction Jitter** controls how much they vary. Optional crouch spam and jump strafes. The same seed always replays the same path.
-- **Rows & lanes:** by default **one dummy stands in each of the 10, 25 and 50 m rows**. Toggle rows and set **Dummies per Row** (1–3, up to 9 dummies). Each dummy strafes inside its own lane slot. The slots sit between the classic box targets and outside the sight-line "shadow" the 10 m boxes cast onto farther rows, and dummies brake early so they never run into a box. **Clear Lane** is now **off** by default: it hides the classic targets in front of or level with the farthest dummy row and gives each row's first dummy the wide center lane.
+- **Rows & lanes:** by default **one dummy stands in each of the 10, 25 and 50 m rows**. Toggle rows and set **Dummies per Row** (1–3, up to 9 dummies). No static target stands in any row, so each row is split into three full-width lanes (centre `[-3.8, 3.8]`, left `[-12.3, -4.7]`, right `[4.7, 12.3]` m). Each dummy strafes freely inside its own lane, and dummies brake early so they never run into a neighbour. The first slot is staggered per row (10 m centre, 25 m right, 50 m left) so a one-per-row squad spreads across the view. **Clear Lane** (off by default) hides the moving box targets in front of or level with the farthest dummy row.
 - Hit testing uses the dummy's yaw-oriented per-part boxes. The dummy is stepped on a fixed 120 Hz range clock, not on render frames.
+
+**Clay discs** (`src/range_discs.h`, Sandbox tab → *Aiming Range: Clay Discs*) — small round discs launched clay-pigeon style from two launchers mounted on the side walls (`X ±12.95`, `Y 31.5` between the 10 m and 25 m rows, `Z 3.75` m). Each disc flies an exact ballistic arc (initial velocity + gravity) across the range and always turns its face to the shooter, so it reads as a circle and its hitbox is the disc radius.
+- **Hit:** the disc shatters into tumbling shards with a short flash, a crackle "shatter" sound, the hit-confirm tick + hit marker, and a `DISC BREAK  20.2m  air 0.37s | Discs 5/7 (71%) streak 2` toast. **Miss:** a disc that drops out of play (or reaches a wall) counts as a miss. Either way the next disc launches after the relaunch delay.
+- **Never in the dummies' space:** a descending disc is retired the moment its centre would drop below `kDiscMinPlayZ` (3.3 m; raised automatically for big discs so the disc edge stays ≥ 0.25 m above the tallest dummy point, 2.75 m incl. jump + HP bar). Shard debris is also retired before it reaches that height. Tests sweep 9 jump-strafing dummies against 3 discs in flight to confirm they never overlap.
+- **Stats:** discs thrown / broken / missed, hit %, streak and best streak in the Sandbox tab and the HUD badge (`Discs  Hit 5 / 7 (71%) | Streak 2 (Best 4)`). Disc hits also count as hits in the range accuracy (`AimStats`). Reset with *Reset Aim Stats*.
+- **Only in the free range:** discs do not launch, render or take hits during Aim Drills, the Advanced Aim Trainer or the 1v1 Duel Arena.
+- **Tunable** (sliders, persisted in the INI as `range_disc_*`; defaults are the `kDiscDefault*` constants):
+
+| Setting | Default | Range |
+| :--- | :--- | :--- |
+| Launch Speed | 14.5 m/s | 4–30 |
+| Launch Angle | 50° | 15–80° |
+| Gravity | 9.81 m/s² | 2–25 |
+| Disc Radius | 0.30 m | 0.10–0.80 |
+| Launch Interval (min time between launches) | 1.2 s | 0.2–10 |
+| Relaunch Delay (after a break / miss) | 0.6 s | 0–5 |
+| Discs in Flight | 1 | 1–3 |
+| Angle / Speed / Heading spread | ±6° / ±1.2 m/s / ±8° | 0–20° / 0–5 / 0–25° |
+| Alternate L/R launchers | on | off = random side |
 
 **Weapons** (Sandbox tab → *Weapon*; keys `1`–`4`; gamepad D-pad Right / Left cycles). Each weapon has its own editable damage, fire mode, RPM, ADS optical magnification & time, procedural viewmodel, and distinct procedural gunshot audio. Stats persist in the INI.
 | Weapon | Fire | Damage (body) | ADS Magnification | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Auto Rifle** | Full-auto 600 RPM | 18 (6 body / 2 head to kill) | Follows Free-Aim tab ADS zoom/time | Original sandbox rifle |
 | **Battle Rifle (semi)** | Semi, 650 RPM cap | 36 (3 body / 1 head) | **2.0× true optical zoom**, 0.22 s | FAL-style full-power semi-auto: recovering camera kick (`1.6°` up, `±0.35°` side), `0.8°` hip spread (`0°` ADS) |
-| **Scoped Sniper** | Bolt cadence (60 RPM) | 60 (2 body / 1 head) | **5.0× optical scope**, 0.30 s | Black scope vignette + duplex crosshair at full ADS, viewmodel hidden in scope, `3°` hip spread (`0°` scoped) |
+| **Scoped Sniper** | Bolt cadence (60 RPM) | 60 (2 body / 1 head) | **5.0× optical scope**, 0.30 s | Black scope vignette + duplex crosshair at full ADS, viewmodel hidden in scope, `3°` hip spread (`0°` scoped), animated bolt cycle + ready cue (below) |
 | **Pump Shotgun** | Pump cadence (70 RPM) | **8 pellets × 12 dmg** (100% ≤ 8 m, linear falloff to 30% at ≥ 25 m) | **1.25× zoom**, 0.22 s | `5.5°` hip spread cone (`3.4°` ADS), per-pellet hitboxes & headshot multiplier, dedicated blast + mechanical pump-rack synth audio |
+
+**Sniper bolt cycle & "next shot ready" cue:** after each sniper shot the viewmodel works the bolt over the existing fire interval (1.0 s at 60 RPM): settle (0–12%), lift the handle (12–30%), pull back (30–52%), push forward (52–76%), lock down (76–100%). The rifle comes in, rises and cants slightly so the handle is on screen even from the hip. The lock finishes on the **exact frame** the next shot is allowed (`BoltCycleTracker` only reads the `WeaponFireController` cooldown; fire rate and damage are unchanged). Each phase has a short metallic click, and the lock plays a crisp "clack-tick". The reticle shows a thin amber arc that fills clockwise during the cycle, and at the lock a green ring pops outward with four ticks (~0.24 s). Fully scoped (viewmodel hidden), the same arc runs around the scope centre, the red centre dot stays dim until the bolt locks, and the ready cue also flares the dot and glints the lens rim.
 
 **Host-owned ADS & Natural Focal-Length Zoom Sensitivity (`mods/zoom-sens`):** Free-aim's Force Original Aim / Classic bypass reports `ads_amount = 0` by contract, so the host blends its own ADS amount from aim input (RMB, L2, touch ADS, toggle-ADS mode) over the weapon's ADS time. World FOV blends smoothly in tangent space (`zs_magnified_fov()`), and look sensitivity automatically scales by exact 0% monitor-distance focal-length ratio `k = tan(current_fovy/2) / tan(hip_fovy/2)` (`1/M` at full zoom — no manual ADS sensitivity slider needed). Scaling applies uniformly to mouse, right stick, gyro, and touch look, while **never** scaling Flick Stick. When free-aim is active, its internal `ads_sens` is divided out so scaling never stacks.
 
 **Mouse** (Sandbox tab, second section, also linked from the Weapon and Range sections): sensitivity in degrees per count (the legacy `mouse_sens_deg_per_px` key), an editable **Mouse DPI** (default 800) with a **cm/360** readout, editable **CS2 / Source** (0.022°/count) and **Valorant** (0.07°/count) equivalents, automatic focal-length zoom sensitivity, and **Invert Y**. All persist in the INI.
 
-**Aim Drills** (Sandbox tab → *Aim Drills*, or press `G`): timed scenarios. Starting a drill teleports you to the firing line, hides the classic targets and the dummy, and runs a 2 s countdown.
+**Aim Drills** (Sandbox tab → *Aim Drills*, or press `G`): timed scenarios. Starting a drill teleports you to the firing line, hides the moving box targets, the dummies and the clay discs, and runs a 2 s countdown.
 | Drill | What it trains | Scoring |
 | :--- | :--- | :--- |
 | **Static Grid** | 1–5 targets alive (3 by default) on a 5×3 grid; each kill respawns one in a random free cell | kills × accuracy % |
@@ -163,6 +185,12 @@ The Aiming Range (`--teleport aim`) keeps its 8 static box targets and 3 sine-wa
 # Dummy capture: headshot kill on the strafing dummy, then a finished drill summary
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 8 --teleport aim --dummy-pattern strafe --range-bot head --screenshot sandbox/build/verify_dummy_headshot.png
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 520 --drill grid --drill-duration 6 --range-bot drill --screenshot sandbox/build/verify_drill_summary.png
+# Clay discs mid-arc (dummies strafing), and a scripted disc break
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 110 --teleport aim --screenshot sandbox/build/verify_range_discs.png
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 103 --teleport aim --weapon auto --range-bot discs --screenshot sandbox/build/verify_disc_break.png
+# Sniper bolt cycle: one scripted shot, then mid-cycle (hip) and the ready cue (scoped)
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 34 --teleport aim --weapon sniper --range-bot body --range-bot-shots 1 --screenshot sandbox/build/verify_sniper_bolt.png
+.\sandbox\build\portable_mods_sandbox.exe --smoke-frames 67 --teleport aim --weapon sniper --ads-hold --range-bot body --range-bot-shots 1 --screenshot sandbox/build/verify_sniper_ready_scope.png
 # Weapons / ADS: sniper scope, battle-rifle 2x iron sights, shotgun, ADS with free-aim forced off
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 60 --teleport aim --weapon sniper --ads-hold --screenshot sandbox/build/verify_sniper_scope.png
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 60 --teleport aim --weapon battle --ads-hold --screenshot sandbox/build/verify_battle_rifle_ads.png

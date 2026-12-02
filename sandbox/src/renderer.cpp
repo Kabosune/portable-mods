@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "weapons.h"
 #include "shader_preamble.h"
 
 #include <algorithm>
@@ -165,7 +166,7 @@ static MeshData build_sniper_viewmodel_mesh() {
     m.add_box({0.0f,  0.004f, -0.82f}, {0.018f, 0.018f, 0.020f}, steel_hi);    // muzzle brake
     m.add_box({0.0f, -0.075f, -0.10f}, {0.022f, 0.045f, 0.030f}, sand);        // grip
     m.add_box({0.0f, -0.040f, -0.00f}, {0.028f, 0.046f, 0.080f}, sand);        // stock
-    m.add_box({0.034f, 0.010f, -0.18f}, {0.010f, 0.008f, 0.010f}, steel_hi);   // bolt handle
+    // Bolt + handle are a separate animated mesh (build_sniper_bolt_mesh / render_viewmodel)
     // Scope: rings + tube + objective/ocular bells; tube centre sits on the sight line (Y ~ 0.049)
     m.add_box({0.0f, 0.030f, -0.20f}, {0.010f, 0.012f, 0.010f}, steel);
     m.add_box({0.0f, 0.030f, -0.34f}, {0.010f, 0.012f, 0.010f}, steel);
@@ -173,6 +174,64 @@ static MeshData build_sniper_viewmodel_mesh() {
     m.add_box({0.0f, 0.049f, -0.44f}, {0.024f, 0.024f, 0.035f}, steel);
     m.add_box({0.0f, 0.049f, -0.11f}, {0.020f, 0.020f, 0.020f}, steel);
     m.add_box({0.0f, 0.049f, -0.478f}, {0.019f, 0.019f, 0.003f}, lens);
+    return m;
+}
+
+// Sniper bolt, modelled around its own axis (local origin = bolt axis at the handle root, +Z toward
+// the shooter). render_viewmodel rotates it about Z (handle lift) and slides it along +Z (pull back).
+static MeshData build_sniper_bolt_mesh() {
+    MeshData m{};
+    const Vec3 bolt{0.62f, 0.63f, 0.66f};
+    const Vec3 steel{0.20f, 0.21f, 0.23f};
+    const Vec3 knob{0.08f, 0.08f, 0.09f};
+    m.add_box({0.0f, 0.0f, -0.040f}, {0.0105f, 0.0105f, 0.060f}, bolt);    // bolt body (polished)
+    m.add_box({0.0f, 0.0f,  0.024f}, {0.0130f, 0.0130f, 0.012f}, steel);   // bolt shroud / cocking piece
+    m.add_box({0.030f, 0.0f, 0.0f},  {0.028f, 0.0050f, 0.0060f}, bolt);    // handle arm (points +X when "down")
+    m.add_box({0.064f, 0.0f, 0.0f},  {0.0120f, 0.0120f, 0.0120f}, knob);   // handle knob
+    return m;
+}
+
+// Clay disc: unit radius in the local XZ plane, slight dome on the +Y (front) face, thin rim.
+static MeshData build_clay_disc_mesh() {
+    MeshData m{};
+    const Vec3 orange{1.00f, 0.46f, 0.10f};
+    const Vec3 orange_hi{1.00f, 0.66f, 0.24f};
+    const Vec3 band{0.14f, 0.10f, 0.08f};
+    const Vec3 rim{0.80f, 0.33f, 0.07f};
+    const Vec3 back{0.16f, 0.12f, 0.10f};
+    constexpr int kSeg = 28;
+    // Rings on the front face: radius, front height (Y), color
+    struct Ring { float r; float y; Vec3 c; };
+    const Ring rings[] = {{0.0f, 0.24f, orange_hi}, {0.40f, 0.22f, orange_hi}, {0.62f, 0.18f, band},
+                          {0.74f, 0.16f, orange}, {1.0f, 0.10f, orange}};
+    auto tri = [&](Vec3 a, Vec3 b, Vec3 c, Vec3 col, Vec3 want) {
+        const Vec3 n = cross(b - a, c - a);
+        if (dot(n, want) < 0.0f) m.add_tri(a, c, b, col);
+        else                     m.add_tri(a, b, c, col);
+    };
+    auto pt = [](float r, float y, float ang) { return Vec3{r * std::cos(ang), y, r * std::sin(ang)}; };
+    for (int i = 0; i < kSeg; ++i) {
+        const float a0 = static_cast<float>(i) * (2.0f * kPi / kSeg);
+        const float a1 = static_cast<float>(i + 1) * (2.0f * kPi / kSeg);
+        // Front face rings (+Y)
+        for (int k = 0; k + 1 < 5; ++k) {
+            const Ring& in = rings[k];
+            const Ring& out = rings[k + 1];
+            const Vec3 c = (k == 2) ? band : out.c;
+            if (in.r <= 0.0f) {
+                tri(pt(0.0f, in.y, 0.0f), pt(out.r, out.y, a0), pt(out.r, out.y, a1), c, {0, 1, 0});
+            } else {
+                tri(pt(in.r, in.y, a0), pt(out.r, out.y, a0), pt(out.r, out.y, a1), c, {0, 1, 0});
+                tri(pt(in.r, in.y, a0), pt(out.r, out.y, a1), pt(in.r, in.y, a1), c, {0, 1, 0});
+            }
+        }
+        // Rim (outward)
+        const Vec3 out_dir{std::cos(0.5f * (a0 + a1)), 0.0f, std::sin(0.5f * (a0 + a1))};
+        tri(pt(1.0f, 0.10f, a0), pt(1.0f, -0.10f, a0), pt(1.0f, -0.10f, a1), rim, out_dir);
+        tri(pt(1.0f, 0.10f, a0), pt(1.0f, -0.10f, a1), pt(1.0f, 0.10f, a1), rim, out_dir);
+        // Back face (-Y)
+        tri(pt(0.0f, -0.10f, 0.0f), pt(1.0f, -0.10f, a0), pt(1.0f, -0.10f, a1), back, {0, -1, 0});
+    }
     return m;
 }
 
@@ -288,6 +347,8 @@ bool Renderer::init(const MeshData& gym_mesh) {
     weapon_mesh_.upload(build_weapon_viewmodel_mesh());
     battle_rifle_mesh_.upload(build_battle_rifle_viewmodel_mesh());
     sniper_mesh_.upload(build_sniper_viewmodel_mesh());
+    sniper_bolt_mesh_.upload(build_sniper_bolt_mesh());
+    clay_disc_mesh_.upload(build_clay_disc_mesh());
     shotgun_mesh_.upload(build_shotgun_viewmodel_mesh());
     muzzle_flash_mesh_.upload(build_muzzle_flash_mesh());
     drone_body_mesh_.upload(build_drone_body_mesh());
@@ -301,6 +362,8 @@ void Renderer::shutdown() {
     weapon_mesh_.destroy();
     battle_rifle_mesh_.destroy();
     sniper_mesh_.destroy();
+    sniper_bolt_mesh_.destroy();
+    clay_disc_mesh_.destroy();
     shotgun_mesh_.destroy();
     muzzle_flash_mesh_.destroy();
     drone_body_mesh_.destroy();
@@ -361,7 +424,8 @@ void Renderer::render_world(
     const DroneRenderParams& drone,
     int vp_w,
     int vp_h,
-    const std::vector<RenderBox>* extra_boxes) {
+    const std::vector<RenderBox>* extra_boxes,
+    const std::vector<RenderDisc>* discs) {
     glViewport(0, 0, vp_w, vp_h);
     glClearColor(0.56f, 0.70f, 0.84f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -408,6 +472,21 @@ void Renderer::render_world(
             glUniform3f(loc_tint, b.color.x, b.color.y, b.color.z);
             glUniform1f(loc_emis, b.emissive);
             unit_box_mesh_.draw();
+        }
+    }
+
+    // 2c. Clay discs: flat round discs turned to face the shooter (hit test = disc radius)
+    if (discs) {
+        glUniform3f(loc_tint, 1.0f, 1.0f, 1.0f);
+        for (const auto& d : *discs) {
+            const Vec3 to_eye = d.face_toward - d.center;
+            const float yaw = dir_yaw_rad(to_eye);
+            const float pitch = dir_pitch_rad(to_eye);
+            const Mat4 m = mat4_mul(mat4_translate(d.center),
+                                    mat4_mul(mat4_rot_z(yaw), mat4_mul(mat4_rot_x(pitch), mat4_scale({d.radius, d.radius, d.radius}))));
+            glUniformMatrix4fv(loc_model, 1, GL_FALSE, m.m);
+            glUniform1f(loc_emis, d.emissive);
+            clay_disc_mesh_.draw();
         }
     }
 
@@ -468,16 +547,20 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
 
     // Hip resting position in camera space (+X right, +Y up, -Z forward); ADS centers barrel
     const Vec3 hip_base{0.19f, -0.17f, -0.05f};
+    // Working the bolt (sniper): the rifle comes in toward the centre, rises and cants toward the handle so
+    // the bolt throw is on screen even from the hip (fades out as ADS centres the rifle anyway)
+    const float bolt_work = (vm.weapon == 2) ? std::clamp(std::max(vm.bolt_lift, vm.bolt_travel), 0.0f, 1.0f) : 0.0f;
+    const float bolt_bring = bolt_work * (1.0f - 0.7f * std::clamp(vm.ads_amount, 0.0f, 1.0f));
     const Vec3 pos = {
-        hip_base.x + vm.pos_offset_cam.x,
-        hip_base.y + vm.pos_offset_cam.y,
-        hip_base.z + vm.pos_offset_cam.z + vm.recoil_kick * 0.045f,
+        hip_base.x + vm.pos_offset_cam.x - 0.080f * bolt_bring,
+        hip_base.y + vm.pos_offset_cam.y + 0.075f * bolt_bring,
+        hip_base.z + vm.pos_offset_cam.z + vm.recoil_kick * 0.045f - 0.080f * bolt_bring,
     };
 
     // Apply free-aim yaw (-Y rotation in OpenGL camera space turns right), pitch (+X pitches up), and subtle recoil roll
-    const Mat4 rot_y = mat4_rot_y(-vm.rot_yaw_deg * kDegToRad);
-    const Mat4 rot_x = mat4_rot_x((vm.rot_pitch_deg + vm.recoil_kick * 3.8f) * kDegToRad);
-    const Mat4 rot_z = mat4_rot_z(vm.recoil_roll_deg * kDegToRad);
+    const Mat4 rot_y = mat4_rot_y((-vm.rot_yaw_deg + 8.0f * bolt_bring) * kDegToRad);
+    const Mat4 rot_x = mat4_rot_x((vm.rot_pitch_deg + vm.recoil_kick * 3.8f - 2.5f * bolt_work) * kDegToRad);
+    const Mat4 rot_z = mat4_rot_z((vm.recoil_roll_deg - 14.0f * bolt_work) * kDegToRad);
     const Mat4 model = mat4_mul(mat4_translate(pos), mat4_mul(rot_y, mat4_mul(rot_x, rot_z)));
 
     glUseProgram(scene_prog_);
@@ -492,6 +575,24 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     else if (vm.weapon == 2) sniper_mesh_.draw();
     else if (vm.weapon == 3) shotgun_mesh_.draw();
     else                     weapon_mesh_.draw();
+
+    // Animated sniper bolt: handle rotates up about the bolt axis, then the bolt slides back / forward
+    if (vm.weapon == 2) {
+        const float lift = std::clamp(vm.bolt_lift, 0.0f, 1.0f);
+        const float travel = std::clamp(vm.bolt_travel, 0.0f, 1.0f);
+        const Vec3 axis_root{0.0f, 0.010f, -0.135f}; // bolt top peeks above the receiver
+        const float handle_deg = -18.0f + kBoltLiftDeg * lift; // rests slightly down, lifts up past horizontal
+        const Mat4 bolt_local = mat4_mul(mat4_translate({axis_root.x, axis_root.y, axis_root.z + kBoltTravelM * travel}),
+                                         mat4_rot_z(handle_deg * kDegToRad));
+        const Mat4 bolt_model = mat4_mul(model, bolt_local);
+        glUniformMatrix4fv(glGetUniformLocation(scene_prog_, "u_model"), 1, GL_FALSE, bolt_model.m);
+        const float g = std::clamp(vm.bolt_ready_glint, 0.0f, 1.0f);
+        glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), 1.0f + 0.25f * g, 1.0f + 0.20f * g, 1.0f + 0.05f * g);
+        glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.55f * g);
+        sniper_bolt_mesh_.draw();
+        glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), 1.0f, 1.0f, 1.0f);
+        glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.0f);
+    }
 
     // Brief emissive muzzle flash starburst at barrel tip during firing
     if (vm.muzzle_flash > 0.01f) {

@@ -25,6 +25,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
 
     // Aiming Range strafe dummies (one per 10/25/50 m row by default) + drill CSV (same writable data dir as sandbox_settings.ini)
     dummies.rebuild();
+    discs.reset();
     select_weapon(WeaponId::AutoRifle);
     if (!data_dir.empty()) {
         const char back = data_dir.back();
@@ -138,12 +139,16 @@ void SandboxApp::reset_aim_stats() {
         t.hit_flash_timer = 0.0f;
     }
     dummies.reset_stats();
+    discs.stats.reset();
     last_hit_dummy = -1;
     last_dummy_ttk_s = 0.0f;
 }
 
+void SandboxApp::reset_discs() {
+    discs.reset();
+}
+
 void SandboxApp::reset_dummy() {
-    dummies.wide_lanes = range_clear_lane;
     dummies.rebuild();
     last_hit_dummy = -1;
     last_dummy_ttk_s = 0.0f;
@@ -157,6 +162,7 @@ void SandboxApp::select_weapon(WeaponId id) {
     weapon_fire.auto_fire = w.auto_fire;
     weapon_fire.fire_rpm  = w.rpm;
     weapon_fire.reset();
+    bolt.reset();
     recoil_debt_deg = 0.0f;
 }
 
@@ -189,7 +195,7 @@ void SandboxApp::update_range_lane_visibility() {
     const float dummy_row_y = dummies.farthest_row_y();
     const bool clear_for_dummy = dummies.cfg.enabled && range_clear_lane && dummy_row_y > 0.0f;
     for (auto& t : gym.targets) {
-        // Drills: clear the whole range. Clear Lane: hide classic targets in front of / level with the farthest dummy row.
+        // Drills: clear the whole range. Clear Lane: hide the moving box targets in front of / level with the farthest dummy row.
         t.hidden = drill_on || (clear_for_dummy && t.base_pos.y <= dummy_row_y + 1.0f);
     }
 }
@@ -645,6 +651,18 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.range_dummy_hp       = dummies.cfg.hp_enabled;
     s.range_dummy_seed     = static_cast<int>(dummies.cfg.seed);
     s.range_clear_lane     = range_clear_lane;
+    s.range_discs_enabled       = discs.cfg.enabled;
+    s.range_disc_speed          = discs.cfg.launch_speed;
+    s.range_disc_angle_deg      = discs.cfg.launch_angle_deg;
+    s.range_disc_gravity        = discs.cfg.gravity;
+    s.range_disc_radius         = discs.cfg.radius;
+    s.range_disc_interval_s     = discs.cfg.launch_interval_s;
+    s.range_disc_relaunch_s     = discs.cfg.relaunch_delay_s;
+    s.range_disc_angle_spread   = discs.cfg.angle_spread_deg;
+    s.range_disc_speed_spread   = discs.cfg.speed_spread;
+    s.range_disc_heading_spread = discs.cfg.heading_spread_deg;
+    s.range_disc_max_in_flight  = discs.cfg.max_in_flight;
+    s.range_disc_alternate      = discs.cfg.alternate_sides;
     s.drill_type           = static_cast<int>(drill_cfg.type);
     s.drill_difficulty     = static_cast<int>(drill_cfg.difficulty);
     s.drill_seed           = static_cast<int>(drill_cfg.seed);
@@ -771,6 +789,18 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     range_clear_lane          = s.range_clear_lane;
     if (layout_changed) reset_dummy();
     else dummies.sync_config();
+    discs.cfg.enabled            = s.range_discs_enabled;
+    discs.cfg.launch_speed       = std::clamp(s.range_disc_speed, 4.0f, 30.0f);
+    discs.cfg.launch_angle_deg   = std::clamp(s.range_disc_angle_deg, 15.0f, 80.0f);
+    discs.cfg.gravity            = std::clamp(s.range_disc_gravity, 2.0f, 25.0f);
+    discs.cfg.radius             = std::clamp(s.range_disc_radius, 0.10f, 0.80f);
+    discs.cfg.launch_interval_s  = std::clamp(s.range_disc_interval_s, 0.2f, 10.0f);
+    discs.cfg.relaunch_delay_s   = std::clamp(s.range_disc_relaunch_s, 0.0f, 5.0f);
+    discs.cfg.angle_spread_deg   = std::clamp(s.range_disc_angle_spread, 0.0f, 20.0f);
+    discs.cfg.speed_spread       = std::clamp(s.range_disc_speed_spread, 0.0f, 5.0f);
+    discs.cfg.heading_spread_deg = std::clamp(s.range_disc_heading_spread, 0.0f, 25.0f);
+    discs.cfg.max_in_flight      = std::clamp(s.range_disc_max_in_flight, 1, kDiscMaxInFlight);
+    discs.cfg.alternate_sides    = s.range_disc_alternate;
     drill_cfg.type       = static_cast<DrillType>(std::clamp(s.drill_type, 0, static_cast<int>(DrillType::Count) - 1));
     drill_cfg.difficulty = static_cast<DrillDifficulty>(std::clamp(s.drill_difficulty, 0, static_cast<int>(DrillDifficulty::Count) - 1));
     drill_cfg.seed       = static_cast<uint32_t>(std::max(0, s.drill_seed));
@@ -1080,6 +1110,7 @@ void SandboxApp::fire_hitscan() {
     DummyZone dummy_best_zone = DummyZone::LowerLimbs;
     int   last_classic_id   = -1;
     float last_classic_dist = 0.0f;
+    int   discs_broken      = 0;
     bool  any_world_hit     = false;
     float first_world_dist  = max_dist;
     AdvShotFeedback adv_fb{};
@@ -1148,8 +1179,20 @@ void SandboxApp::fire_hitscan() {
             int hit_dummy_idx = -1;
             const DummyHit dhit = dummies.raycast(eye, dir, nearest, &hit_dummy_idx);
             bool tracer_target = false;
+            // Clay discs fly in their own air space; still take whichever is nearer along the ray
+            const DiscHit disc_hit = discs_active()
+                ? discs.raycast(eye, dir, (dhit.hit && hit_dummy_idx >= 0) ? dhit.distance : nearest) : DiscHit{};
 
-            if (dhit.hit && hit_dummy_idx >= 0) {
+            if (disc_hit.hit) {
+                nearest = disc_hit.distance;
+                tracer_target = true;
+                pellets_hit_total++;
+                discs_broken++;
+                discs.break_disc(disc_hit.index, eye);
+                const Vec3 end_pt = eye + dir * nearest;
+                tracers.push_back({muzzle_world, end_pt, true, 0.12f, 0.12f});
+                continue;
+            } else if (dhit.hit && hit_dummy_idx >= 0) {
                 nearest = dhit.distance;
                 hit.target_id = -1;
                 tracer_target = true;
@@ -1215,6 +1258,7 @@ void SandboxApp::fire_hitscan() {
     const bool hit_target = pellets_hit_total > 0;
     aim_stats.record_shot(hit_target, pellets, pellets_hit_total);
     hit_marker_headshot = false;
+    if (discs_broken > 0) weapon_audio.trigger_disc_break(); // even when a pellet also hit a dummy
 
     if (pellets_hit_dummy > 0) {
         const bool head = pellets_head > 0;
@@ -1252,6 +1296,15 @@ void SandboxApp::fire_hitscan() {
                               dummy_zone_name(dummy_best_zone), dummy_first_dist);
             }
         }
+        last_hit_text = buf;
+    } else if (discs_broken > 0) {
+        weapon_audio.trigger_hit_confirm();
+        hit_marker_timer = 0.22f;
+        hit_marker_was_target = true;
+        const DiscStats& dst = discs.stats;
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "DISC BREAK  %.1fm  air %.2fs  |  Discs %d/%d (%.0f%%)  streak %d",
+                      dst.last_hit_dist_m, dst.last_hit_air_s, dst.hits, dst.hits + dst.misses, dst.hit_pct(), dst.streak);
         last_hit_text = buf;
     } else if (drill.active() && hit_target) {
         weapon_audio.trigger_hit_confirm();
@@ -1350,6 +1403,7 @@ void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx,
     while (range_sim_accum >= kRangeDt) {
         range_sim_time += kRangeDt;
         if (!drill.active()) dummies.step(kRangeDt, eye);
+        if (discs_active()) discs.step(kRangeDt);
         // Drills, Advanced Trainer & Duel Arena pause while gameplay input is locked (menu open without controller bypass, FPV mode)
         if (gameplay_active) {
             drill.step(kRangeDt, eye, aim);
@@ -1408,7 +1462,9 @@ void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx,
     if (drill_was_active != drill.active()) update_range_lane_visibility();
 
     range_boxes.clear();
+    range_disc_items.clear();
     if (!drill.active()) dummies.append_render_boxes(range_boxes);
+    if (discs_active()) discs.append_render(range_disc_items, range_boxes, eye);
     drill.append_render_boxes(range_boxes);
     adv_trainer.append_render_boxes(range_boxes);
     duel.append_render_boxes(range_boxes);
@@ -1441,6 +1497,20 @@ void SandboxApp::apply_range_bot(float dt, InputFrame& in) {
                 }
             }
         }
+    } else if (range_bot == RangeBot::Discs) {
+        // Nearest airborne clay disc to the crosshair (scripted captures: tracks, fires, breaks)
+        const Vec3 aim_now = current_shot_dir();
+        float best_dot = -2.0f;
+        for (const auto& d : discs.discs()) {
+            if (d.age < 0.35f) continue; // let it clear the launcher first
+            const float dp = dot(normalize(d.pos - eye), aim_now);
+            if (dp > best_dot) {
+                best_dot = dp;
+                target = d.pos;
+                tol_deg = 0.6f * std::atan2(discs.cfg.radius, std::max(1.0f, length(d.pos - eye))) * kRadToDeg;
+                have = true;
+            }
+        }
     } else if (!drill.active()) {
         // Nearest active dummy to the crosshair
         const Vec3 aim_now = current_shot_dir();
@@ -1470,7 +1540,7 @@ void SandboxApp::apply_range_bot(float dt, InputFrame& in) {
 
     const Vec3 shot = current_shot_dir();
     const float err_deg = std::acos(std::clamp(dot(shot, want), -1.0f, 1.0f)) * kRadToDeg;
-    in.fire_held = err_deg < tol_deg;
+    in.fire_held = err_deg < tol_deg && (range_bot_shot_limit < 0 || range_bot_shots < range_bot_shot_limit);
     in.fire_pressed = in.fire_held;
 }
 
@@ -1749,6 +1819,21 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         for (int s = 0; s < shots; ++s) {
             fire_hitscan();
         }
+        if (range_bot != RangeBot::Off) range_bot_shots += shots;
+
+        // Bolt-action cycle: read-only view of the cooldown (locks exactly when the next shot is allowed)
+        if (weapon().bolt_action) {
+            const BoltCycleTracker::Events bev = bolt.update(weapon_fire.cooldown_sec, weapon_fire.shot_interval_sec(), dt);
+            if (bev.ready) {
+                weapon_audio.trigger_bolt_ready();
+            } else if (bev.phase_changed) {
+                if (bev.phase == BoltPhase::Lift)      weapon_audio.trigger_bolt_mech(1);
+                else if (bev.phase == BoltPhase::Pull) weapon_audio.trigger_bolt_mech(2);
+                else if (bev.phase == BoltPhase::Push) weapon_audio.trigger_bolt_mech(3);
+            }
+        } else if (bolt.cycling || bolt.ready_cue_s > 0.0f) {
+            bolt.reset();
+        }
 
         // Latch rising-edge presses so 0-substep frames (when render FPS > physics tick Hz) never drop inputs
         if (active_fps) {
@@ -1838,7 +1923,8 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         proj = mat4_perspective(current_world_fovy, aspect, 0.08f, 450.0f);
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &range_boxes);
+        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &range_boxes,
+                              &range_disc_items);
 
         // Separate depth-cleared weapon viewmodel pass using independent viewmodel FOV
         const float barrel_offset[3] = {0.19f, -0.135f, 0.0f};
@@ -1865,6 +1951,12 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         vm.muzzle_flash       = std::clamp(muzzle_flash_timer / 0.045f, 0.0f, 1.0f);
         vm.muzzle_flash_angle = muzzle_flash_angle;
         vm.viewmodel_fovy_deg = viewmodel_fovy_deg;
+        if (weapon().bolt_action) {
+            const BoltPose bp = bolt_cycle_pose(bolt.cycling ? bolt.progress : 1.0f);
+            vm.bolt_lift        = bp.lift;
+            vm.bolt_travel      = bp.travel;
+            vm.bolt_ready_glint = bolt.ready_cue();
+        }
         // Fully scoped sniper: the scope overlay replaces the viewmodel (drawn by the HUD)
         if (!scope_view_active()) renderer.render_viewmodel(vm, fb_w, fb_h);
     } else {
@@ -1875,7 +1967,8 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
 
         const bool draw_drone = (fpv_cam_view != FpvCamView::Fpv);
         glBindFramebuffer(GL_FRAMEBUFFER, renderer.fbo_handle());
-        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(draw_drone), fb_w, fb_h, &range_boxes);
+        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(draw_drone), fb_w, fb_h, &range_boxes,
+                              &range_disc_items);
 
         if (fpv_cam_view == FpvCamView::Fpv) {
             fpv.render_fpv_video_and_osd(renderer.fbo_color_tex(), fb_w, fb_h, fb_w, fb_h, win_w, win_h, true, fpv_cam_view);

@@ -11,6 +11,7 @@
 #include "math_types.h"
 #include "physics_world.h"
 #include "qm_physics.h"
+#include "range_discs.h"
 #include "range_dummy.h"
 #include "renderer.h"
 #include "sandbox_settings.h"
@@ -152,9 +153,14 @@ struct SandboxApp {
     std::vector<TracerBeam> tracers;
 
     // Aiming Range: human-proportioned strafe dummy + timed drill mode (both stepped on a fixed sim clock)
-    enum class RangeBot : int { Off = 0, DummyHead, DummyBody, Drill };
+    enum class RangeBot : int { Off = 0, DummyHead, DummyBody, Drill, Discs };
     DummySquad             dummies;                     // strafe dummies spread across the 10/25/50 m rows
-    bool                   range_clear_lane    = false; // hide classic targets in front of / level with the farthest dummy row
+    bool                   range_clear_lane    = false; // hide the moving box targets in front of / level with the farthest dummy row
+    DiscThrower            discs;                       // clay discs on gravity arcs, high above the dummy lanes
+    std::vector<RenderDisc> range_disc_items;
+    int                    range_bot_shot_limit = -1;   // --range-bot-shots N: scripted bot stops after N shots (-1 = no limit)
+    int                    range_bot_shots      = 0;    // shots fired while the range bot drives the trigger
+    BoltCycleTracker       bolt{};                      // sniper bolt cycle over the fire interval + ready cue
     int                    last_hit_dummy      = -1;
     float                  last_dummy_ttk_s    = 0.0f;
     DrillSession           drill;
@@ -229,6 +235,9 @@ struct SandboxApp {
     void auto_fill_adv_settings_tag();
     aa_settings_snapshot_t build_adv_settings_snapshot() const;
     void update_range_lane_visibility();
+    // Clay discs run in the free Aiming Range only (not during drills, the Advanced Trainer or the Duel Arena)
+    bool discs_active() const { return discs.cfg.enabled && !drill.active() && !adv_trainer.active() && !duel.active(); }
+    void reset_discs();
     Vec3 eye_position() const;
     Vec3 current_shot_dir() const;
     DrillSettingsSnapshot drill_settings_snapshot() const;
