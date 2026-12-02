@@ -1,4 +1,5 @@
 #include "gym_map.h"
+#include "range_discs.h"
 
 #include <cmath>
 
@@ -239,19 +240,24 @@ GymMap GymMap::build() {
         gym.targets.push_back(t);
     };
 
-    // Near static targets (10m away, Y=24)
-    add_target(1, "Near Left (10m)",   {-5.0f, 24.0f, 1.5f}, {0.45f, 0.12f, 0.85f}, {0.90f, 0.28f, 0.24f});
-    add_target(2, "Near Center (10m)", { 0.0f, 24.0f, 1.5f}, {0.45f, 0.12f, 0.85f}, {0.92f, 0.42f, 0.22f});
-    add_target(3, "Near Right (10m)",  { 5.0f, 24.0f, 1.5f}, {0.45f, 0.12f, 0.85f}, {0.90f, 0.28f, 0.24f});
-
-    // Mid static targets (25m away, Y=39)
-    add_target(4, "Mid Left (25m)",    {-7.5f, 39.0f, 1.8f}, {0.55f, 0.15f, 0.95f}, {0.95f, 0.65f, 0.18f});
-    add_target(5, "Mid Right (25m)",   { 7.5f, 39.0f, 1.8f}, {0.55f, 0.15f, 0.95f}, {0.95f, 0.65f, 0.18f});
-
-    // Far static targets (50m away, Y=64)
-    add_target(6, "Far Left (50m)",    {-6.0f, 64.0f, 2.2f}, {0.75f, 0.20f, 1.25f}, {0.85f, 0.22f, 0.55f});
-    add_target(7, "Far Center (50m)",  { 0.0f, 64.0f, 2.5f}, {0.75f, 0.20f, 1.25f}, {0.85f, 0.22f, 0.55f});
-    add_target(8, "Far Right (50m)",   { 6.0f, 64.0f, 2.2f}, {0.75f, 0.20f, 1.25f}, {0.85f, 0.22f, 0.55f});
+    // The 10 / 25 / 50 m rows (Y = 24 / 39 / 64) are the strafe dummies' lanes: no static boxes sit in
+    // them any more, so dummies strafe freely. The old static plates were replaced by clay discs
+    // (range_discs.h) thrown from two wall-mounted launchers high above the dummy plane.
+    {
+        const Vec3 housing{0.22f, 0.30f, 0.26f};
+        const Vec3 stripe{0.98f, 0.55f, 0.14f};
+        for (int side = 0; side < 2; ++side) {
+            const float sx = side == 0 ? -1.0f : 1.0f;
+            // Launcher housing bolted to the inner face of the side wall (X = +-13.65), mouth facing across the range
+            m.add_box({sx * 13.38f, kDiscLauncherY, kDiscLauncherZ - 0.05f}, {0.27f, 0.55f, 0.32f}, housing, 1.0f);
+            m.add_box({sx * 13.10f, kDiscLauncherY, kDiscLauncherZ + 0.30f}, {0.06f, 0.56f, 0.03f}, stripe, 0.0f);
+            // Support strut down to a wall plate (well above dummy height)
+            m.add_box({sx * 13.50f, kDiscLauncherY, kDiscLauncherZ - 0.72f}, {0.12f, 0.12f, 0.36f}, housing * 0.85f, 0.0f);
+            // Far pair: housings on the backstop (inner face Y = 75.5) behind the 50 m row, high up
+            m.add_box({sx * kDiscFarLauncherX, 75.12f, kDiscFarLauncherZ - 0.05f}, {0.55f, 0.37f, 0.32f}, housing, 1.0f);
+            m.add_box({sx * kDiscFarLauncherX, 74.82f, kDiscFarLauncherZ + 0.30f}, {0.56f, 0.06f, 0.03f}, stripe, 0.0f);
+        }
+    }
 
     // Moving / Strafing targets (near, mid, far)
     add_target(9,  "Strafe Near (17m)", {0.0f, 31.0f, 1.6f}, {0.48f, 0.14f, 0.85f}, {0.18f, 0.86f, 0.78f},

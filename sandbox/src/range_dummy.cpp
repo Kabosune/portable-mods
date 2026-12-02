@@ -185,7 +185,7 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
         if (leg_timer_ <= 0.0f) {
             choose_next_leg(false);
         } else if (cfg.pattern == DummyPattern::StrafeADAD) {
-            // Start braking early enough to stop at the lane edge (never runs into neighbouring targets)
+            // Start braking early enough to stop at the lane edge (never runs into the neighbouring lane)
             const float off = feet_.x - lane_center_.x;
             const float v = std::fabs(vel_.x);
             const float stop_dist = v * v / (2.0f * std::max(0.1f, cfg.accel_mps2));
@@ -365,19 +365,22 @@ void StrafeDummy::append_render_boxes(std::vector<RenderBox>& out) const {
 // ---------------------------------------------------------------------------
 // DummySquad
 // ---------------------------------------------------------------------------
-DummyLaneSlot dummy_lane_slot(int row, int i, bool wide) {
-    // Classic targets: 10 m X=-5/0/5 (half 0.45), 25 m X=+-7.5 (half 0.55), 50 m X=-6/0/6 (half 0.75).
-    // Slots leave >= 0.3 m (dummy half-width incl. arms) between a dummy at its lane edge and any box in
-    // its own row, and stay out of the sight-line "shadow" the 10 m boxes cast from the firing spot
-    // (X scaled by distance / 10: 25 m -> 0 +-1.1, +-12.5 +-1.1; 50 m -> 0 +-2.25).
+DummyLaneSlot dummy_lane_slot(int row, int i) {
+    // The rows hold no static targets any more (clay discs fly high above them), so each row is split
+    // into three full-width lanes: centre [-3.8, 3.8], left [-12.3, -4.7], right [4.7, 12.3].
+    // >= 0.3 m clearance between neighbouring dummies at their lane edges (dummy half-width incl. arms
+    // ~0.3 m) and to the side walls (inner face +-13.65). The first slot is staggered per row so a
+    // one-dummy-per-row squad spreads across the view instead of stacking behind the 10 m dummy.
+    constexpr DummyLaneSlot kC{ 0.0f, 3.8f};
+    constexpr DummyLaneSlot kL{-8.5f, 3.8f};
+    constexpr DummyLaneSlot kR{ 8.5f, 3.8f};
     static const DummyLaneSlot kSlots[kDummyRows][kDummyMaxPerRow] = {
-        {{-2.5f, 1.25f}, { 2.5f, 1.25f}, { 9.5f, 2.95f}},
-        {{ 4.0f, 2.55f}, {-4.0f, 2.55f}, { 9.7f, 1.3f}},
-        {{-3.75f, 1.15f}, { 3.75f, 1.15f}, {-10.2f, 3.0f}},
+        {kC, kL, kR},  // 10 m
+        {kR, kL, kC},  // 25 m
+        {kL, kR, kC},  // 50 m
     };
     const int r = std::clamp(row, 0, kDummyRows - 1);
     const int k = std::clamp(i, 0, kDummyMaxPerRow - 1);
-    if (wide && k == 0) return {0.0f, 4.0f};
     return kSlots[r][k];
 }
 
@@ -391,7 +394,7 @@ void DummySquad::rebuild() {
             StrafeDummy d{};
             d.cfg = cfg;
             d.cfg.distance_m = kDummyDistancePresets[row];
-            const DummyLaneSlot slot = dummy_lane_slot(row, i, wide_lanes);
+            const DummyLaneSlot slot = dummy_lane_slot(row, i);
             d.cfg.lane_x = slot.x;
             d.cfg.lane_half_width = slot.half_width;
             d.cfg.seed = cfg.seed + 101u * static_cast<uint32_t>(n);

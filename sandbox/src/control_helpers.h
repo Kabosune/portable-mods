@@ -77,9 +77,24 @@ inline constexpr wa_gyro_space_t kSandboxDefaultGyroSpace = WA_GYRO_SPACE_LOCAL;
 inline constexpr wa_gyro_space_t kSandboxDefaultGyroSpace = WA_GYRO_SPACE_PLAYER;
 #endif
 
+// Gyro aim is ON by default in the sandbox (Always On) so a controller with a gyro (DualSense, DualShock 4,
+// Switch Pro, ...) aims with it out of the box. The weighty-aim core default stays Off; the phone's own gyro
+// has a separate opt-in (Phone Gyro Aim, off by default, see gyro_aim_allowed) so touch play is unchanged.
+inline constexpr wa_gyro_mode_t kSandboxDefaultGyroMode = WA_GYRO_ALWAYS;
+
 inline void apply_sandbox_gyro_defaults(wa_gyro_cfg_t& cfg) {
     wa_gyro_cfg_defaults(&cfg);
     cfg.space = kSandboxDefaultGyroSpace;
+    cfg.mode  = kSandboxDefaultGyroMode;
+}
+
+// Which gyro may drive aim this frame. A controller gyro follows Gyro Mode alone. A device (phone /
+// tablet) gyro is only a fallback when no controller gyro exists, and also needs the Phone Gyro Aim
+// opt-in, so the controller default never switches phone gyro on. No gyro at all -> nothing to process.
+inline bool gyro_aim_allowed(int gyro_mode, bool controller_gyro, bool device_gyro, bool phone_gyro_enabled) {
+    if (gyro_mode == static_cast<int>(WA_GYRO_OFF)) return false;
+    if (controller_gyro) return true;
+    return device_gyro && phone_gyro_enabled;
 }
 
 // "Reset Gyro Tuning": core defaults (keeps mode) + per-device default space

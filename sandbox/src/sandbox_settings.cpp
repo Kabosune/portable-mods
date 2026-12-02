@@ -40,7 +40,8 @@ static int parse_int(const std::string& val, int fallback, int lo, int hi) {
 
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     std::ostringstream oss;
-    oss << "# portable-mods Testing Sandbox local settings (gitignored)\n\n";
+    oss << "# portable-mods Testing Sandbox local settings (gitignored)\n";
+    oss << "settings_rev=" << kSandboxSettingsRevision << "\n\n";
 
     oss << "[weapon]\n";
     oss << "auto_fire=" << (s.auto_fire ? 1 : 0) << "\n";
@@ -79,8 +80,10 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "wa_outer_deadzone=" << s.wa_outer_deadzone << "\n";
     oss << "wa_sensitivity=" << s.wa_sensitivity << "\n";
     oss << "wa_vertical_sens=" << s.wa_vertical_sens << "\n";
+    oss << "wa_ads_sensitivity=" << s.wa_ads_sensitivity << "\n";
     oss << "wa_full_stick_deg_per_sec=" << s.wa_full_stick_deg_per_sec << "\n";
     oss << "wa_gyro_mode=" << s.wa_gyro_mode << "\n";
+    oss << "phone_gyro=" << (s.phone_gyro_enabled ? 1 : 0) << "\n";
     oss << "wa_gyro_space=" << s.wa_gyro_space << "\n";
     oss << "wa_gyro_invert_pitch=" << (s.wa_gyro_invert_pitch ? 1 : 0) << "\n";
     oss << "wa_gyro_invert_yaw=" << (s.wa_gyro_invert_yaw ? 1 : 0) << "\n";
@@ -139,6 +142,20 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "range_dummy_hp=" << (s.range_dummy_hp ? 1 : 0) << "\n";
     oss << "range_dummy_seed=" << s.range_dummy_seed << "\n";
     oss << "range_clear_lane=" << (s.range_clear_lane ? 1 : 0) << "\n";
+    oss << "range_discs_enabled=" << (s.range_discs_enabled ? 1 : 0) << "\n";
+    oss << "range_disc_speed=" << s.range_disc_speed << "\n";
+    oss << "range_disc_angle_deg=" << s.range_disc_angle_deg << "\n";
+    oss << "range_disc_gravity=" << s.range_disc_gravity << "\n";
+    oss << "range_disc_radius=" << s.range_disc_radius << "\n";
+    oss << "range_disc_interval_s=" << s.range_disc_interval_s << "\n";
+    oss << "range_disc_relaunch_s=" << s.range_disc_relaunch_s << "\n";
+    oss << "range_disc_angle_spread=" << s.range_disc_angle_spread << "\n";
+    oss << "range_disc_speed_spread=" << s.range_disc_speed_spread << "\n";
+    oss << "range_disc_heading_spread=" << s.range_disc_heading_spread << "\n";
+    oss << "range_disc_max_in_flight=" << s.range_disc_max_in_flight << "\n";
+    oss << "range_disc_alternate=" << (s.range_disc_alternate ? 1 : 0) << "\n";
+    oss << "range_disc_launchers=" << s.range_disc_launchers << "\n";
+    oss << "range_disc_hp=" << s.range_disc_hp << "\n";
     oss << "drill_type=" << s.drill_type << "\n";
     oss << "drill_difficulty=" << s.drill_difficulty << "\n";
     oss << "drill_seed=" << s.drill_seed << "\n";
@@ -192,6 +209,9 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     std::istringstream iss(text);
     std::string line;
     int parsed_keys = 0;
+    bool saw_gyro_mode = false;
+    int  settings_rev = 1; // files written before settings_rev existed
+    bool saw_phone_gyro = false;
 
     while (std::getline(iss, line)) {
         // Strip inline comments
@@ -240,8 +260,10 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "wa_outer_deadzone")         { s.wa_outer_deadzone = parse_float(val, s.wa_outer_deadzone, 0.10f, 1.00f); parsed_keys++; }
         else if (key == "wa_sensitivity")            { s.wa_sensitivity = parse_float(val, s.wa_sensitivity, 0.25f, 2.50f); parsed_keys++; }
         else if (key == "wa_vertical_sens")          { s.wa_vertical_sens = parse_float(val, s.wa_vertical_sens, 0.25f, 2.00f); parsed_keys++; }
+        else if (key == "wa_ads_sensitivity")        { s.wa_ads_sensitivity = parse_float(val, s.wa_ads_sensitivity, 0.10f, 2.00f); parsed_keys++; }
         else if (key == "wa_full_stick_deg_per_sec") { s.wa_full_stick_deg_per_sec = parse_float(val, s.wa_full_stick_deg_per_sec, 60.0f, 450.0f); parsed_keys++; }
-        else if (key == "wa_gyro_mode")              { s.wa_gyro_mode = parse_int(val, s.wa_gyro_mode, 0, WA_GYRO_COUNT - 1); parsed_keys++; }
+        else if (key == "wa_gyro_mode")              { s.wa_gyro_mode = parse_int(val, s.wa_gyro_mode, 0, WA_GYRO_COUNT - 1); saw_gyro_mode = true; parsed_keys++; }
+        else if (key == "phone_gyro")                { s.phone_gyro_enabled = parse_bool(val, s.phone_gyro_enabled); saw_phone_gyro = true; parsed_keys++; }
         else if (key == "wa_gyro_space")             { s.wa_gyro_space = parse_int(val, s.wa_gyro_space, 0, WA_GYRO_SPACE_COUNT - 1); parsed_keys++; }
         else if (key == "wa_gyro_invert_pitch")      { s.wa_gyro_invert_pitch = parse_bool(val, s.wa_gyro_invert_pitch); parsed_keys++; }
         else if (key == "wa_gyro_invert_yaw")        { s.wa_gyro_invert_yaw = parse_bool(val, s.wa_gyro_invert_yaw); parsed_keys++; }
@@ -297,12 +319,27 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "mouse_ads_mult")            { (void)val; parsed_keys++; /* legacy key ignored */ }
         else if (key == "mouse_invert_y")            { s.mouse_invert_y = parse_bool(val, s.mouse_invert_y); parsed_keys++; }
         else if (key == "weapon_selected")           { s.weapon_selected = parse_int(val, s.weapon_selected, 0, kWeaponCount - 1); parsed_keys++; }
+        else if (key == "settings_rev")              { settings_rev = parse_int(val, 1, 1, 1000); }
         else if (parse_weapon_key(key, val, s))      { parsed_keys++; }
         else if (key == "range_dummy_crouch")        { s.range_dummy_crouch = parse_bool(val, s.range_dummy_crouch); parsed_keys++; }
         else if (key == "range_dummy_jump")          { s.range_dummy_jump = parse_bool(val, s.range_dummy_jump); parsed_keys++; }
         else if (key == "range_dummy_hp")            { s.range_dummy_hp = parse_bool(val, s.range_dummy_hp); parsed_keys++; }
         else if (key == "range_dummy_seed")          { s.range_dummy_seed = parse_int(val, s.range_dummy_seed, 0, 999999); parsed_keys++; }
         else if (key == "range_clear_lane")          { s.range_clear_lane = parse_bool(val, s.range_clear_lane); parsed_keys++; }
+        else if (key == "range_discs_enabled")       { s.range_discs_enabled = parse_bool(val, s.range_discs_enabled); parsed_keys++; }
+        else if (key == "range_disc_speed")          { s.range_disc_speed = parse_float(val, s.range_disc_speed, 4.0f, 30.0f); parsed_keys++; }
+        else if (key == "range_disc_angle_deg")      { s.range_disc_angle_deg = parse_float(val, s.range_disc_angle_deg, 15.0f, 80.0f); parsed_keys++; }
+        else if (key == "range_disc_gravity")        { s.range_disc_gravity = parse_float(val, s.range_disc_gravity, 2.0f, 25.0f); parsed_keys++; }
+        else if (key == "range_disc_radius")         { s.range_disc_radius = parse_float(val, s.range_disc_radius, 0.10f, 0.80f); parsed_keys++; }
+        else if (key == "range_disc_interval_s")     { s.range_disc_interval_s = parse_float(val, s.range_disc_interval_s, 0.2f, 10.0f); parsed_keys++; }
+        else if (key == "range_disc_relaunch_s")     { s.range_disc_relaunch_s = parse_float(val, s.range_disc_relaunch_s, 0.0f, 5.0f); parsed_keys++; }
+        else if (key == "range_disc_angle_spread")   { s.range_disc_angle_spread = parse_float(val, s.range_disc_angle_spread, 0.0f, 20.0f); parsed_keys++; }
+        else if (key == "range_disc_speed_spread")   { s.range_disc_speed_spread = parse_float(val, s.range_disc_speed_spread, 0.0f, 5.0f); parsed_keys++; }
+        else if (key == "range_disc_heading_spread") { s.range_disc_heading_spread = parse_float(val, s.range_disc_heading_spread, 0.0f, 25.0f); parsed_keys++; }
+        else if (key == "range_disc_max_in_flight")  { s.range_disc_max_in_flight = parse_int(val, s.range_disc_max_in_flight, 1, 3); parsed_keys++; }
+        else if (key == "range_disc_alternate")      { s.range_disc_alternate = parse_bool(val, s.range_disc_alternate); parsed_keys++; }
+        else if (key == "range_disc_launchers")      { s.range_disc_launchers = parse_int(val, s.range_disc_launchers, 0, 2); parsed_keys++; }
+        else if (key == "range_disc_hp")             { s.range_disc_hp = parse_float(val, s.range_disc_hp, 1.0f, 300.0f); parsed_keys++; }
         else if (key == "drill_type")                { s.drill_type = parse_int(val, s.drill_type, 0, 2); parsed_keys++; }
         else if (key == "drill_difficulty")          { s.drill_difficulty = parse_int(val, s.drill_difficulty, 0, 2); parsed_keys++; }
         else if (key == "drill_seed")                { s.drill_seed = parse_int(val, s.drill_seed, 0, 999999); parsed_keys++; }
@@ -313,6 +350,17 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     if (s.wa_outer_deadzone < s.wa_inner_deadzone + 0.05f) {
         s.wa_outer_deadzone = std::min(1.0f, s.wa_inner_deadzone + 0.05f);
     }
+
+    // Rev 1 -> 2 default changes: a saved value equal to the old default was never a player choice
+    if (settings_rev < 2) {
+        const int sniper = static_cast<int>(WeaponId::Sniper);
+        if (std::fabs(s.weapon_damage[sniper] - 60.0f) < 1e-3f) s.weapon_damage[sniper] = 75.0f;
+        if (std::fabs(s.range_disc_hp - 50.0f) < 1e-3f) s.range_disc_hp = 75.0f;
+    }
+
+    // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a
+    // non-Off mode keeps phone gyro on. (An ini that saved Off keeps everything off.)
+    if (saw_gyro_mode && !saw_phone_gyro && s.wa_gyro_mode != static_cast<int>(WA_GYRO_OFF)) s.phone_gyro_enabled = true;
 
     out = s;
     return parsed_keys > 0;
@@ -332,6 +380,7 @@ bool save_player_quick_prefs(const std::string& path, const PlayerQuickPrefs& p)
     s.fullscreen       = p.fullscreen;
     s.wa_gyro_mode     = std::clamp(p.wa_gyro_mode, 0, WA_GYRO_COUNT - 1);
     s.wa_flick_enabled = p.wa_flick_enabled;
+    s.phone_gyro_enabled = p.phone_gyro;
     return save_sandbox_settings_file(path, s);
 }
 

@@ -53,8 +53,10 @@ struct SandboxSettings {
     float wa_outer_deadzone         = kSandboxWaOuterDeadzone;
     float wa_sensitivity            = 1.0f;
     float wa_vertical_sens          = 0.80f;
+    float wa_ads_sensitivity        = 0.75f;  // controller look-stick multiplier while ADS / scoped (weighty-aim)
     float wa_full_stick_deg_per_sec = 210.0f;
-    int   wa_gyro_mode              = static_cast<int>(WA_GYRO_OFF);
+    int   wa_gyro_mode              = static_cast<int>(kSandboxDefaultGyroMode); // Always On: controller gyro aims out of the box
+    bool  phone_gyro_enabled        = false; // Phone Gyro Aim: lets the device's own gyro drive aim (touch play)
     int   wa_gyro_space             = static_cast<int>(kSandboxDefaultGyroSpace); // Local on Android, Player on desktop
     bool  wa_gyro_invert_pitch      = false;
     bool  wa_gyro_invert_yaw        = false;
@@ -115,6 +117,21 @@ struct SandboxSettings {
     bool  range_dummy_hp       = true;
     int   range_dummy_seed     = 1234;
     bool  range_clear_lane     = false;
+    // Aiming Range clay discs (defaults = range_discs.h kDiscDefault* constants)
+    bool  range_discs_enabled        = true;
+    float range_disc_speed           = 14.5f;  // m/s
+    float range_disc_angle_deg       = 50.0f;
+    float range_disc_gravity         = 9.81f;
+    float range_disc_radius          = 0.30f;  // m
+    float range_disc_interval_s      = 1.2f;
+    float range_disc_relaunch_s      = 0.6f;
+    float range_disc_angle_spread    = 6.0f;   // +/- deg
+    float range_disc_speed_spread    = 1.2f;   // +/- m/s
+    float range_disc_heading_spread  = 8.0f;   // +/- deg
+    int   range_disc_max_in_flight   = 1;      // 1..3
+    bool  range_disc_alternate       = true;
+    int   range_disc_launchers       = 2;      // 0 near pair, 1 far pair, 2 both
+    float range_disc_hp              = 75.0f;  // Disc HP (kDiscDefaultHp; own value, not the dummies' HP)
     int   drill_type           = 0;      // 0 Static Grid, 1 Smooth Track, 2 Vertical Ladder
     int   drill_difficulty     = 1;      // 0 Easy, 1 Standard, 2 Hard
     int   drill_seed           = 1337;
@@ -123,12 +140,17 @@ struct SandboxSettings {
 
     // Weapons (index = sb::WeaponId: 0 Auto Rifle, 1 Battle Rifle, 2 Sniper, 3 Shotgun)
     int   weapon_selected      = 0;
-    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 60.0f, 12.0f};
+    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 75.0f, 12.0f};
     bool  weapon_auto[kWeaponCount]     = {true, false, false, false};
     float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f, 70.0f};
     float weapon_ads_zoom[kWeaponCount] = {1.3f, 2.0f, 5.0f, 1.25f};
     float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f, 0.22f};
 };
+
+// Settings file revision (ini key settings_rev). Rev 1 = no key. Rev 2 changed two defaults:
+// sniper damage 60 -> 75 and Disc HP 50 -> 75. Loading a rev-1 ini moves a value that still equals the
+// old default to the new one (it was never a player choice); anything saved by rev 2+ is kept as-is.
+constexpr int kSandboxSettingsRevision = 2;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);
@@ -141,8 +163,9 @@ bool load_sandbox_settings_file(const std::string& path, SandboxSettings& out);
 // ini the moment they change, keeping every other saved value (defaults on a fresh install).
 struct PlayerQuickPrefs {
     bool fullscreen       = true;
-    int  wa_gyro_mode     = 0;     // wa_gyro_mode_t: Off / Always On / While Aiming
+    int  wa_gyro_mode     = static_cast<int>(kSandboxDefaultGyroMode); // wa_gyro_mode_t: Off / Always On / While Aiming
     bool wa_flick_enabled = false;
+    bool phone_gyro       = false;
 };
 bool save_player_quick_prefs(const std::string& path, const PlayerQuickPrefs& p);
 

@@ -45,6 +45,7 @@ struct WeaponStats {
     float viewmodel_kick    = 1.0f;   // visual viewmodel recoil scale
     bool  scoped            = false;  // scope overlay + hidden viewmodel at full ADS
     bool  is_shotgun        = false;  // triggers dedicated pump-shotgun blast + rack audio
+    bool  bolt_action       = false;  // animated bolt cycle over the fire interval + "ready" cue when it locks
     float audio_pitch       = 1.0f;   // gunshot synth pitch / length scale
     float audio_length      = 1.0f;
     float muzzle_z          = -0.605f; // viewmodel-space muzzle position (flash)
@@ -111,6 +112,58 @@ inline float natural_zoom_look_scale(float current_fovy_deg, float base_fovy_deg
         : 1.0f;
     return k / std::max(0.05f, fa_part);
 }
+
+// ---- Bolt-action cycle (sniper) ----
+// The bolt is worked over the weapon's existing fire interval (WeaponFireController cooldown):
+// settle after recoil -> lift handle -> pull back -> push forward -> lock down. The lock completes
+// exactly when the cooldown reaches 0, i.e. on the same frame the next shot is allowed. Nothing here
+// changes fire rate or damage; it only reads the cooldown.
+enum class BoltPhase : int { Locked = 0, Settle, Lift, Pull, Push, Lock };
+const char* bolt_phase_name(BoltPhase p);
+
+// Phase boundaries as fractions of the fire interval (Lock ends at 1.0 = ready).
+constexpr float kBoltSettleEnd = 0.12f;
+constexpr float kBoltLiftEnd   = 0.30f;
+constexpr float kBoltPullEnd   = 0.52f;
+constexpr float kBoltPushEnd   = 0.76f;
+constexpr float kBoltLiftDeg   = 72.0f;  // handle rotation at full lift
+constexpr float kBoltTravelM   = 0.085f; // viewmodel-space bolt throw at full pull
+constexpr float kBoltReadyCueS = 0.24f;  // ready flash / reticle tick duration
+
+struct BoltPose {
+    BoltPhase phase  = BoltPhase::Locked;
+    float     lift   = 0.0f; // 0 = handle down (locked), 1 = fully raised
+    float     travel = 0.0f; // 0 = closed, 1 = fully pulled back
+};
+
+// 0 right after a shot, 1 when the next shot is allowed.
+inline float bolt_cycle_progress(float cooldown_sec, float interval_sec) {
+    if (interval_sec <= 1e-6f) return 1.0f;
+    return std::clamp(1.0f - cooldown_sec / interval_sec, 0.0f, 1.0f);
+}
+
+BoltPose bolt_cycle_pose(float progress);
+
+// Watches the fire controller's cooldown each frame (call right after WeaponFireController::update)
+// and reports bolt phase changes + the exact "ready" moment.
+struct BoltCycleTracker {
+    struct Events {
+        bool      shot_started  = false; // a new cycle began this frame (a shot was fired)
+        bool      phase_changed = false;
+        BoltPhase phase         = BoltPhase::Locked;
+        bool      ready         = false; // bolt locked this frame: the next shot is allowed now
+    };
+
+    bool      cycling        = false;
+    BoltPhase phase          = BoltPhase::Locked;
+    float     progress       = 1.0f;
+    float     ready_cue_s    = 0.0f; // counts down from kBoltReadyCueS after a ready event
+    float     prev_cooldown  = 0.0f;
+
+    void reset() { *this = BoltCycleTracker{}; }
+    Events update(float cooldown_sec, float interval_sec, float dt);
+    float ready_cue() const { return std::clamp(ready_cue_s / kBoltReadyCueS, 0.0f, 1.0f); }
+};
 
 // Random cone spread (full-angle degrees) around dir_unit; uniform over the disk.
 Vec3 apply_spread(Vec3 dir_unit, float spread_deg, RangeRng& rng);

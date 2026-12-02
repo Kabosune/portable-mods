@@ -74,6 +74,8 @@ public:
     ~InputManager();
 
     void init();
+    // Verification captures (--no-gamepad): never open controllers, so a pad in use elsewhere can't steer the run
+    bool gamepads_disabled = false;
     void shutdown();
 
     void begin_frame();
@@ -103,6 +105,7 @@ public:
     bool        has_gyro() const { return has_gyro_ || has_dev_gyro_; }
     bool        has_accel() const { return has_accel_ || has_dev_accel_; }
     bool        has_device_gyro() const { return has_dev_gyro_; }
+    bool        has_controller_gyro() const { return has_gyro_; }
     bool        has_device_accel() const { return has_dev_accel_; }
     const char* sensor_source_name() const {
         if (has_gyro_) return "Gamepad";

@@ -4,6 +4,7 @@
 #include "duel_arena.h"
 #include "gym_map.h"
 #include "physics_world.h"
+#include "range_discs.h"
 #include "range_dummy.h"
 #include "sandbox_settings.h"
 #include "shader_preamble.h"
@@ -41,7 +42,9 @@ static void test_gym_and_jolt_physics(const sb::GymMap& gym, sb::PhysicsWorld& p
     CHECK(gym.static_mesh.vertices.size() > 200, "Gym mesh has substantial geometry");
     CHECK(gym.static_mesh.indices.size() >= 300 && (gym.static_mesh.indices.size() % 3 == 0),
           "Gym mesh has valid triangle index count");
-    CHECK(gym.targets.size() >= 10, "Aiming range contains static and moving targets");
+    bool only_moving = gym.targets.size() == 3;
+    for (const auto& t : gym.targets) only_moving = only_moving && t.moving;
+    CHECK(only_moving, "Aiming range keeps its 3 moving targets; the static plates in the dummy rows were replaced by clay discs");
 
     bool all_finite = true;
     for (const auto& v : gym.static_mesh.vertices) {
@@ -70,11 +73,11 @@ static void test_gym_and_jolt_physics(const sb::GymMap& gym, sb::PhysicsWorld& p
     CHECK(wall_hit.hit && wall_hit.normal.x < -0.95f && std::fabs(wall_hit.normal.z) < 0.05f,
           "Jolt horizontal raycast hits wall-bounce corridor wall with inward -X normal");
 
-    // 4. Hitscan raycast hits Aiming Range near center target at (0, 24, 1.5)
+    // 4. Hitscan raycast passes the (now empty) 10 m dummy row and hits the Strafe Near target at (0, 31, 1.6)
     const sb::RaycastHit target_hit = physics.raycast_hitscan(
         {0.0f, 14.0f, 1.5f}, {0.0f, 1.0f, 0.0f}, 50.0f, gym.targets);
-    CHECK(target_hit.hit && target_hit.target_id == 2 && std::fabs(target_hit.distance - 9.88f) < 0.3f,
-          "Hitscan raycast hits Near Center aiming target with accurate distance and target ID");
+    CHECK(target_hit.hit && target_hit.target_id == 9 && std::fabs(target_hit.distance - 16.86f) < 0.3f,
+          "Hitscan raycast crosses the clear 10 m dummy row and hits Strafe Near with accurate distance and target ID");
 
     // 5. Capsule sweep on flat floor + crouch height transition
     physics.teleport_player({-18.0f, -20.0f, 0.25f});
@@ -1127,6 +1130,61 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
               "Quick prefs rewrite only Gyro Mode / Flick / fullscreen and keep other saved settings");
         std::filesystem::remove(qp_path, ec);
 
+        // 4f. Gyro ON by default for controllers; phone gyro keeps its own opt-in (off by default)
+        {
+            wa_gyro_cfg_t core{};
+            wa_gyro_cfg_defaults(&core);
+            wa_gyro_cfg_t sbx{};
+            sb::apply_sandbox_gyro_defaults(sbx);
+            CHECK(sb::SandboxSettings{}.wa_gyro_mode == static_cast<int>(WA_GYRO_ALWAYS) && sbx.mode == WA_GYRO_ALWAYS &&
+                  std::fabs(sbx.vertical - 0.75f) < 1e-6f && std::fabs(sbx.sensitivity - core.sensitivity) < 1e-6f &&
+                  core.mode == WA_GYRO_OFF && !sb::SandboxSettings{}.phone_gyro_enabled && !sb::PlayerQuickPrefs{}.phone_gyro &&
+                  sb::PlayerQuickPrefs{}.wa_gyro_mode == static_cast<int>(WA_GYRO_ALWAYS),
+                  "Sandbox Gyro Mode defaults to Always On (75% vertical and other gyro defaults unchanged; weighty-aim core stays Off)");
+            const int on = static_cast<int>(WA_GYRO_ALWAYS), off = static_cast<int>(WA_GYRO_OFF);
+            CHECK(sb::gyro_aim_allowed(on, true, false, false) && sb::gyro_aim_allowed(on, true, true, false) &&
+                  !sb::gyro_aim_allowed(on, false, false, false) && !sb::gyro_aim_allowed(on, false, true, false) &&
+                  sb::gyro_aim_allowed(on, false, true, true) && !sb::gyro_aim_allowed(off, true, false, false) &&
+                  !sb::gyro_aim_allowed(off, false, true, true),
+                  "Gyro aim: controller gyro on by default; no gyro = nothing; phone gyro only with Phone Gyro Aim; Off = off");
+            sb::SandboxSettings fresh_g{}, saved_off{}, old_phone{}, new_phone_off{};
+            sb::deserialize_sandbox_settings_ini("fire_rpm=600\n", fresh_g);
+            sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=0\n", saved_off);
+            sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=1\n", old_phone);
+            sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=1\nphone_gyro=0\n", new_phone_off);
+            CHECK(fresh_g.wa_gyro_mode == on && !fresh_g.phone_gyro_enabled && saved_off.wa_gyro_mode == off &&
+                  !saved_off.phone_gyro_enabled && old_phone.wa_gyro_mode == on && old_phone.phone_gyro_enabled &&
+                  !new_phone_off.phone_gyro_enabled,
+                  "Gyro ini: missing key = new default (On), saved Off stays Off, an older ini with gyro on keeps phone gyro on");
+            sb::SandboxSettings pg{};
+            pg.phone_gyro_enabled = true;
+            sb::SandboxSettings pg2{};
+            sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(pg), pg2);
+            CHECK(pg2.phone_gyro_enabled, "Phone Gyro Aim opt-in round-trips through the INI");
+        }
+
+        // 4g. Controller ADS Sensitivity (weighty-aim): 75% default, 100% at hip, persisted
+        {
+            wa_stick_cfg_t sc{};
+            sb::apply_sandbox_wa_defaults(sc);
+            sb::SandboxSettings a{};
+            a.wa_ads_sensitivity = 0.55f;
+            sb::SandboxSettings b{};
+            sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(a), b);
+            CHECK(std::fabs(sb::SandboxSettings{}.wa_ads_sensitivity - 0.75f) < 1e-6f && std::fabs(sc.ads_sensitivity - 0.75f) < 1e-6f &&
+                  std::fabs(wa_stick_ads_multiplier(&sc, 0.0f) - 1.0f) < 1e-6f &&
+                  std::fabs(wa_stick_ads_multiplier(&sc, 1.0f) - 0.75f) < 1e-6f && std::fabs(b.wa_ads_sensitivity - 0.55f) < 1e-5f,
+                  "Controller ADS Sensitivity: defaults 75%, x1.00 at hip / x0.75 at full ADS, persists in the INI");
+            wa_stick_state_t s1{}, s2{};
+            wa_stick_state_init(&s1);
+            wa_stick_state_init(&s2);
+            float hip[2] = {0, 0}, ads[2] = {0, 0};
+            wa_process_stick_ads(&sc, &s1, 0.7f, 0.3f, 0.0f, 1.0f / 60.0f, 0, hip);
+            wa_process_stick_ads(&sc, &s2, 0.7f, 0.3f, 1.0f, 1.0f / 60.0f, 0, ads);
+            CHECK(std::fabs(ads[0] - 0.75f * hip[0]) < 1e-5f && std::fabs(ads[1] - 0.75f * hip[1]) < 1e-5f && hip[0] > 0.1f,
+                  "Sandbox stick path: ADS look-stick output is 75% of the hip output for the same deflection");
+        }
+
         // Reset Gyro Tuning keeps the mode (does not switch gyro off)
         wa_gyro_cfg_t rg{};
         sb::apply_sandbox_gyro_defaults(rg);
@@ -1930,6 +1988,13 @@ static void test_range_weapons_ads_and_mouse() {
           shots_to_kill(dc.max_hp, ar.damage, dc.upper_mult) == 6 && shots_to_kill(dc.max_hp, br.damage, dc.head_mult) == 1 &&
           shots_to_kill(dc.max_hp, sg.damage, dc.head_mult, sg.pellet_count) == 1,
           "Shots-to-kill at 100 HP: sniper 1 head / 2 body, auto rifle 6 body, battle rifle 1 head, shotgun 1 close head");
+    CHECK(std::fabs(sn.damage - 75.0f) < 1e-3f && shots_to_kill(dc.max_hp, sn.damage, dc.limb_mult) == 2 &&
+          std::fabs(dc.head_mult - 4.0f) < 1e-6f && std::fabs(dc.upper_mult - 1.0f) < 1e-6f && std::fabs(dc.limb_mult - 0.75f) < 1e-6f &&
+          shots_to_kill(dc.max_hp, ar.damage, dc.head_mult) == 2 && shots_to_kill(dc.max_hp, ar.damage, dc.limb_mult) == 8 &&
+          shots_to_kill(dc.max_hp, br.damage, dc.upper_mult) == 3 && shots_to_kill(dc.max_hp, br.damage, dc.limb_mult) == 4 &&
+          shots_to_kill(dc.max_hp, sg.damage, dc.upper_mult, sg.pellet_count) == 2 &&
+          shots_to_kill(dc.max_hp, sg.damage, dc.limb_mult, sg.pellet_count) == 2,
+          "Sniper buffed to 75 (zone mults unchanged): STK head/upper/limbs = sniper 1/2/2, auto 2/6/8, battle 1/3/4, shotgun (close, all pellets) 1/2/2");
 
     const Vec3 viewer{0.0f, 14.0f, 1.6f};
     const Vec3 fwd{0.0f, 1.0f, 0.0f};
@@ -1939,7 +2004,7 @@ static void test_range_weapons_ads_and_mouse() {
     for (int i = 0; i < 10; ++i) d.step(1.0f / 120.0f, viewer);
     const DummyShotResult s1 = d.apply_hit(d.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f), sn.damage, 2);
     const DummyShotResult s2 = d.apply_hit(d.raycast({0.0f, 14.0f, 1.30f}, fwd, 100.0f), sn.damage, 2);
-    CHECK(!s1.killed && std::fabs(s1.damage - 60.0f) < 1e-3f && s2.killed && d.stats.weapon_hits[2] == 2 &&
+    CHECK(!s1.killed && std::fabs(s1.damage - 75.0f) < 1e-3f && s2.killed && d.stats.weapon_hits[2] == 2 &&
           d.stats.weapon_kills[2] == 1 && d.stats.weapon_hits[0] == 0,
           "Dummy takes per-weapon damage (sniper body x2 = kill) and records hits/kills per weapon");
 
@@ -1957,7 +2022,7 @@ static void test_range_weapons_ads_and_mouse() {
     CHECK(std::fabs(StrafeDummyConfig{}.respawn_s - 1.2f) < 1e-4f && std::fabs(SandboxSettings{}.range_dummy_respawn_s - 1.2f) < 1e-4f,
           "Respawn delay defaults to the original 1.2 s");
 
-    // 3. Dummies across all rows, in lanes that never touch the classic targets
+    // 3. Dummies across all rows, in lanes with no static targets (rows are fully clear)
     const GymMap gym = GymMap::build();
     DummySquad sq{};
     sq.rebuild();
@@ -1970,7 +2035,7 @@ static void test_range_weapons_ads_and_mouse() {
     for (int row = 0; row < kDummyRows; ++row) {
         const float ry = 14.0f + static_cast<float>(kDummyDistancePresets[row]);
         for (int i = 0; i < kDummyMaxPerRow; ++i) {
-            const DummyLaneSlot sl = dummy_lane_slot(row, i, false);
+            const DummyLaneSlot sl = dummy_lane_slot(row, i);
             const float lo = sl.x - sl.half_width - 0.3f, hi = sl.x + sl.half_width + 0.3f;
             if (lo < -13.6f || hi > 13.6f) clear_ok = false; // inside the side walls
             for (const auto& t : gym.targets) {
@@ -1985,12 +2050,25 @@ static void test_range_weapons_ads_and_mouse() {
                 }
             }
             for (int j = i + 1; j < kDummyMaxPerRow; ++j) {
-                const DummyLaneSlot o = dummy_lane_slot(row, j, false);
+                const DummyLaneSlot o = dummy_lane_slot(row, j);
                 if (std::fabs(o.x - sl.x) < sl.half_width + o.half_width + 0.6f) clear_ok = false;
             }
         }
     }
-    CHECK(clear_ok, "Every dummy lane slot (3 per row) avoids the classic boxes, their 10 m sight-line shadows, the walls and the other slots");
+    CHECK(clear_ok, "Every dummy lane slot (3 per row) stays inside the walls and clear of the other slots");
+    bool rows_empty = true;
+    for (int row = 0; row < kDummyRows; ++row) {
+        const float ry = 14.0f + static_cast<float>(kDummyDistancePresets[row]);
+        for (const auto& t : gym.targets) {
+            // Any target must keep >= 1 m (Y) away from a row, including its full motion range
+            const float y_reach = std::fabs(t.move_axis.y) * t.move_amplitude + t.half_extents.y;
+            if (std::fabs(t.base_pos.y - ry) < y_reach + 1.0f) rows_empty = false;
+        }
+        bool wide = true;
+        for (int i = 0; i < kDummyMaxPerRow; ++i) wide = wide && dummy_lane_slot(row, i).half_width >= 3.5f;
+        rows_empty = rows_empty && wide;
+    }
+    CHECK(rows_empty, "No range target sits in (or moves through) a dummy row; every lane is >= 7 m wide");
     DummySquad fast{};
     fast.cfg.max_speed_mps = 9.0f;
     fast.per_row = 3;
@@ -2141,7 +2219,7 @@ static void test_advanced_trainer(const sb::GymMap& gym, sb::PhysicsWorld& physi
     CHECK(floor_hit.hit && floor_hit.normal.z > 0.99f && tp.position.y < -18.0f && std::fabs(tp.yaw_rad - kPi) < 0.01f,
           "AdvancedTrainer teleport sits on South Studio Wing floor facing -Y");
     // Verify classic Aiming Range targets at +Y remain intact
-    CHECK(gym.targets.size() >= 11 && gym.targets[0].base_pos.y > 20.0f,
+    CHECK(gym.targets.size() >= 3 && gym.targets[0].base_pos.y > 20.0f,
           "Classic Aiming Range (+Y) remains untouched alongside South Studio Wing");
 
     const Vec3 anchor_eye{tp.position.x, tp.position.y, tp.position.z + PhysicsWorld::kStandEyeHeight};
@@ -2614,6 +2692,428 @@ static void test_duel_arena(const sb::GymMap& gym, sb::PhysicsWorld& physics) {
     }
 }
 
+static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWorld* physics) {
+    using namespace sb;
+    // ---------------- 1. Clay disc trajectory ----------------
+    const Vec3 p0 = DiscThrower::launcher_pos(0);
+    const Vec3 v0 = DiscThrower::launch_velocity(0, 14.5f, 50.0f, 0.0f);
+    bool exact = true;
+    for (int i = 1; i <= 120; ++i) {
+        const float t = static_cast<float>(i) / 60.0f;
+        const Vec3 p = DiscThrower::ballistic_position(p0, v0, 9.81f, t);
+        const float ez = p0.z + v0.z * t - 0.5f * 9.81f * t * t;
+        if (std::fabs(p.z - ez) > 1e-4f || std::fabs(p.x - (p0.x + v0.x * t)) > 1e-4f) exact = false;
+    }
+    const float apex = DiscThrower::apex_z(p0, v0, 9.81f);
+    const float t_apex = v0.z / 9.81f;
+    CHECK(exact && std::fabs(DiscThrower::ballistic_position(p0, v0, 9.81f, t_apex).z - apex) < 1e-3f &&
+          std::fabs(length(v0) - 14.5f) < 1e-3f && std::fabs(std::atan2(v0.z, v0.x) * kRadToDeg - 50.0f) < 0.01f,
+          "Disc flies an exact parabola: x = x0 + vx t, z = z0 + vz t - g t^2 / 2, apex at vz / g");
+    const Vec3 v1 = DiscThrower::launch_velocity(1, 14.5f, 50.0f, 0.0f);
+    CHECK(v0.x > 0.0f && v1.x < 0.0f && DiscThrower::launcher_pos(0).x < 0.0f && DiscThrower::launcher_pos(1).x > 0.0f,
+          "Left launcher throws toward +X, right launcher toward -X (across the range)");
+
+    // ---------------- 2. Simulation: launches, out-of-play misses, relaunch, alternate sides ----------------
+    DiscThrower th{};
+    th.cfg.launchers = DiscLaunchers::Near;
+    th.reset();
+    constexpr float dt = 1.0f / 120.0f;
+    float min_z = 1e9f, max_abs_x = 0.0f, min_y = 1e9f, max_y = -1e9f;
+    int sides_seen[2] = {0, 0};
+    int last_side = -1;
+    bool alternated = true;
+    uint32_t last_serial = 0;
+    for (int i = 0; i < static_cast<int>(30.0f / dt); ++i) {
+        th.step(dt);
+        for (const auto& d : th.discs()) {
+            min_z = std::min(min_z, d.pos.z - th.cfg.radius);
+            max_abs_x = std::max(max_abs_x, std::fabs(d.pos.x) + th.cfg.radius);
+            min_y = std::min(min_y, d.pos.y);
+            max_y = std::max(max_y, d.pos.y);
+            if (d.serial != last_serial) {
+                if (last_side >= 0 && d.side == last_side) alternated = false;
+                last_side = d.side;
+                last_serial = d.serial;
+                sides_seen[d.side]++;
+            }
+        }
+    }
+    CHECK(th.stats.launched >= 8 && th.stats.misses >= th.stats.launched - 1 && th.stats.hits == 0,
+          "Unshot discs keep launching: every miss falls out of play and a new disc relaunches (>= 8 in 30 s)");
+    CHECK(alternated && sides_seen[0] > 0 && sides_seen[1] > 0, "Near pair: discs alternate between the left and right launchers");
+    CHECK(min_z > kDummyMaxReachZ + 0.1f && min_z >= kDiscMinPlayZ - th.cfg.radius - 1e-3f,
+          "Disc arcs never reach dummy height: lowest disc edge stays above the tallest dummy point (jump + HP bar)");
+    CHECK(max_abs_x <= 13.65f + 1e-3f && min_y > 24.0f + 1.0f && max_y < 39.0f - 1.0f,
+          "Near-pair arcs stay inside the side walls and between the 10 m and 25 m dummy rows (Y 24 / 39)");
+
+    // Far launcher pair: behind the 50 m row, higher, throwing across and toward the shooter
+    const Vec3 fl = DiscThrower::launcher_pos(2), fr = DiscThrower::launcher_pos(3);
+    const Vec3 fv = DiscThrower::launch_velocity(2, 14.5f, 50.0f, 0.0f);
+    const Vec3 fv_r = DiscThrower::launch_velocity(3, 14.5f, 50.0f, 0.0f);
+    CHECK(fl.x < 0.0f && fr.x > 0.0f && fl.y > 64.0f + 5.0f && fl.y < 75.5f && fl.z > kDiscLauncherZ + 2.0f &&
+          fv.x > 0.0f && fv_r.x < 0.0f && fv.y < 0.0f && fv_r.y < 0.0f,
+          "Far launchers sit high on the backstop behind the 50 m row and throw across and toward the shooter");
+    DiscThrower both{};
+    both.reset(); // default launcher set = Both
+    std::vector<int> order_seen;
+    uint32_t both_serial = 0;
+    float far_min_z = 1e9f, far_max_abs_x = 0.0f, far_min_y = 1e9f, far_max_y = -1e9f;
+    int far_count = 0;
+    for (int i = 0; i < static_cast<int>(40.0f / dt); ++i) {
+        both.step(dt);
+        for (const auto& d : both.discs()) {
+            if (d.serial != both_serial) {
+                both_serial = d.serial;
+                order_seen.push_back(d.launcher);
+            }
+            if (DiscThrower::launcher_is_far(d.launcher)) {
+                far_count++;
+                far_min_z = std::min(far_min_z, d.pos.z - both.cfg.radius);
+                far_max_abs_x = std::max(far_max_abs_x, std::fabs(d.pos.x) + both.cfg.radius);
+                far_min_y = std::min(far_min_y, d.pos.y);
+                far_max_y = std::max(far_max_y, d.pos.y);
+            }
+        }
+    }
+    bool order_ok = order_seen.size() >= 8;
+    const int expect[4] = {0, 3, 1, 2};
+    for (size_t k = 0; k < order_seen.size() && order_ok; ++k) order_ok = order_seen[k] == expect[k % 4];
+    CHECK(both.cfg.launchers == DiscLaunchers::Both && order_ok,
+          "Both launcher sets (default): near and far alternate, each pair alternating sides (NL, FR, NR, FL, ...)");
+    CHECK(far_count > 0 && far_min_z > kDummyMaxReachZ + 0.1f && far_max_abs_x <= 13.65f + 1e-3f &&
+          far_max_y <= 75.0f && far_min_y < 64.0f,
+          "Far-pair arcs cross over the 50 m row toward the shooter, stay inside the walls and never reach dummy height");
+    DiscThrower far_only{};
+    far_only.cfg.launchers = DiscLaunchers::Far;
+    far_only.reset();
+    bool only_far = true;
+    int far_launched = 0;
+    for (int i = 0; i < static_cast<int>(20.0f / dt); ++i) {
+        far_only.step(dt);
+        for (const auto& d : far_only.discs()) only_far = only_far && DiscThrower::launcher_is_far(d.launcher);
+        far_launched = far_only.stats.launched;
+    }
+    CHECK(only_far && far_launched >= 4, "Launcher set Far throws only from the far pair");
+
+    // Max-radius / max-spread config still never dips toward the dummies
+    DiscThrower wild{};
+    wild.cfg.radius = 0.80f;
+    wild.cfg.gravity = 25.0f;
+    wild.cfg.launch_speed = 30.0f;
+    wild.cfg.launch_angle_deg = 15.0f;
+    wild.cfg.angle_spread_deg = 20.0f;
+    wild.cfg.heading_spread_deg = 25.0f;
+    wild.cfg.max_in_flight = 3;
+    wild.cfg.launch_interval_s = 0.2f;
+    wild.reset();
+    float wild_min_z = 1e9f;
+    for (int i = 0; i < static_cast<int>(20.0f / dt); ++i) {
+        wild.step(dt);
+        for (const auto& d : wild.discs()) wild_min_z = std::min(wild_min_z, d.pos.z - wild.cfg.radius);
+    }
+    CHECK(wild_min_z > kDummyMaxReachZ - 0.01f && wild.stats.launched > 10,
+          "Extreme slider settings (0.8 m radius, 3 in flight, flat fast throws) still stay above the dummy plane");
+
+    // ---------------- 3. HP (same as the dummies) -> chip -> break -> delayed relaunch ----------------
+    DiscThrower hb{};
+    hb.cfg.launchers = DiscLaunchers::Near;
+    hb.reset();
+    while (hb.discs().empty()) hb.step(dt);
+    for (int i = 0; i < 40; ++i) hb.step(dt); // let it climb
+    const ClayDisc target = hb.discs().front();
+    const Vec3 eye{0.0f, 14.0f, 1.62f};
+    const Vec3 aim = normalize(target.pos - eye);
+    const DiscHit dh = hb.raycast(eye, aim, 180.0f);
+    const DiscHit miss = hb.raycast(eye, normalize(target.pos + Vec3{0.0f, 0.0f, hb.cfg.radius * 1.6f} - eye), 180.0f);
+    const DiscHit blocked = hb.raycast(eye, aim, length(target.pos - eye) - 1.0f);
+    CHECK(dh.hit && dh.index == 0 && std::fabs(dh.distance - (length(target.pos - eye) - hb.cfg.radius)) < 0.02f &&
+          !miss.hit && !blocked.hit,
+          "Disc raycast: hits the facing disc at radius distance, misses just above it, respects a nearer world hit");
+    CHECK(std::fabs(kDiscDefaultHp - 75.0f) < 1e-6f && std::fabs(DiscConfig{}.max_hp - kDiscDefaultHp) < 1e-6f &&
+          std::fabs(SandboxSettings{}.range_disc_hp - kDiscDefaultHp) < 1e-6f &&
+          std::fabs(target.max_hp - 75.0f) < 1e-6f && std::fabs(target.hp - target.max_hp) < 1e-6f,
+          "Discs launch with their own Disc HP (kDiscDefaultHp = 75, not linked to the dummies' HP)");
+    const float battle_dmg = weapon_damage_at_distance(weapon_defaults(WeaponId::BattleRifle), dh.distance) * StrafeDummyConfig{}.upper_mult;
+    const DiscDamageResult chip = hb.damage_disc(dh.index, battle_dmg, eye, dh.point);
+    CHECK(chip.valid && !chip.broke && std::fabs(chip.damage - 36.0f) < 1e-3f && std::fabs(chip.hp_left - 39.0f) < 1e-3f &&
+          hb.discs().size() == 1 && hb.discs().front().hit_flash > 0.0f && hb.shards().size() == 3 &&
+          hb.stats.hits == 1 && hb.stats.breaks == 0,
+          "Non-lethal battle-rifle hit: Disc -36 HP (39 left), it keeps flying with a tint flash + 3 chips, counted as a hit not a break");
+    std::vector<RenderDisc> rdiscs;
+    std::vector<RenderBox> rboxes;
+    hb.append_render(rdiscs, rboxes, eye);
+    CHECK(rdiscs.size() >= 2 && rdiscs[0].emissive > 0.2f && rboxes.size() >= 2 + 3,
+          "A damaged disc renders flashed, with a spark puff and a floating HP bar (bg + fill)");
+    const DiscDamageResult chip2 = hb.damage_disc(0, battle_dmg, eye, dh.point);
+    const DiscDamageResult kill = hb.damage_disc(0, battle_dmg, eye, dh.point);
+    CHECK(chip2.valid && !chip2.broke && std::fabs(chip2.hp_left - 3.0f) < 1e-3f &&
+          kill.valid && kill.broke && kill.hits == 3 && hb.discs().empty() && hb.stats.hits == 3 && hb.stats.breaks == 1 &&
+          hb.stats.streak == 1 && hb.shards().size() >= 10 && hb.stats.last_break_air_s > 0.3f && hb.stats.last_break_dist_m > 10.0f,
+          "Battle rifle vs 75 HP: 39 -> 3 left, the third hit empties the HP: the disc shatters (10 shards + flash) and counts a break");
+    {
+        DiscThrower sn{};
+        sn.cfg.launchers = DiscLaunchers::Near;
+        sn.reset();
+        while (sn.discs().empty()) sn.step(dt);
+        const DiscDamageResult one_shot = sn.damage_disc(0, weapon_defaults(WeaponId::Sniper).damage, eye, sn.discs().front().pos);
+        DiscThrower ar{};
+        ar.cfg.launchers = DiscLaunchers::Near;
+        ar.reset();
+        while (ar.discs().empty()) ar.step(dt);
+        int ar_hits = 0;
+        while (!ar.discs().empty() && ar_hits < 10) {
+            ar.damage_disc(0, weapon_defaults(WeaponId::AutoRifle).damage, eye, ar.discs().front().pos);
+            ar_hits++;
+        }
+        CHECK(one_shot.broke && one_shot.hits == 1 && ar_hits == 5,
+              "75 HP discs: sniper (75) breaks one in a single hit, auto rifle (18) takes 5 hits");
+    }
+    float relaunch_t = 0.0f;
+    const int launched_before = hb.stats.launched;
+    while (hb.stats.launched == launched_before && relaunch_t < 5.0f) {
+        hb.step(dt);
+        relaunch_t += dt;
+    }
+    CHECK(hb.stats.launched == launched_before + 1 && relaunch_t >= hb.cfg.relaunch_delay_s - 1e-3f &&
+          relaunch_t <= std::max(hb.cfg.relaunch_delay_s, hb.cfg.launch_interval_s) + 0.05f,
+          "After a break the next disc launches after the relaunch delay (not instantly, not stalled)");
+    bool shards_high = true;
+    for (int i = 0; i < 120; ++i) {
+        hb.step(dt);
+        for (const auto& sh : hb.shards()) shards_high = shards_high && sh.pos.z >= kDummyMaxReachZ;
+    }
+    CHECK(shards_high && hb.shards().empty(), "Shard debris is short-lived and retired before it could reach dummy height");
+
+    // One-hit mode (max_hp <= 0) and a damaged disc that lands = miss
+    DiscThrower one{};
+    one.cfg.launchers = DiscLaunchers::Near;
+    one.cfg.max_hp = 0.0f;
+    one.reset();
+    while (one.discs().empty()) one.step(dt);
+    const DiscDamageResult one_hit = one.damage_disc(0, 1.0f, eye, one.discs().front().pos);
+    DiscThrower dmg_miss{};
+    dmg_miss.cfg.launchers = DiscLaunchers::Near;
+    dmg_miss.reset();
+    while (dmg_miss.discs().empty()) dmg_miss.step(dt);
+    dmg_miss.damage_disc(0, 20.0f, eye, dmg_miss.discs().front().pos);
+    while (!dmg_miss.discs().empty()) dmg_miss.step(dt);
+    CHECK(one_hit.broke && one.stats.breaks == 1 && dmg_miss.stats.hits == 1 && dmg_miss.stats.breaks == 0 &&
+          dmg_miss.stats.misses == 1 && dmg_miss.stats.streak == 0 && dmg_miss.stats.break_pct() == 0.0f,
+          "Disc HP <= 0 = break on the first hit; a damaged disc that falls out of play unbroken counts as a miss");
+
+    // Disc size: hitbox, visual and shatter all scale with the radius
+    auto size_probe = [&](float radius, float& hit_gap, float& vis_r, float& shard_max) {
+        DiscThrower z{};
+        z.cfg.launchers = DiscLaunchers::Near;
+        z.cfg.radius = radius;
+        z.reset();
+        while (z.discs().empty()) z.step(dt);
+        for (int i = 0; i < 30; ++i) z.step(dt);
+        const Vec3 c = z.discs().front().pos;
+        const DiscHit h = z.raycast(eye, normalize(c - eye), 180.0f);
+        hit_gap = length(c - eye) - h.distance;
+        std::vector<RenderDisc> rd;
+        std::vector<RenderBox> rb;
+        z.append_render(rd, rb, eye);
+        vis_r = rd.empty() ? 0.0f : rd[0].radius;
+        z.break_disc(0, eye);
+        shard_max = 0.0f;
+        for (const auto& sh : z.shards()) shard_max = std::max(shard_max, sh.half.x);
+    };
+    float g_small = 0, v_small = 0, s_small = 0, g_big = 0, v_big = 0, s_big = 0;
+    size_probe(kDiscMinRadius, g_small, v_small, s_small);
+    size_probe(kDiscMaxRadius, g_big, v_big, s_big);
+    CHECK(std::fabs(g_small - kDiscMinRadius) < 0.01f && std::fabs(g_big - kDiscMaxRadius) < 0.01f &&
+          std::fabs(v_small - kDiscMinRadius) < 1e-4f && std::fabs(v_big - kDiscMaxRadius) < 1e-4f &&
+          s_big > s_small * 4.0f && kDiscMinRadius <= 0.10f && kDiscMaxRadius >= 0.80f,
+          "Disc size (0.10-0.80 m radius) scales the hitbox, the rendered disc and the shatter shards together");
+
+    DiscThrower off{};
+    off.cfg.enabled = false;
+    off.reset();
+    for (int i = 0; i < 600; ++i) off.step(dt);
+    CHECK(off.stats.launched == 0 && off.discs().empty(), "Disabled disc launchers throw nothing");
+
+    // ---------------- 4. Dummies move freely; discs never overlap their hitboxes ----------------
+    DummySquad sq{};
+    sq.per_row = 3;
+    sq.cfg.max_speed_mps = 7.0f;
+    sq.cfg.jump = true;
+    sq.rebuild();
+    DiscThrower many{};
+    many.cfg.max_in_flight = 3;
+    many.cfg.launch_interval_s = 0.4f;
+    many.reset();
+    bool disjoint = true;
+    float lane_span_seen = 0.0f;
+    float min_x[kDummyRows * kDummyMaxPerRow], max_x[kDummyRows * kDummyMaxPerRow];
+    for (int i = 0; i < kDummyRows * kDummyMaxPerRow; ++i) { min_x[i] = 1e9f; max_x[i] = -1e9f; }
+    const Vec3 viewer{0.0f, 14.0f, 1.62f};
+    for (int f = 0; f < static_cast<int>(20.0f / dt); ++f) {
+        sq.step(dt, viewer);
+        many.step(dt);
+        for (size_t di = 0; di < sq.dummies.size(); ++di) {
+            const StrafeDummy& d = sq.dummies[di];
+            min_x[di] = std::min(min_x[di], d.feet_pos().x);
+            max_x[di] = std::max(max_x[di], d.feet_pos().x);
+            for (int part = 0; part < static_cast<int>(dummy_parts().size()); ++part) {
+                Vec3 c{}, h{};
+                d.part_world_box(part, c, h);
+                for (const auto& disc : many.discs()) {
+                    const float r = many.cfg.radius + std::max(h.x, h.y) * 1.5f;
+                    if (std::fabs(disc.pos.x - c.x) < r && std::fabs(disc.pos.y - c.y) < r &&
+                        disc.pos.z - many.cfg.radius < c.z + h.z) disjoint = false;
+                }
+            }
+        }
+    }
+    for (size_t di = 0; di < sq.dummies.size(); ++di) lane_span_seen = std::max(lane_span_seen, max_x[di] - min_x[di]);
+    CHECK(disjoint, "20 s of 9 jump-strafing dummies + 3 discs in flight: discs never overlap any dummy hitbox");
+    CHECK(lane_span_seen > 4.0f, "Dummies use their full-width lanes (> 4 m of strafe travel observed)");
+    if (physics) {
+        // Nothing static stands in the rows between the walls at dummy height: sweep rays along each row
+        bool row_clear = true;
+        for (int row = 0; row < kDummyRows; ++row) {
+            const float ry = 14.0f + static_cast<float>(kDummyDistancePresets[row]);
+            for (float z : {0.3f, 1.0f, 1.7f, 2.4f}) {
+                const RaycastHit h = physics->raycast_hitscan({-13.0f, ry, z}, {1.0f, 0.0f, 0.0f}, 26.0f, gym.targets);
+                if (h.hit) row_clear = false;
+            }
+        }
+        CHECK(row_clear, "Rays along each dummy row (10 / 25 / 50 m) from wall to wall hit nothing up to 2.4 m");
+    }
+
+    // ---------------- 5. Sniper bolt cycle timing == fire cooldown ----------------
+    const WeaponStats sn = weapon_defaults(WeaponId::Sniper);
+    CHECK(sn.bolt_action && !weapon_defaults(WeaponId::AutoRifle).bolt_action && std::fabs(sn.rpm - 60.0f) < 1e-3f &&
+          std::fabs(sn.damage - 75.0f) < 1e-3f,
+          "Only the sniper is bolt-action; its fire rate stays 60 RPM, base damage is the buffed 75");
+    const BoltPose locked = bolt_cycle_pose(1.0f);
+    const BoltPose mid_pull = bolt_cycle_pose(0.5f * (kBoltLiftEnd + kBoltPullEnd));
+    const BoltPose lifted = bolt_cycle_pose(kBoltLiftEnd);
+    const BoltPose pushing = bolt_cycle_pose(0.5f * (kBoltPullEnd + kBoltPushEnd));
+    const BoltPose late = bolt_cycle_pose(0.999f);
+    CHECK(locked.phase == BoltPhase::Locked && locked.lift == 0.0f && locked.travel == 0.0f &&
+          bolt_cycle_pose(0.05f).phase == BoltPhase::Settle && mid_pull.phase == BoltPhase::Pull &&
+          mid_pull.lift == 1.0f && mid_pull.travel > 0.3f && lifted.lift > 0.99f && pushing.phase == BoltPhase::Push &&
+          late.phase == BoltPhase::Lock && late.travel == 0.0f && late.lift < 0.01f,
+          "Bolt pose: settle -> lift -> pull back -> push forward -> lock down, fully closed at progress 1");
+
+    for (float fdt : {1.0f / 60.0f, 1.0f / 144.0f, 0.013f}) {
+        // Run A: press once, then never again; find the frame the tracker reports "ready"
+        WeaponFireController wf{};
+        wf.auto_fire = sn.auto_fire;
+        wf.fire_rpm = sn.rpm;
+        BoltCycleTracker bt{};
+        int ready_frame = -1;
+        bool phases_in_order = true;
+        int last_phase = 0;
+        bool lift_seen = false, pull_seen = false, push_seen = false, lock_seen = false;
+        for (int f = 0; f < 400 && ready_frame < 0; ++f) {
+            wf.update(fdt, true, f == 0, f == 0);
+            const BoltCycleTracker::Events ev = bt.update(wf.cooldown_sec, wf.shot_interval_sec(), fdt);
+            if (ev.ready) ready_frame = f;
+            if (ev.phase_changed && !ev.ready) {
+                const int ph = static_cast<int>(ev.phase);
+                if (ph < last_phase) phases_in_order = false;
+                last_phase = ph;
+                lift_seen |= ev.phase == BoltPhase::Lift;
+                pull_seen |= ev.phase == BoltPhase::Pull;
+                push_seen |= ev.phase == BoltPhase::Push;
+                lock_seen |= ev.phase == BoltPhase::Lock;
+            }
+        }
+        // Run B: spam the trigger every frame; find the frame of the second shot
+        WeaponFireController wf2{};
+        wf2.auto_fire = sn.auto_fire;
+        wf2.fire_rpm = sn.rpm;
+        int shot_count = 0, second_shot = -1;
+        for (int f = 0; f < 400 && second_shot < 0; ++f) {
+            shot_count += wf2.update(fdt, true, true, true);
+            if (shot_count >= 2) second_shot = f;
+        }
+        char msg[192];
+        std::snprintf(msg, sizeof(msg),
+                      "Bolt locks (ready cue) on the exact frame the next sniper shot is allowed (dt %.4f: ready f%d, 2nd shot f%d)",
+                      fdt, ready_frame, second_shot);
+        CHECK(ready_frame > 0 && ready_frame == second_shot && bt.ready_cue() > 0.9f && !bt.cycling, msg);
+        CHECK(phases_in_order && lift_seen && pull_seen && push_seen && lock_seen,
+              "Bolt phases fire in order during the cooldown: lift, pull, push, lock");
+    }
+    // Ready cue fades out; a weapon swap (reset) never fakes a ready event
+    BoltCycleTracker bt{};
+    WeaponFireController wf{};
+    wf.auto_fire = false;
+    wf.fire_rpm = 60.0f;
+    wf.update(1.0f / 60.0f, true, true, true);
+    bt.update(wf.cooldown_sec, wf.shot_interval_sec(), 1.0f / 60.0f);
+    wf.reset();
+    bt.reset();
+    const BoltCycleTracker::Events after_reset = bt.update(wf.cooldown_sec, wf.shot_interval_sec(), 1.0f / 60.0f);
+    float cue_t = 0.0f;
+    BoltCycleTracker bt2{};
+    bt2.ready_cue_s = kBoltReadyCueS;
+    while (bt2.ready_cue() > 0.0f && cue_t < 1.0f) {
+        bt2.update(0.0f, 1.0f, 1.0f / 60.0f);
+        cue_t += 1.0f / 60.0f;
+    }
+    CHECK(!after_reset.ready && !bt.cycling && cue_t <= kBoltReadyCueS + 0.02f,
+          "Ready cue lasts ~0.24 s; resetting (weapon swap) never fires a spurious ready cue");
+
+    // Audio: new bolt / disc voices render finite, non-silent samples
+    WeaponAudioSynth synth{};
+    synth.trigger_bolt_mech(1);
+    synth.trigger_bolt_mech(2);
+    synth.trigger_bolt_ready();
+    synth.trigger_disc_break();
+    std::vector<float> buf(4800 * 2);
+    synth.render_stereo(buf.data(), 4800);
+    float peak = 0.0f;
+    bool finite = true;
+    for (float v : buf) {
+        finite = finite && std::isfinite(v) && std::fabs(v) <= 1.0f;
+        peak = std::max(peak, std::fabs(v));
+    }
+    CHECK(finite && peak > 0.05f, "Bolt click / ready click / disc shatter audio renders finite, audible samples");
+
+    // Settings round trip for the disc tunables
+    SandboxSettings ds{};
+    ds.range_discs_enabled = false;
+    ds.range_disc_speed = 17.5f;
+    ds.range_disc_gravity = 6.0f;
+    ds.range_disc_radius = 0.45f;
+    ds.range_disc_max_in_flight = 2;
+    ds.range_disc_alternate = false;
+    ds.range_disc_launchers = 1;
+    ds.range_disc_hp = 120.0f;
+    SandboxSettings dr{};
+    const bool ok = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(ds), dr);
+    CHECK(ok && !dr.range_discs_enabled && std::fabs(dr.range_disc_speed - 17.5f) < 1e-3f &&
+          std::fabs(dr.range_disc_gravity - 6.0f) < 1e-3f && std::fabs(dr.range_disc_radius - 0.45f) < 1e-3f &&
+          dr.range_disc_max_in_flight == 2 && !dr.range_disc_alternate && dr.range_disc_launchers == 1 &&
+          std::fabs(dr.range_disc_hp - 120.0f) < 1e-3f &&
+          SandboxSettings{}.range_disc_launchers == 2 &&
+          std::fabs(SandboxSettings{}.range_disc_speed - kDiscDefaultLaunchSpeed) < 1e-4f &&
+          std::fabs(SandboxSettings{}.range_disc_radius - kDiscDefaultRadius) < 1e-4f,
+          "Clay disc tunables persist through the settings ini (defaults match range_discs.h constants)");
+
+    // Settings revision 2: old-default values in an older ini move to the new defaults; player choices stay
+    {
+        SandboxSettings old_defaults{}, old_custom{}, new_kept{};
+        deserialize_sandbox_settings_ini("[aim_range]\nrange_disc_hp=50\n[weapons]\nsniper_damage=60\n", old_defaults);
+        deserialize_sandbox_settings_ini("[aim_range]\nrange_disc_hp=120\n[weapons]\nsniper_damage=90\n", old_custom);
+        deserialize_sandbox_settings_ini("settings_rev=2\n[aim_range]\nrange_disc_hp=50\n[weapons]\nsniper_damage=60\n", new_kept);
+        const int si = static_cast<int>(WeaponId::Sniper);
+        const std::string ser = serialize_sandbox_settings_ini(SandboxSettings{});
+        CHECK(std::fabs(old_defaults.range_disc_hp - 75.0f) < 1e-3f && std::fabs(old_defaults.weapon_damage[si] - 75.0f) < 1e-3f &&
+              std::fabs(old_custom.range_disc_hp - 120.0f) < 1e-3f && std::fabs(old_custom.weapon_damage[si] - 90.0f) < 1e-3f &&
+              std::fabs(new_kept.range_disc_hp - 50.0f) < 1e-3f && std::fabs(new_kept.weapon_damage[si] - 60.0f) < 1e-3f &&
+              ser.find("settings_rev=2") != std::string::npos &&
+              std::fabs(SandboxSettings{}.weapon_damage[si] - weapon_defaults(WeaponId::Sniper).damage) < 1e-6f,
+              "Older ini: old defaults (Disc HP 50, sniper 60) move to 75 / 75; custom values and rev-2 saves are kept");
+    }
+}
+
 int main() {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
@@ -2633,6 +3133,7 @@ int main() {
     test_range_strafe_dummy();
     test_range_drills();
     test_range_weapons_ads_and_mouse();
+    test_range_discs_and_bolt_cycle(gym, phys_ok ? &physics : nullptr);
     if (phys_ok) {
         test_advanced_trainer(gym, physics);
         test_duel_arena(gym, physics);
