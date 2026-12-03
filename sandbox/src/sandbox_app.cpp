@@ -808,7 +808,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
 
     reticle.style             = static_cast<ReticleStyle>(std::clamp(s.reticle_style, 0, static_cast<int>(ReticleStyle::Count) - 1));
     reticle.arm_size          = std::clamp(s.reticle_arm_size, 2.0f, 32.0f);
-    reticle.gap               = std::clamp(s.reticle_gap, 0.0f, 20.0f);
+    reticle.gap               = std::clamp(s.reticle_gap, 0.0f, 100.0f);
     reticle.thickness         = std::clamp(s.reticle_thickness, 1.0f, 6.0f);
     reticle.dot_size          = std::clamp(s.reticle_dot_size, 0.0f, 8.0f);
     reticle.outline           = s.reticle_outline;

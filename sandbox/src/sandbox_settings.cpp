@@ -311,7 +311,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "fpv_audio_muted")           { s.fpv_audio_muted = parse_bool(val, s.fpv_audio_muted); parsed_keys++; }
         else if (key == "reticle_style")             { s.reticle_style = parse_int(val, s.reticle_style, 0, static_cast<int>(ReticleStyle::Count) - 1); parsed_keys++; }
         else if (key == "reticle_arm_size")          { s.reticle_arm_size = parse_float(val, s.reticle_arm_size, 2.0f, 32.0f); parsed_keys++; }
-        else if (key == "reticle_gap")               { s.reticle_gap = parse_float(val, s.reticle_gap, 0.0f, 20.0f); parsed_keys++; }
+        else if (key == "reticle_gap")               { s.reticle_gap = parse_float(val, s.reticle_gap, 0.0f, 100.0f); parsed_keys++; }
         else if (key == "reticle_thickness")         { s.reticle_thickness = parse_float(val, s.reticle_thickness, 1.0f, 6.0f); parsed_keys++; }
         else if (key == "reticle_dot_size")          { s.reticle_dot_size = parse_float(val, s.reticle_dot_size, 0.0f, 8.0f); parsed_keys++; }
         else if (key == "reticle_outline")           { s.reticle_outline = parse_bool(val, s.reticle_outline); parsed_keys++; }

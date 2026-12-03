@@ -173,7 +173,7 @@ static void draw_reticle_shape(ImDrawList* dl, float rx, float ry, const Reticle
     const ImU32 out_col = IM_COL32(0, 0, 0, a_out);
 
     const float arm  = std::clamp(rc.arm_size, 2.0f, 32.0f);
-    const float gap  = std::clamp(rc.gap, 0.0f, 20.0f);
+    const float gap  = std::clamp(rc.gap, 0.0f, 100.0f);
     const float ht   = std::clamp(rc.thickness, 1.0f, 6.0f) * 0.5f;
     const float ot   = rc.outline ? std::clamp(rc.outline_thickness, 0.5f, 4.0f) : 0.0f;
     const float dotr = std::clamp(rc.dot_size, 0.0f, 8.0f);
@@ -1765,7 +1765,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::ColorEdit3("Reticle Color", rc.color);
                 ImGui::SliderFloat("Reticle Opacity", &rc.opacity, 0.10f, 1.00f, "%.2f");
                 ImGui::SliderFloat("Arm / Circle Size", &rc.arm_size, 2.0f, 32.0f, "%.1f px");
-                ImGui::SliderFloat("Center Gap", &rc.gap, 0.0f, 20.0f, "%.1f px");
+                ImGui::SliderFloat("Center Gap", &rc.gap, 0.0f, 100.0f, "%.1f px");
                 ImGui::SliderFloat("Stroke Thickness", &rc.thickness, 1.0f, 6.0f, "%.1f px");
                 ImGui::SliderFloat("Center Dot Size", &rc.dot_size, 0.0f, 8.0f, "%.1f px");
                 ImGui::Checkbox("Dark Outline", &rc.outline);
