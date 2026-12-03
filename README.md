@@ -2,6 +2,19 @@
 
 Engine-agnostic gameplay mod cores and porting blueprints designed to be dropped into or ported across any game or engine (C/C++ decomps, Rust recomps, Unity/BepInEx, Unreal/UE4SS, native DLL mod loaders, etc.).
 
+## Download the sandbox
+
+Try every module in the **Testing Sandbox** (firing range, aim trainer, FPV drone). These links always point at the newest build:
+
+| Platform | Download | Notes |
+| :--- | :--- | :--- |
+| **Windows 10/11 x64** | [portable-mods-sandbox-windows-x64.zip](https://github.com/Kabosune/portable-mods/releases/download/sandbox-latest/portable-mods-sandbox-windows-x64.zip) | Unzip and run `portable_mods_sandbox.exe` (keep `libfpv.dll` next to it). The build is unsigned, so SmartScreen may ask: **More info -> Run anyway**. |
+| **Android (arm64-v8a)** | [app-debug.apk](https://github.com/Kabosune/portable-mods/releases/download/sandbox-latest/app-debug.apk) | Open the APK on your phone to install (allow **Install unknown apps** if prompted). |
+
+<!-- Maintainers: when publishing a new sandbox-preview-N, also refresh the rolling release: `gh release upload sandbox-latest app-debug.apk portable-mods-sandbox-windows-x64.zip --clobber` and update its "Currently mirrors" line with `gh release edit sandbox-latest --notes-file ...`. Keep sandbox-latest marked Latest (previews stay pre-releases). -->
+
+Release notes and older builds: [all sandbox releases](https://github.com/Kabosune/portable-mods/releases). Build from source: [sandbox/README.md](sandbox/README.md).
+
 ## Modules
 
 | Module | Core | Summary | Porting Blueprint |
