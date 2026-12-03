@@ -153,6 +153,8 @@ struct SandboxApp {
     bool              fa_force_original_aim = true;  // Default ON (saved); L1 toggles it in play
     fa_toggle_button_t fa_toggle_btn{};               // L1 rising-edge tracker
     float             fa_toggle_toast_timer = 0.0f;   // HUD toast after an L1 toggle (s)
+    float             gyro_toggle_toast_timer = 0.0f; // Gyro ON/OFF notice after a Toggle-mode flip (s)
+    int               gyro_toggle_toast_prev  = -1;   // last seen toggle state (-1 = not in Toggle mode)
 
     // Controller trackpad aim (mods/trackpad-aim; live cfg in input.trackpad().cfg)
     bool              trackpad_accel_on     = true;

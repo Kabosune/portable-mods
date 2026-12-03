@@ -1811,6 +1811,11 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
                                    ? (gyro_toggle_on ? "Gyro ON" : "Gyro OFF")
                                    : "Gyro";
         touch.set_gyro_pill(show_gyro_pill, gyro_toggle_on, gyro_lbl);
+        // Gyro ON/OFF notice pops up on each Toggle-mode flip, then fades (see toggle_toast_step)
+        const bool toggle_mode = !fpv_mode && gyro_aim_active() &&
+                                 wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE;
+        toggle_toast_step(gyro_toggle_toast_prev, toggle_mode ? (gyro_toggle_on ? 1 : 0) : -1,
+                          gyro_toggle_toast_timer, dt);
     }
     TouchFrameOutput touch_out{};
     if (touch_controls_enabled) {
@@ -1918,7 +1923,7 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         if (fa_toggle_button_step(&fa_toggle_btn, input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) ? 1 : 0,
                                   (routing.allow_gamepad && !fpv_mode && l1_free) ? 1 : 0, &force)) {
             fa_force_original_aim = force != 0;
-            fa_toggle_toast_timer = 1.6f;
+            fa_toggle_toast_timer = kToggleToastTotalS;
         }
         fa_toggle_toast_timer = std::max(0.0f, fa_toggle_toast_timer - dt);
     }

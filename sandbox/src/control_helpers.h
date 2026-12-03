@@ -97,6 +97,31 @@ inline bool gyro_aim_allowed(int gyro_mode, bool controller_gyro, bool device_gy
     return device_gyro && phone_gyro_enabled;
 }
 
+// One-shot HUD toggle notice (gyro toggle, L1 Force Original Aim): pops up at full alpha, holds, then fades.
+// The timer counts the seconds left; a new toggle restarts it from the top.
+inline constexpr float kToggleToastHoldS = 1.5f;
+inline constexpr float kToggleToastFadeS = 0.5f;
+inline constexpr float kToggleToastTotalS = kToggleToastHoldS + kToggleToastFadeS;
+
+inline float toggle_toast_alpha(float remaining_s) {
+    if (remaining_s <= 0.0f) return 0.0f;
+    return std::clamp(remaining_s / kToggleToastFadeS, 0.0f, 1.0f);
+}
+
+// Restarts the toast when a watched on/off state flips (state 0/1), else counts it down. A state of -1 means
+// "not shown" (e.g. gyro not in Toggle mode): it clears the toast, and the next real state is taken silently,
+// so switching modes or launching never pops a notice by itself.
+inline void toggle_toast_step(int& prev_state, int state, float& remaining_s, float dt) {
+    if (state < 0) {
+        remaining_s = 0.0f;
+    } else if (prev_state >= 0 && state != prev_state) {
+        remaining_s = kToggleToastTotalS;
+    } else {
+        remaining_s = std::max(0.0f, remaining_s - dt);
+    }
+    prev_state = state;
+}
+
 // "Reset Gyro Tuning": core defaults (keeps mode) + per-device default space
 inline void reset_sandbox_gyro_tuning(wa_gyro_cfg_t& cfg) {
     wa_reset_gyro(&cfg);

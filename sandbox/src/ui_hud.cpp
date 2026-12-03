@@ -797,18 +797,22 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         }
     }
 
-    // First-play gyro calibration prompt (gameplay view; the Tuning Panel shows an interactive version)
-    if (!app.ui_open && !app.fpv_mode && app.gyro_aim_active() &&
-        app.wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE &&
-        !wa_gyro_toggle_active(&app.wa_player.gyro_state) &&
+    // Gyro Toggle-mode ON/OFF notice: pops up on each flip, holds, then fades (touch shows it on the gyro pill)
+    if (!app.ui_open && !app.fpv_mode && app.gyro_toggle_toast_timer > 0.0f &&
         !(app.touch_controls_enabled && app.touch.gyro_pill_visible())) {
-        const char* gmsg = "GYRO OFF (Toggle)";
-        const ImVec2 ts = ImGui::CalcTextSize(gmsg);
+        const bool   on   = app.gyro_toggle_toast_prev == 1;
+        const char*  gmsg = on ? "GYRO ON (Toggle)" : "GYRO OFF (Toggle)";
+        const float  fade = toggle_toast_alpha(app.gyro_toggle_toast_timer);
+        const ImVec2 ts   = ImGui::CalcTextSize(gmsg);
         const ImVec2 p0((w - ts.x) * 0.5f - 10.0f, safe_t + 14.0f * s);
         const ImVec2 p1(p0.x + ts.x + 20.0f, p0.y + ts.y + 10.0f);
-        dl->AddRectFilled(p0, p1, IM_COL32(36, 24, 14, 210), 6.0f);
-        dl->AddRect(p0, p1, IM_COL32(255, 180, 72, 220), 6.0f, 0, 1.4f);
-        dl->AddText(ImVec2(p0.x + 10.0f, p0.y + 5.0f), IM_COL32(255, 205, 110, 255), gmsg);
+        dl->AddRectFilled(p0, p1, on ? IM_COL32(14, 32, 24, static_cast<int>(210 * fade))
+                                     : IM_COL32(36, 24, 14, static_cast<int>(210 * fade)), 6.0f);
+        dl->AddRect(p0, p1, on ? IM_COL32(110, 240, 175, static_cast<int>(220 * fade))
+                               : IM_COL32(255, 180, 72, static_cast<int>(220 * fade)), 6.0f, 0, 1.4f);
+        dl->AddText(ImVec2(p0.x + 10.0f, p0.y + 5.0f),
+                    on ? IM_COL32(150, 250, 195, static_cast<int>(255 * fade))
+                       : IM_COL32(255, 205, 110, static_cast<int>(255 * fade)), gmsg);
     }
 
     // L1 Force Original Aim toggle toast (top centre, below the gyro prompt row, fades out)
@@ -819,7 +823,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         } else {
             std::snprintf(tmsg, sizeof(tmsg), "FORCE ORIGINAL AIM: OFF  (free-aim %s)", fa_preset_name(app.fa_bank.cfg.preset));
         }
-        const float  fade = std::clamp(app.fa_toggle_toast_timer / 0.4f, 0.0f, 1.0f);
+        const float  fade = toggle_toast_alpha(app.fa_toggle_toast_timer);
         const ImVec2 ts   = ImGui::CalcTextSize(tmsg);
         const ImVec2 p0((w - ts.x) * 0.5f - 12.0f, safe_t + 52.0f * s);
         const ImVec2 p1(p0.x + ts.x + 24.0f, p0.y + ts.y + 12.0f);
@@ -858,7 +862,7 @@ static void draw_touch_overlay(const SandboxApp& app) {
     ImFont* font     = ImGui::GetFont();
     const float base_font = ImGui::GetFontSize();
 
-    auto draw_label = [&](const tc_draw_item_t& it, float a) {
+    auto draw_label = [&](const tc_draw_item_t& it, float a, float label_k = 1.0f) {
         if (it.label[0] == '\0') return;
         float fs = std::min(base_font, std::max(10.0f, it.pry * 0.62f));
         ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, it.label);
@@ -868,13 +872,22 @@ static void draw_touch_overlay(const SandboxApp& app) {
             ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, it.label);
         }
         const ImVec2 pos(it.px - ts.x * 0.5f, it.py - ts.y * 0.5f);
-        dl->AddText(font, fs, ImVec2(pos.x + 1.0f, pos.y + 1.0f), touch_col(0, 0, 0, 0.75f), it.label);
-        dl->AddText(font, fs, pos, touch_col(250, 252, 255, std::clamp(a + 0.45f, 0.9f, 1.0f)), it.label);
+        dl->AddText(font, fs, ImVec2(pos.x + 1.0f, pos.y + 1.0f), touch_col(0, 0, 0, 0.75f * label_k), it.label);
+        dl->AddText(font, fs, pos, touch_col(250, 252, 255, std::clamp(a + 0.45f, 0.9f, 1.0f) * label_k), it.label);
     };
+
+    // Gyro pill in Toggle mode: full brightness when it flips, then fades back to a dim (still tappable) rest
+    const bool  gyro_pill_fades = app.wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE;
+    const float gyro_pill_k     = std::max(0.4f, toggle_toast_alpha(app.gyro_toggle_toast_timer));
 
     for (int i = 0; i < list.count; ++i) {
         const tc_draw_item_t& it = list.items[i];
-        const float a = std::clamp(it.alpha, 0.0f, 1.0f);
+        float a       = std::clamp(it.alpha, 0.0f, 1.0f);
+        float label_k = 1.0f;
+        if (gyro_pill_fades && it.kind == TC_DRAW_BUTTON && it.action == TC_ACTION_GYRO_TOGGLE && !it.active) {
+            a *= gyro_pill_k;
+            label_k = gyro_pill_k;
+        }
         const ImVec2 c(it.px, it.py);
         const float r = std::max(1.0f, it.prx);
 
@@ -932,7 +945,7 @@ static void draw_touch_overlay(const SandboxApp& app) {
                 dl->AddCircleFilled(c, r, fill, 40);
                 dl->AddCircle(c, r, border, 40, std::max(2.0f, r * 0.03f));
             }
-            draw_label(it, a);
+            draw_label(it, a, label_k);
             break;
         }
         default:
