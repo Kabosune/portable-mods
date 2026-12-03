@@ -4,17 +4,24 @@
 /*
  * Brush Stroke tracking path (pure C11, no allocation, no globals).
  *
- * A single target glides around the player on a spherical shell. Yaw and pitch are each a sum
- * of BS_HARMONICS seeded sines with incommensurate frequencies, so the path is C-infinity
- * (no snaps, no instant reversals), never repeats as a single loop, and has hard analytic
- * bounds that hold for every t >= 0:
+ * A single target glides around the player on a spherical shell (yaw/pitch). It is driven like
+ * a brush: a heading that turns at a bounded rate and a speed that breathes smoothly between a
+ * floor and a peak, so it never stops or crawls and never snaps. Horizontal sweeps carry
+ * smooth vertical waves (the heading tracks a seeded sum-of-sines pitch wave); at each side of
+ * the sweep it makes a round U-turn arc sized to fit the pitch band, easing toward the floor
+ * speed through the turn.
+ *
+ * Guarantees for every t >= 0 (checked by test_brush_stroke.c):
  *   |yaw|                   <= yaw_amp_deg
  *   |pitch - center_pitch|  <= pitch_amp_deg
- *   angular speed           <= peak_speed_deg_s       (combined yaw/pitch, deg/s)
- *   angular acceleration    <= bs_accel_cap(params)   (combined yaw/pitch, deg/s^2)
- * The caps are met by construction: the whole path's clock is scaled so the worst-case
- * (all harmonics aligned) speed and acceleration sit at or below the caps.
+ *   speed in [min_speed, peak_speed_deg_s]        (min_speed = peak * min_speed_pct / 100)
+ *   angular acceleration    <= bs_accel_cap(params)
+ *   heading turn rate       <= lateral cap / speed (curves, never instant reversals)
  * Yaw is relative to the trainer's forward axis (+ = right); pitch is + = up.
+ *
+ * The path is integrated with internal sub-steps, so bs_path_eval is stateful: query it with a
+ * non-decreasing t (an earlier t restarts from 0). The same params and the same query times
+ * always give bit-identical results.
  */
 
 #include <stdint.h>
@@ -23,30 +30,40 @@
 extern "C" {
 #endif
 
-#define BS_HARMONICS 3
-
 typedef struct bs_params {
-    float    peak_speed_deg_s; /* cap on combined angular speed */
+    float    peak_speed_deg_s; /* top angular speed */
+    float    min_speed_pct;    /* speed floor as % of peak */
     float    yaw_amp_deg;      /* max |yaw| either side of forward */
     float    pitch_amp_deg;    /* max |pitch - center_pitch_deg| */
     float    center_pitch_deg; /* vertical centre of the stroke band */
-    float    smoothness;       /* 0 = busy, wiggly strokes .. 1 = long gentle arcs */
+    float    smoothness;       /* 0 = busy, quick waves .. 1 = long gentle waves & wide turns */
     uint32_t seed;
 } bs_params_t;
 
-typedef struct bs_axis {
-    float amp[BS_HARMONICS];   /* deg, all >= 0, sum == axis amplitude */
-    float freq[BS_HARMONICS];  /* rad/s after time scaling */
-    float phase[BS_HARMONICS]; /* rad */
-} bs_axis_t;
-
 typedef struct bs_path {
     bs_params_t params;        /* sanitized copy */
-    bs_axis_t   yaw;
-    bs_axis_t   pitch;
-    float       speed_bound;   /* guaranteed max angular speed (<= peak_speed_deg_s) */
-    float       accel_bound;   /* guaranteed max angular accel (<= accel_cap) */
-    float       accel_cap;
+
+    /* Derived, fixed for the run */
+    float min_speed;           /* deg/s */
+    float speed_bound;         /* == peak speed */
+    float accel_bound;         /* == accel cap */
+    float accel_cap;           /* deg/s^2, combined lateral + tangential */
+    float lat_cap;             /* deg/s^2, lateral (turning) part */
+    float turn_radius;         /* preferred U-turn radius (deg) */
+    float spd_w[2], spd_ph[2]; /* speed-breathing sines */
+    float wave_w[2], wave_ph[2], wave_amp[2]; /* vertical wave target sines */
+
+    /* Integrator state */
+    double t;
+    float  x, y;               /* yaw, pitch - center (deg) */
+    float  heading;            /* rad, 0 = +yaw (right), pi/2 = up */
+    float  omega;              /* last turn rate (rad/s) */
+    float  speed, speed_rate;  /* deg/s, deg/s^2 */
+    float  ease;               /* 0..1: 1 = full breathing speed, 0 = turn speed */
+    int    dir;                /* +1 sweeping right, -1 sweeping left */
+    int    turning;            /* 1 while in a U-turn arc */
+    int    turn_sense;         /* +1 = U-turn curls upward, -1 = downward */
+    float  turn_r;             /* radius of the current U-turn (deg) */
 } bs_path_t;
 
 typedef struct bs_sample {
@@ -56,24 +73,26 @@ typedef struct bs_sample {
 } bs_sample_t;
 
 /* Ranges enforced by bs_params_sanitize. */
-#define BS_SPEED_MIN       5.0f
-#define BS_SPEED_MAX     120.0f
-#define BS_YAW_AMP_MIN     5.0f
-#define BS_YAW_AMP_MAX   100.0f
-#define BS_PITCH_AMP_MIN   1.0f
-#define BS_PITCH_AMP_MAX  25.0f
-#define BS_PITCH_LIMIT    35.0f /* |center +/- amp| never exceeds this: no overhead / underfoot */
+#define BS_SPEED_MIN         5.0f
+#define BS_SPEED_MAX       120.0f
+#define BS_MIN_SPEED_PCT_MIN 30.0f
+#define BS_MIN_SPEED_PCT_MAX 95.0f
+#define BS_YAW_AMP_MIN      15.0f
+#define BS_YAW_AMP_MAX     100.0f
+#define BS_PITCH_AMP_MIN     4.0f
+#define BS_PITCH_AMP_MAX    25.0f
+#define BS_PITCH_LIMIT      35.0f /* |center +/- amp| never exceeds this: no overhead / underfoot */
 
 void  bs_params_default(bs_params_t* p);
 /* Clamp every field into range (NaN -> default). Keeps the whole pitch band within +/-BS_PITCH_LIMIT. */
 void  bs_params_sanitize(bs_params_t* p);
-/* Acceleration cap implied by speed & smoothness: speed^2 / min turn radius (deg/s^2). */
+/* Worst-case combined angular acceleration of the path for these params (deg/s^2). */
 float bs_accel_cap(const bs_params_t* p);
 
-/* Build a deterministic path from (sanitized) params. Same params + seed => identical path. */
+/* Build a deterministic path from params (sanitized internally) and rewind it to t = 0. */
 void  bs_path_init(bs_path_t* path, const bs_params_t* params);
-/* Evaluate position / velocity / acceleration at time t (seconds since start). */
-void  bs_path_eval(const bs_path_t* path, double t, bs_sample_t* out);
+/* Advance to time t (seconds since start; an earlier t rewinds) and sample it. */
+void  bs_path_eval(bs_path_t* path, double t, bs_sample_t* out);
 
 #ifdef __cplusplus
 }

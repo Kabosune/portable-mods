@@ -2316,7 +2316,9 @@ static void test_advanced_trainer(const sb::GymMap& gym, sb::PhysicsWorld& physi
             tr.step(dt, t_sim, anchor_eye, aim, ret, 75.0f, AA_DEV_KBM, 0.0f, 0.0f, 0.0f, true);
             if (tr.phase() != AdvPhase::Running) break;
             const AdvTarget& now = tr.targets()[0];
-            if (std::hypot(now.yaw_deg - prev[0], now.pitch_deg - prev[1]) > cfg.brush_speed_deg_s * dt * 1.01f) smooth = false;
+            const float step_deg = std::hypot(now.yaw_deg - prev[0], now.pitch_deg - prev[1]);
+            if (step_deg > cfg.brush_speed_deg_s * dt * 1.01f) smooth = false;
+            if (f > 0 && step_deg < cfg.brush_speed_deg_s * cfg.brush_min_speed_pct * 0.01f * dt * 0.98f) smooth = false; // never stalls
             prev[0] = now.yaw_deg;
             prev[1] = now.pitch_deg;
         }
@@ -2324,7 +2326,7 @@ static void test_advanced_trainer(const sb::GymMap& gym, sb::PhysicsWorld& physi
               tr.phase() == AdvPhase::Finished && tr.last_summary().valid &&
               std::strcmp(tr.last_summary().settings.scenario_name, "Brush Stroke") == 0 &&
               adv_scenario_for_summary(tr.last_summary()) == AdvScenarioId::BrushStroke,
-              "Brush Stroke: capped per-frame motion, round hitbox, perfect-track streak > 4 s, summary maps back to scenario");
+              "Brush Stroke: per-frame motion between speed floor and cap, round hitbox, perfect-track streak > 4 s, summary maps back to scenario");
     }
 
     // 2. Hit/kill scoring (StaticClicking 1-shot kill & SpeedSwitching multi-shot HP kill & PreciseTracking on-target)

@@ -1517,25 +1517,30 @@ void draw_trainer_tab(SandboxApp& app) {
     if (c.scenario == AdvScenarioId::BrushStroke) {
         ImGui::SeparatorText("Brush Stroke Path");
         ImGui::SliderFloat("Peak Speed", &c.brush_speed_deg_s, BS_SPEED_MIN, BS_SPEED_MAX, "%.0f deg/s");
+        ImGui::SliderFloat("Min Speed", &c.brush_min_speed_pct, BS_MIN_SPEED_PCT_MIN, BS_MIN_SPEED_PCT_MAX, "%.0f%% of peak");
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Speed floor: the target breathes between this and the peak, easing toward it in U-turns, but never stops.");
+        }
         ImGui::SliderFloat("Sweep Width", &c.brush_yaw_amp_deg, BS_YAW_AMP_MIN, BS_YAW_AMP_MAX, "+/- %.0f deg");
         ImGui::SliderFloat("Wave Height", &c.brush_pitch_amp_deg, BS_PITCH_AMP_MIN, BS_PITCH_AMP_MAX, "+/- %.0f deg");
         ImGui::SliderFloat("Smoothness", &c.brush_smoothness, 0.0f, 1.0f, "%.2f");
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("0 = busier wiggles & tighter hooks, 1 = long gentle arcs (lower accel cap).");
+            ImGui::SetTooltip("0 = quicker vertical waves & tighter U-turns, 1 = long gentle waves & wide arcs.");
         }
         ImGui::SliderFloat("Target Size", &c.brush_size_deg, 0.8f, 10.0f, "%.1f deg");
         ImGui::SliderFloat("Distance", &c.distance_m, 4.0f, 18.0f, "%.1f m");
         ImGui::Checkbox("Fading Trail", &c.brush_trail);
         if (app.adv_trainer.active() && app.adv_trainer.config().scenario == AdvScenarioId::BrushStroke) {
             const bs_path_t& bp = app.adv_trainer.brush_path();
-            ImGui::TextDisabled("Live caps: speed <= %.0f deg/s, accel <= %.0f deg/s^2",
-                                bp.speed_bound, bp.accel_bound);
+            ImGui::TextDisabled("Live: speed %.0f-%.0f deg/s, accel <= %.0f deg/s^2",
+                                bp.min_speed, bp.speed_bound, bp.accel_bound);
         } else {
             ImGui::TextDisabled("Path changes apply on Start / Restart. Same seed = same stroke.");
         }
         if (ImGui::SmallButton("Reset Brush Defaults")) {
             const AdvTrainerConfig d{};
             c.brush_speed_deg_s = d.brush_speed_deg_s;
+            c.brush_min_speed_pct = d.brush_min_speed_pct;
             c.brush_yaw_amp_deg = d.brush_yaw_amp_deg;
             c.brush_pitch_amp_deg = d.brush_pitch_amp_deg;
             c.brush_smoothness = d.brush_smoothness;

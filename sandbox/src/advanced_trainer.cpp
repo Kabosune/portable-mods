@@ -369,6 +369,7 @@ void AdvancedTrainer::respawn_target(int slot, double sim_time_sec) {
         bs_params_t bp{};
         bs_params_default(&bp);
         bp.peak_speed_deg_s = cfg_.brush_speed_deg_s * spd_scale;
+        bp.min_speed_pct    = cfg_.brush_min_speed_pct;
         bp.yaw_amp_deg      = cfg_.brush_yaw_amp_deg;
         bp.pitch_amp_deg    = cfg_.brush_pitch_amp_deg;
         bp.center_pitch_deg = cfg_.center_pitch_deg;

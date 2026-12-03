@@ -62,9 +62,10 @@ struct AdvTrainerConfig {
 
     // Brush Stroke tunables (see brush_stroke.h). Speed is scaled by the difficulty multiplier.
     float         brush_speed_deg_s    = 45.0f; // peak angular speed cap
+    float         brush_min_speed_pct  = 55.0f; // speed floor, % of peak (never crawls)
     float         brush_yaw_amp_deg    = 60.0f; // horizontal sweep, +/- from forward
     float         brush_pitch_amp_deg  = 12.0f; // vertical wave, +/- around center_pitch_deg
-    float         brush_smoothness     = 0.6f;  // 0 = busy wiggles .. 1 = long gentle arcs
+    float         brush_smoothness     = 0.6f;  // 0 = quick waves & tight turns .. 1 = long gentle waves
     float         brush_size_deg       = 3.0f;  // target angular diameter
     bool          brush_trail          = true;  // faint fading trail behind the target
 };
