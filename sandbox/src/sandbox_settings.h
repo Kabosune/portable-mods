@@ -3,6 +3,7 @@
 #include "control_helpers.h"
 #include "free_aim.h"
 #include "qm_physics.h"
+#include "touch_input_adapter.h"
 #include "trackpad_aim.h"
 #include "weapons.h"
 #include "weighty_aim.h"
@@ -58,8 +59,9 @@ struct SandboxSettings {
     bool  touch_fire_drag_aim      = true;   // Dragging primary Fire button also aims
     bool  touch_one_tap_ads_fire   = false;  // Primary Fire also holds ADS while firing
     bool  touch_left_fire_button   = false;  // Optional left-side hipfire button (Two-Thumb)
-    bool  touch_auto_sprint_lock   = true;   // Move-stick upper rim Auto-Sprint / Sprint-Lock
+    bool  touch_release_to_fire    = true;   // Shotgun / Sniper arm on press + drag-aim, fire on release
     bool  touch_floating_stick     = true;   // Dynamic floating vs fixed left move joystick
+    TouchLayoutOverrides touch_layout{};     // Per-control custom layout overrides (normalized pos, scale, opacity)
     // Touch look acceleration (sb::TouchLookAccel / tc_look_cfg_t accel_*; speeds in screen-heights/s)
     bool  touch_look_accel         = true;
     float touch_accel_threshold    = 1.5f;   // 0..6 sh/s: slower drags keep gain 1

@@ -73,7 +73,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "touch_fire_drag_aim=" << (s.touch_fire_drag_aim ? 1 : 0) << "\n";
     oss << "touch_one_tap_ads_fire=" << (s.touch_one_tap_ads_fire ? 1 : 0) << "\n";
     oss << "touch_left_fire_button=" << (s.touch_left_fire_button ? 1 : 0) << "\n";
-    oss << "touch_auto_sprint_lock=" << (s.touch_auto_sprint_lock ? 1 : 0) << "\n";
+    oss << "touch_release_to_fire=" << (s.touch_release_to_fire ? 1 : 0) << "\n";
     oss << "touch_floating_stick=" << (s.touch_floating_stick ? 1 : 0) << "\n";
     oss << "touch_look_accel=" << (s.touch_look_accel ? 1 : 0) << "\n";
     oss << "touch_accel_threshold=" << s.touch_accel_threshold << "\n";
@@ -83,6 +83,21 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "touch_accel_vertical=" << s.touch_accel_vertical << "\n";
     oss << "touch_edge_turn=" << (s.touch_edge_turn ? 1 : 0) << "\n";
     oss << "touch_edge_rate=" << s.touch_edge_rate << "\n\n";
+
+    if (s.touch_layout.any_customized()) {
+        oss << "[touch_layout]\n";
+        for (int i = 0; i < kTouchControlSlotCount; ++i) {
+            const auto slot = static_cast<TouchControlSlot>(i);
+            TouchControlOverride ov = s.touch_layout.slots[i];
+            if (!ov.customized) continue;
+            ov.clamp_for(slot);
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "%d,%.4f,%.4f,%.3f,%.3f",
+                          ov.has_pos ? 1 : 0, ov.nx, ov.ny, ov.scale, ov.opacity);
+            oss << "touch_ctrl_" << touch_control_slot_key(slot) << "=" << buf << "\n";
+        }
+        oss << "\n";
+    }
 
     oss << "[trackpad_aim]\n";
     oss << "trackpad_aim=" << (s.trackpad_aim ? 1 : 0) << "\n";
@@ -203,6 +218,30 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     return oss.str();
 }
 
+// Per-control touch layout override keys: touch_ctrl_<slot>=<has_pos>,<nx>,<ny>,<scale>,<opacity>
+static bool parse_touch_layout_key(const std::string& key, const std::string& val, SandboxSettings& s) {
+    static const std::string kPrefix = "touch_ctrl_";
+    if (key.compare(0, kPrefix.size(), kPrefix) != 0) return false;
+    TouchControlSlot slot = TouchControlSlot::Count;
+    if (!touch_control_slot_from_key(key.c_str() + kPrefix.size(), slot)) return false;
+
+    int has_pos = 0;
+    float nx = 0.5f, ny = 0.5f, sc = 1.0f, op = 1.0f;
+    if (std::sscanf(val.c_str(), "%d,%f,%f,%f,%f", &has_pos, &nx, &ny, &sc, &op) != 5) {
+        return false;
+    }
+    TouchControlOverride ov{};
+    ov.customized = true;
+    ov.has_pos    = (has_pos != 0);
+    ov.nx         = nx;
+    ov.ny         = ny;
+    ov.scale      = sc;
+    ov.opacity    = op;
+    ov.clamp_for(slot);
+    s.touch_layout.slots[static_cast<int>(slot)] = ov;
+    return true;
+}
+
 // Per-weapon keys: <auto|battle|sniper|shotgun>_<damage|auto_fire|rpm|ads_zoom|ads_time>
 // Legacy *_ads_sens keys are accepted without error and ignored (zoom sensitivity is automatic focal-length).
 static bool parse_weapon_key(const std::string& key, const std::string& val, SandboxSettings& s) {
@@ -277,8 +316,10 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "touch_fire_drag_aim")       { s.touch_fire_drag_aim = parse_bool(val, s.touch_fire_drag_aim); parsed_keys++; }
         else if (key == "touch_one_tap_ads_fire")    { s.touch_one_tap_ads_fire = parse_bool(val, s.touch_one_tap_ads_fire); parsed_keys++; }
         else if (key == "touch_left_fire_button")    { s.touch_left_fire_button = parse_bool(val, s.touch_left_fire_button); parsed_keys++; }
-        else if (key == "touch_auto_sprint_lock")    { s.touch_auto_sprint_lock = parse_bool(val, s.touch_auto_sprint_lock); parsed_keys++; }
+        else if (key == "touch_auto_sprint_lock")    { (void)val; parsed_keys++; /* legacy key ignored: walk-forward lock removed */ }
+        else if (key == "touch_release_to_fire")     { s.touch_release_to_fire = parse_bool(val, s.touch_release_to_fire); parsed_keys++; }
         else if (key == "touch_floating_stick")      { s.touch_floating_stick = parse_bool(val, s.touch_floating_stick); parsed_keys++; }
+        else if (parse_touch_layout_key(key, val, s)) { parsed_keys++; }
         else if (key == "touch_look_accel")          { s.touch_look_accel = parse_bool(val, s.touch_look_accel); parsed_keys++; }
         else if (key == "touch_accel_threshold")     { s.touch_accel_threshold = parse_float(val, s.touch_accel_threshold, 0.0f, 6.0f); parsed_keys++; }
         else if (key == "touch_accel_amount")        { s.touch_accel_amount = parse_float(val, s.touch_accel_amount, 0.01f, 1.0f); parsed_keys++; }

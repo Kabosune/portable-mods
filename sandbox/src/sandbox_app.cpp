@@ -165,6 +165,10 @@ void SandboxApp::reset_dummy() {
     update_range_lane_visibility();
 }
 
+static bool weapon_supports_release_to_fire(WeaponId id) {
+    return id == WeaponId::Shotgun || id == WeaponId::Sniper;
+}
+
 void SandboxApp::select_weapon(WeaponId id) {
     const int i = std::clamp(static_cast<int>(id), 0, kWeaponCount - 1);
     current_weapon = static_cast<WeaponId>(i);
@@ -174,7 +178,9 @@ void SandboxApp::select_weapon(WeaponId id) {
     weapon_fire.reset();
     bolt.reset();
     recoil_debt_deg = 0.0f;
+    touch.cancel_armed_fire();
     touch.clear_ads_toggle();
+    touch.set_release_to_fire_weapon(weapon_supports_release_to_fire(current_weapon));
     touch.set_weapon_label(weapon_short_name(current_weapon));
 }
 
@@ -652,8 +658,9 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.touch_fire_drag_aim      = touch.fire_drag_aim();
     s.touch_one_tap_ads_fire   = touch.one_tap_ads_fire();
     s.touch_left_fire_button   = touch.left_fire_button();
-    s.touch_auto_sprint_lock   = touch.auto_sprint_lock();
+    s.touch_release_to_fire    = touch.release_to_fire();
     s.touch_floating_stick     = touch.floating_stick();
+    s.touch_layout             = touch.layout_overrides();
     {
         const TouchLookAccel& la = touch.look_accel();
         s.touch_look_accel      = la.enabled;
@@ -816,8 +823,9 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     touch.set_fire_drag_aim(s.touch_fire_drag_aim);
     touch.set_one_tap_ads_fire(s.touch_one_tap_ads_fire);
     touch.set_left_fire_button(s.touch_left_fire_button);
-    touch.set_auto_sprint_lock(s.touch_auto_sprint_lock);
+    touch.set_release_to_fire(s.touch_release_to_fire);
     touch.set_floating_stick(s.touch_floating_stick);
+    touch.set_layout_overrides(s.touch_layout);
     {
         TouchLookAccel la;
         la.enabled       = s.touch_look_accel;
@@ -1841,6 +1849,128 @@ void SandboxApp::apply_duel_player_bot(float dt, InputFrame& in) {
     }
 }
 
+void SandboxApp::enter_touch_layout_editor() {
+    touch_controls_enabled       = true;
+    touch_editor                 = TouchLayoutEditorState{};
+    touch_editor.active          = true;
+    touch_editor.snapshot        = touch.layout_overrides();
+    touch_editor.selected        = TouchControlSlot::Count;
+    ui_open                      = false;
+    adv_report_open              = false;
+    adv_trends_open              = false;
+    duel_summary_open            = false;
+    controller_ui_focus          = false;
+    fpv.release_all_keys();
+    touch.clear_all();
+    touch.set_ui_open(false);
+    touch.set_layout_edit_mode(true);
+    input.clear_transient_state();
+    edge_latch.clear();
+}
+
+void SandboxApp::exit_touch_layout_editor(bool save) {
+    if (!touch_editor.active) return;
+    if (save) {
+        save_settings();
+    } else {
+        touch.set_layout_overrides(touch_editor.snapshot);
+    }
+    touch_editor.active   = false;
+    touch_editor.dragging = false;
+    touch_editor.pinching = false;
+    touch_editor.selected = TouchControlSlot::Count;
+    touch_editor.pinch_fingers[0] = {};
+    touch_editor.pinch_fingers[1] = {};
+    touch.set_layout_edit_mode(false);
+    touch.clear_all();
+    input.clear_transient_state();
+    edge_latch.clear();
+}
+
+void SandboxApp::handle_touch_editor_finger_event(
+    uint32_t sdl_type, int64_t finger_id, float nx, float ny, int win_w, int win_h) {
+    if (!touch_editor.active) return;
+    auto in_inspector = [&](float fx, float fy) {
+        const float px = fx * static_cast<float>(std::max(1, win_w));
+        const float py = fy * static_cast<float>(std::max(1, win_h));
+        return px >= touch_editor.inspector_rect[0] && px <= touch_editor.inspector_rect[2] &&
+               py >= touch_editor.inspector_rect[1] && py <= touch_editor.inspector_rect[3];
+    };
+
+    auto finger_dist = [&]() -> float {
+        const auto& a = touch_editor.pinch_fingers[0];
+        const auto& b = touch_editor.pinch_fingers[1];
+        if (!a.used || !b.used) return 0.0f;
+        return tc_ss_distance(&touch.ctx(), a.nx, a.ny, b.nx, b.ny);
+    };
+
+    if (sdl_type == SDL_EVENT_FINGER_DOWN) {
+        if (in_inspector(nx, ny)) return;
+        int slot = -1;
+        for (int i = 0; i < 2; ++i) {
+            if (touch_editor.pinch_fingers[i].used && touch_editor.pinch_fingers[i].id == finger_id) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) {
+            for (int i = 0; i < 2; ++i) {
+                if (!touch_editor.pinch_fingers[i].used) {
+                    slot = i;
+                    break;
+                }
+            }
+        }
+        if (slot >= 0) {
+            touch_editor.pinch_fingers[slot] = {true, finger_id, nx, ny};
+            if (touch_editor.pinch_fingers[0].used && touch_editor.pinch_fingers[1].used &&
+                touch_editor.selected != TouchControlSlot::Count) {
+                const float d0 = finger_dist();
+                if (d0 > 0.02f) {
+                    const int sidx = static_cast<int>(touch_editor.selected);
+                    const auto& cur = touch.layout_overrides().slots[sidx];
+                    touch_editor.pinching     = true;
+                    touch_editor.dragging     = false;
+                    touch_editor.pinch_dist0  = d0;
+                    touch_editor.pinch_scale0 = cur.customized ? cur.scale : 1.0f;
+                }
+            }
+        }
+    } else if (sdl_type == SDL_EVENT_FINGER_MOTION) {
+        bool updated = false;
+        for (int i = 0; i < 2; ++i) {
+            if (touch_editor.pinch_fingers[i].used && touch_editor.pinch_fingers[i].id == finger_id) {
+                touch_editor.pinch_fingers[i].nx = nx;
+                touch_editor.pinch_fingers[i].ny = ny;
+                updated = true;
+            }
+        }
+        if (updated && touch_editor.pinching && touch_editor.selected != TouchControlSlot::Count &&
+            touch_editor.pinch_dist0 > 0.02f) {
+            const float d = finger_dist();
+            if (d > 0.01f) {
+                const int sidx = static_cast<int>(touch_editor.selected);
+                TouchControlOverride ov = touch.layout_overrides().slots[sidx];
+                if (!ov.customized) {
+                    ov = TouchControlOverride{};
+                    ov.customized = true;
+                }
+                ov.scale = touch_editor.pinch_scale0 * (d / touch_editor.pinch_dist0);
+                touch.set_control_override(touch_editor.selected, ov);
+            }
+        }
+    } else if (sdl_type == SDL_EVENT_FINGER_UP || sdl_type == SDL_EVENT_FINGER_CANCELED) {
+        for (int i = 0; i < 2; ++i) {
+            if (touch_editor.pinch_fingers[i].used && touch_editor.pinch_fingers[i].id == finger_id) {
+                touch_editor.pinch_fingers[i] = {};
+            }
+        }
+        if (!touch_editor.pinch_fingers[0].used || !touch_editor.pinch_fingers[1].used) {
+            touch_editor.pinching = false;
+        }
+    }
+}
+
 void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     const float dt = std::clamp(real_dt_sec, 0.0001f, 0.1f);
     sim_time_sec += dt;
@@ -1849,15 +1979,24 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     }
 
     // Sync touch adapter mode / UI gate (mods/touch-controls presets: FPS Two-Thumb/Claw, FPV Mode-2)
-    bool modal_ui_open = ui_open || adv_report_open || adv_trends_open || duel_summary_open;
+    bool modal_ui_open = ui_open || adv_report_open || adv_trends_open || duel_summary_open || touch_editor.active;
     if (!modal_ui_open) {
         controller_ui_focus = false;
     }
     touch.set_fpv_mode(fpv_mode);
-    touch.set_ui_open(modal_ui_open);
+    touch.set_layout_edit_mode(touch_editor.active);
+    touch.set_ui_open(ui_open || adv_report_open || adv_trends_open || duel_summary_open);
     touch.set_overlay_open(fpv.overlay_is_open());
     touch.set_hud_expanded(hud_expanded);
     touch.set_weapon_label(weapon_short_name(current_weapon));
+    touch.set_release_to_fire_weapon(weapon_supports_release_to_fire(current_weapon));
+    {
+        // Contextual Dash: show only when enabled in Quake Move and actually usable (not mid-dash and has stamina)
+        const bool dash_usable = !fpv_mode && qm_params.dash_enabled != 0 &&
+                                 qm_state.dash_timer <= 0.0f &&
+                                 (qm_state.stamina + 1e-4f >= qm_params.dash_stamina_cost);
+        touch.set_dash_available(dash_usable);
+    }
     {
         const bool show_gyro_pill = !fpv_mode && gyro_aim_active() &&
                                     wa_player.gyro_cfg.button_mode != WA_GYRO_BUTTON_ALWAYS_ON;
@@ -1929,14 +2068,16 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     }
 
     // Evaluate menu bypass policy + gamepad Start-button rising-edge toggle
-    // When controller_ui_focus is active, gameplay gamepad input is paused so ImGui owns the controller cleanly.
+    // When controller_ui_focus or touch_editor is active, gameplay gamepad input is paused.
     const bool start_held = input.is_start_held();
-    const bool effective_bypass = controller_bypasses_menu && !controller_ui_focus;
+    const bool effective_bypass = controller_bypasses_menu && !controller_ui_focus && !touch_editor.active;
     const MenuRoutingResult routing = menu_router.evaluate(
         window_focused, modal_ui_open, fpv.overlay_wants_input(),
         effective_bypass, start_held);
     if (routing.toggle_ui) {
-        if (fpv.overlay_is_open()) {
+        if (touch_editor.active) {
+            exit_touch_layout_editor(false);
+        } else if (fpv.overlay_is_open()) {
             fpv.set_overlay_open(false);
         } else if (!ui_open && (adv_report_open || adv_trends_open || duel_summary_open)) {
             adv_report_open   = false;
@@ -1946,7 +2087,7 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             ui_open = !ui_open;
             if (ui_open) fpv.release_all_keys();
         }
-        modal_ui_open = ui_open || adv_report_open || adv_trends_open || duel_summary_open;
+        modal_ui_open = ui_open || adv_report_open || adv_trends_open || duel_summary_open || touch_editor.active;
         if (!modal_ui_open) {
             controller_ui_focus = false;
         }
@@ -1993,6 +2134,14 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     bool touch_rc_active = false;
     if (allow_touch_gameplay) {
         if (!fpv_mode) {
+            bool swapped_weapon = false;
+            if (touch_out.weapon_next_pressed) {
+                select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
+                swapped_weapon = true;
+            } else if (touch_out.weapon_prev_pressed) {
+                select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
+                swapped_weapon = true;
+            }
             in.move_right   = std::clamp(in.move_right + touch_out.move_x, -1.0f, 1.0f);
             in.move_forward = std::clamp(in.move_forward + touch_out.move_y, -1.0f, 1.0f);
             in.jump_held      = in.jump_held      || touch_out.jump_held;
@@ -2000,16 +2149,13 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             in.crouch_held    = in.crouch_held    || touch_out.crouch_held;
             in.crouch_pressed = in.crouch_pressed || touch_out.crouch_pressed;
             in.dash_pressed   = in.dash_pressed   || touch_out.dash_pressed;
-            in.fire_held      = in.fire_held      || touch_out.fire_held;
-            in.fire_pressed   = in.fire_pressed   || touch_out.fire_pressed;
+            if (!swapped_weapon) {
+                in.fire_held    = in.fire_held    || touch_out.fire_held;
+                in.fire_pressed = in.fire_pressed || touch_out.fire_pressed;
+            }
             // Touch ADS (Toggle by default, or Hold) is owned directly by mods/touch-controls
             in.touch_ads_held  = touch_out.ads_held;
             in.touch_gyro_held = touch_out.gyro_held;
-            if (touch_out.weapon_next_pressed) {
-                select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
-            } else if (touch_out.weapon_prev_pressed) {
-                select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
-            }
             touch_look_dx = touch_out.look_dx_deg;
             touch_look_dy = touch_out.look_dy_deg;
         } else if (!input.has_gamepad()) {
@@ -2063,8 +2209,10 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
                                  [](const TracerBeam& b) { return b.time_left <= 0.0f; }),
                   tracers.end());
 
-    // Update moving Aiming Range targets continuously to Frame N+1
-    gym.update_targets(static_cast<float>(sim_time_sec), dt);
+    // Update moving Aiming Range targets continuously to Frame N+1 (paused during Touch Layout Editor)
+    if (!touch_editor.active) {
+        gym.update_targets(static_cast<float>(sim_time_sec), dt);
+    }
 
     // Weapons: D-pad Right / Left cycle (rising edge); keep the fire controller in sync with live stat edits before firing
     {

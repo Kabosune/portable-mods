@@ -997,6 +997,62 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
               "Touch look accel + edge-turn settings round-trip through INI");
     }
 
+    // 4a2. Release-to-fire setting (default ON) & custom touch layout overrides INI round-trip
+    {
+        const sb::SandboxSettings def{};
+        CHECK(def.touch_release_to_fire && !def.touch_layout.any_customized(),
+              "touch_release_to_fire defaults ON and touch_layout starts uncustomized");
+
+        sb::SandboxSettings src_tl{};
+        src_tl.touch_release_to_fire = false;
+        {
+            sb::TouchControlOverride fire_ov{};
+            fire_ov.customized = true;
+            fire_ov.has_pos    = true;
+            fire_ov.nx         = 0.72f;
+            fire_ov.ny         = 0.61f;
+            fire_ov.scale      = 1.45f;
+            fire_ov.opacity    = 0.65f;
+            src_tl.touch_layout.slots[static_cast<int>(sb::TouchControlSlot::Fire)] = fire_ov;
+
+            sb::TouchControlOverride stick_ov{};
+            stick_ov.customized = true;
+            stick_ov.has_pos    = true;
+            stick_ov.nx         = 0.22f;
+            stick_ov.ny         = 0.68f;
+            stick_ov.scale      = 0.85f;
+            stick_ov.opacity    = 0.90f;
+            src_tl.touch_layout.slots[static_cast<int>(sb::TouchControlSlot::MoveStick)] = stick_ov;
+
+            sb::TouchControlOverride menu_ov{};
+            menu_ov.customized = true;
+            menu_ov.has_pos    = true;
+            menu_ov.nx         = 0.50f;
+            menu_ov.ny         = 0.08f;
+            menu_ov.scale      = 0.30f; // Must clamp up to kTouchMenuMinScale (0.70)
+            menu_ov.opacity    = 0.10f; // Must clamp up to kTouchMenuMinOpacity (0.50)
+            src_tl.touch_layout.slots[static_cast<int>(sb::TouchControlSlot::Menu)] = menu_ov;
+        }
+        const std::string tl_path = (std::filesystem::temp_directory_path() / "portable_mods_touch_layout_test.ini").string();
+        const bool ok_save = sb::save_sandbox_settings_file(tl_path, src_tl);
+        sb::SandboxSettings dst_tl{};
+        const bool ok_load = sb::load_sandbox_settings_file(tl_path, dst_tl);
+        std::error_code ec_tl;
+        std::filesystem::remove(tl_path, ec_tl);
+
+        const auto& df = dst_tl.touch_layout.slots[static_cast<int>(sb::TouchControlSlot::Fire)];
+        const auto& ds = dst_tl.touch_layout.slots[static_cast<int>(sb::TouchControlSlot::MoveStick)];
+        const auto& dm = dst_tl.touch_layout.slots[static_cast<int>(sb::TouchControlSlot::Menu)];
+        const auto& dj = dst_tl.touch_layout.slots[static_cast<int>(sb::TouchControlSlot::Jump)];
+        CHECK(ok_save && ok_load && !dst_tl.touch_release_to_fire && dst_tl.touch_layout.any_customized() &&
+              df.customized && df.has_pos && std::fabs(df.nx - 0.72f) < 1e-3f && std::fabs(df.ny - 0.61f) < 1e-3f &&
+              std::fabs(df.scale - 1.45f) < 1e-3f && std::fabs(df.opacity - 0.65f) < 1e-3f &&
+              ds.customized && ds.has_pos && std::fabs(ds.nx - 0.22f) < 1e-3f && std::fabs(ds.scale - 0.85f) < 1e-3f &&
+              dm.customized && dm.scale >= sb::kTouchMenuMinScale - 1e-4f && dm.opacity >= sb::kTouchMenuMinOpacity - 1e-4f &&
+              !dj.customized,
+              "touch_release_to_fire and per-control touch_layout overrides round-trip through INI with Menu safety clamping");
+    }
+
     // 4b. Full gyro settings set: defaults mirror weighty-aim, round-trip, and legacy INIs pick up defaults
     {
         wa_gyro_cfg_t gdef{};
@@ -1459,6 +1515,98 @@ static void test_android_gles3_shaders_sensors_and_touch() {
         CHECK(a1.ads_held && a1.ads_pressed && a2.ads_held && !a3.ads_held &&
               h1.ads_held && h1.ads_pressed && !h2.ads_held,
               "Touch ADS defaults to Toggle (tap latches on/off) and supports Hold (momentary) mode");
+
+        // 3b2. Contextual Dash: hidden when unavailable, visible when available, labeled Dash (auto) in Edit Mode
+        {
+            const int dash_idx = find_btn(t, sb::kTouchActionDash);
+            const float dx = t.ctx().eff.buttons[dash_idx].pos[0];
+            const float dy = t.ctx().eff.buttons[dash_idx].pos[1];
+            t.set_dash_available(false);
+            tc_draw_list_t dl_off{};
+            t.build_draw_list(&dl_off);
+            bool dash_drawn_off = false;
+            for (int i = 0; i < dl_off.count; ++i)
+                if (dl_off.items[i].action == sb::kTouchActionDash) dash_drawn_off = true;
+            t.on_finger_down(201, dx, dy);
+            const sb::TouchFrameOutput doff = t.sample_and_consume(1.0f / 60.0f);
+            t.on_finger_up(201, dx, dy);
+            t.sample_and_consume(1.0f / 60.0f);
+
+            t.set_dash_available(true);
+            tc_draw_list_t dl_on{};
+            t.build_draw_list(&dl_on);
+            bool dash_drawn_on = false;
+            for (int i = 0; i < dl_on.count; ++i)
+                if (dl_on.items[i].action == sb::kTouchActionDash) dash_drawn_on = true;
+            t.on_finger_down(202, dx, dy);
+            const sb::TouchFrameOutput don = t.sample_and_consume(1.0f / 60.0f);
+            t.on_finger_up(202, dx, dy);
+            t.sample_and_consume(1.0f / 60.0f);
+
+            t.set_dash_available(false);
+            t.set_layout_edit_mode(true);
+            tc_draw_list_t dl_ed{};
+            t.build_draw_list(&dl_ed);
+            bool dash_auto_in_edit = false;
+            for (int i = 0; i < dl_ed.count; ++i) {
+                if (dl_ed.items[i].action == sb::kTouchActionDash &&
+                    std::strcmp(dl_ed.items[i].label, "Dash (auto)") == 0) {
+                    dash_auto_in_edit = true;
+                }
+            }
+            t.set_layout_edit_mode(false);
+            CHECK(!dash_drawn_off && !doff.dash_pressed && dash_drawn_on && don.dash_pressed && dash_auto_in_edit,
+                  "Contextual Dash: hidden & inert when unavailable, active when ready, and shown as Dash (auto) in Edit Mode");
+        }
+
+        // 3b3. Release-to-Fire (Shotgun/Sniper): arms on press + drag-aims, fires on release, cancels on swap/menu
+        {
+            t.set_release_to_fire(true);
+            t.set_release_to_fire_weapon(true);
+            const int fidx = find_btn(t, TC_ACTION_FIRE);
+            const float fx = btn_x(t, fidx), fy = btn_y(t, fidx);
+            t.on_finger_down(210, fx, fy);
+            t.on_finger_motion(210, fx + 0.03f, fy - 0.01f);
+            const sb::TouchFrameOutput armed_out = t.sample_and_consume(1.0f / 60.0f);
+            t.on_finger_up(210, fx + 0.03f, fy - 0.01f);
+            const sb::TouchFrameOutput fire_out  = t.sample_and_consume(1.0f / 60.0f);
+            // Weapon swap cancels armed shot without firing
+            t.on_finger_down(211, fx, fy);
+            t.sample_and_consume(1.0f / 60.0f);
+            t.cancel_armed_fire();
+            t.on_finger_up(211, fx, fy);
+            const sb::TouchFrameOutput cancel_out = t.sample_and_consume(1.0f / 60.0f);
+            // Disabling release-to-fire restores press-to-fire
+            t.set_release_to_fire(false);
+            t.on_finger_down(212, fx, fy);
+            const sb::TouchFrameOutput press_out = t.sample_and_consume(1.0f / 60.0f);
+            t.on_finger_up(212, fx, fy);
+            t.sample_and_consume(1.0f / 60.0f);
+            CHECK(armed_out.fire_armed && !armed_out.fire_pressed && armed_out.look_dx_deg > 0.5f &&
+                  !fire_out.fire_armed && fire_out.fire_pressed &&
+                  !cancel_out.fire_armed && !cancel_out.fire_pressed &&
+                  !press_out.fire_armed && press_out.fire_pressed,
+                  "Release-to-Fire: arms+drag-aims on press, fires on release, cancels cleanly, and respects disable toggle");
+        }
+
+        // 3b4. Touch layout overrides: custom pos/scale hit-test + reset-one / reset-all
+        {
+            sb::TouchControlOverride ov{};
+            ov.customized = true;
+            ov.has_pos    = true;
+            ov.nx         = 0.62f;
+            ov.ny         = 0.44f;
+            ov.scale      = 1.40f;
+            ov.opacity    = 0.70f;
+            t.set_control_override(sb::TouchControlSlot::Jump, ov);
+            sb::TouchControlSlot hit_slot = sb::TouchControlSlot::Count;
+            const bool hit_new = t.hit_test_slot(0.62f, 0.44f, hit_slot) && hit_slot == sb::TouchControlSlot::Jump;
+            t.reset_control_override(sb::TouchControlSlot::Jump);
+            float cx = 0.0f, cy = 0.0f;
+            const bool restored = t.slot_screen_center(sb::TouchControlSlot::Jump, cx, cy) && cx > 0.80f && cy > 0.70f;
+            CHECK(hit_new && restored && !t.layout_overrides().any_customized(),
+                  "TouchInputAdapter layout overrides hit-test at custom pos/scale and reset cleanly");
+        }
     }
 
     // 3c. FPS Claw preset + 3d. ui_open / libfpv overlay pills-only gate

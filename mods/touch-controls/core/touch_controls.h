@@ -91,8 +91,15 @@ typedef enum tc_shape {
 
 typedef enum tc_behavior {
     TC_BEHAVIOR_MOMENTARY = 0, /* Held while touched */
-    TC_BEHAVIOR_TOGGLE    = 1  /* Each new press flips a latched held state */
+    TC_BEHAVIOR_TOGGLE    = 1, /* Each new press flips a latched held state */
+    TC_BEHAVIOR_RELEASE   = 2  /* Arms on press (allows drag-to-aim); emits 1-frame press on clean UP */
 } tc_behavior_t;
+
+/* Per-control layout override limits */
+#define TC_OVERRIDE_SCALE_MIN   0.50f
+#define TC_OVERRIDE_SCALE_MAX   1.80f
+#define TC_OVERRIDE_OPACITY_MIN 0.25f
+#define TC_OVERRIDE_OPACITY_MAX 1.00f
 
 /* Exit hysteresis for stick outer rings */
 #define TC_RING_EXIT_FRAC 0.92f /* Leave the ring below ring_threshold * this */
@@ -118,8 +125,6 @@ typedef struct tc_stick_cfg {
     tc_action_t     ring_action;           /* Action held while in the outer ring (e.g. Sprint) */
     float           ring_min_y;            /* Ring entry needs direction y (unit vector, +up) >= this
                                               (-1 = any direction, 0.25 = forward-ish for Sprint) */
-    float           sprint_lock_threshold; /* Upward distance / radius past upper rim that arms Sprint-Lock
-                                              on release (0 = off, e.g. 1.35 for CODM/PUBGM auto-sprint) */
 } tc_stick_cfg_t;
 
 /* Recommended look-acceleration curve (tc_look_cfg_defaults fills every field except `accel`,
@@ -197,13 +202,23 @@ typedef struct tc_settings {
     float safe_bottom;
 } tc_settings_t;
 
+typedef struct tc_control_override {
+    int   has_pos; /* 1 = override normalized base center (pre-mirror [0..1]) */
+    float pos[2];  /* Normalized [0..1] (+x right, +y down) */
+    float scale;   /* Per-control size multiplier [TC_OVERRIDE_SCALE_MIN..TC_OVERRIDE_SCALE_MAX] */
+    float opacity; /* Per-control opacity multiplier [TC_OVERRIDE_OPACITY_MIN..TC_OVERRIDE_OPACITY_MAX] */
+} tc_control_override_t;
+
+typedef struct tc_layout_overrides {
+    tc_control_override_t sticks[TC_MAX_STICKS];
+    tc_control_override_t buttons[TC_MAX_BUTTONS];
+} tc_layout_overrides_t;
+
 typedef struct tc_stick_out {
     float x, y;              /* Conditioned output [-1, 1] (+y up) */
     float deflection;        /* Raw distance / radius before deadzone (may exceed 1) */
     int   active;            /* 1 while a finger drives the stick */
-    int   in_ring;           /* 1 while past ring_threshold (or sprint-locked) */
-    int   sprint_lock_armed; /* 1 while thumb is held inside the upper sprint-lock zone */
-    int   sprint_locked;     /* 1 while hands-free forward sprint-lock is latched */
+    int   in_ring;           /* 1 while past ring_threshold */
     float anchor[2];         /* Current base center (normalized) */
     float knob[2];           /* Current knob center (normalized, clamped to base radius) */
 } tc_stick_out_t;
@@ -219,6 +234,7 @@ typedef struct tc_output {
     unsigned char  held[TC_ACTION_COUNT];
     unsigned char  just_pressed[TC_ACTION_COUNT];
     unsigned char  just_released[TC_ACTION_COUNT];
+    unsigned char  armed[TC_ACTION_COUNT]; /* 1 while a TC_BEHAVIOR_RELEASE button is held & armed */
     int            active_pointers;
 } tc_output_t;
 
@@ -239,41 +255,40 @@ typedef struct tc_stick_state {
     float y_grab;            /* Non-centering Y grab offset (ss units) */
     float y_value;           /* Latched non-centering Y value */
     int   ring_latched;      /* Outer-ring state with exit hysteresis */
-    int   sprint_lock_armed; /* Finger currently in sprint-lock zone (will lock on release) */
-    int   sprint_locked;     /* Hands-free forward sprint latch active until next stick touch */
 } tc_stick_state_t;
 
 typedef struct tc_action_state {
     int   toggle_latch;   /* Latched state from TOGGLE buttons */
     int   hold_count;     /* MOMENTARY buttons of this action currently touched */
-    int   tap_pending;    /* A momentary press occurred since the last update */
-    int   press_events;   /* Momentary 0->1 transitions since the last update */
+    int   tap_pending;    /* A momentary press or release-fire occurred since the last update */
+    int   press_events;   /* Momentary 0->1 or release-fire transitions since the last update */
     int   release_events; /* Momentary 1->0 transitions since the last update */
     int   prev_held;
 } tc_action_state_t;
 
-/* Complete per-player context. Treat everything except `layout` / `settings` as read-only. */
+/* Complete per-player context. Treat everything except `layout` / `settings` / `overrides` as read-only. */
 typedef struct tc_ctx {
-    tc_layout_t       layout;    /* Base (user-editable) layout; call tc_rebuild() after edits */
-    tc_settings_t     settings;  /* Call tc_rebuild() after edits */
-    tc_layout_t       eff;       /* Effective layout: scaled, mirrored, safe-area clamped */
-    float             screen_w;  /* Pixels (only used for aspect and draw-list pixel coords) */
-    float             screen_h;
-    float             sx, sy;    /* ss units per normalized unit on each axis */
-    int               built;          /* 1 once `eff` has been built */
-    int               built_mirror;   /* left_handed value `eff` was built with */
-    float             built_sx;       /* sx / sy `eff` was built with */
-    float             built_sy;
-    tc_pointer_t      pointers[TC_MAX_POINTERS];
-    tc_stick_state_t  sticks[TC_MAX_STICKS];
-    int               button_touches[TC_MAX_BUTTONS];
-    int               look_slot;        /* Look-pad pointer slot, -1 if none */
-    float             look_acc[2];      /* Accumulated raw look travel (ss units, +y up) */
-    float             look_smooth[2];   /* Low-pass filter state */
-    float             look_speed;       /* Low-passed finger speed (ss/s) */
-    int               look_edge_armed;  /* Look finger has been outside the edge-turn zones */
-    tc_action_state_t actions[TC_ACTION_COUNT];
-    tc_output_t       out;
+    tc_layout_t           layout;    /* Base (user-editable) layout; call tc_rebuild() after edits */
+    tc_settings_t         settings;  /* Call tc_rebuild() after edits */
+    tc_layout_overrides_t overrides; /* Per-control pos / scale / opacity overrides; call tc_rebuild() after edits */
+    tc_layout_t           eff;       /* Effective layout: scaled, overridden, mirrored, safe-area clamped */
+    float                 screen_w;  /* Pixels (only used for aspect and draw-list pixel coords) */
+    float                 screen_h;
+    float                 sx, sy;    /* ss units per normalized unit on each axis */
+    int                   built;          /* 1 once `eff` has been built */
+    int                   built_mirror;   /* left_handed value `eff` was built with */
+    float                 built_sx;       /* sx / sy `eff` was built with */
+    float                 built_sy;
+    tc_pointer_t          pointers[TC_MAX_POINTERS];
+    tc_stick_state_t      sticks[TC_MAX_STICKS];
+    int                   button_touches[TC_MAX_BUTTONS];
+    int                   look_slot;        /* Look-pad pointer slot, -1 if none */
+    float                 look_acc[2];      /* Accumulated raw look travel (ss units, +y up) */
+    float                 look_smooth[2];   /* Low-pass filter state */
+    float                 look_speed;       /* Low-passed finger speed (ss/s) */
+    int                   look_edge_armed;  /* Look finger has been outside the edge-turn zones */
+    tc_action_state_t     actions[TC_ACTION_COUNT];
+    tc_output_t           out;
 } tc_ctx_t;
 
 /* Draw list */
@@ -282,8 +297,7 @@ typedef enum tc_draw_kind {
     TC_DRAW_STICK_RING = 1, /* Outer-ring threshold indicator (only when ring_threshold > 0) */
     TC_DRAW_STICK_KNOB = 2, /* Thumb knob */
     TC_DRAW_BUTTON     = 3,
-    TC_DRAW_TOUCH      = 4, /* Active look-pad finger marker */
-    TC_DRAW_STICK_LOCK = 5  /* Upper sprint-lock badge (visible while sprinting / armed / locked) */
+    TC_DRAW_TOUCH      = 4  /* Active look-pad finger marker */
 } tc_draw_kind_t;
 
 typedef struct tc_draw_item {
@@ -292,6 +306,7 @@ typedef struct tc_draw_item {
     int            index;     /* Stick or button index (-1 for TC_DRAW_TOUCH) */
     tc_action_t    action;    /* Button action / stick ring action */
     int            active;    /* 1 = pressed / driven / ring entered */
+    int            armed;     /* 1 = TC_BEHAVIOR_RELEASE button currently held & armed */
     float          x, y;      /* Center (normalized) */
     float          rx, ry;    /* Half extents (normalized; differ by aspect so the shape is round) */
     float          corner_x;  /* Corner radius (normalized x / y; 0 for circles) */
@@ -299,7 +314,7 @@ typedef struct tc_draw_item {
     float          px, py;    /* Center in pixels */
     float          prx, pry;  /* Half extents in pixels */
     float          pcorner;   /* Corner radius in pixels (circle: equals prx) */
-    float          alpha;     /* Suggested opacity 0..1 (settings.opacity applied) */
+    float          alpha;     /* Suggested opacity 0..1 (settings.opacity * override.opacity applied) */
     char           label[TC_LABEL_LEN];
 } tc_draw_item_t;
 
@@ -337,6 +352,19 @@ void tc_rebuild(tc_ctx_t* ctx);
 int tc_override_button(tc_ctx_t* ctx, int index, float x, float y, float radius);
 int tc_override_stick(tc_ctx_t* ctx, int index, float x, float y, float radius);
 
+/* Structured per-control layout overrides (normalized pos, scale 0.5..1.8, opacity 0.25..1.0).
+ * Coordinates are pre-mirror normalized [0..1] and clamped inside safe screen bounds on rebuild. */
+void tc_control_override_defaults(tc_control_override_t* ov);
+void tc_layout_overrides_defaults(tc_layout_overrides_t* ov);
+int  tc_set_button_override(tc_ctx_t* ctx, int index, const tc_control_override_t* ov);
+int  tc_set_stick_override(tc_ctx_t* ctx, int index, const tc_control_override_t* ov);
+int  tc_get_button_override(const tc_ctx_t* ctx, int index, tc_control_override_t* out_ov);
+int  tc_get_stick_override(const tc_ctx_t* ctx, int index, tc_control_override_t* out_ov);
+int  tc_reset_button_override(tc_ctx_t* ctx, int index);
+int  tc_reset_stick_override(tc_ctx_t* ctx, int index);
+void tc_reset_all_overrides(tc_ctx_t* ctx);
+void tc_screen_to_override_pos(const tc_ctx_t* ctx, float screen_x, float screen_y, float out_pos[2]);
+
 /* Input */
 tc_claim_t tc_touch(tc_ctx_t* ctx, tc_touch_phase_t phase, int64_t id, float x, float y);
 void       tc_reset_all(tc_ctx_t* ctx);     /* Release every finger (focus loss / backgrounding) */
@@ -349,9 +377,12 @@ const tc_output_t* tc_update(tc_ctx_t* ctx, float dt_sec);
 int  tc_action_held(const tc_ctx_t* ctx, tc_action_t action);
 int  tc_action_pressed(const tc_ctx_t* ctx, tc_action_t action);
 int  tc_action_released(const tc_ctx_t* ctx, tc_action_t action);
+int  tc_action_armed(const tc_ctx_t* ctx, tc_action_t action);
 void tc_action_set_toggle(tc_ctx_t* ctx, tc_action_t action, int latched);
 int  tc_action_get_toggle(const tc_ctx_t* ctx, tc_action_t action);
 int  tc_set_action_behavior(tc_ctx_t* ctx, tc_action_t action, tc_behavior_t behavior);
+int  tc_set_action_enabled(tc_ctx_t* ctx, tc_action_t action, int enabled);
+int  tc_cancel_action(tc_ctx_t* ctx, tc_action_t action);
 
 /* Read-only geometry query for any renderer. Returns the item count. */
 int tc_build_draw_list(const tc_ctx_t* ctx, tc_draw_list_t* out_list);
@@ -359,6 +390,8 @@ int tc_build_draw_list(const tc_ctx_t* ctx, tc_draw_list_t* out_list);
 /* Aspect-correct hit testing helpers (exposed for hosts and tests). Lengths in ss units. */
 float tc_ss_distance(const tc_ctx_t* ctx, float x0, float y0, float x1, float y1);
 int   tc_button_hit(const tc_ctx_t* ctx, int index, float x, float y);
+/* Layout-editor hit test: checks enabled buttons first, then enabled sticks. Returns 1 on hit. */
+int   tc_hit_test_control(const tc_ctx_t* ctx, float x, float y, int* out_is_stick, int* out_index);
 
 #ifdef __cplusplus
 }

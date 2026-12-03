@@ -922,51 +922,405 @@ static void draw_touch_overlay(const SandboxApp& app) {
             dl->AddCircleFilled(c, r, it.active ? touch_col(110, 215, 255, 0.90f * a) : touch_col(220, 234, 248, 0.60f * a), 32);
             dl->AddCircle(c, r, touch_col(255, 255, 255, 0.85f * a), 32, std::max(1.5f, r * 0.05f));
             break;
-        case TC_DRAW_STICK_LOCK:
-            dl->AddCircleFilled(c, r, it.active ? touch_col(255, 190, 68, 0.92f * a) : touch_col(26, 36, 48, 0.72f * a), 32);
-            dl->AddCircle(c, r, it.active ? touch_col(255, 245, 205, a) : touch_col(255, 205, 110, 0.78f * a), 32,
-                          std::max(1.8f, r * 0.08f));
-            draw_label(it, a);
-            break;
         case TC_DRAW_TOUCH:
             dl->AddCircle(c, r, touch_col(255, 255, 255, 0.55f * a), 32, 2.0f);
             dl->AddCircleFilled(c, r * 0.25f, touch_col(255, 255, 255, 0.35f * a), 16);
             break;
         case TC_DRAW_BUTTON: {
+            const bool armed  = it.armed != 0;
             const bool accent = it.action == TC_ACTION_FIRE || it.action == TC_ACTION_ARM || it.action == TC_ACTION_MENU;
             const bool weapon_btn = it.action == TC_ACTION_WEAPON_NEXT || it.action == TC_ACTION_WEAPON_PREV;
             const bool hud_on_btn = it.action == TC_ACTION_HUD_TOGGLE && app.hud_expanded;
             const bool gyro_btn   = it.action == TC_ACTION_GYRO_TOGGLE;
             const bool gyro_on    = gyro_btn && app.touch.gyro_pill_active();
-            const ImU32 fill = it.active
-                ? (accent ? touch_col(245, 120, 56, 0.92f * a) : touch_col(95, 195, 255, 0.88f * a))
-                : (accent ? touch_col(196, 76, 44, 0.80f * a)
-                          : (gyro_btn ? (gyro_on ? touch_col(32, 92, 68, 0.86f * a) : touch_col(42, 30, 24, 0.82f * a))
-                                      : (weapon_btn ? touch_col(32, 44, 58, 0.82f * a)
-                                                    : (hud_on_btn ? touch_col(28, 66, 84, 0.82f * a)
-                                                                  : touch_col(20, 28, 40, 0.78f * a)))));
-            const ImU32 border = it.active ? touch_col(255, 255, 255, a)
-                                           : (accent ? touch_col(255, 170, 118, 0.92f * a)
-                                                     : (gyro_btn ? (gyro_on ? touch_col(110, 240, 175, 0.92f * a)
-                                                                            : touch_col(255, 175, 92, 0.86f * a))
-                                                                 : (weapon_btn ? touch_col(245, 200, 108, 0.90f * a)
-                                                                               : (hud_on_btn ? touch_col(108, 220, 255, 0.90f * a)
-                                                                                             : touch_col(160, 195, 232, 0.80f * a)))));
+            const ImU32 fill = armed
+                ? touch_col(255, 168, 42, 0.94f * a)
+                : (it.active
+                    ? (accent ? touch_col(245, 120, 56, 0.92f * a) : touch_col(95, 195, 255, 0.88f * a))
+                    : (accent ? touch_col(196, 76, 44, 0.80f * a)
+                              : (gyro_btn ? (gyro_on ? touch_col(32, 92, 68, 0.86f * a) : touch_col(42, 30, 24, 0.82f * a))
+                                          : (weapon_btn ? touch_col(32, 44, 58, 0.82f * a)
+                                                        : (hud_on_btn ? touch_col(28, 66, 84, 0.82f * a)
+                                                                      : touch_col(20, 28, 40, 0.78f * a))))));
+            const ImU32 border = armed
+                ? touch_col(255, 246, 196, 1.0f)
+                : (it.active ? touch_col(255, 255, 255, a)
+                             : (accent ? touch_col(255, 170, 118, 0.92f * a)
+                                       : (gyro_btn ? (gyro_on ? touch_col(110, 240, 175, 0.92f * a)
+                                                              : touch_col(255, 175, 92, 0.86f * a))
+                                                   : (weapon_btn ? touch_col(245, 200, 108, 0.90f * a)
+                                                                 : (hud_on_btn ? touch_col(108, 220, 255, 0.90f * a)
+                                                                               : touch_col(160, 195, 232, 0.80f * a))))));
             if (it.shape == TC_SHAPE_RRECT) {
                 const ImVec2 p0(it.px - it.prx, it.py - it.pry);
                 const ImVec2 p1(it.px + it.prx, it.py + it.pry);
                 const float rounding = std::min(it.pcorner, std::min(it.prx, it.pry));
                 dl->AddRectFilled(p0, p1, fill, rounding);
-                dl->AddRect(p0, p1, border, rounding, 0, 2.0f);
+                dl->AddRect(p0, p1, border, rounding, 0, armed ? 2.8f : 2.0f);
+                if (armed) {
+                    const float pad = 4.5f;
+                    dl->AddRect(ImVec2(p0.x - pad, p0.y - pad), ImVec2(p1.x + pad, p1.y + pad),
+                                touch_col(255, 218, 86, 0.95f), rounding + pad * 0.5f, 0, 2.6f);
+                }
             } else {
                 dl->AddCircleFilled(c, r, fill, 40);
-                dl->AddCircle(c, r, border, 40, std::max(2.0f, r * 0.03f));
+                dl->AddCircle(c, r, border, 40, std::max(armed ? 2.8f : 2.0f, r * 0.035f));
+                if (armed) {
+                    // Release-to-Fire armed indicator ring
+                    const float ring_r = r + std::max(4.5f, r * 0.12f);
+                    dl->AddCircle(c, ring_r, touch_col(255, 218, 86, 0.95f), 44, std::max(2.6f, r * 0.055f));
+                    dl->AddCircle(c, ring_r + 3.0f, touch_col(255, 180, 56, 0.40f), 44, 2.0f);
+                }
             }
             draw_label(it, a, label_k);
             break;
         }
         default:
             break;
+        }
+    }
+}
+
+// Interactive CODM/PUBGM-style Touch Layout Editor:
+// - Soft dark scrim over the paused live 3D arena + subtle alignment grid
+// - Tap/click any control to select, drag anywhere inside safe bounds
+// - Compact floating Inspector Bar that auto-flips top <-> bottom to avoid blocking the selected control
+// - Supports both touch (including two-finger pinch-to-resize) and desktop mouse
+static void draw_touch_layout_editor(SandboxApp& app, int win_w, int win_h) {
+    auto& ed = app.touch_editor;
+    const float w = static_cast<float>(std::max(1, win_w));
+    const float h = static_cast<float>(std::max(1, win_h));
+    const float s = std::max(1.0f, app.ui_layout_scale);
+
+    const float safe_l = app.touch.ctx().settings.safe_left * w;
+    const float safe_r = app.touch.ctx().settings.safe_right * w;
+    const float safe_t = app.touch.ctx().settings.safe_top * h;
+    const float safe_b = app.touch.ctx().settings.safe_bottom * h;
+
+    ImDrawList* dl   = ImGui::GetBackgroundDrawList();
+    ImFont*     font = ImGui::GetFont();
+    const float base_font = ImGui::GetFontSize();
+
+    // 1. Soft translucent scrim over the live 3D arena + subtle alignment grid
+    dl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(w, h), IM_COL32(8, 12, 18, 102));
+    const ImU32 grid_col   = IM_COL32(150, 195, 240, 28);
+    const ImU32 center_col = IM_COL32(150, 195, 240, 48);
+    dl->AddLine(ImVec2(w * 0.5f, 0.0f), ImVec2(w * 0.5f, h), center_col, 1.0f);
+    dl->AddLine(ImVec2(0.0f, h * 0.5f), ImVec2(w, h * 0.5f), center_col, 1.0f);
+    dl->AddLine(ImVec2(w / 3.0f, 0.0f), ImVec2(w / 3.0f, h), grid_col, 1.0f);
+    dl->AddLine(ImVec2(w * 2.0f / 3.0f, 0.0f), ImVec2(w * 2.0f / 3.0f, h), grid_col, 1.0f);
+    dl->AddLine(ImVec2(0.0f, h / 3.0f), ImVec2(w, h / 3.0f), grid_col, 1.0f);
+    dl->AddLine(ImVec2(0.0f, h * 2.0f / 3.0f), ImVec2(w, h * 2.0f / 3.0f), grid_col, 1.0f);
+    if (safe_l > 1.0f || safe_r > 1.0f || safe_t > 1.0f || safe_b > 1.0f) {
+        dl->AddRect(ImVec2(safe_l, safe_t), ImVec2(w - safe_r, h - safe_b), IM_COL32(255, 205, 110, 56), 0.0f, 0, 1.2f);
+    }
+
+    // 2. Render all customizable touch controls with clear selection halo & handles
+    tc_draw_list_t list{};
+    app.touch.build_draw_list(&list);
+
+    auto draw_edit_label = [&](const tc_draw_item_t& it, float a) {
+        if (it.label[0] == '\0') return;
+        float fs = std::min(base_font, std::max(10.0f, it.pry * 0.60f));
+        ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, it.label);
+        const float max_w = it.prx * 1.78f;
+        if (ts.x > max_w && ts.x > 0.0f) {
+            fs *= max_w / ts.x;
+            ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, it.label);
+        }
+        const ImVec2 pos(it.px - ts.x * 0.5f, it.py - ts.y * 0.5f);
+        dl->AddText(font, fs, ImVec2(pos.x + 1.0f, pos.y + 1.0f), touch_col(0, 0, 0, 0.80f), it.label);
+        dl->AddText(font, fs, pos, touch_col(252, 254, 255, std::clamp(a + 0.45f, 0.85f, 1.0f)), it.label);
+    };
+
+    const TouchLayoutOverrides& ovs = app.touch.layout_overrides();
+    for (int i = 0; i < list.count; ++i) {
+        const tc_draw_item_t& it = list.items[i];
+        const TouchControlSlot slot = app.touch.draw_item_slot(it);
+        const bool is_sel  = (slot != TouchControlSlot::Count && slot == ed.selected);
+        const bool is_auto = (slot != TouchControlSlot::Count && app.touch.slot_is_auto_hidden(slot));
+        const bool is_cust = (slot != TouchControlSlot::Count && ovs.slots[static_cast<int>(slot)].customized);
+        const float a      = std::clamp(it.alpha, 0.15f, 1.0f);
+        const ImVec2 c(it.px, it.py);
+        const float r = std::max(1.0f, it.prx);
+
+        if (it.kind == TC_DRAW_STICK_BASE) {
+            dl->AddCircleFilled(c, r, touch_col(18, 28, 42, 0.50f * a), 48);
+            dl->AddCircle(c, r, is_sel ? IM_COL32(84, 228, 255, 255) : touch_col(190, 215, 240, 0.85f * a), 48,
+                          is_sel ? 3.0f : 2.0f);
+            if (is_sel) {
+                dl->AddCircle(c, r + 6.0f, IM_COL32(84, 228, 255, 110), 48, 3.0f);
+                const float tk = 6.0f;
+                dl->AddCircleFilled(ImVec2(c.x - r, c.y), tk * 0.55f, IM_COL32(84, 228, 255, 255), 12);
+                dl->AddCircleFilled(ImVec2(c.x + r, c.y), tk * 0.55f, IM_COL32(84, 228, 255, 255), 12);
+                dl->AddCircleFilled(ImVec2(c.x, c.y - r), tk * 0.55f, IM_COL32(84, 228, 255, 255), 12);
+                dl->AddCircleFilled(ImVec2(c.x, c.y + r), tk * 0.55f, IM_COL32(84, 228, 255, 255), 12);
+            }
+            // Subtle Move Stick label near upper base arc
+            const char* slbl = (it.index == 0) ? "Move Stick" : "Right Stick";
+            const float fs = std::max(10.0f, base_font * 0.82f);
+            const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, slbl);
+            dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y - r * 0.62f - ts.y * 0.5f),
+                        is_sel ? IM_COL32(160, 244, 255, 255) : IM_COL32(225, 238, 250, 220), slbl);
+        } else if (it.kind == TC_DRAW_STICK_RING) {
+            dl->AddCircle(c, r, touch_col(190, 215, 240, 0.25f * a), 48, 1.2f);
+        } else if (it.kind == TC_DRAW_STICK_KNOB) {
+            dl->AddCircleFilled(c, r, touch_col(195, 224, 248, 0.62f * a), 32);
+            dl->AddCircle(c, r, touch_col(255, 255, 255, 0.80f * a), 32, 1.5f);
+        } else if (it.kind == TC_DRAW_BUTTON) {
+            const bool accent = it.action == TC_ACTION_FIRE || it.action == TC_ACTION_ARM || it.action == TC_ACTION_MENU;
+            const ImU32 fill = is_auto
+                ? touch_col(44, 42, 66, 0.78f * a)
+                : (accent ? touch_col(196, 76, 44, 0.82f * a) : touch_col(24, 34, 48, 0.82f * a));
+            const ImU32 border = is_sel
+                ? IM_COL32(84, 228, 255, 255)
+                : (is_auto ? touch_col(192, 165, 255, 0.90f * a)
+                           : (accent ? touch_col(255, 175, 120, 0.92f * a) : touch_col(170, 205, 240, 0.85f * a)));
+            if (it.shape == TC_SHAPE_RRECT) {
+                const ImVec2 p0(it.px - it.prx, it.py - it.pry);
+                const ImVec2 p1(it.px + it.prx, it.py + it.pry);
+                const float rounding = std::min(it.pcorner, std::min(it.prx, it.pry));
+                dl->AddRectFilled(p0, p1, fill, rounding);
+                dl->AddRect(p0, p1, border, rounding, 0, is_sel ? 3.0f : 2.0f);
+                if (is_sel) {
+                    dl->AddRect(ImVec2(p0.x - 5.0f, p0.y - 5.0f), ImVec2(p1.x + 5.0f, p1.y + 5.0f),
+                                IM_COL32(84, 228, 255, 120), rounding + 3.0f, 0, 2.5f);
+                }
+            } else {
+                dl->AddCircleFilled(c, r, fill, 40);
+                dl->AddCircle(c, r, border, 40, is_sel ? 3.0f : 2.0f);
+                if (is_sel) {
+                    dl->AddCircle(c, r + 5.5f, IM_COL32(84, 228, 255, 120), 40, 2.8f);
+                    const float tk = 3.2f;
+                    dl->AddCircleFilled(ImVec2(c.x - r, c.y), tk, IM_COL32(84, 228, 255, 255), 12);
+                    dl->AddCircleFilled(ImVec2(c.x + r, c.y), tk, IM_COL32(84, 228, 255, 255), 12);
+                    dl->AddCircleFilled(ImVec2(c.x, c.y - r), tk, IM_COL32(84, 228, 255, 255), 12);
+                    dl->AddCircleFilled(ImVec2(c.x, c.y + r), tk, IM_COL32(84, 228, 255, 255), 12);
+                }
+            }
+            if (is_cust && !is_sel) {
+                dl->AddCircleFilled(ImVec2(it.px + it.prx * 0.72f, it.py - it.pry * 0.72f), 3.2f,
+                                    IM_COL32(110, 240, 175, 225), 12);
+            }
+            draw_edit_label(it, a);
+        }
+
+        // Selected badge right above (or below) the selected control
+        if (is_sel && (it.kind == TC_DRAW_BUTTON || it.kind == TC_DRAW_STICK_BASE)) {
+            const auto& cov = ovs.slots[static_cast<int>(slot)];
+            const float cur_sc = cov.customized ? cov.scale : 1.0f;
+            const float cur_op = cov.customized ? cov.opacity : 1.0f;
+            char badge[64];
+            std::snprintf(badge, sizeof(badge), "%s  %.2fx  %.0f%%",
+                          touch_control_slot_name(slot), cur_sc, cur_op * 100.0f);
+            const float bfs = std::max(10.5f, base_font * 0.80f);
+            const ImVec2 bts = font->CalcTextSizeA(bfs, FLT_MAX, 0.0f, badge);
+            const float bpad_x = 7.0f;
+            const float bpad_y = 3.0f;
+            const float bw = bts.x + 2.0f * bpad_x;
+            const float bh = bts.y + 2.0f * bpad_y;
+            float bx = std::clamp(it.px - bw * 0.5f, safe_l + 6.0f, w - safe_r - bw - 6.0f);
+            float by = it.py - it.pry - bh - 10.0f;
+            if (by < safe_t + 6.0f) {
+                by = it.py + it.pry + 10.0f;
+            }
+            dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh), IM_COL32(12, 22, 34, 232), 5.0f);
+            dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), IM_COL32(84, 228, 255, 230), 5.0f, 0, 1.3f);
+            dl->AddText(font, bfs, ImVec2(bx + bpad_x, by + bpad_y), IM_COL32(232, 248, 255, 255), badge);
+        }
+    }
+
+    // 3. Auto-flip floating Inspector Bar (top-center <-> bottom-center) with hysteresis
+    if (ed.selected != TouchControlSlot::Count) {
+        float scx = 0.5f, scy = 0.5f;
+        if (app.touch.slot_screen_center(ed.selected, scx, scy)) {
+            if (!ed.inspector_bottom && scy < 0.36f) {
+                ed.inspector_bottom = true;
+            } else if (ed.inspector_bottom && scy > 0.64f) {
+                ed.inspector_bottom = false;
+            }
+        }
+    }
+
+    const float bar_y     = ed.inspector_bottom ? (h - safe_b - 12.0f * s) : (safe_t + 12.0f * s);
+    const float bar_piv_y = ed.inspector_bottom ? 1.0f : 0.0f;
+    const float max_bar_w = std::max(280.0f, w - safe_l - safe_r - 20.0f);
+    ImGui::SetNextWindowPos(ImVec2(w * 0.5f, bar_y), ImGuiCond_Always, ImVec2(0.5f, bar_piv_y));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(340.0f * s, max_bar_w), 0.0f), ImVec2(max_bar_w, h * 0.45f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 8.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.09f, 0.14f, 0.94f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.32f, 0.78f, 0.96f, 0.75f));
+
+    const ImGuiWindowFlags bar_flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize |
+                                       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing;
+    bool exit_save   = false;
+    bool exit_cancel = false;
+    if (ImGui::Begin("##TouchLayoutInspector", nullptr, bar_flags)) {
+        const ImVec2 wp = ImGui::GetWindowPos();
+        const ImVec2 ws = ImGui::GetWindowSize();
+        ed.inspector_rect[0] = wp.x;
+        ed.inspector_rect[1] = wp.y;
+        ed.inspector_rect[2] = wp.x + ws.x;
+        ed.inspector_rect[3] = wp.y + ws.y;
+
+        // Row 1: Title + Global Actions
+        if (ed.selected != TouchControlSlot::Count) {
+            ImGui::TextColored(ImVec4(0.45f, 0.92f, 1.00f, 1.0f), "%s", touch_control_slot_name(ed.selected));
+            if (app.touch.slot_is_auto_hidden(ed.selected)) {
+                ImGui::SameLine();
+                ImGui::TextColored(ImVec4(0.76f, 0.66f, 1.00f, 1.0f), "(auto)");
+            } else if (ed.selected == TouchControlSlot::Menu) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("(kept on-screen)");
+            }
+        } else {
+            ImGui::TextColored(ImVec4(0.88f, 0.94f, 1.00f, 1.0f), "Touch Layout Editor");
+            ImGui::SameLine();
+            ImGui::TextDisabled("Tap & drag any control");
+        }
+
+        ImGui::SameLine(0.0f, 14.0f);
+        ImGui::BeginDisabled(!app.touch.layout_overrides().any_customized());
+        if (ImGui::Button("Reset All")) {
+            app.touch.reset_all_control_overrides();
+        }
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) {
+            exit_cancel = true;
+        }
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.56f, 0.36f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.68f, 0.44f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.48f, 0.30f, 1.00f));
+        if (ImGui::Button("Save & Exit")) {
+            exit_save = true;
+        }
+        ImGui::PopStyleColor(3);
+
+        // Row 2: Selected control inspector (Size - / slider / +, Opacity slider, Reset)
+        if (ed.selected != TouchControlSlot::Count) {
+            const int sidx = static_cast<int>(ed.selected);
+            TouchControlOverride cur = app.touch.layout_overrides().slots[sidx];
+            if (!cur.customized) {
+                cur = TouchControlOverride{};
+                cur.customized = false;
+            }
+            const bool is_menu  = (ed.selected == TouchControlSlot::Menu);
+            const float min_sc  = is_menu ? kTouchMenuMinScale : TC_OVERRIDE_SCALE_MIN;
+            const float max_sc  = is_menu ? kTouchMenuMaxScale : TC_OVERRIDE_SCALE_MAX;
+            const float min_op  = is_menu ? kTouchMenuMinOpacity : TC_OVERRIDE_OPACITY_MIN;
+            const float max_op  = TC_OVERRIDE_OPACITY_MAX;
+            const float sl_w    = std::clamp(max_bar_w * 0.22f, 88.0f, 140.0f);
+
+            ImGui::Separator();
+
+            bool changed = false;
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Size");
+            ImGui::SameLine(0.0f, 6.0f);
+            if (ImGui::Button("-##tc_sz")) {
+                cur.scale = std::clamp(cur.scale - 0.05f, min_sc, max_sc);
+                changed   = true;
+            }
+            ImGui::SameLine(0.0f, 4.0f);
+            ImGui::SetNextItemWidth(sl_w);
+            if (ImGui::SliderFloat("##tc_sz_sl", &cur.scale, min_sc, max_sc, "%.2fx", ImGuiSliderFlags_AlwaysClamp)) {
+                changed = true;
+            }
+            ImGui::SameLine(0.0f, 4.0f);
+            if (ImGui::Button("+##tc_sz")) {
+                cur.scale = std::clamp(cur.scale + 0.05f, min_sc, max_sc);
+                changed   = true;
+            }
+
+            ImGui::SameLine(0.0f, 12.0f);
+            ImGui::TextUnformatted("Opacity");
+            ImGui::SameLine(0.0f, 6.0f);
+            float op_pct = cur.opacity * 100.0f;
+            ImGui::SetNextItemWidth(sl_w * 0.85f);
+            if (ImGui::SliderFloat("##tc_op_sl", &op_pct, min_op * 100.0f, max_op * 100.0f, "%.0f%%",
+                                   ImGuiSliderFlags_AlwaysClamp)) {
+                cur.opacity = op_pct * 0.01f;
+                changed     = true;
+            }
+
+            ImGui::SameLine(0.0f, 10.0f);
+            ImGui::BeginDisabled(!cur.customized);
+            if (ImGui::Button("Reset##tc_one")) {
+                app.touch.reset_control_override(ed.selected);
+                changed = false;
+            }
+            ImGui::EndDisabled();
+
+            if (changed) {
+                app.touch.set_control_override(ed.selected, cur);
+            }
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
+
+    if (exit_save) {
+        app.exit_touch_layout_editor(true);
+        return;
+    }
+    if (exit_cancel) {
+        app.exit_touch_layout_editor(false);
+        return;
+    }
+
+    // 4. Single-pointer selection & direct dragging (works with both mouse AND touch)
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool pointer_in_bar =
+        io.MousePos.x >= ed.inspector_rect[0] && io.MousePos.x <= ed.inspector_rect[2] &&
+        io.MousePos.y >= ed.inspector_rect[1] && io.MousePos.y <= ed.inspector_rect[3];
+    const bool ui_owns_mouse = pointer_in_bar || ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) ||
+                               ImGui::IsAnyItemActive();
+
+    if (!ed.pinching) {
+        if (io.MouseClicked[0] && !ui_owns_mouse) {
+            const float nx = std::clamp(io.MousePos.x / w, 0.0f, 1.0f);
+            const float ny = std::clamp(io.MousePos.y / h, 0.0f, 1.0f);
+            TouchControlSlot hit = TouchControlSlot::Count;
+            if (app.touch.hit_test_slot(nx, ny, hit)) {
+                ed.selected = hit;
+                ed.dragging = true;
+                float cx = nx, cy = ny;
+                if (app.touch.slot_screen_center(hit, cx, cy)) {
+                    ed.drag_off_nx = cx - nx;
+                    ed.drag_off_ny = cy - ny;
+                } else {
+                    ed.drag_off_nx = 0.0f;
+                    ed.drag_off_ny = 0.0f;
+                }
+            } else {
+                ed.selected = TouchControlSlot::Count;
+                ed.dragging = false;
+            }
+        }
+        if (ed.dragging && io.MouseDown[0] && ed.selected != TouchControlSlot::Count) {
+            const float tx = std::clamp(io.MousePos.x / w + ed.drag_off_nx, 0.0f, 1.0f);
+            const float ty = std::clamp(io.MousePos.y / h + ed.drag_off_ny, 0.0f, 1.0f);
+            float base_pos[2] = {tx, ty};
+            tc_screen_to_override_pos(&app.touch.ctx(), tx, ty, base_pos);
+            const int sidx = static_cast<int>(ed.selected);
+            TouchControlOverride ov = app.touch.layout_overrides().slots[sidx];
+            if (!ov.customized) {
+                ov = TouchControlOverride{};
+            }
+            ov.customized = true;
+            ov.has_pos    = true;
+            ov.nx         = base_pos[0];
+            ov.ny         = base_pos[1];
+            app.touch.set_control_override(ed.selected, ov);
+        }
+        if (io.MouseReleased[0] || !io.MouseDown[0]) {
+            ed.dragging = false;
         }
     }
 }
@@ -1817,6 +2171,11 @@ static void draw_drill_summary_window(SandboxApp& app, int win_w, int win_h) {
 }
 
 void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
+    if (app.touch_editor.active) {
+        draw_touch_layout_editor(app, win_w, win_h);
+        return;
+    }
+
     draw_always_visible_hud(app, win_w, win_h);
     draw_touch_overlay(app);
     draw_drill_summary_window(app, win_w, win_h);
@@ -1957,6 +2316,23 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             const bool show_touch_section = app.touch_controls_enabled;
 #endif
             if (show_touch_section && ImGui::CollapsingHeader("Touch Controls (mods/touch-controls)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                // Prominent entry point for the interactive Touch Layout Editor (zero combat HUD clutter)
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.46f, 0.68f, 0.94f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.56f, 0.80f, 1.00f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.11f, 0.38f, 0.58f, 1.00f));
+                const char* edit_btn_lbl = app.touch.layout_overrides().any_customized()
+                    ? "Customize Touch Layout  (Custom)"
+                    : "Customize Touch Layout";
+                if (ImGui::Button(edit_btn_lbl, ImVec2(-1.0f, 0.0f))) {
+                    app.enter_touch_layout_editor();
+                }
+                ImGui::PopStyleColor(3);
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Drag, resize, and set opacity for individual touch controls.\n"
+                                      "Pauses gameplay cleanly and saves automatically on exit.");
+                }
+                ImGui::Spacing();
+
                 int preset = static_cast<int>(app.touch.fps_preset());
                 const char* preset_names[] = {
                     touch_fps_preset_name(TouchFpsPreset::TwoThumb),
@@ -1980,6 +2356,15 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                                       "Hold: hold ADS to aim down sights while dragging your thumb to track.");
                 }
 
+                bool rel_fire = app.touch.release_to_fire();
+                if (ImGui::Checkbox("Release to Fire (Shotgun / Sniper)", &rel_fire)) {
+                    app.touch.set_release_to_fire(rel_fire);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Hold Fire with Shotgun or Sniper to arm & drag-aim, then release to shoot.\n"
+                                      "Switch weapons or open Menu while holding to cancel without firing.");
+                }
+
                 bool fire_drag = app.touch.fire_drag_aim();
                 if (ImGui::Checkbox("Fire Drag-to-Aim", &fire_drag)) {
                     app.touch.set_fire_drag_aim(fire_drag);
@@ -1996,15 +2381,6 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     ImGui::SetTooltip("Holding primary Fire automatically enters ADS while firing (CODM/Apex style).");
                 }
 
-                bool sprint_lock = app.touch.auto_sprint_lock();
-                if (ImGui::Checkbox("Auto-Sprint Lock", &sprint_lock)) {
-                    app.touch.set_auto_sprint_lock(sprint_lock);
-                }
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Push the move stick above its upper rim and release to lock hands-free forward run.\n"
-                                      "Touch the move stick again to cancel.");
-                }
-                ImGui::SameLine();
                 bool flt_stick = app.touch.floating_stick();
                 if (ImGui::Checkbox("Floating Move Stick", &flt_stick)) {
                     app.touch.set_floating_stick(flt_stick);

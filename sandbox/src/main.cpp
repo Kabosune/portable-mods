@@ -330,7 +330,7 @@ struct MainLoopState {
         (void)allow_web_request;
         SDL_SetWindowRelativeMouseMode(window, false);
 #elif defined(__EMSCRIPTEN__)
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
         const bool want_capture = web_started && !any_ui && !app.fpv_mode && !app.touch_controls_enabled;
         if (!want_capture) {
             if (web_pointer_locked) {
@@ -341,7 +341,7 @@ struct MainLoopState {
         }
 #else
         (void)allow_web_request;
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
         const bool capture = (cli.smoke_frames == 0) && !any_ui && !app.fpv.overlay_wants_input() &&
                              !app.fpv_mode && !app.touch_controls_enabled;
         SDL_SetWindowRelativeMouseMode(window, capture);
@@ -350,7 +350,7 @@ struct MainLoopState {
 
     void sync_imgui_gamepad() {
         ImGuiIO& io = ImGui::GetIO();
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
         if (!any_ui && app.controller_ui_focus) {
             app.controller_ui_focus = false;
         }
@@ -442,7 +442,7 @@ struct MainLoopState {
     }
 
     void notify_web_ui_state() {
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
         if (any_ui != web_last_ui_open || app.touch_controls_enabled != web_last_touch_enabled) {
             web_last_ui_open       = any_ui;
             web_last_touch_enabled = app.touch_controls_enabled;
@@ -495,6 +495,7 @@ struct MainLoopState {
             app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
             app.touch.set_display_scale(std::max(1.0f, cur_ui_scale));
             app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open);
+            app.touch.set_layout_edit_mode(app.touch_editor.active);
             app.touch.set_overlay_open(app.fpv.overlay_is_open());
             // Display cutout / rounded-corner safe area -> tc_settings_t safe_* fractions
             SDL_Rect safe{};
@@ -537,10 +538,16 @@ struct MainLoopState {
 #endif
 
             // Route multi-touch finger events through TouchInputAdapter (drop-in boundary for mods/touch-controls).
-            // Top utility pills remain reachable even when Tuning Panel or libfpv overlay is open.
+            // In Touch Layout Edit Mode, track fingers for two-finger pinch-to-resize and let ImGui handle
+            // single-pointer selection/drag + Inspector Bar widgets seamlessly.
             if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION ||
                 e.type == SDL_EVENT_FINGER_UP   || e.type == SDL_EVENT_FINGER_CANCELED) {
-                if (app.touch_controls_enabled) {
+                if (app.touch_editor.active) {
+                    std::lock_guard<std::mutex> lock(lifecycle_mtx);
+                    const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
+                    app.handle_touch_editor_finger_event(e.type, fid, e.tfinger.x, e.tfinger.y, cur_win_w, cur_win_h);
+                    touch_mouse_suppressed = false;
+                } else if (app.touch_controls_enabled) {
                     std::lock_guard<std::mutex> lock(lifecycle_mtx);
                     const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
                     const bool overlay_or_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.fpv.overlay_wants_input();
@@ -596,7 +603,7 @@ struct MainLoopState {
                 e.type == SDL_EVENT_KEY_UP ||
                 e.type == SDL_EVENT_MOUSE_BUTTON_UP ||
                 (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST);
-            const bool any_imgui_open = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+            const bool any_imgui_open = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
             const bool is_back_button_ev =
                 (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
                 e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK;
@@ -660,9 +667,11 @@ struct MainLoopState {
                 }
 #endif
 
-                // Tab, Esc, or Android Back button toggles our Tuning Panel (or closes standalone Trainer/Duel popups first)
+                // Tab, Esc, or Android Back button toggles our Tuning Panel (or exits Touch Layout Editor / popups first)
                 if (key == SDLK_TAB || key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
-                    if (app.fpv.overlay_is_open()) {
+                    if (app.touch_editor.active) {
+                        app.exit_touch_layout_editor(false);
+                    } else if (app.fpv.overlay_is_open()) {
                         app.fpv.set_overlay_open(false);
                     } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open || app.duel_summary_open)) {
                         app.adv_report_open = false;
@@ -672,7 +681,7 @@ struct MainLoopState {
                         app.ui_open = !app.ui_open;
                         if (app.ui_open) app.fpv.release_all_keys();
                     }
-                    const bool closed_all = !app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open;
+                    const bool closed_all = !app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.touch_editor.active;
                     if (closed_all) {
                         app.controller_ui_focus = false;
                     }
@@ -681,7 +690,7 @@ struct MainLoopState {
                     continue;
                 }
 
-                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.fpv.overlay_wants_input()) {
+                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.touch_editor.active && !app.fpv.overlay_wants_input()) {
                     if (key == SDLK_F1) {
                         app.show_hud = !app.show_hud;
                         continue;
@@ -730,10 +739,10 @@ struct MainLoopState {
 
 #if defined(__EMSCRIPTEN__)
             const bool capture_now = web_started && !app.ui_open && !app.adv_report_open && !app.adv_trends_open &&
-                                     !app.duel_summary_open && (web_pointer_locked || app.touch_controls_enabled);
+                                     !app.duel_summary_open && !app.touch_editor.active && (web_pointer_locked || app.touch_controls_enabled);
 #else
             const bool capture_now = !app.ui_open && !app.adv_report_open && !app.adv_trends_open &&
-                                     !app.duel_summary_open && !app.fpv.overlay_wants_input();
+                                     !app.duel_summary_open && !app.touch_editor.active && !app.fpv.overlay_wants_input();
 #endif
             app.input.process_event(e, capture_now);
         }
@@ -902,7 +911,8 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_pointer_lock_change(int locked) {
     if (was_locked && !g_web_state->web_pointer_locked && g_web_state->web_started &&
         !g_web_state->app.touch_controls_enabled) {
         const bool any_ui = g_web_state->app.ui_open || g_web_state->app.adv_report_open ||
-                            g_web_state->app.adv_trends_open || g_web_state->app.duel_summary_open;
+                            g_web_state->app.adv_trends_open || g_web_state->app.duel_summary_open ||
+                            g_web_state->app.touch_editor.active;
         if (!any_ui) {
             g_web_state->app.ui_open = true;
             g_web_state->app.input.clear_transient_state();
@@ -921,7 +931,9 @@ EMSCRIPTEN_KEEPALIVE void sb_web_toggle_menu(void) {
     if (!g_web_state) return;
     g_web_state->web_started = true;
     g_web_state->app.resume_audio_on_gesture();
-    if (!g_web_state->app.ui_open &&
+    if (g_web_state->app.touch_editor.active) {
+        g_web_state->app.exit_touch_layout_editor(false);
+    } else if (!g_web_state->app.ui_open &&
         (g_web_state->app.adv_report_open || g_web_state->app.adv_trends_open || g_web_state->app.duel_summary_open)) {
         g_web_state->app.adv_report_open   = false;
         g_web_state->app.adv_trends_open   = false;
@@ -930,7 +942,8 @@ EMSCRIPTEN_KEEPALIVE void sb_web_toggle_menu(void) {
         g_web_state->app.ui_open = !g_web_state->app.ui_open;
     }
     const bool closed_all = !g_web_state->app.ui_open && !g_web_state->app.adv_report_open &&
-                            !g_web_state->app.adv_trends_open && !g_web_state->app.duel_summary_open;
+                            !g_web_state->app.adv_trends_open && !g_web_state->app.duel_summary_open &&
+                            !g_web_state->app.touch_editor.active;
     g_web_state->sync_mouse_capture(closed_all);
     g_web_state->notify_web_ui_state();
 }

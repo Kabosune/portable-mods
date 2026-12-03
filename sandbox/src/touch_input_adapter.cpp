@@ -46,6 +46,92 @@ void add_rrect(tc_layout_t& l, tc_action_t action, float x, float y, float half_
 
 } // namespace
 
+const char* touch_control_slot_name(TouchControlSlot slot) {
+    switch (slot) {
+    case TouchControlSlot::MoveStick:  return "Move Stick";
+    case TouchControlSlot::RightStick: return "Right Stick";
+    case TouchControlSlot::Fire:       return "Fire";
+    case TouchControlSlot::FireLeft:   return "Left Fire";
+    case TouchControlSlot::Ads:        return "ADS";
+    case TouchControlSlot::Jump:       return "Jump";
+    case TouchControlSlot::Crouch:     return "Crouch";
+    case TouchControlSlot::Dash:       return "Dash";
+    case TouchControlSlot::Weapon:     return "Weapon";
+    case TouchControlSlot::Gyro:       return "Gyro Pill";
+    case TouchControlSlot::Menu:       return "Menu Pill";
+    case TouchControlSlot::Reset:      return "Reset Pill";
+    case TouchControlSlot::Hud:        return "HUD Pill";
+    case TouchControlSlot::Mode:       return "Mode Pill";
+    case TouchControlSlot::Reload:     return "Reload";
+    default:                           return "Control";
+    }
+}
+
+const char* touch_control_slot_key(TouchControlSlot slot) {
+    switch (slot) {
+    case TouchControlSlot::MoveStick:  return "move_stick";
+    case TouchControlSlot::RightStick: return "right_stick";
+    case TouchControlSlot::Fire:       return "fire";
+    case TouchControlSlot::FireLeft:   return "fire_left";
+    case TouchControlSlot::Ads:        return "ads";
+    case TouchControlSlot::Jump:       return "jump";
+    case TouchControlSlot::Crouch:     return "crouch";
+    case TouchControlSlot::Dash:       return "dash";
+    case TouchControlSlot::Weapon:     return "weapon";
+    case TouchControlSlot::Gyro:       return "gyro";
+    case TouchControlSlot::Menu:       return "menu";
+    case TouchControlSlot::Reset:      return "reset";
+    case TouchControlSlot::Hud:        return "hud";
+    case TouchControlSlot::Mode:       return "mode";
+    case TouchControlSlot::Reload:     return "reload";
+    default:                           return "";
+    }
+}
+
+bool touch_control_slot_from_key(const char* key, TouchControlSlot& out_slot) {
+    if (!key || !key[0]) return false;
+    for (int i = 0; i < kTouchControlSlotCount; ++i) {
+        const auto s = static_cast<TouchControlSlot>(i);
+        if (std::strcmp(key, touch_control_slot_key(s)) == 0) {
+            out_slot = s;
+            return true;
+        }
+    }
+    return false;
+}
+
+void TouchControlOverride::clamp_for(TouchControlSlot slot) {
+    nx = std::clamp(std::isfinite(nx) ? nx : 0.5f, 0.0f, 1.0f);
+    ny = std::clamp(std::isfinite(ny) ? ny : 0.5f, 0.0f, 1.0f);
+    if (slot == TouchControlSlot::Menu) {
+        scale   = std::clamp(std::isfinite(scale) ? scale : 1.0f, kTouchMenuMinScale, kTouchMenuMaxScale);
+        opacity = std::clamp(std::isfinite(opacity) ? opacity : 1.0f, kTouchMenuMinOpacity, TC_OVERRIDE_OPACITY_MAX);
+    } else {
+        scale   = std::clamp(std::isfinite(scale) ? scale : 1.0f, TC_OVERRIDE_SCALE_MIN, TC_OVERRIDE_SCALE_MAX);
+        opacity = std::clamp(std::isfinite(opacity) ? opacity : 1.0f, TC_OVERRIDE_OPACITY_MIN, TC_OVERRIDE_OPACITY_MAX);
+    }
+}
+
+void TouchLayoutOverrides::reset_slot(TouchControlSlot slot) {
+    const int idx = static_cast<int>(slot);
+    if (idx >= 0 && idx < kTouchControlSlotCount) {
+        slots[idx] = TouchControlOverride{};
+    }
+}
+
+void TouchLayoutOverrides::reset_all() {
+    for (auto& s : slots) {
+        s = TouchControlOverride{};
+    }
+}
+
+bool TouchLayoutOverrides::any_customized() const {
+    for (const auto& s : slots) {
+        if (s.customized) return true;
+    }
+    return false;
+}
+
 void TouchLookAccel::clamp() {
     auto c = [](float v, float lo, float hi, float def) { return std::clamp(std::isfinite(v) ? v : def, lo, hi); };
     threshold     = c(threshold, 0.0f, 6.0f, TC_LOOK_ACCEL_THRESHOLD);
@@ -82,21 +168,23 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
 
     // Sandbox-specific extra controls & mobile FPS QoL options
     if (preset == TC_PRESET_FPS_TWO_THUMB) {
-        add_circle(l, kTouchActionDash, 0.675f, 0.86f, 0.065f, "Dash");
+        add_circle(l, kTouchActionDash, 0.675f, 0.86f, 0.065f,
+                   (layout_edit_mode_ && !dash_available_) ? "Dash (auto)" : "Dash");
         if (left_fire_button_) {
             // Optional stationary left hipfire button clear of center sightline and move stick rest center
             add_circle(l, TC_ACTION_FIRE, 0.09f, 0.34f, 0.072f, "Fire");
         }
     } else if (preset == TC_PRESET_FPS_CLAW) {
-        add_circle(l, kTouchActionDash, 0.70f, 0.24f, 0.06f, "Dash");
+        add_circle(l, kTouchActionDash, 0.70f, 0.24f, 0.06f,
+                   (layout_edit_mode_ && !dash_available_) ? "Dash (auto)" : "Dash");
     } else if (preset == TC_PRESET_FPV_MODE_2) {
         add_rrect(l, kTouchActionFpvCam, 0.92f, 0.20f, 0.07f, 0.035f, "Cam");
     }
     if (!fpv_mode_) {
-        l.sticks[0].mode                  = floating_stick_ ? TC_STICK_FLOATING : TC_STICK_FIXED;
-        l.sticks[0].sprint_lock_threshold = auto_sprint_lock_ ? 1.35f : 0.0f;
-        if (show_gyro_pill_) {
-            add_rrect(l, TC_ACTION_GYRO_TOGGLE, 0.91f, 0.052f, 0.060f, 0.032f, gyro_pill_label_);
+        l.sticks[0].mode = floating_stick_ ? TC_STICK_FLOATING : TC_STICK_FIXED;
+        if (show_gyro_pill_ || layout_edit_mode_) {
+            const char* glbl = show_gyro_pill_ ? gyro_pill_label_ : "Gyro (auto)";
+            add_rrect(l, TC_ACTION_GYRO_TOGGLE, 0.91f, 0.052f, 0.060f, 0.032f, glbl);
         }
     }
     // Compact HUD expand/collapse toggle pill on the top utility bar
@@ -120,19 +208,28 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
     const float short_px = std::max(1.0f, std::min(vp_w_, vp_h_));
     const float need_r   = (kMinTargetDp * 0.5f * display_scale_) / short_px / std::max(0.1f, scale_);
     const float sx       = std::max(vp_w_, vp_h_) / short_px; // ss units per normalized x (landscape)
+    const bool  rel_fire = release_to_fire_active();
 
     for (int i = 0; i < l.num_buttons && i < TC_MAX_BUTTONS; ++i) {
         tc_button_cfg_t& b = l.buttons[i];
+
+        // Contextual Dash button: hidden and inert when disabled/unavailable in gameplay; visible in Edit Mode
+        if (b.action == kTouchActionDash) {
+            b.enabled = (dash_available_ || layout_edit_mode_) ? 1 : 0;
+        }
 
         // Touch ADS mode (owned by mods/touch-controls): Toggle by default; Hold enables drag-to-aim
         if (b.action == TC_ACTION_ALT_FIRE) {
             b.behavior  = ads_toggle_ ? TC_BEHAVIOR_TOGGLE : TC_BEHAVIOR_MOMENTARY;
             b.drag_look = ads_toggle_ ? 0 : 1;
         }
-        // Right-side primary Fire button: drag-to-aim & optional 1-Tap ADS+Fire
-        if (b.action == TC_ACTION_FIRE && b.pos[0] > 0.5f) {
-            b.drag_look        = fire_drag_aim_ ? 1 : 0;
-            b.secondary_action = one_tap_ads_fire_ ? TC_ACTION_ALT_FIRE : TC_ACTION_NONE;
+        // Fire buttons: Release-to-Fire for Shotgun / Sniper when enabled; primary right Fire supports drag-to-aim
+        if (b.action == TC_ACTION_FIRE) {
+            b.behavior = rel_fire ? TC_BEHAVIOR_RELEASE : TC_BEHAVIOR_MOMENTARY;
+            if (b.pos[0] > 0.5f) {
+                b.drag_look        = (fire_drag_aim_ || rel_fire) ? 1 : 0;
+                b.secondary_action = one_tap_ads_fire_ ? TC_ACTION_ALT_FIRE : TC_ACTION_NONE;
+            }
         }
 
         // Compact top utility bar:
@@ -186,11 +283,59 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
                 const float cap = std::max(b.radius, 0.047f * sx / std::max(0.1f, scale_));
                 b.half_w = std::clamp(std::max(b.half_w, b.radius * 1.25f), b.radius, cap);
             } else {
-                // Side pills (Weapon, Arm, Flt Mode, Cam) get room for full short labels
+                // Side pills (Weapon, Arm, Flt Mode, Cam, Gyro) get room for full short labels
                 const float cap = std::max(b.radius, 0.075f * sx / std::max(0.1f, scale_));
                 b.half_w = std::clamp(std::max(b.half_w, b.radius * 1.55f), b.radius, cap);
             }
             b.corner = b.radius * 0.55f;
+        }
+    }
+}
+
+TouchControlSlot TouchInputAdapter::button_slot_for_index(int index) const {
+    if (index < 0 || index >= ctx_.layout.num_buttons || index >= TC_MAX_BUTTONS) {
+        return TouchControlSlot::Count;
+    }
+    const tc_button_cfg_t& b = ctx_.layout.buttons[index];
+    switch (b.action) {
+    case TC_ACTION_FIRE:        return (b.pos[0] < 0.5f) ? TouchControlSlot::FireLeft : TouchControlSlot::Fire;
+    case TC_ACTION_ALT_FIRE:    return TouchControlSlot::Ads;
+    case TC_ACTION_JUMP:        return TouchControlSlot::Jump;
+    case TC_ACTION_CROUCH:      return TouchControlSlot::Crouch;
+    case kTouchActionDash:      return TouchControlSlot::Dash;
+    case TC_ACTION_WEAPON_NEXT: return TouchControlSlot::Weapon;
+    case TC_ACTION_GYRO_TOGGLE: return TouchControlSlot::Gyro;
+    case TC_ACTION_MENU:        return TouchControlSlot::Menu;
+    case TC_ACTION_RESET:       return TouchControlSlot::Reset;
+    case TC_ACTION_HUD_TOGGLE:  return TouchControlSlot::Hud;
+    case TC_ACTION_MODE_SWITCH: return TouchControlSlot::Mode;
+    case TC_ACTION_RELOAD:      return TouchControlSlot::Reload;
+    default:                    return TouchControlSlot::Count;
+    }
+}
+
+void TouchInputAdapter::apply_overrides_to_ctx() {
+    tc_layout_overrides_defaults(&ctx_.overrides);
+    auto copy_slot = [&](TouchControlSlot slot, tc_control_override_t& dst) {
+        const int idx = static_cast<int>(slot);
+        if (idx < 0 || idx >= kTouchControlSlotCount) return;
+        TouchControlOverride ov = layout_overrides_.slots[idx];
+        if (!ov.customized) return;
+        ov.clamp_for(slot);
+        dst.has_pos = ov.has_pos ? 1 : 0;
+        dst.pos[0]  = ov.nx;
+        dst.pos[1]  = ov.ny;
+        dst.scale   = ov.scale;
+        dst.opacity = ov.opacity;
+    };
+
+    copy_slot(TouchControlSlot::MoveStick, ctx_.overrides.sticks[0]);
+    copy_slot(TouchControlSlot::RightStick, ctx_.overrides.sticks[1]);
+
+    for (int i = 0; i < ctx_.layout.num_buttons && i < TC_MAX_BUTTONS; ++i) {
+        const TouchControlSlot slot = button_slot_for_index(i);
+        if (slot != TouchControlSlot::Count) {
+            copy_slot(slot, ctx_.overrides.buttons[i]);
         }
     }
 }
@@ -202,8 +347,9 @@ void TouchInputAdapter::refresh_layout(bool hard_reset) {
         tc_set_layout(&ctx_, &l);
     } else {
         ctx_.layout = l;
-        tc_rebuild(&ctx_);
     }
+    apply_overrides_to_ctx();
+    tc_rebuild(&ctx_);
 }
 
 void TouchInputAdapter::apply_settings() {
@@ -274,6 +420,14 @@ void TouchInputAdapter::set_overlay_open(bool overlay_open) {
     }
 }
 
+void TouchInputAdapter::set_layout_edit_mode(bool edit_mode) {
+    if (layout_edit_mode_ != edit_mode) {
+        layout_edit_mode_ = edit_mode;
+        tc_reset_all(&ctx_);
+        refresh_layout(false);
+    }
+}
+
 void TouchInputAdapter::set_hud_expanded(bool expanded) {
     if (hud_expanded_ != expanded) {
         hud_expanded_ = expanded;
@@ -301,6 +455,31 @@ void TouchInputAdapter::set_gyro_pill(bool visible, bool active, const char* lab
         std::snprintf(gyro_pill_label_, sizeof(gyro_pill_label_), "%s", next_lbl);
         if (!fpv_mode_) refresh_layout(false);
     }
+}
+
+void TouchInputAdapter::set_dash_available(bool available) {
+    if (dash_available_ != available) {
+        dash_available_ = available;
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::set_release_to_fire(bool enable) {
+    if (release_to_fire_ != enable) {
+        release_to_fire_ = enable;
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::set_release_to_fire_weapon(bool weapon_uses_release) {
+    if (release_to_fire_weapon_ != weapon_uses_release) {
+        release_to_fire_weapon_ = weapon_uses_release;
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::cancel_armed_fire() {
+    tc_cancel_action(&ctx_, TC_ACTION_FIRE);
 }
 
 void TouchInputAdapter::set_ads_toggle(bool toggle) {
@@ -332,13 +511,6 @@ void TouchInputAdapter::set_one_tap_ads_fire(bool enable) {
 void TouchInputAdapter::set_left_fire_button(bool enable) {
     if (left_fire_button_ != enable) {
         left_fire_button_ = enable;
-        if (!fpv_mode_) refresh_layout(false);
-    }
-}
-
-void TouchInputAdapter::set_auto_sprint_lock(bool enable) {
-    if (auto_sprint_lock_ != enable) {
-        auto_sprint_lock_ = enable;
         if (!fpv_mode_) refresh_layout(false);
     }
 }
@@ -404,6 +576,93 @@ void TouchInputAdapter::set_left_handed(bool mirror) {
     }
 }
 
+void TouchInputAdapter::set_layout_overrides(const TouchLayoutOverrides& overrides) {
+    layout_overrides_ = overrides;
+    for (int i = 0; i < kTouchControlSlotCount; ++i) {
+        layout_overrides_.slots[i].clamp_for(static_cast<TouchControlSlot>(i));
+    }
+    apply_overrides_to_ctx();
+    tc_rebuild(&ctx_);
+}
+
+void TouchInputAdapter::set_control_override(TouchControlSlot slot, const TouchControlOverride& ov) {
+    const int idx = static_cast<int>(slot);
+    if (idx < 0 || idx >= kTouchControlSlotCount) return;
+    TouchControlOverride clamped = ov;
+    clamped.customized = true;
+    clamped.clamp_for(slot);
+    layout_overrides_.slots[idx] = clamped;
+    apply_overrides_to_ctx();
+    tc_rebuild(&ctx_);
+}
+
+void TouchInputAdapter::reset_control_override(TouchControlSlot slot) {
+    layout_overrides_.reset_slot(slot);
+    apply_overrides_to_ctx();
+    tc_rebuild(&ctx_);
+}
+
+void TouchInputAdapter::reset_all_control_overrides() {
+    layout_overrides_.reset_all();
+    apply_overrides_to_ctx();
+    tc_rebuild(&ctx_);
+}
+
+bool TouchInputAdapter::hit_test_slot(float nx, float ny, TouchControlSlot& out_slot) const {
+    int is_stick = 0;
+    int idx      = -1;
+    if (!tc_hit_test_control(&ctx_, nx, ny, &is_stick, &idx)) {
+        return false;
+    }
+    if (is_stick) {
+        out_slot = (idx == 0) ? TouchControlSlot::MoveStick : TouchControlSlot::RightStick;
+        return true;
+    }
+    const TouchControlSlot s = button_slot_for_index(idx);
+    if (s == TouchControlSlot::Count) return false;
+    out_slot = s;
+    return true;
+}
+
+bool TouchInputAdapter::slot_screen_center(TouchControlSlot slot, float& out_nx, float& out_ny) const {
+    if (slot == TouchControlSlot::MoveStick && ctx_.eff.sticks[0].enabled) {
+        out_nx = ctx_.eff.sticks[0].center[0];
+        out_ny = ctx_.eff.sticks[0].center[1];
+        return true;
+    }
+    if (slot == TouchControlSlot::RightStick && ctx_.eff.sticks[1].enabled) {
+        out_nx = ctx_.eff.sticks[1].center[0];
+        out_ny = ctx_.eff.sticks[1].center[1];
+        return true;
+    }
+    for (int i = 0; i < ctx_.eff.num_buttons && i < TC_MAX_BUTTONS; ++i) {
+        if (ctx_.eff.buttons[i].enabled && button_slot_for_index(i) == slot) {
+            out_nx = ctx_.eff.buttons[i].pos[0];
+            out_ny = ctx_.eff.buttons[i].pos[1];
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TouchInputAdapter::slot_is_auto_hidden(TouchControlSlot slot) const {
+    if (slot == TouchControlSlot::Dash) return !dash_available_;
+    if (slot == TouchControlSlot::Gyro) return !show_gyro_pill_;
+    return false;
+}
+
+TouchControlSlot TouchInputAdapter::draw_item_slot(const tc_draw_item_t& item) const {
+    if (item.kind == TC_DRAW_STICK_BASE || item.kind == TC_DRAW_STICK_RING || item.kind == TC_DRAW_STICK_KNOB) {
+        if (item.index == 0) return TouchControlSlot::MoveStick;
+        if (item.index == 1) return TouchControlSlot::RightStick;
+        return TouchControlSlot::Count;
+    }
+    if (item.kind == TC_DRAW_BUTTON) {
+        return button_slot_for_index(item.index);
+    }
+    return TouchControlSlot::Count;
+}
+
 bool TouchInputAdapter::gate_allows_action(tc_action_t a) const {
     if (overlay_open_) return a == TC_ACTION_MENU;
     if (ui_open_) return is_utility_action(a);
@@ -418,6 +677,7 @@ tc_action_t TouchInputAdapter::button_action_at(float nx, float ny) const {
 }
 
 bool TouchInputAdapter::on_finger_down(int64_t finger_id, float nx, float ny) {
+    if (layout_edit_mode_) return false;
     if (ui_open_ || overlay_open_) {
         // Pills-only gate: every other touch goes untouched to ImGui / libfpv overlay
         const tc_action_t a = button_action_at(nx, ny);
@@ -427,14 +687,17 @@ bool TouchInputAdapter::on_finger_down(int64_t finger_id, float nx, float ny) {
 }
 
 void TouchInputAdapter::on_finger_motion(int64_t finger_id, float nx, float ny, float, float) {
+    if (layout_edit_mode_) return;
     tc_touch(&ctx_, TC_TOUCH_MOVE, finger_id, nx, ny);
 }
 
 void TouchInputAdapter::on_finger_up(int64_t finger_id, float nx, float ny) {
+    if (layout_edit_mode_) return;
     tc_touch(&ctx_, TC_TOUCH_UP, finger_id, nx, ny);
 }
 
 void TouchInputAdapter::on_finger_up(int64_t finger_id) {
+    if (layout_edit_mode_) return;
     // Release in place (no final position available)
     for (const auto& p : ctx_.pointers) {
         if (p.used && p.id == finger_id) {
@@ -445,6 +708,7 @@ void TouchInputAdapter::on_finger_up(int64_t finger_id) {
 }
 
 void TouchInputAdapter::on_finger_cancel(int64_t finger_id) {
+    if (layout_edit_mode_) return;
     tc_touch(&ctx_, TC_TOUCH_CANCEL, finger_id, 0.0f, 0.0f);
 }
 
@@ -467,6 +731,9 @@ int TouchInputAdapter::active_finger_count() const {
 
 TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
     TouchFrameOutput out{};
+    if (layout_edit_mode_) {
+        return out;
+    }
     const tc_output_t* o = tc_update(&ctx_, dt_sec);
     if (!o) return out;
 
@@ -490,13 +757,13 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
         last_look_gain_  = out.look_gain;
         last_look_speed_ = out.look_speed;
 
-        out.jump_held     = o->held[TC_ACTION_JUMP] != 0;
-        out.crouch_held   = o->held[TC_ACTION_CROUCH] != 0;
-        out.sprint_held   = o->held[TC_ACTION_SPRINT] != 0;
-        out.sprint_locked = o->stick[0].sprint_locked != 0;
-        out.fire_held     = o->held[TC_ACTION_FIRE] != 0;
-        out.ads_held      = o->held[TC_ACTION_ALT_FIRE] != 0;
-        out.gyro_held     = o->held[TC_ACTION_GYRO_TOGGLE] != 0;
+        out.jump_held   = o->held[TC_ACTION_JUMP] != 0;
+        out.crouch_held = o->held[TC_ACTION_CROUCH] != 0;
+        out.sprint_held = o->held[TC_ACTION_SPRINT] != 0;
+        out.fire_held   = o->held[TC_ACTION_FIRE] != 0;
+        out.fire_armed  = o->armed[TC_ACTION_FIRE] != 0;
+        out.ads_held    = o->held[TC_ACTION_ALT_FIRE] != 0;
+        out.gyro_held   = o->held[TC_ACTION_GYRO_TOGGLE] != 0;
 
         out.jump_pressed        = o->just_pressed[TC_ACTION_JUMP] != 0;
         out.crouch_pressed      = o->just_pressed[TC_ACTION_CROUCH] != 0;
@@ -528,7 +795,7 @@ int TouchInputAdapter::build_draw_list(tc_draw_list_t* out) const {
     tc_draw_list_t all{};
     tc_build_draw_list(&ctx_, &all);
     out->count = 0;
-    const bool gated = ui_open_ || overlay_open_;
+    const bool gated = !layout_edit_mode_ && (ui_open_ || overlay_open_);
     for (int i = 0; i < all.count; ++i) {
         const tc_draw_item_t& it = all.items[i];
         if (gated && (it.kind != TC_DRAW_BUTTON || !gate_allows_action(it.action))) continue;

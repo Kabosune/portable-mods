@@ -275,6 +275,30 @@ struct SandboxApp {
     void on_enter_background();
     void on_enter_foreground();
 
+    // Interactive Touch Layout Editor state (position, scale, opacity, pinch-to-resize, snapshot)
+    struct TouchLayoutEditorState {
+        bool                 active           = false;
+        TouchLayoutOverrides snapshot{};
+        TouchControlSlot     selected         = TouchControlSlot::Count;
+        bool                 dragging         = false;
+        float                drag_off_nx      = 0.0f;
+        float                drag_off_ny      = 0.0f;
+        bool                 inspector_bottom = false;
+        float                inspector_rect[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // x0, y0, x1, y1 (window px)
+
+        struct PinchFinger {
+            bool    used = false;
+            int64_t id   = 0;
+            float   nx   = 0.0f;
+            float   ny   = 0.0f;
+        };
+        PinchFinger pinch_fingers[2]{};
+        bool        pinching     = false;
+        float       pinch_dist0  = 0.0f;
+        float       pinch_scale0 = 1.0f;
+    };
+    TouchLayoutEditorState touch_editor{};
+
     // Local INI settings persistence
     SandboxSettings capture_settings() const;
     void            apply_settings(const SandboxSettings& s, bool apply_fullscreen = true);
@@ -285,6 +309,11 @@ struct SandboxApp {
     void            mark_player_prefs_persisted();     // current gyro mode / flick count as already saved
     bool            load_settings(bool apply_fullscreen = true);
     void            reset_all_defaults();
+
+    // Touch Layout Editor lifecycle
+    void enter_touch_layout_editor();
+    void exit_touch_layout_editor(bool save);
+    void handle_touch_editor_finger_event(uint32_t sdl_type, int64_t finger_id, float nx, float ny, int win_w, int win_h);
 
     void step_frame(float real_dt_sec, bool window_focused);
     void render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale, float frame_dt);

@@ -9,15 +9,16 @@ namespace sb {
 // ---------------------------------------------------------------------------
 // TouchInputAdapter — sandbox boundary over the pure-C11 `mods/touch-controls` core.
 //
-// All multi-touch tracking, sticks, look pad, drag-to-aim, buttons, layout
-// presets, scale / opacity / left-handed mirror and safe-area clamping live in
-// `tc_ctx_t`. This adapter only adds sandbox policy on top:
+// All multi-touch tracking, sticks, look pad, drag-to-aim, release-to-fire,
+// buttons, layout presets, per-control overrides, scale / opacity / left-handed
+// mirror and safe-area clamping live in `tc_ctx_t`. This adapter adds sandbox
+// policy on top:
 //   - FPS preset (Two-Thumb or Claw, user-selectable) vs automatic FPV Mode-2.
-//   - Extra sandbox buttons (Dash in FPS, Cam in FPV), ADS forced momentary so
-//     SandboxApp's own hold/toggle ADS logic never double-toggles.
-//   - Every control (and the Reset / Mode / Menu pills) is at least 48dp.
-//   - "Pills only" gate while the Tuning Panel (or libfpv overlay) is open, so
-//     ImGui receives every other touch.
+//   - Contextual Dash button (enabled only when Dash is enabled & ready, or in Edit Mode).
+//   - Release-to-Fire for Shotgun / Sniper (user-configurable, default ON).
+//   - Stable per-control layout override slots persisted via SandboxSettings.
+//   - Every control (and top utility pills) respects a 48dp minimum touch target.
+//   - "Pills only" gate while the Tuning Panel (or libfpv overlay) is open.
 //   - Unit conversion: tc look output (radians at sens 1 rad / ss) -> degrees.
 //
 // Coordinates: finger positions are normalized [0, 1] (+y down) like SDL_EVENT_FINGER_*.
@@ -34,6 +35,55 @@ const char* touch_fps_preset_name(TouchFpsPreset p);
 // Sandbox action aliases for host-defined tc actions
 constexpr tc_action_t kTouchActionDash   = TC_ACTION_CUSTOM1;
 constexpr tc_action_t kTouchActionFpvCam = TC_ACTION_CUSTOM2;
+
+// Stable per-control slots for custom touch layout persistence & editing.
+enum class TouchControlSlot : int {
+    MoveStick = 0, // Left stick (FPS Move / FPV Throttle-Yaw)
+    RightStick,    // Right stick (FPV Pitch-Roll)
+    Fire,          // Primary (right-side) Fire button
+    FireLeft,      // Optional left hipfire (Two-Thumb) / upper-left index Fire (Claw)
+    Ads,           // ADS / Alt-Fire
+    Jump,          // Jump
+    Crouch,        // Crouch / Slide
+    Dash,          // Contextual Dash
+    Weapon,        // Weapon Switch
+    Gyro,          // Contextual Gyro Toggle pill
+    Menu,          // Menu / Close pill (constrained: never hidden or off-screen)
+    Reset,         // Reset pill
+    Hud,           // HUD +/- pill
+    Mode,          // Mode (FPS/FPV) pill
+    Reload,        // Reload (extensible)
+    Count
+};
+constexpr int kTouchControlSlotCount = static_cast<int>(TouchControlSlot::Count);
+
+const char* touch_control_slot_name(TouchControlSlot slot);
+const char* touch_control_slot_key(TouchControlSlot slot);
+bool        touch_control_slot_from_key(const char* key, TouchControlSlot& out_slot);
+
+// Menu pill safety bounds: always visible and comfortably tappable
+constexpr float kTouchMenuMinScale   = 0.70f;
+constexpr float kTouchMenuMaxScale   = 1.50f;
+constexpr float kTouchMenuMinOpacity = 0.50f;
+
+struct TouchControlOverride {
+    bool  customized = false;
+    bool  has_pos    = false;
+    float nx         = 0.5f; // Pre-mirror normalized [0..1]
+    float ny         = 0.5f;
+    float scale      = 1.0f; // TC_OVERRIDE_SCALE_MIN..TC_OVERRIDE_SCALE_MAX (Menu: 0.70..1.50)
+    float opacity    = 1.0f; // TC_OVERRIDE_OPACITY_MIN..TC_OVERRIDE_OPACITY_MAX (Menu: 0.50..1.00)
+
+    void clamp_for(TouchControlSlot slot);
+};
+
+struct TouchLayoutOverrides {
+    TouchControlOverride slots[kTouchControlSlotCount]{};
+
+    void reset_slot(TouchControlSlot slot);
+    void reset_all();
+    bool any_customized() const;
+};
 
 // Touch look acceleration (velocity-based, mods/touch-controls tc_look_cfg_t accel_* / edge_*).
 // Finger speed is in screen-heights per second (tc short-side units in landscape), so the
@@ -72,13 +122,13 @@ struct TouchFrameOutput {
     bool  fpv_sticks_active = false;
 
     // Held states
-    bool jump_held     = false;
-    bool crouch_held   = false;
-    bool sprint_held   = false;
-    bool sprint_locked = false;
-    bool fire_held     = false;
-    bool ads_held      = false;
-    bool gyro_held     = false;
+    bool jump_held   = false;
+    bool crouch_held = false;
+    bool sprint_held = false;
+    bool fire_held   = false;
+    bool fire_armed  = false; // Release-to-Fire armed (holding Shotgun/Sniper fire button to aim)
+    bool ads_held    = false;
+    bool gyro_held   = false;
 
     // One-frame rising edges
     bool jump_pressed        = false;
@@ -116,18 +166,25 @@ public:
     float display_scale() const { return display_scale_; }
     void  set_safe_area(float left_frac, float right_frac, float top_frac, float bottom_frac);
 
-    // Mode / UI gating
+    // Mode / UI / contextual gating
     void set_fpv_mode(bool fpv_mode);
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
     void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
+    void set_layout_edit_mode(bool edit_mode);  // Interactive Touch Layout Editor mode
     void set_hud_expanded(bool expanded);       // Syncs HUD + / HUD - pill label
     void set_weapon_label(const char* short_name); // Syncs "Wpn: <short_name>" pill label
     void set_gyro_pill(bool visible, bool active, const char* label); // Syncs optional Gyro button pill
+    void set_dash_available(bool available);    // Contextual Dash: shown only when enabled & ready (or Edit Mode)
+    void set_release_to_fire_weapon(bool weapon_uses_release); // True for Shotgun / Sniper
+    void cancel_armed_fire();                   // Cancels armed release-to-fire shot cleanly without firing
+
     bool gyro_pill_visible() const { return show_gyro_pill_; }
     bool gyro_pill_active() const { return gyro_pill_active_; }
+    bool dash_available() const { return dash_available_; }
     bool fpv_mode() const { return fpv_mode_; }
     bool ui_open() const { return ui_open_; }
     bool overlay_open() const { return overlay_open_; }
+    bool layout_edit_mode() const { return layout_edit_mode_; }
     bool hud_expanded() const { return hud_expanded_; }
 
     // User settings
@@ -150,14 +207,28 @@ public:
     bool  one_tap_ads_fire() const { return one_tap_ads_fire_; }
     void  set_left_fire_button(bool enable);    // Optional left-side hipfire button in Two-Thumb (default false)
     bool  left_fire_button() const { return left_fire_button_; }
-    void  set_auto_sprint_lock(bool enable);    // Move-stick upper rim Auto-Sprint / Sprint-Lock (default true)
-    bool  auto_sprint_lock() const { return auto_sprint_lock_; }
+    void  set_release_to_fire(bool enable);     // Release-to-Fire for Shotgun / Sniper (default true)
+    bool  release_to_fire() const { return release_to_fire_; }
+    bool  release_to_fire_active() const { return release_to_fire_ && release_to_fire_weapon_ && !fpv_mode_; }
     void  set_floating_stick(bool floating);    // Floating (dynamic) vs Fixed left move stick (default true)
     bool  floating_stick() const { return floating_stick_; }
     void  set_look_accel(const TouchLookAccel& accel); // Clamped to the UI ranges
     const TouchLookAccel& look_accel() const { return look_accel_; }
     float last_look_gain() const { return last_look_gain_; }   // From the latest FPS sample
     float last_look_speed() const { return last_look_speed_; } // screen-heights/s
+
+    // Per-control layout overrides (normalized pos, per-control scale & opacity)
+    const TouchLayoutOverrides& layout_overrides() const { return layout_overrides_; }
+    void set_layout_overrides(const TouchLayoutOverrides& overrides);
+    void set_control_override(TouchControlSlot slot, const TouchControlOverride& ov);
+    void reset_control_override(TouchControlSlot slot);
+    void reset_all_control_overrides();
+
+    // Layout editor queries
+    bool hit_test_slot(float nx, float ny, TouchControlSlot& out_slot) const;
+    bool slot_screen_center(TouchControlSlot slot, float& out_nx, float& out_ny) const;
+    bool slot_is_auto_hidden(TouchControlSlot slot) const;
+    TouchControlSlot draw_item_slot(const tc_draw_item_t& item) const;
 
     // Finger events (normalized SDL_EVENT_FINGER_* coordinates). Returns true if claimed.
     bool on_finger_down(int64_t finger_id, float nx, float ny);
@@ -174,7 +245,7 @@ public:
     TouchFrameOutput sample_and_consume(float dt_sec = 1.0f / 60.0f);
 
     // Rendering helpers
-    int   build_draw_list(tc_draw_list_t* out) const; // Already filtered by UI / overlay gate
+    int   build_draw_list(tc_draw_list_t* out) const; // Filtered by UI / overlay gate (full list in Edit Mode)
     float top_pills_bottom_y() const;               // Bottom pixel edge of top utility pills
     float top_pills_left_x() const;                 // Leftmost pixel edge of centered top utility bar
     float top_pills_right_x() const;                // Rightmost pixel edge of centered top utility bar
@@ -192,10 +263,12 @@ public:
 private:
     tc_preset_t wanted_preset() const;
     void build_layout(tc_layout_t& out) const;
+    void apply_overrides_to_ctx();
     void refresh_layout(bool hard_reset);
     void apply_settings();
     bool gate_allows_action(tc_action_t a) const;
     tc_action_t button_action_at(float nx, float ny) const;
+    TouchControlSlot button_slot_for_index(int index) const;
 
     tc_ctx_t ctx_{};
 
@@ -204,27 +277,31 @@ private:
     float display_scale_ = 1.0f;
     float safe_[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // l, r, t, b
 
-    bool fpv_mode_     = false;
-    bool ui_open_      = false;
-    bool overlay_open_ = false;
-    bool hud_expanded_ = false;
+    bool fpv_mode_               = false;
+    bool ui_open_                = false;
+    bool overlay_open_           = false;
+    bool layout_edit_mode_       = false;
+    bool hud_expanded_           = false;
     char weapon_label_[TC_LABEL_LEN] = "Wpn: Auto";
-    bool show_gyro_pill_   = false;
-    bool gyro_pill_active_ = true;
+    bool show_gyro_pill_         = false;
+    bool gyro_pill_active_       = true;
     char gyro_pill_label_[TC_LABEL_LEN] = "Gyro";
+    bool dash_available_         = false;
+    bool release_to_fire_weapon_ = false;
 
-    TouchFpsPreset fps_preset_ = TouchFpsPreset::TwoThumb;
-    float look_sens_deg_     = kDefaultLookSensDeg;
-    float scale_             = 1.0f;
-    float opacity_           = 0.75f;
-    bool  left_handed_       = false;
-    bool  ads_toggle_        = true;
-    bool  fire_drag_aim_     = true;
-    bool  one_tap_ads_fire_  = false;
-    bool  left_fire_button_  = false;
-    bool  auto_sprint_lock_  = true;
-    bool  floating_stick_    = true;
+    TouchFpsPreset fps_preset_   = TouchFpsPreset::TwoThumb;
+    float look_sens_deg_         = kDefaultLookSensDeg;
+    float scale_                 = 1.0f;
+    float opacity_               = 0.75f;
+    bool  left_handed_           = false;
+    bool  ads_toggle_            = true;
+    bool  fire_drag_aim_         = true;
+    bool  one_tap_ads_fire_      = false;
+    bool  left_fire_button_      = false;
+    bool  release_to_fire_       = true;
+    bool  floating_stick_        = true;
     TouchLookAccel look_accel_{};
+    TouchLayoutOverrides layout_overrides_{};
     float last_look_gain_  = 1.0f;
     float last_look_speed_ = 0.0f;
 };

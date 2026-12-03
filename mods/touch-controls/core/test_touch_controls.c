@@ -1499,46 +1499,30 @@ static void test_ads_toggle_and_mobile_fps_qol(void) {
     tc_action_set_toggle(&ctx, TC_ACTION_ALT_FIRE, 0);
     tc_update(&ctx, DT);
 
-    /* 3. Move-stick Auto-Sprint / Sprint-Lock zone */
-    const float r = ctx.eff.sticks[0].radius;
-    CHECK(ctx.eff.sticks[0].sprint_lock_threshold > 1.1f, "FPS preset enables Sprint-Lock threshold");
+    /* 3. Walk-forward / Sprint-Lock removed: dragging past upper rim & releasing recenters cleanly */
+    const float r  = ctx.eff.sticks[0].radius;
     const float x0 = 0.20f, y0 = 0.72f;
     tc_touch(&ctx, TC_TOUCH_DOWN, 20, x0, y0);
-    /* Drag past upper rim into sprint-lock zone */
     tc_touch(&ctx, TC_TOUCH_MOVE, 20, x0, y0 - r * 1.45f);
     o = tc_update(&ctx, DT);
-    CHECK(o->stick[0].sprint_lock_armed && !o->stick[0].sprint_locked && o->held[TC_ACTION_SPRINT],
-          "Dragging past upper rim arms Sprint-Lock");
+    CHECK(o->stick[0].active && approx(o->stick[0].y, 1.0f, 1e-5f) && o->held[TC_ACTION_SPRINT],
+          "Dragging past upper rim drives forward + outer-ring sprint while held");
     tc_draw_list_t dl;
     tc_build_draw_list(&ctx, &dl);
-    int found_lock = 0;
+    int found_lock_label = 0;
     for (int i = 0; i < dl.count; ++i) {
-        if (dl.items[i].kind == TC_DRAW_STICK_LOCK && dl.items[i].active) {
-            found_lock = 1;
+        if (strcmp(dl.items[i].label, "Lock") == 0) {
+            found_lock_label = 1;
         }
     }
-    CHECK(found_lock, "Draw list shows active Sprint-Lock badge when armed");
+    CHECK(!found_lock_label, "No walk-forward lock badge in draw list");
 
-    /* Release while armed -> latches hands-free forward sprint */
+    /* Releasing past upper rim immediately recenters stick with zero walk-forward lock */
     tc_touch(&ctx, TC_TOUCH_UP, 20, x0, y0 - r * 1.45f);
     o = tc_update(&ctx, DT);
-    CHECK(!o->stick[0].active && o->stick[0].sprint_locked && approx(o->stick[0].y, 1.0f, 1e-5f) &&
-              approx(o->stick[0].x, 0.0f, 1e-5f) && o->held[TC_ACTION_SPRINT],
-          "Releasing in Sprint-Lock zone latches continuous forward sprint");
-
-    /* Touching move stick again cancels Sprint-Lock cleanly */
-    tc_touch(&ctx, TC_TOUCH_DOWN, 21, x0, y0);
-    o = tc_update(&ctx, DT);
-    CHECK(o->stick[0].active && !o->stick[0].sprint_locked && approx(o->stick[0].y, 0.0f, 1e-5f),
-          "New stick touch cancels Sprint-Lock");
-
-    /* OS cancel while armed must NOT latch Sprint-Lock */
-    tc_touch(&ctx, TC_TOUCH_MOVE, 21, x0, y0 - r * 1.45f);
-    tc_update(&ctx, DT);
-    tc_touch(&ctx, TC_TOUCH_CANCEL, 21, x0, y0 - r * 1.45f);
-    o = tc_update(&ctx, DT);
-    CHECK(!o->stick[0].sprint_locked && approx(o->stick[0].y, 0.0f, 1e-5f),
-          "TC_TOUCH_CANCEL never latches Sprint-Lock");
+    CHECK(!o->stick[0].active && approx(o->stick[0].x, 0.0f, 1e-5f) && approx(o->stick[0].y, 0.0f, 1e-5f) &&
+              !o->held[TC_ACTION_SPRINT],
+          "Releasing past upper rim recenters stick immediately (no walk-forward lock)");
 
     /* 4. TC_ACTION_GYRO_TOGGLE action name & press/release */
     CHECK(strcmp(tc_action_name(TC_ACTION_GYRO_TOGGLE), "Gyro") == 0, "Gyro action name");
@@ -1562,6 +1546,239 @@ static void test_ads_toggle_and_mobile_fps_qol(void) {
     o = tc_update(&ctx, DT);
     CHECK(!o->held[TC_ACTION_GYRO_TOGGLE] && o->just_released[TC_ACTION_GYRO_TOGGLE],
           "Gyro pill releases cleanly");
+}
+
+static void test_release_to_fire(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx   = sx_of(&ctx);
+    const int   fire = find_btn(&ctx, TC_ACTION_FIRE);
+    CHECK(fire >= 0, "Two-thumb preset has Fire");
+    CHECK(tc_set_action_behavior(&ctx, TC_ACTION_FIRE, TC_BEHAVIOR_RELEASE) == 1,
+          "Switched Fire to TC_BEHAVIOR_RELEASE");
+    const float fx = ctx.eff.buttons[fire].pos[0];
+    const float fy = ctx.eff.buttons[fire].pos[1];
+
+    /* 1. Press arms without firing, allows drag-to-aim, draw list marks armed */
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 1, fx, fy) == TC_CLAIM_BUTTON, "Release-to-fire claims press");
+    tc_touch(&ctx, TC_TOUCH_MOVE, 1, fx + 0.04f / sx, fy - 0.02f);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->armed[TC_ACTION_FIRE] && tc_action_armed(&ctx, TC_ACTION_FIRE), "Fire armed while held");
+    CHECK(!o->held[TC_ACTION_FIRE] && !o->just_pressed[TC_ACTION_FIRE], "Does NOT fire on press");
+    CHECK(o->look_active && o->look_dx > 0.0f && o->look_dy > 0.0f, "Drag-to-aim works while armed");
+
+    tc_draw_list_t dl;
+    tc_build_draw_list(&ctx, &dl);
+    int armed_draw = 0;
+    for (int i = 0; i < dl.count; ++i) {
+        if (dl.items[i].kind == TC_DRAW_BUTTON && dl.items[i].index == fire && dl.items[i].armed) {
+            armed_draw = 1;
+        }
+    }
+    CHECK(armed_draw, "Draw list marks Fire button as armed");
+
+    /* 2. Clean release emits a 1-frame fire pulse */
+    tc_touch(&ctx, TC_TOUCH_UP, 1, fx + 0.04f / sx, fy - 0.02f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->armed[TC_ACTION_FIRE] && o->held[TC_ACTION_FIRE] && o->just_pressed[TC_ACTION_FIRE],
+          "Clean release fires 1-frame shot");
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_FIRE] && !o->just_pressed[TC_ACTION_FIRE] && o->just_released[TC_ACTION_FIRE],
+          "Fire pulse clears cleanly on next frame");
+
+    /* 3. Quick sub-frame tap (DOWN + UP before update) fires with zero dropped shots */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 2, fx, fy);
+    tc_touch(&ctx, TC_TOUCH_UP, 2, fx, fy);
+    o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_FIRE] && o->just_pressed[TC_ACTION_FIRE], "Sub-frame tap fires cleanly");
+    tc_update(&ctx, DT);
+
+    /* 4. OS CANCEL cancels armed shot without firing */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 3, fx, fy);
+    o = tc_update(&ctx, DT);
+    CHECK(o->armed[TC_ACTION_FIRE], "Armed before OS cancel");
+    tc_touch(&ctx, TC_TOUCH_CANCEL, 3, fx, fy);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->armed[TC_ACTION_FIRE] && !o->held[TC_ACTION_FIRE] && !o->just_pressed[TC_ACTION_FIRE],
+          "TC_TOUCH_CANCEL cancels armed shot without firing");
+
+    /* 5. Opening Menu (tc_reset_all) cancels armed shot without firing */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 4, fx, fy);
+    tc_update(&ctx, DT);
+    tc_reset_all(&ctx);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->armed[TC_ACTION_FIRE] && !o->held[TC_ACTION_FIRE] && !o->just_pressed[TC_ACTION_FIRE],
+          "tc_reset_all cancels armed shot without firing");
+
+    /* 6. Weapon switch while holding (tc_cancel_action) cancels armed shot without dropping move stick */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 5, 0.20f, 0.72f); /* Move stick */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 6, fx, fy);       /* Armed Fire */
+    o = tc_update(&ctx, DT);
+    CHECK(o->stick[0].active && o->armed[TC_ACTION_FIRE], "Stick active and Fire armed");
+    CHECK(tc_cancel_action(&ctx, TC_ACTION_FIRE) == 1, "tc_cancel_action cancels Fire pointer");
+    o = tc_update(&ctx, DT);
+    CHECK(o->stick[0].active && !o->armed[TC_ACTION_FIRE] && !o->held[TC_ACTION_FIRE] && !o->just_pressed[TC_ACTION_FIRE],
+          "Weapon switch cancels armed Fire without firing and keeps move stick active");
+    tc_touch(&ctx, TC_TOUCH_UP, 6, fx, fy); /* Stale UP after cancel must not fire */
+    o = tc_update(&ctx, DT);
+    CHECK(!o->just_pressed[TC_ACTION_FIRE], "Stale UP after cancel never fires");
+    tc_reset_all(&ctx);
+    tc_update(&ctx, DT);
+
+    /* 7. Disabling release-to-fire restores standard press-to-fire */
+    CHECK(tc_set_action_behavior(&ctx, TC_ACTION_FIRE, TC_BEHAVIOR_MOMENTARY) == 1,
+          "Restored Fire to TC_BEHAVIOR_MOMENTARY");
+    tc_touch(&ctx, TC_TOUCH_DOWN, 7, fx, fy);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->armed[TC_ACTION_FIRE] && o->held[TC_ACTION_FIRE] && o->just_pressed[TC_ACTION_FIRE],
+          "Momentary Fire fires immediately on press");
+    tc_touch(&ctx, TC_TOUCH_UP, 7, fx, fy);
+    tc_update(&ctx, DT);
+}
+
+static void test_contextual_dash_and_layout_overrides(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx = sx_of(&ctx);
+
+    /* 1. Contextual Dash button visibility & input gating */
+    tc_button_cfg_t dash;
+    tc_button_cfg_defaults(&dash);
+    dash.action  = TC_ACTION_CUSTOM1;
+    dash.pos[0]  = 0.675f;
+    dash.pos[1]  = 0.86f;
+    dash.radius  = 0.065f;
+    dash.enabled = 0; /* Hidden when Dash disabled/unavailable */
+    int didx = tc_layout_add_button(&ctx.layout, &dash);
+    tc_rebuild(&ctx);
+    CHECK(didx >= 0, "Added contextual Dash button");
+
+    tc_draw_list_t dl;
+    tc_build_draw_list(&ctx, &dl);
+    int found_dash = 0;
+    for (int i = 0; i < dl.count; ++i) {
+        if (dl.items[i].kind == TC_DRAW_BUTTON && dl.items[i].index == didx) {
+            found_dash = 1;
+        }
+    }
+    CHECK(!found_dash, "Disabled Dash omitted from draw list");
+    CHECK(!tc_button_hit(&ctx, didx, 0.675f, 0.86f), "Disabled Dash fails hit test");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 1, 0.675f, 0.86f) == TC_CLAIM_LOOK,
+          "Touch over hidden Dash falls through to look pad");
+    tc_touch(&ctx, TC_TOUCH_UP, 1, 0.675f, 0.86f);
+    tc_update(&ctx, DT);
+
+    /* Enable Dash: appears in draw list and claims touches */
+    CHECK(tc_set_action_enabled(&ctx, TC_ACTION_CUSTOM1, 1) == 1, "Enabled Dash via tc_set_action_enabled");
+    tc_build_draw_list(&ctx, &dl);
+    found_dash = 0;
+    for (int i = 0; i < dl.count; ++i) {
+        if (dl.items[i].kind == TC_DRAW_BUTTON && dl.items[i].index == didx) {
+            found_dash = 1;
+        }
+    }
+    CHECK(found_dash && tc_button_hit(&ctx, didx, 0.675f, 0.86f), "Enabled Dash drawn and hit-tested");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 2, 0.675f, 0.86f) == TC_CLAIM_BUTTON, "Enabled Dash claims touch");
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->just_pressed[TC_ACTION_CUSTOM1], "Dash emits press when enabled");
+    CHECK(tc_set_action_enabled(&ctx, TC_ACTION_CUSTOM1, 0) == 1, "Disabling held Dash releases it");
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_CUSTOM1] && o->just_released[TC_ACTION_CUSTOM1], "Held Dash released on disable");
+
+    /* 2. Per-control layout overrides: position, scale, opacity, clamping, hit-testing, reset */
+    tc_settings_t st = ctx.settings;
+    st.safe_left     = 0.05f;
+    st.safe_right    = 0.05f;
+    st.safe_top      = 0.04f;
+    st.safe_bottom   = 0.04f;
+    st.opacity       = 1.0f;
+    tc_set_settings(&ctx, &st);
+
+    const int jump    = find_btn(&ctx, TC_ACTION_JUMP);
+    const float base_jx = ctx.layout.buttons[jump].pos[0];
+    const float base_jy = ctx.layout.buttons[jump].pos[1];
+    const float base_jr = ctx.layout.buttons[jump].radius;
+
+    /* Out-of-bounds position and out-of-range scale/opacity are safely clamped */
+    tc_control_override_t ov;
+    tc_control_override_defaults(&ov);
+    ov.has_pos = 1;
+    ov.pos[0]  = 1.5f;   /* Way off right edge */
+    ov.pos[1]  = -0.5f;  /* Way off top edge */
+    ov.scale   = 5.0f;   /* Above TC_OVERRIDE_SCALE_MAX (1.80) */
+    ov.opacity = 0.05f;  /* Below TC_OVERRIDE_OPACITY_MIN (0.25) */
+    CHECK(tc_set_button_override(&ctx, jump, &ov), "Applied out-of-range Jump override");
+
+    tc_control_override_t got;
+    CHECK(tc_get_button_override(&ctx, jump, &got) && approx(got.scale, TC_OVERRIDE_SCALE_MAX, 1e-5f) &&
+              approx(got.opacity, TC_OVERRIDE_OPACITY_MIN, 1e-5f),
+          "Override scale & opacity clamped to [0.50..1.80] and [0.25..1.00]");
+    const tc_button_cfg_t* jb = &ctx.eff.buttons[jump];
+    CHECK(approx(jb->radius, base_jr * TC_OVERRIDE_SCALE_MAX, 1e-5f), "Button scaled to 1.80x");
+    CHECK(jb->pos[0] + jb->radius / sx <= 0.95f + 1e-4f && jb->pos[1] - jb->radius >= 0.04f - 1e-4f,
+          "Overridden button clamped inside safe screen bounds");
+
+    /* Custom mid-screen position + 1.5x scale: hit-test works at custom position/scale */
+    ov.has_pos = 1;
+    ov.pos[0]  = 0.60f;
+    ov.pos[1]  = 0.45f;
+    ov.scale   = 1.50f;
+    ov.opacity = 0.50f;
+    CHECK(tc_set_button_override(&ctx, jump, &ov), "Moved Jump to (0.60, 0.45) at 1.5x");
+    CHECK(!tc_button_hit(&ctx, jump, base_jx, base_jy), "Old default position no longer hits");
+    CHECK(tc_button_hit(&ctx, jump, 0.60f, 0.45f), "New overridden center hits");
+    CHECK(tc_button_hit(&ctx, jump, 0.60f + (base_jr * 1.40f) / sx, 0.45f),
+          "Expanded 1.5x radius hits past original radius");
+
+    /* Editor hit-test selects the moved button and stick */
+    int is_stick = -1, hit_idx = -1;
+    CHECK(tc_hit_test_control(&ctx, 0.60f, 0.45f, &is_stick, &hit_idx) && is_stick == 0 && hit_idx == jump,
+          "tc_hit_test_control selects overridden button");
+
+    /* Draw list applies per-control opacity */
+    tc_build_draw_list(&ctx, &dl);
+    float jump_alpha = 1.0f;
+    for (int i = 0; i < dl.count; ++i) {
+        if (dl.items[i].kind == TC_DRAW_BUTTON && dl.items[i].index == jump) {
+            jump_alpha = dl.items[i].alpha;
+        }
+    }
+    CHECK(jump_alpha <= 0.50f * 0.50f + 1e-4f, "Per-control opacity scales draw item alpha");
+
+    /* Relocated stick expands region and is selectable */
+    tc_control_override_t sov;
+    tc_control_override_defaults(&sov);
+    sov.has_pos = 1;
+    sov.pos[0]  = 0.30f;
+    sov.pos[1]  = 0.22f; /* Above default floating region y0=0.25 */
+    sov.scale   = 0.75f;
+    sov.opacity = 0.80f;
+    CHECK(tc_set_stick_override(&ctx, 0, &sov), "Applied Move Stick override");
+    CHECK(tc_hit_test_control(&ctx, 0.30f, 0.22f, &is_stick, &hit_idx) && is_stick == 1 && hit_idx == 0,
+          "tc_hit_test_control selects relocated Move Stick");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 9, 0.30f, 0.22f) == TC_CLAIM_STICK,
+          "Touching relocated stick activates it even above default region");
+    tc_touch(&ctx, TC_TOUCH_UP, 9, 0.30f, 0.22f);
+    tc_update(&ctx, DT);
+
+    /* Left-handed mirror + tc_screen_to_override_pos round-trip */
+    st.left_handed = 1;
+    tc_set_settings(&ctx, &st);
+    float mapped[2] = { 0.0f, 0.0f };
+    tc_screen_to_override_pos(&ctx, 0.25f, 0.60f, mapped);
+    CHECK(approx(mapped[0], 0.75f, 1e-5f) && approx(mapped[1], 0.60f, 1e-5f),
+          "tc_screen_to_override_pos mirrors X when left-handed");
+    st.left_handed = 0;
+    tc_set_settings(&ctx, &st);
+
+    /* Reset one & reset all */
+    CHECK(tc_reset_button_override(&ctx, jump), "Reset Jump override");
+    CHECK(approx(ctx.eff.buttons[jump].radius, base_jr, 1e-5f), "Jump restored to default radius");
+    CHECK(approx(ctx.eff.sticks[0].center[1], 0.22f, 1e-5f), "Stick override untouched by button reset");
+    tc_reset_all_overrides(&ctx);
+    CHECK(approx(ctx.eff.sticks[0].center[0], ctx.layout.sticks[0].center[0], 1e-5f) &&
+              approx(ctx.eff.sticks[0].radius, ctx.layout.sticks[0].radius, 1e-5f),
+          "tc_reset_all_overrides restores all controls to defaults");
 }
 
 int main(void) {
@@ -1588,11 +1805,13 @@ int main(void) {
     test_look_edge_turn();
     test_weapon_switch_and_hud_toggle();
     test_ads_toggle_and_mobile_fps_qol();
+    test_release_to_fire();
+    test_contextual_dash_and_layout_overrides();
 
     if (g_failures > 0) {
         fprintf(stderr, "touch_controls tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("touch_controls tests: ALL PASSED (23 suites)\n");
+    printf("touch_controls tests: ALL PASSED (25 suites)\n");
     return 0;
 }
