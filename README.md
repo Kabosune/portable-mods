@@ -2,6 +2,10 @@
 
 Engine-agnostic gameplay mod cores and porting blueprints designed to be dropped into or ported across any game or engine (C/C++ decomps, Rust recomps, Unity/BepInEx, Unreal/UE4SS, native DLL mod loaders, etc.).
 
+## Play in Browser
+
+**[Play the Testing Sandbox in your browser](https://kabosune.github.io/portable-mods/)** — runs directly via WebAssembly + WebGL 2 with no install required. Supports desktop (mouse + keyboard), mobile (touch + gyro), and controllers (including WebHID gyro/touchpad on Chromium browsers). *FPV drone mode is excluded to keep the web build light; use a native download below for Betaflight FPV flight.*
+
 ## Download the sandbox
 
 Try every module in the **Testing Sandbox** (firing range, aim trainer, FPV drone). These links always point at the newest build:
