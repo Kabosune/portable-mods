@@ -580,6 +580,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gun_audio_volume         = weapon_audio.volume();
     s.gun_audio_muted          = weapon_audio.muted();
     s.hit_confirm_sound        = weapon_audio.hit_confirm_enabled();
+    s.hip_fire_spread          = hip_fire_spread;
     s.fullscreen               = fullscreen;
     s.base_world_fovy_deg      = base_world_fovy_deg;
     s.viewmodel_fovy_deg       = viewmodel_fovy_deg;
@@ -726,6 +727,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     weapon_audio.set_volume(s.gun_audio_volume);
     weapon_audio.set_muted(s.gun_audio_muted);
     weapon_audio.set_hit_confirm_enabled(s.hit_confirm_sound);
+    hip_fire_spread = s.hip_fire_spread;
 
     if (apply_fullscreen) {
         fullscreen = s.fullscreen;
@@ -1146,8 +1148,10 @@ void SandboxApp::fire_hitscan() {
     const Vec3 eye = eye_position();
     const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
     const WeaponStats& w = weapon();
-    // Hip-fire cone shrinks to the ADS cone as the host ADS blend rises
-    const float spread = w.hip_spread_deg + (w.ads_spread_deg - w.hip_spread_deg) * ads_amount;
+    // Hip-fire cone shrinks to the ADS cone as the host ADS blend rises.
+    // Single-shot weapons fire dead-center (0 deg) when hip_fire_spread is OFF; Pump Shotgun keeps its pellet cone.
+    const float eff_hip_spread = (w.pellet_count > 1 || hip_fire_spread) ? w.hip_spread_deg : 0.0f;
+    const float spread = eff_hip_spread + (w.ads_spread_deg - eff_hip_spread) * ads_amount;
     const Vec3 base_dir = current_shot_dir();
     const int pellets = std::max(1, w.pellet_count);
     const float max_dist = 180.0f;

@@ -27,6 +27,7 @@ struct SandboxSettings {
     // Weapon & Audio
     bool  auto_fire            = true;   // legacy keys = Auto Rifle fire mode / RPM (kept for old ini files)
     float fire_rpm             = 600.0f;
+    bool  hip_fire_spread      = false;  // OFF by default: single-shot weapons fire dead-center from hip (shotgun keeps pellet cone)
     float gun_audio_volume     = 0.70f;
     bool  gun_audio_muted      = false;
     bool  hit_confirm_sound    = true;
@@ -179,7 +180,8 @@ struct SandboxSettings {
 // Rev 7: full stick speed 210 -> 180 deg/s, gyro button mode Always On -> Toggle (ON, R1).
 // Rev 8: editable ADS weapon position offset (default Y = -6.5 cm for a much lower, clearer sight picture).
 // Rev 9: revert sniper bolt cadence back to 1.0 s (60 RPM).
-constexpr int kSandboxSettingsRevision = 9;
+// Rev 10: hip-fire spread toggle (default OFF for single-shot weapons; Pump Shotgun keeps pellet cone).
+constexpr int kSandboxSettingsRevision = 10;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

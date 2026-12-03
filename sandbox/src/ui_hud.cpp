@@ -1340,9 +1340,16 @@ static void draw_weapon_section(SandboxApp& app) {
     }
     ImGui::TextDisabled("Zoom sens: auto focal-length (0%% MD, %.2fx now / %.2fx at full %.2fx zoom)",
                         app.zoom_sens_scale(), 1.0f / std::max(1.0f, app.weapon_ads_zoom()), app.weapon_ads_zoom());
+    ImGui::Checkbox("Hip-Fire Spread", &app.hip_fire_spread);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("OFF by default: single-shot weapons (Sniper, Battle Rifle, Auto Rifle) have 0.0 deg\n"
+                          "hip-fire spread so shots land dead-center on the reticle even when not fully ADS.\n"
+                          "Pump Shotgun always keeps its multi-pellet cone.");
+    }
     if (w.hip_spread_deg > 0.0f || w.recoil_pitch_deg > 0.0f) {
+        const float eff_hip = (w.pellet_count > 1 || app.hip_fire_spread) ? w.hip_spread_deg : 0.0f;
         ImGui::TextDisabled("Hip spread %.1f deg -> %.1f ADS | recoil %.1f deg up, +/-%.2f side",
-                            w.hip_spread_deg, w.ads_spread_deg, w.recoil_pitch_deg, w.recoil_yaw_deg);
+                            eff_hip, w.ads_spread_deg, w.recoil_pitch_deg, w.recoil_yaw_deg);
     }
 
     if (ImGui::TreeNodeEx("ADS Weapon Position", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -2085,42 +2092,39 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 draw_stick_visualizer_widget(sc, app.last_raw_stick, app.last_wa_stick_out, side);
             }
 
-            // Live stick output % and % relative to Linear at key deflections
+            // Live real-time stick output % vs Linear readout (plus compact 50% stick reference)
             {
-                static constexpr float kDefls[4] = {0.25f, 0.50f, 0.75f, 0.90f};
-                wa_stick_cfg_t lin_cfg = sc;
-                lin_cfg.curve = WA_CURVE_LINEAR;
-                const float sens = std::clamp(sc.sensitivity, 0.25f, 2.50f);
-                if (ImGui::BeginTable("wa_curve_eval_tbl", 5,
-                                      ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_PadOuterX)) {
-                    ImGui::TableSetupColumn("Stick", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-                    ImGui::TableSetupColumn("25%");
-                    ImGui::TableSetupColumn("50%");
-                    ImGui::TableSetupColumn("75%");
-                    ImGui::TableSetupColumn("90%");
-                    ImGui::TableHeadersRow();
+                const bool classic = (sc.curve == WA_CURVE_CLASSIC);
+                const float dz_in  = classic ? 0.0f : std::clamp(sc.inner_deadzone, 0.0f, 0.40f);
+                const float dz_out = classic ? 1.0f : std::clamp(sc.outer_deadzone, std::min(1.0f, dz_in + 0.05f), 1.0f);
+                const float sens   = std::clamp(sc.sensitivity, 0.25f, 2.50f);
+                const float raw_mag = std::clamp(app.last_look_stick_mag, 0.0f, 1.0f);
+                const float norm_stick = (dz_out > dz_in + 1e-5f)
+                    ? std::clamp((raw_mag - dz_in) / (dz_out - dz_in), 0.0f, 1.0f)
+                    : 0.0f;
+                const float out_val    = wa_curve_output(&sc, raw_mag);
+                const float curve_unit = (sens > 1e-5f) ? (out_val / sens) : 0.0f;
+                const float eff_deg_s  = out_val * app.full_stick_deg_per_sec;
 
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn();
-                    ImGui::TextDisabled("Output");
-                    for (float d : kDefls) {
-                        ImGui::TableNextColumn();
-                        const float out = wa_curve_output(&sc, d);
-                        ImGui::Text("%.0f%%", out * 100.0f);
-                    }
-
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn();
-                    ImGui::TextDisabled("vs Linear");
-                    for (float d : kDefls) {
-                        ImGui::TableNextColumn();
-                        const float out = wa_curve_output(&sc, d);
-                        const float lin = (sc.curve == WA_CURVE_CLASSIC) ? (d * sens) : wa_curve_output(&lin_cfg, d);
-                        const float rel = (lin > 1e-5f) ? (out / lin * 100.0f) : 0.0f;
-                        ImGui::Text("%.0f%%", rel);
-                    }
-                    ImGui::EndTable();
+                if (norm_stick > 0.005f) {
+                    const float pct_of_lin = (curve_unit / norm_stick) * 100.0f;
+                    ImGui::TextColored(ImVec4(0.42f, 0.94f, 0.68f, 1.0f),
+                                       "Live: %.0f%% stick -> %.0f%% out (%.0f%% of linear) | %.0f deg/s",
+                                       norm_stick * 100.0f, curve_unit * 100.0f, pct_of_lin, eff_deg_s);
+                } else if (raw_mag > 0.005f) {
+                    ImGui::TextColored(ImVec4(0.96f, 0.76f, 0.36f, 1.0f),
+                                       "Live: %.0f%% raw -> 0%% out (inside deadzone) | 0 deg/s",
+                                       raw_mag * 100.0f);
+                } else {
+                    ImGui::TextColored(ImVec4(0.76f, 0.84f, 0.92f, 1.0f),
+                                       "Live: 0%% stick -> 0%% out (0%% of linear) | 0 deg/s");
                 }
+
+                // Compact 50% normalized stick anchor reference
+                const float raw_50  = dz_in + 0.50f * (dz_out - dz_in);
+                const float unit_50 = (sens > 1e-5f) ? (wa_curve_output(&sc, raw_50) / sens) : 0.0f;
+                ImGui::TextDisabled("50%% stick ref: %.0f%% out (%.0f%% of linear)",
+                                    unit_50 * 100.0f, (unit_50 / 0.50f) * 100.0f);
             }
 
             ImGui::SliderFloat("Sensitivity",          &sc.sensitivity, 0.25f, 2.50f, "%.2fx");

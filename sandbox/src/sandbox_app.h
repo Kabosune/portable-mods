@@ -93,6 +93,7 @@ struct SandboxApp {
                                                   weapon_defaults(WeaponId::Sniper),
                                                   weapon_defaults(WeaponId::Shotgun)};
     WeaponId             current_weapon     = WeaponId::AutoRifle;
+    bool                 hip_fire_spread    = false; // OFF by default: single-shot weapons fire dead-center from hip
     HostAds              host_ads{};
     bool                 force_ads_hold     = false; // CLI --ads-hold (scripted ADS captures)
     float                ads_amount         = 0.0f;  // host ADS 0..1 (drives FOV, viewmodel, scope, ADS sens)

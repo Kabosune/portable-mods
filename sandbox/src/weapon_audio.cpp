@@ -140,13 +140,12 @@ void WeaponAudioSynth::trigger_bolt_mech(int stage) {
     v = {};
     v.kind          = VoiceKind::BoltMech;
     v.sample_index  = 0;
-    // 1 = handle lift/unlock sharp clack, 2 = rear rail pull + brass eject ping, 3 = forward push + chamber clunk
-    // Timed to fit the 1.0 s sniper bolt cycle (Lift 180 ms, Pull 220 ms, Push 240 ms, Lock/Ready at 1.0 s)
+    // 1 = handle lift (short click), 2 = pull back (longer slide), 3 = push forward (slide)
     v.variant       = std::clamp(stage, 1, 3);
-    v.total_samples = (kSampleRate * (v.variant == 1 ? 80 : (v.variant == 2 ? 195 : 205))) / 1000;
+    v.total_samples = (kSampleRate * (v.variant == 1 ? 32 : (v.variant == 2 ? 70 : 60))) / 1000;
     seed_counter_  += 0x2545F491u;
     v.rng_state     = seed_counter_ ^ 0x1B873593u;
-    v.pitch_mult    = 1.0f + next_signed_unit(v.rng_state) * 0.025f;
+    v.pitch_mult    = (v.variant == 1 ? 1.25f : (v.variant == 2 ? 0.85f : 1.0f)) * (1.0f + next_signed_unit(v.rng_state) * 0.03f);
 }
 
 void WeaponAudioSynth::trigger_bolt_ready() {
@@ -155,10 +154,10 @@ void WeaponAudioSynth::trigger_bolt_ready() {
     v = {};
     v.kind          = VoiceKind::BoltReady;
     v.sample_index  = 0;
-    v.total_samples = (kSampleRate * 68) / 1000; // 68 ms crisp mechanical bolt lock-down
+    v.total_samples = (kSampleRate * 75) / 1000; // 75 ms clack + bright tick
     seed_counter_  += 0x2545F491u;
     v.rng_state     = seed_counter_ ^ 0x68E31DA4u;
-    v.pitch_mult    = 1.0f + next_signed_unit(v.rng_state) * 0.02f;
+    v.pitch_mult    = 1.0f + next_signed_unit(v.rng_state) * 0.01f;
 }
 
 void WeaponAudioSynth::trigger_disc_break() {
@@ -366,151 +365,46 @@ void WeaponAudioSynth::render_stereo(float* out_stereo, int frame_count) {
                 mix_l += s;
                 mix_r += s;
             } else if (v.kind == VoiceKind::BoltMech) {
-                // Authentic mechanical bolt-action stages (balanced to sit naturally beneath the gunshot):
-                //   1 = Handle lift / unlock: sharp steel cam clack + secondary top-detent click
-                //   2 = Pull back: crisp 2nd-order high-passed steel rail slide + rear-stop click + faint brass casing ping
-                //   3 = Push forward: meatier rail glide into deeper metallic breech/round-chambering clunk
+                // Metallic bolt handling: band-passed noise "scrape" + short ringing steel partial
+                const float attack = std::min(1.0f, t / 0.0006f);
+                const float fade_out = (rem < 240)
+                    ? (0.5f - 0.5f * std::cos(kPi * static_cast<float>(rem) / 240.0f))
+                    : 1.0f;
+                const float white = next_signed_unit(v.rng_state);
+                const float hp = kHpAlpha * (v.hp_prev_out + white - v.hp_prev_in);
+                v.hp_prev_in  = white;
+                v.hp_prev_out = hp;
+                v.bp_lp_state += (hp - v.bp_lp_state) * 0.30f;
+                const bool slide = v.variant >= 2;
+                const float scrape_env = slide ? (std::sin(std::min(1.0f, t / 0.060f) * kPi) * 0.55f + std::exp(-t / 0.006f) * 0.6f)
+                                               : std::exp(-t / 0.005f);
+                v.phase_body += kTwoPi * 2900.0f * v.pitch_mult * kInvSr;
+                if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
+                const float ring = std::sin(v.phase_body) * std::exp(-t / 0.009f) * 0.22f;
+                const float s = (v.bp_lp_state * scrape_env * 0.42f + ring) * attack * fade_out;
+                mix_l += s * 0.9f;
+                mix_r += s;
+            } else if (v.kind == VoiceKind::BoltReady) {
+                // Bolt locks: low "clack" thunk then a bright high tick 18 ms later (the ready cue)
                 const float attack = std::min(1.0f, t / 0.0005f);
                 const float fade_out = (rem < 240)
                     ? (0.5f - 0.5f * std::cos(kPi * static_cast<float>(rem) / 240.0f))
                     : 1.0f;
                 const float white = next_signed_unit(v.rng_state);
-                // 2-stage high-pass (~2.0 kHz) + gentle low-pass for realistic machined-steel friction/clacks
-                const float hp1 = 0.84f * (v.hp_prev_out + white - v.hp_prev_in);
-                v.hp_prev_in  = white;
-                v.hp_prev_out = hp1;
-                const float hp2 = 0.82f * (v.hp2_prev_out + hp1 - v.hp2_prev_in);
-                v.hp2_prev_in  = hp1;
-                v.hp2_prev_out = hp2;
-                v.bp_lp_state += (hp2 - v.bp_lp_state) * (v.variant == 3 ? 0.34f : 0.48f);
-                v.lp_body_l   += (white - v.lp_body_l) * 0.22f;
-
-                float s_l = 0.0f;
-                float s_r = 0.0f;
-
-                if (v.variant == 1) {
-                    // Stage 1: Bolt handle lift / unlock sharp metallic clack + top-of-cam detent at 20 ms
-                    const float cam_freq = (150.0f + 160.0f * std::exp(-t / 0.006f)) * v.pitch_mult;
-                    v.phase_body     += kTwoPi * cam_freq * kInvSr;
-                    v.phase_overtone += kTwoPi * (2680.0f * v.pitch_mult) * kInvSr;
-                    v.phase_aux      += kTwoPi * (4210.0f * v.pitch_mult) * kInvSr;
-                    if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
-                    if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
-                    if (v.phase_aux > kTwoPi) v.phase_aux -= kTwoPi;
-
-                    const float impact  = v.bp_lp_state * std::exp(-t / 0.0045f) * 0.58f;
-                    const float knock   = std::sin(v.phase_body) * std::exp(-t / 0.010f) * 0.24f;
-                    const float steel   = (std::sin(v.phase_overtone) * 0.55f + std::sin(v.phase_aux) * 0.45f) *
-                                          std::exp(-t / 0.0085f) * 0.16f;
-                    float detent = 0.0f;
-                    if (t >= 0.026f) {
-                        const float td = t - 0.026f;
-                        detent = (v.bp_lp_state * 0.32f + std::sin(v.phase_overtone) * 0.11f) * std::exp(-td / 0.004f);
-                    }
-                    const float s = impact + knock + steel + detent;
-                    s_l = s * 0.88f;
-                    s_r = s;
-                } else if (v.variant == 2) {
-                    // Stage 2: Crisp high-passed steel rail pull + rear-stop clack (118 ms) + faint brass casing ping (142 ms)
-                    const float u = std::clamp(t / 0.135f, 0.0f, 1.0f);
-                    const float slide_env = (t < 0.135f)
-                        ? (std::sin(u * kPi) * (0.72f + 0.28f * std::fabs(std::sin(t * 210.0f))))
-                        : 0.0f;
-                    const float init_click = v.bp_lp_state * std::exp(-t / 0.004f) * 0.30f;
-                    const float scrape = v.bp_lp_state * slide_env * 0.38f;
-
-                    float stop_clack = 0.0f;
-                    if (t >= 0.118f) {
-                        const float ts = t - 0.118f;
-                        v.phase_body += kTwoPi * (490.0f * v.pitch_mult) * kInvSr;
-                        if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
-                        stop_clack = (v.bp_lp_state * 0.44f + std::sin(v.phase_body) * 0.20f) * std::exp(-ts / 0.007f);
-                    }
-
-                    // Faint brass shell casing ping panned slightly toward the right ejection port
-                    float brass = 0.0f;
-                    if (t >= 0.142f) {
-                        const float tb = t - 0.142f;
-                        v.phase_overtone += kTwoPi * (5420.0f * v.pitch_mult) * kInvSr;
-                        v.phase_aux      += kTwoPi * (7840.0f * v.pitch_mult) * kInvSr;
-                        if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
-                        if (v.phase_aux > kTwoPi) v.phase_aux -= kTwoPi;
-                        const float b_att = std::min(1.0f, tb / 0.0008f);
-                        brass = (std::sin(v.phase_overtone) * 0.62f + std::sin(v.phase_aux) * 0.38f) *
-                                std::exp(-tb / 0.016f) * b_att * 0.085f;
-                    }
-                    const float core = init_click + scrape + stop_clack;
-                    s_l = core * 0.86f + brass * 0.55f;
-                    s_r = core + brass;
-                } else {
-                    // Stage 3: Forward push rail glide (0..125 ms) into deeper metallic round-chambering clunk (108..195 ms)
-                    const float u = std::clamp(t / 0.125f, 0.0f, 1.0f);
-                    const float glide_env = (t < 0.125f)
-                        ? (std::sin(u * kPi) * (0.75f + 0.25f * std::fabs(std::sin(t * 175.0f))))
-                        : 0.0f;
-                    const float glide = (v.bp_lp_state * 0.34f + v.lp_body_l * 0.14f) * glide_env;
-
-                    float chamber = 0.0f;
-                    if (t >= 0.108f) {
-                        const float tc = t - 0.108f;
-                        const float clunk_freq = (165.0f + 195.0f * std::exp(-tc / 0.010f)) * v.pitch_mult;
-                        v.phase_body     += kTwoPi * clunk_freq * kInvSr;
-                        v.phase_overtone += kTwoPi * (640.0f * v.pitch_mult) * kInvSr;
-                        v.phase_aux      += kTwoPi * (1920.0f * v.pitch_mult) * kInvSr;
-                        if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
-                        if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
-                        if (v.phase_aux > kTwoPi) v.phase_aux -= kTwoPi;
-
-                        const float thud  = std::sin(v.phase_body) * std::exp(-tc / 0.018f) * 0.34f;
-                        const float metal = (std::sin(v.phase_overtone) * 0.18f + std::sin(v.phase_aux) * 0.10f) *
-                                            std::exp(-tc / 0.012f);
-                        const float seat  = (v.bp_lp_state * 0.40f + v.lp_body_l * 0.24f) * std::exp(-tc / 0.008f);
-                        chamber = thud + metal + seat;
-                    }
-                    const float s = glide + chamber;
-                    s_l = s * 0.90f;
-                    s_r = s;
-                }
-
-                const float env = attack * fade_out;
-                mix_l += s_l * env;
-                mix_r += s_r * env;
-            } else if (v.kind == VoiceKind::BoltReady) {
-                // Stage 4: Bolt handle lock-down — solid receiver seat thunk + crisp mechanical locking click 11 ms later
-                const float attack = std::min(1.0f, t / 0.0004f);
-                const float fade_out = (rem < 240)
-                    ? (0.5f - 0.5f * std::cos(kPi * static_cast<float>(rem) / 240.0f))
-                    : 1.0f;
-                const float white = next_signed_unit(v.rng_state);
-                const float hp1 = 0.85f * (v.hp_prev_out + white - v.hp_prev_in);
-                v.hp_prev_in  = white;
-                v.hp_prev_out = hp1;
-                const float hp2 = 0.82f * (v.hp2_prev_out + hp1 - v.hp2_prev_in);
-                v.hp2_prev_in  = hp1;
-                v.hp2_prev_out = hp2;
-                v.bp_lp_state += (hp2 - v.bp_lp_state) * 0.52f;
-                v.lp_body_l   += (white - v.lp_body_l) * 0.30f;
-
-                const float seat_freq = (180.0f + 150.0f * std::exp(-t / 0.008f)) * v.pitch_mult;
-                v.phase_body += kTwoPi * seat_freq * kInvSr;
+                v.lp_body_l += (white - v.lp_body_l) * 0.35f;
+                const float clack = v.lp_body_l * std::exp(-t / 0.007f) * 0.55f;
+                v.phase_body += kTwoPi * (420.0f * v.pitch_mult) * kInvSr;
                 if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
-                const float seat_thud  = std::sin(v.phase_body) * std::exp(-t / 0.013f) * 0.34f;
-                const float seat_clack = (v.lp_body_l * 0.32f + v.bp_lp_state * 0.38f) * std::exp(-t / 0.0055f);
-
-                float lock_click = 0.0f;
-                if (t >= 0.011f) {
-                    const float tl = t - 0.011f;
-                    v.phase_overtone += kTwoPi * (2960.0f * v.pitch_mult) * kInvSr;
-                    v.phase_aux      += kTwoPi * (4480.0f * v.pitch_mult) * kInvSr;
+                const float thunk = std::sin(v.phase_body) * std::exp(-t / 0.012f) * 0.35f;
+                float tick = 0.0f;
+                if (t >= 0.018f) {
+                    const float tt = t - 0.018f;
+                    v.phase_overtone += kTwoPi * (3600.0f * v.pitch_mult) * kInvSr;
                     if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
-                    if (v.phase_aux > kTwoPi) v.phase_aux -= kTwoPi;
-                    const float steel_snap = (std::sin(v.phase_overtone) * 0.58f + std::sin(v.phase_aux) * 0.42f) *
-                                             std::exp(-tl / 0.0065f) * 0.22f;
-                    const float latch_tick = v.bp_lp_state * std::exp(-tl / 0.0035f) * 0.52f;
-                    lock_click = steel_snap + latch_tick;
+                    tick = std::sin(v.phase_overtone) * std::exp(-tt / 0.010f) * 0.30f;
                 }
-                const float s = (seat_thud + seat_clack + lock_click) * attack * fade_out;
-                mix_l += s * 0.92f;
+                const float s = (clack + thunk + tick) * attack * fade_out;
+                mix_l += s;
                 mix_r += s;
             } else if (v.kind == VoiceKind::DiscBreak) {
                 // Clay shatter: grainy bright crackle + brittle high partials
