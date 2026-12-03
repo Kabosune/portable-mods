@@ -66,8 +66,94 @@ void InputManager::close_device_sensors() {
         dev_accel_id_  = 0;
         has_dev_accel_ = false;
     }
-    if (!has_gyro_) {
+    if (!has_gyro_ && !has_webhid_gyro_) {
         sensor_.available = 0;
+    }
+}
+
+static SensorDisplayOrientation orientation_from_screen_angle(int angle_deg) {
+    const int norm = ((angle_deg % 360) + 360) % 360;
+    if (norm >= 45 && norm < 135)  return SensorDisplayOrientation::Landscape;
+    if (norm >= 135 && norm < 225) return SensorDisplayOrientation::PortraitFlipped;
+    if (norm >= 225 && norm < 315) return SensorDisplayOrientation::LandscapeFlipped;
+    return SensorDisplayOrientation::Portrait;
+}
+
+void InputManager::push_web_device_motion(float gx_rad_s, float gy_rad_s, float gz_rad_s,
+                                          float ax, float ay, float az, int screen_angle_deg) {
+    if (!std::isfinite(gx_rad_s) || !std::isfinite(gy_rad_s) || !std::isfinite(gz_rad_s)) return;
+    has_dev_gyro_ = true;
+    const bool accel_valid = std::isfinite(ax) && std::isfinite(ay) && std::isfinite(az) &&
+                             (ax != 0.0f || ay != 0.0f || az != 0.0f);
+    if (accel_valid) {
+        has_dev_accel_ = true;
+    }
+
+    // Controller gyro (SDL gamepad or WebHID) takes priority over phone/tablet gyro
+    if (has_gyro_ || has_webhid_gyro_) return;
+
+    const SensorDisplayOrientation cur = orientation_from_screen_angle(screen_angle_deg);
+    const float raw_g[3] = {gx_rad_s, gy_rad_s, gz_rad_s};
+    float remapped_g[3] = {0.0f, 0.0f, 0.0f};
+    remap_sensor_for_display_orientation(raw_g, SensorDisplayOrientation::Portrait, cur, remapped_g);
+    sensor_.available     = 1;
+    sensor_.gyro_deg_s[0] = remapped_g[0] * kRadToDeg;
+    sensor_.gyro_deg_s[1] = remapped_g[1] * kRadToDeg;
+    sensor_.gyro_deg_s[2] = remapped_g[2] * kRadToDeg;
+
+    if (accel_valid) {
+        const float raw_a[3] = {ax, ay, az};
+        float remapped_a[3] = {0.0f, 0.0f, 0.0f};
+        remap_sensor_for_display_orientation(raw_a, SensorDisplayOrientation::Portrait, cur, remapped_a);
+        sensor_.accel[0] = remapped_a[0];
+        sensor_.accel[1] = remapped_a[1];
+        sensor_.accel[2] = remapped_a[2];
+    }
+}
+
+void InputManager::push_webhid_imu(float gx_rad_s, float gy_rad_s, float gz_rad_s,
+                                   float ax, float ay, float az) {
+    if (!std::isfinite(gx_rad_s) || !std::isfinite(gy_rad_s) || !std::isfinite(gz_rad_s)) return;
+    has_webhid_gyro_ = true;
+    if (std::isfinite(ax) && std::isfinite(ay) && std::isfinite(az)) {
+        has_webhid_accel_ = true;
+    }
+    if (has_gyro_) return; // Native SDL gamepad sensor takes priority if present
+
+    sensor_.available     = 1;
+    sensor_.gyro_deg_s[0] = gx_rad_s * kRadToDeg;
+    sensor_.gyro_deg_s[1] = gy_rad_s * kRadToDeg;
+    sensor_.gyro_deg_s[2] = gz_rad_s * kRadToDeg;
+    if (has_webhid_accel_) {
+        sensor_.accel[0] = ax;
+        sensor_.accel[1] = ay;
+        sensor_.accel[2] = az;
+    }
+}
+
+void InputManager::push_webhid_touchpad(int touchpad, int finger, int phase, float x, float y) {
+    if (touchpad < 0 || finger < 0) return;
+    const tpa_phase_t ph = (phase == 0) ? TPA_DOWN : (phase == 2) ? TPA_UP : TPA_MOVE;
+    tpa_touch(&trackpad_, touchpad, finger, ph, std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f));
+}
+
+void InputManager::set_webhid_connected(bool connected, int num_touchpads) {
+    has_webhid_gyro_  = connected;
+    has_webhid_accel_ = connected;
+    if (connected) {
+        sensor_.available = 1;
+        if (num_touchpads > 0 && trackpad_.num_pads == 0) {
+            tpa_set_device(&trackpad_, num_touchpads, TPA_ASPECT_DUALSHOCK);
+        }
+    } else {
+        if (!has_gyro_ && !has_dev_gyro_) {
+            sensor_ = {};
+        } else {
+            sensor_.available = 1;
+        }
+        if (!gamepad_ || SDL_GetNumGamepadTouchpads(gamepad_) <= 0) {
+            tpa_set_device(&trackpad_, 0, 0.0f);
+        }
     }
 }
 
@@ -134,15 +220,22 @@ void InputManager::try_open_gamepad(SDL_JoystickID id) {
     if (has_gyro_)  SDL_SetGamepadSensorEnabled(gp, SDL_SENSOR_GYRO, true);
     if (has_accel_) SDL_SetGamepadSensorEnabled(gp, SDL_SENSOR_ACCEL, true);
 
-    sensor_ = {};
-    sensor_.available = has_gyro_ ? 1 : 0;
+    if (has_gyro_) {
+        sensor_ = {};
+        sensor_.available = 1;
+    } else if (!has_webhid_gyro_ && !has_dev_gyro_) {
+        sensor_ = {};
+    }
     last_raw_right_stick_[0] = 0.0f;
     last_raw_right_stick_[1] = 0.0f;
 
     // Touchpads: one wide pad on PlayStation pads, two square pads on Steam Deck (0 = left, 1 = right).
     // Pads Steam Input maps to the mouse are not reported here (the mouse path handles them).
+    // Preserve WebHID touchpad device if the browser Gamepad API reports 0 touchpads.
     const int pads = std::max(0, SDL_GetNumGamepadTouchpads(gp));
-    tpa_set_device(&trackpad_, pads, pads == 1 ? TPA_ASPECT_DUALSHOCK : TPA_ASPECT_SQUARE);
+    if (pads > 0 || !has_webhid_gyro_) {
+        tpa_set_device(&trackpad_, pads, pads == 1 ? TPA_ASPECT_DUALSHOCK : TPA_ASPECT_SQUARE);
+    }
     SDL_Log("[input] Gamepad connected: %s (gyro=%s, accel=%s, touchpads=%d)",
             gamepad_name_.c_str(), has_gyro_ ? "yes" : "no", has_accel_ ? "yes" : "no", pads);
 }
@@ -157,8 +250,10 @@ void InputManager::close_gamepad() {
         has_gyro_   = false;
         has_accel_  = false;
         sensor_     = {};
-        sensor_.available = has_dev_gyro_ ? 1 : 0;
-        tpa_set_device(&trackpad_, 0, 0.0f);
+        sensor_.available = (has_webhid_gyro_ || has_dev_gyro_) ? 1 : 0;
+        if (!has_webhid_gyro_) {
+            tpa_set_device(&trackpad_, 0, 0.0f);
+        }
         last_raw_right_stick_[0] = 0.0f;
         last_raw_right_stick_[1] = 0.0f;
     }
@@ -358,8 +453,8 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
         }
     }
 
-    // Fall back to standalone device gyro/accel (e.g. Android phone) when no gamepad gyro is present
-    if (!has_gyro_ && (dev_gyro_ || dev_accel_)) {
+    // Fall back to standalone device gyro/accel (e.g. Android phone) when no controller gyro is present
+    if (!has_gyro_ && !has_webhid_gyro_ && (dev_gyro_ || dev_accel_)) {
         if (dev_gyro_) {
             float g_raw[3] = {0.0f, 0.0f, 0.0f};
             if (SDL_GetSensorData(dev_gyro_, g_raw, 3)) {

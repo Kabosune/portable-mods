@@ -1,6 +1,8 @@
 # Build artifacts
 build/
 sandbox/build/
+sandbox/build-web/
+sandbox/web/dist/
 out/
 *.exe
 *.obj

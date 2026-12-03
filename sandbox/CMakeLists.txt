@@ -17,15 +17,25 @@ include(CTest)
 get_filename_component(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(MODS_DIR "${REPO_ROOT}/mods")
 set(LIBFPV_DIR "${MODS_DIR}/fpv-drone/vendor/libfpv")
-set(SDL3_SRC_DIR "${LIBFPV_DIR}/third_party/SDL")
-set(IMGUI_SRC_DIR "${LIBFPV_DIR}/third_party/imgui")
+set(SDL3_SRC_DIR "${LIBFPV_DIR}/third_party/SDL" CACHE PATH "Path to SDL3 source tree")
+set(IMGUI_SRC_DIR "${LIBFPV_DIR}/third_party/imgui" CACHE PATH "Path to Dear ImGui source tree")
 
-if(NOT EXISTS "${LIBFPV_DIR}/CMakeLists.txt")
+if(EMSCRIPTEN)
+  set(_sb_default_with_fpv OFF)
+else()
+  set(_sb_default_with_fpv ON)
+endif()
+option(SANDBOX_WITH_FPV "Build with libfpv FPV drone simulator" ${_sb_default_with_fpv})
+
+if(SANDBOX_WITH_FPV AND NOT EXISTS "${LIBFPV_DIR}/CMakeLists.txt")
   message(FATAL_ERROR "libfpv submodule not initialized. Run: git submodule update --init && git -C mods/fpv-drone/vendor/libfpv submodule update --init")
+endif()
+if(NOT EXISTS "${SDL3_SRC_DIR}/CMakeLists.txt" OR NOT EXISTS "${IMGUI_SRC_DIR}/imgui.cpp")
+  message(FATAL_ERROR "SDL3/ImGui submodules not initialized. Run: git submodule update --init && git -C mods/fpv-drone/vendor/libfpv submodule update --init third_party/SDL third_party/imgui")
 endif()
 
 # ---------------------------------------------------------------------------
-# 1. Single SDL3 build (shared on Android for SDLActivity JNI; static on desktop)
+# 1. Single SDL3 build (shared on Android for SDLActivity JNI; static on desktop/web)
 # ---------------------------------------------------------------------------
 if(ANDROID)
   set(SDL_SHARED ON CACHE BOOL "" FORCE)
@@ -35,6 +45,10 @@ if(ANDROID)
 else()
   set(SDL_SHARED OFF CACHE BOOL "" FORCE)
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
+  if(EMSCRIPTEN)
+    set(SDL_OPENGLES ON CACHE BOOL "" FORCE)
+    set(SDL_PTHREADS OFF CACHE BOOL "" FORCE)
+  endif()
   set(SANDBOX_SDL_TARGET SDL3::SDL3-static)
 endif()
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
@@ -53,35 +67,38 @@ add_subdirectory("${SDL3_SRC_DIR}" "${CMAKE_BINARY_DIR}/deps/sdl3" EXCLUDE_FROM_
 
 # ---------------------------------------------------------------------------
 # 2. libfpv (direct from ../mods/fpv-drone/vendor/libfpv, no duplicate SDL3)
+#    Omitted cleanly when SANDBOX_WITH_FPV=OFF (default on Emscripten/web).
 # ---------------------------------------------------------------------------
-set(LIBFPV_WITH_SDL OFF CACHE BOOL "" FORCE)
-set(LIBFPV_WITH_OVERLAY ON CACHE BOOL "" FORCE)
-set(LIBFPV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(LIBFPV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-if(ANDROID)
-  # Ensure libwebsockets builds cleanly under Android NDK without desktop-only features
-  set(LWS_WITH_SYS_ASYNC_DNS OFF CACHE BOOL "" FORCE)
-  set(LWS_WITHOUT_DAEMONIZE ON CACHE BOOL "" FORCE)
-  set(LWS_IPV6 OFF CACHE BOOL "" FORCE)
-endif()
-add_subdirectory("${LIBFPV_DIR}" "${CMAKE_BINARY_DIR}/deps/libfpv" EXCLUDE_FROM_ALL)
+if(SANDBOX_WITH_FPV)
+  set(LIBFPV_WITH_SDL OFF CACHE BOOL "" FORCE)
+  set(LIBFPV_WITH_OVERLAY ON CACHE BOOL "" FORCE)
+  set(LIBFPV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(LIBFPV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  if(ANDROID)
+    # Ensure libwebsockets builds cleanly under Android NDK without desktop-only features
+    set(LWS_WITH_SYS_ASYNC_DNS OFF CACHE BOOL "" FORCE)
+    set(LWS_WITHOUT_DAEMONIZE ON CACHE BOOL "" FORCE)
+    set(LWS_IPV6 OFF CACHE BOOL "" FORCE)
+  endif()
+  add_subdirectory("${LIBFPV_DIR}" "${CMAKE_BINARY_DIR}/deps/libfpv" EXCLUDE_FROM_ALL)
 
-if(ANDROID)
-  # Android packages and loads unversioned libfpv.so with SONAME libfpv.so (never NO_SONAME,
-  # which embeds a build path in DT_NEEDED). Betaflight PG sections need an lld-compatible ELF script.
-  set(_libfpv_sitl_ld "${CMAKE_CURRENT_SOURCE_DIR}/android/sitl_android.ld")
-  set_target_properties(fpv PROPERTIES
-    VERSION ""
-    SOVERSION ""
-  )
-  target_link_options(fpv PRIVATE
-    "-T${_libfpv_sitl_ld}"
-    "-Wl,--version-script=${LIBFPV_DIR}/cmake/libfpv.map"
-    "-Wl,--exclude-libs,ALL"
-    "-Wl,-z,nodelete"
-    "-Wl,-Bsymbolic"
-  )
-  target_link_libraries(fpv PRIVATE dl m log)
+  if(ANDROID)
+    # Android packages and loads unversioned libfpv.so with SONAME libfpv.so (never NO_SONAME,
+    # which embeds a build path in DT_NEEDED). Betaflight PG sections need an lld-compatible ELF script.
+    set(_libfpv_sitl_ld "${CMAKE_CURRENT_SOURCE_DIR}/android/sitl_android.ld")
+    set_target_properties(fpv PROPERTIES
+      VERSION ""
+      SOVERSION ""
+    )
+    target_link_options(fpv PRIVATE
+      "-T${_libfpv_sitl_ld}"
+      "-Wl,--version-script=${LIBFPV_DIR}/cmake/libfpv.map"
+      "-Wl,--exclude-libs,ALL"
+      "-Wl,-z,nodelete"
+      "-Wl,-Bsymbolic"
+    )
+    target_link_libraries(fpv PRIVATE dl m log)
+  endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -99,8 +116,8 @@ set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(DOUBLE_PRECISION OFF CACHE BOOL "" FORCE)
 set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
-if(ANDROID)
-  # Disable x86 SIMD toggles when cross-compiling for ARM64/ARMv7 (Jolt uses NEON on ARM)
+if(ANDROID OR EMSCRIPTEN)
+  # Disable x86 SIMD toggles when cross-compiling for ARM64/ARMv7 or WebAssembly
   set(USE_SSE4_1 OFF CACHE BOOL "" FORCE)
   set(USE_SSE4_2 OFF CACHE BOOL "" FORCE)
   set(USE_AVX OFF CACHE BOOL "" FORCE)
@@ -112,6 +129,12 @@ if(ANDROID)
   set(USE_TZCNT OFF CACHE BOOL "" FORCE)
   set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
 endif()
+if(EMSCRIPTEN)
+  # Single-threaded WASM (no pthreads / SharedArrayBuffer / COOP-COEP needed on GitHub Pages)
+  set(USE_WASM_SIMD OFF CACHE BOOL "" FORCE)
+  set(CPP_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
+  set(CPP_RTTI_ENABLED OFF CACHE BOOL "" FORCE)
+endif()
 
 FetchContent_Declare(
   JoltPhysics
@@ -121,6 +144,11 @@ FetchContent_Declare(
   SOURCE_SUBDIR Build
 )
 FetchContent_MakeAvailable(JoltPhysics)
+if(EMSCRIPTEN)
+  # Jolt v5.2.0 Core.h references std::is_trivial without explicitly including <type_traits>,
+  # which LLVM/libc++ 23 (Emscripten 7+) no longer pulls in transitively.
+  target_compile_options(Jolt PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include type_traits>")
+endif()
 
 # ---------------------------------------------------------------------------
 # 4. Dear ImGui (from libfpv's third_party/imgui + SDL3 & OpenGL3/GLES3 backends)
@@ -141,6 +169,8 @@ target_link_libraries(sandbox_imgui PUBLIC ${SANDBOX_SDL_TARGET})
 if(ANDROID)
   target_compile_definitions(sandbox_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
   target_link_libraries(sandbox_imgui PUBLIC GLESv3)
+elseif(EMSCRIPTEN)
+  target_compile_definitions(sandbox_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
 elseif(WIN32)
   target_link_libraries(sandbox_imgui PUBLIC opengl32)
 endif()
@@ -188,6 +218,9 @@ add_library(sandbox_sim STATIC
   src/brush_stroke.c
 )
 target_include_directories(sandbox_sim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_definitions(sandbox_sim PUBLIC
+  SB_WITH_FPV=$<IF:$<BOOL:${SANDBOX_WITH_FPV}>,1,0>
+)
 target_link_libraries(sandbox_sim PUBLIC
   portable_mod_cores
   Jolt
@@ -197,17 +230,19 @@ if(NOT MSVC)
 endif()
 
 # ---------------------------------------------------------------------------
-# 7. Main Testing Sandbox Binary (libmain.so on Android; executable on desktop)
+# 7. Main Testing Sandbox Binary (libmain.so on Android; index.html on web; exe on desktop)
 # ---------------------------------------------------------------------------
 set(SANDBOX_APP_SOURCES
   src/main.cpp
   src/input_manager.cpp
   src/renderer.cpp
-  src/fpv_bridge.cpp
   src/sandbox_app.cpp
   src/ui_hud.cpp
   src/trainer_ui.cpp
 )
+if(SANDBOX_WITH_FPV)
+  list(APPEND SANDBOX_APP_SOURCES src/fpv_bridge.cpp)
+endif()
 
 if(ANDROID)
   add_library(main SHARED ${SANDBOX_APP_SOURCES})
@@ -216,31 +251,70 @@ if(ANDROID)
 else()
   add_executable(portable_mods_sandbox ${SANDBOX_APP_SOURCES})
   set(SANDBOX_APP_TARGET portable_mods_sandbox)
+  if(EMSCRIPTEN)
+    target_compile_definitions(${SANDBOX_APP_TARGET} PRIVATE SB_USE_GLES3=1)
+    set_target_properties(${SANDBOX_APP_TARGET} PROPERTIES
+      OUTPUT_NAME "index"
+      SUFFIX ".html"
+    )
+  endif()
 endif()
 
 target_include_directories(${SANDBOX_APP_TARGET} PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
-  "${LIBFPV_DIR}/docs/renderers"
   "${MODS_DIR}/touch-controls/core"
 )
+if(SANDBOX_WITH_FPV)
+  target_include_directories(${SANDBOX_APP_TARGET} PRIVATE "${LIBFPV_DIR}/docs/renderers")
+endif()
+
 target_link_libraries(${SANDBOX_APP_TARGET} PRIVATE
   sandbox_sim
   sandbox_imgui
   ${SANDBOX_SDL_TARGET}
-  libfpv::fpv
 )
+if(SANDBOX_WITH_FPV)
+  target_link_libraries(${SANDBOX_APP_TARGET} PRIVATE libfpv::fpv)
+endif()
+
 if(ANDROID)
   target_link_libraries(${SANDBOX_APP_TARGET} PRIVATE GLESv3 EGL android log)
+elseif(EMSCRIPTEN)
+  set(_sb_web_shell "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+  set(_sb_web_hid   "${CMAKE_CURRENT_SOURCE_DIR}/web/webhid_controller.js")
+  set(_sb_exported_funcs "['_main','_sb_web_push_device_motion','_sb_web_push_webhid_imu','_sb_web_push_webhid_touchpad','_sb_web_set_webhid_connected','_sb_web_on_user_gesture','_sb_web_set_canvas_size','_sb_web_on_storage_ready','_sb_web_on_pointer_lock_change','_sb_web_enable_touch_ui','_sb_web_toggle_menu']")
+  target_link_options(${SANDBOX_APP_TARGET} PRIVATE
+    "--shell-file" "${_sb_web_shell}"
+    "-sUSE_WEBGL2=1"
+    "-sFULL_ES3=1"
+    "-sMIN_WEBGL_VERSION=2"
+    "-sMAX_WEBGL_VERSION=2"
+    "-sALLOW_MEMORY_GROWTH=1"
+    "-sINITIAL_MEMORY=67108864"
+    "-sSTACK_SIZE=2097152"
+    "-sNO_EXIT_RUNTIME=1"
+    "-sENVIRONMENT=web"
+    "-sEXPORTED_FUNCTIONS=${_sb_exported_funcs}"
+    "-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"
+    "-lidbfs.js"
+  )
+  set_property(TARGET ${SANDBOX_APP_TARGET} APPEND PROPERTY LINK_DEPENDS "${_sb_web_shell}")
+  add_custom_command(TARGET ${SANDBOX_APP_TARGET} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_sb_web_hid}" "$<TARGET_FILE_DIR:${SANDBOX_APP_TARGET}>/webhid_controller.js"
+    VERBATIM
+  )
 elseif(WIN32)
   target_link_libraries(${SANDBOX_APP_TARGET} PRIVATE opengl32)
   if(MINGW)
     target_link_options(${SANDBOX_APP_TARGET} PRIVATE -static-libgcc -static-libstdc++ -static)
   endif()
   set_target_properties(${SANDBOX_APP_TARGET} PROPERTIES WIN32_EXECUTABLE OFF)
-  add_custom_command(TARGET ${SANDBOX_APP_TARGET} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:${SANDBOX_APP_TARGET}>
-    VERBATIM
-  )
+  if(SANDBOX_WITH_FPV)
+    add_custom_command(TARGET ${SANDBOX_APP_TARGET} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:${SANDBOX_APP_TARGET}>
+      VERBATIM
+    )
+  endif()
 endif()
 if(NOT MSVC)
   target_compile_options(${SANDBOX_APP_TARGET} PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -249,7 +323,7 @@ endif()
 # ---------------------------------------------------------------------------
 # 8. Headless Automated Smoke Test Suite (CTest — desktop/host builds)
 # ---------------------------------------------------------------------------
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT EMSCRIPTEN)
   add_executable(sandbox_smoke_tests
     tests/smoke_tests.cpp
   )
@@ -259,16 +333,20 @@ if(NOT ANDROID)
   )
   target_link_libraries(sandbox_smoke_tests PRIVATE
     sandbox_sim
-    libfpv::fpv
   )
+  if(SANDBOX_WITH_FPV)
+    target_link_libraries(sandbox_smoke_tests PRIVATE libfpv::fpv)
+  endif()
   if(WIN32)
     if(MINGW)
       target_link_options(sandbox_smoke_tests PRIVATE -static-libgcc -static-libstdc++ -static)
     endif()
-    add_custom_command(TARGET sandbox_smoke_tests POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:sandbox_smoke_tests>
-      VERBATIM
-    )
+    if(SANDBOX_WITH_FPV)
+      add_custom_command(TARGET sandbox_smoke_tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:sandbox_smoke_tests>
+        VERBATIM
+      )
+    endif()
   endif()
   if(NOT MSVC)
     target_compile_options(sandbox_smoke_tests PRIVATE -Wall -Wextra -Wno-unused-parameter)

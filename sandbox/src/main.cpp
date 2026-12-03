@@ -9,6 +9,10 @@
 #if defined(__ANDROID__)
 #  include <SDL3/SDL_main.h>
 #endif
+#if defined(__EMSCRIPTEN__)
+#  include <emscripten/emscripten.h>
+#  include <emscripten/html5.h>
+#endif
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
@@ -18,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -170,7 +175,9 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "move" || name == "quake") return 1;
     if (name == "weighty" || name == "weighty-aim") return 2;
     if (name == "freeaim" || name == "free-aim") return 3;
+#if SB_WITH_FPV
     if (name == "fpv" || name == "drone") return 4;
+#endif
     if (name == "trainer" || name == "adv" || name == "advanced") return 5;
     return -1;
 }
@@ -284,8 +291,638 @@ static bool SDLCALL android_lifecycle_event_watch(void* userdata, SDL_Event* e) 
     return true;
 }
 
+struct MainLoopState {
+    CliOptions        cli{};
+    SDL_Window*       window = nullptr;
+    SDL_GLContext     gl_ctx = nullptr;
+    sb::SandboxApp    app{};
+
+    bool              applied_fullscreen    = false;
+    bool              cli_overrides_applied = false;
+    bool              imgui_gp_active       = false;
+    SDL_Gamepad*      imgui_gp_bound        = nullptr;
+    bool              text_input_active     = false;
+
+    Uint64            prev_ticks            = 0;
+    double            tick_freq             = 1.0;
+    bool              running               = true;
+    std::mutex        lifecycle_mtx;
+    std::atomic<bool> app_in_background{false};
+    std::atomic<bool> app_terminating{false};
+    std::atomic<bool> reset_clock_flag{false};
+    LifecycleWatchCtx watch_ctx{};
+
+    bool              touch_mouse_suppressed = false;
+    int               rendered_frames        = 0;
+    bool              gl_error_seen          = false;
+
+#if defined(__EMSCRIPTEN__)
+    bool              web_started             = false;
+    bool              web_pointer_locked      = false;
+    bool              web_touch_style_applied = false;
+    bool              web_last_ui_open        = false;
+    bool              web_last_touch_enabled  = false;
+#endif
+
+    void sync_mouse_capture(bool allow_web_request = false) {
+#if defined(__ANDROID__)
+        (void)allow_web_request;
+        SDL_SetWindowRelativeMouseMode(window, false);
+#elif defined(__EMSCRIPTEN__)
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+        const bool want_capture = web_started && !any_ui && !app.fpv_mode && !app.touch_controls_enabled;
+        if (!want_capture) {
+            if (web_pointer_locked) {
+                SDL_SetWindowRelativeMouseMode(window, false);
+            }
+        } else if (allow_web_request && !web_pointer_locked) {
+            SDL_SetWindowRelativeMouseMode(window, true);
+        }
+#else
+        (void)allow_web_request;
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+        const bool capture = (cli.smoke_frames == 0) && !any_ui && !app.fpv.overlay_wants_input() &&
+                             !app.fpv_mode && !app.touch_controls_enabled;
+        SDL_SetWindowRelativeMouseMode(window, capture);
+#endif
+    }
+
+    void sync_imgui_gamepad() {
+        ImGuiIO& io = ImGui::GetIO();
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+        if (!any_ui && app.controller_ui_focus) {
+            app.controller_ui_focus = false;
+        }
+        SDL_Gamepad* gp = app.input.gamepad_handle();
+        const bool want_nav = any_ui && app.controller_ui_focus && !app.fpv.overlay_wants_input() && (gp != nullptr);
+        if (want_nav) {
+            io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+        } else {
+            io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        }
+        if (want_nav != imgui_gp_active || (want_nav && gp != imgui_gp_bound)) {
+            if (want_nav) {
+                ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, &gp, 1);
+                imgui_gp_bound = gp;
+            } else {
+                ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
+                imgui_gp_bound = nullptr;
+            }
+            imgui_gp_active = want_nav;
+        }
+    }
+
+    void sync_fullscreen() {
+#if defined(__ANDROID__)
+        return;
+#elif defined(__EMSCRIPTEN__)
+        if (!cli_overrides_applied) {
+            // Browsers forbid fullscreen requests outside user gestures; never auto-fullscreen on load.
+            app.fullscreen = applied_fullscreen;
+            return;
+        }
+        if (app.fullscreen != applied_fullscreen) {
+            if (SDL_SetWindowFullscreen(window, app.fullscreen)) {
+                applied_fullscreen = app.fullscreen;
+            } else {
+                SDL_Log("[sandbox] Web fullscreen toggle failed: %s", SDL_GetError());
+                app.fullscreen = applied_fullscreen;
+            }
+        }
+#else
+        if (cli.smoke_frames > 0) return;
+        if (app.fullscreen != applied_fullscreen) {
+            if (SDL_SetWindowFullscreen(window, app.fullscreen)) {
+                applied_fullscreen = app.fullscreen;
+                // Persist a player toggle (F11 / Alt+Enter / checkbox); the launch-time sync of
+                // the ini value or a --windowed / --fullscreen override is never written back.
+                if (applied_fullscreen != app.fullscreen_persisted && cli_overrides_applied) {
+                    app.persist_fullscreen_choice();
+                }
+            } else {
+                SDL_Log("[sandbox] SDL_SetWindowFullscreen failed: %s", SDL_GetError());
+                app.fullscreen = applied_fullscreen;
+            }
+            sync_mouse_capture();
+        }
+#endif
+    }
+
+#if defined(__EMSCRIPTEN__)
+    void enable_web_touch_mode(bool enable) {
+        if (enable) {
+            app.touch_controls_enabled = true;
+            app.mobile_ui_mode         = true;
+            app.hud_expanded           = false;
+            if (!web_touch_style_applied) {
+                // Emscripten window dimensions are CSS pixels: add touch-friendly padding
+                // without over-scaling text off small phone viewports.
+                ImGuiStyle& s = ImGui::GetStyle();
+                s.TouchExtraPadding = ImVec2(6.0f, 6.0f);
+                s.FramePadding      = ImVec2(9.0f, 6.0f);
+                s.ItemSpacing       = ImVec2(8.0f, 7.0f);
+                s.GrabMinSize       = 20.0f;
+                s.ScrollbarSize     = 18.0f;
+                web_touch_style_applied = true;
+            }
+            if (web_pointer_locked) {
+                SDL_SetWindowRelativeMouseMode(window, false);
+            }
+        } else {
+            app.touch_controls_enabled = false;
+            app.mobile_ui_mode         = false;
+        }
+    }
+
+    void notify_web_ui_state() {
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+        if (any_ui != web_last_ui_open || app.touch_controls_enabled != web_last_touch_enabled) {
+            web_last_ui_open       = any_ui;
+            web_last_touch_enabled = app.touch_controls_enabled;
+            EM_ASM({
+                if (window.onSandboxUiState) {
+                    window.onSandboxUiState($0 !== 0, $1 !== 0);
+                }
+            }, any_ui ? 1 : 0, app.touch_controls_enabled ? 1 : 0);
+        }
+    }
+#endif
+
+    void step_one_frame() {
+        if (app_in_background.load(std::memory_order_acquire)) {
+#if !defined(__EMSCRIPTEN__)
+            SDL_Event bg_ev;
+            if (SDL_WaitEventTimeout(&bg_ev, 50)) {
+                if (bg_ev.type == SDL_EVENT_QUIT || bg_ev.type == SDL_EVENT_TERMINATING) {
+#if defined(__ANDROID__)
+                    std::lock_guard<std::mutex> lock(lifecycle_mtx);
+                    app.save_settings();
+#endif
+                    running = false;
+                }
+            }
+#endif
+            return;
+        }
+
+        if (reset_clock_flag.exchange(false, std::memory_order_acq_rel)) {
+            prev_ticks = SDL_GetPerformanceCounter();
+        }
+        const Uint64 now = SDL_GetPerformanceCounter();
+        float dt = static_cast<float>(static_cast<double>(now - prev_ticks) / tick_freq);
+        prev_ticks = now;
+        if (cli.smoke_frames > 0) {
+            dt = 1.0f / 60.0f;
+        }
+        dt = std::clamp(dt, 0.0001f, 0.1f);
+
+        int cur_win_w = 0, cur_win_h = 0;
+        SDL_GetWindowSize(window, &cur_win_w, &cur_win_h);
+        const float cur_disp_scale = std::max(1.0f, SDL_GetWindowDisplayScale(window));
+        const float cur_px_dens    = std::max(1.0f, SDL_GetWindowPixelDensity(window));
+        const float cur_ui_scale   = cur_disp_scale / cur_px_dens;
+        const SDL_DisplayID disp_id = SDL_GetDisplayForWindow(window);
+
+        {
+            std::lock_guard<std::mutex> lock(lifecycle_mtx);
+            app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
+            app.touch.set_display_scale(std::max(1.0f, cur_ui_scale));
+            app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open);
+            app.touch.set_overlay_open(app.fpv.overlay_is_open());
+            // Display cutout / rounded-corner safe area -> tc_settings_t safe_* fractions
+            SDL_Rect safe{};
+            if (cur_win_w > 0 && cur_win_h > 0 && SDL_GetWindowSafeArea(window, &safe) && safe.w > 0 && safe.h > 0) {
+                const float fw = static_cast<float>(cur_win_w);
+                const float fh = static_cast<float>(cur_win_h);
+                app.touch.set_safe_area(static_cast<float>(safe.x) / fw,
+                                        static_cast<float>(cur_win_w - safe.x - safe.w) / fw,
+                                        static_cast<float>(safe.y) / fh,
+                                        static_cast<float>(cur_win_h - safe.y - safe.h) / fh);
+            }
+            app.input.set_display_orientation(
+                SDL_GetNaturalDisplayOrientation(disp_id),
+                SDL_GetCurrentDisplayOrientation(disp_id));
+            app.input.begin_frame();
+        }
+
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            // Lifecycle events are handled synchronously via android_lifecycle_event_watch
+            if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
+                e.type == SDL_EVENT_DID_ENTER_BACKGROUND ||
+                e.type == SDL_EVENT_WILL_ENTER_FOREGROUND ||
+                e.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+                continue;
+            }
+            if (e.type == SDL_EVENT_TERMINATING) {
+                running = false;
+                break;
+            }
+
+#if defined(__EMSCRIPTEN__)
+            // Auto-enable touch controls on first touch finger on web (phones, tablets, touch laptops)
+            if (e.type == SDL_EVENT_FINGER_DOWN) {
+                app.resume_audio_on_gesture();
+                if (!app.touch_controls_enabled) {
+                    enable_web_touch_mode(true);
+                }
+            }
+#endif
+
+            // Route multi-touch finger events through TouchInputAdapter (drop-in boundary for mods/touch-controls).
+            // Top utility pills remain reachable even when Tuning Panel or libfpv overlay is open.
+            if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION ||
+                e.type == SDL_EVENT_FINGER_UP   || e.type == SDL_EVENT_FINGER_CANCELED) {
+                if (app.touch_controls_enabled) {
+                    std::lock_guard<std::mutex> lock(lifecycle_mtx);
+                    const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
+                    const bool overlay_or_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.fpv.overlay_wants_input();
+                    if (e.type == SDL_EVENT_FINGER_DOWN) {
+                        const bool claimed = app.touch.on_finger_down(fid, e.tfinger.x, e.tfinger.y);
+                        if (claimed) {
+                            touch_mouse_suppressed = true;
+                            continue;
+                        }
+                        touch_mouse_suppressed = false;
+                    } else if (e.type == SDL_EVENT_FINGER_MOTION) {
+                        app.touch.on_finger_motion(fid, e.tfinger.x, e.tfinger.y, e.tfinger.dx, e.tfinger.dy);
+                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
+                    } else if (e.type == SDL_EVENT_FINGER_UP) {
+                        app.touch.on_finger_up(fid, e.tfinger.x, e.tfinger.y);
+                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
+                    } else if (e.type == SDL_EVENT_FINGER_CANCELED) {
+                        app.touch.on_finger_cancel(fid);
+                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
+                    }
+                }
+            }
+
+            // Suppress synthetic SDL_TOUCH_MOUSEID events belonging to a finger claimed by TouchInputAdapter
+            // (prevents tapping MENU/CLOSE/FPV/RESET pills from double-clicking widgets underneath in ImGui).
+            const bool is_touch_mouse_ev =
+                (e.type == SDL_EVENT_MOUSE_MOTION      && e.motion.which == SDL_TOUCH_MOUSEID) ||
+                (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which == SDL_TOUCH_MOUSEID) ||
+                (e.type == SDL_EVENT_MOUSE_BUTTON_UP   && e.button.which == SDL_TOUCH_MOUSEID);
+            if (is_touch_mouse_ev && touch_mouse_suppressed) {
+                if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && app.touch.active_finger_count() == 0) {
+                    touch_mouse_suppressed = false;
+                }
+                continue;
+            }
+
+            const bool is_gamepad_event =
+                e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION ||
+                e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                e.type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
+                e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN ||
+                e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION ||
+                e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP ||
+                e.type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE ||
+                e.type == SDL_EVENT_JOYSTICK_AXIS_MOTION ||
+                e.type == SDL_EVENT_JOYSTICK_HAT_MOTION ||
+                e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN ||
+                e.type == SDL_EVENT_JOYSTICK_BUTTON_UP;
+
+            // Always forward release & window events to Dear ImGui so keys/buttons never stick across panel toggles.
+            // Forward gamepad events to ImGui ONLY while Select/View controller-UI focus is active (never fighting gameplay).
+            const bool is_release_or_win =
+                e.type == SDL_EVENT_KEY_UP ||
+                e.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+                (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST);
+            const bool any_imgui_open = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+            const bool is_back_button_ev =
+                (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
+                e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK;
+            const bool allow_gp_to_imgui = any_imgui_open && app.controller_ui_focus && !app.fpv.overlay_wants_input() && !is_back_button_ev;
+            if ((any_imgui_open || is_release_or_win) && (!is_gamepad_event || allow_gp_to_imgui)) {
+                ImGui_ImplSDL3_ProcessEvent(&e);
+            }
+
+#if defined(__EMSCRIPTEN__)
+            // Clicking canvas while gameplay is active and pointer is unlocked re-locks Pointer Lock
+            // cleanly without firing a stray shot.
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which != SDL_TOUCH_MOUSEID) {
+                app.resume_audio_on_gesture();
+                if (web_started && !any_imgui_open && !app.touch_controls_enabled && !web_pointer_locked) {
+                    sync_mouse_capture(true);
+                    continue;
+                }
+            }
+#endif
+
+            if (e.type == SDL_EVENT_QUIT) {
+#if defined(__ANDROID__)
+                std::lock_guard<std::mutex> lock(lifecycle_mtx);
+                app.save_settings();
+#endif
+                running = false;
+                break;
+            }
+
+            if (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN) {
+                applied_fullscreen = true;
+                app.fullscreen     = true;
+            } else if (e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) {
+                applied_fullscreen = false;
+                app.fullscreen     = false;
+            }
+
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+#if defined(__EMSCRIPTEN__)
+                app.resume_audio_on_gesture();
+                if (!web_started) continue;
+#endif
+                const SDL_Keycode key = e.key.key;
+
+                // F11 or Alt+Enter toggles borderless desktop fullscreen cleanly (works in any UI/mode state)
+                const bool alt_enter = ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && (e.key.mod & SDL_KMOD_ALT) != 0);
+                if (key == SDLK_F11 || alt_enter) {
+                    app.fullscreen = !app.fullscreen;
+                    sync_fullscreen();
+                    continue;
+                }
+
+#if SB_WITH_FPV
+                // F8 toggles libfpv's built-in overlay; close Tuning Panel so overlay input is never trapped
+                if (key == SDLK_F8) {
+                    const bool open_now = !app.fpv.overlay_is_open();
+                    app.fpv.set_overlay_open(open_now);
+                    if (open_now) app.ui_open = false;
+                    sync_mouse_capture();
+                    continue;
+                }
+#endif
+
+                // Tab, Esc, or Android Back button toggles our Tuning Panel (or closes standalone Trainer/Duel popups first)
+                if (key == SDLK_TAB || key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
+                    if (app.fpv.overlay_is_open()) {
+                        app.fpv.set_overlay_open(false);
+                    } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open || app.duel_summary_open)) {
+                        app.adv_report_open = false;
+                        app.adv_trends_open = false;
+                        app.duel_summary_open = false;
+                    } else {
+                        app.ui_open = !app.ui_open;
+                        if (app.ui_open) app.fpv.release_all_keys();
+                    }
+                    const bool closed_all = !app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open;
+                    if (closed_all) {
+                        app.controller_ui_focus = false;
+                    }
+                    sync_mouse_capture(closed_all);
+                    sync_imgui_gamepad();
+                    continue;
+                }
+
+                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.fpv.overlay_wants_input()) {
+                    if (key == SDLK_F1) {
+                        app.show_hud = !app.show_hud;
+                        continue;
+                    }
+                    if (key == SDLK_H) {
+                        app.hud_expanded = !app.hud_expanded;
+                        continue;
+                    }
+#if SB_WITH_FPV
+                    if (key == SDLK_F) {
+                        app.toggle_fpv_mode();
+                        sync_mouse_capture();
+                        continue;
+                    }
+#endif
+                    if (key == SDLK_R) {
+#if SB_WITH_FPV
+                        if (app.fpv_mode) app.fpv.reset_drone();
+                        else app.reset_player();
+#else
+                        app.reset_player();
+#endif
+                        continue;
+                    }
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode) {
+                        app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
+                        continue;
+                    }
+                    if (key == SDLK_G && !app.fpv_mode) {
+                        app.start_drill(); // Start / restart the selected Aiming Range drill
+                        continue;
+                    }
+#if SB_WITH_FPV
+                    if (key == SDLK_V && app.fpv_mode) {
+                        const int next_v = (static_cast<int>(app.fpv_cam_view) + 1) % 3;
+                        app.fpv_cam_view = static_cast<sb::FpvCamView>(next_v);
+                        app.fpv.set_active_mode(true, app.fpv_cam_view);
+                        continue;
+                    }
+#endif
+                }
+            }
+
+            // Always invoke handle_sdl_event so KEY_UP releases always clear libfpv held-key state
+            app.fpv.handle_sdl_event(e, app.fpv_mode, !app.ui_open);
+
+#if defined(__EMSCRIPTEN__)
+            const bool capture_now = web_started && !app.ui_open && !app.adv_report_open && !app.adv_trends_open &&
+                                     !app.duel_summary_open && (web_pointer_locked || app.touch_controls_enabled);
+#else
+            const bool capture_now = !app.ui_open && !app.adv_report_open && !app.adv_trends_open &&
+                                     !app.duel_summary_open && !app.fpv.overlay_wants_input();
+#endif
+            app.input.process_event(e, capture_now);
+        }
+
+        if (!running || app_in_background.load(std::memory_order_acquire) || app_terminating.load(std::memory_order_acquire)) {
+            return;
+        }
+
+#if defined(__EMSCRIPTEN__)
+        const bool focused = web_started && ((SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0);
+#else
+        const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0 || (cli.smoke_frames > 0);
+#endif
+        {
+            std::lock_guard<std::mutex> lock(lifecycle_mtx);
+            if (rendered_frames == 30 && (cli.player_gyro >= 0 || cli.player_flick >= 0)) {
+                if (cli.player_gyro >= 0)  app.wa_player.gyro_cfg.mode = static_cast<wa_gyro_mode_t>(cli.player_gyro);
+                if (cli.player_flick >= 0) app.wa_player.flick_cfg.enabled = cli.player_flick;
+                SDL_Log("[sandbox] Player changed Gyro Mode: %s | Flick Stick: %s",
+                        wa_gyro_mode_name(app.wa_player.gyro_cfg.mode), app.wa_player.flick_cfg.enabled ? "On" : "Off");
+            }
+            app.step_frame(dt, focused);
+            // Remember Gyro Mode / Flick Stick on/off immediately (desktop has no save-on-exit;
+            // Android also saves everything on pause). Deterministic smoke runs never write.
+            if (cli.smoke_frames == 0) app.persist_player_prefs_if_changed();
+        }
+
+        // Sync fullscreen, mouse capture & ImGui gamepad nav after step_frame (handles Start/Select toggles)
+        sync_fullscreen();
+        sync_mouse_capture();
+        sync_imgui_gamepad();
+
+        int fb_w = 0, fb_h = 0, win_w = 0, win_h = 0;
+        SDL_GetWindowSizeInPixels(window, &fb_w, &fb_h);
+        SDL_GetWindowSize(window, &win_w, &win_h);
+        app.touch.set_viewport(static_cast<float>(win_w), static_cast<float>(win_h));
+        const float disp_scale = SDL_GetWindowDisplayScale(window);
+        const float px_dens    = std::max(1.0f, SDL_GetWindowPixelDensity(window));
+        const float ui_scale   = disp_scale / px_dens;
+
+        // Render 3D world + viewmodel / FPV video + libfpv OSD/overlay
+        app.render(fb_w, fb_h, win_w, win_h, ui_scale, dt);
+
+        // Render Dear ImGui HUD + Tuning Panel on top
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
+        ImGui::NewFrame();
+        sb::draw_sandbox_ui(app, win_w, win_h);
+        ImGui::Render();
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, fb_w, fb_h);
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+        ImGuiIO& io = ImGui::GetIO();
+        const bool want_text = io.WantTextInput || app.fpv.overlay_wants_input();
+        if (want_text != text_input_active) {
+            if (want_text) SDL_StartTextInput(window);
+            else           SDL_StopTextInput(window);
+            text_input_active = want_text;
+        }
+#endif
+
+        // Apply any fullscreen or UI/mode/overlay changes toggled from ImGui immediately on this frame
+        sync_fullscreen();
+        sync_mouse_capture();
+        sync_imgui_gamepad();
+#if defined(__EMSCRIPTEN__)
+        notify_web_ui_state();
+#endif
+
+        for (GLenum err = glGetError(); err != GL_NO_ERROR; err = glGetError()) {
+            std::fprintf(stderr, "[sandbox] OpenGL error: 0x%X\n", err);
+            gl_error_seen = true;
+        }
+
+        rendered_frames++;
+        if (cli.smoke_frames > 0 && rendered_frames >= cli.smoke_frames) {
+            if (!cli.screenshot_path.empty()) {
+                if (sb::Renderer::save_png_screenshot(cli.screenshot_path, fb_w, fb_h)) {
+                    SDL_Log("[sandbox] Saved verification screenshot: %s (%dx%d)", cli.screenshot_path.c_str(), fb_w, fb_h);
+                } else {
+                    std::fprintf(stderr, "[sandbox] Failed to save screenshot: %s\n", cli.screenshot_path.c_str());
+                    gl_error_seen = true;
+                }
+            }
+            running = false;
+        }
+
+        SDL_GL_SwapWindow(window);
+    }
+};
+
+#if defined(__EMSCRIPTEN__)
+static MainLoopState* g_web_state = nullptr;
+
+static void emscripten_main_loop(void* arg) {
+    auto* state = static_cast<MainLoopState*>(arg);
+    if (!state) return;
+    state->step_one_frame();
+}
+
+extern "C" {
+
+EMSCRIPTEN_KEEPALIVE void sb_web_push_device_motion(
+    float gx, float gy, float gz, float ax, float ay, float az, int screen_angle_deg) {
+    if (!g_web_state) return;
+    g_web_state->app.input.push_web_device_motion(gx, gy, gz, ax, ay, az, screen_angle_deg);
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_push_webhid_imu(
+    float gx, float gy, float gz, float ax, float ay, float az) {
+    if (!g_web_state) return;
+    g_web_state->app.input.push_webhid_imu(gx, gy, gz, ax, ay, az);
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_push_webhid_touchpad(
+    int touchpad, int finger, int phase, float x, float y) {
+    if (!g_web_state) return;
+    g_web_state->app.input.push_webhid_touchpad(touchpad, finger, phase, x, y);
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_set_webhid_connected(int connected, int num_touchpads) {
+    if (!g_web_state) return;
+    g_web_state->app.input.set_webhid_connected(connected != 0, num_touchpads);
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_on_user_gesture(int request_pointer_lock) {
+    if (!g_web_state) return;
+    g_web_state->web_started = true;
+    g_web_state->app.resume_audio_on_gesture();
+    if (request_pointer_lock && !g_web_state->app.touch_controls_enabled) {
+        g_web_state->sync_mouse_capture(true);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_set_canvas_size(int css_w, int css_h) {
+    if (!g_web_state || !g_web_state->window) return;
+    const int w = std::max(1, css_w);
+    const int h = std::max(1, css_h);
+    SDL_SetWindowSize(g_web_state->window, w, h);
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
+    if (!g_web_state) return;
+    g_web_state->app.reload_persistent_data();
+    g_web_state->app.fullscreen = g_web_state->applied_fullscreen;
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_on_pointer_lock_change(int locked) {
+    if (!g_web_state) return;
+    const bool was_locked = g_web_state->web_pointer_locked;
+    g_web_state->web_pointer_locked = (locked != 0);
+    if (was_locked && !g_web_state->web_pointer_locked && g_web_state->web_started &&
+        !g_web_state->app.touch_controls_enabled) {
+        const bool any_ui = g_web_state->app.ui_open || g_web_state->app.adv_report_open ||
+                            g_web_state->app.adv_trends_open || g_web_state->app.duel_summary_open;
+        if (!any_ui) {
+            g_web_state->app.ui_open = true;
+            g_web_state->app.input.clear_transient_state();
+        }
+    }
+    g_web_state->notify_web_ui_state();
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_enable_touch_ui(int enable) {
+    if (!g_web_state) return;
+    g_web_state->enable_web_touch_mode(enable != 0);
+    g_web_state->notify_web_ui_state();
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_toggle_menu(void) {
+    if (!g_web_state) return;
+    g_web_state->web_started = true;
+    g_web_state->app.resume_audio_on_gesture();
+    if (!g_web_state->app.ui_open &&
+        (g_web_state->app.adv_report_open || g_web_state->app.adv_trends_open || g_web_state->app.duel_summary_open)) {
+        g_web_state->app.adv_report_open   = false;
+        g_web_state->app.adv_trends_open   = false;
+        g_web_state->app.duel_summary_open = false;
+    } else {
+        g_web_state->app.ui_open = !g_web_state->app.ui_open;
+    }
+    const bool closed_all = !g_web_state->app.ui_open && !g_web_state->app.adv_report_open &&
+                            !g_web_state->app.adv_trends_open && !g_web_state->app.duel_summary_open;
+    g_web_state->sync_mouse_capture(closed_all);
+    g_web_state->notify_web_ui_state();
+}
+
+} // extern "C"
+#endif // __EMSCRIPTEN__
+
 int main(int argc, char** argv) {
-    const CliOptions cli = parse_cli(argc, argv);
+    auto state = std::make_unique<MainLoopState>();
+    state->cli = parse_cli(argc, argv);
+    const CliOptions& cli = state->cli;
 
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 #if defined(__ANDROID__)
@@ -314,15 +951,23 @@ int main(int argc, char** argv) {
     win_flags |= SDL_WINDOW_FULLSCREEN;
 #endif
 
+    int req_w = cli.width;
+    int req_h = cli.height;
+#if defined(__EMSCRIPTEN__)
+    req_w = std::max(320, EM_ASM_INT({ return Math.round(window.innerWidth || 1280); }));
+    req_h = std::max(240, EM_ASM_INT({ return Math.round(window.innerHeight || 720); }));
+#endif
+
     SDL_Window* window = SDL_CreateWindow(
         "portable-mods Testing Sandbox",
-        cli.width, cli.height,
+        req_w, req_h,
         win_flags);
     if (!window) {
         std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         SDL_Quit();
         return 1;
     }
+    state->window = window;
 
     SDL_GLContext gl_ctx = SDL_GL_CreateContext(window);
     if (!gl_ctx) {
@@ -331,6 +976,7 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
+    state->gl_ctx = gl_ctx;
     SDL_GL_MakeCurrent(window, gl_ctx);
     SDL_GL_SetSwapInterval(cli.smoke_frames > 0 ? 0 : 1);
 
@@ -346,7 +992,7 @@ int main(int argc, char** argv) {
     const char* gl_ren = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     SDL_Log("[sandbox] OpenGL: %s | Renderer: %s", gl_ver ? gl_ver : "?", gl_ren ? gl_ren : "?");
 
-    int init_win_w = cli.width, init_win_h = cli.height;
+    int init_win_w = req_w, init_win_h = req_h;
     SDL_GetWindowSize(window, &init_win_w, &init_win_h);
     const float init_disp_scale = std::max(1.0f, SDL_GetWindowDisplayScale(window));
     const float init_px_dens    = std::max(1.0f, SDL_GetWindowPixelDensity(window));
@@ -355,6 +1001,9 @@ int main(int argc, char** argv) {
     const bool use_mobile_style = true;
     const float mobile_imgui_scale = std::clamp(
         std::max(init_ui_scale, static_cast<float>(init_win_h) / 540.0f), 1.15f, 2.35f);
+#elif defined(__EMSCRIPTEN__)
+    const bool use_mobile_style = cli.touch_ui;
+    const float mobile_imgui_scale = 1.0f;
 #else
     const bool use_mobile_style = cli.touch_ui;
     const float mobile_imgui_scale = cli.touch_ui ? std::clamp(init_ui_scale * 1.15f, 1.10f, 1.80f) : 1.0f;
@@ -371,7 +1020,7 @@ int main(int argc, char** argv) {
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
     ImGui_ImplOpenGL3_Init(sb::imgui_glsl_version_string());
 
-    sb::SandboxApp app{};
+    sb::SandboxApp& app = state->app;
     app.ui_layout_scale = mobile_imgui_scale;
     app.touch.set_display_scale(std::max(1.0f, init_ui_scale));
     std::string fpv_data_dir = cli.fpv_data_dir;
@@ -390,6 +1039,32 @@ int main(int argc, char** argv) {
             fpv_data_dir = app.data_dir + "libfpv_data";
         }
     }
+#elif defined(__EMSCRIPTEN__)
+    EM_ASM({
+        try {
+            if (typeof FS !== 'undefined') {
+                try { FS.mkdir('/persist'); } catch (e) {}
+                var idbfs = (FS.filesystems && FS.filesystems.IDBFS)
+                    ? FS.filesystems.IDBFS
+                    : (typeof IDBFS !== 'undefined' ? IDBFS : null);
+                if (idbfs) {
+                    FS.mount(idbfs, {}, '/persist');
+                    window.__sbPersistMounted = true;
+                    FS.syncfs(true, function(err) {
+                        if (err) {
+                            console.warn('[sandbox] IDBFS load error:', err);
+                        } else if (Module && Module._sb_web_on_storage_ready) {
+                            Module._sb_web_on_storage_ready();
+                        }
+                    });
+                }
+            }
+        } catch (e) {
+            console.warn('[sandbox] Persistent storage unavailable, using memory:', e);
+        }
+    });
+    app.data_dir      = "/persist/";
+    app.settings_path = "/persist/sandbox_settings.ini";
 #else
     if (const char* base_path = SDL_GetBasePath(); base_path && base_path[0] != '\0') {
         app.data_dir      = base_path;
@@ -416,23 +1091,31 @@ int main(int argc, char** argv) {
 
     // Auto-load local sandbox_settings.ini on interactive launch (skip during deterministic --smoke-frames runs).
     // Interactive desktop launches default to borderless fullscreen (fresh install / missing key);
-    // a saved fullscreen=0 keeps players who chose windowed in a window. Smoke runs stay windowed.
+    // a saved fullscreen=0 keeps players who chose windowed in a window. Smoke runs & web stay windowed.
     if (cli.smoke_frames == 0) {
+#if defined(__EMSCRIPTEN__)
+        app.fullscreen = false;
+        app.load_settings(false);
+#else
         app.fullscreen = sb::SandboxSettings{}.fullscreen;
         app.load_settings(true);
+#endif
     }
     app.fullscreen_persisted = app.fullscreen;
 
     // Apply CLI launch configuration (overrides loaded settings cleanly)
     if (cli.teleport == "movement")      app.teleport(sb::TeleportId::MovementWing);
     else if (cli.teleport == "aim")      app.teleport(sb::TeleportId::AimingRange);
+#if SB_WITH_FPV
     else if (cli.teleport == "fpv")      app.teleport(sb::TeleportId::FpvYard);
+#endif
     else if (cli.teleport == "trainer" || cli.teleport == "adv" || cli.teleport == "advanced")
                                          app.teleport(sb::TeleportId::AdvancedTrainer);
     else if (cli.teleport == "duel" || cli.teleport == "arena")
                                          app.teleport(sb::TeleportId::DuelArena);
     else                                 app.teleport(sb::TeleportId::HubSpawn);
 
+#if SB_WITH_FPV
     if (cli.fpv_view == "chase")         app.fpv_cam_view = sb::FpvCamView::Chase;
     else if (cli.fpv_view == "los")      app.fpv_cam_view = sb::FpvCamView::Los;
     else                                 app.fpv_cam_view = sb::FpvCamView::Fpv;
@@ -441,6 +1124,7 @@ int main(int argc, char** argv) {
         app.fpv_mode = true;
         app.fpv.set_active_mode(true, app.fpv_cam_view);
     }
+#endif
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;
     app.requested_ui_tab = parse_ui_tab_index(cli.ui_tab);
@@ -559,418 +1243,44 @@ int main(int argc, char** argv) {
         app.duel_summary_open = true;
     }
 
-    bool applied_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
-    (void)applied_fullscreen;
-    bool cli_overrides_applied = false; // the first sync applies ini/CLI state without re-saving it
-    (void)cli_overrides_applied;
-
-    auto sync_mouse_capture = [&]() {
-#if defined(__ANDROID__)
-        SDL_SetWindowRelativeMouseMode(window, false);
-#else
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
-        const bool capture = (cli.smoke_frames == 0) && !any_ui && !app.fpv.overlay_wants_input() &&
-                             !app.fpv_mode && !app.touch_controls_enabled;
-        SDL_SetWindowRelativeMouseMode(window, capture);
-#endif
-    };
-
-    bool         imgui_gp_active = false;
-    SDL_Gamepad* imgui_gp_bound  = nullptr;
-    auto sync_imgui_gamepad = [&]() {
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
-        if (!any_ui && app.controller_ui_focus) {
-            app.controller_ui_focus = false;
-        }
-        SDL_Gamepad* gp = app.input.gamepad_handle();
-        const bool want_nav = any_ui && app.controller_ui_focus && !app.fpv.overlay_wants_input() && (gp != nullptr);
-        if (want_nav) {
-            io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
-        } else {
-            io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
-        }
-        if (want_nav != imgui_gp_active || (want_nav && gp != imgui_gp_bound)) {
-            if (want_nav) {
-                ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, &gp, 1);
-                imgui_gp_bound = gp;
-            } else {
-                ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
-                imgui_gp_bound = nullptr;
-            }
-            imgui_gp_active = want_nav;
-        }
-    };
-
-    auto sync_fullscreen = [&]() {
-#if defined(__ANDROID__)
-        return;
-#else
-        if (cli.smoke_frames > 0) return;
-        if (app.fullscreen != applied_fullscreen) {
-            if (SDL_SetWindowFullscreen(window, app.fullscreen)) {
-                applied_fullscreen = app.fullscreen;
-                // Persist a player toggle (F11 / Alt+Enter / checkbox); the launch-time sync of
-                // the ini value or a --windowed / --fullscreen override is never written back.
-                if (applied_fullscreen != app.fullscreen_persisted && cli_overrides_applied) {
-                    app.persist_fullscreen_choice();
-                }
-            } else {
-                SDL_Log("[sandbox] SDL_SetWindowFullscreen failed: %s", SDL_GetError());
-                app.fullscreen = applied_fullscreen;
-            }
-            sync_mouse_capture();
-        }
-#endif
-    };
-
-    sync_fullscreen();
-    cli_overrides_applied = true;
-    sync_mouse_capture();
-#if !defined(__ANDROID__)
+    state->applied_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    state->sync_fullscreen();
+    state->cli_overrides_applied = true;
+    state->sync_mouse_capture();
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     SDL_StartTextInput(window);
-    bool text_input_active = true;
+    state->text_input_active = true;
 #else
-    bool text_input_active = false;
+    state->text_input_active = false;
 #endif
 
-    Uint64 prev_ticks = SDL_GetPerformanceCounter();
-    const double tick_freq = static_cast<double>(SDL_GetPerformanceFrequency());
-    bool running = true;
-    std::mutex lifecycle_mtx;
-    std::atomic<bool> app_in_background{false};
-    std::atomic<bool> app_terminating{false};
-    std::atomic<bool> reset_clock_flag{false};
-    LifecycleWatchCtx watch_ctx{&app, &lifecycle_mtx, &app_in_background, &app_terminating, &reset_clock_flag};
-    SDL_AddEventWatch(android_lifecycle_event_watch, &watch_ctx);
+    state->prev_ticks = SDL_GetPerformanceCounter();
+    state->tick_freq  = static_cast<double>(SDL_GetPerformanceFrequency());
+    state->watch_ctx  = LifecycleWatchCtx{
+        &state->app, &state->lifecycle_mtx, &state->app_in_background, &state->app_terminating, &state->reset_clock_flag};
+    SDL_AddEventWatch(android_lifecycle_event_watch, &state->watch_ctx);
 
-    bool touch_mouse_suppressed = false;
-    int rendered_frames = 0;
-    bool gl_error_seen = false;
-
-    while (running && !app_terminating.load(std::memory_order_acquire)) {
-        if (app_in_background.load(std::memory_order_acquire)) {
-            SDL_Event bg_ev;
-            if (SDL_WaitEventTimeout(&bg_ev, 50)) {
-                if (bg_ev.type == SDL_EVENT_QUIT || bg_ev.type == SDL_EVENT_TERMINATING) {
-#if defined(__ANDROID__)
-                    std::lock_guard<std::mutex> lock(lifecycle_mtx);
-                    app.save_settings();
-#endif
-                    running = false;
-                }
-            }
-            continue;
+#if defined(__EMSCRIPTEN__)
+    g_web_state = state.release();
+    EM_ASM({
+        if (window.onSandboxReady) {
+            window.onSandboxReady();
         }
-
-        if (reset_clock_flag.exchange(false, std::memory_order_acq_rel)) {
-            prev_ticks = SDL_GetPerformanceCounter();
-        }
-        const Uint64 now = SDL_GetPerformanceCounter();
-        float dt = static_cast<float>(static_cast<double>(now - prev_ticks) / tick_freq);
-        prev_ticks = now;
-        if (cli.smoke_frames > 0) {
-            dt = 1.0f / 60.0f;
-        }
-        dt = std::clamp(dt, 0.0001f, 0.1f);
-
-        int cur_win_w = 0, cur_win_h = 0;
-        SDL_GetWindowSize(window, &cur_win_w, &cur_win_h);
-        const float cur_disp_scale = std::max(1.0f, SDL_GetWindowDisplayScale(window));
-        const float cur_px_dens    = std::max(1.0f, SDL_GetWindowPixelDensity(window));
-        const float cur_ui_scale   = cur_disp_scale / cur_px_dens;
-        const SDL_DisplayID disp_id = SDL_GetDisplayForWindow(window);
-
-        {
-            std::lock_guard<std::mutex> lock(lifecycle_mtx);
-            app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
-            app.touch.set_display_scale(std::max(1.0f, cur_ui_scale));
-            app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open);
-            app.touch.set_overlay_open(app.fpv.overlay_is_open());
-            // Display cutout / rounded-corner safe area -> tc_settings_t safe_* fractions
-            SDL_Rect safe{};
-            if (cur_win_w > 0 && cur_win_h > 0 && SDL_GetWindowSafeArea(window, &safe) && safe.w > 0 && safe.h > 0) {
-                const float fw = static_cast<float>(cur_win_w);
-                const float fh = static_cast<float>(cur_win_h);
-                app.touch.set_safe_area(static_cast<float>(safe.x) / fw,
-                                        static_cast<float>(cur_win_w - safe.x - safe.w) / fw,
-                                        static_cast<float>(safe.y) / fh,
-                                        static_cast<float>(cur_win_h - safe.y - safe.h) / fh);
-            }
-            app.input.set_display_orientation(
-                SDL_GetNaturalDisplayOrientation(disp_id),
-                SDL_GetCurrentDisplayOrientation(disp_id));
-            app.input.begin_frame();
-        }
-
-        SDL_Event e;
-        while (SDL_PollEvent(&e)) {
-            // Lifecycle events are handled synchronously via android_lifecycle_event_watch
-            if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
-                e.type == SDL_EVENT_DID_ENTER_BACKGROUND ||
-                e.type == SDL_EVENT_WILL_ENTER_FOREGROUND ||
-                e.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
-                continue;
-            }
-            if (e.type == SDL_EVENT_TERMINATING) {
-                running = false;
-                break;
-            }
-
-            // Route multi-touch finger events through TouchInputAdapter (drop-in boundary for mods/touch-controls).
-            // Top utility pills remain reachable even when Tuning Panel or libfpv overlay is open.
-            if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION ||
-                e.type == SDL_EVENT_FINGER_UP   || e.type == SDL_EVENT_FINGER_CANCELED) {
-                if (app.touch_controls_enabled) {
-                    std::lock_guard<std::mutex> lock(lifecycle_mtx);
-                    const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
-                    const bool overlay_or_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.fpv.overlay_wants_input();
-                    if (e.type == SDL_EVENT_FINGER_DOWN) {
-                        const bool claimed = app.touch.on_finger_down(fid, e.tfinger.x, e.tfinger.y);
-                        if (claimed) {
-                            touch_mouse_suppressed = true;
-                            continue;
-                        }
-                        touch_mouse_suppressed = false;
-                    } else if (e.type == SDL_EVENT_FINGER_MOTION) {
-                        app.touch.on_finger_motion(fid, e.tfinger.x, e.tfinger.y, e.tfinger.dx, e.tfinger.dy);
-                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
-                    } else if (e.type == SDL_EVENT_FINGER_UP) {
-                        app.touch.on_finger_up(fid, e.tfinger.x, e.tfinger.y);
-                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
-                    } else if (e.type == SDL_EVENT_FINGER_CANCELED) {
-                        app.touch.on_finger_cancel(fid);
-                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
-                    }
-                }
-            }
-
-            // Suppress synthetic SDL_TOUCH_MOUSEID events belonging to a finger claimed by TouchInputAdapter
-            // (prevents tapping MENU/CLOSE/FPV/RESET pills from double-clicking widgets underneath in ImGui).
-            const bool is_touch_mouse_ev =
-                (e.type == SDL_EVENT_MOUSE_MOTION      && e.motion.which == SDL_TOUCH_MOUSEID) ||
-                (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which == SDL_TOUCH_MOUSEID) ||
-                (e.type == SDL_EVENT_MOUSE_BUTTON_UP   && e.button.which == SDL_TOUCH_MOUSEID);
-            if (is_touch_mouse_ev && touch_mouse_suppressed) {
-                if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && app.touch.active_finger_count() == 0) {
-                    touch_mouse_suppressed = false;
-                }
-                continue;
-            }
-
-            const bool is_gamepad_event =
-                e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION ||
-                e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
-                e.type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
-                e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN ||
-                e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION ||
-                e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP ||
-                e.type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE ||
-                e.type == SDL_EVENT_JOYSTICK_AXIS_MOTION ||
-                e.type == SDL_EVENT_JOYSTICK_HAT_MOTION ||
-                e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN ||
-                e.type == SDL_EVENT_JOYSTICK_BUTTON_UP;
-
-            // Always forward release & window events to Dear ImGui so keys/buttons never stick across panel toggles.
-            // Forward gamepad events to ImGui ONLY while Select/View controller-UI focus is active (never fighting gameplay).
-            const bool is_release_or_win =
-                e.type == SDL_EVENT_KEY_UP ||
-                e.type == SDL_EVENT_MOUSE_BUTTON_UP ||
-                (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST);
-            const bool any_imgui_open = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
-            const bool is_back_button_ev =
-                (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
-                e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK;
-            const bool allow_gp_to_imgui = any_imgui_open && app.controller_ui_focus && !app.fpv.overlay_wants_input() && !is_back_button_ev;
-            if ((any_imgui_open || is_release_or_win) && (!is_gamepad_event || allow_gp_to_imgui)) {
-                ImGui_ImplSDL3_ProcessEvent(&e);
-            }
-
-            if (e.type == SDL_EVENT_QUIT) {
-#if defined(__ANDROID__)
-                std::lock_guard<std::mutex> lock(lifecycle_mtx);
-                app.save_settings();
-#endif
-                running = false;
-                break;
-            }
-
-            if (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN) {
-                applied_fullscreen = true;
-                app.fullscreen     = true;
-            } else if (e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) {
-                applied_fullscreen = false;
-                app.fullscreen     = false;
-            }
-
-            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
-                const SDL_Keycode key = e.key.key;
-
-                // F11 or Alt+Enter toggles borderless desktop fullscreen cleanly (works in any UI/mode state)
-                const bool alt_enter = ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && (e.key.mod & SDL_KMOD_ALT) != 0);
-                if (key == SDLK_F11 || alt_enter) {
-                    app.fullscreen = !app.fullscreen;
-                    sync_fullscreen();
-                    continue;
-                }
-
-                // F8 toggles libfpv's built-in overlay; close Tuning Panel so overlay input is never trapped
-                if (key == SDLK_F8) {
-                    const bool open_now = !app.fpv.overlay_is_open();
-                    app.fpv.set_overlay_open(open_now);
-                    if (open_now) app.ui_open = false;
-                    sync_mouse_capture();
-                    continue;
-                }
-
-                // Tab, Esc, or Android Back button toggles our Tuning Panel (or closes standalone Trainer/Duel popups first)
-                if (key == SDLK_TAB || key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
-                    if (app.fpv.overlay_is_open()) {
-                        app.fpv.set_overlay_open(false);
-                    } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open || app.duel_summary_open)) {
-                        app.adv_report_open = false;
-                        app.adv_trends_open = false;
-                        app.duel_summary_open = false;
-                    } else {
-                        app.ui_open = !app.ui_open;
-                        if (app.ui_open) app.fpv.release_all_keys();
-                    }
-                    if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open) {
-                        app.controller_ui_focus = false;
-                    }
-                    sync_mouse_capture();
-                    sync_imgui_gamepad();
-                    continue;
-                }
-
-                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.fpv.overlay_wants_input()) {
-                    if (key == SDLK_F1) {
-                        app.show_hud = !app.show_hud;
-                        continue;
-                    }
-                    if (key == SDLK_H) {
-                        app.hud_expanded = !app.hud_expanded;
-                        continue;
-                    }
-                    if (key == SDLK_F) {
-                        app.toggle_fpv_mode();
-                        sync_mouse_capture();
-                        continue;
-                    }
-                    if (key == SDLK_R) {
-                        if (app.fpv_mode) app.fpv.reset_drone();
-                        else app.reset_player();
-                        continue;
-                    }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode) {
-                        app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
-                        continue;
-                    }
-                    if (key == SDLK_G && !app.fpv_mode) {
-                        app.start_drill(); // Start / restart the selected Aiming Range drill
-                        continue;
-                    }
-                    if (key == SDLK_V && app.fpv_mode) {
-                        const int next_v = (static_cast<int>(app.fpv_cam_view) + 1) % 3;
-                        app.fpv_cam_view = static_cast<sb::FpvCamView>(next_v);
-                        app.fpv.set_active_mode(true, app.fpv_cam_view);
-                        continue;
-                    }
-                }
-            }
-
-            // Always invoke handle_sdl_event so KEY_UP releases always clear libfpv held-key state
-            app.fpv.handle_sdl_event(e, app.fpv_mode, !app.ui_open);
-
-            const bool capture_now = !app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.fpv.overlay_wants_input();
-            app.input.process_event(e, capture_now);
-        }
-
-        if (!running || app_in_background.load(std::memory_order_acquire) || app_terminating.load(std::memory_order_acquire)) {
-            continue;
-        }
-
-        const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0 || (cli.smoke_frames > 0);
-        {
-            std::lock_guard<std::mutex> lock(lifecycle_mtx);
-            if (rendered_frames == 30 && (cli.player_gyro >= 0 || cli.player_flick >= 0)) {
-                if (cli.player_gyro >= 0)  app.wa_player.gyro_cfg.mode = static_cast<wa_gyro_mode_t>(cli.player_gyro);
-                if (cli.player_flick >= 0) app.wa_player.flick_cfg.enabled = cli.player_flick;
-                SDL_Log("[sandbox] Player changed Gyro Mode: %s | Flick Stick: %s",
-                        wa_gyro_mode_name(app.wa_player.gyro_cfg.mode), app.wa_player.flick_cfg.enabled ? "On" : "Off");
-            }
-            app.step_frame(dt, focused);
-            // Remember Gyro Mode / Flick Stick on/off immediately (desktop has no save-on-exit;
-            // Android also saves everything on pause). Deterministic smoke runs never write.
-            if (cli.smoke_frames == 0) app.persist_player_prefs_if_changed();
-        }
-
-        // Sync fullscreen, mouse capture & ImGui gamepad nav after step_frame (handles Start/Select toggles)
-        sync_fullscreen();
-        sync_mouse_capture();
-        sync_imgui_gamepad();
-
-        int fb_w = 0, fb_h = 0, win_w = 0, win_h = 0;
-        SDL_GetWindowSizeInPixels(window, &fb_w, &fb_h);
-        SDL_GetWindowSize(window, &win_w, &win_h);
-        app.touch.set_viewport(static_cast<float>(win_w), static_cast<float>(win_h));
-        const float disp_scale = SDL_GetWindowDisplayScale(window);
-        const float px_dens    = std::max(1.0f, SDL_GetWindowPixelDensity(window));
-        const float ui_scale   = disp_scale / px_dens;
-
-        // Render 3D world + viewmodel / FPV video + libfpv OSD/overlay
-        app.render(fb_w, fb_h, win_w, win_h, ui_scale, dt);
-
-        // Render Dear ImGui HUD + Tuning Panel on top
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplSDL3_NewFrame();
-        ImGui::NewFrame();
-        sb::draw_sandbox_ui(app, win_w, win_h);
-        ImGui::Render();
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, fb_w, fb_h);
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-
-#if defined(__ANDROID__)
-        const bool want_text = io.WantTextInput || app.fpv.overlay_wants_input();
-        if (want_text != text_input_active) {
-            if (want_text) SDL_StartTextInput(window);
-            else           SDL_StopTextInput(window);
-            text_input_active = want_text;
-        }
-#endif
-
-        // Apply any fullscreen or UI/mode/overlay changes toggled from ImGui immediately on this frame
-        sync_fullscreen();
-        sync_mouse_capture();
-        sync_imgui_gamepad();
-
-        for (GLenum err = glGetError(); err != GL_NO_ERROR; err = glGetError()) {
-            std::fprintf(stderr, "[sandbox] OpenGL error: 0x%X\n", err);
-            gl_error_seen = true;
-        }
-
-        rendered_frames++;
-        if (cli.smoke_frames > 0 && rendered_frames >= cli.smoke_frames) {
-            if (!cli.screenshot_path.empty()) {
-                if (sb::Renderer::save_png_screenshot(cli.screenshot_path, fb_w, fb_h)) {
-                    SDL_Log("[sandbox] Saved verification screenshot: %s (%dx%d)", cli.screenshot_path.c_str(), fb_w, fb_h);
-                } else {
-                    std::fprintf(stderr, "[sandbox] Failed to save screenshot: %s\n", cli.screenshot_path.c_str());
-                    gl_error_seen = true;
-                }
-            }
-            running = false;
-        }
-
-        SDL_GL_SwapWindow(window);
+    });
+    emscripten_set_main_loop_arg(emscripten_main_loop, g_web_state, 0, 1);
+    return 0;
+#else
+    while (state->running && !state->app_terminating.load(std::memory_order_acquire)) {
+        state->step_one_frame();
     }
 
-    SDL_RemoveEventWatch(android_lifecycle_event_watch, &watch_ctx);
-    if (text_input_active) {
+    const bool had_gl_error = state->gl_error_seen;
+    SDL_RemoveEventWatch(android_lifecycle_event_watch, &state->watch_ctx);
+    if (state->text_input_active) {
         SDL_StopTextInput(window);
     }
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
-    app.shutdown();
+    state->app.shutdown();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
@@ -978,5 +1288,6 @@ int main(int argc, char** argv) {
     SDL_DestroyWindow(window);
     SDL_Quit();
 
-    return gl_error_seen ? 1 : 0;
+    return had_gl_error ? 1 : 0;
+#endif
 }

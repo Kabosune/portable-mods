@@ -1,5 +1,9 @@
 #include "sandbox_app.h"
 
+#if defined(__EMSCRIPTEN__)
+#  include <emscripten/emscripten.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -73,12 +77,16 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
         SDL_Log("[sandbox] Weapon audio device unavailable (continuing silently): %s", SDL_GetError());
     }
 
+#if SB_WITH_FPV
     // Initialize libfpv with exact same gym mesh
     if (!fpv.init(gym.static_mesh, gym.drone_spawn, fpv_data_dir)) {
         SDL_Log("[sandbox] Warning: libfpv failed to initialize; FPV mode will be unavailable");
     }
     fpv.set_pilot_position(player_char.feet_pos);
     fpv.set_active_mode(false, fpv_cam_view);
+#else
+    (void)fpv_data_dir;
+#endif
     return true;
 }
 
@@ -339,6 +347,7 @@ void SandboxApp::finish_adv_trainer_run() {
         const bool ok_csv  = adv_trainer.append_run_csv(adv_csv_path, adv_trainer.last_summary());
         if (ok_json && ok_csv) {
             adv_trainer.last_io_status = "Saved to " + adv_history_path + " & " + adv_csv_path;
+            sync_persistent_storage();
         } else {
             adv_trainer.last_io_status = "Warning: could not save trainer history/CSV";
         }
@@ -394,6 +403,7 @@ void SandboxApp::finish_duel_match() {
             const bool ok_csv  = adv_trainer.append_run_csv(adv_csv_path, sum);
             if (ok_json && ok_csv) {
                 duel_status = "Match logged to " + adv_history_path + " & " + adv_csv_path;
+                sync_persistent_storage();
             } else {
                 duel_status = "Warning: could not persist duel history/CSV";
             }
@@ -474,6 +484,7 @@ void SandboxApp::finish_drill_run() {
     }
     if (append_drill_csv(drill_csv_path, s, ts, drill_settings_snapshot())) {
         drill_status = "Run logged to " + drill_csv_path;
+        sync_persistent_storage();
     } else {
         drill_status = "Could not write " + drill_csv_path;
     }
@@ -555,6 +566,44 @@ void SandboxApp::set_audio_paused(bool paused) {
         }
     }
     fpv.set_audio_paused(paused);
+}
+
+void SandboxApp::resume_audio_on_gesture() {
+#if defined(__EMSCRIPTEN__)
+    EM_ASM({
+        try {
+            var sdl = Module && Module['SDL3'];
+            if (sdl && sdl.audioContext && sdl.audioContext.state === 'suspended') {
+                sdl.audioContext.resume();
+            }
+        } catch (e) {}
+    });
+#endif
+    if (weapon_audio_stream) {
+        SDL_ResumeAudioStreamDevice(weapon_audio_stream);
+    }
+}
+
+void SandboxApp::sync_persistent_storage() {
+#if defined(__EMSCRIPTEN__)
+    EM_ASM({
+        try {
+            if (window.__sbPersistMounted && typeof FS !== 'undefined' && FS.syncfs) {
+                FS.syncfs(false, function(err) {
+                    if (err) console.warn('[sandbox] IDBFS flush error:', err);
+                });
+            }
+        } catch (e) {}
+    });
+#endif
+}
+
+void SandboxApp::reload_persistent_data() {
+    load_settings(false);
+    load_drill_bests_csv(drill_csv_path, drill_best);
+    if (adv_trainer.load_history_json(adv_history_path)) {
+        adv_trainer.last_io_status = "Loaded history from " + adv_history_path;
+    }
 }
 
 void SandboxApp::on_enter_background() {
@@ -900,6 +949,7 @@ bool SandboxApp::save_settings() {
         settings_status = "Saved to " + settings_path;
         fullscreen_persisted = s.fullscreen;
         mark_player_prefs_persisted();
+        sync_persistent_storage();
         return true;
     }
     settings_status = "Failed to save " + settings_path;
@@ -917,6 +967,7 @@ bool SandboxApp::persist_player_prefs() {
     p.phone_gyro       = phone_gyro_enabled;
     if (!save_player_quick_prefs(settings_path, p)) return false;
     mark_player_prefs_persisted();
+    sync_persistent_storage();
     return true;
 }
 
@@ -2126,7 +2177,9 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
 void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale, float frame_dt) {
     if (fb_w <= 0 || fb_h <= 0) return;
 
+#if SB_WITH_FPV
     renderer.ensure_fbo(fb_w, fb_h);
+#endif
     const float aspect = static_cast<float>(fb_w) / static_cast<float>(fb_h);
 
     Mat4 view{};

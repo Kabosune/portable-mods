@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0d1117">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d1117'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%2329ff5e' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2329ff5e'/%3E%3C/svg%3E">
+  <title>portable-mods Testing Sandbox</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: rgba(18, 24, 34, 0.94);
+      --border: rgba(96, 134, 178, 0.35);
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --text: #eef4fc;
+      --muted: #9eb1c8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overscroll-behavior: none;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+      outline: none;
+      background: #0d1117;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      overscroll-behavior: none;
+    }
+
+    #overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at 50% 35%, rgba(28, 42, 64, 0.78), rgba(10, 14, 20, 0.92));
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      transition: opacity 0.2s ease;
+    }
+
+    #overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 26px 24px 22px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      text-align: center;
+    }
+
+    .title {
+      margin: 0 0 6px;
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      margin: 0 0 18px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .progress-wrap {
+      margin: 10px 0 8px;
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.09);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #2563eb, #38bdf8);
+      transition: width 0.15s ease;
+    }
+
+    .status-text {
+      margin-top: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      min-height: 1.2em;
+    }
+
+    .controls-summary {
+      margin: 14px 0 18px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      text-align: left;
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+
+    .controls-summary b {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    button.btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 18px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.07);
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.08s ease, border-color 0.15s ease;
+    }
+
+    button.btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.13);
+      border-color: rgba(130, 174, 224, 0.55);
+    }
+
+    button.btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    button.btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.btn-primary {
+      width: 100%;
+      padding: 13px 20px;
+      font-size: 1rem;
+      background: var(--accent);
+      border-color: rgba(147, 197, 253, 0.45);
+    }
+
+    button.btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    button.btn-connected {
+      border-color: rgba(34, 197, 94, 0.6);
+      background: rgba(34, 197, 94, 0.16);
+      color: #bbf7d0;
+    }
+
+    #error-box {
+      display: none;
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      background: rgba(220, 38, 38, 0.16);
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      color: #fecaca;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      text-align: left;
+    }
+
+    /* Subtle floating corner tools only visible when Tuning Panel is open */
+    #web-tools {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top));
+      right: max(10px, env(safe-area-inset-right));
+      z-index: 15;
+      display: none;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    #web-tools.visible {
+      display: flex;
+    }
+
+    #web-tools .pill {
+      appearance: none;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text);
+      background: rgba(14, 18, 26, 0.88);
+      cursor: pointer;
+    }
+
+    #web-tools .pill:hover {
+      background: rgba(30, 42, 60, 0.95);
+    }
+
+    #web-tools .pill.active {
+      border-color: rgba(34, 197, 94, 0.65);
+      color: #bbf7d0;
+    }
+
+    #lock-hint {
+      position: fixed;
+      left: 50%;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 12;
+      display: none;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(14, 18, 26, 0.84);
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+      color: var(--text);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    #lock-hint.visible {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+
+  <div id="overlay">
+    <div class="card">
+      <h1 class="title">portable-mods Sandbox</h1>
+      <p class="subtitle">
+        Quake Movement &bull; Weighty Aim &bull; Free-Aim &bull; Touch Controls &bull; Aim Trainer &bull; 1v1 Duel
+      </p>
+
+      <div id="progress-wrap" class="progress-wrap">
+        <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
+        <div id="status-text" class="status-text">Initializing WebAssembly &amp; WebGL 2...</div>
+      </div>
+
+      <div class="controls-summary" id="controls-summary">
+        <div><b>Desktop:</b> Click to lock mouse &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu</div>
+        <div><b>Mobile:</b> On-screen touch controls + Phone Gyro (enable in Tuning Panel)</div>
+        <div><b>Controller:</b> Web Gamepad API &bull; Optional WebHID for DualSense / DS4 gyro &amp; touchpad</div>
+      </div>
+
+      <div class="btn-row">
+        <button id="play-btn" class="btn btn-primary" disabled>Loading...</button>
+        <button id="fs-btn" class="btn" style="display:none;">Fullscreen</button>
+        <button id="webhid-btn" class="btn" style="display:none;">Connect Gyro Controller (WebHID)</button>
+      </div>
+
+      <div id="error-box"></div>
+    </div>
+  </div>
+
+  <div id="web-tools">
+    <button id="tool-fs" class="pill">Fullscreen</button>
+    <button id="tool-gyro" class="pill" style="display:none;">Enable Phone Gyro</button>
+    <button id="tool-webhid" class="pill" style="display:none;">WebHID Gyro</button>
+  </div>
+
+  <div id="lock-hint">Click anywhere to resume mouse aim &bull; Tab / Esc: Tuning Panel</div>
+
+  <script src="webhid_controller.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const canvas = document.getElementById('canvas');
+      const overlay = document.getElementById('overlay');
+      const progressWrap = document.getElementById('progress-wrap');
+      const progressFill = document.getElementById('progress-fill');
+      const statusText = document.getElementById('status-text');
+      const playBtn = document.getElementById('play-btn');
+      const fsBtn = document.getElementById('fs-btn');
+      const webhidBtn = document.getElementById('webhid-btn');
+      const errorBox = document.getElementById('error-box');
+      const webTools = document.getElementById('web-tools');
+      const toolFs = document.getElementById('tool-fs');
+      const toolGyro = document.getElementById('tool-gyro');
+      const toolWebhid = document.getElementById('tool-webhid');
+      const lockHint = document.getElementById('lock-hint');
+
+      const isTouchDevice = (navigator.maxTouchPoints > 0) ||
+        (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const needsIOSMotionPerm = typeof DeviceMotionEvent !== 'undefined' &&
+        typeof DeviceMotionEvent.requestPermission === 'function';
+
+      let sandboxReady = false;
+      let started = false;
+      let uiOpen = false;
+      let touchMode = isTouchDevice;
+      let pointerLocked = false;
+      let motionAttached = false;
+
+      function showError(msg) {
+        errorBox.textContent = msg;
+        errorBox.style.display = 'block';
+        statusText.textContent = 'Startup error';
+        playBtn.disabled = true;
+      }
+
+      // Quick WebGL 2 capability check before loading WASM
+      (function checkWebGL2() {
+        try {
+          const testCanvas = document.createElement('canvas');
+          const gl = testCanvas.getContext('webgl2');
+          if (!gl) {
+            showError('WebGL 2 is required but unavailable in this browser/device.');
+          }
+        } catch (e) {
+          showError('Unable to initialize WebGL 2: ' + e.message);
+        }
+      })();
+
+      function getScreenOrientationAngle() {
+        if (screen.orientation && typeof screen.orientation.angle === 'number') {
+          return screen.orientation.angle;
+        }
+        if (typeof window.orientation === 'number') {
+          return window.orientation;
+        }
+        return 0;
+      }
+
+      function attachDeviceMotion() {
+        if (motionAttached || typeof window.DeviceMotionEvent === 'undefined') return;
+        motionAttached = true;
+        const deg2rad = Math.PI / 180.0;
+        window.addEventListener('devicemotion', function (ev) {
+          if (!window.Module || !window.Module._sb_web_push_device_motion) return;
+          const r = ev.rotationRate;
+          if (!r || (r.alpha === null && r.beta === null && r.gamma === null)) return;
+          // W3C DeviceMotionEvent: beta=X (pitch), gamma=Y (yaw), alpha=Z (roll) in deg/s
+          const gx = (r.beta || 0) * deg2rad;
+          const gy = (r.gamma || 0) * deg2rad;
+          const gz = (r.alpha || 0) * deg2rad;
+          const a = ev.accelerationIncludingGravity;
+          // iOS Safari reports inverted accelerationIncludingGravity signs relative to W3C/Android
+          const sign = isIOS ? -1.0 : 1.0;
+          const ax = a ? (a.x || 0) * sign : 0.0;
+          const ay = a ? (a.y || 0) * sign : 0.0;
+          const az = a ? (a.z || 0) * sign : 0.0;
+          window.Module._sb_web_push_device_motion(gx, gy, gz, ax, ay, az, getScreenOrientationAngle());
+        }, { passive: true });
+      }
+
+      async function requestPhoneGyroPermission() {
+        if (needsIOSMotionPerm) {
+          try {
+            const res = await DeviceMotionEvent.requestPermission();
+            if (res === 'granted') {
+              attachDeviceMotion();
+              toolGyro.style.display = 'none';
+            }
+          } catch (e) {
+            console.warn('[sandbox] DeviceMotion permission denied:', e);
+          }
+        } else {
+          attachDeviceMotion();
+        }
+      }
+
+      function syncCanvasSize() {
+        if (!sandboxReady || !window.Module || !window.Module._sb_web_set_canvas_size) return;
+        const w = Math.max(1, Math.round(window.innerWidth));
+        const h = Math.max(1, Math.round(window.innerHeight));
+        window.Module._sb_web_set_canvas_size(w, h);
+      }
+
+      function updateOverlays() {
+        const showTools = started && uiOpen;
+        webTools.classList.toggle('visible', showTools);
+        const showHint = started && !uiOpen && !touchMode && !pointerLocked;
+        lockHint.classList.toggle('visible', showHint);
+      }
+
+      async function toggleFullscreen() {
+        try {
+          if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+            const el = document.documentElement;
+            if (el.requestFullscreen) await el.requestFullscreen();
+            else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+          } else {
+            if (document.exitFullscreen) await document.exitFullscreen();
+            else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+          }
+        } catch (e) {
+          console.warn('[sandbox] Fullscreen toggle unavailable:', e);
+        }
+      }
+
+      async function handleWebHIDClick() {
+        if (!window.SandboxWebHID || !window.SandboxWebHID.isSupported()) return;
+        try {
+          if (window.SandboxWebHID.isConnected()) {
+            await window.SandboxWebHID.disconnect();
+          } else {
+            await window.SandboxWebHID.connect();
+          }
+        } catch (e) {
+          console.warn('[sandbox] WebHID error:', e);
+        }
+      }
+
+      if (window.SandboxWebHID && window.SandboxWebHID.isSupported()) {
+        webhidBtn.style.display = 'inline-block';
+        toolWebhid.style.display = 'inline-block';
+        window.SandboxWebHID.onStatusChange(function (connected, label) {
+          webhidBtn.classList.toggle('btn-connected', connected);
+          webhidBtn.textContent = connected ? ('Gyro HID: ' + label) : 'Connect Gyro Controller (WebHID)';
+          toolWebhid.classList.toggle('active', connected);
+          toolWebhid.textContent = connected ? 'WebHID: ON' : 'WebHID Gyro';
+        });
+      }
+
+      if (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen) {
+        fsBtn.style.display = 'inline-block';
+      } else {
+        toolFs.style.display = 'none';
+      }
+
+      if (needsIOSMotionPerm) {
+        toolGyro.style.display = 'inline-block';
+      }
+
+      fsBtn.addEventListener('click', toggleFullscreen);
+      toolFs.addEventListener('click', toggleFullscreen);
+      webhidBtn.addEventListener('click', handleWebHIDClick);
+      toolWebhid.addEventListener('click', handleWebHIDClick);
+      toolGyro.addEventListener('click', requestPhoneGyroPermission);
+
+      playBtn.addEventListener('click', async function () {
+        if (!sandboxReady) return;
+        started = true;
+        overlay.classList.add('hidden');
+        canvas.focus();
+
+        if (isTouchDevice) {
+          touchMode = true;
+          if (window.Module && window.Module._sb_web_enable_touch_ui) {
+            window.Module._sb_web_enable_touch_ui(1);
+          }
+        }
+
+        if (needsIOSMotionPerm && isTouchDevice) {
+          await requestPhoneGyroPermission();
+        } else if (!needsIOSMotionPerm) {
+          attachDeviceMotion();
+        }
+
+        if (window.Module && window.Module._sb_web_on_user_gesture) {
+          window.Module._sb_web_on_user_gesture(touchMode ? 0 : 1);
+        }
+        syncCanvasSize();
+        updateOverlays();
+      });
+
+      document.addEventListener('pointerlockchange', function () {
+        pointerLocked = (document.pointerLockElement === canvas);
+        if (window.Module && window.Module._sb_web_on_pointer_lock_change) {
+          window.Module._sb_web_on_pointer_lock_change(pointerLocked ? 1 : 0);
+        }
+        updateOverlays();
+      });
+
+      window.addEventListener('resize', syncCanvasSize);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncCanvasSize);
+      }
+      window.addEventListener('orientationchange', function () {
+        setTimeout(syncCanvasSize, 80);
+      });
+      document.addEventListener('fullscreenchange', function () {
+        const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        fsBtn.textContent = isFs ? 'Exit Fullscreen' : 'Fullscreen';
+        toolFs.textContent = isFs ? 'Exit Full' : 'Fullscreen';
+        setTimeout(syncCanvasSize, 50);
+      });
+
+      // Callbacks invoked from WASM (main.cpp)
+      window.onSandboxReady = function () {
+        sandboxReady = true;
+        progressFill.style.width = '100%';
+        statusText.textContent = 'Ready';
+        progressWrap.style.display = 'none';
+        playBtn.disabled = false;
+        playBtn.textContent = isTouchDevice ? 'Tap to Play' : 'Play';
+        if (isTouchDevice && window.Module && window.Module._sb_web_enable_touch_ui) {
+          window.Module._sb_web_enable_touch_ui(1);
+        }
+        syncCanvasSize();
+      };
+
+      window.onSandboxUiState = function (isOpen, isTouch) {
+        uiOpen = !!isOpen;
+        touchMode = !!isTouch;
+        updateOverlays();
+      };
+
+      let totalDeps = 0;
+      window.Module = {
+        canvas: canvas,
+        print: function (text) { console.log(text); },
+        printErr: function (text) {
+          if (typeof text === 'string' && /^\[(sandbox|input)\]/.test(text) && !/error|fail|abort/i.test(text)) {
+            console.log(text);
+          } else {
+            console.error(text);
+          }
+        },
+        setStatus: function (text) {
+          if (!text) return;
+          const m = text.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/);
+          if (m) {
+            const cur = parseFloat(m[2]);
+            const tot = Math.max(1, parseFloat(m[4]));
+            progressFill.style.width = Math.min(99, Math.round((cur / tot) * 100)) + '%';
+            statusText.textContent = m[1].trim() + ' (' + Math.round((cur / tot) * 100) + '%)';
+          } else {
+            statusText.textContent = text;
+          }
+        },
+        monitorRunDependencies: function (left) {
+          totalDeps = Math.max(totalDeps, left);
+          if (left > 0 && totalDeps > 0) {
+            const pct = Math.round(((totalDeps - left) / totalDeps) * 100);
+            progressFill.style.width = Math.min(98, pct) + '%';
+          }
+        },
+        onAbort: function (what) {
+          showError('WebAssembly aborted: ' + what);
+        },
+      };
+
+      window.addEventListener('error', function (ev) {
+        if (!sandboxReady && ev && ev.message) {
+          showError('Runtime error: ' + ev.message);
+        }
+      });
+    })();
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

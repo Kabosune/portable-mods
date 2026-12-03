@@ -4,7 +4,11 @@
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/TempAllocator.h>
-#include <Jolt/Core/JobSystemThreadPool.h>
+#if defined(__EMSCRIPTEN__)
+#  include <Jolt/Core/JobSystemSingleThreaded.h>
+#else
+#  include <Jolt/Core/JobSystemThreadPool.h>
+#endif
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
@@ -102,7 +106,7 @@ struct PhysicsWorld::Impl {
     ObjectLayerPairFilterImpl         obj_pair_filter;
 
     std::unique_ptr<JPH::TempAllocatorImpl>     temp_alloc;
-    std::unique_ptr<JPH::JobSystemThreadPool>   job_system;
+    std::unique_ptr<JPH::JobSystem>             job_system;
     std::unique_ptr<JPH::PhysicsSystem>         physics_system;
     JPH::BodyID                                 gym_body_id;
 
@@ -120,8 +124,13 @@ bool PhysicsWorld::init(const MeshData& gym_mesh, Vec3 spawn_feet_pos) {
     shutdown();
     ensure_jolt_initialized();
 
+#if defined(__EMSCRIPTEN__)
+    impl_->temp_alloc = std::make_unique<JPH::TempAllocatorImpl>(8 * 1024 * 1024);
+    impl_->job_system = std::make_unique<JPH::JobSystemSingleThreaded>(JPH::cMaxPhysicsJobs);
+#else
     impl_->temp_alloc = std::make_unique<JPH::TempAllocatorImpl>(16 * 1024 * 1024);
     impl_->job_system = std::make_unique<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, 2);
+#endif
     impl_->physics_system = std::make_unique<JPH::PhysicsSystem>();
     impl_->physics_system->Init(
         1024, 0, 1024, 1024,
