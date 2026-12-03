@@ -1163,6 +1163,30 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
                   sb::gyro_aim_allowed(on, false, true, true) && !sb::gyro_aim_allowed(off, true, false, false) &&
                   !sb::gyro_aim_allowed(off, false, true, true),
                   "Gyro aim: controller gyro on by default; no gyro = nothing; phone gyro only with Phone Gyro Aim; Off = off");
+            {
+                // Toggle notice: silent on first state, full for 1.5 s, fades over 0.5 s, restarts on a new flip
+                int prev = -1;
+                float t = 0.0f;
+                sb::toggle_toast_step(prev, 0, t, 0.016f);
+                const bool silent_seed = t == 0.0f && sb::toggle_toast_alpha(t) == 0.0f;
+                sb::toggle_toast_step(prev, 1, t, 0.016f);
+                const bool popped = std::fabs(t - 2.0f) < 1e-6f && sb::toggle_toast_alpha(t) == 1.0f;
+                sb::toggle_toast_step(prev, 1, t, 1.4f);
+                const bool held = sb::toggle_toast_alpha(t) == 1.0f;
+                sb::toggle_toast_step(prev, 1, t, 0.35f);
+                const bool fading = std::fabs(sb::toggle_toast_alpha(t) - 0.5f) < 1e-3f;
+                sb::toggle_toast_step(prev, 0, t, 0.016f);
+                const bool restarted = sb::toggle_toast_alpha(t) == 1.0f && std::fabs(t - 2.0f) < 1e-6f;
+                sb::toggle_toast_step(prev, 0, t, 2.5f);
+                const bool gone = sb::toggle_toast_alpha(t) == 0.0f;
+                sb::toggle_toast_step(prev, 0, t, 0.016f);
+                sb::toggle_toast_step(prev, -1, t, 0.016f);
+                sb::toggle_toast_step(prev, 1, t, 0.016f);
+                const bool mode_switch_silent = t == 0.0f;
+                CHECK(silent_seed && popped && held && fading && restarted && gone && mode_switch_silent,
+                      "Gyro toggle notice pops up on a flip, holds 1.5 s, fades over 0.5 s, restarts on re-toggle, "
+                      "and never pops on launch or a mode switch");
+            }
             sb::SandboxSettings fresh_g{}, saved_off{}, old_phone{}, new_phone_off{};
             sb::deserialize_sandbox_settings_ini("fire_rpm=600\n", fresh_g);
             sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=0\n", saved_off);
