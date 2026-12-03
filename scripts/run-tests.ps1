@@ -103,6 +103,14 @@ $tests = @(
             (Join-Path $RepoRoot 'mods\aim-analytics\core\test_aim_analytics.c')
         )
         Include = (Join-Path $RepoRoot 'mods\aim-analytics\core')
+    },
+    @{
+        Name    = 'test_brush_stroke'
+        Sources = @(
+            (Join-Path $RepoRoot 'sandbox\src\brush_stroke.c'),
+            (Join-Path $RepoRoot 'sandbox\tests\test_brush_stroke.c')
+        )
+        Include = (Join-Path $RepoRoot 'sandbox\src')
     }
 )
 

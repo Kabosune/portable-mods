@@ -650,9 +650,13 @@ static void draw_trainer_live_overlay(const SandboxApp& app, int win_w, int win_
                           rout, app.adv_trainer.time_left());
         }
 
-        const bool is_track = (cfg.scenario == AdvScenarioId::PreciseTracking ||
-                               cfg.scenario == AdvScenarioId::ReactiveTracking);
-        if (is_track) {
+        const bool is_track = adv_scenario_is_tracking(cfg.scenario);
+        if (cfg.scenario == AdvScenarioId::BrushStroke) {
+            std::snprintf(l2, sizeof(l2), "On-Target %5.1f%%  |  Streak %.1f s (best %.1f)  |  RMS %.2f deg  |  Score %d",
+                          safe_f(m.time_on_target_pct), app.adv_trainer.brush_streak_s(),
+                          app.adv_trainer.brush_best_streak_s(), safe_f(m.rms_error_deg),
+                          app.adv_trainer.live_score());
+        } else if (is_track) {
             std::snprintf(l2, sizeof(l2), "On-Target %5.1f%%  |  RMS %.2f deg  |  Smooth %.0f  |  Score %d",
                           safe_f(m.time_on_target_pct), safe_f(m.rms_error_deg),
                           safe_f(m.smoothness_score), app.adv_trainer.live_score());
@@ -744,7 +748,7 @@ static void draw_trainer_report_window(SandboxApp& app, int win_w, int win_h) {
     ImGui::Text("Score: %d", sum.score);
     ImGui::SameLine(0.0f, 18.0f);
     ImGui::TextColored(ImVec4(0.45f, 0.96f, 0.65f, 1.0f), "Skill Rating: %.0f / 100", safe_f(m.skill_rating));
-    const int pb = app.adv_trainer.personal_best(adv_scenario_for_skill(sum.skill));
+    const int pb = app.adv_trainer.personal_best(adv_scenario_for_summary(sum));
     if (pb >= 0) {
         ImGui::SameLine(0.0f, 18.0f);
         if (sum.score >= pb && sum.score > 0) {
@@ -1494,7 +1498,7 @@ void draw_trainer_tab(SandboxApp& app) {
     ImGui::SameLine();
     ImGui::TextDisabled("South Studio Bay (-Y)");
 
-    // Scenario selector (all 8 scenarios)
+    // Scenario selector (all scenarios)
     AdvTrainerConfig& c = app.adv_trainer_cfg;
     const char* scen_names[kAdvScenarioCount];
     for (int i = 0; i < kAdvScenarioCount; ++i) {
@@ -1509,6 +1513,37 @@ void draw_trainer_tab(SandboxApp& app) {
     const int pb = app.adv_trainer.personal_best(c.scenario);
     if (pb >= 0) ImGui::TextColored(ImVec4(1.0f, 0.86f, 0.30f, 1.0f), "Personal Best: %d", pb);
     else         ImGui::TextDisabled("Personal Best: none yet");
+
+    if (c.scenario == AdvScenarioId::BrushStroke) {
+        ImGui::SeparatorText("Brush Stroke Path");
+        ImGui::SliderFloat("Peak Speed", &c.brush_speed_deg_s, BS_SPEED_MIN, BS_SPEED_MAX, "%.0f deg/s");
+        ImGui::SliderFloat("Sweep Width", &c.brush_yaw_amp_deg, BS_YAW_AMP_MIN, BS_YAW_AMP_MAX, "+/- %.0f deg");
+        ImGui::SliderFloat("Wave Height", &c.brush_pitch_amp_deg, BS_PITCH_AMP_MIN, BS_PITCH_AMP_MAX, "+/- %.0f deg");
+        ImGui::SliderFloat("Smoothness", &c.brush_smoothness, 0.0f, 1.0f, "%.2f");
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("0 = busier wiggles & tighter hooks, 1 = long gentle arcs (lower accel cap).");
+        }
+        ImGui::SliderFloat("Target Size", &c.brush_size_deg, 0.8f, 10.0f, "%.1f deg");
+        ImGui::SliderFloat("Distance", &c.distance_m, 4.0f, 18.0f, "%.1f m");
+        ImGui::Checkbox("Fading Trail", &c.brush_trail);
+        if (app.adv_trainer.active() && app.adv_trainer.config().scenario == AdvScenarioId::BrushStroke) {
+            const bs_path_t& bp = app.adv_trainer.brush_path();
+            ImGui::TextDisabled("Live caps: speed <= %.0f deg/s, accel <= %.0f deg/s^2",
+                                bp.speed_bound, bp.accel_bound);
+        } else {
+            ImGui::TextDisabled("Path changes apply on Start / Restart. Same seed = same stroke.");
+        }
+        if (ImGui::SmallButton("Reset Brush Defaults")) {
+            const AdvTrainerConfig d{};
+            c.brush_speed_deg_s = d.brush_speed_deg_s;
+            c.brush_yaw_amp_deg = d.brush_yaw_amp_deg;
+            c.brush_pitch_amp_deg = d.brush_pitch_amp_deg;
+            c.brush_smoothness = d.brush_smoothness;
+            c.brush_size_deg = d.brush_size_deg;
+            c.distance_m = d.distance_m;
+            c.brush_trail = d.brush_trail;
+        }
+    }
 
     ImGui::SeparatorText("Difficulty & Adaptive Scaling");
     const char* diff_names[3] = {

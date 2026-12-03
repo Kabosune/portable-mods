@@ -2283,7 +2283,49 @@ static void test_advanced_trainer(const sb::GymMap& gym, sb::PhysicsWorld& physi
         }
     }
     CHECK(all_scenarios_ok && hp_bar_seen && move_markers_seen,
-          "All 8 AdvancedTrainer scenarios run Countdown->Running->Finished with valid targets, HP bars & movement markers");
+          "All AdvancedTrainer scenarios run Countdown->Running->Finished with valid targets, HP bars & movement markers");
+
+    // 1b. Brush Stroke: smooth path, perfect tracker holds a long streak, round hitbox rejects corners
+    {
+        AdvancedTrainer tr{};
+        AdvTrainerConfig cfg{};
+        cfg.scenario = AdvScenarioId::BrushStroke;
+        cfg.duration_s = 6.0f;
+        cfg.countdown_s = 0.0f;
+        cfg.seed = 77u;
+        double t_sim = 0.0;
+        const float dt = 1.0f / 60.0f;
+        const float ret[2] = {0.0f, 0.0f};
+        tr.start(cfg, anchor_eye, tp.yaw_rad, snap, t_sim);
+        bool smooth = !tr.targets().empty();
+        bool corner_missed = false, center_hit = false;
+        float prev[2] = {tr.targets().empty() ? 0.0f : tr.targets()[0].yaw_deg,
+                         tr.targets().empty() ? 0.0f : tr.targets()[0].pitch_deg};
+        for (int f = 0; f < 600 && tr.phase() == AdvPhase::Running; ++f) {
+            t_sim += dt;
+            const AdvTarget tg = tr.targets()[0];
+            const Vec3 aim = tr.dir_from_angles(tg.yaw_deg, tg.pitch_deg);
+            if (f == 30) {
+                Vec3 c{}, h{};
+                float yaw = 0.0f;
+                tr.target_world_box(tg, c, h, yaw);
+                const Vec3 corner = c + Vec3{std::cos(yaw), std::sin(yaw), 0.0f} * (h.x * 0.95f) + Vec3{0.0f, 0.0f, h.z * 0.95f};
+                corner_missed = tr.raycast(anchor_eye, normalize(corner - anchor_eye), 1e6f) < 0.0f;
+                center_hit = tr.raycast(anchor_eye, aim, 1e6f) > 0.0f;
+            }
+            tr.step(dt, t_sim, anchor_eye, aim, ret, 75.0f, AA_DEV_KBM, 0.0f, 0.0f, 0.0f, true);
+            if (tr.phase() != AdvPhase::Running) break;
+            const AdvTarget& now = tr.targets()[0];
+            if (std::hypot(now.yaw_deg - prev[0], now.pitch_deg - prev[1]) > cfg.brush_speed_deg_s * dt * 1.01f) smooth = false;
+            prev[0] = now.yaw_deg;
+            prev[1] = now.pitch_deg;
+        }
+        CHECK(smooth && corner_missed && center_hit && tr.brush_best_streak_s() > 4.0f &&
+              tr.phase() == AdvPhase::Finished && tr.last_summary().valid &&
+              std::strcmp(tr.last_summary().settings.scenario_name, "Brush Stroke") == 0 &&
+              adv_scenario_for_summary(tr.last_summary()) == AdvScenarioId::BrushStroke,
+              "Brush Stroke: capped per-frame motion, round hitbox, perfect-track streak > 4 s, summary maps back to scenario");
+    }
 
     // 2. Hit/kill scoring (StaticClicking 1-shot kill & SpeedSwitching multi-shot HP kill & PreciseTracking on-target)
     {

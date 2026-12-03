@@ -182,6 +182,7 @@ add_library(sandbox_sim STATIC
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
   src/touch_input_adapter.cpp
+  src/brush_stroke.c
 )
 target_include_directories(sandbox_sim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(sandbox_sim PUBLIC
