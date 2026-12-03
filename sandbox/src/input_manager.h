@@ -2,6 +2,7 @@
 
 #include "control_helpers.h"
 #include <SDL3/SDL.h>
+#include "trackpad_aim.h"
 #include "weighty_aim.h"
 
 #include <string>
@@ -72,7 +73,7 @@ inline bool gyro_button_held(const InputFrame& in, int b) {
 
 class InputManager {
 public:
-    InputManager() = default;
+    InputManager() { tpa_init(&trackpad_); }
     ~InputManager();
 
     void init();
@@ -118,6 +119,12 @@ public:
     float       raw_right_stick_x() const { return last_raw_right_stick_[0]; }
     float       raw_right_stick_y() const { return last_raw_right_stick_[1]; }
 
+    // Controller touchpads (DualSense / DS4 touchpad, Steam Deck trackpads) -> mods/trackpad-aim.
+    // SDL touchpad events feed it in process_event; the app owns cfg and calls tpa_update per frame.
+    tpa_ctx_t&       trackpad() { return trackpad_; }
+    const tpa_ctx_t& trackpad() const { return trackpad_; }
+    int              num_touchpads() const { return trackpad_.num_pads; }
+
 private:
     void try_open_gamepad(SDL_JoystickID id);
     void close_gamepad();
@@ -142,6 +149,7 @@ private:
     SensorDisplayOrientation display_orientation_ = SensorDisplayOrientation::Landscape;
 
     wa_gyro_sensor_t sensor_{};
+    tpa_ctx_t        trackpad_{};
     float            last_raw_right_stick_[2] = {0.0f, 0.0f};
 
     float mouse_dx_accum_ = 0.0f;

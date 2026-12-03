@@ -84,6 +84,17 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "touch_edge_turn=" << (s.touch_edge_turn ? 1 : 0) << "\n";
     oss << "touch_edge_rate=" << s.touch_edge_rate << "\n\n";
 
+    oss << "[trackpad_aim]\n";
+    oss << "trackpad_aim=" << (s.trackpad_aim ? 1 : 0) << "\n";
+    oss << "trackpad_sens_x=" << s.trackpad_sens_x << "\n";
+    oss << "trackpad_sens_y=" << s.trackpad_sens_y << "\n";
+    oss << "trackpad_accel=" << (s.trackpad_accel ? 1 : 0) << "\n";
+    oss << "trackpad_accel_amount=" << s.trackpad_accel_amount << "\n";
+    oss << "trackpad_inertia=" << (s.trackpad_inertia ? 1 : 0) << "\n";
+    oss << "trackpad_friction=" << s.trackpad_friction << "\n";
+    oss << "trackpad_area=" << s.trackpad_area << "\n";
+    oss << "trackpad_pad=" << s.trackpad_pad << "\n\n";
+
     oss << "[weighty_aim]\n";
     oss << "wa_curve=" << s.wa_curve << "\n";
     oss << "wa_inner_deadzone=" << s.wa_inner_deadzone << "\n";
@@ -123,6 +134,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "qm_preset=" << s.qm_preset << "\n";
     oss << "physics_tick_hz=" << s.physics_tick_hz << "\n";
     oss << "fa_preset=" << s.fa_preset << "\n";
+    oss << "fa_force_original_aim=" << (s.fa_force_original_aim ? 1 : 0) << "\n";
     oss << "fpv_audio_volume=" << s.fpv_audio_volume << "\n";
     oss << "fpv_audio_muted=" << (s.fpv_audio_muted ? 1 : 0) << "\n\n";
 
@@ -275,6 +287,15 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "touch_accel_vertical")      { s.touch_accel_vertical = parse_float(val, s.touch_accel_vertical, 0.0f, 1.0f); parsed_keys++; }
         else if (key == "touch_edge_turn")           { s.touch_edge_turn = parse_bool(val, s.touch_edge_turn); parsed_keys++; }
         else if (key == "touch_edge_rate")           { s.touch_edge_rate = parse_float(val, s.touch_edge_rate, 30.0f, 540.0f); parsed_keys++; }
+        else if (key == "trackpad_aim")              { s.trackpad_aim = parse_bool(val, s.trackpad_aim); parsed_keys++; }
+        else if (key == "trackpad_sens_x")           { s.trackpad_sens_x = parse_float(val, s.trackpad_sens_x, 20.0f, 600.0f); parsed_keys++; }
+        else if (key == "trackpad_sens_y")           { s.trackpad_sens_y = parse_float(val, s.trackpad_sens_y, 20.0f, 600.0f); parsed_keys++; }
+        else if (key == "trackpad_accel")            { s.trackpad_accel = parse_bool(val, s.trackpad_accel); parsed_keys++; }
+        else if (key == "trackpad_accel_amount")     { s.trackpad_accel_amount = parse_float(val, s.trackpad_accel_amount, 0.005f, 0.5f); parsed_keys++; }
+        else if (key == "trackpad_inertia")          { s.trackpad_inertia = parse_bool(val, s.trackpad_inertia); parsed_keys++; }
+        else if (key == "trackpad_friction")         { s.trackpad_friction = parse_float(val, s.trackpad_friction, 0.5f, 10.0f); parsed_keys++; }
+        else if (key == "trackpad_area")             { s.trackpad_area = parse_int(val, s.trackpad_area, 0, TPA_AREA_COUNT - 1); parsed_keys++; }
+        else if (key == "trackpad_pad")              { s.trackpad_pad = parse_int(val, s.trackpad_pad, 0, TPA_PAD_COUNT - 1); parsed_keys++; }
         else if (key == "wa_curve")                  { s.wa_curve = parse_int(val, s.wa_curve, 0, WA_CURVE_COUNT - 1); parsed_keys++; }
         else if (key == "wa_inner_deadzone")         { s.wa_inner_deadzone = parse_float(val, s.wa_inner_deadzone, 0.0f, 0.40f); parsed_keys++; }
         else if (key == "wa_outer_deadzone")         { s.wa_outer_deadzone = parse_float(val, s.wa_outer_deadzone, 0.10f, 1.00f); parsed_keys++; }
@@ -315,6 +336,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
             parsed_keys++;
         }
         else if (key == "fa_preset")                 { s.fa_preset = parse_int(val, s.fa_preset, 0, FA_PRESET_COUNT - 1); parsed_keys++; }
+        else if (key == "fa_force_original_aim")     { s.fa_force_original_aim = parse_bool(val, s.fa_force_original_aim); parsed_keys++; }
         else if (key == "fpv_audio_volume")          { s.fpv_audio_volume = parse_float(val, s.fpv_audio_volume, 0.0f, 1.5f); parsed_keys++; }
         else if (key == "fpv_audio_muted")           { s.fpv_audio_muted = parse_bool(val, s.fpv_audio_muted); parsed_keys++; }
         else if (key == "reticle_style")             { s.reticle_style = parse_int(val, s.reticle_style, 0, static_cast<int>(ReticleStyle::Count) - 1); parsed_keys++; }

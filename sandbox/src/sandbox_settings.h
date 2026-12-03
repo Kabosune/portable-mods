@@ -3,6 +3,7 @@
 #include "control_helpers.h"
 #include "free_aim.h"
 #include "qm_physics.h"
+#include "trackpad_aim.h"
 #include "weapons.h"
 #include "weighty_aim.h"
 
@@ -69,6 +70,17 @@ struct SandboxSettings {
     bool  touch_edge_turn          = false;
     float touch_edge_rate          = 180.0f; // 30..540 deg/s
 
+    // Controller trackpad aim (mods/trackpad-aim: DualSense / DS4 touchpad, Steam Deck trackpads)
+    bool  trackpad_aim             = true;
+    float trackpad_sens_x          = TPA_DEFAULT_SENS;      // deg per pad height of swipe (20..600)
+    float trackpad_sens_y          = TPA_DEFAULT_SENS;
+    bool  trackpad_accel           = true;
+    float trackpad_accel_amount    = TPA_ACCEL_RECOMMENDED; // 0.005..0.5
+    bool  trackpad_inertia         = false;                 // trackball: flicks keep rolling
+    float trackpad_friction        = TPA_INERTIA_FRICTION;  // 0.5..10 /s
+    int   trackpad_area            = static_cast<int>(TPA_AREA_WHOLE); // single-pad device: whole / right half
+    int   trackpad_pad             = static_cast<int>(TPA_PAD_RIGHT);  // multi-pad device: right / left pad
+
     // weighty-aim key stick/gyro preferences (sandbox defaults: 0.03 inner, 0.98 outer)
     int   wa_curve                  = static_cast<int>(WA_CURVE_BALANCED);
     float wa_inner_deadzone         = kSandboxWaInnerDeadzone;
@@ -110,6 +122,7 @@ struct SandboxSettings {
     int   qm_preset       = static_cast<int>(QM_PRESET_QUAKE_VQ3);
     int   physics_tick_hz = 120;
     int   fa_preset       = static_cast<int>(FA_PRESET_WEIGHTY);
+    bool  fa_force_original_aim = true; // free-aim Force Original Aim (bypass free-aim; L1 toggles in play)
 
     // FPV audio preferences
     float fpv_audio_volume = 0.65f;

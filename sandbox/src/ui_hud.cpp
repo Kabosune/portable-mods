@@ -811,6 +811,25 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         dl->AddText(ImVec2(p0.x + 10.0f, p0.y + 5.0f), IM_COL32(255, 205, 110, 255), gmsg);
     }
 
+    // L1 Force Original Aim toggle toast (top centre, below the gyro prompt row, fades out)
+    if (!app.ui_open && !app.fpv_mode && app.fa_toggle_toast_timer > 0.0f) {
+        char tmsg[96];
+        if (app.fa_force_original_aim) {
+            std::snprintf(tmsg, sizeof(tmsg), "FORCE ORIGINAL AIM: ON  (free-aim off)");
+        } else {
+            std::snprintf(tmsg, sizeof(tmsg), "FORCE ORIGINAL AIM: OFF  (free-aim %s)", fa_preset_name(app.fa_bank.cfg.preset));
+        }
+        const float  fade = std::clamp(app.fa_toggle_toast_timer / 0.4f, 0.0f, 1.0f);
+        const ImVec2 ts   = ImGui::CalcTextSize(tmsg);
+        const ImVec2 p0((w - ts.x) * 0.5f - 12.0f, safe_t + 52.0f * s);
+        const ImVec2 p1(p0.x + ts.x + 24.0f, p0.y + ts.y + 12.0f);
+        const ImU32  edge = app.fa_force_original_aim ? IM_COL32(150, 200, 255, static_cast<int>(230 * fade))
+                                                      : IM_COL32(120, 255, 150, static_cast<int>(230 * fade));
+        dl->AddRectFilled(p0, p1, IM_COL32(14, 20, 30, static_cast<int>(215 * fade)), 6.0f);
+        dl->AddRect(p0, p1, edge, 6.0f, 0, 1.4f);
+        dl->AddText(ImVec2(p0.x + 12.0f, p0.y + 6.0f), edge, tmsg);
+    }
+
     if (!app.ui_open && gyro_calibration_prompt_wanted(app)) {
         const char* msg = app.wa_player.gyro_cfg.auto_calibrate
             ? "Gyro not calibrated yet: set the device down for ~1 s, or open MENU > Calibrate Now"
@@ -981,6 +1000,66 @@ static void draw_touch_look_accel(SandboxApp& app) {
     changed |= ImGui::SliderFloat("Edge Rate", &la.edge_rate_deg, 30.0f, 540.0f, "%.0f deg/s");
     ImGui::EndDisabled();
     if (changed) app.touch.set_look_accel(la);
+}
+
+// Controller trackpad aim (mods/trackpad-aim): DualSense / DS4 touchpad, Steam Deck trackpads
+static void draw_trackpad_settings(SandboxApp& app) {
+    if (app.ui_scroll_to == "trackpad") ImGui::SetScrollHereY(0.0f);
+    if (!ImGui::CollapsingHeader("Controller Trackpad Aim (mods/trackpad-aim)", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    tpa_ctx_t& ctx = app.input.trackpad();
+    tpa_cfg_t& tc  = ctx.cfg;
+    bool on = tc.enabled != 0;
+    if (ImGui::Checkbox("Trackpad Aim", &on)) {
+        tc.enabled = on ? 1 : 0;
+        tpa_reset(&ctx);
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Swipe a controller touchpad to aim like a mouse (DualSense / DualShock 4 touchpad,\n"
+                          "Steam Deck right pad). Pads Steam Input maps to the mouse use the Mouse settings.");
+    }
+    ImGui::SameLine();
+    if (ctx.num_pads > 0) {
+        ImGui::TextDisabled("%d touchpad%s", ctx.num_pads, ctx.num_pads == 1 ? "" : "s");
+    } else {
+        ImGui::TextDisabled("no touchpad reported");
+    }
+    if (!on) return;
+    ImGui::Indent();
+    ImGui::SliderFloat("Trackpad Sens X", &tc.sens_x, 20.0f, 600.0f, "%.0f deg/pad");
+    ImGui::SliderFloat("Trackpad Sens Y", &tc.sens_y, 20.0f, 600.0f, "%.0f deg/pad");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Degrees turned per pad-height of swipe (slow swipes, before acceleration).");
+    ImGui::Checkbox("Trackpad Acceleration", &app.trackpad_accel_on);
+    if (app.trackpad_accel_on) {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
+        ImGui::SliderFloat("##tpaccel", &app.trackpad_accel_amount, 0.005f, 0.5f, "amount %.3f", ImGuiSliderFlags_Logarithmic);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Same curve as touch look: swipes slower than %.0f pad-heights/s stay 1:1,\n"
+                              "faster flicks turn further (capped at %.1fx).", TPA_ACCEL_THRESHOLD, TPA_ACCEL_MAX);
+        }
+    }
+    bool inertia = tc.inertia != 0;
+    if (ImGui::Checkbox("Trackball Inertia", &inertia)) tc.inertia = inertia ? 1 : 0;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Flick and let go: the view keeps rolling and slows with friction.\nTouch the pad to stop it.");
+    if (inertia) {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
+        ImGui::SliderFloat("##tpfriction", &tc.friction, 0.5f, 10.0f, "friction %.1f/s");
+    }
+    const char* area_names[] = {"Whole pad", "Right half"};
+    int area = static_cast<int>(tc.single_pad_area);
+    if (ImGui::Combo("Aim Area (DualSense / DS4)", &area, area_names, TPA_AREA_COUNT)) {
+        tc.single_pad_area = static_cast<tpa_area_t>(area);
+        tpa_reset(&ctx);
+    }
+    const char* pad_names[] = {"Right pad", "Left pad"};
+    int pad = static_cast<int>(tc.multi_pad);
+    if (ImGui::Combo("Aim Pad (Steam Deck)", &pad, pad_names, TPA_PAD_COUNT)) {
+        tc.multi_pad = static_cast<tpa_pad_pick_t>(pad);
+        tpa_reset(&ctx);
+    }
+    ImGui::TextDisabled("now %.2fx @ %.1f pads/s%s", ctx.out.gain, ctx.out.speed, ctx.out.rolling ? "  (rolling)" : "");
+    ImGui::Unindent();
 }
 
 static void draw_gyro_axis_invert_toggles(wa_gyro_cfg_t& gc) {
@@ -1936,6 +2015,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
             }
 
+            draw_trackpad_settings(app);
+
             // Gyro Aim (mode + settings, synced directly with Weighty Aim GyroWiki pipeline)
             if (app.ui_scroll_to == "gyro") ImGui::SetScrollHereY(0.0f);
             ImGui::SeparatorText("Gyro Aim");
@@ -2193,6 +2274,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         if (ImGui::BeginTabItem("Free-Aim", nullptr, tab_flags(3))) {
             auto& fc = app.fa_bank.cfg;
             ImGui::Checkbox("Force Original Aim (Free-Aim Off)", &app.fa_force_original_aim);
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("On by default: aiming is the original/standard aim and free-aim is bypassed\n"
+                                  "(settings below are kept). Press L1 / LB in play to toggle it.");
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("(L1 toggles)");
 
             if (ImGui::BeginCombo("Preset", fa_preset_name(fc.preset))) {
                 for (int i = 0; i < FA_PRESET_COUNT; ++i) {

@@ -70,6 +70,7 @@ Every frame, `fa_step()` runs in this exact order:
     - `fa_compute_viewmodel_offset()` — ADS barrel alignment & weapon angular offset (approximate; uses `ads_height`).
     - `fa_compute_ads_sight_pose()` — exact ADS sight alignment: puts the weapon's sight line on the ray through the drifted reticle (pass `tan(vm_fov/2)/tan(world_fov/2)` when the viewmodel has its own FOV), so the sights stay on the reticle and the reticle is never covered by the iron sights. Draw the reticle after the viewmodel.
     - `force_original_aim` — global 1:1 bypass returning unmodded camera delta, zero reticle offset, and zero sway/spring without mutating saved settings.
+    - `fa_toggle_button_step()` — rising-edge button toggle for `force_original_aim` (the sandbox binds it to L1 / LB, default ON, with a HUD toast); presses begun in menus never toggle.
 
 ### 2.1 Jerk-Free Catch-Up Math (C1-Continuous, Zero Overshoot)
 

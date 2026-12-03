@@ -615,6 +615,18 @@ SandboxSettings SandboxApp::capture_settings() const {
         s.touch_edge_turn       = la.edge_turn;
         s.touch_edge_rate       = la.edge_rate_deg;
     }
+    {
+        const tpa_cfg_t& tc = input.trackpad().cfg;
+        s.trackpad_aim          = tc.enabled != 0;
+        s.trackpad_sens_x       = tc.sens_x;
+        s.trackpad_sens_y       = tc.sens_y;
+        s.trackpad_accel        = trackpad_accel_on;
+        s.trackpad_accel_amount = trackpad_accel_amount;
+        s.trackpad_inertia      = tc.inertia != 0;
+        s.trackpad_friction     = tc.friction;
+        s.trackpad_area         = static_cast<int>(tc.single_pad_area);
+        s.trackpad_pad          = static_cast<int>(tc.multi_pad);
+    }
 
     s.wa_curve                  = static_cast<int>(wa_player.stick_cfg.curve);
     s.wa_inner_deadzone         = wa_player.stick_cfg.inner_deadzone;
@@ -653,6 +665,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.qm_preset       = static_cast<int>(qm_preset);
     s.physics_tick_hz = physics_tick_hz;
     s.fa_preset       = static_cast<int>(fa_bank.cfg.preset);
+    s.fa_force_original_aim = fa_force_original_aim;
 
     s.fpv_audio_volume = fpv.audio_volume;
     s.fpv_audio_muted  = fpv.audio_muted;
@@ -767,6 +780,19 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
         la.edge_rate_deg = s.touch_edge_rate;
         touch.set_look_accel(la);
     }
+    {
+        tpa_cfg_t& tc        = input.trackpad().cfg;
+        tc.enabled           = s.trackpad_aim ? 1 : 0;
+        tc.sens_x            = std::clamp(s.trackpad_sens_x, 20.0f, 600.0f);
+        tc.sens_y            = std::clamp(s.trackpad_sens_y, 20.0f, 600.0f);
+        trackpad_accel_on     = s.trackpad_accel;
+        trackpad_accel_amount = std::clamp(s.trackpad_accel_amount, 0.005f, 0.5f);
+        tc.accel.accel       = trackpad_accel_on ? trackpad_accel_amount : 0.0f;
+        tc.inertia           = s.trackpad_inertia ? 1 : 0;
+        tc.friction          = std::clamp(s.trackpad_friction, 0.5f, 10.0f);
+        tc.single_pad_area   = static_cast<tpa_area_t>(std::clamp(s.trackpad_area, 0, TPA_AREA_COUNT - 1));
+        tc.multi_pad         = static_cast<tpa_pad_pick_t>(std::clamp(s.trackpad_pad, 0, TPA_PAD_COUNT - 1));
+    }
 
     wa_select_curve(&wa_player.stick_cfg, static_cast<wa_curve_t>(std::clamp(s.wa_curve, 0, WA_CURVE_COUNT - 1)));
     wa_player.stick_cfg.inner_deadzone = std::clamp(s.wa_inner_deadzone, 0.0f, 0.40f);
@@ -810,6 +836,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
     fa_profile_apply_preset(&fa_bank, static_cast<fa_preset_t>(std::clamp(s.fa_preset, 0, FA_PRESET_COUNT - 1)));
+    fa_force_original_aim = s.fa_force_original_aim;
 
     fpv.set_audio_volume(s.fpv_audio_volume);
     fpv.set_muted(s.fpv_audio_muted);
@@ -934,7 +961,6 @@ void SandboxApp::reset_all_defaults() {
     apply_sandbox_wa_defaults(wa_player.stick_cfg);
     apply_sandbox_gyro_defaults(wa_player.gyro_cfg);
     wa_force_original_aim = false;
-    fa_force_original_aim = false;
     fa_profile_bank_init(&fa_bank);
     fa_profile_apply_preset(&fa_bank, FA_PRESET_WEIGHTY);
     fa_reset_state(&fa_state);
@@ -1867,6 +1893,36 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     InputFrame in = input.sample(routing.allow_kbm, routing.allow_gamepad);
     input.consume_mouse_delta();
 
+    // Controller trackpad aim (mods/trackpad-aim): relative "trackpad as mouse" look in degrees, merged with
+    // touch look below. While a finger is on a pad (or a trackball flick is coasting), OS-mouse motion is
+    // dropped so a pad the OS ALSO drives as a pointer (Linux hid-playstation, Deck lizard mode) never
+    // double-applies. Pads Steam Input maps to the mouse are not reported by SDL, so they use the mouse path.
+    {
+        tpa_cfg_t& tcfg = input.trackpad().cfg;
+        tcfg.accel.accel = trackpad_accel_on ? trackpad_accel_amount : 0.0f;
+        const tpa_output_t* tp = tpa_update(&input.trackpad(), dt);
+        if (tcfg.enabled && (tp->any_down || tp->rolling)) {
+            in.mouse_dx = 0.0f;
+            in.mouse_dy = 0.0f;
+        }
+        const bool use_tp = routing.allow_gamepad && !fpv_mode;
+        last_trackpad_deg[0] = use_tp ? tp->dx : 0.0f;
+        last_trackpad_deg[1] = use_tp ? tp->dy : 0.0f;
+    }
+
+    // L1 (left shoulder) toggles free-aim Force Original Aim in play, with a HUD toast. Reads the raw button so
+    // a press begun in a menu never toggles on resume; skipped while L1 is bound as the Gyro Button.
+    {
+        const bool l1_free = static_cast<GyroButton>(wa_gyro_button) != GyroButton::LeftShoulder;
+        int force = fa_force_original_aim ? 1 : 0;
+        if (fa_toggle_button_step(&fa_toggle_btn, input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) ? 1 : 0,
+                                  (routing.allow_gamepad && !fpv_mode && l1_free) ? 1 : 0, &force)) {
+            fa_force_original_aim = force != 0;
+            fa_toggle_toast_timer = 1.6f;
+        }
+        fa_toggle_toast_timer = std::max(0.0f, fa_toggle_toast_timer - dt);
+    }
+
     // Merge touch overlay gameplay inputs cleanly (same gating as direct screen interaction)
     const bool allow_touch_gameplay = touch_controls_enabled && routing.allow_kbm;
     float touch_look_dx = 0.0f;
@@ -1905,6 +1961,10 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             touch_rc_active          = true;
         }
     }
+
+    // Trackpad look rides the touch-look path (degrees, zoom-scaled, fed to free-aim as pointer input)
+    touch_look_dx += last_trackpad_deg[0];
+    touch_look_dy += last_trackpad_deg[1];
 
     // Handle ADS toggle mode uniformly for both RMB, touch ADS, and controller L2 rising edges
     if (should_toggle_ads(ads_toggle_mode, fpv_mode, routing, in.kbm_ads_pressed, in.gp_ads_pressed)) {

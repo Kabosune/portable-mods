@@ -549,7 +549,24 @@ static void test_ads_sight_pose(void) {
     CHECK(ok, "ADS sight pose: rear and front sight project exactly onto the drifted reticle (up/down/side), hip pose unchanged");
 }
 
+static void test_force_original_toggle_button(void) {
+    fa_toggle_button_t btn = {0};
+    int force = 1; /* Sandbox default: Force Original Aim ON */
+    CHECK(fa_toggle_button_step(&btn, 0, 1, &force) == 0 && force == 1, "Toggle: idle does nothing");
+    CHECK(fa_toggle_button_step(&btn, 1, 1, &force) == 1 && force == 0, "Toggle: press turns Force Original Aim off");
+    CHECK(fa_toggle_button_step(&btn, 1, 1, &force) == 0 && force == 0, "Toggle: holding does not repeat");
+    CHECK(fa_toggle_button_step(&btn, 0, 1, &force) == 0 && force == 0, "Toggle: release does nothing");
+    CHECK(fa_toggle_button_step(&btn, 1, 1, &force) == 1 && force == 1, "Toggle: next press turns it back on");
+    fa_toggle_button_step(&btn, 0, 1, &force);
+    CHECK(fa_toggle_button_step(&btn, 1, 0, &force) == 0 && force == 1, "Toggle: press in menus ignored");
+    CHECK(fa_toggle_button_step(&btn, 1, 1, &force) == 0 && force == 1, "Toggle: menu press still held on resume ignored");
+    fa_toggle_button_step(&btn, 0, 1, &force);
+    CHECK(fa_toggle_button_step(&btn, 1, 1, NULL) == 0 && fa_toggle_button_step(NULL, 1, 1, &force) == 0,
+          "Toggle: NULL safe");
+}
+
 int main(void) {
+    test_force_original_toggle_button();
     test_ads_sight_pose();
     test_presets_and_force_original();
     test_ellipse_conservation_drag_and_edge_overflow();

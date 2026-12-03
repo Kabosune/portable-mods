@@ -153,6 +153,8 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/weighty-aim/core/weighty_aim.c"
   "${MODS_DIR}/free-aim/core/free_aim.c"
   "${MODS_DIR}/touch-controls/core/touch_controls.c"
+  "${MODS_DIR}/touch-controls/core/tc_look_accel.c"
+  "${MODS_DIR}/trackpad-aim/core/trackpad_aim.c"
   "${MODS_DIR}/aim-analytics/core/aim_analytics.c"
 )
 target_include_directories(portable_mod_cores PUBLIC
@@ -160,6 +162,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/weighty-aim/core"
   "${MODS_DIR}/free-aim/core"
   "${MODS_DIR}/touch-controls/core"
+  "${MODS_DIR}/trackpad-aim/core"
   "${MODS_DIR}/zoom-sens/core"
   "${MODS_DIR}/aim-analytics/core"
 )

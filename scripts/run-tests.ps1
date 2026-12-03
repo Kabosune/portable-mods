@@ -85,9 +85,22 @@ $tests = @(
         Name    = 'test_touch_controls'
         Sources = @(
             (Join-Path $RepoRoot 'mods\touch-controls\core\touch_controls.c'),
+            (Join-Path $RepoRoot 'mods\touch-controls\core\tc_look_accel.c'),
             (Join-Path $RepoRoot 'mods\touch-controls\core\test_touch_controls.c')
         )
         Include = (Join-Path $RepoRoot 'mods\touch-controls\core')
+    },
+    @{
+        Name    = 'test_trackpad_aim'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\trackpad-aim\core\trackpad_aim.c'),
+            (Join-Path $RepoRoot 'mods\touch-controls\core\tc_look_accel.c'),
+            (Join-Path $RepoRoot 'mods\trackpad-aim\core\test_trackpad_aim.c')
+        )
+        Include = @(
+            (Join-Path $RepoRoot 'mods\trackpad-aim\core'),
+            (Join-Path $RepoRoot 'mods\touch-controls\core')
+        )
     },
     @{
         Name    = 'test_zoom_sens'
@@ -111,17 +124,19 @@ try {
     foreach ($t in $tests) {
         $exePath = Join-Path $TempDir ($t.Name + '.exe')
         Write-Host "`n=== Building $($t.Name) ==="
+        $incGnu  = @($t.Include | ForEach-Object { "-I$_" })
+        $incMsvc = @($t.Include | ForEach-Object { "/I$_" })
 
         if ($compiler.Kind -eq 'gnu') {
-            $args = @('-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', "-I$($t.Include)") + $t.Sources + @('-lm', '-o', $exePath)
+            $args = @('-std=c11', '-O2', '-Wall', '-Wextra', '-Werror') + $incGnu + $t.Sources + @('-lm', '-o', $exePath)
             & $compiler.Path @args
         } elseif ($compiler.Kind -eq 'zig') {
-            $args = @('cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', "-I$($t.Include)") + $t.Sources + @('-lm', '-o', $exePath)
+            $args = @('cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror') + $incGnu + $t.Sources + @('-lm', '-o', $exePath)
             & $compiler.Path @args
         } else {
             $objDir = (Join-Path $TempDir $t.Name) + '\'
             New-Item -ItemType Directory -Path $objDir -Force | Out-Null
-            $args = @('/nologo', '/std:c11', '/O2', '/W4', '/WX', "/I$($t.Include)", "/Fo$objDir", "/Fe$exePath") + $t.Sources
+            $args = @('/nologo', '/std:c11', '/O2', '/W4', '/WX') + $incMsvc + @("/Fo$objDir", "/Fe$exePath") + $t.Sources
             & $compiler.Path @args
         }
 

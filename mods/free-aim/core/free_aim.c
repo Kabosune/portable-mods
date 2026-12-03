@@ -359,6 +359,19 @@ void fa_profile_on_load_refresh_builtin(fa_profile_bank_t* bank) {
     }
 }
 
+int fa_toggle_button_step(fa_toggle_button_t* btn, int held, int enabled, int* force_original_aim) {
+    if (!btn) {
+        return 0;
+    }
+    const int pressed = held && !btn->prev_held;
+    btn->prev_held    = held ? 1 : 0;
+    if (!pressed || !enabled || !force_original_aim) {
+        return 0;
+    }
+    *force_original_aim = !*force_original_aim;
+    return 1;
+}
+
 float fa_fov_scale(float fov_deg, float ref_fov_deg) {
     float f = fa_clampf(fa_finite_or(fov_deg, 60.0f), 1.0f, 175.0f);
     float r = fa_clampf(fa_finite_or(ref_fov_deg, 60.0f), 1.0f, 175.0f);

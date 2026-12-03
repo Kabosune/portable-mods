@@ -53,7 +53,7 @@ struct CliOptions {
     int         dummy_per_row = 0;          // 1..3
     std::string weapon;                     // auto | battle | sniper
     bool        ads_hold      = false;      // hold ADS (scripted captures)
-    bool        force_original_aim = false; // free-aim Force Original Aim (ADS-without-free-aim captures)
+    int         force_original_aim = -1;    // free-aim Force Original Aim: -1 keep (default ON), 0 / 1 force
     int         dummy_seed    = -1;
     std::string range_bot;                  // head | body | drill | discs (scripted aim + fire for captures)
     int         range_bot_shots = -1;       // --range-bot-shots N: stop the scripted bot after N shots
@@ -122,7 +122,8 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--dummy-per-row") o.dummy_per_row = std::atoi(next().c_str());
         else if (a == "--weapon")        o.weapon = next();
         else if (a == "--ads-hold")      o.ads_hold = true;
-        else if (a == "--force-original-aim") o.force_original_aim = true;
+        else if (a == "--force-original-aim") o.force_original_aim = 1;
+        else if (a == "--no-force-original-aim") o.force_original_aim = 0; // free-aim live (default is ON)
         else if (a == "--range-bot")     o.range_bot = next();
         else if (a == "--range-bot-shots") o.range_bot_shots = std::atoi(next().c_str());
         else if (a == "--disc-launchers") o.disc_launchers = next();
@@ -483,7 +484,7 @@ int main(int argc, char** argv) {
     else if (cli.weapon == "shotgun") app.select_weapon(sb::WeaponId::Shotgun);
     else if (cli.weapon == "auto")    app.select_weapon(sb::WeaponId::AutoRifle);
     app.force_ads_hold = cli.ads_hold;
-    if (cli.force_original_aim) app.fa_force_original_aim = true;
+    if (cli.force_original_aim >= 0) app.fa_force_original_aim = cli.force_original_aim != 0;
     if (!cli.dummy.empty() || !cli.dummy_pattern.empty() || cli.dummy_dist > 0 || cli.dummy_seed >= 0 ||
         !cli.dummy_rows.empty() || cli.dummy_per_row > 0) {
         app.reset_dummy();

@@ -74,7 +74,9 @@ Capture headless/automated visual verification screenshots:
 | `Mouse` | Look (`free-aim` + camera) | Pointer (when overlay/UI unlocked) |
 | `Space` / `Gamepad South` | Jump / Auto-Bhop / Wall-Bounce | — |
 | `Ctrl` / `C` / `Gamepad East` | Crouch / Crouch-Slide | — |
-| `Left Shift` / `LB` | Dash (Deadlock / Custom) | — |
+| `Left Shift` / `L3` | Dash (Deadlock / Custom) | — |
+| `LB` / `L1` | Toggle free-aim **Force Original Aim** (default ON; HUD toast shows the new state; skipped if L1 is the Gyro Button) | — |
+| Controller touchpad | Trackpad aim (`mods/trackpad-aim`): DualSense / DS4 touchpad, Steam Deck right pad, relative like a mouse | — |
 | `LMB` / `R2` | Fire hitscan (Auto Rifle full-auto, Battle Rifle / Sniper / Pump Shotgun semi) | — |
 | `RMB` / `L2` | Aim Down Sights (ADS; true optical zoom + automatic focal-length zoom sens) | — |
 | `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles) | — |
@@ -115,7 +117,7 @@ Capture headless/automated visual verification screenshots:
 - `--dummy-rows 10,25,50` / `--dummy-per-row 1..3` / `--dummy-dist 10|25|50` — Which rows have dummies, how many per row (`--dummy-dist` = that single row)
 - `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected
 - `--ads-hold` — Hold ADS for the whole run (scripted ADS / scope captures)
-- `--force-original-aim` — Start with free-aim's Force Original Aim on (ADS still works: the sandbox owns ADS)
+- `--force-original-aim` / `--no-force-original-aim` — Force free-aim's Force Original Aim on / off for this run (default ON; use `--no-force-original-aim` for free-aim captures; ADS still works: the sandbox owns ADS)
 - `--drill grid|track|ladder` — Auto-start an Aim Drill (with `--drill-difficulty easy|standard|hard`, `--drill-duration <s>`, `--drill-seed <N>`)
 - `--range-bot head|body|drill|discs` — Scripted aim + fire at the dummy's head/chest, at drill targets, or at airborne clay discs (for repeatable smoke captures; CSV rows are tagged `input_device=bot`)
 - `--range-bot-shots <N>` — Stop the scripted range bot after N shots (e.g. `1` to watch a full sniper bolt cycle and its ready cue; `0` = track without firing)

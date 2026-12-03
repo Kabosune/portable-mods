@@ -104,6 +104,7 @@ void InputManager::clear_transient_state() {
     prev_fire_         = false;
     prev_kbm_ads_      = false;
     prev_gp_ads_       = false;
+    tpa_reset(&trackpad_);
 }
 
 void InputManager::scan_existing_gamepads() {
@@ -137,8 +138,13 @@ void InputManager::try_open_gamepad(SDL_JoystickID id) {
     sensor_.available = has_gyro_ ? 1 : 0;
     last_raw_right_stick_[0] = 0.0f;
     last_raw_right_stick_[1] = 0.0f;
-    SDL_Log("[input] Gamepad connected: %s (gyro=%s, accel=%s)",
-            gamepad_name_.c_str(), has_gyro_ ? "yes" : "no", has_accel_ ? "yes" : "no");
+
+    // Touchpads: one wide pad on PlayStation pads, two square pads on Steam Deck (0 = left, 1 = right).
+    // Pads Steam Input maps to the mouse are not reported here (the mouse path handles them).
+    const int pads = std::max(0, SDL_GetNumGamepadTouchpads(gp));
+    tpa_set_device(&trackpad_, pads, pads == 1 ? TPA_ASPECT_DUALSHOCK : TPA_ASPECT_SQUARE);
+    SDL_Log("[input] Gamepad connected: %s (gyro=%s, accel=%s, touchpads=%d)",
+            gamepad_name_.c_str(), has_gyro_ ? "yes" : "no", has_accel_ ? "yes" : "no", pads);
 }
 
 void InputManager::close_gamepad() {
@@ -152,6 +158,7 @@ void InputManager::close_gamepad() {
         has_accel_  = false;
         sensor_     = {};
         sensor_.available = has_dev_gyro_ ? 1 : 0;
+        tpa_set_device(&trackpad_, 0, 0.0f);
         last_raw_right_stick_[0] = 0.0f;
         last_raw_right_stick_[1] = 0.0f;
     }
@@ -206,6 +213,16 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
         if (e.button.which != SDL_TOUCH_MOUSEID) {
             if (e.button.button == SDL_BUTTON_LEFT)  lmb_held_ = false;
             if (e.button.button == SDL_BUTTON_RIGHT) rmb_held_ = false;
+        }
+        break;
+    case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+    case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+    case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+        if (gamepad_ && e.gtouchpad.which == gamepad_id_) {
+            const tpa_phase_t phase = e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN ? TPA_DOWN
+                                    : e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP   ? TPA_UP
+                                                                                : TPA_MOVE;
+            tpa_touch(&trackpad_, e.gtouchpad.touchpad, e.gtouchpad.finger, phase, e.gtouchpad.x, e.gtouchpad.y);
         }
         break;
     case SDL_EVENT_SENSOR_UPDATE:
@@ -335,7 +352,8 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
 
             jump_now   = jump_now   || out.gp_south;
             crouch_now = crouch_now || out.gp_east || SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
-            dash_now   = dash_now   || out.gp_lb || SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_LEFT_STICK);
+            // Dash on L3 only: L1 toggles free-aim Force Original Aim (SandboxApp)
+            dash_now   = dash_now   || SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_LEFT_STICK);
             fire_now   = fire_now   || (out.right_trigger > 0.45f);
         }
     }

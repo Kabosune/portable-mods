@@ -218,6 +218,18 @@ void fa_step(
     int               force_original_aim,
     fa_output_t*      out);
 
+/*
+ * Force Original Aim button toggle (e.g. bound to L1 / LB). Feed the raw button state every frame:
+ * a rising edge while `enabled` (normal gameplay) flips *force_original_aim and returns 1 so the
+ * host can show a toast; otherwise returns 0. Presses that begin while !enabled (menus, UI
+ * navigation) never toggle, even if still held once gameplay resumes.
+ */
+typedef struct fa_toggle_button {
+    int prev_held;
+} fa_toggle_button_t;
+
+int fa_toggle_button_step(fa_toggle_button_t* btn, int held, int enabled, int* force_original_aim);
+
 /* FOV scaling helper: tan(fov/2) / tan(ref_fov/2) */
 float fa_fov_scale(float fov_deg, float ref_fov_deg);
 

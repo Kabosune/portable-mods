@@ -873,6 +873,14 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
     src.qm_preset                = static_cast<int>(QM_PRESET_QUAKE_CPMA);
     src.physics_tick_hz          = 240;
     src.fa_preset                = static_cast<int>(FA_PRESET_ARCADE);
+    src.fa_force_original_aim    = false; // default is ON
+    src.trackpad_aim             = false;
+    src.trackpad_sens_x          = 210.0f;
+    src.trackpad_sens_y          = 95.0f;
+    src.trackpad_inertia         = true;
+    src.trackpad_friction        = 5.5f;
+    src.trackpad_area            = static_cast<int>(TPA_AREA_RIGHT_HALF);
+    src.trackpad_pad             = static_cast<int>(TPA_PAD_LEFT);
     src.fpv_audio_volume         = 0.42f;
     src.fpv_audio_muted          = true;
     src.reticle_style             = static_cast<int>(sb::ReticleStyle::CircleDot);
@@ -927,6 +935,14 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
           dst.qm_preset == src.qm_preset &&
           dst.physics_tick_hz == src.physics_tick_hz &&
           dst.fa_preset == src.fa_preset &&
+          dst.fa_force_original_aim == src.fa_force_original_aim &&
+          dst.trackpad_aim == src.trackpad_aim &&
+          std::fabs(dst.trackpad_sens_x - src.trackpad_sens_x) < 0.01f &&
+          std::fabs(dst.trackpad_sens_y - src.trackpad_sens_y) < 0.01f &&
+          dst.trackpad_inertia == src.trackpad_inertia &&
+          std::fabs(dst.trackpad_friction - src.trackpad_friction) < 1e-3f &&
+          dst.trackpad_area == src.trackpad_area &&
+          dst.trackpad_pad == src.trackpad_pad &&
           std::fabs(dst.fpv_audio_volume - src.fpv_audio_volume) < 1e-4f &&
           dst.fpv_audio_muted == src.fpv_audio_muted &&
           dst.reticle_style == src.reticle_style &&

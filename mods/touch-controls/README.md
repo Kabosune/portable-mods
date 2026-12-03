@@ -2,7 +2,7 @@
 
 Game-agnostic, renderer-agnostic mobile touch controls for **[GAME]** (**[ENGINE / MOD SETUP]** — e.g. SDL3 on Android, C/C++ decomp, source port, Rust recomp, Unity/BepInEx, or Unreal/UE4SS).
 
-- Portable pure-C11 core: [`core/touch_controls.h`](core/touch_controls.h) and [`core/touch_controls.c`](core/touch_controls.c) (zero OS, SDL, Android, or graphics dependencies; C++20-callable via `extern "C"`).
+- Portable pure-C11 core: [`core/touch_controls.h`](core/touch_controls.h) and [`core/touch_controls.c`](core/touch_controls.c) (zero OS, SDL, Android, or graphics dependencies; C++20-callable via `extern "C"`). Also compile [`core/tc_look_accel.c`](core/tc_look_accel.c): the look-acceleration curve and delta smoother, shared with `mods/trackpad-aim`.
 - Unit tests: [`core/test_touch_controls.c`](core/test_touch_controls.c) (18 suites, run by [`scripts/run-tests.ps1`](../../scripts/run-tests.ps1)).
 - Designed to drive the other mods directly: stick outputs feed [`quake-movement`](../quake-movement/PORTING.md) wish-move input, `look_dx` / `look_dy` feed camera look, [`weighty-aim`](../weighty-aim/PORTING.md), or [`free-aim`](../free-aim/PORTING.md), and the `FPV_MODE_2` sticks feed [`fpv-drone`](../fpv-drone/PORTING.md) RC channels.
 

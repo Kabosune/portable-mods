@@ -4,6 +4,7 @@
  */
 
 #include "touch_controls.h"
+#include "tc_look_accel.h"
 
 #include <math.h>
 #include <string.h>
@@ -973,39 +974,16 @@ static float tc_look_edge_depth(const tc_ctx_t* ctx, float x, int* out_dir) {
     return tc_clampf(1.0f - d / w, 0.0f, 1.0f);
 }
 
-/* One low-pass step of finger speed (ss/s) from `travel` ss units over dt seconds. tau <= 0 gives
- * the raw per-frame speed (may be +INF on a tiny dt). With tau > 0 the update is
- * v += (1 - e^(-dt/tau)) * (travel/dt - v), evaluated without dividing by a tiny dt. */
-static float tc_look_speed_step(float v, float travel, float dt, float tau) {
-    if (!isfinite(v)) {
-        v = 0.0f;
-    }
-    if (!(tau > 0.0f)) {
-        return travel / dt;
-    }
-    const float x = dt / tau;
-    float       a, k; /* a = 1 - e^-x, k = a / dt */
-    if (x < 1e-3f) {
-        a = x * (1.0f - 0.5f * x);
-        k = (1.0f - 0.5f * x) / tau;
-    } else {
-        a = 1.0f - expf(-x);
-        k = a / dt;
-    }
-    const float nv = v * (1.0f - a) + travel * k;
-    return isfinite(nv) ? nv : 0.0f;
-}
-
-static float tc_look_accel_gain(const tc_look_cfg_t* lk, float speed) {
-    if (!isfinite(speed)) {
-        return lk->accel_max;
-    }
-    const float over = speed - lk->accel_threshold;
-    if (!(over > 0.0f)) {
-        return 1.0f;
-    }
-    const float g = 1.0f + lk->accel * powf(over, lk->accel_exponent);
-    return isfinite(g) ? tc_clampf(g, 1.0f, lk->accel_max) : lk->accel_max;
+/* Shared acceleration curve parameters (tc_look_accel.h) from the look config */
+static tc_accel_params_t tc_look_accel_params(const tc_look_cfg_t* lk) {
+    tc_accel_params_t p;
+    p.accel     = lk->accel;
+    p.accel_max = lk->accel_max;
+    p.threshold = lk->accel_threshold;
+    p.exponent  = lk->accel_exponent;
+    p.y_scale   = lk->accel_y_scale;
+    p.speed_tau = lk->accel_speed_tau;
+    return p;
 }
 
 static tc_claim_t tc_claim_new(tc_ctx_t* ctx, int slot, float x, float y) {
@@ -1333,29 +1311,11 @@ const tc_output_t* tc_update(tc_ctx_t* ctx, float dt_sec) {
     float ry = tc_finite_or(ctx->look_acc[1], 0.0f);
     ctx->look_acc[0] = 0.0f;
     ctx->look_acc[1] = 0.0f;
-    /* Acceleration. Finger speed is treated as constant within the frame, so the low-passed speed
-     * follows an exponential from v0 to v1; the applied gain is that curve's Simpson average
-     * (v0, midpoint, v1). This keeps total turn nearly identical at 30 / 60 / 144 Hz and when
-     * touch events arrive slower than frames. */
-    const float travel = tc_len2(rx, ry);
-    const float tau    = lk->accel_speed_tau;
-    const float v0     = ctx->look_speed;
-    ctx->look_speed    = tc_look_speed_step(v0, travel, dt_sec, tau);
-    float mult         = 1.0f;
-    if (lk->accel > 0.0f) {
-        if (tau > 0.0f) {
-            const float vm = tc_look_speed_step(v0, travel, dt_sec, 2.0f * tau); /* Value at dt / 2 */
-            mult           = (tc_look_accel_gain(lk, v0) + 4.0f * tc_look_accel_gain(lk, vm) +
-                              tc_look_accel_gain(lk, ctx->look_speed)) / 6.0f;
-            mult           = tc_clampf(mult, 1.0f, lk->accel_max);
-        } else {
-            mult = tc_look_accel_gain(lk, ctx->look_speed); /* Raw per-frame speed (legacy) */
-        }
-    }
-    if (!isfinite(ctx->look_speed)) {
-        ctx->look_speed = 0.0f; /* Raw-speed mode on a tiny dt: gain already saturated */
-    }
-    const float mult_y = 1.0f + (mult - 1.0f) * lk->accel_y_scale;
+    /* Acceleration (tc_look_accel.h): Simpson-averaged gain over the frame keeps total turn nearly
+     * identical at 30 / 60 / 144 Hz and when touch events arrive slower than frames. */
+    const tc_accel_params_t ap = tc_look_accel_params(lk);
+    float                   mult_y = 1.0f;
+    const float mult = tc_accel_step(&ap, &ctx->look_speed, tc_len2(rx, ry), dt_sec, &mult_y);
     float ox = rx * lk->sens_x * mult;
     float oy = ry * lk->sens_y * mult_y * (lk->invert_y ? -1.0f : 1.0f);
     out->look_speed = ctx->look_speed;
@@ -1371,22 +1331,11 @@ const tc_output_t* tc_update(tc_ctx_t* ctx, float dt_sec) {
             out->look_edge = dir;
         }
     }
-    /* Delta reservoir: each frame releases a time-constant fraction of the pending travel.
-     * Total travel is conserved exactly under any dt sequence and nothing divides by dt. */
-    ctx->look_smooth[0] += ox;
-    ctx->look_smooth[1] += oy;
-    float release = 1.0f;
-    if (lk->smoothing > 0.0f) {
-        release = 1.0f - expf(-dt_sec / lk->smoothing);
-    }
-    ox = ctx->look_smooth[0] * release;
-    oy = ctx->look_smooth[1] * release;
-    ctx->look_smooth[0] -= ox;
-    ctx->look_smooth[1] -= oy;
-    if (!isfinite(ctx->look_smooth[0]) || !isfinite(ctx->look_smooth[1]) || !isfinite(ox) || !isfinite(oy)) {
-        ctx->look_smooth[0] = ctx->look_smooth[1] = 0.0f;
-        ox = oy = 0.0f;
-    }
+    /* Delta reservoir smoothing: total travel is conserved exactly under any dt sequence */
+    float d[2] = {ox, oy};
+    tc_smooth_release(ctx->look_smooth, lk->smoothing, dt_sec, d);
+    ox = d[0];
+    oy = d[1];
     out->look_dx = ox;
     out->look_dy = oy;
 

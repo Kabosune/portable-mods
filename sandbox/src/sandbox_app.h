@@ -150,7 +150,14 @@ struct SandboxApp {
     fa_profile_bank_t fa_bank{};
     fa_state_t        fa_state{};
     fa_output_t       fa_out{};
-    bool              fa_force_original_aim = false;
+    bool              fa_force_original_aim = true;  // Default ON (saved); L1 toggles it in play
+    fa_toggle_button_t fa_toggle_btn{};               // L1 rising-edge tracker
+    float             fa_toggle_toast_timer = 0.0f;   // HUD toast after an L1 toggle (s)
+
+    // Controller trackpad aim (mods/trackpad-aim; live cfg in input.trackpad().cfg)
+    bool              trackpad_accel_on     = true;
+    float             trackpad_accel_amount = TPA_ACCEL_RECOMMENDED;
+    float             last_trackpad_deg[2]  = {0.0f, 0.0f};
     bool              fa_debug_ellipse      = false;
     bool              fa_scripted_look      = false;
     bool              fa_csv_logging        = false;
