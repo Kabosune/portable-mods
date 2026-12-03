@@ -194,7 +194,7 @@ struct SandboxSettings {
 // Rev 8: editable ADS weapon position offset (default Y = -6.5 cm for a much lower, clearer sight picture).
 // Rev 9: revert sniper bolt cadence back to 1.0 s (60 RPM).
 // Rev 10: hip-fire spread toggle (default OFF for single-shot weapons; Pump Shotgun keeps pellet cone).
-constexpr int kSandboxSettingsRevision = 10;
+constexpr int kSandboxSettingsRevision = 11;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

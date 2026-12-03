@@ -34,7 +34,7 @@ extern "C" {
 #define TPA_ASPECT_SQUARE    1.0f /* Steam Deck / Steam Controller pads */
 
 /* Recommended defaults (speeds in pad heights per second) */
-#define TPA_DEFAULT_SENS          120.0f /* Output units (deg) per pad height of travel */
+#define TPA_DEFAULT_SENS          100.0f /* Output units (deg) per pad height of travel */
 #define TPA_ACCEL_RECOMMENDED     0.04f  /* Gain per (pad-h/s above threshold)^exponent */
 #define TPA_ACCEL_THRESHOLD       3.0f   /* pad-h/s (~90-100 mm/s): slower swipes are exactly 1:1 */
 #define TPA_ACCEL_EXPONENT        1.5f
@@ -105,7 +105,7 @@ typedef struct tpa_ctx {
     tpa_output_t out;
 } tpa_ctx_t;
 
-void tpa_cfg_defaults(tpa_cfg_t* cfg); /* Enabled, 120/120, recommended accel, no inertia, whole pad, right pad */
+void tpa_cfg_defaults(tpa_cfg_t* cfg); /* Enabled, 100/100, recommended accel, no inertia, whole pad, right pad */
 void tpa_init(tpa_ctx_t* ctx);          /* Default cfg, no device */
 
 /* Device change: number of touchpads (0 = none) and the aim pad's physical width / height

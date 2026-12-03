@@ -425,6 +425,11 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         const int sn = static_cast<int>(WeaponId::Sniper);
         if (std::fabs(s.weapon_rpm[sn] - 75.0f) < 1e-3f) s.weapon_rpm[sn] = 60.0f;
     }
+    if (settings_rev < 11) {
+        // Trackpad aim default sensitivity 120 -> 100 deg per pad height
+        if (std::fabs(s.trackpad_sens_x - 120.0f) < 1e-3f) s.trackpad_sens_x = TPA_DEFAULT_SENS;
+        if (std::fabs(s.trackpad_sens_y - 120.0f) < 1e-3f) s.trackpad_sens_y = TPA_DEFAULT_SENS;
+    }
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a
     // non-Off mode keeps phone gyro on. (An ini that saved Off keeps everything off.)

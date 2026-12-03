@@ -1004,8 +1004,11 @@ static void draw_touch_look_accel(SandboxApp& app) {
 
 // Controller trackpad aim (mods/trackpad-aim): DualSense / DS4 touchpad, Steam Deck trackpads
 static void draw_trackpad_settings(SandboxApp& app) {
-    if (app.ui_scroll_to == "trackpad") ImGui::SetScrollHereY(0.0f);
-    if (!ImGui::CollapsingHeader("Controller Trackpad Aim (mods/trackpad-aim)", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (app.ui_scroll_to == "trackpad") {
+        ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+        ImGui::SetScrollHereY(0.0f);
+    }
+    if (!ImGui::CollapsingHeader("Controller Trackpad Aim (mods/trackpad-aim)")) return;
     tpa_ctx_t& ctx = app.input.trackpad();
     tpa_cfg_t& tc  = ctx.cfg;
     bool on = tc.enabled != 0;
@@ -2015,8 +2018,6 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
             }
 
-            draw_trackpad_settings(app);
-
             // Gyro Aim (mode + settings, synced directly with Weighty Aim GyroWiki pipeline)
             if (app.ui_scroll_to == "gyro") ImGui::SetScrollHereY(0.0f);
             ImGui::SeparatorText("Gyro Aim");
@@ -2265,6 +2266,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::CollapsingHeader("Gyro Aim (GyroWiki)", ImGuiTreeNodeFlags_DefaultOpen)) {
                 draw_gyro_settings(app);
             }
+
+            // Controller Trackpad Aim: last item in Weighty Aim, collapsed by default
+            draw_trackpad_settings(app);
             ImGui::EndTabItem();
         }
 

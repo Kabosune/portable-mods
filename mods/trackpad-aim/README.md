@@ -13,7 +13,7 @@ velocity acceleration as `touch-controls`' look pad and optional trackball inert
 
 ```c
 tpa_ctx_t tp;
-tpa_init(&tp);                                   /* defaults: on, 120 deg / pad height, accel on */
+tpa_init(&tp);                                   /* defaults: on, 100 deg / pad height, accel on */
 /* on gamepad open */
 int n = SDL_GetNumGamepadTouchpads(gp);
 tpa_set_device(&tp, n, n == 1 ? TPA_ASPECT_DUALSHOCK : TPA_ASPECT_SQUARE);
@@ -31,7 +31,7 @@ Feed `o->dx / o->dy` wherever mouse degrees go (after zoom-sens scaling, into fr
 | Field | Default | Notes |
 |---|---|---|
 | `enabled` | on | |
-| `sens_x` / `sens_y` | 120 | Output per pad height of swipe (x travel is scaled by the pad's aspect) |
+| `sens_x` / `sens_y` | 100 | Output per pad height of swipe (x travel is scaled by the pad's aspect) |
 | `accel` | `TPA_ACCEL_RECOMMENDED` (0.04), threshold 3 pad-h/s, cap 2.5x | Shared `tc_accel_params_t`; `accel = 0` is linear |
 | `inertia` / `friction` | off / 3 per s | Trackball: a flick keeps rolling and decays; touching the pad catches it |
 | `single_pad_area` | Whole pad | DualSense / DS4: `TPA_AREA_RIGHT_HALF` leaves the left half free |

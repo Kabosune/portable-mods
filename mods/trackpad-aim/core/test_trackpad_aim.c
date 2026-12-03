@@ -38,6 +38,7 @@ static void test_defaults_and_pad_pick(void) {
     CHECK(ctx.cfg.enabled == 1 && ctx.cfg.inertia == 0, "Defaults: enabled, no inertia");
     CHECK(ctx.cfg.single_pad_area == TPA_AREA_WHOLE && ctx.cfg.multi_pad == TPA_PAD_RIGHT, "Defaults: whole pad, right pad");
     CHECK(ctx.cfg.accel.accel > 0.0f, "Defaults: acceleration on");
+    CHECK(ctx.cfg.sens_x == 100.0f && ctx.cfg.sens_y == 100.0f, "Defaults: 100 deg per pad height on X and Y");
     CHECK(tpa_aim_pad(&ctx) == -1, "No device: no aim pad");
 
     tpa_set_device(&ctx, 1, 0.0f);
