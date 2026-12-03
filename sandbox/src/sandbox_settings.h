@@ -10,6 +10,18 @@
 
 namespace sb {
 
+// Default ADS viewmodel offset from the exact iron-sight line (meters: +X right, +Y up, +Z forward).
+// Lowering Y by 6.5 cm drops the receiver/sights cleanly below the reticle for an unobstructed sight picture.
+constexpr float kDefaultAdsVmOffsetX =  0.0f;
+constexpr float kDefaultAdsVmOffsetY = -0.065f;
+constexpr float kDefaultAdsVmOffsetZ =  0.0f;
+constexpr float kAdsVmOffsetMinX     = -0.15f;
+constexpr float kAdsVmOffsetMaxX     =  0.15f;
+constexpr float kAdsVmOffsetMinY     = -0.15f;
+constexpr float kAdsVmOffsetMaxY     =  0.10f;
+constexpr float kAdsVmOffsetMinZ     = -0.15f;
+constexpr float kAdsVmOffsetMaxZ     =  0.15f;
+
 // Serializable subset of sandbox preferences saved to plain-text INI (`sandbox_settings.ini`).
 struct SandboxSettings {
     // Weapon & Audio
@@ -23,6 +35,9 @@ struct SandboxSettings {
     bool  fullscreen           = true;   // desktop launches borderless fullscreen; F11 choice persists (no-op on Android)
     float base_world_fovy_deg  = 75.0f;
     float viewmodel_fovy_deg   = 54.0f;
+    float ads_vm_offset_x      = kDefaultAdsVmOffsetX; // ADS viewmodel Right/Left offset (m)
+    float ads_vm_offset_y      = kDefaultAdsVmOffsetY; // ADS viewmodel Up/Down offset (m)
+    float ads_vm_offset_z      = kDefaultAdsVmOffsetZ; // ADS viewmodel Forward/Back offset (m)
     float mouse_sens_deg_per_px = 0.11f; // degrees per mouse count (legacy key, still the source of truth)
     float mouse_dpi             = 800.0f;
     bool  mouse_invert_y        = false;
@@ -162,7 +177,8 @@ struct SandboxSettings {
 // Rev 5: shotgun damage per pellet 12 -> 16.8.
 // Rev 6: disc size 0.33 -> 0.36 m (~8-9% larger default).
 // Rev 7: full stick speed 210 -> 180 deg/s, gyro button mode Always On -> Toggle (ON, R1), sniper 60 -> 75 RPM (20% faster bolt).
-constexpr int kSandboxSettingsRevision = 7;
+// Rev 8: editable ADS weapon position offset (default Y = -6.5 cm for a much lower, clearer sight picture).
+constexpr int kSandboxSettingsRevision = 8;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

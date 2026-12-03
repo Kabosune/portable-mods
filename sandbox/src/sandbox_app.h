@@ -78,6 +78,8 @@ struct SandboxApp {
     float base_world_fovy_deg = 75.0f; // Vertical FOV (~107 deg horizontal at 16:9)
     float current_world_fovy  = 75.0f;
     float viewmodel_fovy_deg  = 54.0f;
+    // Editable ADS viewmodel position offset (meters: [0]=Right/Left, [1]=Up/Down, [2]=Forward/Back)
+    float ads_vm_offset[3]    = {kDefaultAdsVmOffsetX, kDefaultAdsVmOffsetY, kDefaultAdsVmOffsetZ};
     float cam_yaw_rad         = 0.0f;  // qm_physics convention: 0 = +Y, +CCW
     float cam_pitch_rad       = 0.0f;  // +up, clamped to [-89, +89] deg
 

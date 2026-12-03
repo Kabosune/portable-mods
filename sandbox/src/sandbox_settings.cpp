@@ -54,6 +54,9 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
     oss << "base_world_fovy_deg=" << s.base_world_fovy_deg << "\n";
     oss << "viewmodel_fovy_deg=" << s.viewmodel_fovy_deg << "\n";
+    oss << "ads_vm_offset_x=" << s.ads_vm_offset_x << "\n";
+    oss << "ads_vm_offset_y=" << s.ads_vm_offset_y << "\n";
+    oss << "ads_vm_offset_z=" << s.ads_vm_offset_z << "\n";
     oss << "mouse_sens_deg_per_px=" << s.mouse_sens_deg_per_px << "\n";
     oss << "show_hud=" << (s.show_hud ? 1 : 0) << "\n";
     oss << "ads_toggle_mode=" << (s.ads_toggle_mode ? 1 : 0) << "\n\n";
@@ -244,6 +247,9 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "fullscreen")                { s.fullscreen = parse_bool(val, s.fullscreen); parsed_keys++; }
         else if (key == "base_world_fovy_deg")       { s.base_world_fovy_deg = parse_float(val, s.base_world_fovy_deg, 50.0f, 110.0f); parsed_keys++; }
         else if (key == "viewmodel_fovy_deg")        { s.viewmodel_fovy_deg = parse_float(val, s.viewmodel_fovy_deg, 35.0f, 90.0f); parsed_keys++; }
+        else if (key == "ads_vm_offset_x")           { s.ads_vm_offset_x = parse_float(val, s.ads_vm_offset_x, kAdsVmOffsetMinX, kAdsVmOffsetMaxX); parsed_keys++; }
+        else if (key == "ads_vm_offset_y")           { s.ads_vm_offset_y = parse_float(val, s.ads_vm_offset_y, kAdsVmOffsetMinY, kAdsVmOffsetMaxY); parsed_keys++; }
+        else if (key == "ads_vm_offset_z")           { s.ads_vm_offset_z = parse_float(val, s.ads_vm_offset_z, kAdsVmOffsetMinZ, kAdsVmOffsetMaxZ); parsed_keys++; }
         else if (key == "mouse_sens_deg_per_px")     { s.mouse_sens_deg_per_px = parse_float(val, s.mouse_sens_deg_per_px, kMouseSensMin, kMouseSensMax); parsed_keys++; }
         else if (key == "show_hud")                  { s.show_hud = parse_bool(val, s.show_hud); parsed_keys++; }
         else if (key == "ads_toggle_mode")           { s.ads_toggle_mode = parse_bool(val, s.ads_toggle_mode); parsed_keys++; }

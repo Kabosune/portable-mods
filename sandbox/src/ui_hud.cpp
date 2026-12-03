@@ -1344,6 +1344,45 @@ static void draw_weapon_section(SandboxApp& app) {
         ImGui::TextDisabled("Hip spread %.1f deg -> %.1f ADS | recoil %.1f deg up, +/-%.2f side",
                             w.hip_spread_deg, w.ads_spread_deg, w.recoil_pitch_deg, w.recoil_yaw_deg);
     }
+
+    if (ImGui::TreeNodeEx("ADS Weapon Position", ImGuiTreeNodeFlags_DefaultOpen)) {
+        float off_x_cm = app.ads_vm_offset[0] * 100.0f;
+        float off_y_cm = app.ads_vm_offset[1] * 100.0f;
+        float off_z_cm = app.ads_vm_offset[2] * 100.0f;
+        if (ImGui::SliderFloat("ADS Right / Left", &off_x_cm,
+                               kAdsVmOffsetMinX * 100.0f, kAdsVmOffsetMaxX * 100.0f, "%+.1f cm",
+                               ImGuiSliderFlags_AlwaysClamp)) {
+            app.ads_vm_offset[0] = off_x_cm * 0.01f;
+        }
+        if (ImGui::SliderFloat("ADS Up / Down", &off_y_cm,
+                               kAdsVmOffsetMinY * 100.0f, kAdsVmOffsetMaxY * 100.0f, "%+.1f cm",
+                               ImGuiSliderFlags_AlwaysClamp)) {
+            app.ads_vm_offset[1] = off_y_cm * 0.01f;
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Vertical offset from the iron-sight line while aiming down sights.\n"
+                              "Default %.1f cm keeps the weapon low for a clear sight picture; 0.0 cm puts iron sights on the crosshair.",
+                              kDefaultAdsVmOffsetY * 100.0f);
+        }
+        if (ImGui::SliderFloat("ADS Forward / Back", &off_z_cm,
+                               kAdsVmOffsetMinZ * 100.0f, kAdsVmOffsetMaxZ * 100.0f, "%+.1f cm",
+                               ImGuiSliderFlags_AlwaysClamp)) {
+            app.ads_vm_offset[2] = off_z_cm * 0.01f;
+        }
+        if (ImGui::SmallButton("Reset ADS Position")) {
+            app.ads_vm_offset[0] = kDefaultAdsVmOffsetX;
+            app.ads_vm_offset[1] = kDefaultAdsVmOffsetY;
+            app.ads_vm_offset[2] = kDefaultAdsVmOffsetZ;
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Iron Sights (0 cm)")) {
+            app.ads_vm_offset[0] = 0.0f;
+            app.ads_vm_offset[1] = 0.0f;
+            app.ads_vm_offset[2] = 0.0f;
+        }
+        ImGui::TreePop();
+    }
+
     if (ImGui::SmallButton("Reset Weapon Stats")) {
         w = weapon_defaults(app.current_weapon);
         app.select_weapon(app.current_weapon);

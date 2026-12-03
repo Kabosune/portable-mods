@@ -583,6 +583,9 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.fullscreen               = fullscreen;
     s.base_world_fovy_deg      = base_world_fovy_deg;
     s.viewmodel_fovy_deg       = viewmodel_fovy_deg;
+    s.ads_vm_offset_x          = ads_vm_offset[0];
+    s.ads_vm_offset_y          = ads_vm_offset[1];
+    s.ads_vm_offset_z          = ads_vm_offset[2];
     s.mouse_sens_deg_per_px    = mouse_sens_deg_per_px;
     s.mouse_dpi                = mouse_dpi;
     s.mouse_invert_y           = mouse_invert_y;
@@ -730,6 +733,9 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     base_world_fovy_deg      = std::clamp(s.base_world_fovy_deg, 50.0f, 110.0f);
     current_world_fovy       = base_world_fovy_deg;
     viewmodel_fovy_deg       = std::clamp(s.viewmodel_fovy_deg, 35.0f, 90.0f);
+    ads_vm_offset[0]         = std::clamp(s.ads_vm_offset_x, kAdsVmOffsetMinX, kAdsVmOffsetMaxX);
+    ads_vm_offset[1]         = std::clamp(s.ads_vm_offset_y, kAdsVmOffsetMinY, kAdsVmOffsetMaxY);
+    ads_vm_offset[2]         = std::clamp(s.ads_vm_offset_z, kAdsVmOffsetMinZ, kAdsVmOffsetMaxZ);
     mouse_sens_deg_per_px    = std::clamp(s.mouse_sens_deg_per_px, kMouseSensMin, kMouseSensMax);
     mouse_dpi                = std::clamp(s.mouse_dpi, 50.0f, 32000.0f);
     mouse_invert_y           = s.mouse_invert_y;
@@ -2067,6 +2073,11 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         float rot_deg[2] = {0, 0};
         fa_compute_ads_sight_pose(fa_out.reticle_deg, vm_tan_scale, ads_amount, sight_local,
                                   -kViewmodelHipBase[2] - vw.sight_z, kViewmodelHipBase, pos_off, rot_deg);
+        // Apply editable ADS weapon position offset (+X right, +Y up, +Z forward -> -Z camera space),
+        // blended smoothly with ads_amount so hip pose stays untouched and sniper scope overlay stays clean.
+        pos_off[0] += ads_vm_offset[0] * ads_amount;
+        pos_off[1] += ads_vm_offset[1] * ads_amount;
+        pos_off[2] -= ads_vm_offset[2] * ads_amount;
 
         ViewmodelRenderParams vm{};
         vm.pos_offset_cam     = {pos_off[0], pos_off[1], pos_off[2]};
