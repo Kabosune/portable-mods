@@ -31,7 +31,7 @@ extern "C" {
 #define TC_MAX_STICKS     2  /* Index 0 = move / throttle stick, 1 = right / pitch-roll stick */
 #define TC_MAX_BUTTONS    16
 #define TC_LABEL_LEN      16
-#define TC_MAX_DRAW_ITEMS (TC_MAX_STICKS * 3 + TC_MAX_BUTTONS + 2)
+#define TC_MAX_DRAW_ITEMS (TC_MAX_STICKS * 4 + TC_MAX_BUTTONS + 2)
 
 typedef enum tc_preset {
     TC_PRESET_FPS_TWO_THUMB = 0, /* Floating move stick, look pad, drag-to-aim Fire, Jump, Crouch */
@@ -61,7 +61,8 @@ typedef enum tc_action {
     TC_ACTION_WEAPON_NEXT = 16, /* Cycle / next weapon */
     TC_ACTION_WEAPON_PREV = 17, /* Previous weapon */
     TC_ACTION_HUD_TOGGLE  = 18, /* Toggle / expand HUD overlays */
-    TC_ACTION_COUNT       = 19
+    TC_ACTION_GYRO_TOGGLE = 19, /* Gyro button / toggle pill */
+    TC_ACTION_COUNT       = 20
 } tc_action_t;
 
 typedef enum tc_touch_phase {
@@ -113,10 +114,12 @@ typedef struct tc_stick_cfg {
     float           curve;           /* Response exponent on post-deadzone magnitude (0.2..5, 1 = linear) */
     int             y_non_centering; /* 1 = Y holds its value on release (FPV Mode-2 throttle) */
     float           y_rest;          /* Initial / reset value of a non-centering Y axis (-1..1) */
-    float           ring_threshold;  /* Raw distance / radius that enters the outer ring (0 = off) */
-    tc_action_t     ring_action;     /* Action held while in the outer ring (e.g. Sprint) */
-    float           ring_min_y;      /* Ring entry needs direction y (unit vector, +up) >= this
-                                        (-1 = any direction, 0.25 = forward-ish for Sprint) */
+    float           ring_threshold;        /* Raw distance / radius that enters the outer ring (0 = off) */
+    tc_action_t     ring_action;           /* Action held while in the outer ring (e.g. Sprint) */
+    float           ring_min_y;            /* Ring entry needs direction y (unit vector, +up) >= this
+                                              (-1 = any direction, 0.25 = forward-ish for Sprint) */
+    float           sprint_lock_threshold; /* Upward distance / radius past upper rim that arms Sprint-Lock
+                                              on release (0 = off, e.g. 1.35 for CODM/PUBGM auto-sprint) */
 } tc_stick_cfg_t;
 
 /* Recommended look-acceleration curve (tc_look_cfg_defaults fills every field except `accel`,
@@ -170,8 +173,9 @@ typedef struct tc_button_cfg {
     float         half_w;     /* Rounded-rect half-width (ss units; ignored for circles) */
     float         corner;     /* Rounded-rect corner radius (ss units) */
     float         hit_scale;  /* Touch slop multiplier on the visual shape (1..2) */
-    int           drag_look;  /* 1 = dragging a finger that holds this button also aims */
-    float         drag_scale; /* Multiplier on look sensitivity for drag-to-aim (0..4) */
+    int           drag_look;        /* 1 = dragging a finger that holds this button also aims */
+    float         drag_scale;       /* Multiplier on look sensitivity for drag-to-aim (0..4) */
+    tc_action_t   secondary_action; /* Optional extra momentary action held with this button (e.g. ADS+Fire) */
     char          label[TC_LABEL_LEN];
 } tc_button_cfg_t;
 
@@ -194,12 +198,14 @@ typedef struct tc_settings {
 } tc_settings_t;
 
 typedef struct tc_stick_out {
-    float x, y;        /* Conditioned output [-1, 1] (+y up) */
-    float deflection;  /* Raw distance / radius before deadzone (may exceed 1) */
-    int   active;      /* 1 while a finger drives the stick */
-    int   in_ring;     /* 1 while past ring_threshold */
-    float anchor[2];   /* Current base center (normalized) */
-    float knob[2];     /* Current knob center (normalized, clamped to base radius) */
+    float x, y;              /* Conditioned output [-1, 1] (+y up) */
+    float deflection;        /* Raw distance / radius before deadzone (may exceed 1) */
+    int   active;            /* 1 while a finger drives the stick */
+    int   in_ring;           /* 1 while past ring_threshold (or sprint-locked) */
+    int   sprint_lock_armed; /* 1 while thumb is held inside the upper sprint-lock zone */
+    int   sprint_locked;     /* 1 while hands-free forward sprint-lock is latched */
+    float anchor[2];         /* Current base center (normalized) */
+    float knob[2];           /* Current knob center (normalized, clamped to base radius) */
 } tc_stick_out_t;
 
 typedef struct tc_output {
@@ -227,12 +233,14 @@ typedef struct tc_pointer {
 } tc_pointer_t;
 
 typedef struct tc_stick_state {
-    int   slot;           /* Owning pointer slot, -1 if idle */
-    float anchor[2];      /* Base center (normalized) */
-    float raw[2];         /* Finger offset from anchor (ss units, +y up) */
-    float y_grab;         /* Non-centering Y grab offset (ss units) */
-    float y_value;        /* Latched non-centering Y value */
-    int   ring_latched;   /* Outer-ring state with exit hysteresis */
+    int   slot;              /* Owning pointer slot, -1 if idle */
+    float anchor[2];         /* Base center (normalized) */
+    float raw[2];            /* Finger offset from anchor (ss units, +y up) */
+    float y_grab;            /* Non-centering Y grab offset (ss units) */
+    float y_value;           /* Latched non-centering Y value */
+    int   ring_latched;      /* Outer-ring state with exit hysteresis */
+    int   sprint_lock_armed; /* Finger currently in sprint-lock zone (will lock on release) */
+    int   sprint_locked;     /* Hands-free forward sprint latch active until next stick touch */
 } tc_stick_state_t;
 
 typedef struct tc_action_state {
@@ -274,7 +282,8 @@ typedef enum tc_draw_kind {
     TC_DRAW_STICK_RING = 1, /* Outer-ring threshold indicator (only when ring_threshold > 0) */
     TC_DRAW_STICK_KNOB = 2, /* Thumb knob */
     TC_DRAW_BUTTON     = 3,
-    TC_DRAW_TOUCH      = 4  /* Active look-pad finger marker */
+    TC_DRAW_TOUCH      = 4, /* Active look-pad finger marker */
+    TC_DRAW_STICK_LOCK = 5  /* Upper sprint-lock badge (visible while sprinting / armed / locked) */
 } tc_draw_kind_t;
 
 typedef struct tc_draw_item {
@@ -337,9 +346,12 @@ void       tc_reset_latched(tc_ctx_t* ctx); /* Clear toggles and return non-cent
  * dt_sec <= 0 or non-finite: zero look delta and edges, state preserved. */
 const tc_output_t* tc_update(tc_ctx_t* ctx, float dt_sec);
 
-int tc_action_held(const tc_ctx_t* ctx, tc_action_t action);
-int tc_action_pressed(const tc_ctx_t* ctx, tc_action_t action);
-int tc_action_released(const tc_ctx_t* ctx, tc_action_t action);
+int  tc_action_held(const tc_ctx_t* ctx, tc_action_t action);
+int  tc_action_pressed(const tc_ctx_t* ctx, tc_action_t action);
+int  tc_action_released(const tc_ctx_t* ctx, tc_action_t action);
+void tc_action_set_toggle(tc_ctx_t* ctx, tc_action_t action, int latched);
+int  tc_action_get_toggle(const tc_ctx_t* ctx, tc_action_t action);
+int  tc_set_action_behavior(tc_ctx_t* ctx, tc_action_t action, tc_behavior_t behavior);
 
 /* Read-only geometry query for any renderer. Returns the item count. */
 int tc_build_draw_list(const tc_ctx_t* ctx, tc_draw_list_t* out_list);

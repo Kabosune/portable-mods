@@ -80,13 +80,24 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
     const tc_preset_t preset = wanted_preset();
     tc_layout_preset(preset, &l);
 
-    // Sandbox-specific extra controls
+    // Sandbox-specific extra controls & mobile FPS QoL options
     if (preset == TC_PRESET_FPS_TWO_THUMB) {
         add_circle(l, kTouchActionDash, 0.675f, 0.86f, 0.065f, "Dash");
+        if (left_fire_button_) {
+            // Optional stationary left hipfire button clear of center sightline and move stick rest center
+            add_circle(l, TC_ACTION_FIRE, 0.09f, 0.34f, 0.072f, "Fire");
+        }
     } else if (preset == TC_PRESET_FPS_CLAW) {
         add_circle(l, kTouchActionDash, 0.70f, 0.24f, 0.06f, "Dash");
     } else if (preset == TC_PRESET_FPV_MODE_2) {
         add_rrect(l, kTouchActionFpvCam, 0.92f, 0.20f, 0.07f, 0.035f, "Cam");
+    }
+    if (!fpv_mode_) {
+        l.sticks[0].mode                  = floating_stick_ ? TC_STICK_FLOATING : TC_STICK_FIXED;
+        l.sticks[0].sprint_lock_threshold = auto_sprint_lock_ ? 1.35f : 0.0f;
+        if (show_gyro_pill_) {
+            add_rrect(l, TC_ACTION_GYRO_TOGGLE, 0.91f, 0.052f, 0.060f, 0.032f, gyro_pill_label_);
+        }
     }
     // Compact HUD expand/collapse toggle pill on the top utility bar
     add_rrect(l, TC_ACTION_HUD_TOGGLE, 0.553f, 0.052f, 0.060f, 0.032f, hud_expanded_ ? "HUD -" : "HUD +");
@@ -113,8 +124,16 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
     for (int i = 0; i < l.num_buttons && i < TC_MAX_BUTTONS; ++i) {
         tc_button_cfg_t& b = l.buttons[i];
 
-        // ADS is always momentary: SandboxApp applies hold vs toggle (ads_toggle_mode) itself
-        if (b.action == TC_ACTION_ALT_FIRE) b.behavior = TC_BEHAVIOR_MOMENTARY;
+        // Touch ADS mode (owned by mods/touch-controls): Toggle by default; Hold enables drag-to-aim
+        if (b.action == TC_ACTION_ALT_FIRE) {
+            b.behavior  = ads_toggle_ ? TC_BEHAVIOR_TOGGLE : TC_BEHAVIOR_MOMENTARY;
+            b.drag_look = ads_toggle_ ? 0 : 1;
+        }
+        // Right-side primary Fire button: drag-to-aim & optional 1-Tap ADS+Fire
+        if (b.action == TC_ACTION_FIRE && b.pos[0] > 0.5f) {
+            b.drag_look        = fire_drag_aim_ ? 1 : 0;
+            b.secondary_action = one_tap_ads_fire_ ? TC_ACTION_ALT_FIRE : TC_ACTION_NONE;
+        }
 
         // Compact 4-pill top utility bar: Reset | FPV/FPS | HUD +/- | Menu/Close
         if (b.action == TC_ACTION_RESET) {
@@ -243,6 +262,66 @@ void TouchInputAdapter::set_weapon_label(const char* short_name) {
     if (std::strcmp(weapon_label_, next_lbl) != 0) {
         std::snprintf(weapon_label_, sizeof(weapon_label_), "%s", next_lbl);
         refresh_layout(false); // Cosmetic rebuild: fingers stay down
+    }
+}
+
+void TouchInputAdapter::set_gyro_pill(bool visible, bool active, const char* label) {
+    char next_lbl[TC_LABEL_LEN];
+    std::snprintf(next_lbl, sizeof(next_lbl), "%s", (label && label[0]) ? label : "Gyro");
+    const bool changed = (show_gyro_pill_ != visible) || (gyro_pill_active_ != active) ||
+                         (std::strcmp(gyro_pill_label_, next_lbl) != 0);
+    if (changed) {
+        show_gyro_pill_   = visible;
+        gyro_pill_active_ = active;
+        std::snprintf(gyro_pill_label_, sizeof(gyro_pill_label_), "%s", next_lbl);
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::set_ads_toggle(bool toggle) {
+    if (ads_toggle_ != toggle) {
+        ads_toggle_ = toggle;
+        if (!toggle) tc_action_set_toggle(&ctx_, TC_ACTION_ALT_FIRE, 0);
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::clear_ads_toggle() {
+    tc_action_set_toggle(&ctx_, TC_ACTION_ALT_FIRE, 0);
+}
+
+void TouchInputAdapter::set_fire_drag_aim(bool enable) {
+    if (fire_drag_aim_ != enable) {
+        fire_drag_aim_ = enable;
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::set_one_tap_ads_fire(bool enable) {
+    if (one_tap_ads_fire_ != enable) {
+        one_tap_ads_fire_ = enable;
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::set_left_fire_button(bool enable) {
+    if (left_fire_button_ != enable) {
+        left_fire_button_ = enable;
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::set_auto_sprint_lock(bool enable) {
+    if (auto_sprint_lock_ != enable) {
+        auto_sprint_lock_ = enable;
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::set_floating_stick(bool floating) {
+    if (floating_stick_ != floating) {
+        floating_stick_ = floating;
+        if (!fpv_mode_) refresh_layout(false);
     }
 }
 
@@ -386,17 +465,20 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
         last_look_gain_  = out.look_gain;
         last_look_speed_ = out.look_speed;
 
-        out.jump_held   = o->held[TC_ACTION_JUMP] != 0;
-        out.crouch_held = o->held[TC_ACTION_CROUCH] != 0;
-        out.sprint_held = o->held[TC_ACTION_SPRINT] != 0;
-        out.fire_held   = o->held[TC_ACTION_FIRE] != 0;
-        out.ads_held    = o->held[TC_ACTION_ALT_FIRE] != 0;
+        out.jump_held     = o->held[TC_ACTION_JUMP] != 0;
+        out.crouch_held   = o->held[TC_ACTION_CROUCH] != 0;
+        out.sprint_held   = o->held[TC_ACTION_SPRINT] != 0;
+        out.sprint_locked = o->stick[0].sprint_locked != 0;
+        out.fire_held     = o->held[TC_ACTION_FIRE] != 0;
+        out.ads_held      = o->held[TC_ACTION_ALT_FIRE] != 0;
+        out.gyro_held     = o->held[TC_ACTION_GYRO_TOGGLE] != 0;
 
         out.jump_pressed        = o->just_pressed[TC_ACTION_JUMP] != 0;
         out.crouch_pressed      = o->just_pressed[TC_ACTION_CROUCH] != 0;
         out.dash_pressed        = o->just_pressed[kTouchActionDash] != 0;
         out.fire_pressed        = o->just_pressed[TC_ACTION_FIRE] != 0;
         out.ads_pressed         = o->just_pressed[TC_ACTION_ALT_FIRE] != 0;
+        out.gyro_pressed        = o->just_pressed[TC_ACTION_GYRO_TOGGLE] != 0;
         out.weapon_next_pressed = o->just_pressed[TC_ACTION_WEAPON_NEXT] != 0;
         out.weapon_prev_pressed = o->just_pressed[TC_ACTION_WEAPON_PREV] != 0;
     } else {
@@ -437,8 +519,8 @@ float TouchInputAdapter::top_pills_bottom_y() const {
     for (int i = 0; i < all.count; ++i) {
         const tc_draw_item_t& it = all.items[i];
         if (it.kind == TC_DRAW_BUTTON && it.py < vp_h_ * 0.5f &&
-            (is_top_bar_action(it.action) || it.action == TC_ACTION_ARM ||
-             it.action == TC_ACTION_FLIGHT_MODE || it.action == kTouchActionFpvCam)) {
+            (is_top_bar_action(it.action) || it.action == TC_ACTION_GYRO_TOGGLE ||
+             it.action == TC_ACTION_ARM || it.action == TC_ACTION_FLIGHT_MODE || it.action == kTouchActionFpvCam)) {
             bottom = std::max(bottom, it.py + it.pry);
         }
     }

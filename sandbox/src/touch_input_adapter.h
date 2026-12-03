@@ -72,11 +72,13 @@ struct TouchFrameOutput {
     bool  fpv_sticks_active = false;
 
     // Held states
-    bool jump_held   = false;
-    bool crouch_held = false;
-    bool sprint_held = false;
-    bool fire_held   = false;
-    bool ads_held    = false;
+    bool jump_held     = false;
+    bool crouch_held   = false;
+    bool sprint_held   = false;
+    bool sprint_locked = false;
+    bool fire_held     = false;
+    bool ads_held      = false;
+    bool gyro_held     = false;
 
     // One-frame rising edges
     bool jump_pressed        = false;
@@ -84,6 +86,7 @@ struct TouchFrameOutput {
     bool dash_pressed        = false;
     bool fire_pressed        = false;
     bool ads_pressed         = false;
+    bool gyro_pressed        = false;
     bool weapon_next_pressed = false;
     bool weapon_prev_pressed = false;
     bool fpv_arm_pressed     = false;
@@ -119,6 +122,9 @@ public:
     void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
     void set_hud_expanded(bool expanded);       // Syncs HUD + / HUD - pill label
     void set_weapon_label(const char* short_name); // Syncs "Wpn: <short_name>" pill label
+    void set_gyro_pill(bool visible, bool active, const char* label); // Syncs optional Gyro button pill
+    bool gyro_pill_visible() const { return show_gyro_pill_; }
+    bool gyro_pill_active() const { return gyro_pill_active_; }
     bool fpv_mode() const { return fpv_mode_; }
     bool ui_open() const { return ui_open_; }
     bool overlay_open() const { return overlay_open_; }
@@ -135,6 +141,19 @@ public:
     float opacity() const { return opacity_; }
     void  set_left_handed(bool mirror);
     bool  left_handed() const { return left_handed_; }
+    void  set_ads_toggle(bool toggle);          // Default true (Toggle ADS); false = Hold ADS (+ drag-to-aim)
+    bool  ads_toggle() const { return ads_toggle_; }
+    void  clear_ads_toggle();                   // Cleanly exits latched touch ADS (weapon swap, reset, etc.)
+    void  set_fire_drag_aim(bool enable);       // Primary Fire button drag-to-aim (default true)
+    bool  fire_drag_aim() const { return fire_drag_aim_; }
+    void  set_one_tap_ads_fire(bool enable);    // Primary Fire also holds ADS while firing (default false)
+    bool  one_tap_ads_fire() const { return one_tap_ads_fire_; }
+    void  set_left_fire_button(bool enable);    // Optional left-side hipfire button in Two-Thumb (default false)
+    bool  left_fire_button() const { return left_fire_button_; }
+    void  set_auto_sprint_lock(bool enable);    // Move-stick upper rim Auto-Sprint / Sprint-Lock (default true)
+    bool  auto_sprint_lock() const { return auto_sprint_lock_; }
+    void  set_floating_stick(bool floating);    // Floating (dynamic) vs Fixed left move stick (default true)
+    bool  floating_stick() const { return floating_stick_; }
     void  set_look_accel(const TouchLookAccel& accel); // Clamped to the UI ranges
     const TouchLookAccel& look_accel() const { return look_accel_; }
     float last_look_gain() const { return last_look_gain_; }   // From the latest FPS sample
@@ -190,12 +209,21 @@ private:
     bool overlay_open_ = false;
     bool hud_expanded_ = false;
     char weapon_label_[TC_LABEL_LEN] = "Wpn: Auto";
+    bool show_gyro_pill_   = false;
+    bool gyro_pill_active_ = true;
+    char gyro_pill_label_[TC_LABEL_LEN] = "Gyro";
 
     TouchFpsPreset fps_preset_ = TouchFpsPreset::TwoThumb;
-    float look_sens_deg_ = kDefaultLookSensDeg;
-    float scale_         = 1.0f;
-    float opacity_       = 0.75f;
-    bool  left_handed_   = false;
+    float look_sens_deg_     = kDefaultLookSensDeg;
+    float scale_             = 1.0f;
+    float opacity_           = 0.75f;
+    bool  left_handed_       = false;
+    bool  ads_toggle_        = true;
+    bool  fire_drag_aim_     = true;
+    bool  one_tap_ads_fire_  = false;
+    bool  left_fire_button_  = false;
+    bool  auto_sprint_lock_  = true;
+    bool  floating_stick_    = true;
     TouchLookAccel look_accel_{};
     float last_look_gain_  = 1.0f;
     float last_look_speed_ = 0.0f;

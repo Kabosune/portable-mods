@@ -71,10 +71,11 @@ typedef enum wa_gyro_space {
 
 /* Gyro button ("ratchet") behaviour, layered on top of wa_gyro_mode_t */
 typedef enum wa_gyro_button_mode {
-    WA_GYRO_BUTTON_ALWAYS_ON     = 0, /* Button ignored (default) */
+    WA_GYRO_BUTTON_ALWAYS_ON      = 0, /* Button ignored (default) */
     WA_GYRO_BUTTON_OFF_WHILE_HELD = 1, /* Gyro disabled while the bound button is held */
     WA_GYRO_BUTTON_ON_WHILE_HELD  = 2, /* Gyro enabled only while the bound button is held */
-    WA_GYRO_BUTTON_COUNT          = 3
+    WA_GYRO_BUTTON_TOGGLE         = 3, /* Pressing the button toggles gyro ON/OFF (edge-triggered) */
+    WA_GYRO_BUTTON_COUNT          = 4
 } wa_gyro_button_mode_t;
 
 typedef enum wa_gyro_status {
@@ -168,6 +169,8 @@ typedef struct wa_gyro_state {
     int   recal_count;   /* Consecutive agreeing still windows that disagree with the bias */
     float grav[3];       /* Smoothed unit gravity vector from accelerometer */
     float smooth[2];     /* Smoothed (yaw, pitch) rates in deg/s */
+    int   button_toggled_off; /* WA_GYRO_BUTTON_TOGGLE: 0 = gyro ON (default), 1 = toggled OFF */
+    int   button_prev_held;   /* Previous frame button_held for rising-edge toggle detection */
 } wa_gyro_state_t;
 
 /* ---- Flick Stick (JibbSmart / GyroWiki) ---- */
@@ -343,10 +346,12 @@ void wa_build_curve_graph(
     int                   sample_count,
     wa_curve_graph_t*     out_graph);
 
-/* Gyro calibration, status & menu tick helpers */
+/* Gyro calibration, status, toggle & menu tick helpers */
 void             wa_gyro_start_calibration(wa_gyro_state_t* state);
 wa_gyro_status_t wa_gyro_status(const wa_gyro_state_t* state);
 const char*      wa_gyro_status_text(const wa_gyro_state_t* state);
+int              wa_gyro_toggle_active(const wa_gyro_state_t* state);
+void             wa_gyro_set_toggle(wa_gyro_state_t* state, int active);
 
 /*
  * Advance gyro sampling and calibration while the settings menu is open (game paused).

@@ -25,6 +25,8 @@ struct InputFrame {
     bool ads_pressed     = false;
     bool kbm_ads_pressed = false;
     bool gp_ads_pressed  = false;
+    bool touch_ads_held  = false; // Touch ADS (Toggle/Hold owned by mods/touch-controls)
+    bool touch_gyro_held = false; // Touch Gyro button pill (drives wa_process_gyro button_mode)
 
     // Raw mouse look delta accumulated since last step (pixels)
     float mouse_dx = 0.0f;

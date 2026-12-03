@@ -37,6 +37,12 @@ struct SandboxSettings {
     float touch_scale              = 1.0f;   // 0.7 .. 1.5
     float touch_opacity            = 0.75f;  // 0.25 .. 1.0
     bool  touch_left_handed        = false;
+    bool  touch_ads_toggle         = true;   // Touch ADS defaults to Toggle (false = Hold + drag-to-aim)
+    bool  touch_fire_drag_aim      = true;   // Dragging primary Fire button also aims
+    bool  touch_one_tap_ads_fire   = false;  // Primary Fire also holds ADS while firing
+    bool  touch_left_fire_button   = false;  // Optional left-side hipfire button (Two-Thumb)
+    bool  touch_auto_sprint_lock   = true;   // Move-stick upper rim Auto-Sprint / Sprint-Lock
+    bool  touch_floating_stick     = true;   // Dynamic floating vs fixed left move joystick
     // Touch look acceleration (sb::TouchLookAccel / tc_look_cfg_t accel_*; speeds in screen-heights/s)
     bool  touch_look_accel         = true;
     float touch_accel_threshold    = 1.5f;   // 0..6 sh/s: slower drags keep gain 1

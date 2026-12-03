@@ -93,6 +93,7 @@ const char* wa_gyro_button_mode_name(wa_gyro_button_mode_t mode) {
     case WA_GYRO_BUTTON_ALWAYS_ON:      return "Always On";
     case WA_GYRO_BUTTON_OFF_WHILE_HELD: return "Off While Held";
     case WA_GYRO_BUTTON_ON_WHILE_HELD:  return "On While Held";
+    case WA_GYRO_BUTTON_TOGGLE:         return "Toggle";
     default:                            return "Always On";
     }
 }
@@ -634,6 +635,20 @@ const char* wa_gyro_status_text(const wa_gyro_state_t* state) {
     }
 }
 
+int wa_gyro_toggle_active(const wa_gyro_state_t* state) {
+    if (!state) {
+        return 0;
+    }
+    return state->button_toggled_off ? 0 : 1;
+}
+
+void wa_gyro_set_toggle(wa_gyro_state_t* state, int active) {
+    if (!state) {
+        return;
+    }
+    state->button_toggled_off = active ? 0 : 1;
+}
+
 static int wa_gyro_sample(
     const wa_gyro_cfg_t*    cfg,
     wa_gyro_state_t*        st,
@@ -822,10 +837,18 @@ void wa_process_gyro(
         return;
     }
 
+    const int held_now = button_held ? 1 : 0;
+    const int rising_edge = held_now && !state->button_prev_held;
+    state->button_prev_held = held_now;
+
     if (force_original_aim || cfg->mode == WA_GYRO_OFF) {
         state->smooth[0] = 0.0f;
         state->smooth[1] = 0.0f;
         return;
+    }
+
+    if (cfg->button_mode == WA_GYRO_BUTTON_TOGGLE && rising_edge) {
+        state->button_toggled_off = state->button_toggled_off ? 0 : 1;
     }
 
     float rate[3];
@@ -837,9 +860,11 @@ void wa_process_gyro(
 
     int button_blocks = 0;
     if (cfg->button_mode == WA_GYRO_BUTTON_OFF_WHILE_HELD) {
-        button_blocks = button_held ? 1 : 0;
+        button_blocks = held_now;
     } else if (cfg->button_mode == WA_GYRO_BUTTON_ON_WHILE_HELD) {
-        button_blocks = button_held ? 0 : 1;
+        button_blocks = held_now ? 0 : 1;
+    } else if (cfg->button_mode == WA_GYRO_BUTTON_TOGGLE) {
+        button_blocks = state->button_toggled_off ? 1 : 0;
     }
 
     if (state->calib_time > 0.0f ||

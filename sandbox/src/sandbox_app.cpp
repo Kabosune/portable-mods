@@ -124,6 +124,7 @@ void SandboxApp::teleport(TeleportId id) {
     cam_pitch_rad  = tp.pitch_rad;
     smoothed_eye_h = player_char.eye_height;
     fa_reset_state(&fa_state);
+    touch.clear_ads_toggle();
     fpv.set_pilot_position(player_char.feet_pos);
 }
 
@@ -165,6 +166,7 @@ void SandboxApp::select_weapon(WeaponId id) {
     weapon_fire.reset();
     bolt.reset();
     recoil_debt_deg = 0.0f;
+    touch.clear_ads_toggle();
     touch.set_weapon_label(weapon_short_name(current_weapon));
 }
 
@@ -516,6 +518,7 @@ void SandboxApp::toggle_fpv_mode() {
         qm_state.vel[0] = qm_state.vel[1] = qm_state.vel[2] = 0.0f;
         qm_state.sliding = 0;
         qm_state.dash_timer = 0.0f;
+        touch.clear_ads_toggle();
     }
 }
 
@@ -556,6 +559,7 @@ void SandboxApp::set_audio_paused(bool paused) {
 
 void SandboxApp::on_enter_background() {
     touch.clear_all();
+    touch.clear_ads_toggle();
     input.clear_transient_state();
     edge_latch.clear();
     fpv.release_all_keys();
@@ -590,6 +594,12 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.touch_scale              = touch.controls_scale();
     s.touch_opacity            = touch.opacity();
     s.touch_left_handed        = touch.left_handed();
+    s.touch_ads_toggle         = touch.ads_toggle();
+    s.touch_fire_drag_aim      = touch.fire_drag_aim();
+    s.touch_one_tap_ads_fire   = touch.one_tap_ads_fire();
+    s.touch_left_fire_button   = touch.left_fire_button();
+    s.touch_auto_sprint_lock   = touch.auto_sprint_lock();
+    s.touch_floating_stick     = touch.floating_stick();
     {
         const TouchLookAccel& la = touch.look_accel();
         s.touch_look_accel      = la.enabled;
@@ -731,6 +741,12 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     touch.set_controls_scale(s.touch_scale);
     touch.set_opacity(s.touch_opacity);
     touch.set_left_handed(s.touch_left_handed);
+    touch.set_ads_toggle(s.touch_ads_toggle);
+    touch.set_fire_drag_aim(s.touch_fire_drag_aim);
+    touch.set_one_tap_ads_fire(s.touch_one_tap_ads_fire);
+    touch.set_left_fire_button(s.touch_left_fire_button);
+    touch.set_auto_sprint_lock(s.touch_auto_sprint_lock);
+    touch.set_floating_stick(s.touch_floating_stick);
     {
         TouchLookAccel la;
         la.enabled       = s.touch_look_accel;
@@ -941,7 +957,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
         return;
     }
 
-    const bool aiming_now = (ads_toggle_mode ? ads_toggled_on : in.ads_held) || force_ads_hold;
+    const bool aiming_now = (ads_toggle_mode ? ads_toggled_on : in.ads_held) || in.touch_ads_held || force_ads_hold;
 
     // Host-owned ADS (independent of free-aim): true optical magnification blended in tan space.
     host_ads.step(aiming_now, dt_sec, weapon_ads_time());
@@ -1006,7 +1022,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
             &in.sensor,
             aiming_now ? 1 : 0,
             stick_moving,
-            gyro_button_held(in, wa_gyro_button) ? 1 : 0,
+            (gyro_button_held(in, wa_gyro_button) || in.touch_gyro_held) ? 1 : 0,
             dt_sec,
             wa_force_original_aim ? 1 : 0,
             last_gyro_out_deg);
@@ -1746,6 +1762,17 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     touch.set_overlay_open(fpv.overlay_is_open());
     touch.set_hud_expanded(hud_expanded);
     touch.set_weapon_label(weapon_short_name(current_weapon));
+    {
+        const bool show_gyro_pill = !fpv_mode && gyro_aim_active() &&
+                                    wa_player.gyro_cfg.button_mode != WA_GYRO_BUTTON_ALWAYS_ON;
+        const bool gyro_toggle_on = (wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE)
+                                        ? (wa_gyro_toggle_active(&wa_player.gyro_state) != 0)
+                                        : true;
+        const char* gyro_lbl = (wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE)
+                                   ? (gyro_toggle_on ? "Gyro ON" : "Gyro OFF")
+                                   : "Gyro";
+        touch.set_gyro_pill(show_gyro_pill, gyro_toggle_on, gyro_lbl);
+    }
     TouchFrameOutput touch_out{};
     if (touch_controls_enabled) {
         touch_out = touch.sample_and_consume(dt);
@@ -1844,10 +1871,9 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             in.dash_pressed   = in.dash_pressed   || touch_out.dash_pressed;
             in.fire_held      = in.fire_held      || touch_out.fire_held;
             in.fire_pressed   = in.fire_pressed   || touch_out.fire_pressed;
-            // Touch ADS is momentary (held + rising edge); ads_toggle_mode below decides hold vs toggle
-            in.ads_held        = in.ads_held        || touch_out.ads_held;
-            in.kbm_ads_pressed = in.kbm_ads_pressed || touch_out.ads_pressed;
-            in.ads_pressed     = in.ads_pressed     || touch_out.ads_pressed;
+            // Touch ADS (Toggle by default, or Hold) is owned directly by mods/touch-controls
+            in.touch_ads_held  = touch_out.ads_held;
+            in.touch_gyro_held = touch_out.gyro_held;
             if (touch_out.weapon_next_pressed) {
                 select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
             } else if (touch_out.weapon_prev_pressed) {

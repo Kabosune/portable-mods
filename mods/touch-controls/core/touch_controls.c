@@ -108,6 +108,7 @@ const char* tc_action_name(tc_action_t action) {
     case TC_ACTION_WEAPON_NEXT: return "Weapon Next";
     case TC_ACTION_WEAPON_PREV: return "Weapon Prev";
     case TC_ACTION_HUD_TOGGLE:  return "HUD";
+    case TC_ACTION_GYRO_TOGGLE: return "Gyro";
     default:                    return "Unknown";
     }
 }
@@ -149,9 +150,10 @@ void tc_stick_cfg_defaults(tc_stick_cfg_t* cfg) {
     cfg->curve           = 1.0f;
     cfg->y_non_centering = 0;
     cfg->y_rest          = 0.0f;
-    cfg->ring_threshold  = 0.0f;
-    cfg->ring_action     = TC_ACTION_NONE;
-    cfg->ring_min_y      = -1.0f;
+    cfg->ring_threshold        = 0.0f;
+    cfg->ring_action           = TC_ACTION_NONE;
+    cfg->ring_min_y            = -1.0f;
+    cfg->sprint_lock_threshold = 0.0f;
 }
 
 void tc_look_cfg_defaults(tc_look_cfg_t* cfg) {
@@ -189,9 +191,10 @@ void tc_button_cfg_defaults(tc_button_cfg_t* cfg) {
     cfg->radius     = 0.08f;
     cfg->half_w     = 0.08f;
     cfg->corner     = 0.02f;
-    cfg->hit_scale  = 1.15f;
-    cfg->drag_look  = 0;
-    cfg->drag_scale = 1.0f;
+    cfg->hit_scale        = 1.15f;
+    cfg->drag_look        = 0;
+    cfg->drag_scale       = 1.0f;
+    cfg->secondary_action = TC_ACTION_NONE;
 }
 
 int tc_layout_add_button(tc_layout_t* layout, const tc_button_cfg_t* cfg) {
@@ -272,9 +275,10 @@ void tc_layout_preset(tc_preset_t preset, tc_layout_t* out) {
         s->center[1]      = 0.72f;
         s->radius         = 0.16f;
         s->deadzone       = 0.08f;
-        s->ring_threshold = 1.05f;
-        s->ring_action    = TC_ACTION_SPRINT;
-        s->ring_min_y     = 0.25f; /* Sprint only when pushing forward-ish */
+        s->ring_threshold        = 1.05f;
+        s->ring_action           = TC_ACTION_SPRINT;
+        s->ring_min_y            = 0.25f; /* Sprint only when pushing forward-ish */
+        s->sprint_lock_threshold = 1.35f; /* Drag past upper rim & release to auto-sprint */
 
         out->look.enabled = 1;
         out->look.region  = tc_make_rect(0.45f, 0.0f, 1.0f, 1.0f);
@@ -296,9 +300,10 @@ void tc_layout_preset(tc_preset_t preset, tc_layout_t* out) {
         s->center[1]      = 0.74f;
         s->radius         = 0.15f;
         s->deadzone       = 0.08f;
-        s->ring_threshold = 1.05f;
-        s->ring_action    = TC_ACTION_SPRINT;
-        s->ring_min_y     = 0.25f; /* Sprint only when pushing forward-ish */
+        s->ring_threshold        = 1.05f;
+        s->ring_action           = TC_ACTION_SPRINT;
+        s->ring_min_y            = 0.25f; /* Sprint only when pushing forward-ish */
+        s->sprint_lock_threshold = 1.35f; /* Drag past upper rim & release to auto-sprint */
 
         out->look.enabled = 1;
         out->look.region  = tc_make_rect(0.42f, 0.0f, 1.0f, 1.0f);
@@ -388,7 +393,7 @@ static tc_rect_t tc_sanitize_rect(tc_rect_t r, int mirror) {
     return o;
 }
 
-static void  tc_release_slot(tc_ctx_t* ctx, int slot);
+static void  tc_release_slot(tc_ctx_t* ctx, int slot, int allow_lock);
 static void  tc_stick_ring_step(tc_ctx_t* ctx, int si);
 static float tc_stick_full(const tc_stick_cfg_t* cfg);
 
@@ -411,9 +416,10 @@ static int tc_pointer_target_changed(const tc_ctx_t* ctx, const tc_pointer_t* p)
         }
         const tc_button_cfg_t* nb_cfg = &base->buttons[p->index];
         const tc_button_cfg_t* ob_cfg = &ctx->eff.buttons[p->index];
-        tc_action_t   na = tc_action_valid(nb_cfg->action) ? nb_cfg->action : TC_ACTION_NONE;
-        tc_behavior_t nv = nb_cfg->behavior == TC_BEHAVIOR_TOGGLE ? TC_BEHAVIOR_TOGGLE : TC_BEHAVIOR_MOMENTARY;
-        return !nb_cfg->enabled || na != ob_cfg->action || nv != ob_cfg->behavior;
+        tc_action_t   na  = tc_action_valid(nb_cfg->action) ? nb_cfg->action : TC_ACTION_NONE;
+        tc_action_t   ns  = tc_action_valid(nb_cfg->secondary_action) ? nb_cfg->secondary_action : TC_ACTION_NONE;
+        tc_behavior_t nv  = nb_cfg->behavior == TC_BEHAVIOR_TOGGLE ? TC_BEHAVIOR_TOGGLE : TC_BEHAVIOR_MOMENTARY;
+        return !nb_cfg->enabled || na != ob_cfg->action || ns != ob_cfg->secondary_action || nv != ob_cfg->behavior;
     }
     case TC_CLAIM_LOOK:
         return !base->look.enabled;
@@ -445,7 +451,7 @@ void tc_rebuild(tc_ctx_t* ctx) {
                      fabsf(ctx->sy - ctx->built_sy) > 1e-4f;
         for (int i = 0; i < TC_MAX_POINTERS; ++i) {
             if (ctx->pointers[i].used && (reflow || tc_pointer_target_changed(ctx, &ctx->pointers[i]))) {
-                tc_release_slot(ctx, i);
+                tc_release_slot(ctx, i, 0);
             }
         }
         for (int i = 0; i < TC_MAX_STICKS; ++i) {
@@ -478,11 +484,12 @@ void tc_rebuild(tc_ctx_t* ctx) {
         s->curve          = tc_clampf(tc_finite_or(s->curve, 1.0f), 0.2f, 5.0f);
         s->y_non_centering = s->y_non_centering ? 1 : 0;
         s->y_rest         = tc_clampf(tc_finite_or(s->y_rest, 0.0f), -1.0f, 1.0f);
-        s->ring_threshold = tc_clampf(s->ring_threshold, 0.0f, 2.0f);
+        s->ring_threshold        = tc_clampf(s->ring_threshold, 0.0f, 2.0f);
         if (!tc_action_valid(s->ring_action)) {
             s->ring_action = TC_ACTION_NONE;
         }
-        s->ring_min_y     = tc_clampf(tc_finite_or(s->ring_min_y, -1.0f), -1.0f, 1.0f);
+        s->ring_min_y            = tc_clampf(tc_finite_or(s->ring_min_y, -1.0f), -1.0f, 1.0f);
+        s->sprint_lock_threshold = tc_clampf(s->sprint_lock_threshold, 0.0f, 3.0f);
         float cx = tc_clampf(tc_finite_or(s->center[0], 0.5f), 0.0f, 1.0f);
         float cy = tc_clampf(tc_finite_or(s->center[1], 0.5f), 0.0f, 1.0f);
         if (mirror) {
@@ -523,6 +530,9 @@ void tc_rebuild(tc_ctx_t* ctx) {
         b->hit_scale  = tc_clampf(tc_finite_or(b->hit_scale, 1.0f), 1.0f, 2.0f);
         b->drag_look  = b->drag_look ? 1 : 0;
         b->drag_scale = tc_clampf(tc_finite_or(b->drag_scale, 1.0f), 0.0f, 4.0f);
+        if (!tc_action_valid(b->secondary_action) || b->secondary_action == b->action) {
+            b->secondary_action = TC_ACTION_NONE;
+        }
         b->label[TC_LABEL_LEN - 1] = '\0';
 
         float ex = (b->shape == TC_SHAPE_RRECT ? b->half_w : b->radius) / ctx->sx;
@@ -544,9 +554,13 @@ void tc_rebuild(tc_ctx_t* ctx) {
         tc_stick_state_t*     ss  = &ctx->sticks[i];
         if (ss->slot < 0) {
             /* Idle sticks follow their (possibly moved) rest center */
-            ss->anchor[0] = cfg->center[0];
-            ss->anchor[1] = cfg->center[1];
-            ss->ring_latched = 0;
+            ss->anchor[0]         = cfg->center[0];
+            ss->anchor[1]         = cfg->center[1];
+            ss->ring_latched      = 0;
+            ss->sprint_lock_armed = 0;
+            if (!cfg->enabled || cfg->y_non_centering || cfg->sprint_lock_threshold <= 0.0f) {
+                ss->sprint_locked = 0;
+            }
             continue;
         }
         /* Active stick: re-anchor fixed bases, recompute the finger offset, and keep the
@@ -757,12 +771,13 @@ static void tc_stick_offset(const tc_ctx_t* ctx, int si, float* kx, float* ky) {
     }
 }
 
-/* Outer-ring latch with distance and direction exit hysteresis. */
+/* Outer-ring latch with distance and direction exit hysteresis, plus upper sprint-lock arming. */
 static void tc_stick_ring_step(tc_ctx_t* ctx, int si) {
     const tc_stick_cfg_t* cfg = &ctx->eff.sticks[si];
     tc_stick_state_t*     st  = &ctx->sticks[si];
-    if (!cfg->enabled || st->slot < 0 || cfg->ring_threshold <= 0.0f) {
-        st->ring_latched = 0;
+    if (!cfg->enabled || st->slot < 0) {
+        st->ring_latched      = 0;
+        st->sprint_lock_armed = 0;
         return;
     }
     float kx, ky;
@@ -770,10 +785,23 @@ static void tc_stick_ring_step(tc_ctx_t* ctx, int si) {
     float d   = tc_len2(kx, ky);
     float def = d / cfg->radius;
     float dir = d > 1e-6f ? ky / d : 0.0f;
-    if (!st->ring_latched) {
-        st->ring_latched = def >= cfg->ring_threshold && dir >= cfg->ring_min_y;
-    } else if (def < cfg->ring_threshold * TC_RING_EXIT_FRAC || dir < cfg->ring_min_y - TC_RING_DIR_HYST) {
+    if (cfg->ring_threshold > 0.0f) {
+        if (!st->ring_latched) {
+            st->ring_latched = def >= cfg->ring_threshold && dir >= cfg->ring_min_y;
+        } else if (def < cfg->ring_threshold * TC_RING_EXIT_FRAC || dir < cfg->ring_min_y - TC_RING_DIR_HYST) {
+            st->ring_latched = 0;
+        }
+    } else {
         st->ring_latched = 0;
+    }
+    if (!cfg->y_non_centering && cfg->sprint_lock_threshold > 0.0f) {
+        if (!st->sprint_lock_armed) {
+            st->sprint_lock_armed = def >= cfg->sprint_lock_threshold && dir >= 0.65f;
+        } else if (def < cfg->sprint_lock_threshold * TC_RING_EXIT_FRAC || dir < 0.50f) {
+            st->sprint_lock_armed = 0;
+        }
+    } else {
+        st->sprint_lock_armed = 0;
     }
 }
 
@@ -811,41 +839,56 @@ static void tc_stick_down(tc_ctx_t* ctx, int si, int slot, float x, float y) {
         st->anchor[0] = x;
         st->anchor[1] = cfg->y_non_centering ? y + st->y_value * rf / ctx->sy : y;
     }
-    st->y_grab       = 0.0f;
-    st->ring_latched = 0;
+    st->y_grab            = 0.0f;
+    st->ring_latched      = 0;
+    st->sprint_lock_armed = 0;
+    st->sprint_locked     = 0;
     tc_stick_set_raw(ctx, si, x, y);
     st->y_grab = cfg->y_non_centering ? (st->y_value * rf - st->raw[1]) : 0.0f;
     tc_stick_ring_step(ctx, si);
 }
 
-static void tc_stick_release(tc_ctx_t* ctx, int si) {
+static void tc_stick_release(tc_ctx_t* ctx, int si, int allow_lock) {
     const tc_stick_cfg_t* cfg = &ctx->eff.sticks[si];
     tc_stick_state_t*     st  = &ctx->sticks[si];
+    const int should_lock = allow_lock && !cfg->y_non_centering && cfg->sprint_lock_threshold > 0.0f &&
+                            st->sprint_lock_armed;
     if (cfg->y_non_centering && st->slot >= 0) {
         st->y_value = tc_clampf((st->raw[1] + st->y_grab) / tc_stick_full(cfg), -1.0f, 1.0f);
     }
-    st->slot         = -1;
-    st->ring_latched = 0;
-    st->raw[0]       = 0.0f;
-    st->raw[1]    = 0.0f;
-    st->y_grab    = 0.0f;
-    st->anchor[0] = cfg->center[0];
-    st->anchor[1] = cfg->center[1];
+    st->slot              = -1;
+    st->ring_latched      = 0;
+    st->sprint_lock_armed = 0;
+    st->sprint_locked     = should_lock ? 1 : 0;
+    st->raw[0]            = 0.0f;
+    st->raw[1]            = 0.0f;
+    st->y_grab            = 0.0f;
+    st->anchor[0]         = cfg->center[0];
+    st->anchor[1]         = cfg->center[1];
 }
 
 static void tc_button_press(tc_ctx_t* ctx, int bi) {
     const tc_button_cfg_t* b = &ctx->eff.buttons[bi];
-    if (ctx->button_touches[bi]++ > 0 || !tc_action_valid(b->action)) {
+    if (ctx->button_touches[bi]++ > 0) {
         return;
     }
-    tc_action_state_t* a = &ctx->actions[b->action];
-    if (b->behavior == TC_BEHAVIOR_TOGGLE) {
-        a->toggle_latch ^= 1;
-    } else if (a->hold_count++ == 0) {
-        /* Only the action's first holder is a press: a tap on a second button sharing the
-         * action while the first is held must not emit a spurious just_pressed. */
-        a->tap_pending = 1;
-        a->press_events++;
+    if (tc_action_valid(b->action)) {
+        tc_action_state_t* a = &ctx->actions[b->action];
+        if (b->behavior == TC_BEHAVIOR_TOGGLE) {
+            a->toggle_latch ^= 1;
+        } else if (a->hold_count++ == 0) {
+            /* Only the action's first holder is a press: a tap on a second button sharing the
+             * action while the first is held must not emit a spurious just_pressed. */
+            a->tap_pending = 1;
+            a->press_events++;
+        }
+    }
+    if (tc_action_valid(b->secondary_action) && b->secondary_action != b->action) {
+        tc_action_state_t* sa = &ctx->actions[b->secondary_action];
+        if (sa->hold_count++ == 0) {
+            sa->tap_pending = 1;
+            sa->press_events++;
+        }
     }
 }
 
@@ -855,16 +898,24 @@ static void tc_button_release(tc_ctx_t* ctx, int bi) {
         ctx->button_touches[bi] = 0;
         return;
     }
-    if (--ctx->button_touches[bi] > 0 || !tc_action_valid(b->action)) {
+    if (--ctx->button_touches[bi] > 0) {
         return;
     }
-    tc_action_state_t* a = &ctx->actions[b->action];
-    if (b->behavior == TC_BEHAVIOR_MOMENTARY && a->hold_count > 0 && --a->hold_count == 0) {
-        a->release_events++;
+    if (tc_action_valid(b->action)) {
+        tc_action_state_t* a = &ctx->actions[b->action];
+        if (b->behavior == TC_BEHAVIOR_MOMENTARY && a->hold_count > 0 && --a->hold_count == 0) {
+            a->release_events++;
+        }
+    }
+    if (tc_action_valid(b->secondary_action) && b->secondary_action != b->action) {
+        tc_action_state_t* sa = &ctx->actions[b->secondary_action];
+        if (sa->hold_count > 0 && --sa->hold_count == 0) {
+            sa->release_events++;
+        }
     }
 }
 
-static void tc_release_slot(tc_ctx_t* ctx, int slot) {
+static void tc_release_slot(tc_ctx_t* ctx, int slot, int allow_lock) {
     tc_pointer_t* p = &ctx->pointers[slot];
     if (!p->used) {
         return;
@@ -872,7 +923,7 @@ static void tc_release_slot(tc_ctx_t* ctx, int slot) {
     switch (p->claim) {
     case TC_CLAIM_STICK:
         if (p->index >= 0 && p->index < TC_MAX_STICKS && ctx->sticks[p->index].slot == slot) {
-            tc_stick_release(ctx, p->index);
+            tc_stick_release(ctx, p->index, allow_lock);
         }
         break;
     case TC_CLAIM_BUTTON:
@@ -1062,7 +1113,7 @@ tc_claim_t tc_touch(tc_ctx_t* ctx, tc_touch_phase_t phase, int64_t id, float x, 
     switch (phase) {
     case TC_TOUCH_DOWN: {
         if (slot >= 0) {
-            tc_release_slot(ctx, slot); /* Duplicate DOWN (missed UP): restart cleanly */
+            tc_release_slot(ctx, slot, 0); /* Duplicate DOWN (missed UP): restart cleanly */
         }
         if (!finite) {
             return TC_CLAIM_NONE;
@@ -1100,7 +1151,7 @@ tc_claim_t tc_touch(tc_ctx_t* ctx, tc_touch_phase_t phase, int64_t id, float x, 
         if (phase == TC_TOUCH_UP && finite) {
             tc_pointer_move(ctx, slot, x, y);
         }
-        tc_release_slot(ctx, slot);
+        tc_release_slot(ctx, slot, phase == TC_TOUCH_UP ? 1 : 0);
         return claim;
     }
     default:
@@ -1114,13 +1165,15 @@ void tc_reset_all(tc_ctx_t* ctx) {
     }
     for (int i = 0; i < TC_MAX_POINTERS; ++i) {
         if (ctx->pointers[i].used) {
-            tc_release_slot(ctx, i);
+            tc_release_slot(ctx, i, 0);
         }
     }
     for (int i = 0; i < TC_MAX_STICKS; ++i) {
         if (ctx->sticks[i].slot >= 0) {
-            tc_stick_release(ctx, i);
+            tc_stick_release(ctx, i, 0);
         }
+        ctx->sticks[i].sprint_lock_armed = 0;
+        ctx->sticks[i].sprint_locked     = 0;
     }
     for (int i = 0; i < TC_MAX_BUTTONS; ++i) {
         ctx->button_touches[i] = 0;
@@ -1149,6 +1202,8 @@ void tc_reset_latched(tc_ctx_t* ctx) {
     for (int i = 0; i < TC_MAX_STICKS; ++i) {
         const tc_stick_cfg_t* cfg = &ctx->eff.sticks[i];
         tc_stick_state_t*     st  = &ctx->sticks[i];
+        st->sprint_lock_armed     = 0;
+        st->sprint_locked         = 0;
         st->y_value               = cfg->y_non_centering ? cfg->y_rest : 0.0f;
         if (st->slot >= 0 && cfg->y_non_centering) {
             st->y_grab = st->y_value * tc_stick_full(cfg) - st->raw[1];
@@ -1189,6 +1244,17 @@ static void tc_stick_eval(const tc_ctx_t* ctx, int si, tc_stick_out_t* o) {
     float       kx, ky;
 
     o->active = active;
+    if (!active && st->sprint_locked && cfg->sprint_lock_threshold > 0.0f && !cfg->y_non_centering) {
+        o->x                 = 0.0f;
+        o->y                 = 1.0f;
+        o->deflection        = cfg->sprint_lock_threshold;
+        o->in_ring           = 1;
+        o->sprint_lock_armed = 0;
+        o->sprint_locked     = 1;
+        o->knob[0]           = st->anchor[0];
+        o->knob[1]           = st->anchor[1] - r / ctx->sy;
+        return;
+    }
     if (cfg->y_non_centering) {
         float yv = active ? tc_clampf((vy + st->y_grab) / rf, -1.0f, 1.0f) : st->y_value;
         float ax = tc_clampf(fabsf(vx) / rf, 0.0f, 1.0f);
@@ -1208,9 +1274,11 @@ static void tc_stick_eval(const tc_ctx_t* ctx, int si, tc_stick_out_t* o) {
         ky = vy;
     }
 
-    float kd      = tc_len2(kx, ky);
-    o->deflection = kd / r;
-    o->in_ring    = active && st->ring_latched;
+    float kd             = tc_len2(kx, ky);
+    o->deflection        = kd / r;
+    o->in_ring           = active && st->ring_latched;
+    o->sprint_lock_armed = active && st->sprint_lock_armed;
+    o->sprint_locked     = 0;
     if (kd > r) {
         kx *= r / kd;
         ky *= r / kd;
@@ -1327,9 +1395,13 @@ const tc_output_t* tc_update(tc_ctx_t* ctx, float dt_sec) {
     memset(src, 0, sizeof(src));
     for (int i = 0; i < ctx->eff.num_buttons; ++i) {
         const tc_button_cfg_t* b = &ctx->eff.buttons[i];
-        if (b->enabled && ctx->button_touches[i] > 0 && b->behavior == TC_BEHAVIOR_MOMENTARY &&
-            tc_action_valid(b->action)) {
-            src[b->action] = 1;
+        if (b->enabled && ctx->button_touches[i] > 0) {
+            if (b->behavior == TC_BEHAVIOR_MOMENTARY && tc_action_valid(b->action)) {
+                src[b->action] = 1;
+            }
+            if (tc_action_valid(b->secondary_action) && b->secondary_action != b->action) {
+                src[b->secondary_action] = 1;
+            }
         }
     }
     for (int i = 0; i < TC_MAX_STICKS; ++i) {
@@ -1367,6 +1439,38 @@ int tc_action_pressed(const tc_ctx_t* ctx, tc_action_t action) {
 
 int tc_action_released(const tc_ctx_t* ctx, tc_action_t action) {
     return (ctx && tc_action_valid(action)) ? ctx->out.just_released[action] : 0;
+}
+
+void tc_action_set_toggle(tc_ctx_t* ctx, tc_action_t action, int latched) {
+    if (!ctx || !tc_action_valid(action)) {
+        return;
+    }
+    ctx->actions[action].toggle_latch = latched ? 1 : 0;
+}
+
+int tc_action_get_toggle(const tc_ctx_t* ctx, tc_action_t action) {
+    return (ctx && tc_action_valid(action)) ? (ctx->actions[action].toggle_latch ? 1 : 0) : 0;
+}
+
+int tc_set_action_behavior(tc_ctx_t* ctx, tc_action_t action, tc_behavior_t behavior) {
+    if (!ctx || !tc_action_valid(action)) {
+        return 0;
+    }
+    tc_behavior_t nb = (behavior == TC_BEHAVIOR_TOGGLE) ? TC_BEHAVIOR_TOGGLE : TC_BEHAVIOR_MOMENTARY;
+    int updated = 0;
+    for (int i = 0; i < ctx->layout.num_buttons && i < TC_MAX_BUTTONS; ++i) {
+        if (ctx->layout.buttons[i].action == action) {
+            ctx->layout.buttons[i].behavior = nb;
+            updated++;
+        }
+    }
+    if (nb == TC_BEHAVIOR_MOMENTARY) {
+        ctx->actions[action].toggle_latch = 0;
+    }
+    if (updated > 0) {
+        tc_rebuild(ctx);
+    }
+    return updated;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1437,10 +1541,24 @@ int tc_build_draw_list(const tc_ctx_t* ctx, tc_draw_list_t* out_list) {
         }
         float kr = r * TC_KNOB_RADIUS_FRAC;
         it = tc_draw_push(ctx, out_list, TC_DRAW_STICK_KNOB, TC_SHAPE_CIRCLE, so.knob[0], so.knob[1], kr, kr, 0.0f,
-                          so.active ? TC_ALPHA_ACTIVE : TC_ALPHA_IDLE);
+                          (so.active || so.sprint_locked) ? TC_ALPHA_ACTIVE : TC_ALPHA_IDLE);
         if (it) {
             it->index  = i;
-            it->active = so.active;
+            it->active = so.active || so.sprint_locked;
+        }
+        if (cfg->sprint_lock_threshold > 0.0f && !cfg->y_non_centering &&
+            (so.in_ring || so.sprint_lock_armed || so.sprint_locked)) {
+            float ly = so.anchor[1] - (r * cfg->sprint_lock_threshold) / ctx->sy;
+            float lr = r * 0.28f;
+            int   lk_act = so.sprint_lock_armed || so.sprint_locked;
+            it = tc_draw_push(ctx, out_list, TC_DRAW_STICK_LOCK, TC_SHAPE_CIRCLE, so.anchor[0], ly, lr, lr, 0.0f,
+                              lk_act ? TC_ALPHA_ACTIVE : TC_ALPHA_IDLE);
+            if (it) {
+                it->index  = i;
+                it->action = cfg->ring_action;
+                it->active = lk_act;
+                tc_copy_label(it->label, "Lock");
+            }
         }
     }
 

@@ -65,6 +65,12 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "touch_scale=" << s.touch_scale << "\n";
     oss << "touch_opacity=" << s.touch_opacity << "\n";
     oss << "touch_left_handed=" << (s.touch_left_handed ? 1 : 0) << "\n";
+    oss << "touch_ads_toggle=" << (s.touch_ads_toggle ? 1 : 0) << "\n";
+    oss << "touch_fire_drag_aim=" << (s.touch_fire_drag_aim ? 1 : 0) << "\n";
+    oss << "touch_one_tap_ads_fire=" << (s.touch_one_tap_ads_fire ? 1 : 0) << "\n";
+    oss << "touch_left_fire_button=" << (s.touch_left_fire_button ? 1 : 0) << "\n";
+    oss << "touch_auto_sprint_lock=" << (s.touch_auto_sprint_lock ? 1 : 0) << "\n";
+    oss << "touch_floating_stick=" << (s.touch_floating_stick ? 1 : 0) << "\n";
     oss << "touch_look_accel=" << (s.touch_look_accel ? 1 : 0) << "\n";
     oss << "touch_accel_threshold=" << s.touch_accel_threshold << "\n";
     oss << "touch_accel_amount=" << s.touch_accel_amount << "\n";
@@ -247,6 +253,12 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "touch_scale")               { s.touch_scale = parse_float(val, s.touch_scale, 0.7f, 1.5f); parsed_keys++; }
         else if (key == "touch_opacity")             { s.touch_opacity = parse_float(val, s.touch_opacity, 0.25f, 1.0f); parsed_keys++; }
         else if (key == "touch_left_handed")         { s.touch_left_handed = parse_bool(val, s.touch_left_handed); parsed_keys++; }
+        else if (key == "touch_ads_toggle")          { s.touch_ads_toggle = parse_bool(val, s.touch_ads_toggle); parsed_keys++; }
+        else if (key == "touch_fire_drag_aim")       { s.touch_fire_drag_aim = parse_bool(val, s.touch_fire_drag_aim); parsed_keys++; }
+        else if (key == "touch_one_tap_ads_fire")    { s.touch_one_tap_ads_fire = parse_bool(val, s.touch_one_tap_ads_fire); parsed_keys++; }
+        else if (key == "touch_left_fire_button")    { s.touch_left_fire_button = parse_bool(val, s.touch_left_fire_button); parsed_keys++; }
+        else if (key == "touch_auto_sprint_lock")    { s.touch_auto_sprint_lock = parse_bool(val, s.touch_auto_sprint_lock); parsed_keys++; }
+        else if (key == "touch_floating_stick")      { s.touch_floating_stick = parse_bool(val, s.touch_floating_stick); parsed_keys++; }
         else if (key == "touch_look_accel")          { s.touch_look_accel = parse_bool(val, s.touch_look_accel); parsed_keys++; }
         else if (key == "touch_accel_threshold")     { s.touch_accel_threshold = parse_float(val, s.touch_accel_threshold, 0.0f, 6.0f); parsed_keys++; }
         else if (key == "touch_accel_amount")        { s.touch_accel_amount = parse_float(val, s.touch_accel_amount, 0.01f, 1.0f); parsed_keys++; }

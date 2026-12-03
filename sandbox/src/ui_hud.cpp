@@ -798,6 +798,19 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     }
 
     // First-play gyro calibration prompt (gameplay view; the Tuning Panel shows an interactive version)
+    if (!app.ui_open && !app.fpv_mode && app.gyro_aim_active() &&
+        app.wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE &&
+        !wa_gyro_toggle_active(&app.wa_player.gyro_state) &&
+        !(app.touch_controls_enabled && app.touch.gyro_pill_visible())) {
+        const char* gmsg = "GYRO OFF (Toggle)";
+        const ImVec2 ts = ImGui::CalcTextSize(gmsg);
+        const ImVec2 p0((w - ts.x) * 0.5f - 10.0f, safe_t + 14.0f * s);
+        const ImVec2 p1(p0.x + ts.x + 20.0f, p0.y + ts.y + 10.0f);
+        dl->AddRectFilled(p0, p1, IM_COL32(36, 24, 14, 210), 6.0f);
+        dl->AddRect(p0, p1, IM_COL32(255, 180, 72, 220), 6.0f, 0, 1.4f);
+        dl->AddText(ImVec2(p0.x + 10.0f, p0.y + 5.0f), IM_COL32(255, 205, 110, 255), gmsg);
+    }
+
     if (!app.ui_open && gyro_calibration_prompt_wanted(app)) {
         const char* msg = app.wa_player.gyro_cfg.auto_calibrate
             ? "Gyro not calibrated yet: set the device down for ~1 s, or open MENU > Calibrate Now"
@@ -860,6 +873,12 @@ static void draw_touch_overlay(const SandboxApp& app) {
             dl->AddCircleFilled(c, r, it.active ? touch_col(110, 215, 255, 0.90f * a) : touch_col(220, 234, 248, 0.60f * a), 32);
             dl->AddCircle(c, r, touch_col(255, 255, 255, 0.85f * a), 32, std::max(1.5f, r * 0.05f));
             break;
+        case TC_DRAW_STICK_LOCK:
+            dl->AddCircleFilled(c, r, it.active ? touch_col(255, 190, 68, 0.92f * a) : touch_col(26, 36, 48, 0.72f * a), 32);
+            dl->AddCircle(c, r, it.active ? touch_col(255, 245, 205, a) : touch_col(255, 205, 110, 0.78f * a), 32,
+                          std::max(1.8f, r * 0.08f));
+            draw_label(it, a);
+            break;
         case TC_DRAW_TOUCH:
             dl->AddCircle(c, r, touch_col(255, 255, 255, 0.55f * a), 32, 2.0f);
             dl->AddCircleFilled(c, r * 0.25f, touch_col(255, 255, 255, 0.35f * a), 16);
@@ -868,17 +887,22 @@ static void draw_touch_overlay(const SandboxApp& app) {
             const bool accent = it.action == TC_ACTION_FIRE || it.action == TC_ACTION_ARM || it.action == TC_ACTION_MENU;
             const bool weapon_btn = it.action == TC_ACTION_WEAPON_NEXT || it.action == TC_ACTION_WEAPON_PREV;
             const bool hud_on_btn = it.action == TC_ACTION_HUD_TOGGLE && app.hud_expanded;
+            const bool gyro_btn   = it.action == TC_ACTION_GYRO_TOGGLE;
+            const bool gyro_on    = gyro_btn && app.touch.gyro_pill_active();
             const ImU32 fill = it.active
                 ? (accent ? touch_col(245, 120, 56, 0.92f * a) : touch_col(95, 195, 255, 0.88f * a))
                 : (accent ? touch_col(196, 76, 44, 0.80f * a)
-                          : (weapon_btn ? touch_col(32, 44, 58, 0.82f * a)
-                                        : (hud_on_btn ? touch_col(28, 66, 84, 0.82f * a)
-                                                      : touch_col(20, 28, 40, 0.78f * a))));
+                          : (gyro_btn ? (gyro_on ? touch_col(32, 92, 68, 0.86f * a) : touch_col(42, 30, 24, 0.82f * a))
+                                      : (weapon_btn ? touch_col(32, 44, 58, 0.82f * a)
+                                                    : (hud_on_btn ? touch_col(28, 66, 84, 0.82f * a)
+                                                                  : touch_col(20, 28, 40, 0.78f * a)))));
             const ImU32 border = it.active ? touch_col(255, 255, 255, a)
                                            : (accent ? touch_col(255, 170, 118, 0.92f * a)
-                                                     : (weapon_btn ? touch_col(245, 200, 108, 0.90f * a)
-                                                                   : (hud_on_btn ? touch_col(108, 220, 255, 0.90f * a)
-                                                                                 : touch_col(160, 195, 232, 0.80f * a))));
+                                                     : (gyro_btn ? (gyro_on ? touch_col(110, 240, 175, 0.92f * a)
+                                                                            : touch_col(255, 175, 92, 0.86f * a))
+                                                                 : (weapon_btn ? touch_col(245, 200, 108, 0.90f * a)
+                                                                               : (hud_on_btn ? touch_col(108, 220, 255, 0.90f * a)
+                                                                                             : touch_col(160, 195, 232, 0.80f * a)))));
             if (it.shape == TC_SHAPE_RRECT) {
                 const ImVec2 p0(it.px - it.prx, it.py - it.pry);
                 const ImVec2 p1(it.px + it.prx, it.py + it.pry);
@@ -1014,14 +1038,34 @@ static void draw_gyro_space_selector(wa_gyro_cfg_t& gc, const char* label, bool 
 
 static void draw_gyro_button_selector(SandboxApp& app) {
     auto& gc = app.wa_player.gyro_cfg;
+    auto& gs = app.wa_player.gyro_state;
     if (ImGui::BeginCombo("Gyro Button Mode", wa_gyro_button_mode_name(gc.button_mode))) {
         for (int i = 0; i < WA_GYRO_BUTTON_COUNT; ++i) {
             const auto bm = static_cast<wa_gyro_button_mode_t>(i);
-            if (ImGui::Selectable(wa_gyro_button_mode_name(bm), gc.button_mode == bm)) gc.button_mode = bm;
+            if (ImGui::Selectable(wa_gyro_button_mode_name(bm), gc.button_mode == bm)) {
+                if (bm == WA_GYRO_BUTTON_TOGGLE && gc.button_mode != WA_GYRO_BUTTON_TOGGLE) {
+                    wa_gyro_set_toggle(&gs, 1); // Start cleanly ON when entering Toggle mode
+                }
+                gc.button_mode = bm;
+            }
         }
         ImGui::EndCombo();
     }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Always On: button ignored.\n"
+                          "Off While Held / On While Held: hold-to-pause or hold-to-enable.\n"
+                          "Toggle: press the gyro button (or Touch Gyro pill) to toggle gyro ON/OFF.");
+    }
     if (gc.button_mode != WA_GYRO_BUTTON_ALWAYS_ON) {
+        if (gc.button_mode == WA_GYRO_BUTTON_TOGGLE) {
+            const bool on = wa_gyro_toggle_active(&gs) != 0;
+            ImGui::TextColored(on ? ImVec4(0.42f, 0.95f, 0.62f, 1.0f) : ImVec4(1.0f, 0.72f, 0.30f, 1.0f),
+                               "Gyro Toggle State: %s", on ? "ON" : "OFF");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Toggle Now##gyro_btn")) {
+                wa_gyro_set_toggle(&gs, on ? 0 : 1);
+            }
+        }
         if (ImGui::BeginCombo("Gyro Button", gyro_button_name(app.wa_gyro_button))) {
             for (int i = 0; i < static_cast<int>(GyroButton::Count); ++i) {
                 if (ImGui::Selectable(gyro_button_name(i), app.wa_gyro_button == i)) app.wa_gyro_button = i;
@@ -1029,7 +1073,11 @@ static void draw_gyro_button_selector(SandboxApp& app) {
             ImGui::EndCombo();
         }
         if (!app.input.has_gamepad()) {
-            ImGui::TextDisabled("No gamepad: the Gyro Button reads as released.");
+            if (app.touch_controls_enabled) {
+                ImGui::TextDisabled("Touch Gyro pill (top-right) drives this mode when gyro aim is active.");
+            } else {
+                ImGui::TextDisabled("No gamepad: the Gyro Button reads as released.");
+            }
         }
     }
 }
@@ -1454,16 +1502,16 @@ static void draw_range_disc_section(SandboxApp& app) {
     }
     c.max_hp = std::clamp(c.max_hp, kDiscMinHp, kDiscMaxHp);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("Discs retire below %.2f m, well above the dummy lanes (tallest dummy point ~%.2f m).",
-                       DiscThrower::retire_z(c.radius), kDummyMaxReachZ);
+    ImGui::TextWrapped("Discs retire below %.2f m inside the range (standing dummies ~1.78 m); roaming centre discs finish full arcs.",
+                       DiscThrower::retire_z(c.radius));
     ImGui::PopStyleColor();
     ImGui::SliderFloat("Launch Speed", &c.launch_speed, 4.0f, 30.0f, "%.1f m/s");
     ImGui::SliderFloat("Launch Angle", &c.launch_angle_deg, 15.0f, 80.0f, "%.0f deg");
     ImGui::SliderFloat("Gravity", &c.gravity, 2.0f, 25.0f, "%.2f m/s^2");
     ImGui::SliderFloat("Launch Interval (each)", &c.launch_interval_s, 0.5f, 10.0f, "%.1f s");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every active launcher runs its own timer with this base interval.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Base interval per launcher. Opposing wall pairs alternate in staggered opposite phase (~half interval apart).");
     ImGui::SliderFloat("Interval Jitter", &c.interval_jitter_s, 0.0f, 5.0f, "+/- %.1f s");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Each throw's interval is the base +/- a random amount up to this; launchers also start at\nrandom phases, so they never fall into a fixed rhythm.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Organic timing variation per throw (opposing wall pairs keep a smooth alternating rhythm while centre launchers vary freely).");
     char cap_fmt[48];
     if (c.max_in_flight <= 0) std::snprintf(cap_fmt, sizeof(cap_fmt), "Auto (%d)", app.discs.active_launcher_count());
     else                      std::snprintf(cap_fmt, sizeof(cap_fmt), "%%d");
@@ -1756,6 +1804,59 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
                 ImGui::TextDisabled("FPV Drone mode always uses Mode-2 dual gimbals (active: %s)",
                                     tc_preset_name(app.touch.active_preset()));
+
+                const char* ads_modes[] = {"Toggle (Tap ADS)", "Hold (Drag-to-Aim)"};
+                int ads_idx = app.touch.ads_toggle() ? 0 : 1;
+                if (ImGui::Combo("Touch ADS Mode", &ads_idx, ads_modes, 2)) {
+                    app.touch.set_ads_toggle(ads_idx == 0);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Toggle (default): tap ADS to enter/exit (auto-exits on weapon swap/reset).\n"
+                                      "Hold: hold ADS to aim down sights while dragging your thumb to track.");
+                }
+
+                bool fire_drag = app.touch.fire_drag_aim();
+                if (ImGui::Checkbox("Fire Drag-to-Aim", &fire_drag)) {
+                    app.touch.set_fire_drag_aim(fire_drag);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Dragging your thumb while holding the primary Fire button smoothly aims.");
+                }
+                ImGui::SameLine();
+                bool ads_fire = app.touch.one_tap_ads_fire();
+                if (ImGui::Checkbox("1-Tap ADS + Fire", &ads_fire)) {
+                    app.touch.set_one_tap_ads_fire(ads_fire);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Holding primary Fire automatically enters ADS while firing (CODM/Apex style).");
+                }
+
+                bool sprint_lock = app.touch.auto_sprint_lock();
+                if (ImGui::Checkbox("Auto-Sprint Lock", &sprint_lock)) {
+                    app.touch.set_auto_sprint_lock(sprint_lock);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Push the move stick above its upper rim and release to lock hands-free forward run.\n"
+                                      "Touch the move stick again to cancel.");
+                }
+                ImGui::SameLine();
+                bool flt_stick = app.touch.floating_stick();
+                if (ImGui::Checkbox("Floating Move Stick", &flt_stick)) {
+                    app.touch.set_floating_stick(flt_stick);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Touching anywhere in the left move zone anchors the joystick where your thumb lands.");
+                }
+
+                if (app.touch.fps_preset() == TouchFpsPreset::TwoThumb) {
+                    bool lfire = app.touch.left_fire_button();
+                    if (ImGui::Checkbox("Left Hipfire Button", &lfire)) {
+                        app.touch.set_left_fire_button(lfire);
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("Adds a stationary non-drag Fire button on the upper-left (Two-Thumb).");
+                    }
+                }
 
                 float tsens = app.touch.look_sensitivity();
                 if (ImGui::SliderFloat("Touch Look Sens", &tsens, TouchInputAdapter::kMinLookSensDeg,

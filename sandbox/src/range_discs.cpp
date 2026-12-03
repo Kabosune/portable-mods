@@ -81,17 +81,25 @@ void DiscThrower::reset() {
     bursts_.clear();
     sim_time_       = 0.0f;
     since_last_end_ = 1e3f;
-    // Random start phases spread over one full (jittered) interval: the span is cut into one slot per
-    // launcher, slots are shuffled, and each launcher starts at a random point inside its slot (never at
-    // its edges), so no two launchers ever start in sync.
-    const float span = std::max(kDiscMinIntervalS, cfg.launch_interval_s + std::max(0.0f, cfg.interval_jitter_s));
-    int slot[kDiscLauncherCount];
-    for (int l = 0; l < kDiscLauncherCount; ++l) slot[l] = l;
-    for (int l = kDiscLauncherCount - 1; l > 0; --l) std::swap(slot[l], slot[rng_.range_int(0, l)]);
-    const float w = span / static_cast<float>(kDiscLauncherCount);
-    for (int l = 0; l < kDiscLauncherCount; ++l) {
-        launcher_timer_[l] = kDiscFirstLaunchS + (static_cast<float>(slot[l]) + rng_.range(0.15f, 0.85f)) * w;
-    }
+    // Opposing wall pairs (near 0/1 and far 2/3) start in staggered opposite phase (~half interval apart,
+    // with small organic variation) so each side delivers the next disc right as you finish shooting the
+    // previous one. Far pair is offset ~quarter interval from near pair; centre launchers run independently.
+    const float base = std::max(kDiscMinIntervalS, cfg.launch_interval_s);
+    const float pair_j = std::min(std::max(0.0f, cfg.interval_jitter_s) * 0.25f, base * 0.18f);
+
+    const int near_first = rng_.range_int(0, 1);
+    const float t_near = kDiscFirstLaunchS + rng_.range(0.0f, 0.25f * base);
+    launcher_timer_[near_first]     = t_near;
+    launcher_timer_[near_first ^ 1] = t_near + std::max(kDiscMinIntervalS, 0.5f * base + rng_.range(-pair_j, pair_j));
+
+    const int far_first = 2 + rng_.range_int(0, 1);
+    const float t_far = kDiscFirstLaunchS + 0.25f * base + rng_.range(0.0f, 0.25f * base);
+    launcher_timer_[far_first]     = t_far;
+    launcher_timer_[far_first ^ 1] = t_far + std::max(kDiscMinIntervalS, 0.5f * base + rng_.range(-pair_j, pair_j));
+
+    // Centre launchers: independent random phases spread across the interval
+    launcher_timer_[4] = kDiscFirstLaunchS + rng_.range(0.35f, 0.90f) * base;
+    launcher_timer_[5] = kDiscFirstLaunchS + rng_.range(0.55f, 1.15f) * base;
     centre_x_ = rng_.range(-kDiscCentreRoamX, kDiscCentreRoamX);
 }
 
@@ -144,23 +152,35 @@ void DiscThrower::step(float dt) {
     bursts_.erase(std::remove_if(bursts_.begin(), bursts_.end(), [](const Burst& b) { return b.life <= 0.0f; }),
                   bursts_.end());
     shards_.erase(std::remove_if(shards_.begin(), shards_.end(),
-                                 [](const DiscShard& s) { return s.life <= 0.0f || s.pos.z < kDummyMaxReachZ + 0.15f; }),
+                                 [](const DiscShard& s) { return s.life <= 0.0f || s.pos.z < 1.85f; }),
                   shards_.end());
 
-    // Flight: exact ballistic positions; retire a disc the moment its next position would leave play
-    const float floor_z = retire_z(clamped_radius());
+    // Flight: exact ballistic positions; retire a disc once its descending arc drops below its floor
+    // or (for range-bounded launchers) reaches a range wall. Floating-centre discs (launcher 4) are
+    // allowed to arc outside the firing range footprint and complete their natural flight.
+    const float r = clamped_radius();
+    const float range_floor_z = retire_z(r);
     for (size_t i = 0; i < discs_.size();) {
         ClayDisc& d = discs_[i];
         d.age += dt;
         d.hit_flash = std::max(0.0f, d.hit_flash - dt);
         const Vec3 p = ballistic_position(d.launch_pos, d.launch_vel, g, d.age);
         const float vz = d.launch_vel.z - g * d.age;
+        const bool is_floating = (d.launcher == 4);
+        const bool outside_range = std::fabs(p.x) > kDiscMaxAbsX || p.y > 75.0f;
+        const float floor_z = (is_floating && outside_range) ? (kDiscFloatingOutsideZ + r) : range_floor_z;
         const bool below = vz < 0.0f && p.z < floor_z;
-        // Wall: retire when the disc edge reaches the wall it is flying toward (a big disc can start overlapping
-        // the wall it is thrown away from)
-        const bool walled = (std::fabs(p.x) + clamped_radius() > kDiscMaxAbsX && p.x * d.launch_vel.x > 0.0f) ||
-                            p.y < 13.0f || p.y > 75.0f;
-        if (below || walled || d.age > kDiscMaxFlightS) {
+        // Wall cull applies to fixed/backstop launchers; floating-centre discs ignore side/backstop walls
+        // so arcs leaving the range footprint finish naturally instead of vanishing mid-flight.
+        bool walled = false;
+        if (is_floating) {
+            walled = (p.y < 13.0f);
+        } else {
+            walled = (std::fabs(p.x) + r > kDiscMaxAbsX && p.x * d.launch_vel.x > 0.0f) ||
+                     p.y < 13.0f || p.y > 75.0f;
+        }
+        const float max_flight = is_floating ? kDiscFloatingMaxFlightS : kDiscMaxFlightS;
+        if (below || walled || d.age > max_flight) {
             stats.misses++; // damaged-but-unbroken discs count as misses too
             stats.streak = 0;
             since_last_end_ = 0.0f;
@@ -176,22 +196,34 @@ void DiscThrower::step(float dt) {
         discs_.clear();
         return;
     }
-    // Independent launchers: each counts down its own jittered interval. A due launcher fires when the
-    // in-flight cap has room (and, right after a disc ended at the cap, once the relaunch delay passed);
-    // otherwise it stays due and fires as soon as a slot frees.
+    // Decrement all active launcher timers first so partner re-phasing is order-independent.
     const int* act = nullptr;
     const int n = active_launchers(cfg.launchers, &act);
     const int cap = effective_max_in_flight();
     for (int k = 0; k < n; ++k) {
+        launcher_timer_[act[k]] -= dt;
+    }
+    for (int k = 0; k < n; ++k) {
         const int l = act[k];
-        launcher_timer_[l] -= dt;
         if (launcher_timer_[l] > 0.0f) continue;
         if (static_cast<int>(discs_.size()) >= cap) continue;
         const bool was_full = static_cast<int>(discs_.size()) + 1 >= cap;
         if (was_full && since_last_end_ < std::max(0.0f, cfg.relaunch_delay_s)) continue;
+        const float overshoot = std::max(launcher_timer_[l], -dt);
         launch_one(l);
-        // Next interval counts from now; only the sub-frame overshoot is carried (a wait at the cap is not)
-        launcher_timer_[l] = std::max(kDiscMinIntervalS, next_interval() + std::max(launcher_timer_[l], -dt));
+        if (launcher_has_partner(l)) {
+            // Opposing pair (0/1 or 2/3): cue the opposite launcher ~half an interval out with small
+            // organic variation so the pair stays in a smooth alternating rhythm without drifting in-phase.
+            const float base = std::max(kDiscMinIntervalS, cfg.launch_interval_s);
+            const float pair_j = std::min(std::max(0.0f, cfg.interval_jitter_s) * 0.25f, base * 0.18f);
+            const float half_iv = std::max(kDiscMinIntervalS, 0.5f * base + rng_.range(-pair_j, pair_j));
+            const int partner = launcher_partner(l);
+            launcher_timer_[partner] = std::max(kDiscMinIntervalS, half_iv + overshoot);
+            launcher_timer_[l] = std::max(half_iv + kDiscMinIntervalS, base + rng_.range(-pair_j, pair_j) + overshoot);
+        } else {
+            // Centre launchers run on their own independent jittered interval
+            launcher_timer_[l] = std::max(kDiscMinIntervalS, next_interval() + overshoot);
+        }
     }
 }
 

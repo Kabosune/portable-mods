@@ -4,16 +4,17 @@
 // from two launcher sets of three: the near set (side walls between the 10 m and 25 m dummy rows + a
 // free-floating centre launcher high above the gap between the 10 m and 25 m rows) and the far set high
 // on the backstop behind the 50 m row
-// (left / centre / right, throwing toward the shooter). Every active launcher runs its own timer with a
-// jittered interval and a random start phase, so throws never fall into a fixed rhythm and several discs
-// can be in the air at once (cap: Max discs in flight, Auto = one per active launcher).
+// (left / centre / right, throwing toward the shooter). Each opposing wall pair (near left/right and
+// far left/right) alternates in staggered opposite phase with small organic variation so a fresh disc
+// arrives right as the player finishes shooting the previous one, while centre launchers run on their own
+// independent jittered timers (cap: Max discs in flight, Auto = one per active launcher).
 // Discs have their own HP (kDiscDefaultHp = 75, "Disc HP" slider) and take the same per-weapon damage
 // as a dummy's body. A non-lethal hit chips the disc (spark + tint + HP bar); the hit that empties its
 // HP shatters it. A disc that drops out of play unbroken is a miss.
 //
-// Discs live in their own air space: a disc is retired the moment its arc would drop below retire_z(),
-// which keeps its edge well above the tallest strafe dummy (incl. jump + HP bar). They never overlap
-// the dummies' lanes or hitboxes.
+// Discs are retired once descending below retire_z(), keeping them above standing dummy lanes while
+// staying shootable low into their arc. Floating-centre discs that arc outside the range footprint are
+// allowed to complete their natural ballistic flight without premature wall culling.
 // Pure simulation (no GL / SDL): stepped on the fixed range clock and unit-tested headlessly.
 
 #include "math_types.h"
@@ -60,10 +61,13 @@ constexpr float kDiscFarCentreZ     = 7.0f;   // far centre: on the backstop cen
 constexpr float kDiscCentreRoamX     = 9.0f;  // near centre: each throw from a random X in [-9, 9] (side launchers at +-12.95)
 constexpr float kDiscCentreTelegraphS = 0.5f; // near centre: appears this long before its throw, gone right after
 constexpr float kDiscCentreFanDeg   = 30.0f;  // centre launchers fan their throws randomly +/- this (plus heading spread)
-constexpr float kDiscMinPlayZ       = 3.30f;  // disc centre never goes below this while in play
-constexpr float kDiscMaxAbsX        = 13.6f;  // disc EDGE stays inside the side walls (inner face 13.65)
-constexpr float kDiscMaxFlightS     = 8.0f;   // safety retire time
-constexpr float kDummyMaxReachZ     = 2.75f;  // tallest dummy point: 1.78 m + ~0.6 m jump + HP bar
+constexpr float kDiscMinPlayZ           = 2.35f;  // disc centre drops lower before retiring (still above standing dummies)
+constexpr float kDiscFloatingOutsideZ   = 0.50f;  // floating-centre discs outside range bounds fall near ground level
+constexpr float kDiscMaxAbsX            = 13.6f;  // wall-launcher disc EDGE stays inside the side walls (inner face 13.65)
+constexpr float kDiscMaxFlightS         = 8.0f;   // safety retire time for range-bounded discs
+constexpr float kDiscFloatingMaxFlightS = 14.0f;  // generous flight-time budget for roaming centre discs arcing outside range
+constexpr float kDummyStandClearZ       = 2.05f;  // standing dummy (1.78 m) + clearance margin
+constexpr float kDummyMaxReachZ         = 2.75f;  // tallest dummy point: 1.78 m + ~0.6 m jump + HP bar
 
 // Which launcher sets throw. Launcher indices: 0 near-left, 1 near-right, 2 far-left, 3 far-right,
 // 4 near-centre (floating), 5 far-centre (backstop).
@@ -169,6 +173,8 @@ public:
     static Vec3 launcher_pos(int launcher);
     static bool launcher_is_far(int launcher) { return launcher == 2 || launcher == 3 || launcher == 5; }
     static bool launcher_is_centre(int launcher) { return launcher >= 4; }
+    static bool launcher_has_partner(int launcher) { return launcher >= 0 && launcher < 4; }
+    static int  launcher_partner(int launcher) { return launcher_has_partner(launcher) ? (launcher ^ 1) : -1; }
     static int  launcher_side(int launcher) { return launcher_is_centre(launcher) ? 2 : (launcher & 1); }
     // Initial velocity: elevation `angle_deg`; near side launchers throw straight across the range, far side
     // launchers across and toward the shooter (kDiscFarHeadingDeg), the near centre straight downrange and
@@ -211,9 +217,9 @@ public:
 
     void append_render(std::vector<RenderDisc>& discs_out, std::vector<RenderBox>& boxes_out, Vec3 viewer) const;
 
-    // Lowest centre height a descending disc of this radius may reach before it is retired: kDiscMinPlayZ,
-    // raised for big discs so the disc edge always stays >= 0.25 m above the tallest dummy point.
-    static float retire_z(float radius) { return std::max(kDiscMinPlayZ, kDummyMaxReachZ + 0.25f + radius); }
+    // Lowest centre height a descending disc of this radius may reach before it is retired inside the range:
+    // kDiscMinPlayZ, raised for big discs so the bottom edge clears standing dummies (kDummyStandClearZ).
+    static float retire_z(float radius) { return std::max(kDiscMinPlayZ, kDummyStandClearZ + radius); }
     float radius() const { return clamped_radius(); }
 
 private:

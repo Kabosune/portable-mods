@@ -495,7 +495,8 @@ static void test_gyro_settings_set(void) {
     CHECK(strcmp(wa_gyro_space_name(WA_GYRO_SPACE_WORLD), "World") == 0 &&
           strcmp(wa_gyro_button_mode_name(WA_GYRO_BUTTON_ALWAYS_ON), "Always On") == 0 &&
           strcmp(wa_gyro_button_mode_name(WA_GYRO_BUTTON_OFF_WHILE_HELD), "Off While Held") == 0 &&
-          strcmp(wa_gyro_button_mode_name(WA_GYRO_BUTTON_ON_WHILE_HELD), "On While Held") == 0,
+          strcmp(wa_gyro_button_mode_name(WA_GYRO_BUTTON_ON_WHILE_HELD), "On While Held") == 0 &&
+          strcmp(wa_gyro_button_mode_name(WA_GYRO_BUTTON_TOGGLE), "Toggle") == 0,
           "World space and button mode labels");
 
     memset(&sensor, 0, sizeof(sensor));
@@ -1165,6 +1166,89 @@ static void test_ads_stick_multiplier(void) {
     CHECK(fabsf(cfg.ads_sensitivity - 0.75f) < 1e-6f, "Reset Stick Response restores ADS sensitivity to 75%");
 }
 
+static void test_gyro_button_toggle(void) {
+    wa_gyro_cfg_t cfg;
+    wa_gyro_state_t st;
+    wa_gyro_sensor_t sensor;
+    float out[2];
+
+    gyro_plain_cfg(&cfg);
+    cfg.button_mode = WA_GYRO_BUTTON_TOGGLE;
+    wa_gyro_state_init(&st);
+
+    memset(&sensor, 0, sizeof(sensor));
+    sensor.available = 1;
+    sensor.gyro_deg_s[0] = 20.0f;  /* +pitch */
+    sensor.gyro_deg_s[1] = -40.0f; /* +right yaw */
+
+    /* Default initial state: toggled ON */
+    CHECK(wa_gyro_toggle_active(&st) == 1, "Toggle mode defaults to ON after init");
+    CHECK(wa_gyro_toggle_active(NULL) == 0, "Null state safely reports inactive");
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 4.0f, 1e-3f) && approx(out[1], 2.0f, 1e-3f),
+          "Toggle mode initial state (unpressed) passes gyro output");
+
+    /* First press (rising edge): toggles OFF immediately */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1, 0.1f, 0, out);
+    CHECK(wa_gyro_toggle_active(&st) == 0 && out[0] == 0.0f && out[1] == 0.0f,
+          "First press toggles gyro OFF on rising edge");
+
+    /* Holding the button for multiple frames must NOT rapidly re-toggle */
+    for (int i = 0; i < 10; ++i) {
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1, 0.1f, 0, out);
+        CHECK(wa_gyro_toggle_active(&st) == 0 && out[0] == 0.0f && out[1] == 0.0f,
+              "Holding button stays OFF without re-toggling");
+    }
+
+    /* Releasing the button must NOT flip state */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(wa_gyro_toggle_active(&st) == 0 && out[0] == 0.0f && out[1] == 0.0f,
+          "Releasing button keeps gyro OFF");
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(wa_gyro_toggle_active(&st) == 0 && out[0] == 0.0f && out[1] == 0.0f,
+          "Subsequent unpressed frames stay OFF");
+
+    /* Second press (rising edge): toggles back ON immediately */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1, 0.1f, 0, out);
+    CHECK(wa_gyro_toggle_active(&st) == 1 && approx(out[0], 4.0f, 1e-3f) && approx(out[1], 2.0f, 1e-3f),
+          "Second press toggles gyro back ON");
+
+    /* Holding and releasing again keeps gyro ON */
+    for (int i = 0; i < 5; ++i) {
+        wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1, 0.1f, 0, out);
+        CHECK(wa_gyro_toggle_active(&st) == 1 && approx(out[0], 4.0f, 1e-3f),
+              "Holding after toggle ON stays ON");
+    }
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(wa_gyro_toggle_active(&st) == 1 && approx(out[0], 4.0f, 1e-3f),
+          "Releasing after toggle ON stays ON");
+
+    /* Paused frame (dt <= 0) preserves toggle state and edge tracker */
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 1, 0.0f, 0, out);
+    CHECK(wa_gyro_toggle_active(&st) == 1 && out[0] == 0.0f && st.button_prev_held == 0,
+          "dt=0 preserves toggle state and previous held edge");
+
+    /* Host helper wa_gyro_set_toggle overrides state cleanly */
+    wa_gyro_set_toggle(&st, 0);
+    CHECK(wa_gyro_toggle_active(&st) == 0, "wa_gyro_set_toggle(0) switches toggle OFF");
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(out[0] == 0.0f && out[1] == 0.0f, "Explicitly toggled OFF suppresses gyro");
+    wa_gyro_set_toggle(&st, 1);
+    CHECK(wa_gyro_toggle_active(&st) == 1, "wa_gyro_set_toggle(1) switches toggle ON");
+
+    /* Composes cleanly with WA_GYRO_AIMING */
+    cfg.mode = WA_GYRO_AIMING;
+    wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out);
+    CHECK(out[0] == 0.0f, "While Aiming + Toggle ON: hip still blocked");
+    wa_process_gyro(&cfg, &st, &sensor, 1, 0, 0, 0.1f, 0, out);
+    CHECK(approx(out[0], 4.0f, 1e-3f), "While Aiming + Toggle ON: ADS active");
+    wa_process_gyro(&cfg, &st, &sensor, 1, 0, 1, 0.1f, 0, out);
+    CHECK(wa_gyro_toggle_active(&st) == 0 && out[0] == 0.0f,
+          "While Aiming + Toggle press: toggles OFF even while ADS");
+    wa_process_gyro(&cfg, &st, &sensor, 1, 0, 0, 0.1f, 0, out);
+    CHECK(out[0] == 0.0f, "While Aiming + Toggle OFF: stays blocked while ADS");
+}
+
 int main(void) {
     test_curves_and_bezier();
     test_radial_deadzone_and_diagonals();
@@ -1176,11 +1260,12 @@ int main(void) {
     test_flick_stick();
     test_autocal_ignores_slow_pans();
     test_ads_stick_multiplier();
+    test_gyro_button_toggle();
 
     if (g_failures > 0) {
         fprintf(stderr, "weighty_aim tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("weighty_aim tests: ALL PASSED (10 suites)\n");
+    printf("weighty_aim tests: ALL PASSED (11 suites)\n");
     return 0;
 }

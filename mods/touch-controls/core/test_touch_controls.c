@@ -1415,6 +1415,155 @@ static void test_weapon_switch_and_hud_toggle(void) {
     tc_update(&ctx, DT);
 }
 
+static void test_ads_toggle_and_mobile_fps_qol(void) {
+    tc_ctx_t ctx;
+    phone_ctx(&ctx, TC_PRESET_FPS_TWO_THUMB);
+    const float sx = sx_of(&ctx);
+
+    /* 1. ADS defaults to TOGGLE in FPS presets; helpers allow clean exit and Toggle<->Hold switching */
+    int ads = find_btn(&ctx, TC_ACTION_ALT_FIRE);
+    CHECK(ads >= 0 && ctx.eff.buttons[ads].behavior == TC_BEHAVIOR_TOGGLE,
+          "FPS Two-Thumb ADS button defaults to TOGGLE");
+    const float ax = ctx.eff.buttons[ads].pos[0];
+    const float ay = ctx.eff.buttons[ads].pos[1];
+
+    tc_touch(&ctx, TC_TOUCH_DOWN, 1, ax, ay);
+    tc_touch(&ctx, TC_TOUCH_UP, 1, ax, ay);
+    const tc_output_t* o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_ALT_FIRE] && o->just_pressed[TC_ACTION_ALT_FIRE] &&
+              tc_action_get_toggle(&ctx, TC_ACTION_ALT_FIRE) == 1,
+          "First ADS tap latches ADS ON");
+
+    /* Host clean exit (e.g. reload / weapon switch / reset) clears ADS toggle without touching other state */
+    tc_action_set_toggle(&ctx, TC_ACTION_ALT_FIRE, 0);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_ALT_FIRE] && o->just_released[TC_ACTION_ALT_FIRE] &&
+              tc_action_get_toggle(&ctx, TC_ACTION_ALT_FIRE) == 0,
+          "tc_action_set_toggle(0) cleanly exits ADS");
+
+    /* Tap ON then tap OFF */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 2, ax, ay);
+    tc_touch(&ctx, TC_TOUCH_UP, 2, ax, ay);
+    o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_ALT_FIRE], "Tap toggles ADS ON");
+    tc_touch(&ctx, TC_TOUCH_DOWN, 3, ax, ay);
+    tc_touch(&ctx, TC_TOUCH_UP, 3, ax, ay);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_ALT_FIRE], "Second tap toggles ADS OFF");
+
+    /* Switch ADS to Momentary (Hold) via tc_set_action_behavior */
+    tc_action_set_toggle(&ctx, TC_ACTION_ALT_FIRE, 1);
+    CHECK(tc_set_action_behavior(&ctx, TC_ACTION_ALT_FIRE, TC_BEHAVIOR_MOMENTARY) == 1,
+          "tc_set_action_behavior updates ADS button");
+    CHECK(tc_action_get_toggle(&ctx, TC_ACTION_ALT_FIRE) == 0,
+          "Switching to Momentary clears stale toggle latch");
+    tc_touch(&ctx, TC_TOUCH_DOWN, 4, ax, ay);
+    o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_ALT_FIRE], "Hold ADS active while touched");
+    tc_touch(&ctx, TC_TOUCH_UP, 4, ax, ay);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_ALT_FIRE], "Hold ADS releases when finger lifts");
+
+    /* Restore Toggle for secondary_action composition test */
+    CHECK(tc_set_action_behavior(&ctx, TC_ACTION_ALT_FIRE, TC_BEHAVIOR_TOGGLE) == 1,
+          "Restored ADS to TOGGLE");
+
+    /* 2. 1-Tap ADS + Fire (secondary_action on Fire) + Drag-to-Aim + Toggle ADS coexistence */
+    int fire = find_btn(&ctx, TC_ACTION_FIRE);
+    CHECK(fire >= 0, "Fire button present");
+    ctx.layout.buttons[fire].secondary_action = TC_ACTION_ALT_FIRE;
+    tc_rebuild(&ctx);
+    const float fx = ctx.eff.buttons[fire].pos[0];
+    const float fy = ctx.eff.buttons[fire].pos[1];
+
+    tc_touch(&ctx, TC_TOUCH_DOWN, 10, fx, fy);
+    tc_touch(&ctx, TC_TOUCH_MOVE, 10, fx + 0.03f / sx, fy);
+    o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_FIRE] && o->held[TC_ACTION_ALT_FIRE] &&
+              o->just_pressed[TC_ACTION_ALT_FIRE] && o->look_dx > 0.0f,
+          "1-Tap ADS+Fire holds both Fire and ADS while supporting drag-to-aim");
+    tc_touch(&ctx, TC_TOUCH_UP, 10, fx + 0.03f / sx, fy);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_FIRE] && !o->held[TC_ACTION_ALT_FIRE] && o->just_released[TC_ACTION_ALT_FIRE],
+          "Releasing 1-Tap ADS+Fire exits fire-triggered ADS when toggle is off");
+
+    /* If manual ADS toggle is ON, releasing Fire preserves manual ADS toggle */
+    tc_action_set_toggle(&ctx, TC_ACTION_ALT_FIRE, 1);
+    tc_update(&ctx, DT);
+    tc_touch(&ctx, TC_TOUCH_DOWN, 11, fx, fy);
+    tc_update(&ctx, DT);
+    tc_touch(&ctx, TC_TOUCH_UP, 11, fx, fy);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_FIRE] && o->held[TC_ACTION_ALT_FIRE],
+          "Manual ADS toggle stays ON after releasing 1-Tap ADS+Fire");
+    tc_action_set_toggle(&ctx, TC_ACTION_ALT_FIRE, 0);
+    tc_update(&ctx, DT);
+
+    /* 3. Move-stick Auto-Sprint / Sprint-Lock zone */
+    const float r = ctx.eff.sticks[0].radius;
+    CHECK(ctx.eff.sticks[0].sprint_lock_threshold > 1.1f, "FPS preset enables Sprint-Lock threshold");
+    const float x0 = 0.20f, y0 = 0.72f;
+    tc_touch(&ctx, TC_TOUCH_DOWN, 20, x0, y0);
+    /* Drag past upper rim into sprint-lock zone */
+    tc_touch(&ctx, TC_TOUCH_MOVE, 20, x0, y0 - r * 1.45f);
+    o = tc_update(&ctx, DT);
+    CHECK(o->stick[0].sprint_lock_armed && !o->stick[0].sprint_locked && o->held[TC_ACTION_SPRINT],
+          "Dragging past upper rim arms Sprint-Lock");
+    tc_draw_list_t dl;
+    tc_build_draw_list(&ctx, &dl);
+    int found_lock = 0;
+    for (int i = 0; i < dl.count; ++i) {
+        if (dl.items[i].kind == TC_DRAW_STICK_LOCK && dl.items[i].active) {
+            found_lock = 1;
+        }
+    }
+    CHECK(found_lock, "Draw list shows active Sprint-Lock badge when armed");
+
+    /* Release while armed -> latches hands-free forward sprint */
+    tc_touch(&ctx, TC_TOUCH_UP, 20, x0, y0 - r * 1.45f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->stick[0].active && o->stick[0].sprint_locked && approx(o->stick[0].y, 1.0f, 1e-5f) &&
+              approx(o->stick[0].x, 0.0f, 1e-5f) && o->held[TC_ACTION_SPRINT],
+          "Releasing in Sprint-Lock zone latches continuous forward sprint");
+
+    /* Touching move stick again cancels Sprint-Lock cleanly */
+    tc_touch(&ctx, TC_TOUCH_DOWN, 21, x0, y0);
+    o = tc_update(&ctx, DT);
+    CHECK(o->stick[0].active && !o->stick[0].sprint_locked && approx(o->stick[0].y, 0.0f, 1e-5f),
+          "New stick touch cancels Sprint-Lock");
+
+    /* OS cancel while armed must NOT latch Sprint-Lock */
+    tc_touch(&ctx, TC_TOUCH_MOVE, 21, x0, y0 - r * 1.45f);
+    tc_update(&ctx, DT);
+    tc_touch(&ctx, TC_TOUCH_CANCEL, 21, x0, y0 - r * 1.45f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->stick[0].sprint_locked && approx(o->stick[0].y, 0.0f, 1e-5f),
+          "TC_TOUCH_CANCEL never latches Sprint-Lock");
+
+    /* 4. TC_ACTION_GYRO_TOGGLE action name & press/release */
+    CHECK(strcmp(tc_action_name(TC_ACTION_GYRO_TOGGLE), "Gyro") == 0, "Gyro action name");
+    tc_button_cfg_t gb;
+    tc_button_cfg_defaults(&gb);
+    gb.action = TC_ACTION_GYRO_TOGGLE;
+    gb.shape  = TC_SHAPE_RRECT;
+    gb.pos[0] = 0.91f;
+    gb.pos[1] = 0.052f;
+    gb.half_w = 0.06f;
+    gb.radius = 0.032f;
+    int gidx = tc_layout_add_button(&ctx.layout, &gb);
+    tc_rebuild(&ctx);
+    CHECK(gidx >= 0, "Added Gyro touch button");
+    CHECK(tc_touch(&ctx, TC_TOUCH_DOWN, 30, ctx.eff.buttons[gidx].pos[0], ctx.eff.buttons[gidx].pos[1]) == TC_CLAIM_BUTTON,
+          "Gyro pill claims touch");
+    o = tc_update(&ctx, DT);
+    CHECK(o->held[TC_ACTION_GYRO_TOGGLE] && o->just_pressed[TC_ACTION_GYRO_TOGGLE],
+          "Gyro pill reports held & just_pressed");
+    tc_touch(&ctx, TC_TOUCH_UP, 30, 0.91f, 0.052f);
+    o = tc_update(&ctx, DT);
+    CHECK(!o->held[TC_ACTION_GYRO_TOGGLE] && o->just_released[TC_ACTION_GYRO_TOGGLE],
+          "Gyro pill releases cleanly");
+}
+
 int main(void) {
     test_multitouch_isolation();
     test_stick_math();
@@ -1438,11 +1587,12 @@ int main(void) {
     test_look_accel_frame_rate();
     test_look_edge_turn();
     test_weapon_switch_and_hud_toggle();
+    test_ads_toggle_and_mobile_fps_qol();
 
     if (g_failures > 0) {
         fprintf(stderr, "touch_controls tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("touch_controls tests: ALL PASSED (22 suites)\n");
+    printf("touch_controls tests: ALL PASSED (23 suites)\n");
     return 0;
 }
