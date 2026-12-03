@@ -1474,7 +1474,7 @@ void SandboxApp::fire_hitscan() {
     }
 }
 
-void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active) {
+void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active) {
     // Track which device is driving aim during a drill run (snapshot column for A/B comparisons)
     if (drill.phase() == DrillPhase::Running) {
         if (std::fabs(in.mouse_dx) + std::fabs(in.mouse_dy) > 0.0f) drill_input_time[0] += dt;
@@ -1484,7 +1484,6 @@ void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx,
         if (std::fabs(touch_look_dx) + std::fabs(touch_look_dy) > 0.0f || (gyro_live && !input.has_gamepad())) drill_input_time[2] += dt;
     }
 
-    const bool drill_was_active = drill.active();
     constexpr float kRangeDt = 1.0f / 120.0f;
     range_sim_accum = std::min(range_sim_accum + dt, kRangeDt * 12.0f);
     const Vec3 eye = eye_position();
@@ -1563,6 +1562,9 @@ void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx,
         }
         range_sim_accum -= kRangeDt;
     }
+}
+
+void SandboxApp::rebuild_range_render_items(bool drill_was_active) {
     if (drill.phase() == DrillPhase::Finished && !drill_summary_open) {
         finish_drill_run();
     }
@@ -1574,6 +1576,7 @@ void SandboxApp::step_range(float dt, const InputFrame& in, float touch_look_dx,
     }
     if (drill_was_active != drill.active()) update_range_lane_visibility();
 
+    const Vec3 eye = eye_position();
     range_boxes.clear();
     range_disc_items.clear();
     if (!drill.active()) dummies.append_render_boxes(range_boxes);
@@ -1938,21 +1941,87 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
                                  [](const TracerBeam& b) { return b.time_left <= 0.0f; }),
                   tracers.end());
 
-    // Update moving Aiming Range targets continuously
+    // Update moving Aiming Range targets continuously to Frame N+1
     gym.update_targets(static_cast<float>(sim_time_sec), dt);
+
+    // Weapons: D-pad Right / Left cycle (rising edge); keep the fire controller in sync with live stat edits before firing
+    {
+        const bool r_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        const bool l_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        if (!fpv_mode && r_now && !prev_gp_dpad_right) {
+            select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
+        }
+        if (!fpv_mode && l_now && !prev_gp_dpad_left) {
+            select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
+        }
+        prev_gp_dpad_right = r_now;
+        prev_gp_dpad_left  = l_now;
+        weapon_fire.auto_fire = weapon().auto_fire;
+        weapon_fire.fire_rpm  = weapon().rpm;
+    }
+
+    const bool drill_was_active = drill.active();
 
     if (!fpv_mode) {
         const bool active_fps = routing.allow_kbm || routing.allow_gamepad;
 
-        // Aim runs once per rendered frame with exact dt for smooth 1:1 mouse/touch/gyro/spring response
+        // 1. Advance aim and camera recoil recovery to Frame N+1
         step_fps_aim(in, dt, active_fps, touch_look_dx, touch_look_dy);
+        if (recoil_debt_deg > 1e-4f) {
+            const float back = recoil_debt_deg * (1.0f - std::exp(-std::max(0.1f, weapon().recoil_recover_hz) * dt));
+            recoil_debt_deg -= back;
+            cam_pitch_rad = std::clamp(cam_pitch_rad - back * kDegToRad, -89.0f * kDegToRad, 89.0f * kDegToRad);
+        } else {
+            recoil_debt_deg = 0.0f;
+        }
 
-        // Optional scripted range / advanced-trainer / duel-demo bot overrides camera aim + trigger for smoke captures
+        // Scripted bots that strafe during physics ticks set move inputs before fixed-step movement
+        if (adv_bot_enabled && adv_trainer.active() && adv_trainer.phase() == AdvPhase::Running &&
+            adv_trainer.config().scenario == AdvScenarioId::MovementAiming) {
+            in.move_right = (std::sin(static_cast<float>(sim_time_sec) * 2.2f) >= 0.0f) ? 1.0f : -1.0f;
+        }
+        if (duel_player_bot && duel.active() && duel.fighting() && duel.bot_alive()) {
+            const float dist = std::max(0.5f, length(duel.bot_zone_aim_point(DummyZone::UpperBody) - eye_position()));
+            if (dist > 14.0f) in.move_forward = 0.75f;
+            else if (dist < 8.0f) in.move_forward = -0.5f;
+            in.move_right = (std::sin(static_cast<float>(sim_time_sec) * 2.4f) >= 0.0f) ? 0.85f : -0.85f;
+        }
+
+        // 2. Advance player movement physics to Frame N+1 so eye_position() matches the rendered frame
+        // Latch rising-edge presses so 0-substep frames (when render FPS > physics tick Hz) never drop inputs
+        if (active_fps) {
+            edge_latch.accumulate(in.jump_pressed, in.crouch_pressed, in.dash_pressed);
+        } else {
+            edge_latch.clear();
+        }
+
+        const float fixed_dt = 1.0f / static_cast<float>(std::clamp(physics_tick_hz, 60, 240));
+        sim_accumulator = std::min(sim_accumulator + dt, fixed_dt * 8.0f);
+        while (sim_accumulator >= fixed_dt) {
+            InputFrame sub_in = in;
+            if (active_fps) {
+                sub_in.jump_pressed   = edge_latch.jump_pressed;
+                sub_in.crouch_pressed = edge_latch.crouch_pressed;
+                sub_in.dash_pressed   = edge_latch.dash_pressed;
+                edge_latch.clear();
+            } else {
+                sub_in.move_forward = sub_in.move_right = 0.0f;
+                sub_in.jump_held = sub_in.jump_pressed = false;
+                sub_in.crouch_held = sub_in.crouch_pressed = false;
+                sub_in.dash_pressed = false;
+            }
+            step_fps_physics(sub_in, fixed_dt);
+            sim_accumulator -= fixed_dt;
+        }
+
+        // 3. Advance range simulation (discs, dummies, drill, trainer, duel) to Frame N+1 before hitscan firing
+        step_range_sim(dt, in, touch_look_dx, touch_look_dy, active_fps);
+
+        // 4. Optional scripted bots aim at Frame N+1 targets from Frame N+1 eye_position(), then resolve weapon firing
         apply_range_bot(dt, in);
         apply_adv_bot(dt, in);
         apply_duel_player_bot(dt, in);
 
-        // Continuous full-auto (default) or semi-auto hitscan fire at configured RPM
         const int shots = weapon_fire.update(dt, active_fps, in.fire_held, in.fire_pressed);
         for (int s = 0; s < shots; ++s) {
             fire_hitscan();
@@ -1972,64 +2041,13 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         } else if (bolt.cycling || bolt.ready_cue_s > 0.0f) {
             bolt.reset();
         }
-
-        // Latch rising-edge presses so 0-substep frames (when render FPS > physics tick Hz) never drop inputs
-        if (active_fps) {
-            edge_latch.accumulate(in.jump_pressed, in.crouch_pressed, in.dash_pressed);
-        } else {
-            edge_latch.clear();
-        }
-
-        // Fixed-timestep movement physics (60 / 120 / 240 Hz)
-        const float fixed_dt = 1.0f / static_cast<float>(std::clamp(physics_tick_hz, 60, 240));
-        sim_accumulator = std::min(sim_accumulator + dt, fixed_dt * 8.0f);
-        while (sim_accumulator >= fixed_dt) {
-            InputFrame sub_in = in;
-            if (active_fps) {
-                sub_in.jump_pressed   = edge_latch.jump_pressed;
-                sub_in.crouch_pressed = edge_latch.crouch_pressed;
-                sub_in.dash_pressed   = edge_latch.dash_pressed;
-                edge_latch.clear();
-            } else {
-                sub_in.move_forward = sub_in.move_right = 0.0f;
-                sub_in.jump_held = sub_in.jump_pressed = false;
-                sub_in.crouch_held = sub_in.crouch_pressed = false;
-                sub_in.dash_pressed = false;
-            }
-            step_fps_physics(sub_in, fixed_dt);
-            sim_accumulator -= fixed_dt;
-        }
     } else {
         edge_latch.clear();
+        step_range_sim(dt, in, touch_look_dx, touch_look_dy, false);
     }
 
-    // Weapons: D-pad Right / Left cycle (rising edge); keep the fire controller in sync with live stat edits
-    {
-        const bool r_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-        const bool l_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
-        if (!fpv_mode && r_now && !prev_gp_dpad_right) {
-            select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
-        }
-        if (!fpv_mode && l_now && !prev_gp_dpad_left) {
-            select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
-        }
-        prev_gp_dpad_right = r_now;
-        prev_gp_dpad_left  = l_now;
-        weapon_fire.auto_fire = weapon().auto_fire;
-        weapon_fire.fire_rpm  = weapon().rpm;
-        // Camera recoil recovery: return the remaining kick exponentially
-        if (recoil_debt_deg > 1e-4f) {
-            const float back = recoil_debt_deg * (1.0f - std::exp(-std::max(0.1f, weapon().recoil_recover_hz) * dt));
-            recoil_debt_deg -= back;
-            cam_pitch_rad = std::clamp(cam_pitch_rad - back * kDegToRad, -89.0f * kDegToRad, 89.0f * kDegToRad);
-        } else {
-            recoil_debt_deg = 0.0f;
-        }
-    }
-
-    // Aiming Range: strafe dummy + drill session on a fixed sim clock
-    step_range(dt, in, touch_look_dx, touch_look_dy,
-               !fpv_mode && (routing.allow_kbm || routing.allow_gamepad));
+    // 5. Rebuild range render geometry from post-shot Frame N+1 state (broken discs disappear & shards spawn same frame)
+    rebuild_range_render_items(drill_was_active);
 
     // Update FPV host channel / keyboard arm & reset pulses every frame (gamepad bypasses menu when enabled!)
     const bool allow_fpv_rc = fpv_mode && (routing.allow_gamepad || allow_touch_gameplay);

@@ -282,7 +282,8 @@ private:
     void step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay, float touch_look_dx_deg = 0.0f, float touch_look_dy_deg = 0.0f);
     void step_fps_physics(const InputFrame& in, float dt_sec);
     void fire_hitscan();
-    void step_range(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);
+    void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);
+    void rebuild_range_render_items(bool drill_was_active);
     void apply_range_bot(float dt, InputFrame& in);
     void apply_adv_bot(float dt, InputFrame& in);
     void apply_duel_player_bot(float dt, InputFrame& in);
