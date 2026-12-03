@@ -135,7 +135,10 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             b.secondary_action = one_tap_ads_fire_ ? TC_ACTION_ALT_FIRE : TC_ACTION_NONE;
         }
 
-        // Compact 4-pill top utility bar: Reset | FPV/FPS | HUD +/- | Menu/Close
+        // Compact top utility bar:
+        // With FPV: 4 pills (Reset | FPV/FPS | HUD +/- | Menu/Close).
+        // Without FPV (SB_WITH_FPV == 0): 3 pills (Reset | HUD +/- | Menu/Close).
+#if !defined(SB_WITH_FPV) || SB_WITH_FPV
         if (b.action == TC_ACTION_RESET) {
             b.pos[0] = 0.340f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
             set_label(b, "Reset");
@@ -151,6 +154,28 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
         } else if (b.action == TC_ACTION_WEAPON_NEXT) {
             set_label(b, weapon_label_);
         }
+#else
+        if (b.action == TC_ACTION_MODE_SWITCH) {
+            for (int k = i + 1; k < l.num_buttons; ++k) {
+                l.buttons[k - 1] = l.buttons[k];
+            }
+            l.num_buttons--;
+            --i;
+            continue;
+        }
+        if (b.action == TC_ACTION_RESET) {
+            b.pos[0] = 0.380f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
+            set_label(b, "Reset");
+        } else if (b.action == TC_ACTION_HUD_TOGGLE) {
+            b.pos[0] = 0.500f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
+            set_label(b, hud_expanded_ ? "HUD -" : "HUD +");
+        } else if (b.action == TC_ACTION_MENU) {
+            b.pos[0] = 0.620f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
+            set_label(b, (ui_open_ || overlay_open_) ? "Close" : "Menu");
+        } else if (b.action == TC_ACTION_WEAPON_NEXT) {
+            set_label(b, weapon_label_);
+        }
+#endif
 
         if (b.shape == TC_SHAPE_CIRCLE) {
             b.radius = std::max(b.radius, need_r);

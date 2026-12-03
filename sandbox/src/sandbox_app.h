@@ -269,6 +269,9 @@ struct SandboxApp {
     void toggle_fpv_mode();
     void toggle_csv_logging(bool enable);
     void set_audio_paused(bool paused);
+    void resume_audio_on_gesture();
+    void sync_persistent_storage();
+    void reload_persistent_data();
     void on_enter_background();
     void on_enter_foreground();
 

@@ -374,7 +374,9 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                               app.fa_force_original_aim ? "Original" : fa_preset_name(app.fa_bank.cfg.preset),
                               weapon_short_name(app.current_weapon),
                               app.fps_smoothed);
-            } else {
+            }
+#if SB_WITH_FPV
+            else {
                 const char* cam_str = (app.fpv_cam_view == FpvCamView::Fpv) ? "FPV"
                                     : (app.fpv_cam_view == FpvCamView::Chase) ? "Chase" : "LOS";
                 std::snprintf(status_line, sizeof(status_line), "FPV (%s) | %s | %.0f FPS",
@@ -382,6 +384,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                               (app.fpv.frame().flags & FPV_DRONE_ARMED) ? "ARMED" : "DISARMED",
                               app.fps_smoothed);
             }
+#endif
             const float pad_x = 9.0f * s;
             const float pad_y = 5.0f * s;
             const float max_bw = touch_corner_hud ? corner_max_w : std::max(220.0f, w * 0.44f);
@@ -411,7 +414,9 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           static_cast<int>(app.current_weapon) + 1,
                           weapon_short_name(app.current_weapon),
                           app.fps_smoothed);
-        } else {
+        }
+#if SB_WITH_FPV
+        else {
             const char* cam_str = (app.fpv_cam_view == FpvCamView::Fpv) ? "FPV"
                                 : (app.fpv_cam_view == FpvCamView::Chase) ? "Chase" : "LOS";
             std::snprintf(chip, sizeof(chip), "FPV (%s)  |  %s  |  %.0f FPS  |  H: HUD+",
@@ -419,6 +424,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           (app.fpv.frame().flags & FPV_DRONE_ARMED) ? "ARMED" : "DISARMED",
                           app.fps_smoothed);
         }
+#endif
         const ImVec2 ts = ImGui::CalcTextSize(chip);
         const ImVec2 p0(14.0f, 14.0f);
         const ImVec2 p1(p0.x + ts.x + 20.0f, p0.y + ts.y + 12.0f);
@@ -437,7 +443,9 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           app.weapon().auto_fire ? "AUTO" : "SEMI",
                           app.weapon().rpm,
                           app.fps_smoothed);
-        } else {
+        }
+#if SB_WITH_FPV
+        else {
             const char* cam_str = (app.fpv_cam_view == FpvCamView::Fpv) ? "FPV"
                                 : (app.fpv_cam_view == FpvCamView::Chase) ? "Chase" : "LOS";
             std::snprintf(line1, sizeof(line1), "MODE: FPV DRONE (%s)  |  %s  |  %.0f FPS",
@@ -445,6 +453,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           (app.fpv.frame().flags & FPV_DRONE_ARMED) ? "ARMED" : "DISARMED",
                           app.fps_smoothed);
         }
+#endif
         char line2[200];
         if (app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open) {
             const char* ctrl_mode = app.controller_ui_focus
@@ -453,13 +462,21 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             std::snprintf(line2, sizeof(line2),
                           "UI UNLOCKED  |  %s  |  Tab/Esc/Start: Resume  |  F11: Full",
                           ctrl_mode);
-        } else if (app.fpv_mode) {
+        }
+#if SB_WITH_FPV
+        else if (app.fpv_mode) {
             std::snprintf(line2, sizeof(line2),
                           "Enter: Arm | W/S: Hover | A/D: Yaw | Arrows: Pitch/Roll | R: Reset | V: Cam | F: FPS | H: Compact");
         } else {
             std::snprintf(line2, sizeof(line2),
                           "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  H: Compact  |  F1: HUD");
         }
+#else
+        else {
+            std::snprintf(line2, sizeof(line2),
+                          "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD");
+        }
+#endif
         const float box_w = std::min(w - 28.0f, std::max(ImGui::CalcTextSize(line1).x, ImGui::CalcTextSize(line2).x) + 24.0f);
         const ImVec2 p0(14.0f, 14.0f);
         const ImVec2 p1(p0.x + box_w, p0.y + lh * 2.0f + 22.0f);
@@ -1948,8 +1965,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 if (ImGui::Combo("FPS Touch Preset", &preset, preset_names, 2)) {
                     app.touch.set_fps_preset(static_cast<TouchFpsPreset>(preset));
                 }
+#if SB_WITH_FPV
                 ImGui::TextDisabled("FPV Drone mode always uses Mode-2 dual gimbals (active: %s)",
                                     tc_preset_name(app.touch.active_preset()));
+#endif
 
                 const char* ads_modes[] = {"Toggle (Tap ADS)", "Hold (Drag-to-Aim)"};
                 int ads_idx = app.touch.ads_toggle() ? 0 : 1;
@@ -2045,18 +2064,22 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::Button("Movement Wing", ImVec2(114, 0)))  app.teleport(TeleportId::MovementWing);
             ImGui::SameLine();
             if (ImGui::Button("Aiming Range", ImVec2(108, 0)))   app.teleport(TeleportId::AimingRange);
+#if SB_WITH_FPV
             ImGui::SameLine();
             if (ImGui::Button("FPV Yard", ImVec2(92, 0)))        app.teleport(TeleportId::FpvYard);
+#endif
             if (ImGui::Button("Advanced Trainer", ImVec2(142, 0))) app.teleport(TeleportId::AdvancedTrainer);
             ImGui::SameLine();
             if (ImGui::Button("1v1 Duel Arena", ImVec2(126, 0))) app.teleport(TeleportId::DuelArena);
 
             if (ImGui::Button("Reset Player (R)"))          app.reset_player();
+#if SB_WITH_FPV
             ImGui::SameLine();
             if (ImGui::Button("Reset Drone Position (R in FPV)")) app.fpv.reset_drone();
             if (ImGui::Button(app.fpv_mode ? "Switch to FPS Mode (F)" : "Switch to FPV Drone (F)")) {
                 app.toggle_fpv_mode();
             }
+#endif
             ImGui::SameLine();
             if (ImGui::Button("Reset Aiming Stats")) app.reset_aim_stats();
 
@@ -2351,6 +2374,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::EndTabItem();
         }
 
+#if SB_WITH_FPV
         // ===================================================================
         // TAB 5: fpv-drone (libfpv)
         // ===================================================================
@@ -2457,6 +2481,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             ImGui::EndTabItem();
         }
+#endif // SB_WITH_FPV
 
         // ===================================================================
         // TAB 6: Advanced Aim Trainer (Phase 3)

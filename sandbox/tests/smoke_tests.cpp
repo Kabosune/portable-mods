@@ -14,7 +14,9 @@
 #include "weapons.h"
 #include "weighty_aim.h"
 #include "free_aim.h"
-#include "libfpv.h"
+#if !defined(SB_WITH_FPV) || SB_WITH_FPV
+#  include "libfpv.h"
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -416,6 +418,7 @@ static void test_weighty_aim_and_free_aim_composition() {
     }
 }
 
+#if !defined(SB_WITH_FPV) || SB_WITH_FPV
 static void test_libfpv_integration(const sb::GymMap& gym) {
     const std::string tmp_dir = (std::filesystem::temp_directory_path() / "portable_mods_sandbox_fpv_test").string();
     std::filesystem::create_directories(tmp_dir);
@@ -573,6 +576,7 @@ static void test_libfpv_integration(const sb::GymMap& gym) {
     fpv_static_surfaces_clear();
     fpv_global_terminate();
 }
+#endif // SB_WITH_FPV
 
 static void test_weapon_fire_and_audio_synth() {
     // 1. Continuous auto-fire cadence at 600 RPM = 10 shots/sec
@@ -3399,7 +3403,9 @@ int main() {
         test_advanced_trainer(gym, physics);
         test_duel_arena(gym, physics);
     }
+#if !defined(SB_WITH_FPV) || SB_WITH_FPV
     test_libfpv_integration(gym);
+#endif
 
     physics.shutdown();
     std::printf("=== Summary: %d passed, %d failed ===\n", g_pass, g_fail);

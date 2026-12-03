@@ -103,15 +103,25 @@ public:
     // Track natural & current display orientation so device gyro/accel axes align on phones & tablets
     void set_display_orientation(SDL_DisplayOrientation natural_orientation, SDL_DisplayOrientation current_orientation);
 
+    // Browser / external motion & WebHID sensor bridges (Emscripten DeviceMotionEvent + optional DualSense/DS4 WebHID)
+    void push_web_device_motion(float gx_rad_s, float gy_rad_s, float gz_rad_s,
+                                float ax, float ay, float az, int screen_angle_deg);
+    void push_webhid_imu(float gx_rad_s, float gy_rad_s, float gz_rad_s,
+                         float ax, float ay, float az);
+    void push_webhid_touchpad(int touchpad, int finger, int phase, float x, float y);
+    void set_webhid_connected(bool connected, int num_touchpads);
+
     bool        has_gamepad() const { return gamepad_ != nullptr; }
     std::string gamepad_name() const { return gamepad_name_; }
-    bool        has_gyro() const { return has_gyro_ || has_dev_gyro_; }
-    bool        has_accel() const { return has_accel_ || has_dev_accel_; }
+    bool        has_gyro() const { return has_gyro_ || has_webhid_gyro_ || has_dev_gyro_; }
+    bool        has_accel() const { return has_accel_ || has_webhid_accel_ || has_dev_accel_; }
     bool        has_device_gyro() const { return has_dev_gyro_; }
-    bool        has_controller_gyro() const { return has_gyro_; }
+    bool        has_controller_gyro() const { return has_gyro_ || has_webhid_gyro_; }
     bool        has_device_accel() const { return has_dev_accel_; }
+    bool        has_webhid() const { return has_webhid_gyro_; }
     const char* sensor_source_name() const {
         if (has_gyro_) return "Gamepad";
+        if (has_webhid_gyro_) return "WebHID";
         if (has_dev_gyro_) return "Device";
         return "None";
     }
@@ -143,8 +153,10 @@ private:
     SDL_Sensor*              dev_accel_    = nullptr;
     SDL_SensorID             dev_gyro_id_  = 0;
     SDL_SensorID             dev_accel_id_ = 0;
-    bool                     has_dev_gyro_  = false;
-    bool                     has_dev_accel_ = false;
+    bool                     has_dev_gyro_    = false;
+    bool                     has_dev_accel_   = false;
+    bool                     has_webhid_gyro_  = false;
+    bool                     has_webhid_accel_ = false;
     SensorDisplayOrientation natural_orientation_ = SensorDisplayOrientation::Portrait;
     SensorDisplayOrientation display_orientation_ = SensorDisplayOrientation::Landscape;
 
