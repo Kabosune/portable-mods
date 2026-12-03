@@ -20,6 +20,7 @@ const char* adv_scenario_name(AdvScenarioId id) {
     case AdvScenarioId::EvasiveSwitching: return "Evasive Switching";
     case AdvScenarioId::VerticalFlicks:   return "Vertical Flicks";
     case AdvScenarioId::MovementAiming:   return "Movement Aiming";
+    case AdvScenarioId::BrushStroke:      return "Brush Stroke";
     default:                              return "Static Clicking";
     }
 }
@@ -34,6 +35,7 @@ const char* adv_scenario_key(AdvScenarioId id) {
     case AdvScenarioId::EvasiveSwitching: return "evasive";
     case AdvScenarioId::VerticalFlicks:   return "vertical";
     case AdvScenarioId::MovementAiming:   return "movement";
+    case AdvScenarioId::BrushStroke:      return "brush";
     default:                              return "static";
     }
 }
@@ -48,6 +50,7 @@ const char* adv_scenario_desc(AdvScenarioId id) {
     case AdvScenarioId::EvasiveSwitching: return "3 dodging mid-HP targets. Combines reactive tracking with fast target switching.";
     case AdvScenarioId::VerticalFlicks:   return "Alternating steep high/low & diagonal targets. Tests vertical control and gyro vertical scale.";
     case AdvScenarioId::MovementAiming:   return "Open strafe deck with a moving target. Tracks moving vs standing accuracy & counter-strafe speed.";
+    case AdvScenarioId::BrushStroke:      return "1 round target glides around you in smooth, wavy paintbrush strokes (no snaps or instant turns). Keep the crosshair on it: time on target, hold streaks & RMS error.";
     default:                              return "";
     }
 }
@@ -62,8 +65,22 @@ aa_skill_type_t adv_scenario_skill(AdvScenarioId id) {
     case AdvScenarioId::EvasiveSwitching: return AA_SKILL_EVASIVE_SWITCHING;
     case AdvScenarioId::VerticalFlicks:   return AA_SKILL_STATIC_CLICKING;
     case AdvScenarioId::MovementAiming:   return AA_SKILL_MOVEMENT_AIMING;
+    case AdvScenarioId::BrushStroke:      return AA_SKILL_PRECISE_TRACKING;
     default:                              return AA_SKILL_STATIC_CLICKING;
     }
+}
+
+AdvScenarioId adv_scenario_for_summary(const aa_run_summary_t& summary) {
+    for (int i = 0; i < kAdvScenarioCount; ++i) {
+        const AdvScenarioId id = static_cast<AdvScenarioId>(i);
+        if (std::strcmp(summary.settings.scenario_name, adv_scenario_name(id)) == 0) return id;
+    }
+    return adv_scenario_for_skill(summary.skill);
+}
+
+bool adv_scenario_is_tracking(AdvScenarioId id) {
+    return id == AdvScenarioId::PreciseTracking || id == AdvScenarioId::ReactiveTracking ||
+           id == AdvScenarioId::BrushStroke;
 }
 
 AdvScenarioId adv_scenario_for_skill(aa_skill_type_t skill) {
@@ -177,6 +194,15 @@ void AdvancedTrainer::start(const AdvTrainerConfig& cfg, Vec3 anchor_eye, float 
     adapt_tot_s_ = 0.0f;
     targets_.clear();
     trail_.clear();
+    brush_trail_.clear();
+    brush_trail_clock_ = 0.0f;
+    brush_streak_s_ = 0.0f;
+    brush_best_streak_s_ = 0.0f;
+    if (cfg_.scenario == AdvScenarioId::BrushStroke) {
+        // Keep the whole +/-100 deg orbit inside the studio walls.
+        cfg_.distance_m = std::clamp(cfg_.distance_m, 4.0f, 18.0f);
+        cfg_.brush_size_deg = std::clamp(cfg_.brush_size_deg, 0.8f, 10.0f);
+    }
 
     aa_settings_snapshot_t snap = settings_snap;
     std::snprintf(snap.scenario_name, sizeof(snap.scenario_name), "%s", adv_scenario_name(cfg_.scenario));
@@ -201,6 +227,7 @@ void AdvancedTrainer::stop() {
     phase_ = AdvPhase::Idle;
     targets_.clear();
     trail_.clear();
+    brush_trail_.clear();
     aim_on_target_ = false;
 }
 
@@ -220,6 +247,7 @@ void AdvancedTrainer::spawn_initial_targets(double sim_time_sec) {
     case AdvScenarioId::EvasiveSwitching: count = 3; break;
     case AdvScenarioId::VerticalFlicks:   count = 1; break;
     case AdvScenarioId::MovementAiming:   count = 1; break;
+    case AdvScenarioId::BrushStroke:      count = 1; break;
     default:                              count = 3; break;
     }
     targets_.resize(static_cast<size_t>(count));
@@ -335,6 +363,32 @@ void AdvancedTrainer::respawn_target(int slot, double sim_time_sec) {
         t.is_primary = true;
         break;
     }
+    case AdvScenarioId::BrushStroke: {
+        // Path is fixed for the whole run (difficulty scales its speed once, here) so adaptive
+        // scaling never introduces a discontinuity; adaptive only resizes the target.
+        bs_params_t bp{};
+        bs_params_default(&bp);
+        bp.peak_speed_deg_s = cfg_.brush_speed_deg_s * spd_scale;
+        bp.min_speed_pct    = cfg_.brush_min_speed_pct;
+        bp.yaw_amp_deg      = cfg_.brush_yaw_amp_deg;
+        bp.pitch_amp_deg    = cfg_.brush_pitch_amp_deg;
+        bp.center_pitch_deg = cfg_.center_pitch_deg;
+        bp.smoothness       = cfg_.brush_smoothness;
+        bp.seed             = cfg_.seed;
+        bs_path_init(&brush_path_, &bp);
+        bs_sample_t s{};
+        bs_path_eval(&brush_path_, elapsed_s_, &s);
+        t.size_deg = cfg_.brush_size_deg * sz_scale;
+        t.yaw_deg = s.yaw_deg;
+        t.pitch_deg = s.pitch_deg;
+        t.vel_yaw = s.vel_yaw;
+        t.vel_pitch = s.vel_pitch;
+        t.speed_deg_s = brush_path_.params.peak_speed_deg_s;
+        t.hp = t.max_hp = 1e6f;
+        t.is_tracking = true;
+        t.is_primary = true;
+        break;
+    }
     default:
         break;
     }
@@ -349,7 +403,22 @@ void AdvancedTrainer::update_targets(float dt, double sim_time_sec) {
         if (!t.alive) continue;
         t.flash = std::max(0.0f, t.flash - dt);
 
-        if (cfg_.scenario == AdvScenarioId::PreciseTracking) {
+        if (cfg_.scenario == AdvScenarioId::BrushStroke) {
+            bs_sample_t s{};
+            bs_path_eval(&brush_path_, elapsed_s_, &s);
+            t.yaw_deg = s.yaw_deg;
+            t.pitch_deg = s.pitch_deg;
+            t.vel_yaw = s.vel_yaw;
+            t.vel_pitch = s.vel_pitch;
+            // Brush trail: sample the stroke every 40 ms, keep ~1.6 s
+            for (auto& pt : brush_trail_) pt.age_s += dt;
+            while (!brush_trail_.empty() && brush_trail_.front().age_s > 1.6f) brush_trail_.erase(brush_trail_.begin());
+            brush_trail_clock_ += dt;
+            if (brush_trail_clock_ >= 0.04f || brush_trail_.empty()) {
+                brush_trail_clock_ = 0.0f;
+                brush_trail_.push_back({t.yaw_deg, t.pitch_deg, 0.0f});
+            }
+        } else if (cfg_.scenario == AdvScenarioId::PreciseTracking) {
             const float amp_x = 18.0f;
             const float amp_y = 5.5f;
             const float w = (18.0f * spd_scale) / amp_x;
@@ -403,8 +472,7 @@ void AdvancedTrainer::maybe_adapt_difficulty(float dt) {
     adapt_timer_s_ += dt;
     if (adapt_timer_s_ < 4.0f) return;
 
-    const bool is_track = (cfg_.scenario == AdvScenarioId::PreciseTracking ||
-                           cfg_.scenario == AdvScenarioId::ReactiveTracking);
+    const bool is_track = adv_scenario_is_tracking(cfg_.scenario);
     float success = 0.75f;
     bool have_data = false;
     if (is_track && adapt_tot_s_ > 1.0f) {
@@ -420,7 +488,9 @@ void AdvancedTrainer::maybe_adapt_difficulty(float dt) {
         const float sz_scale = 1.0f / std::sqrt(std::clamp(diff_level_, 0.4f, 2.5f));
         for (auto& t : targets_) {
             if (t.is_tracking) {
-                t.size_deg = (cfg_.scenario == AdvScenarioId::PreciseTracking ? 2.6f : 2.8f) * sz_scale;
+                const float base = cfg_.scenario == AdvScenarioId::BrushStroke ? cfg_.brush_size_deg
+                                 : cfg_.scenario == AdvScenarioId::PreciseTracking ? 2.6f : 2.8f;
+                t.size_deg = base * sz_scale;
             }
         }
     }
@@ -479,6 +549,10 @@ void AdvancedTrainer::step(float dt, double sim_time_sec, Vec3 eye, Vec3 aim_dir
     int on_idx = -1;
     raycast(eye, aim_dir, 1e6f, &on_idx);
     aim_on_target_ = (on_idx >= 0);
+    if (cfg_.scenario == AdvScenarioId::BrushStroke) {
+        brush_streak_s_ = aim_on_target_ ? brush_streak_s_ + dt : 0.0f;
+        brush_best_streak_s_ = std::max(brush_best_streak_s_, brush_streak_s_);
+    }
     adapt_tot_s_ += dt;
     if (aim_on_target_) adapt_on_s_ += dt;
 
@@ -501,6 +575,12 @@ float AdvancedTrainer::raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out
         target_world_box(t, c, h, yaw);
         float hit_t = 0.0f;
         if (ray_yaw_box_intersect(eye, dir_unit, best, c, h, yaw, hit_t)) {
+            if (cfg_.scenario == AdvScenarioId::BrushStroke) {
+                // Round target: reject plate corners outside the inscribed circle.
+                const Vec3 rel = eye + dir_unit * hit_t - c;
+                const float lx = rel.x * std::cos(yaw) + rel.y * std::sin(yaw);
+                if (lx * lx + rel.z * rel.z > h.x * h.x) continue;
+            }
             best = hit_t;
             best_i = i;
         }
@@ -587,8 +667,7 @@ AdvShotFeedback AdvancedTrainer::on_shot_pellets(double sim_time_sec, Vec3 eye,
 
 int AdvancedTrainer::live_score() const {
     const auto& m = live_metrics_;
-    const bool is_track = (cfg_.scenario == AdvScenarioId::PreciseTracking ||
-                           cfg_.scenario == AdvScenarioId::ReactiveTracking);
+    const bool is_track = adv_scenario_is_tracking(cfg_.scenario);
     if (is_track) {
         return static_cast<int>(std::lround(m.time_on_target_pct * 10.0f * (0.7f + 0.3f * diff_level_)));
     }
@@ -730,6 +809,11 @@ void AdvancedTrainer::append_render_boxes(std::vector<RenderBox>& out) const {
         }
     }
 
+    if (cfg_.scenario == AdvScenarioId::BrushStroke) {
+        append_brush_render_boxes(out);
+        return;
+    }
+
     for (const auto& t : targets_) {
         if (!t.alive) continue;
         RenderBox b{};
@@ -781,6 +865,52 @@ void AdvancedTrainer::append_render_boxes(std::vector<RenderBox>& out) const {
             fg.emissive = 0.60f;
             out.push_back(fg);
         }
+    }
+}
+
+void AdvancedTrainer::append_brush_render_boxes(std::vector<RenderBox>& out) const {
+    if (targets_.empty() || !targets_[0].alive) return;
+    const AdvTarget& t = targets_[0];
+    const Vec3 on_col{0.22f, 0.98f, 0.54f};
+    const Vec3 off_col{0.98f, 0.28f, 0.68f};
+    const Vec3 col = aim_on_target_ ? on_col : off_col;
+
+    // Faint fading "brush stroke" trail: small plates that shrink & dim with age (oldest first).
+    if (cfg_.brush_trail) {
+        const Vec3 bg{0.20f, 0.23f, 0.29f};
+        for (const auto& pt : brush_trail_) {
+            const float life = std::clamp(1.0f - pt.age_s / 1.6f, 0.0f, 1.0f);
+            if (life <= 0.02f || pt.age_s < 0.08f) continue;
+            AdvTarget ghost = t;
+            ghost.yaw_deg = pt.yaw_deg;
+            ghost.pitch_deg = pt.pitch_deg;
+            ghost.size_deg = t.size_deg * (0.12f + 0.22f * life);
+            RenderBox g{};
+            target_world_box(ghost, g.center, g.half, g.yaw_rad);
+            g.half.y *= 0.5f;
+            g.center = g.center + normalize(g.center - anchor_eye_) * 0.10f; // sit just behind the target
+            g.color = bg * (1.0f - 0.55f * life) + off_col * (0.55f * life);
+            g.emissive = 0.10f + 0.25f * life;
+            out.push_back(g);
+        }
+    }
+
+    // Round target: a stack of horizontal slices approximating a disc of the plate's diameter.
+    RenderBox b{};
+    target_world_box(t, b.center, b.half, b.yaw_rad);
+    const float r = b.half.x;
+    const float flash = std::clamp(t.flash / 0.20f, 0.0f, 1.0f);
+    constexpr int kSlices = 9;
+    const float slice_h = r / static_cast<float>(kSlices);
+    for (int i = 0; i < kSlices; ++i) {
+        const float zc = -r + slice_h * (2.0f * static_cast<float>(i) + 1.0f);
+        const float hw = r * std::sqrt(std::max(0.0f, 1.0f - (zc / r) * (zc / r)));
+        RenderBox s = b;
+        s.center = b.center + Vec3{0.0f, 0.0f, zc};
+        s.half = {std::max(0.01f, hw), b.half.y, slice_h};
+        s.color = col * (1.0f - flash) + Vec3{1.0f, 1.0f, 1.0f} * flash;
+        s.emissive = 0.48f + 0.45f * flash;
+        out.push_back(s);
     }
 }
 

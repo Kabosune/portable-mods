@@ -66,7 +66,7 @@ struct CliOptions {
     int         drill_seed    = -1;
     std::string ui_focus;                   // range | drills
     // Phase 3: Advanced Aim Trainer CLI flags
-    std::string adv_scenario;               // static | dynamic | precise | reactive | speed | evasive | vertical | movement
+    std::string adv_scenario;               // static | dynamic | precise | reactive | speed | evasive | vertical | movement | brush
     std::string adv_difficulty;             // easy | standard | hard
     float       adv_duration  = 0.0f;
     float       adv_countdown = -1.0f;
@@ -183,6 +183,7 @@ static sb::AdvScenarioId parse_adv_scenario(const std::string& name) {
     if (name == "evasive")  return sb::AdvScenarioId::EvasiveSwitching;
     if (name == "vertical") return sb::AdvScenarioId::VerticalFlicks;
     if (name == "movement") return sb::AdvScenarioId::MovementAiming;
+    if (name == "brush")    return sb::AdvScenarioId::BrushStroke;
     return sb::AdvScenarioId::StaticClicking;
 }
 

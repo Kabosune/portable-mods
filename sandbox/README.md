@@ -123,7 +123,7 @@ Capture headless/automated visual verification screenshots:
 - `--range-bot-shots <N>` — Stop the scripted range bot after N shots (e.g. `1` to watch a full sniper bolt cycle and its ready cue; `0` = track without firing)
 - `--disc-launchers near|far|both` / `--disc-size <radius m>` — Clay disc launcher set and size for this run
 - `--no-gamepad` — Ignore connected controllers for this run (clean captures while a controller is in use elsewhere)
-- `--adv-scenario static|dynamic|precise|reactive|speed|evasive|vertical|movement` — Auto-start an Advanced Aim Trainer scenario (with `--adv-difficulty easy|standard|hard`, `--adv-duration <s>`, `--adv-countdown <s>`, `--adv-seed <N>`, `--adv-adaptive`, `--adv-bot`)
+- `--adv-scenario static|dynamic|precise|reactive|speed|evasive|vertical|movement|brush` — Auto-start an Advanced Aim Trainer scenario (with `--adv-difficulty easy|standard|hard`, `--adv-duration <s>`, `--adv-countdown <s>`, `--adv-seed <N>`, `--adv-adaptive`, `--adv-bot`)
 - `--show-report` / `--show-trends` / `--seed-demo-history` — Open the Post-Run Report or Trends & Settings A/B Compare windows (optionally seeded with synthetic multi-session history)
 - `--duel-start` — Auto-start a 1v1 Duel Arena match (with `--duel-difficulty easy|medium|hard|pro`, `--duel-rounds <N>`, `--duel-bot-weapon auto|battle|sniper|shotgun`, `--duel-countdown <s>`, `--duel-seed <N>`, `--duel-player-bot`, `--duel-show-summary`)
 

@@ -7,6 +7,7 @@
 // Pure simulation (no GL / SDL / ImGui) so it is unit-tested headlessly in sandbox_smoke_tests.
 
 #include "aim_analytics.h"
+#include "brush_stroke.h"
 #include "math_types.h"
 #include "range_common.h"
 
@@ -25,6 +26,7 @@ enum class AdvScenarioId : int {
     EvasiveSwitching,      // 3 dodging mid-HP targets, tracking + switching
     VerticalFlicks,        // Alternating steep high/low + diagonal targets (vertical / gyro V%)
     MovementAiming,        // Strafing target + player movement deck (counter-strafe & moving acc)
+    BrushStroke,           // 1 round target gliding on smooth wavy "paintbrush" arcs around the player
     Count
 };
 constexpr int kAdvScenarioCount = static_cast<int>(AdvScenarioId::Count);
@@ -34,6 +36,10 @@ const char*     adv_scenario_key(AdvScenarioId id);
 const char*     adv_scenario_desc(AdvScenarioId id);
 aa_skill_type_t adv_scenario_skill(AdvScenarioId id);
 AdvScenarioId   adv_scenario_for_skill(aa_skill_type_t skill);
+// Scenario of a recorded run: matched by scenario_name, falling back to the skill mapping.
+AdvScenarioId   adv_scenario_for_summary(const aa_run_summary_t& summary);
+// Continuous tracking scenarios (score = time on target, targets take no damage)
+bool            adv_scenario_is_tracking(AdvScenarioId id);
 
 enum class AdvDifficulty : int {
     Easy = 0,
@@ -53,6 +59,15 @@ struct AdvTrainerConfig {
     uint32_t      seed                = 4242u;
     float         distance_m          = 14.0f; // nominal render distance in the studio bay
     float         center_pitch_deg    = 4.0f;
+
+    // Brush Stroke tunables (see brush_stroke.h). Speed is scaled by the difficulty multiplier.
+    float         brush_speed_deg_s    = 45.0f; // peak angular speed cap
+    float         brush_min_speed_pct  = 55.0f; // speed floor, % of peak (never crawls)
+    float         brush_yaw_amp_deg    = 60.0f; // horizontal sweep, +/- from forward
+    float         brush_pitch_amp_deg  = 12.0f; // vertical wave, +/- around center_pitch_deg
+    float         brush_smoothness     = 0.6f;  // 0 = quick waves & tight turns .. 1 = long gentle waves
+    float         brush_size_deg       = 3.0f;  // target angular diameter
+    bool          brush_trail          = true;  // faint fading trail behind the target
 };
 
 struct AdvTarget {
@@ -150,6 +165,10 @@ public:
     const aa_replay_t&      last_worst_replay() const { return last_worst_replay_; }
     const aa_recommendation_t* last_tips() const { return last_tips_; }
     int                     last_tip_count() const { return last_tip_count_; }
+    // Brush Stroke hold-on streaks (seconds continuously on target)
+    float                   brush_streak_s() const { return brush_streak_s_; }
+    float                   brush_best_streak_s() const { return brush_best_streak_s_; }
+    const bs_path_t&        brush_path() const { return brush_path_; }
     aa_session_t&           session() { return session_; }
     const aa_session_t&     session() const { return session_; }
 
@@ -180,6 +199,7 @@ private:
     void update_targets(float dt, double sim_time_sec);
     void maybe_adapt_difficulty(float dt);
     void finish(double sim_time_sec);
+    void append_brush_render_boxes(std::vector<RenderBox>& out) const;
     aa_target_event_t make_target_event(const AdvTarget& t, double sim_time_sec) const;
 
     AdvTrainerConfig       cfg_{};
@@ -212,6 +232,13 @@ private:
     aa_replay_t            last_worst_replay_{};
     aa_recommendation_t    last_tips_[AA_MAX_RECOMMENDATIONS]{};
     int                    last_tip_count_ = 0;
+
+    // Brush Stroke state
+    bs_path_t              brush_path_{};
+    std::vector<AdvTrailSample> brush_trail_;
+    float                  brush_trail_clock_   = 0.0f;
+    float                  brush_streak_s_      = 0.0f;
+    float                  brush_best_streak_s_ = 0.0f;
 
     aa_auto_routine_t      routine_{};
     bool                   routine_active_ = false;
