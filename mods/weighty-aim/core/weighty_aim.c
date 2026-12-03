@@ -52,6 +52,7 @@ const char* wa_curve_name(wa_curve_t curve) {
     case WA_CURVE_CLASSIC:  return "Classic";
     case WA_CURVE_LINEAR:   return "Linear";
     case WA_CURVE_BALANCED: return "Balanced";
+    case WA_CURVE_STEADY:   return "Steady";
     case WA_CURVE_CUSTOM1:  return "Custom 1";
     case WA_CURVE_CUSTOM2:  return "Custom 2";
     case WA_CURVE_CUSTOM3:  return "Custom 3";
@@ -340,6 +341,12 @@ float wa_bezier_eval(const float pts[4], float x) {
         return wa_clampf(x, 0.0f, 1.0f);
     }
     float target = wa_clampf(x, 0.0f, 1.0f);
+    if (target <= 0.0f) {
+        return 0.0f;
+    }
+    if (target >= 1.0f) {
+        return 1.0f;
+    }
     float x1 = wa_clampf(pts[0], 0.0f, 1.0f);
     float y1 = wa_clampf(pts[1], 0.0f, 1.0f);
     float x2 = wa_clampf(pts[2], 0.0f, 1.0f);
@@ -365,16 +372,19 @@ float wa_bezier_eval(const float pts[4], float x) {
 }
 
 static float wa_eval_curve_unit(const wa_stick_cfg_t* cfg, float n) {
+    static const float balanced_bezier[4] = { 0.20f, 0.00f, 1.00f, 0.80f };
     switch (cfg->curve) {
     case WA_CURVE_LINEAR:
         return n;
+    case WA_CURVE_STEADY:
+        return n * sqrtf(n);
     case WA_CURVE_CUSTOM1:
     case WA_CURVE_CUSTOM2:
     case WA_CURVE_CUSTOM3:
         return wa_bezier_eval(cfg->bezier, n);
     case WA_CURVE_BALANCED:
     default:
-        return n * sqrtf(n);
+        return wa_bezier_eval(balanced_bezier, n);
     }
 }
 

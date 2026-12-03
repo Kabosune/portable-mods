@@ -2016,14 +2016,24 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                                    "Flick Stick is on: the right stick flicks/turns (see Gyro Aim); curve & boost are idle.");
             }
 
+            static const wa_curve_t kCurveOrder[] = {
+                WA_CURVE_CLASSIC, WA_CURVE_LINEAR, WA_CURVE_BALANCED, WA_CURVE_STEADY,
+                WA_CURVE_CUSTOM1, WA_CURVE_CUSTOM2, WA_CURVE_CUSTOM3,
+            };
             if (ImGui::BeginCombo("Look Curve", wa_curve_name(sc.curve))) {
-                for (int i = 0; i < WA_CURVE_COUNT; ++i) {
-                    const auto c = static_cast<wa_curve_t>(i);
+                for (const auto c : kCurveOrder) {
                     if (ImGui::Selectable(wa_curve_name(c), sc.curve == c)) {
                         wa_select_curve(&sc, c);
                     }
                 }
                 ImGui::EndCombo();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Classic: native game response.\n"
+                                  "Linear: 1:1 deflection.\n"
+                                  "Balanced: symmetric cubic Bezier (0.20, 0.00, 1.00, 0.80).\n"
+                                  "Steady: n^1.5 power curve.\n"
+                                  "Custom 1-3: user Bezier slots.");
             }
 
             // Live Bezier response curve graph + Live 2D circular stick & deadzone visualizer

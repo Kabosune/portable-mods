@@ -37,11 +37,12 @@ extern "C" {
 typedef enum wa_curve {
     WA_CURVE_CLASSIC  = 0, /* Host game's native response (sensitivity & boost still apply) */
     WA_CURVE_LINEAR   = 1, /* out = n */
-    WA_CURVE_BALANCED = 2, /* out = n^1.5 */
+    WA_CURVE_BALANCED = 2, /* Symmetric cubic Bezier (0.20, 0.00, 1.00, 0.80) */
     WA_CURVE_CUSTOM1  = 3, /* Cubic Bezier (0,0)->(1,1) slot 1 */
     WA_CURVE_CUSTOM2  = 4, /* Cubic Bezier (0,0)->(1,1) slot 2 */
     WA_CURVE_CUSTOM3  = 5, /* Cubic Bezier (0,0)->(1,1) slot 3 */
-    WA_CURVE_COUNT    = 6
+    WA_CURVE_STEADY   = 6, /* out = n^1.5 */
+    WA_CURVE_COUNT    = 7
 } wa_curve_t;
 
 typedef enum wa_boost_mode {
