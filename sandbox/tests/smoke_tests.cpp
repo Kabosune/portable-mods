@@ -3379,6 +3379,182 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     }
 }
 
+static void test_web_gyro_orientations_and_webhid_reports() {
+    using namespace sb;
+    std::printf("--- Web Mobile Gyro Orientations & Sony WebHID Report Parsing ---\n");
+
+    // 1. Verify all 4 screen orientations (0, 90, 180, 270 and legacy -90) end-to-end:
+    //    W3C DeviceMotionEvent (alpha=X, beta=Y, gamma=Z in device-portrait frame)
+    //    -> orientation_from_screen_angle -> remap_sensor_for_display_orientation -> wa_process_gyro.
+    struct OrientationCase {
+        int   angle_deg;
+        float pitch_up_dev[3];   // physical rotation tilting top of screen toward user (camera looks UP)
+        float yaw_left_dev[3];   // physical rotation turning screen left around screen-up axis (camera turns LEFT)
+        float roll_ccw_dev[3];   // physical steering-wheel CCW tilt around screen normal
+        float grav_upright[3];   // proper accel (points UP) when holding screen vertically upright
+    };
+    const OrientationCase cases[] = {
+        // 0 deg (Portrait): X_screen=+X_dev, Y_screen=+Y_dev, Z_screen=+Z_dev
+        {   0, {  60.0f,   0.0f,   0.0f }, {   0.0f,  60.0f,   0.0f }, { 0.0f, 0.0f, 60.0f }, {  0.0f,  9.81f, 0.0f } },
+        // 90 deg (Landscape CCW, earpiece left): X_screen=-Y_dev, Y_screen=+X_dev, Z_screen=+Z_dev
+        {  90, {   0.0f, -60.0f,   0.0f }, {  60.0f,   0.0f,   0.0f }, { 0.0f, 0.0f, 60.0f }, {  9.81f, 0.0f,  0.0f } },
+        // 180 deg (Portrait flipped): X_screen=-X_dev, Y_screen=-Y_dev, Z_screen=+Z_dev
+        { 180, { -60.0f,   0.0f,   0.0f }, {   0.0f, -60.0f,   0.0f }, { 0.0f, 0.0f, 60.0f }, {  0.0f, -9.81f, 0.0f } },
+        // 270 deg (Landscape CW, earpiece right): X_screen=+Y_dev, Y_screen=-X_dev, Z_screen=+Z_dev
+        { 270, {   0.0f,  60.0f,   0.0f }, { -60.0f,   0.0f,   0.0f }, { 0.0f, 0.0f, 60.0f }, { -9.81f, 0.0f,  0.0f } },
+        // Legacy window.orientation = -90 (equivalent to 270)
+        { -90, {   0.0f,  60.0f,   0.0f }, { -60.0f,   0.0f,   0.0f }, { 0.0f, 0.0f, 60.0f }, { -9.81f, 0.0f,  0.0f } },
+    };
+
+    const wa_gyro_space_t spaces[2] = { WA_GYRO_SPACE_LOCAL, WA_GYRO_SPACE_PLAYER };
+    bool all_orientations_ok = true;
+    for (wa_gyro_space_t space : spaces) {
+        for (const OrientationCase& tc : cases) {
+            const SensorDisplayOrientation cur = orientation_from_screen_angle(tc.angle_deg);
+            wa_gyro_cfg_t cfg{};
+            wa_gyro_cfg_defaults(&cfg);
+            cfg.mode           = WA_GYRO_ALWAYS;
+            cfg.space          = space;
+            cfg.button_mode    = WA_GYRO_BUTTON_ALWAYS_ON;
+            cfg.sensitivity    = 1.0f;
+            cfg.vertical       = 1.0f;
+            cfg.tightening     = 0.0f;
+            cfg.smoothing      = 0.0f;
+            cfg.auto_calibrate = 0;
+
+            auto eval_motion = [&](const float raw_g_deg[3], const float raw_a[3], float out_deg[2]) {
+                wa_gyro_state_t st{};
+                wa_gyro_state_init(&st);
+                wa_gyro_sensor_t sensor{};
+                sensor.available = 1;
+                remap_sensor_for_display_orientation(raw_g_deg, SensorDisplayOrientation::Portrait, cur, sensor.gyro_deg_s);
+                remap_sensor_for_display_orientation(raw_a, SensorDisplayOrientation::Portrait, cur, sensor.accel);
+                // Settle gravity filter for Player space
+                wa_gyro_sensor_t still_s = sensor;
+                still_s.gyro_deg_s[0] = still_s.gyro_deg_s[1] = still_s.gyro_deg_s[2] = 0.0f;
+                for (int i = 0; i < 60; ++i) {
+                    wa_gyro_menu_tick(&cfg, &st, &still_s, 1.0f / 60.0f);
+                }
+                wa_process_gyro(&cfg, &st, &sensor, 0, 0, 0, 0.1f, 0, out_deg);
+            };
+
+            // Pure Pitch UP -> ONLY positive pitch, zero yaw
+            float out_pitch[2] = {0.0f, 0.0f};
+            eval_motion(tc.pitch_up_dev, tc.grav_upright, out_pitch);
+            if (std::fabs(out_pitch[0]) > 1e-3f || out_pitch[1] < 5.5f || out_pitch[1] > 6.5f) {
+                all_orientations_ok = false;
+            }
+
+            // Pure Yaw LEFT -> ONLY negative yaw (camera turns left), zero pitch
+            float out_yaw[2] = {0.0f, 0.0f};
+            eval_motion(tc.yaw_left_dev, tc.grav_upright, out_yaw);
+            if (out_yaw[0] > -5.5f || out_yaw[0] < -6.5f || std::fabs(out_yaw[1]) > 1e-3f) {
+                all_orientations_ok = false;
+            }
+
+            // Pure Roll CCW while upright -> zero yaw and zero pitch (no roll/yaw or roll/pitch bleed!)
+            float out_roll[2] = {0.0f, 0.0f};
+            eval_motion(tc.roll_ccw_dev, tc.grav_upright, out_roll);
+            if (std::fabs(out_roll[0]) > 1e-3f || std::fabs(out_roll[1]) > 1e-3f) {
+                all_orientations_ok = false;
+            }
+
+            // Handheld 45-deg tilt in Player space: turning LEFT around world-up (cos45 * up + sin45 * Z)
+            // must produce pure LEFT yaw with zero pitch in every screen orientation!
+            if (space == WA_GYRO_SPACE_PLAYER) {
+                const float k = 0.70710678f;
+                const float grav_45[3] = {
+                    tc.grav_upright[0] * k,
+                    tc.grav_upright[1] * k,
+                    9.81f * k
+                };
+                const float world_yaw_45[3] = {
+                    tc.yaw_left_dev[0] * k + tc.roll_ccw_dev[0] * k,
+                    tc.yaw_left_dev[1] * k + tc.roll_ccw_dev[1] * k,
+                    tc.yaw_left_dev[2] * k + tc.roll_ccw_dev[2] * k
+                };
+                float out_45[2] = {0.0f, 0.0f};
+                eval_motion(world_yaw_45, grav_45, out_45);
+                if (out_45[0] > -5.5f || out_45[0] < -6.5f || std::fabs(out_45[1]) > 1e-3f) {
+                    all_orientations_ok = false;
+                }
+            }
+        }
+    }
+    CHECK(all_orientations_ok,
+          "Mobile gyro orientation pipeline (0/90/180/270/-90 deg) cleanly separates pitch, yaw, and roll in Local and Player space");
+
+    // 2. Verify DualSense (USB 0x01, BT 0x31, BT simple 0x01) and DualShock 4 (USB 0x01, BT 0x11) WebHID decoding
+    auto check_ps5_full = [](uint8_t report_id, size_t len, size_t base) -> bool {
+        std::vector<uint8_t> pkt(len, 0u);
+        pkt[base + 0] = 255u; // LX = +1.0 (right)
+        pkt[base + 1] = 0u;   // LY = +1.0 (up after flip)
+        pkt[base + 2] = 0u;   // RX = -1.0 (left)
+        pkt[base + 3] = 255u; // RY = -1.0 (down after flip)
+        pkt[base + 4] = 128u; // L2 ~ 0.502
+        pkt[base + 5] = 255u; // R2 = 1.0
+        pkt[base + 7] = 0x20u | 0x02u; // Cross (South) + Dpad Right
+        pkt[base + 8] = 0x01u | 0x20u | 0x40u; // L1 + Options (Start) + L3
+        pkt[base + 9] = 0x02u; // Touchpad click
+
+        WebHidGamepadSnapshot gp{};
+        if (!decode_sony_webhid_gamepad(true, report_id, pkt.data(), pkt.size(), gp)) return false;
+        return gp.lx > 0.99f && gp.ly > 0.99f && gp.rx < -0.99f && gp.ry < -0.99f &&
+               gp.lt > 0.49f && gp.lt < 0.52f && gp.rt > 0.99f &&
+               (gp.buttons & kWebHidBtnSouth) != 0 &&
+               (gp.buttons & kWebHidBtnDpadRight) != 0 &&
+               (gp.buttons & kWebHidBtnLeftShoulder) != 0 &&
+               (gp.buttons & kWebHidBtnStart) != 0 &&
+               (gp.buttons & kWebHidBtnLeftStick) != 0 &&
+               (gp.buttons & kWebHidBtnTouchpad) != 0 &&
+               (gp.buttons & kWebHidBtnEast) == 0;
+    };
+    CHECK(check_ps5_full(0x01, 63, 0), "DualSense USB (0x01) WebHID report decodes sticks, triggers, D-pad, and buttons");
+    CHECK(check_ps5_full(0x31, 77, 1), "DualSense Bluetooth (0x31) WebHID report decodes sticks, triggers, D-pad, and buttons");
+
+    // DualSense BT simple report (0x01, 9 or 77 bytes) + digital trigger fallback
+    {
+        std::vector<uint8_t> pkt(77, 0u);
+        pkt[0] = 128u; pkt[1] = 128u; pkt[2] = 255u; pkt[3] = 0u;
+        pkt[4] = 0x40u | 0x06u; // Circle (East) + Dpad Left
+        pkt[5] = 0x02u | 0x04u | 0x10u | 0x80u; // R1 + digital L2 + Create(Back) + R3
+        pkt[6] = 0x01u; // PS Guide
+        pkt[7] = 0u;    // analog L2 == 0 -> digital fallback -> 1.0
+        pkt[8] = 200u;  // analog R2
+        WebHidGamepadSnapshot gp{};
+        const bool ok = decode_sony_webhid_gamepad(true, 0x01, pkt.data(), pkt.size(), gp);
+        CHECK(ok && gp.rx > 0.99f && gp.ry > 0.99f && gp.lt > 0.99f && gp.rt > 0.75f &&
+              (gp.buttons & kWebHidBtnEast) != 0 && (gp.buttons & kWebHidBtnDpadLeft) != 0 &&
+              (gp.buttons & kWebHidBtnRightShoulder) != 0 && (gp.buttons & kWebHidBtnBack) != 0 &&
+              (gp.buttons & kWebHidBtnRightStick) != 0 && (gp.buttons & kWebHidBtnGuide) != 0,
+              "DualSense BT simple (0x01) WebHID report and digital trigger fallback decode accurately");
+    }
+
+    // DualShock 4 USB (0x01) and Bluetooth (0x11)
+    auto check_ds4 = [](uint8_t report_id, size_t len, size_t base) -> bool {
+        std::vector<uint8_t> pkt(len, 0u);
+        if (report_id == 0x11) pkt[0] = 0x80u; // HID data flag on BT report 0x11
+        pkt[base + 0] = 0u;   // LX = -1.0
+        pkt[base + 1] = 255u; // LY = -1.0
+        pkt[base + 2] = 255u; // RX = +1.0
+        pkt[base + 3] = 0u;   // RY = +1.0
+        pkt[base + 4] = 0x90u | 0x00u; // West (Square) + North (Triangle) + Dpad Up
+        pkt[base + 5] = 0x20u; // Options (Start)
+        pkt[base + 7] = 255u;  // L2
+        pkt[base + 8] = 128u;  // R2
+        WebHidGamepadSnapshot gp{};
+        if (!decode_sony_webhid_gamepad(false, report_id, pkt.data(), pkt.size(), gp)) return false;
+        return gp.lx < -0.99f && gp.ly < -0.99f && gp.rx > 0.99f && gp.ry > 0.99f &&
+               gp.lt > 0.99f && gp.rt > 0.49f && gp.rt < 0.52f &&
+               (gp.buttons & kWebHidBtnWest) != 0 &&
+               (gp.buttons & kWebHidBtnNorth) != 0 &&
+               (gp.buttons & kWebHidBtnDpadUp) != 0 &&
+               (gp.buttons & kWebHidBtnStart) != 0;
+    };
+    CHECK(check_ds4(0x01, 63, 0) && check_ds4(0x11, 77, 2),
+          "DualShock 4 USB (0x01) and Bluetooth (0x11) WebHID reports decode sticks, triggers, D-pad, and buttons");
+}
+
 int main() {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
@@ -3394,6 +3570,7 @@ int main() {
     test_weapon_fire_and_audio_synth();
     test_sandbox_wa_defaults_menu_bypass_and_settings();
     test_android_gles3_shaders_sensors_and_touch();
+    test_web_gyro_orientations_and_webhid_reports();
     test_weighty_aim_and_free_aim_composition();
     test_range_strafe_dummy();
     test_range_drills();

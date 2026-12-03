@@ -208,7 +208,10 @@
       text-align: left;
     }
 
-    /* Subtle floating corner tools only visible when Tuning Panel is open */
+    /* Corner tool bar:
+     * - Desktop: top-right whenever Tuning Panel is open or mouse is unlocked.
+     * - Mobile/touch: compact translucent top-left bar (clear of top-center Reset/HUD/Menu
+     *   and top-right Gyro ON/OFF pills, and above Two-Thumb/Claw touch controls). */
     #web-tools {
       position: fixed;
       top: max(10px, env(safe-area-inset-top));
@@ -224,6 +227,14 @@
       display: flex;
     }
 
+    #web-tools.mobile-bar {
+      top: max(8px, env(safe-area-inset-top));
+      left: max(8px, env(safe-area-inset-left));
+      right: auto;
+      gap: 6px;
+      justify-content: flex-start;
+    }
+
     #web-tools .pill {
       appearance: none;
       border: 1px solid var(--border);
@@ -236,6 +247,14 @@
       cursor: pointer;
     }
 
+    #web-tools.mobile-bar .pill {
+      padding: 5px 9px;
+      font-size: 0.72rem;
+      border-radius: 999px;
+      background: rgba(14, 18, 26, 0.62);
+      border-color: rgba(130, 174, 224, 0.32);
+    }
+
     #web-tools .pill:hover {
       background: rgba(30, 42, 60, 0.95);
     }
@@ -243,6 +262,28 @@
     #web-tools .pill.active {
       border-color: rgba(34, 197, 94, 0.65);
       color: #bbf7d0;
+    }
+
+    #web-toast {
+      position: fixed;
+      left: 50%;
+      top: max(54px, calc(env(safe-area-inset-top) + 46px));
+      transform: translateX(-50%);
+      z-index: 18;
+      display: none;
+      max-width: min(92vw, 420px);
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(14, 18, 26, 0.92);
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--text);
+      text-align: center;
+      pointer-events: none;
+    }
+
+    #web-toast.visible {
+      display: block;
     }
 
     #lock-hint {
@@ -283,9 +324,9 @@
       </div>
 
       <div class="controls-summary" id="controls-summary">
-        <div><b>Desktop:</b> Click to lock mouse &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu</div>
-        <div><b>Mobile:</b> On-screen touch controls + Phone Gyro (enable in Tuning Panel)</div>
-        <div><b>Controller:</b> Web Gamepad API &bull; Optional WebHID for DualSense / DS4 gyro &amp; touchpad</div>
+        <div><b>Desktop:</b> Click to lock mouse &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
+        <div><b>Mobile:</b> Landscape touch controls + Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
+        <div><b>Controller:</b> Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
       </div>
 
       <div class="btn-row">
@@ -299,11 +340,13 @@
   </div>
 
   <div id="web-tools">
-    <button id="tool-fs" class="pill">Fullscreen</button>
-    <button id="tool-gyro" class="pill" style="display:none;">Enable Phone Gyro</button>
+    <button id="tool-fs" class="pill" title="Toggle Fullscreen (F11)">Fullscreen</button>
+    <button id="tool-flip" class="pill" style="display:none;" title="Flip Landscape Screen">Flip</button>
+    <button id="tool-gyro" class="pill" style="display:none;">Enable Gyro</button>
     <button id="tool-webhid" class="pill" style="display:none;">WebHID Gyro</button>
   </div>
 
+  <div id="web-toast"></div>
   <div id="lock-hint">Click anywhere to resume mouse aim &bull; Tab / Esc: Tuning Panel</div>
 
   <script src="webhid_controller.js"></script>
@@ -322,8 +365,10 @@
       const errorBox = document.getElementById('error-box');
       const webTools = document.getElementById('web-tools');
       const toolFs = document.getElementById('tool-fs');
+      const toolFlip = document.getElementById('tool-flip');
       const toolGyro = document.getElementById('tool-gyro');
       const toolWebhid = document.getElementById('tool-webhid');
+      const webToast = document.getElementById('web-toast');
       const lockHint = document.getElementById('lock-hint');
 
       const isTouchDevice = (navigator.maxTouchPoints > 0) ||
@@ -332,6 +377,9 @@
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       const needsIOSMotionPerm = typeof DeviceMotionEvent !== 'undefined' &&
         typeof DeviceMotionEvent.requestPermission === 'function';
+      const canFullscreen = !!(document.documentElement.requestFullscreen ||
+        document.documentElement.webkitRequestFullscreen);
+      const canLockOrientation = !!(screen.orientation && typeof screen.orientation.lock === 'function');
 
       let sandboxReady = false;
       let started = false;
@@ -339,6 +387,18 @@
       let touchMode = isTouchDevice;
       let pointerLocked = false;
       let motionAttached = false;
+      let toastTimer = null;
+
+      function showToast(msg, durationMs) {
+        if (!webToast) return;
+        webToast.textContent = msg;
+        webToast.classList.add('visible');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          webToast.classList.remove('visible');
+          toastTimer = null;
+        }, durationMs || 2600);
+      }
 
       function showError(msg) {
         errorBox.textContent = msg;
@@ -370,25 +430,43 @@
         return 0;
       }
 
+      function isFullscreenActive() {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement);
+      }
+
+      // Map W3C DeviceMotionEvent into device-natural frame (rad/s gyro, m/s^2 proper accel pointing up).
+      // Per W3C DeviceMotionEventRotationRate spec + Chromium Blink + WebKit iOS:
+      //   rotationRate.alpha = X axis (right across portrait screen -> pitch in portrait)
+      //   rotationRate.beta  = Y axis (up along portrait screen    -> yaw in portrait)
+      //   rotationRate.gamma = Z axis (out of screen toward face   -> roll in portrait)
+      function mapDeviceMotion(r, a, iosDevice) {
+        const deg2rad = Math.PI / 180.0;
+        const sign = iosDevice ? -1.0 : 1.0;
+        return {
+          gx: (r && typeof r.alpha === 'number' ? r.alpha : 0) * deg2rad,
+          gy: (r && typeof r.beta  === 'number' ? r.beta  : 0) * deg2rad,
+          gz: (r && typeof r.gamma === 'number' ? r.gamma : 0) * deg2rad,
+          ax: a && typeof a.x === 'number' ? a.x * sign : 0.0,
+          ay: a && typeof a.y === 'number' ? a.y * sign : 0.0,
+          az: a && typeof a.z === 'number' ? a.z * sign : 0.0,
+        };
+      }
+
+      window.SandboxWebMotion = {
+        mapDeviceMotion: mapDeviceMotion,
+        getScreenOrientationAngle: getScreenOrientationAngle,
+      };
+
       function attachDeviceMotion() {
         if (motionAttached || typeof window.DeviceMotionEvent === 'undefined') return;
         motionAttached = true;
-        const deg2rad = Math.PI / 180.0;
         window.addEventListener('devicemotion', function (ev) {
           if (!window.Module || !window.Module._sb_web_push_device_motion) return;
           const r = ev.rotationRate;
           if (!r || (r.alpha === null && r.beta === null && r.gamma === null)) return;
-          // W3C DeviceMotionEvent: beta=X (pitch), gamma=Y (yaw), alpha=Z (roll) in deg/s
-          const gx = (r.beta || 0) * deg2rad;
-          const gy = (r.gamma || 0) * deg2rad;
-          const gz = (r.alpha || 0) * deg2rad;
-          const a = ev.accelerationIncludingGravity;
-          // iOS Safari reports inverted accelerationIncludingGravity signs relative to W3C/Android
-          const sign = isIOS ? -1.0 : 1.0;
-          const ax = a ? (a.x || 0) * sign : 0.0;
-          const ay = a ? (a.y || 0) * sign : 0.0;
-          const az = a ? (a.z || 0) * sign : 0.0;
-          window.Module._sb_web_push_device_motion(gx, gy, gz, ax, ay, az, getScreenOrientationAngle());
+          const m = mapDeviceMotion(r, ev.accelerationIncludingGravity, isIOS);
+          window.Module._sb_web_push_device_motion(
+            m.gx, m.gy, m.gz, m.ax, m.ay, m.az, getScreenOrientationAngle());
         }, { passive: true });
       }
 
@@ -415,19 +493,66 @@
         window.Module._sb_web_set_canvas_size(w, h);
       }
 
+      function updateFullscreenLabels() {
+        const isFs = isFullscreenActive();
+        fsBtn.textContent = isFs ? 'Exit Fullscreen' : 'Fullscreen';
+        if (touchMode) {
+          toolFs.textContent = isFs ? 'Exit FS' : 'FS';
+        } else {
+          toolFs.textContent = isFs ? 'Exit Fullscreen' : 'Fullscreen';
+        }
+        toolFs.classList.toggle('active', isFs);
+      }
+
       function updateOverlays() {
-        const showTools = started && uiOpen;
+        const isMobileBar = touchMode;
+        webTools.classList.toggle('mobile-bar', isMobileBar);
+        // Mobile: compact top-left [FS] + [Flip] always reachable in gameplay & menu.
+        // Desktop: top-right [Fullscreen] + [WebHID Gyro] whenever menu is open or pointer lock is released.
+        const showTools = started && (isMobileBar || uiOpen || !pointerLocked);
         webTools.classList.toggle('visible', showTools);
+        toolFlip.style.display = isMobileBar ? 'inline-block' : 'none';
+        if (toolWebhid && window.SandboxWebHID && window.SandboxWebHID.isSupported()) {
+          toolWebhid.style.display = isMobileBar ? 'none' : 'inline-block';
+        }
+        updateFullscreenLabels();
         const showHint = started && !uiOpen && !touchMode && !pointerLocked;
         lockHint.classList.toggle('visible', showHint);
       }
 
+      async function enterFullscreenIfPossible() {
+        if (!canFullscreen || isFullscreenActive()) return isFullscreenActive();
+        try {
+          const el = document.documentElement;
+          if (el.requestFullscreen) await el.requestFullscreen();
+          else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        } catch (e) {
+          console.warn('[sandbox] Fullscreen request unavailable:', e);
+        }
+        return isFullscreenActive();
+      }
+
+      async function tryLockOrientation(target) {
+        if (!canLockOrientation) return false;
+        try {
+          await screen.orientation.lock(target);
+          setTimeout(syncCanvasSize, 80);
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
       async function toggleFullscreen() {
         try {
-          if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-            const el = document.documentElement;
-            if (el.requestFullscreen) await el.requestFullscreen();
-            else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+          if (!isFullscreenActive()) {
+            await enterFullscreenIfPossible();
+            if (touchMode && canLockOrientation) {
+              const ang = ((getScreenOrientationAngle() % 360) + 360) % 360;
+              if (ang === 0 || ang === 180) {
+                await tryLockOrientation('landscape');
+              }
+            }
           } else {
             if (document.exitFullscreen) await document.exitFullscreen();
             else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
@@ -435,6 +560,31 @@
         } catch (e) {
           console.warn('[sandbox] Fullscreen toggle unavailable:', e);
         }
+        updateFullscreenLabels();
+        canvas.focus();
+      }
+
+      async function flipScreenOrientation() {
+        if (canLockOrientation) {
+          if (canFullscreen && !isFullscreenActive()) {
+            await enterFullscreenIfPossible();
+          }
+          const ang = ((getScreenOrientationAngle() % 360) + 360) % 360;
+          const type = (screen.orientation && screen.orientation.type) ? screen.orientation.type : '';
+          let target = 'landscape-primary';
+          if (type === 'landscape-primary' || ang === 90) {
+            target = 'landscape-secondary';
+          } else if (type === 'landscape-secondary' || ang === 270) {
+            target = 'landscape-primary';
+          }
+          const locked = await tryLockOrientation(target);
+          if (!locked) {
+            showToast('Browser blocks orientation lock — rotate phone sideways (gyro adapts automatically)');
+          }
+        } else {
+          showToast('Rotate phone sideways — gyro adapts automatically to portrait & landscape');
+        }
+        canvas.focus();
       }
 
       async function handleWebHIDClick() {
@@ -448,11 +598,12 @@
         } catch (e) {
           console.warn('[sandbox] WebHID error:', e);
         }
+        canvas.focus();
       }
 
       if (window.SandboxWebHID && window.SandboxWebHID.isSupported()) {
         webhidBtn.style.display = 'inline-block';
-        toolWebhid.style.display = 'inline-block';
+        toolWebhid.style.display = isTouchDevice ? 'none' : 'inline-block';
         window.SandboxWebHID.onStatusChange(function (connected, label) {
           webhidBtn.classList.toggle('btn-connected', connected);
           webhidBtn.textContent = connected ? ('Gyro HID: ' + label) : 'Connect Gyro Controller (WebHID)';
@@ -461,7 +612,7 @@
         });
       }
 
-      if (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen) {
+      if (canFullscreen) {
         fsBtn.style.display = 'inline-block';
       } else {
         toolFs.style.display = 'none';
@@ -473,9 +624,13 @@
 
       fsBtn.addEventListener('click', toggleFullscreen);
       toolFs.addEventListener('click', toggleFullscreen);
+      toolFlip.addEventListener('click', flipScreenOrientation);
       webhidBtn.addEventListener('click', handleWebHIDClick);
       toolWebhid.addEventListener('click', handleWebHIDClick);
-      toolGyro.addEventListener('click', requestPhoneGyroPermission);
+      toolGyro.addEventListener('click', async function () {
+        await requestPhoneGyroPermission();
+        canvas.focus();
+      });
 
       playBtn.addEventListener('click', async function () {
         if (!sandboxReady) return;
@@ -490,10 +645,21 @@
           }
         }
 
+        // Request iOS motion permission directly inside the user gesture before any other awaits.
         if (needsIOSMotionPerm && isTouchDevice) {
           await requestPhoneGyroPermission();
         } else if (!needsIOSMotionPerm) {
           attachDeviceMotion();
+        }
+
+        // Mobile landscape default: request fullscreen + landscape lock gracefully where supported (e.g. Android Chrome).
+        if (isTouchDevice) {
+          if (canFullscreen && !isFullscreenActive()) {
+            await enterFullscreenIfPossible();
+          }
+          if (canLockOrientation) {
+            await tryLockOrientation('landscape');
+          }
         }
 
         if (window.Module && window.Module._sb_web_on_user_gesture) {
@@ -518,12 +684,17 @@
       window.addEventListener('orientationchange', function () {
         setTimeout(syncCanvasSize, 80);
       });
-      document.addEventListener('fullscreenchange', function () {
-        const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-        fsBtn.textContent = isFs ? 'Exit Fullscreen' : 'Fullscreen';
-        toolFs.textContent = isFs ? 'Exit Full' : 'Fullscreen';
+      if (screen.orientation && typeof screen.orientation.addEventListener === 'function') {
+        screen.orientation.addEventListener('change', function () {
+          setTimeout(syncCanvasSize, 80);
+        });
+      }
+      function onFsChange() {
+        updateFullscreenLabels();
         setTimeout(syncCanvasSize, 50);
-      });
+      }
+      document.addEventListener('fullscreenchange', onFsChange);
+      document.addEventListener('webkitfullscreenchange', onFsChange);
 
       // Callbacks invoked from WASM (main.cpp)
       window.onSandboxReady = function () {

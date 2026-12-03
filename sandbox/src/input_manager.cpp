@@ -71,14 +71,6 @@ void InputManager::close_device_sensors() {
     }
 }
 
-static SensorDisplayOrientation orientation_from_screen_angle(int angle_deg) {
-    const int norm = ((angle_deg % 360) + 360) % 360;
-    if (norm >= 45 && norm < 135)  return SensorDisplayOrientation::Landscape;
-    if (norm >= 135 && norm < 225) return SensorDisplayOrientation::PortraitFlipped;
-    if (norm >= 225 && norm < 315) return SensorDisplayOrientation::LandscapeFlipped;
-    return SensorDisplayOrientation::Portrait;
-}
-
 void InputManager::push_web_device_motion(float gx_rad_s, float gy_rad_s, float gz_rad_s,
                                           float ax, float ay, float az, int screen_angle_deg) {
     if (!std::isfinite(gx_rad_s) || !std::isfinite(gy_rad_s) || !std::isfinite(gz_rad_s)) return;
@@ -131,6 +123,20 @@ void InputManager::push_webhid_imu(float gx_rad_s, float gy_rad_s, float gz_rad_
     }
 }
 
+void InputManager::push_webhid_gamepad(float lx, float ly, float rx, float ry,
+                                       float lt, float rt, uint32_t buttons_mask) {
+    auto safe_axis = [](float v) { return std::isfinite(v) ? std::clamp(v, -1.0f, 1.0f) : 0.0f; };
+    auto safe_trig = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
+    has_webhid_gamepad_ = true;
+    webhid_gp_.lx       = safe_axis(lx);
+    webhid_gp_.ly       = safe_axis(ly);
+    webhid_gp_.rx       = safe_axis(rx);
+    webhid_gp_.ry       = safe_axis(ry);
+    webhid_gp_.lt       = safe_trig(lt);
+    webhid_gp_.rt       = safe_trig(rt);
+    webhid_gp_.buttons  = buttons_mask;
+}
+
 void InputManager::push_webhid_touchpad(int touchpad, int finger, int phase, float x, float y) {
     if (touchpad < 0 || finger < 0) return;
     const tpa_phase_t ph = (phase == 0) ? TPA_DOWN : (phase == 2) ? TPA_UP : TPA_MOVE;
@@ -146,6 +152,8 @@ void InputManager::set_webhid_connected(bool connected, int num_touchpads) {
             tpa_set_device(&trackpad_, num_touchpads, TPA_ASPECT_DUALSHOCK);
         }
     } else {
+        has_webhid_gamepad_ = false;
+        webhid_gp_          = {};
         if (!has_gyro_ && !has_dev_gyro_) {
             sensor_ = {};
         } else {
@@ -263,17 +271,42 @@ void InputManager::begin_frame() {
     // Accumulators persist until consumed by simulation step
 }
 
+static bool webhid_button_is_set(uint32_t mask, SDL_GamepadButton b) {
+    switch (b) {
+    case SDL_GAMEPAD_BUTTON_SOUTH:          return (mask & kWebHidBtnSouth) != 0;
+    case SDL_GAMEPAD_BUTTON_EAST:           return (mask & kWebHidBtnEast) != 0;
+    case SDL_GAMEPAD_BUTTON_WEST:           return (mask & kWebHidBtnWest) != 0;
+    case SDL_GAMEPAD_BUTTON_NORTH:          return (mask & kWebHidBtnNorth) != 0;
+    case SDL_GAMEPAD_BUTTON_BACK:           return (mask & kWebHidBtnBack) != 0;
+    case SDL_GAMEPAD_BUTTON_GUIDE:          return (mask & kWebHidBtnGuide) != 0;
+    case SDL_GAMEPAD_BUTTON_START:          return (mask & kWebHidBtnStart) != 0;
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK:     return (mask & kWebHidBtnLeftStick) != 0;
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK:    return (mask & kWebHidBtnRightStick) != 0;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  return (mask & kWebHidBtnLeftShoulder) != 0;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return (mask & kWebHidBtnRightShoulder) != 0;
+    case SDL_GAMEPAD_BUTTON_DPAD_UP:        return (mask & kWebHidBtnDpadUp) != 0;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:      return (mask & kWebHidBtnDpadDown) != 0;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:      return (mask & kWebHidBtnDpadLeft) != 0;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:     return (mask & kWebHidBtnDpadRight) != 0;
+    case SDL_GAMEPAD_BUTTON_TOUCHPAD:       return (mask & kWebHidBtnTouchpad) != 0;
+    default:                                return false;
+    }
+}
+
 bool InputManager::is_start_held() const {
+    if (has_webhid_gamepad_) return (webhid_gp_.buttons & kWebHidBtnStart) != 0;
     if (!gamepad_) return false;
     return SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_START);
 }
 
 bool InputManager::is_button_held(SDL_GamepadButton b) const {
+    if (has_webhid_gamepad_) return webhid_button_is_set(webhid_gp_.buttons, b);
     if (!gamepad_) return false;
     return SDL_GetGamepadButton(gamepad_, b);
 }
 
 bool InputManager::is_back_held() const {
+    if (has_webhid_gamepad_) return (webhid_gp_.buttons & kWebHidBtnBack) != 0;
     if (!gamepad_) return false;
     return SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_BACK);
 }
@@ -390,7 +423,48 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     bool gp_ads_now     = false;
     bool gp_ads_pressed = false;
 
-    if (gamepad_) {
+    if (has_webhid_gamepad_) {
+        // Authoritative WebHID gamepad state (avoids Chrome Web Gamepad API lockup in BT report 0x31/0x11
+        // and prevents double-applying sticks/buttons if SDL_Gamepad also reports simultaneously).
+        const float raw_rx = webhid_gp_.rx;
+        const float raw_ry = webhid_gp_.ry;
+        last_raw_right_stick_[0] = raw_rx;
+        last_raw_right_stick_[1] = raw_ry;
+
+        out.gp_start = (webhid_gp_.buttons & kWebHidBtnStart) != 0;
+
+        const float raw_lt = webhid_gp_.lt;
+        raw_gp_ads         = (raw_lt > 0.35f);
+        gp_ads_now         = allow_gamepad && raw_gp_ads;
+        gp_ads_pressed     = allow_gamepad && raw_gp_ads && !prev_gp_ads_;
+
+        if (allow_gamepad) {
+            out.left_stick_x  = webhid_gp_.lx;
+            out.left_stick_y  = webhid_gp_.ly;
+            out.look_stick_x  = raw_rx;
+            out.look_stick_y  = raw_ry;
+            out.left_trigger  = raw_lt;
+            out.right_trigger = webhid_gp_.rt;
+
+            out.gp_south = (webhid_gp_.buttons & kWebHidBtnSouth) != 0;
+            out.gp_east  = (webhid_gp_.buttons & kWebHidBtnEast) != 0;
+            out.gp_west  = (webhid_gp_.buttons & kWebHidBtnWest) != 0;
+            out.gp_north = (webhid_gp_.buttons & kWebHidBtnNorth) != 0;
+            out.gp_lb    = (webhid_gp_.buttons & kWebHidBtnLeftShoulder) != 0;
+            out.gp_rb    = (webhid_gp_.buttons & kWebHidBtnRightShoulder) != 0;
+
+            const float ls_mag = std::hypot(out.left_stick_x, out.left_stick_y);
+            if (ls_mag > 0.12f) {
+                move_rgt = std::clamp(move_rgt + out.left_stick_x, -1.0f, 1.0f);
+                move_fwd = std::clamp(move_fwd + out.left_stick_y, -1.0f, 1.0f);
+            }
+
+            jump_now   = jump_now   || out.gp_south;
+            crouch_now = crouch_now || out.gp_east || ((webhid_gp_.buttons & kWebHidBtnRightStick) != 0);
+            dash_now   = dash_now   || ((webhid_gp_.buttons & kWebHidBtnLeftStick) != 0);
+            fire_now   = fire_now   || (out.right_trigger > 0.45f);
+        }
+    } else if (gamepad_) {
         // Always refresh motion sensors & raw right stick for live UI diagnostics / gyro calibration
         if (has_gyro_) {
             float g[3] = {0, 0, 0};

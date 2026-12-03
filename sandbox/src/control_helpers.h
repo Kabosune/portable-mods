@@ -539,4 +539,150 @@ inline void remap_sensor_for_display_orientation(
         raw_xyz, SensorDisplayOrientation::Portrait, current_orientation, out_xyz);
 }
 
+// Convert W3C screen.orientation.angle (or legacy window.orientation, e.g. -90) into
+// SensorDisplayOrientation relative to natural orientation (0=Portrait, 90=Landscape CCW,
+// 180=PortraitFlipped, 270/-90=LandscapeFlipped CW).
+inline SensorDisplayOrientation orientation_from_screen_angle(int angle_deg) {
+    const int norm = ((angle_deg % 360) + 360) % 360;
+    if (norm >= 45 && norm < 135)  return SensorDisplayOrientation::Landscape;
+    if (norm >= 135 && norm < 225) return SensorDisplayOrientation::PortraitFlipped;
+    if (norm >= 225 && norm < 315) return SensorDisplayOrientation::LandscapeFlipped;
+    return SensorDisplayOrientation::Portrait;
+}
+
+// Stable bitmask shared between sandbox/web/webhid_controller.js and InputManager
+// so WebHID DualSense/DS4 input reports drive sticks, triggers, D-pad, and all buttons
+// directly even when Chrome's Web Gamepad API stops updating after BT report 0x31/0x11.
+inline constexpr uint32_t kWebHidBtnSouth         = 1u << 0;  // Cross / A
+inline constexpr uint32_t kWebHidBtnEast          = 1u << 1;  // Circle / B
+inline constexpr uint32_t kWebHidBtnWest          = 1u << 2;  // Square / X
+inline constexpr uint32_t kWebHidBtnNorth         = 1u << 3;  // Triangle / Y
+inline constexpr uint32_t kWebHidBtnBack          = 1u << 4;  // Create / Share / View
+inline constexpr uint32_t kWebHidBtnGuide         = 1u << 5;  // PS button
+inline constexpr uint32_t kWebHidBtnStart         = 1u << 6;  // Options / Menu
+inline constexpr uint32_t kWebHidBtnLeftStick     = 1u << 7;  // L3
+inline constexpr uint32_t kWebHidBtnRightStick    = 1u << 8;  // R3
+inline constexpr uint32_t kWebHidBtnLeftShoulder  = 1u << 9;  // L1
+inline constexpr uint32_t kWebHidBtnRightShoulder = 1u << 10; // R1
+inline constexpr uint32_t kWebHidBtnDpadUp        = 1u << 11;
+inline constexpr uint32_t kWebHidBtnDpadDown      = 1u << 12;
+inline constexpr uint32_t kWebHidBtnDpadLeft      = 1u << 13;
+inline constexpr uint32_t kWebHidBtnDpadRight     = 1u << 14;
+inline constexpr uint32_t kWebHidBtnTouchpad      = 1u << 15; // Touchpad click
+
+struct WebHidGamepadSnapshot {
+    float    lx      = 0.0f; // [-1, +1], +right
+    float    ly      = 0.0f; // [-1, +1], +up
+    float    rx      = 0.0f; // [-1, +1], +right
+    float    ry      = 0.0f; // [-1, +1], +up
+    float    lt      = 0.0f; // [0, 1]
+    float    rt      = 0.0f; // [0, 1]
+    uint32_t buttons = 0u;   // kWebHidBtn* bitmask
+};
+
+// Decode Sony PlayStation HID 4-bit D-pad hat (0=U, 1=UR, 2=R, 3=DR, 4=D, 5=DL, 6=L, 7=UL, 8+=center)
+inline uint32_t webhid_dpad_hat_to_mask(uint8_t hat_nibble) {
+    switch (hat_nibble & 0x0Fu) {
+    case 0: return kWebHidBtnDpadUp;
+    case 1: return kWebHidBtnDpadUp | kWebHidBtnDpadRight;
+    case 2: return kWebHidBtnDpadRight;
+    case 3: return kWebHidBtnDpadDown | kWebHidBtnDpadRight;
+    case 4: return kWebHidBtnDpadDown;
+    case 5: return kWebHidBtnDpadDown | kWebHidBtnDpadLeft;
+    case 6: return kWebHidBtnDpadLeft;
+    case 7: return kWebHidBtnDpadUp | kWebHidBtnDpadLeft;
+    default: return 0u;
+    }
+}
+
+// Convert unsigned 8-bit HID stick axis [0..255] into [-1, +1] matching SDL3 PS4/PS5 HID driver
+inline float webhid_normalize_u8_stick(uint8_t raw) {
+    const int s16 = static_cast<int>(raw) * 257 - 32768;
+    return s16 < 0 ? (static_cast<float>(s16) / 32768.0f) : (static_cast<float>(s16) / 32767.0f);
+}
+
+// Pure-C++ decoder for DualSense (USB 0x01, BT 0x31, BT simple 0x01) and DualShock 4 (USB 0x01, BT 0x11..0x19)
+// WebHID payloads (reportId stripped, matching WebHID event.data) — directly unit-testable in smoke_tests.
+inline bool decode_sony_webhid_gamepad(
+    bool is_dualsense, uint8_t report_id, const uint8_t* data, size_t len, WebHidGamepadSnapshot& out) {
+    if (!data) return false;
+    size_t base = 0;
+    bool ps5_full_layout = false;
+
+    if (is_dualsense) {
+        if (report_id == 0x31 && len >= 11) {
+            base = 1; // 1-byte BT header before PS5StatePacket_t
+            ps5_full_layout = true;
+        } else if (report_id == 0x01 && len >= 40 && len != 77) {
+            base = 0; // USB PS5StatePacket_t (63 bytes)
+            ps5_full_layout = true;
+        } else if (report_id == 0x01 && len >= 9) {
+            base = 0; // BT PS5SimpleStatePacket_t (9 or 77 bytes)
+            ps5_full_layout = false;
+        } else {
+            return false;
+        }
+    } else {
+        if (report_id >= 0x11 && report_id <= 0x19 && len >= 11 && (data[0] & 0x80u) != 0) {
+            base = 2; // 2-byte BT header before PS4StatePacket_t
+            ps5_full_layout = false;
+        } else if (report_id == 0x01 && len >= 9) {
+            base = 0; // USB or simple BT PS4StatePacket_t
+            ps5_full_layout = false;
+        } else {
+            return false;
+        }
+    }
+
+    const uint8_t raw_lx = data[base + 0];
+    const uint8_t raw_ly = data[base + 1];
+    const uint8_t raw_rx = data[base + 2];
+    const uint8_t raw_ry = data[base + 3];
+
+    uint8_t btn0 = 0, btn1 = 0, btn2 = 0;
+    uint8_t raw_lt = 0, raw_rt = 0;
+    if (ps5_full_layout) {
+        raw_lt = data[base + 4];
+        raw_rt = data[base + 5];
+        btn0   = data[base + 7];
+        btn1   = data[base + 8];
+        btn2   = data[base + 9];
+    } else {
+        btn0   = data[base + 4];
+        btn1   = data[base + 5];
+        btn2   = data[base + 6];
+        raw_lt = data[base + 7];
+        raw_rt = data[base + 8];
+    }
+
+    // Digital trigger fallback (mirrors SDL3 PS4/PS5 drivers)
+    if (raw_lt == 0 && (btn1 & 0x04u)) raw_lt = 255;
+    if (raw_rt == 0 && (btn1 & 0x08u)) raw_rt = 255;
+
+    uint32_t mask = webhid_dpad_hat_to_mask(btn0 & 0x0Fu);
+    if (btn0 & 0x10u) mask |= kWebHidBtnWest;
+    if (btn0 & 0x20u) mask |= kWebHidBtnSouth;
+    if (btn0 & 0x40u) mask |= kWebHidBtnEast;
+    if (btn0 & 0x80u) mask |= kWebHidBtnNorth;
+
+    if (btn1 & 0x01u) mask |= kWebHidBtnLeftShoulder;
+    if (btn1 & 0x02u) mask |= kWebHidBtnRightShoulder;
+    if (btn1 & 0x10u) mask |= kWebHidBtnBack;
+    if (btn1 & 0x20u) mask |= kWebHidBtnStart;
+    if (btn1 & 0x40u) mask |= kWebHidBtnLeftStick;
+    if (btn1 & 0x80u) mask |= kWebHidBtnRightStick;
+
+    if (btn2 & 0x01u) mask |= kWebHidBtnGuide;
+    if (btn2 & 0x02u) mask |= kWebHidBtnTouchpad;
+
+    out.lx      =  webhid_normalize_u8_stick(raw_lx);
+    out.ly      = -webhid_normalize_u8_stick(raw_ly); // +Y up
+    out.rx      =  webhid_normalize_u8_stick(raw_rx);
+    out.ry      = -webhid_normalize_u8_stick(raw_ry); // +Y up
+    out.lt      = static_cast<float>(raw_lt) / 255.0f;
+    out.rt      = static_cast<float>(raw_rt) / 255.0f;
+    out.buttons = mask;
+    return true;
+}
+
 } // namespace sb

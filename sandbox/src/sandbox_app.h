@@ -271,7 +271,7 @@ struct SandboxApp {
     void set_audio_paused(bool paused);
     void resume_audio_on_gesture();
     void sync_persistent_storage();
-    void reload_persistent_data();
+    bool reload_persistent_data();
     void on_enter_background();
     void on_enter_foreground();
 

@@ -320,6 +320,7 @@ struct MainLoopState {
     bool              web_started             = false;
     bool              web_pointer_locked      = false;
     bool              web_touch_style_applied = false;
+    bool              web_settings_loaded     = false;
     bool              web_last_ui_open        = false;
     bool              web_last_touch_enabled  = false;
 #endif
@@ -414,6 +415,12 @@ struct MainLoopState {
             app.touch_controls_enabled = true;
             app.mobile_ui_mode         = true;
             app.hud_expanded           = false;
+            if (!web_settings_loaded) {
+                // Default Phone Gyro ON for mobile browsers (synced with Gyro Mode = Always On
+                // and the 1-tap HUD Gyro pill) without clobbering a saved user preference in IDBFS.
+                app.phone_gyro_enabled = true;
+                app.mark_player_prefs_persisted();
+            }
             if (!web_touch_style_applied) {
                 // Emscripten window dimensions are CSS pixels: add touch-friendly padding
                 // without over-scaling text off small phone viewports.
@@ -843,6 +850,12 @@ EMSCRIPTEN_KEEPALIVE void sb_web_push_webhid_imu(
     g_web_state->app.input.push_webhid_imu(gx, gy, gz, ax, ay, az);
 }
 
+EMSCRIPTEN_KEEPALIVE void sb_web_push_webhid_gamepad(
+    float lx, float ly, float rx, float ry, float lt, float rt, uint32_t buttons) {
+    if (!g_web_state) return;
+    g_web_state->app.input.push_webhid_gamepad(lx, ly, rx, ry, lt, rt, buttons);
+}
+
 EMSCRIPTEN_KEEPALIVE void sb_web_push_webhid_touchpad(
     int touchpad, int finger, int phase, float x, float y) {
     if (!g_web_state) return;
@@ -872,7 +885,13 @@ EMSCRIPTEN_KEEPALIVE void sb_web_set_canvas_size(int css_w, int css_h) {
 
 EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
     if (!g_web_state) return;
-    g_web_state->app.reload_persistent_data();
+    const bool loaded = g_web_state->app.reload_persistent_data();
+    if (loaded) {
+        g_web_state->web_settings_loaded = true;
+    } else if (g_web_state->app.touch_controls_enabled) {
+        g_web_state->app.phone_gyro_enabled = true;
+        g_web_state->app.mark_player_prefs_persisted();
+    }
     g_web_state->app.fullscreen = g_web_state->applied_fullscreen;
 }
 

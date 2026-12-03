@@ -598,12 +598,13 @@ void SandboxApp::sync_persistent_storage() {
 #endif
 }
 
-void SandboxApp::reload_persistent_data() {
-    load_settings(false);
+bool SandboxApp::reload_persistent_data() {
+    const bool loaded = load_settings(false);
     load_drill_bests_csv(drill_csv_path, drill_best);
     if (adv_trainer.load_history_json(adv_history_path)) {
         adv_trainer.last_io_status = "Loaded history from " + adv_history_path;
     }
+    return loaded;
 }
 
 void SandboxApp::on_enter_background() {
@@ -1008,6 +1009,11 @@ bool SandboxApp::load_settings(bool apply_fullscreen) {
 
 void SandboxApp::reset_all_defaults() {
     SandboxSettings def{};
+#if defined(__EMSCRIPTEN__)
+    if (touch_controls_enabled) {
+        def.phone_gyro_enabled = true;
+    }
+#endif
     wa_player_init(&wa_player);
     apply_sandbox_wa_defaults(wa_player.stick_cfg);
     apply_sandbox_gyro_defaults(wa_player.gyro_cfg);

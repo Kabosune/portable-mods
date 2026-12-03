@@ -108,17 +108,24 @@ public:
                                 float ax, float ay, float az, int screen_angle_deg);
     void push_webhid_imu(float gx_rad_s, float gy_rad_s, float gz_rad_s,
                          float ax, float ay, float az);
+    void push_webhid_gamepad(float lx, float ly, float rx, float ry,
+                             float lt, float rt, uint32_t buttons_mask);
     void push_webhid_touchpad(int touchpad, int finger, int phase, float x, float y);
     void set_webhid_connected(bool connected, int num_touchpads);
 
-    bool        has_gamepad() const { return gamepad_ != nullptr; }
-    std::string gamepad_name() const { return gamepad_name_; }
+    bool        has_gamepad() const { return gamepad_ != nullptr || has_webhid_gamepad_; }
+    std::string gamepad_name() const {
+        if (has_webhid_gamepad_) {
+            return gamepad_name_.empty() ? std::string("PlayStation Controller (WebHID)") : (gamepad_name_ + " (WebHID)");
+        }
+        return gamepad_name_;
+    }
     bool        has_gyro() const { return has_gyro_ || has_webhid_gyro_ || has_dev_gyro_; }
     bool        has_accel() const { return has_accel_ || has_webhid_accel_ || has_dev_accel_; }
     bool        has_device_gyro() const { return has_dev_gyro_; }
     bool        has_controller_gyro() const { return has_gyro_ || has_webhid_gyro_; }
     bool        has_device_accel() const { return has_dev_accel_; }
-    bool        has_webhid() const { return has_webhid_gyro_; }
+    bool        has_webhid() const { return has_webhid_gyro_ || has_webhid_gamepad_; }
     const char* sensor_source_name() const {
         if (has_gyro_) return "Gamepad";
         if (has_webhid_gyro_) return "WebHID";
@@ -155,8 +162,10 @@ private:
     SDL_SensorID             dev_accel_id_ = 0;
     bool                     has_dev_gyro_    = false;
     bool                     has_dev_accel_   = false;
-    bool                     has_webhid_gyro_  = false;
-    bool                     has_webhid_accel_ = false;
+    bool                     has_webhid_gyro_    = false;
+    bool                     has_webhid_accel_   = false;
+    bool                     has_webhid_gamepad_ = false;
+    WebHidGamepadSnapshot    webhid_gp_{};
     SensorDisplayOrientation natural_orientation_ = SensorDisplayOrientation::Portrait;
     SensorDisplayOrientation display_orientation_ = SensorDisplayOrientation::Landscape;
 
