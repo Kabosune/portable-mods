@@ -72,10 +72,10 @@ typedef enum wa_gyro_space {
 
 /* Gyro button ("ratchet") behaviour, layered on top of wa_gyro_mode_t */
 typedef enum wa_gyro_button_mode {
-    WA_GYRO_BUTTON_ALWAYS_ON      = 0, /* Button ignored (default) */
+    WA_GYRO_BUTTON_ALWAYS_ON      = 0, /* Button ignored */
     WA_GYRO_BUTTON_OFF_WHILE_HELD = 1, /* Gyro disabled while the bound button is held */
     WA_GYRO_BUTTON_ON_WHILE_HELD  = 2, /* Gyro enabled only while the bound button is held */
-    WA_GYRO_BUTTON_TOGGLE         = 3, /* Pressing the button toggles gyro ON/OFF (edge-triggered) */
+    WA_GYRO_BUTTON_TOGGLE         = 3, /* Pressing the button toggles gyro ON/OFF, starts ON (default) */
     WA_GYRO_BUTTON_COUNT          = 4
 } wa_gyro_button_mode_t;
 
@@ -134,7 +134,7 @@ typedef struct wa_gyro_cfg {
                                        * "slow" sensitivity when accel is on: 0.0..20.0, default 2.5 */
     float           vertical;         /* Pitch share of horizontal: 0.0..2.0, default 0.75 */
     wa_gyro_space_t space;            /* Default: WA_GYRO_SPACE_PLAYER (hosts may pick per device) */
-    wa_gyro_button_mode_t button_mode;/* Default: WA_GYRO_BUTTON_ALWAYS_ON (host owns the binding) */
+    wa_gyro_button_mode_t button_mode;/* Default: WA_GYRO_BUTTON_TOGGLE (starts ON; host owns binding) */
     int             invert_x;         /* 0 = normal, 1 = invert horizontal (yaw) output */
     int             invert_y;         /* 0 = normal, 1 = invert pitch (vertical output) */
     int             invert_yaw;       /* 0 = normal, 1 = invert controller yaw axis input */

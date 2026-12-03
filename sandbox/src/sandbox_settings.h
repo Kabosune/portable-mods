@@ -60,7 +60,7 @@ struct SandboxSettings {
     float wa_sensitivity            = 1.0f;
     float wa_vertical_sens          = 0.80f;
     float wa_ads_sensitivity        = 0.75f;  // controller look-stick multiplier while ADS / scoped (weighty-aim)
-    float wa_full_stick_deg_per_sec = 210.0f;
+    float wa_full_stick_deg_per_sec = 180.0f;
     int   wa_gyro_mode              = static_cast<int>(kSandboxDefaultGyroMode); // Always On: controller gyro aims out of the box
     bool  phone_gyro_enabled        = false; // Phone Gyro Aim: lets the device's own gyro drive aim (touch play)
     int   wa_gyro_space             = static_cast<int>(kSandboxDefaultGyroSpace); // Local on Android, Player on desktop
@@ -72,8 +72,8 @@ struct SandboxSettings {
     float wa_gyro_vertical          = 0.75f;  // pitch share of horizontal, 0..2
     bool  wa_gyro_auto_calibrate    = true;
     bool  wa_gyro_pause_with_stick  = false;
-    int   wa_gyro_button_mode       = static_cast<int>(WA_GYRO_BUTTON_ALWAYS_ON);
-    int   wa_gyro_button            = 0;      // sb::GyroButton (0 = Right Shoulder)
+    int   wa_gyro_button_mode       = static_cast<int>(WA_GYRO_BUTTON_TOGGLE);
+    int   wa_gyro_button            = 0;      // sb::GyroButton (0 = Right Shoulder / R1)
     bool  wa_gyro_invert_x          = false;
     float wa_gyro_smoothing         = 3.0f;   // deg/s
     float wa_gyro_tightening        = 2.5f;   // deg/s
@@ -148,7 +148,7 @@ struct SandboxSettings {
     int   weapon_selected      = 0;
     float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 75.0f, 16.8f};
     bool  weapon_auto[kWeaponCount]     = {true, false, false, false};
-    float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f, 70.0f};
+    float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 75.0f, 70.0f};
     float weapon_ads_zoom[kWeaponCount] = {1.3f, 2.0f, 5.0f, 1.25f};
     float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f, 0.22f};
 };
@@ -161,7 +161,8 @@ struct SandboxSettings {
 // Rev 4: disc size 0.32 -> 0.33 m.
 // Rev 5: shotgun damage per pellet 12 -> 16.8.
 // Rev 6: disc size 0.33 -> 0.36 m (~8-9% larger default).
-constexpr int kSandboxSettingsRevision = 6;
+// Rev 7: full stick speed 210 -> 180 deg/s, gyro button mode Always On -> Toggle (ON, R1), sniper 60 -> 75 RPM (20% faster bolt).
+constexpr int kSandboxSettingsRevision = 7;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

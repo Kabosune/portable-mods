@@ -499,8 +499,8 @@ static void test_gyro_settings_set(void) {
     CHECK(cfg.mode == WA_GYRO_OFF && approx(cfg.sensitivity, 2.5f, 1e-5f) && approx(cfg.vertical, 0.75f, 1e-5f),
           "Defaults: gyro master Off, sensitivity 2.5, vertical 75%");
     CHECK(cfg.auto_calibrate == 1 && cfg.pause_with_stick == 0, "Defaults: auto-calibrate ON, pause-on-stick OFF");
-    CHECK(cfg.space == WA_GYRO_SPACE_PLAYER && cfg.button_mode == WA_GYRO_BUTTON_ALWAYS_ON,
-          "Defaults: Player space, button mode Always On");
+    CHECK(cfg.space == WA_GYRO_SPACE_PLAYER && cfg.button_mode == WA_GYRO_BUTTON_TOGGLE,
+          "Defaults: Player space, button mode Toggle (starts ON)");
     CHECK(cfg.invert_x == 0 && cfg.invert_y == 0 && cfg.invert_yaw == 0 && cfg.invert_roll == 0,
           "Defaults: all inverts off");
     CHECK(approx(cfg.smoothing, 3.0f, 1e-5f) && approx(cfg.tightening, 2.5f, 1e-5f),
@@ -736,7 +736,7 @@ static void test_gyro_settings_set(void) {
     cfg.smoothing = 20.0f;
     wa_reset_gyro(&cfg);
     CHECK(cfg.mode == WA_GYRO_ALWAYS && cfg.space == WA_GYRO_SPACE_PLAYER &&
-          cfg.button_mode == WA_GYRO_BUTTON_ALWAYS_ON && cfg.invert_x == 0 && cfg.accel_preset == WA_GYRO_ACCEL_NONE &&
+          cfg.button_mode == WA_GYRO_BUTTON_TOGGLE && cfg.invert_x == 0 && cfg.accel_preset == WA_GYRO_ACCEL_NONE &&
           approx(cfg.accel_start, 0.0f, 1e-5f) && approx(cfg.smoothing, 3.0f, 1e-5f) && approx(cfg.player_relax, 1.41f, 1e-5f),
           "wa_reset_gyro restores the full settings set and keeps mode");
 

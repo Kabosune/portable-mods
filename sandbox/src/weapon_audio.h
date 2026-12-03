@@ -70,10 +70,13 @@ private:
         float     pitch_mult     = 1.0f;
         float     phase_body     = 0.0f;
         float     phase_overtone = 0.0f;
+        float     phase_aux      = 0.0f;
         float     lp_body_l      = 0.0f;
         float     lp_body_r      = 0.0f;
         float     hp_prev_in     = 0.0f;
         float     hp_prev_out    = 0.0f;
+        float     hp2_prev_in    = 0.0f;
+        float     hp2_prev_out   = 0.0f;
         float     bp_lp_state    = 0.0f;
         int       variant        = 0;
         uint32_t  rng_state      = 1u;

@@ -130,7 +130,7 @@ struct SandboxApp {
     bool        wa_force_original_aim  = false;
     int         wa_gyro_button         = 0;     // sb::GyroButton binding for gyro_cfg.button_mode
     bool        gyro_calib_prompted    = false; // first-play gyro calibration prompt already answered
-    float       full_stick_deg_per_sec = 210.0f;
+    float       full_stick_deg_per_sec = 180.0f;
     float       mouse_sens_deg_per_px  = 0.11f; // degrees per mouse count (Mouse section)
     float       mouse_dpi              = 800.0f;
     bool        mouse_invert_y         = false;

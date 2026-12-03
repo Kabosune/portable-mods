@@ -221,7 +221,7 @@ void wa_gyro_cfg_defaults(wa_gyro_cfg_t* cfg) {
     cfg->sensitivity = 2.5f;
     cfg->vertical = 0.75f;
     cfg->space = WA_GYRO_SPACE_PLAYER;
-    cfg->button_mode = WA_GYRO_BUTTON_ALWAYS_ON;
+    cfg->button_mode = WA_GYRO_BUTTON_TOGGLE;
     cfg->invert_x = 0;
     cfg->invert_y = 0;
     cfg->invert_yaw = 0;

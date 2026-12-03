@@ -2036,10 +2036,53 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                                   "Custom 1-3: user Bezier slots.");
             }
 
-            // Live Bezier response curve graph + Live 2D circular stick & deadzone visualizer
-            draw_curve_graph_widget(sc, app.last_look_stick_mag, ImVec2(280.0f, 174.0f));
-            ImGui::SameLine();
-            draw_stick_visualizer_widget(sc, app.last_raw_stick, app.last_wa_stick_out, 174.0f);
+            // Live 1:1 square Bezier response curve graph + Live 2D circular stick & deadzone visualizer
+            {
+                const float avail_w = ImGui::GetContentRegionAvail().x;
+                const float gap_w   = ImGui::GetStyle().ItemSpacing.x;
+                const float side    = std::clamp((avail_w - gap_w) * 0.5f, 140.0f, 220.0f * s);
+                draw_curve_graph_widget(sc, app.last_look_stick_mag, ImVec2(side, side));
+                ImGui::SameLine();
+                draw_stick_visualizer_widget(sc, app.last_raw_stick, app.last_wa_stick_out, side);
+            }
+
+            // Live stick output % and % relative to Linear at key deflections
+            {
+                static constexpr float kDefls[4] = {0.25f, 0.50f, 0.75f, 0.90f};
+                wa_stick_cfg_t lin_cfg = sc;
+                lin_cfg.curve = WA_CURVE_LINEAR;
+                const float sens = std::clamp(sc.sensitivity, 0.25f, 2.50f);
+                if (ImGui::BeginTable("wa_curve_eval_tbl", 5,
+                                      ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_PadOuterX)) {
+                    ImGui::TableSetupColumn("Stick", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+                    ImGui::TableSetupColumn("25%");
+                    ImGui::TableSetupColumn("50%");
+                    ImGui::TableSetupColumn("75%");
+                    ImGui::TableSetupColumn("90%");
+                    ImGui::TableHeadersRow();
+
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("Output");
+                    for (float d : kDefls) {
+                        ImGui::TableNextColumn();
+                        const float out = wa_curve_output(&sc, d);
+                        ImGui::Text("%.0f%%", out * 100.0f);
+                    }
+
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("vs Linear");
+                    for (float d : kDefls) {
+                        ImGui::TableNextColumn();
+                        const float out = wa_curve_output(&sc, d);
+                        const float lin = (sc.curve == WA_CURVE_CLASSIC) ? (d * sens) : wa_curve_output(&lin_cfg, d);
+                        const float rel = (lin > 1e-5f) ? (out / lin * 100.0f) : 0.0f;
+                        ImGui::Text("%.0f%%", rel);
+                    }
+                    ImGui::EndTable();
+                }
+            }
 
             ImGui::SliderFloat("Sensitivity",          &sc.sensitivity, 0.25f, 2.50f, "%.2fx");
             ImGui::SliderFloat("Vertical Sensitivity", &sc.vertical_sens, 0.25f, 2.00f, "%.2fx");
