@@ -1481,18 +1481,23 @@ static void draw_range_disc_section(SandboxApp& app) {
     std::snprintf(size_fmt, sizeof(size_fmt), "%%.2f m radius (%.0f cm across)", c.radius * 200.0f);
     ImGui::SliderFloat("Disc size", &c.radius, kDiscMinRadius, kDiscMaxRadius, size_fmt);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Disc radius: the hitbox, the disc you see and its shatter debris all scale with it.");
-    int ls = static_cast<int>(c.launchers);
-    const char* set_names[] = {disc_launchers_name(DiscLaunchers::Near), disc_launchers_name(DiscLaunchers::Far),
-                               disc_launchers_name(DiscLaunchers::Both)};
-    if (ImGui::Combo("Launchers", &ls, set_names, 3)) {
-        c.launchers = static_cast<DiscLaunchers>(ls);
-        app.reset_discs();
+    static const DiscLaunchers kLauncherOrder[] = {
+        DiscLaunchers::All, DiscLaunchers::Near, DiscLaunchers::Mid, DiscLaunchers::Far,
+    };
+    if (ImGui::BeginCombo("Launchers", disc_launchers_name(c.launchers))) {
+        for (const auto dl : kLauncherOrder) {
+            if (ImGui::Selectable(disc_launchers_name(dl), c.launchers == dl)) {
+                c.launchers = dl;
+                app.reset_discs();
+            }
+        }
+        ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Near set: side walls between the 10 m and 25 m rows (throwing across) + a centre launcher\n"
-                          "that appears at a random spot along a left-right line high above the 10-25 m gap\n"
-                          "about 0.5 s before each throw (throwing downrange), then vanishes.\n"
-                          "Far set: left / centre / right high on the backstop behind the 50 m row, throwing toward you.");
+        ImGui::SetTooltip("Close / Near (3): side walls between 10 m and 25 m rows + roaming centre launcher.\n"
+                          "Mid (2): opposing side-wall launchers between the 25 m and 50 m rows.\n"
+                          "Far (3): left / centre / right high on the backstop behind the 50 m row.\n"
+                          "All (8): runs Close, Mid and Far sets together with alternating opposing wall pairs.");
     }
     ImGui::SliderFloat("Disc HP", &c.max_hp, kDiscMinHp, kDiscMaxHp, "%.0f HP");
     if (ImGui::IsItemHovered()) {

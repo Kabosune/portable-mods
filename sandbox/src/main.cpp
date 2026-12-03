@@ -494,8 +494,9 @@ int main(int argc, char** argv) {
     else if (cli.range_bot == "discs") app.range_bot = sb::SandboxApp::RangeBot::Discs;
     app.range_bot_shot_limit = cli.range_bot_shots;
     if (cli.disc_launchers == "near")      app.discs.cfg.launchers = sb::DiscLaunchers::Near;
+    else if (cli.disc_launchers == "mid")  app.discs.cfg.launchers = sb::DiscLaunchers::Mid;
     else if (cli.disc_launchers == "far")  app.discs.cfg.launchers = sb::DiscLaunchers::Far;
-    else if (cli.disc_launchers == "both") app.discs.cfg.launchers = sb::DiscLaunchers::Both;
+    else if (cli.disc_launchers == "both" || cli.disc_launchers == "all") app.discs.cfg.launchers = sb::DiscLaunchers::All;
     if (cli.disc_size > 0.0f) app.discs.cfg.radius = std::clamp(cli.disc_size, sb::kDiscMinRadius, sb::kDiscMaxRadius);
     if (!cli.disc_launchers.empty() || cli.disc_size > 0.0f) app.reset_discs();
     if (cli.drill_difficulty == "easy")          app.drill_cfg.difficulty = sb::DrillDifficulty::Easy;

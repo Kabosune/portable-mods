@@ -9,9 +9,10 @@ static constexpr float kBurstS     = 0.10f; // break flash duration
 
 const char* disc_launchers_name(DiscLaunchers l) {
     switch (l) {
-    case DiscLaunchers::Near: return "Near set (3)";
-    case DiscLaunchers::Far:  return "Far set (3)";
-    default:                  return "Both (6)";
+    case DiscLaunchers::Near: return "Close / Near (3)";
+    case DiscLaunchers::Mid:  return "Mid (2)";
+    case DiscLaunchers::Far:  return "Far (3)";
+    default:                  return "All (8)";
     }
 }
 
@@ -21,6 +22,7 @@ Vec3 DiscThrower::launcher_pos(int launcher) {
     if (l == 5) return {0.0f, kDiscFarLauncherY, kDiscFarCentreZ};
     const float sx = (l & 1) ? 1.0f : -1.0f;
     if (launcher_is_far(l)) return {sx * kDiscFarLauncherX, kDiscFarLauncherY, kDiscFarLauncherZ};
+    if (launcher_is_mid(l)) return {sx * kDiscMidLauncherX, kDiscMidLauncherY, kDiscMidLauncherZ};
     return {sx * kDiscLauncherX, kDiscLauncherY, kDiscLauncherZ};
 }
 
@@ -53,12 +55,14 @@ float DiscThrower::apex_z(Vec3 p0, Vec3 v0, float gravity) {
 
 int DiscThrower::active_launchers(DiscLaunchers set, const int** out) {
     static const int kNear[] = {0, 4, 1};
+    static const int kMid[]  = {6, 7};
     static const int kFar[]  = {2, 5, 3};
-    static const int kBoth[] = {0, 4, 1, 2, 5, 3};
+    static const int kAll[]  = {0, 4, 1, 6, 7, 2, 5, 3};
     switch (set) {
     case DiscLaunchers::Near: *out = kNear; return 3;
+    case DiscLaunchers::Mid:  *out = kMid;  return 2;
     case DiscLaunchers::Far:  *out = kFar;  return 3;
-    default:                  *out = kBoth; return 6;
+    default:                  *out = kAll;  return 8;
     }
 }
 
@@ -81,19 +85,24 @@ void DiscThrower::reset() {
     bursts_.clear();
     sim_time_       = 0.0f;
     since_last_end_ = 1e3f;
-    // Opposing wall pairs (near 0/1 and far 2/3) start in staggered opposite phase (~half interval apart,
-    // with small organic variation) so each side delivers the next disc right as you finish shooting the
-    // previous one. Far pair is offset ~quarter interval from near pair; centre launchers run independently.
+    // Opposing wall pairs (near 0/1, mid 6/7, and far 2/3) start in staggered opposite phase (~half interval
+    // apart, with small organic variation) so each side delivers the next disc right as you finish shooting
+    // the previous one. Pairs are offset across the half-period from each other; centre launchers run independently.
     const float base = std::max(kDiscMinIntervalS, cfg.launch_interval_s);
     const float pair_j = std::min(std::max(0.0f, cfg.interval_jitter_s) * 0.25f, base * 0.18f);
 
     const int near_first = rng_.range_int(0, 1);
-    const float t_near = kDiscFirstLaunchS + rng_.range(0.0f, 0.25f * base);
+    const float t_near = kDiscFirstLaunchS + rng_.range(0.0f, 0.18f * base);
     launcher_timer_[near_first]     = t_near;
     launcher_timer_[near_first ^ 1] = t_near + std::max(kDiscMinIntervalS, 0.5f * base + rng_.range(-pair_j, pair_j));
 
+    const int mid_first = 6 + rng_.range_int(0, 1);
+    const float t_mid = kDiscFirstLaunchS + 0.17f * base + rng_.range(0.0f, 0.16f * base);
+    launcher_timer_[mid_first]     = t_mid;
+    launcher_timer_[mid_first ^ 1] = t_mid + std::max(kDiscMinIntervalS, 0.5f * base + rng_.range(-pair_j, pair_j));
+
     const int far_first = 2 + rng_.range_int(0, 1);
-    const float t_far = kDiscFirstLaunchS + 0.25f * base + rng_.range(0.0f, 0.25f * base);
+    const float t_far = kDiscFirstLaunchS + 0.34f * base + rng_.range(0.0f, 0.16f * base);
     launcher_timer_[far_first]     = t_far;
     launcher_timer_[far_first ^ 1] = t_far + std::max(kDiscMinIntervalS, 0.5f * base + rng_.range(-pair_j, pair_j));
 
@@ -104,7 +113,7 @@ void DiscThrower::reset() {
 }
 
 float DiscThrower::centre_reveal() const {
-    if (!cfg.enabled || cfg.launchers == DiscLaunchers::Far) return 0.0f;
+    if (!cfg.enabled || (cfg.launchers != DiscLaunchers::Near && cfg.launchers != DiscLaunchers::All)) return 0.0f;
     const float t = launcher_timer_[4];
     if (t > kDiscCentreTelegraphS) return 0.0f;
     return std::clamp((kDiscCentreTelegraphS - t) / 0.12f, 0.0f, 1.0f); // quick pop-in, then held until it throws

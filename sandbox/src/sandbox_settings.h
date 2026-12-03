@@ -128,15 +128,15 @@ struct SandboxSettings {
     float range_disc_speed           = 14.5f;  // m/s
     float range_disc_angle_deg       = 50.0f;
     float range_disc_gravity         = 9.81f;
-    float range_disc_radius          = 0.33f;  // m
+    float range_disc_radius          = 0.36f;  // m (~8-9% larger default)
     float range_disc_interval_s      = 3.5f;   // per launcher (each launcher runs its own timer)
     float range_disc_interval_jitter = 1.5f;   // +/- s per throw
     float range_disc_relaunch_s      = 0.6f;
     float range_disc_angle_spread    = 6.0f;   // +/- deg
     float range_disc_speed_spread    = 1.2f;   // +/- m/s
     float range_disc_heading_spread  = 8.0f;   // +/- deg
-    int   range_disc_max_in_flight   = 0;      // 0 = Auto (one per active launcher), else 1..6
-    int   range_disc_launchers       = 2;      // 0 near pair, 1 far pair, 2 both
+    int   range_disc_max_in_flight   = 0;      // 0 = Auto (one per active launcher), else 1..8
+    int   range_disc_launchers       = 2;      // 0 near, 1 far, 2 all (close+mid+far), 3 mid
     float range_disc_hp              = 75.0f;  // Disc HP (kDiscDefaultHp; own value, not the dummies' HP)
     int   drill_type           = 0;      // 0 Static Grid, 1 Smooth Track, 2 Vertical Ladder
     int   drill_difficulty     = 1;      // 0 Easy, 1 Standard, 2 Hard
@@ -160,7 +160,8 @@ struct SandboxSettings {
 // Max discs in flight 1 -> Auto); old defaults move the same way.
 // Rev 4: disc size 0.32 -> 0.33 m.
 // Rev 5: shotgun damage per pellet 12 -> 16.8.
-constexpr int kSandboxSettingsRevision = 5;
+// Rev 6: disc size 0.33 -> 0.36 m (~8-9% larger default).
+constexpr int kSandboxSettingsRevision = 6;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

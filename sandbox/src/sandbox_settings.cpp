@@ -348,10 +348,10 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "range_disc_angle_spread")   { s.range_disc_angle_spread = parse_float(val, s.range_disc_angle_spread, 0.0f, 20.0f); parsed_keys++; }
         else if (key == "range_disc_speed_spread")   { s.range_disc_speed_spread = parse_float(val, s.range_disc_speed_spread, 0.0f, 5.0f); parsed_keys++; }
         else if (key == "range_disc_heading_spread") { s.range_disc_heading_spread = parse_float(val, s.range_disc_heading_spread, 0.0f, 25.0f); parsed_keys++; }
-        else if (key == "range_disc_max_in_flight")  { s.range_disc_max_in_flight = parse_int(val, s.range_disc_max_in_flight, 0, 6); parsed_keys++; }
+        else if (key == "range_disc_max_in_flight")  { s.range_disc_max_in_flight = parse_int(val, s.range_disc_max_in_flight, 0, 8); parsed_keys++; }
         else if (key == "range_disc_interval_jitter") { s.range_disc_interval_jitter = parse_float(val, s.range_disc_interval_jitter, 0.0f, 5.0f); parsed_keys++; }
         else if (key == "range_disc_alternate")      { parsed_keys++; /* legacy: launchers now run independent timers */ }
-        else if (key == "range_disc_launchers")      { s.range_disc_launchers = parse_int(val, s.range_disc_launchers, 0, 2); parsed_keys++; }
+        else if (key == "range_disc_launchers")      { s.range_disc_launchers = parse_int(val, s.range_disc_launchers, 0, 3); parsed_keys++; }
         else if (key == "range_disc_hp")             { s.range_disc_hp = parse_float(val, s.range_disc_hp, 1.0f, 300.0f); parsed_keys++; }
         else if (key == "drill_type")                { s.drill_type = parse_int(val, s.drill_type, 0, 2); parsed_keys++; }
         else if (key == "drill_difficulty")          { s.drill_difficulty = parse_int(val, s.drill_difficulty, 0, 2); parsed_keys++; }
@@ -381,6 +381,9 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     if (settings_rev < 5) {
         const int sg = static_cast<int>(WeaponId::Shotgun);
         if (std::fabs(s.weapon_damage[sg] - 12.0f) < 1e-3f) s.weapon_damage[sg] = 16.8f;
+    }
+    if (settings_rev < 6) {
+        if (std::fabs(s.range_disc_radius - 0.33f) < 1e-3f) s.range_disc_radius = 0.36f;
     }
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a

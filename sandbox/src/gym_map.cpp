@@ -249,11 +249,15 @@ GymMap GymMap::build() {
         const Vec3 stripe{0.98f, 0.55f, 0.14f};
         for (int side = 0; side < 2; ++side) {
             const float sx = side == 0 ? -1.0f : 1.0f;
-            // Launcher housing bolted to the inner face of the side wall (X = +-13.65), mouth facing across the range
+            // Near pair: launcher housing bolted to inner face of side wall (X = +-13.65), mouth facing across
             m.add_box({sx * 13.38f, kDiscLauncherY, kDiscLauncherZ - 0.05f}, {0.27f, 0.55f, 0.32f}, housing, 1.0f);
             m.add_box({sx * 13.10f, kDiscLauncherY, kDiscLauncherZ + 0.30f}, {0.06f, 0.56f, 0.03f}, stripe, 0.0f);
             // Support strut down to a wall plate (well above dummy height)
             m.add_box({sx * 13.50f, kDiscLauncherY, kDiscLauncherZ - 0.72f}, {0.12f, 0.12f, 0.36f}, housing * 0.85f, 0.0f);
+            // Mid pair: opposing side-wall housings between the 25 m and 50 m dummy rows
+            m.add_box({sx * 13.38f, kDiscMidLauncherY, kDiscMidLauncherZ - 0.05f}, {0.27f, 0.55f, 0.32f}, housing, 1.0f);
+            m.add_box({sx * 13.10f, kDiscMidLauncherY, kDiscMidLauncherZ + 0.30f}, {0.06f, 0.56f, 0.03f}, stripe, 0.0f);
+            m.add_box({sx * 13.50f, kDiscMidLauncherY, kDiscMidLauncherZ - 0.72f}, {0.12f, 0.12f, 0.36f}, housing * 0.85f, 0.0f);
             // Far pair: housings on the backstop (inner face Y = 75.5) behind the 50 m row, high up
             m.add_box({sx * kDiscFarLauncherX, 75.12f, kDiscFarLauncherZ - 0.05f}, {0.55f, 0.37f, 0.32f}, housing, 1.0f);
             m.add_box({sx * kDiscFarLauncherX, 74.82f, kDiscFarLauncherZ + 0.30f}, {0.56f, 0.06f, 0.03f}, stripe, 0.0f);

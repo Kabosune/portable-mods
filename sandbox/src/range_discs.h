@@ -30,7 +30,7 @@ namespace sb {
 constexpr float kDiscDefaultLaunchSpeed    = 14.5f; // m/s at the launcher mouth
 constexpr float kDiscDefaultLaunchAngleDeg = 50.0f; // elevation above horizontal
 constexpr float kDiscDefaultGravity        = 9.81f; // m/s^2 (lower = floatier, higher arcs)
-constexpr float kDiscDefaultRadius         = 0.33f; // m ("Disc size"; hitbox, visuals and shatter all scale with it)
+constexpr float kDiscDefaultRadius         = 0.36f; // m ("Disc size"; ~8-9% larger default; hitbox, visuals & shatter scale)
 constexpr float kDiscMinRadius             = 0.10f; // Disc size slider range (radius, m)
 constexpr float kDiscMaxRadius             = 0.80f;
 constexpr float kDiscDefaultLaunchInterval = 3.5f;  // s: base interval of EACH launcher's own timer
@@ -41,7 +41,7 @@ constexpr float kDiscDefaultRelaunchDelay  = 0.6f;  // s: at the in-flight cap, 
 constexpr float kDiscDefaultAngleSpreadDeg = 6.0f;  // +/- random elevation spread
 constexpr float kDiscDefaultSpeedSpread    = 1.2f;  // +/- random launch speed spread (m/s)
 constexpr float kDiscDefaultHeadingSpreadDeg = 8.0f; // +/- random heading spread
-constexpr int   kDiscMaxInFlight           = 6;     // slider max (one per launcher); 0 = Auto
+constexpr int   kDiscMaxInFlight           = 8;     // slider max (one per launcher); 0 = Auto
 constexpr float kDiscHitFlashS             = 0.16f; // non-lethal hit tint flash
 constexpr float kDiscDefaultHp             = 75.0f; // "Disc HP" (its own value, not linked to the dummies' HP)
 constexpr float kDiscMinHp                 = 1.0f;  // 1 = any hit breaks it
@@ -51,6 +51,9 @@ constexpr float kDiscMaxHp                 = 300.0f;
 constexpr float kDiscLauncherX      = 12.95f; // near pair: |X| of the mouths (housings on the side walls)
 constexpr float kDiscLauncherY      = 31.5f;  // near pair: between the 10 m (Y 24) and 25 m (Y 39) dummy rows
 constexpr float kDiscLauncherZ      = 3.75f;  // near pair: mouth height
+constexpr float kDiscMidLauncherX   = 12.95f; // mid pair: |X| of the mouths (housings on the side walls)
+constexpr float kDiscMidLauncherY   = 51.5f;  // mid pair: between the 25 m (Y 39) and 50 m (Y 64) dummy rows
+constexpr float kDiscMidLauncherZ   = 5.0f;   // mid pair: mouth height (stepped between near 3.75 and far 6.5)
 constexpr float kDiscFarLauncherX   = 10.0f;  // far pair: |X| of the mouths on the backstop
 constexpr float kDiscFarLauncherY   = 74.6f;  // far pair: just in front of the backstop (behind the 50 m row, Y 64)
 constexpr float kDiscFarLauncherZ   = 6.5f;   // far pair: mouth height (backstop is 8 m tall)
@@ -70,10 +73,10 @@ constexpr float kDummyStandClearZ       = 2.05f;  // standing dummy (1.78 m) + c
 constexpr float kDummyMaxReachZ         = 2.75f;  // tallest dummy point: 1.78 m + ~0.6 m jump + HP bar
 
 // Which launcher sets throw. Launcher indices: 0 near-left, 1 near-right, 2 far-left, 3 far-right,
-// 4 near-centre (floating), 5 far-centre (backstop).
-enum class DiscLaunchers : int { Near = 0, Far = 1, Both = 2, Count };
+// 4 near-centre (floating), 5 far-centre (backstop), 6 mid-left, 7 mid-right.
+enum class DiscLaunchers : int { Near = 0, Far = 1, All = 2, Both = 2, Mid = 3, Count = 4 };
 const char* disc_launchers_name(DiscLaunchers l);
-constexpr int kDiscLauncherCount = 6;
+constexpr int kDiscLauncherCount = 8;
 
 struct DiscConfig {
     bool     enabled            = true;
@@ -87,8 +90,8 @@ struct DiscConfig {
     float    angle_spread_deg   = kDiscDefaultAngleSpreadDeg;
     float    speed_spread       = kDiscDefaultSpeedSpread;
     float    heading_spread_deg = kDiscDefaultHeadingSpreadDeg;
-    int      max_in_flight      = 0;     // Max discs in flight: 0 = Auto (one per active launcher), else 1..6
-    DiscLaunchers launchers     = DiscLaunchers::Both;
+    int      max_in_flight      = 0;     // Max discs in flight: 0 = Auto (one per active launcher), else 1..8
+    DiscLaunchers launchers     = DiscLaunchers::All;
     // HP of a newly launched disc ("Disc HP"). <= 0 also means break on the first hit.
     float    max_hp             = kDiscDefaultHp;
     uint32_t seed               = 4242u;
@@ -169,11 +172,13 @@ public:
     DiscConfig cfg{};
     DiscStats  stats{};
 
-    // Launcher mouth (0 near-left, 1 near-right, 2 far-left, 3 far-right, 4 near-centre, 5 far-centre).
+    // Launcher mouth (0 near-left, 1 near-right, 2 far-left, 3 far-right, 4 near-centre, 5 far-centre,
+    // 6 mid-left, 7 mid-right).
     static Vec3 launcher_pos(int launcher);
+    static bool launcher_is_mid(int launcher) { return launcher == 6 || launcher == 7; }
     static bool launcher_is_far(int launcher) { return launcher == 2 || launcher == 3 || launcher == 5; }
-    static bool launcher_is_centre(int launcher) { return launcher >= 4; }
-    static bool launcher_has_partner(int launcher) { return launcher >= 0 && launcher < 4; }
+    static bool launcher_is_centre(int launcher) { return launcher == 4 || launcher == 5; }
+    static bool launcher_has_partner(int launcher) { return (launcher >= 0 && launcher < 4) || launcher == 6 || launcher == 7; }
     static int  launcher_partner(int launcher) { return launcher_has_partner(launcher) ? (launcher ^ 1) : -1; }
     static int  launcher_side(int launcher) { return launcher_is_centre(launcher) ? 2 : (launcher & 1); }
     // Initial velocity: elevation `angle_deg`; near side launchers throw straight across the range, far side
