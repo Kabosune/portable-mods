@@ -396,8 +396,10 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         if (s.wa_gyro_button_mode == static_cast<int>(WA_GYRO_BUTTON_ALWAYS_ON)) {
             s.wa_gyro_button_mode = static_cast<int>(WA_GYRO_BUTTON_TOGGLE);
         }
+    }
+    if (settings_rev < 9) {
         const int sn = static_cast<int>(WeaponId::Sniper);
-        if (std::fabs(s.weapon_rpm[sn] - 60.0f) < 1e-3f) s.weapon_rpm[sn] = 75.0f;
+        if (std::fabs(s.weapon_rpm[sn] - 75.0f) < 1e-3f) s.weapon_rpm[sn] = 60.0f;
     }
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a

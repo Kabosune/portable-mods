@@ -163,7 +163,7 @@ struct SandboxSettings {
     int   weapon_selected      = 0;
     float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 75.0f, 16.8f};
     bool  weapon_auto[kWeaponCount]     = {true, false, false, false};
-    float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 75.0f, 70.0f};
+    float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f, 70.0f};
     float weapon_ads_zoom[kWeaponCount] = {1.3f, 2.0f, 5.0f, 1.25f};
     float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f, 0.22f};
 };
@@ -176,9 +176,10 @@ struct SandboxSettings {
 // Rev 4: disc size 0.32 -> 0.33 m.
 // Rev 5: shotgun damage per pellet 12 -> 16.8.
 // Rev 6: disc size 0.33 -> 0.36 m (~8-9% larger default).
-// Rev 7: full stick speed 210 -> 180 deg/s, gyro button mode Always On -> Toggle (ON, R1), sniper 60 -> 75 RPM (20% faster bolt).
+// Rev 7: full stick speed 210 -> 180 deg/s, gyro button mode Always On -> Toggle (ON, R1).
 // Rev 8: editable ADS weapon position offset (default Y = -6.5 cm for a much lower, clearer sight picture).
-constexpr int kSandboxSettingsRevision = 8;
+// Rev 9: revert sniper bolt cadence back to 1.0 s (60 RPM).
+constexpr int kSandboxSettingsRevision = 9;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

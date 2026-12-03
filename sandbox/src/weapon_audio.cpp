@@ -141,8 +141,9 @@ void WeaponAudioSynth::trigger_bolt_mech(int stage) {
     v.kind          = VoiceKind::BoltMech;
     v.sample_index  = 0;
     // 1 = handle lift/unlock sharp clack, 2 = rear rail pull + brass eject ping, 3 = forward push + chamber clunk
+    // Timed to fit the 1.0 s sniper bolt cycle (Lift 180 ms, Pull 220 ms, Push 240 ms, Lock/Ready at 1.0 s)
     v.variant       = std::clamp(stage, 1, 3);
-    v.total_samples = (kSampleRate * (v.variant == 1 ? 68 : (v.variant == 2 ? 150 : 155))) / 1000;
+    v.total_samples = (kSampleRate * (v.variant == 1 ? 80 : (v.variant == 2 ? 195 : 205))) / 1000;
     seed_counter_  += 0x2545F491u;
     v.rng_state     = seed_counter_ ^ 0x1B873593u;
     v.pitch_mult    = 1.0f + next_signed_unit(v.rng_state) * 0.025f;
@@ -402,25 +403,25 @@ void WeaponAudioSynth::render_stereo(float* out_stereo, int frame_count) {
                     const float steel   = (std::sin(v.phase_overtone) * 0.55f + std::sin(v.phase_aux) * 0.45f) *
                                           std::exp(-t / 0.0085f) * 0.16f;
                     float detent = 0.0f;
-                    if (t >= 0.020f) {
-                        const float td = t - 0.020f;
+                    if (t >= 0.026f) {
+                        const float td = t - 0.026f;
                         detent = (v.bp_lp_state * 0.32f + std::sin(v.phase_overtone) * 0.11f) * std::exp(-td / 0.004f);
                     }
                     const float s = impact + knock + steel + detent;
                     s_l = s * 0.88f;
                     s_r = s;
                 } else if (v.variant == 2) {
-                    // Stage 2: Crisp high-passed steel rail pull + rear-stop clack (90 ms) + faint brass casing ping (110 ms)
-                    const float u = std::clamp(t / 0.105f, 0.0f, 1.0f);
-                    const float slide_env = (t < 0.105f)
+                    // Stage 2: Crisp high-passed steel rail pull + rear-stop clack (118 ms) + faint brass casing ping (142 ms)
+                    const float u = std::clamp(t / 0.135f, 0.0f, 1.0f);
+                    const float slide_env = (t < 0.135f)
                         ? (std::sin(u * kPi) * (0.72f + 0.28f * std::fabs(std::sin(t * 210.0f))))
                         : 0.0f;
                     const float init_click = v.bp_lp_state * std::exp(-t / 0.004f) * 0.30f;
                     const float scrape = v.bp_lp_state * slide_env * 0.38f;
 
                     float stop_clack = 0.0f;
-                    if (t >= 0.088f) {
-                        const float ts = t - 0.088f;
+                    if (t >= 0.118f) {
+                        const float ts = t - 0.118f;
                         v.phase_body += kTwoPi * (490.0f * v.pitch_mult) * kInvSr;
                         if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
                         stop_clack = (v.bp_lp_state * 0.44f + std::sin(v.phase_body) * 0.20f) * std::exp(-ts / 0.007f);
@@ -428,8 +429,8 @@ void WeaponAudioSynth::render_stereo(float* out_stereo, int frame_count) {
 
                     // Faint brass shell casing ping panned slightly toward the right ejection port
                     float brass = 0.0f;
-                    if (t >= 0.108f) {
-                        const float tb = t - 0.108f;
+                    if (t >= 0.142f) {
+                        const float tb = t - 0.142f;
                         v.phase_overtone += kTwoPi * (5420.0f * v.pitch_mult) * kInvSr;
                         v.phase_aux      += kTwoPi * (7840.0f * v.pitch_mult) * kInvSr;
                         if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
@@ -442,16 +443,16 @@ void WeaponAudioSynth::render_stereo(float* out_stereo, int frame_count) {
                     s_l = core * 0.86f + brass * 0.55f;
                     s_r = core + brass;
                 } else {
-                    // Stage 3: Forward push rail glide (0..82 ms) into deeper metallic round-chambering clunk (70..145 ms)
-                    const float u = std::clamp(t / 0.085f, 0.0f, 1.0f);
-                    const float glide_env = (t < 0.085f)
+                    // Stage 3: Forward push rail glide (0..125 ms) into deeper metallic round-chambering clunk (108..195 ms)
+                    const float u = std::clamp(t / 0.125f, 0.0f, 1.0f);
+                    const float glide_env = (t < 0.125f)
                         ? (std::sin(u * kPi) * (0.75f + 0.25f * std::fabs(std::sin(t * 175.0f))))
                         : 0.0f;
                     const float glide = (v.bp_lp_state * 0.34f + v.lp_body_l * 0.14f) * glide_env;
 
                     float chamber = 0.0f;
-                    if (t >= 0.068f) {
-                        const float tc = t - 0.068f;
+                    if (t >= 0.108f) {
+                        const float tc = t - 0.108f;
                         const float clunk_freq = (165.0f + 195.0f * std::exp(-tc / 0.010f)) * v.pitch_mult;
                         v.phase_body     += kTwoPi * clunk_freq * kInvSr;
                         v.phase_overtone += kTwoPi * (640.0f * v.pitch_mult) * kInvSr;
