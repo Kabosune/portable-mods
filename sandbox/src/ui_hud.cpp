@@ -677,7 +677,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         } else if (app.fa_out.show_reticle) {
             draw_reticle_shape(dl, rx, ry, app.reticle);
         }
-        if (app.weapon().bolt_action) draw_bolt_cycle_indicator(dl, rx, ry, w, h, scoped, app.bolt);
+        if (app.weapon().has_cycle_feedback()) draw_bolt_cycle_indicator(dl, rx, ry, w, h, scoped, app.bolt);
 
         // Hit marker X flash at reticle position
         if (app.hit_marker_timer > 0.0f && app.hit_marker_was_target) {
@@ -1779,11 +1779,11 @@ static void draw_weapon_section(SandboxApp& app) {
     WeaponStats& w = app.weapons[static_cast<int>(app.current_weapon)];
     const float hp = app.dummies.cfg.max_hp;
     if (w.pellet_count > 1) {
-        ImGui::TextDisabled("%d pellets x %.0f dmg (%.0f%% at >=%.0fm) | close STK: head %d | body %d",
+        ImGui::TextDisabled("%d pellets x %.2f dmg (%.0f%% at >=%.0fm) | close STK: head %d | body %d",
                             w.pellet_count, w.damage, w.falloff_min_mult * 100.0f, w.falloff_end_m,
                             shots_to_kill(hp, w.damage, app.dummies.cfg.head_mult, w.pellet_count),
                             shots_to_kill(hp, w.damage, app.dummies.cfg.upper_mult, w.pellet_count));
-        ImGui::SliderFloat("Damage (per pellet)", &w.damage, 1.0f, 50.0f, "%.0f");
+        ImGui::SliderFloat("Damage (per pellet)", &w.damage, 1.0f, 50.0f, "%.2f");
     } else {
         ImGui::TextDisabled("Shots to kill (%.0f HP): head %d | body %d | limbs %d", hp,
                             shots_to_kill(hp, w.damage, app.dummies.cfg.head_mult),

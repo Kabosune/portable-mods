@@ -75,15 +75,16 @@ WeaponStats weapon_defaults(WeaponId id) {
         w.sight_z           = -0.11f;  // ocular bell
         break;
     case WeaponId::Shotgun:
-        // Pump-action 12-gauge: ~70 RPM, 8 pellets in a 5.5 deg hip cone (tighter 3.4 deg ADS),
-        // 16.8 dmg/pellet (1.4x buff of 12) close range with linear falloff from 8m to 30% at 25m, headshot mult per pellet.
-        w.damage            = 16.8f;
+        // Pump-action 12-gauge: 84 RPM (+20% vs 70 RPM, ~0.714 s cycle), 8 pellets in a 5.5 deg hip cone (tighter 3.4 deg ADS),
+        // 15.12 dmg/pellet (-10% vs 16.8; 120.96 total close-range body dmg) with linear falloff from 8m to 30% at 25m,
+        // headshot mult per pellet, plus sniper-style cycle progress arc & ready-to-shoot flash.
+        w.damage            = 15.12f;
         w.pellet_count      = 8;
         w.falloff_start_m   = 8.0f;
         w.falloff_end_m     = 25.0f;
         w.falloff_min_mult  = 0.30f;
         w.auto_fire         = false;
-        w.rpm               = 70.0f;
+        w.rpm               = 84.0f;
         w.ads_zoom          = 1.25f;
         w.ads_time          = 0.22f;
         w.hip_spread_deg    = 5.5f;

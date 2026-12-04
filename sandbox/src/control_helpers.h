@@ -46,7 +46,7 @@ enum class ReticleStyle : int {
 };
 
 struct ReticleConfig {
-    ReticleStyle style             = ReticleStyle::CrosshairDot;
+    ReticleStyle style             = ReticleStyle::Dot;
     float        arm_size          = 10.0f; // px (or circle radius in CircleDot mode)
     float        gap               = 4.0f;  // px
     float        thickness         = 2.4f;  // px

@@ -44,8 +44,8 @@
     #canvas {
       position: fixed;
       inset: 0;
-      width: 100vw;
-      height: 100dvh;
+      width: 100%;
+      height: 100%;
       display: block;
       outline: none;
       background: #0d1117;
@@ -72,6 +72,7 @@
     #overlay.hidden {
       opacity: 0;
       pointer-events: none;
+      visibility: hidden;
     }
 
     .card {
@@ -486,28 +487,58 @@
         }
       }
 
+      let canvasSyncTimers = [];
+
+      function focusCanvas() {
+        try {
+          canvas.focus({ preventScroll: true });
+        } catch (e) {
+          try { canvas.focus(); } catch (_) {}
+        }
+      }
+
       function syncCanvasSize() {
         if (!sandboxReady || !window.Module || !window.Module._sb_web_set_canvas_size) return;
-        const w = Math.max(1, Math.round(window.innerWidth));
-        const h = Math.max(1, Math.round(window.innerHeight));
+        const rect = canvas.getBoundingClientRect();
+        const vv = window.visualViewport;
+        const rawW = (rect && rect.width > 1) ? rect.width : ((vv && vv.width > 1) ? vv.width : window.innerWidth);
+        const rawH = (rect && rect.height > 1) ? rect.height : ((vv && vv.height > 1) ? vv.height : window.innerHeight);
+        const w = Math.max(1, Math.round(rawW));
+        const h = Math.max(1, Math.round(rawH));
         window.Module._sb_web_set_canvas_size(w, h);
+      }
+
+      function scheduleCanvasSync(refocus) {
+        syncCanvasSize();
+        for (let i = 0; i < canvasSyncTimers.length; ++i) {
+          clearTimeout(canvasSyncTimers[i]);
+        }
+        canvasSyncTimers = [];
+        const shouldFocus = refocus !== false;
+        requestAnimationFrame(function () {
+          syncCanvasSize();
+          if (shouldFocus && started && !uiOpen) focusCanvas();
+        });
+        const delays = [50, 150, 350];
+        for (let i = 0; i < delays.length; ++i) {
+          canvasSyncTimers.push(setTimeout(function () {
+            syncCanvasSize();
+            if (shouldFocus && started && !uiOpen) focusCanvas();
+          }, delays[i]));
+        }
       }
 
       function updateFullscreenLabels() {
         const isFs = isFullscreenActive();
         fsBtn.textContent = isFs ? 'Exit Fullscreen' : 'Fullscreen';
-        if (touchMode) {
-          toolFs.textContent = isFs ? 'Exit FS' : 'FS';
-        } else {
-          toolFs.textContent = isFs ? 'Exit Fullscreen' : 'Fullscreen';
-        }
+        toolFs.textContent = isFs ? 'Exit Fullscreen' : 'Fullscreen';
         toolFs.classList.toggle('active', isFs);
       }
 
       function updateOverlays() {
         const isMobileBar = touchMode;
         webTools.classList.toggle('mobile-bar', isMobileBar);
-        // Mobile: compact top-left [FS] + [Flip] always reachable in gameplay & menu.
+        // Mobile: compact top-left [Fullscreen] + [Flip] always reachable in gameplay & menu.
         // Desktop: top-right [Fullscreen] + [WebHID Gyro] whenever menu is open or pointer lock is released.
         const showTools = started && (isMobileBar || uiOpen || !pointerLocked);
         webTools.classList.toggle('visible', showTools);
@@ -536,7 +567,7 @@
         if (!canLockOrientation) return false;
         try {
           await screen.orientation.lock(target);
-          setTimeout(syncCanvasSize, 80);
+          scheduleCanvasSync(true);
           return true;
         } catch (e) {
           return false;
@@ -561,7 +592,8 @@
           console.warn('[sandbox] Fullscreen toggle unavailable:', e);
         }
         updateFullscreenLabels();
-        canvas.focus();
+        scheduleCanvasSync(true);
+        focusCanvas();
       }
 
       async function flipScreenOrientation() {
@@ -584,7 +616,8 @@
         } else {
           showToast('Rotate phone sideways — gyro adapts automatically to portrait & landscape');
         }
-        canvas.focus();
+        scheduleCanvasSync(true);
+        focusCanvas();
       }
 
       async function handleWebHIDClick() {
@@ -635,14 +668,22 @@
       playBtn.addEventListener('click', async function () {
         if (!sandboxReady) return;
         started = true;
+        playBtn.blur();
         overlay.classList.add('hidden');
-        canvas.focus();
+        focusCanvas();
 
         if (isTouchDevice) {
           touchMode = true;
           if (window.Module && window.Module._sb_web_enable_touch_ui) {
             window.Module._sb_web_enable_touch_ui(1);
           }
+          // Activate touch gameplay immediately inside the user gesture so input is never
+          // blocked while fullscreen / landscape orientation lock resolves asynchronously.
+          if (window.Module && window.Module._sb_web_on_user_gesture) {
+            window.Module._sb_web_on_user_gesture(0);
+          }
+          scheduleCanvasSync(true);
+          updateOverlays();
         }
 
         // Request iOS motion permission directly inside the user gesture before any other awaits.
@@ -660,12 +701,18 @@
           if (canLockOrientation) {
             await tryLockOrientation('landscape');
           }
+          // Re-focus canvas and run a settle sweep after fullscreen/rotation finishes so
+          // SDL window size, touch hitboxes, and focus are guaranteed live on the first touch.
+          focusCanvas();
+          scheduleCanvasSync(true);
+          updateOverlays();
+          return;
         }
 
         if (window.Module && window.Module._sb_web_on_user_gesture) {
           window.Module._sb_web_on_user_gesture(touchMode ? 0 : 1);
         }
-        syncCanvasSize();
+        scheduleCanvasSync(true);
         updateOverlays();
       });
 
@@ -677,24 +724,40 @@
         updateOverlays();
       });
 
-      window.addEventListener('resize', syncCanvasSize);
+      window.addEventListener('resize', function () {
+        scheduleCanvasSync(false);
+      });
       if (window.visualViewport) {
-        window.visualViewport.addEventListener('resize', syncCanvasSize);
+        window.visualViewport.addEventListener('resize', function () {
+          scheduleCanvasSync(false);
+        });
       }
       window.addEventListener('orientationchange', function () {
-        setTimeout(syncCanvasSize, 80);
+        scheduleCanvasSync(true);
       });
       if (screen.orientation && typeof screen.orientation.addEventListener === 'function') {
         screen.orientation.addEventListener('change', function () {
-          setTimeout(syncCanvasSize, 80);
+          scheduleCanvasSync(true);
         });
       }
       function onFsChange() {
         updateFullscreenLabels();
-        setTimeout(syncCanvasSize, 50);
+        scheduleCanvasSync(true);
+        if (started && !uiOpen) {
+          focusCanvas();
+        }
       }
       document.addEventListener('fullscreenchange', onFsChange);
       document.addEventListener('webkitfullscreenchange', onFsChange);
+      document.addEventListener('visibilitychange', function () {
+        if (window.Module && window.Module._sb_web_on_visibility_change) {
+          window.Module._sb_web_on_visibility_change(document.hidden ? 1 : 0);
+        }
+        if (!document.hidden && started) {
+          scheduleCanvasSync(true);
+          if (!uiOpen) focusCanvas();
+        }
+      });
 
       // Callbacks invoked from WASM (main.cpp)
       window.onSandboxReady = function () {

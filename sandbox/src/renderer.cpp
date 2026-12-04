@@ -237,7 +237,7 @@ static MeshData build_clay_disc_mesh() {
 
 static MeshData build_shotgun_viewmodel_mesh() {
     // Original box-built 12-gauge pump shotgun: matte receiver, heavy barrel + underbarrel mag tube,
-    // ribbed walnut pump fore-end & stock, ejection port, brass bead front sight.
+    // walnut stock, ejection port, brass bead front sight. Pump fore-end is a separate animated mesh.
     MeshData m{};
     const Vec3 steel{0.15f, 0.16f, 0.18f};
     const Vec3 steel_hi{0.34f, 0.36f, 0.40f};
@@ -250,17 +250,24 @@ static MeshData build_shotgun_viewmodel_mesh() {
     m.add_box({0.0f,  0.009f, -0.50f}, {0.015f, 0.015f, 0.17f}, steel);          // heavy top barrel
     m.add_box({0.0f, -0.022f, -0.48f}, {0.014f, 0.014f, 0.15f}, steel_hi);       // underbarrel mag tube
     m.add_box({0.0f, -0.006f, -0.61f}, {0.016f, 0.026f, 0.009f}, steel_hi);      // barrel clamp
-    // Ribbed walnut pump fore-end around mag tube
-    m.add_box({0.0f, -0.024f, -0.43f}, {0.024f, 0.024f, 0.085f}, wood);
-    for (int i = -2; i <= 2; ++i) {
-        m.add_box({0.0f, -0.024f, -0.43f + static_cast<float>(i) * 0.028f}, {0.026f, 0.025f, 0.006f}, wood_dark);
-    }
     // Wood grip & stock
     m.add_box({0.0f, -0.056f, -0.08f}, {0.022f, 0.036f, 0.042f}, wood);
     m.add_box({0.0f, -0.046f,  0.02f}, {0.027f, 0.048f, 0.075f}, wood_dark);
     // Ventilated sight rib + bright brass bead sight at muzzle
     m.add_box({0.0f,  0.026f, -0.4815f}, {0.008f, 0.005f, 0.1485f}, steel_hi); // rib rear face 1.5 mm ahead of the barrel's
     m.add_box({0.0f,  0.035f, -0.64f}, {0.0045f, 0.0065f, 0.0045f}, brass);
+    return m;
+}
+
+static MeshData build_shotgun_pump_mesh() {
+    // Ribbed walnut pump fore-end around the underbarrel mag tube (slides along +Z during pump cycle)
+    MeshData m{};
+    const Vec3 wood{0.46f, 0.25f, 0.12f};
+    const Vec3 wood_dark{0.34f, 0.18f, 0.09f};
+    m.add_box({0.0f, -0.024f, -0.43f}, {0.024f, 0.024f, 0.085f}, wood);
+    for (int i = -2; i <= 2; ++i) {
+        m.add_box({0.0f, -0.024f, -0.43f + static_cast<float>(i) * 0.028f}, {0.026f, 0.025f, 0.006f}, wood_dark);
+    }
     return m;
 }
 
@@ -350,6 +357,7 @@ bool Renderer::init(const MeshData& gym_mesh) {
     sniper_bolt_mesh_.upload(build_sniper_bolt_mesh());
     clay_disc_mesh_.upload(build_clay_disc_mesh());
     shotgun_mesh_.upload(build_shotgun_viewmodel_mesh());
+    shotgun_pump_mesh_.upload(build_shotgun_pump_mesh());
     muzzle_flash_mesh_.upload(build_muzzle_flash_mesh());
     drone_body_mesh_.upload(build_drone_body_mesh());
     drone_prop_mesh_.upload(build_drone_prop_mesh());
@@ -365,6 +373,7 @@ void Renderer::shutdown() {
     sniper_bolt_mesh_.destroy();
     clay_disc_mesh_.destroy();
     shotgun_mesh_.destroy();
+    shotgun_pump_mesh_.destroy();
     muzzle_flash_mesh_.destroy();
     drone_body_mesh_.destroy();
     drone_prop_mesh_.destroy();
@@ -549,20 +558,20 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
 
     // Hip resting position in camera space (+X right, +Y up, -Z forward); ADS centers barrel
     const Vec3 hip_base{kViewmodelHipBase[0], kViewmodelHipBase[1], kViewmodelHipBase[2]};
-    // Working the bolt (sniper): the rifle comes in toward the centre, rises and cants toward the handle so
-    // the bolt throw is on screen even from the hip (fades out as ADS centres the rifle anyway)
-    const float bolt_work = (vm.weapon == 2) ? std::clamp(std::max(vm.bolt_lift, vm.bolt_travel), 0.0f, 1.0f) : 0.0f;
+    // Working the bolt (sniper) or racking the pump (shotgun): brings/cants the weapon subtly while cycling
+    const float bolt_work  = (vm.weapon == 2) ? std::clamp(std::max(vm.bolt_lift, vm.bolt_travel), 0.0f, 1.0f) : 0.0f;
     const float bolt_bring = bolt_work * (1.0f - 0.7f * std::clamp(vm.ads_amount, 0.0f, 1.0f));
+    const float pump_work  = (vm.weapon == 3) ? std::clamp(vm.bolt_travel, 0.0f, 1.0f) * (1.0f - 0.65f * std::clamp(vm.ads_amount, 0.0f, 1.0f)) : 0.0f;
     const Vec3 pos = {
-        hip_base.x + vm.pos_offset_cam.x - 0.080f * bolt_bring,
-        hip_base.y + vm.pos_offset_cam.y + 0.075f * bolt_bring,
-        hip_base.z + vm.pos_offset_cam.z + vm.recoil_kick * 0.045f - 0.080f * bolt_bring,
+        hip_base.x + vm.pos_offset_cam.x - 0.080f * bolt_bring - 0.015f * pump_work,
+        hip_base.y + vm.pos_offset_cam.y + 0.075f * bolt_bring + 0.018f * pump_work,
+        hip_base.z + vm.pos_offset_cam.z + vm.recoil_kick * 0.045f - 0.080f * bolt_bring + 0.018f * pump_work,
     };
 
     // Apply free-aim yaw (-Y rotation in OpenGL camera space turns right), pitch (+X pitches up), and subtle recoil roll
     const Mat4 rot_y = mat4_rot_y((-vm.rot_yaw_deg + 8.0f * bolt_bring) * kDegToRad);
-    const Mat4 rot_x = mat4_rot_x((vm.rot_pitch_deg + vm.recoil_kick * 3.8f - 2.5f * bolt_work) * kDegToRad);
-    const Mat4 rot_z = mat4_rot_z((vm.recoil_roll_deg - 14.0f * bolt_work) * kDegToRad);
+    const Mat4 rot_x = mat4_rot_x((vm.rot_pitch_deg + vm.recoil_kick * 3.8f - 2.5f * bolt_work + 3.5f * pump_work) * kDegToRad);
+    const Mat4 rot_z = mat4_rot_z((vm.recoil_roll_deg - 14.0f * bolt_work - 5.0f * pump_work) * kDegToRad);
     const Mat4 model = mat4_mul(mat4_translate(pos), mat4_mul(rot_y, mat4_mul(rot_x, rot_z)));
 
     glUseProgram(scene_prog_);
@@ -577,6 +586,19 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     else if (vm.weapon == 2) sniper_mesh_.draw();
     else if (vm.weapon == 3) shotgun_mesh_.draw();
     else                     weapon_mesh_.draw();
+
+    // Animated shotgun pump fore-end: racks back along the mag tube during Pull and snaps forward with ready glint
+    if (vm.weapon == 3) {
+        const float travel = std::clamp(vm.bolt_travel, 0.0f, 1.0f);
+        const Mat4 pump_model = mat4_mul(model, mat4_translate({0.0f, 0.0f, 0.075f * travel}));
+        glUniformMatrix4fv(glGetUniformLocation(scene_prog_, "u_model"), 1, GL_FALSE, pump_model.m);
+        const float g = std::clamp(vm.bolt_ready_glint, 0.0f, 1.0f);
+        glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), 1.0f + 0.18f * g, 1.0f + 0.25f * g, 1.0f + 0.12f * g);
+        glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.35f * g);
+        shotgun_pump_mesh_.draw();
+        glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), 1.0f, 1.0f, 1.0f);
+        glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.0f);
+    }
 
     // Animated sniper bolt: handle rotates up about the bolt axis, then the bolt slides back / forward
     if (vm.weapon == 2) {

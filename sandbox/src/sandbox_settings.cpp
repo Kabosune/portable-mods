@@ -471,6 +471,15 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         if (std::fabs(s.trackpad_sens_x - 120.0f) < 1e-3f) s.trackpad_sens_x = TPA_DEFAULT_SENS;
         if (std::fabs(s.trackpad_sens_y - 120.0f) < 1e-3f) s.trackpad_sens_y = TPA_DEFAULT_SENS;
     }
+    if (settings_rev < 12) {
+        // Default reticle style Crosshair+Dot -> Dot; shotgun +20% RPM (70 -> 84) & -10% damage (16.8 -> 15.12/pellet)
+        if (s.reticle_style == static_cast<int>(ReticleStyle::CrosshairDot)) {
+            s.reticle_style = static_cast<int>(ReticleStyle::Dot);
+        }
+        const int sg = static_cast<int>(WeaponId::Shotgun);
+        if (std::fabs(s.weapon_damage[sg] - 16.8f) < 1e-3f) s.weapon_damage[sg] = 15.12f;
+        if (std::fabs(s.weapon_rpm[sg] - 70.0f) < 1e-3f)    s.weapon_rpm[sg]    = 84.0f;
+    }
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a
     // non-Off mode keeps phone gyro on. (An ini that saved Off keeps everything off.)

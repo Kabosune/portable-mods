@@ -318,6 +318,7 @@ struct MainLoopState {
 
 #if defined(__EMSCRIPTEN__)
     bool              web_started             = false;
+    bool              web_page_hidden         = false;
     bool              web_pointer_locked      = false;
     bool              web_touch_style_applied = false;
     bool              web_settings_loaded     = false;
@@ -640,6 +641,13 @@ struct MainLoopState {
                 applied_fullscreen = false;
                 app.fullscreen     = false;
             }
+#if defined(__EMSCRIPTEN__)
+            if (e.type == SDL_EVENT_WINDOW_HIDDEN) {
+                web_page_hidden = true;
+            } else if (e.type == SDL_EVENT_WINDOW_SHOWN) {
+                web_page_hidden = false;
+            }
+#endif
 
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
 #if defined(__EMSCRIPTEN__)
@@ -752,7 +760,13 @@ struct MainLoopState {
         }
 
 #if defined(__EMSCRIPTEN__)
-        const bool focused = web_started && ((SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0);
+        // On mobile browsers, entering fullscreen or locking orientation on documentElement can
+        // transiently fire window blur and clear SDL_WINDOW_INPUT_FOCUS without a follow-up focus
+        // event, which would freeze touch gameplay until a second fullscreen/flip action. While the
+        // page is visible and touch play (or pointer lock) is active, keep gameplay input live.
+        const bool sdl_focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+        const bool focused = web_started && !web_page_hidden &&
+                             (sdl_focused || app.touch_controls_enabled || web_pointer_locked);
 #else
         const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0 || (cli.smoke_frames > 0);
 #endif
@@ -878,11 +892,19 @@ EMSCRIPTEN_KEEPALIVE void sb_web_set_webhid_connected(int connected, int num_tou
 
 EMSCRIPTEN_KEEPALIVE void sb_web_on_user_gesture(int request_pointer_lock) {
     if (!g_web_state) return;
-    g_web_state->web_started = true;
+    g_web_state->web_started     = true;
+    g_web_state->web_page_hidden = false;
     g_web_state->app.resume_audio_on_gesture();
-    if (request_pointer_lock && !g_web_state->app.touch_controls_enabled) {
+    if (g_web_state->app.touch_controls_enabled) {
+        g_web_state->app.touch.clear_all();
+        g_web_state->touch_mouse_suppressed = false;
+        if (g_web_state->web_pointer_locked) {
+            SDL_SetWindowRelativeMouseMode(g_web_state->window, false);
+        }
+    } else if (request_pointer_lock) {
         g_web_state->sync_mouse_capture(true);
     }
+    g_web_state->notify_web_ui_state();
 }
 
 EMSCRIPTEN_KEEPALIVE void sb_web_set_canvas_size(int css_w, int css_h) {
@@ -890,6 +912,41 @@ EMSCRIPTEN_KEEPALIVE void sb_web_set_canvas_size(int css_w, int css_h) {
     const int w = std::max(1, css_w);
     const int h = std::max(1, css_h);
     SDL_SetWindowSize(g_web_state->window, w, h);
+    // Sync touch viewport & hitboxes immediately even if Emscripten defers/skips SDL_EVENT_WINDOW_RESIZED.
+    g_web_state->app.touch.set_viewport(static_cast<float>(w), static_cast<float>(h));
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_on_visibility_change(int hidden) {
+    if (!g_web_state) return;
+    const bool is_hidden = (hidden != 0);
+    g_web_state->web_page_hidden = is_hidden;
+    if (is_hidden) {
+        g_web_state->app.on_enter_background();
+    } else {
+        g_web_state->app.on_enter_foreground();
+        g_web_state->reset_clock_flag.store(true, std::memory_order_release);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
+    if (!g_web_state) return 0.0f;
+    const auto& st = *g_web_state;
+    const bool sdl_focused = st.window && ((SDL_GetWindowFlags(st.window) & SDL_WINDOW_INPUT_FOCUS) != 0);
+    const bool focused = st.web_started && !st.web_page_hidden &&
+                         (sdl_focused || st.app.touch_controls_enabled || st.web_pointer_locked);
+    switch (field) {
+    case 0: return st.app.cam_yaw_rad * sb::kRadToDeg;
+    case 1: return st.app.cam_pitch_rad * sb::kRadToDeg;
+    case 2: return st.app.player_char.feet_pos.x;
+    case 3: return st.app.player_char.feet_pos.y;
+    case 4: return st.app.touch.ctx().screen_w;
+    case 5: return st.app.touch.ctx().screen_h;
+    case 6: return focused ? 1.0f : 0.0f;
+    case 7: return st.app.touch_controls_enabled ? 1.0f : 0.0f;
+    case 8: return static_cast<float>(st.app.aim_stats.shots_fired);
+    case 9: return static_cast<float>(st.app.reticle.style);
+    default: return 0.0f;
+    }
 }
 
 EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {

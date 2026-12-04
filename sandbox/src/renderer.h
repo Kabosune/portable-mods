@@ -120,6 +120,7 @@ private:
     GpuMesh sniper_bolt_mesh_;
     GpuMesh clay_disc_mesh_;
     GpuMesh shotgun_mesh_;
+    GpuMesh shotgun_pump_mesh_;
     GpuMesh muzzle_flash_mesh_;
     GpuMesh drone_body_mesh_;
     GpuMesh drone_prop_mesh_;

@@ -131,7 +131,7 @@ struct SandboxSettings {
     bool  fpv_audio_muted  = false;
 
     // High-contrast reticle appearance
-    int   reticle_style             = static_cast<int>(ReticleStyle::CrosshairDot);
+    int   reticle_style             = static_cast<int>(ReticleStyle::Dot);
     float reticle_arm_size          = 10.0f;
     float reticle_gap               = 4.0f;
     float reticle_thickness         = 2.4f;
@@ -177,9 +177,9 @@ struct SandboxSettings {
 
     // Weapons (index = sb::WeaponId: 0 Auto Rifle, 1 Battle Rifle, 2 Sniper, 3 Shotgun)
     int   weapon_selected      = 0;
-    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 75.0f, 16.8f};
+    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 75.0f, 15.12f};
     bool  weapon_auto[kWeaponCount]     = {true, false, false, false};
-    float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f, 70.0f};
+    float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f, 84.0f};
     float weapon_ads_zoom[kWeaponCount] = {1.3f, 2.0f, 5.0f, 1.25f};
     float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f, 0.22f};
 };
@@ -196,7 +196,9 @@ struct SandboxSettings {
 // Rev 8: editable ADS weapon position offset (default Y = -6.5 cm for a much lower, clearer sight picture).
 // Rev 9: revert sniper bolt cadence back to 1.0 s (60 RPM).
 // Rev 10: hip-fire spread toggle (default OFF for single-shot weapons; Pump Shotgun keeps pellet cone).
-constexpr int kSandboxSettingsRevision = 11;
+// Rev 11: trackpad aim default sensitivity 120 -> 100 deg/pad.
+// Rev 12: default reticle Crosshair+Dot -> Dot; shotgun +20% RPM (70 -> 84) and -10% damage (16.8 -> 15.12/pellet).
+constexpr int kSandboxSettingsRevision = 12;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

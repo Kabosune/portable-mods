@@ -1295,11 +1295,13 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
               "Reset Gyro Tuning restores tuning but keeps Gyro Mode");
     }
 
-    // 5. Default ReticleConfig provides high-contrast neon-green outlined crosshair+dot
+    // 5. Default ReticleConfig & SandboxSettings provide high-contrast neon-green outlined Dot reticle
     sb::ReticleConfig rdef{};
-    CHECK(rdef.style == sb::ReticleStyle::CrosshairDot && rdef.outline &&
-          rdef.thickness >= 2.0f && rdef.opacity >= 0.90f && rdef.dot_size >= 2.0f,
-          "Default ReticleConfig is high-contrast outlined Crosshair+Dot");
+    sb::SandboxSettings sdef_reticle{};
+    CHECK(rdef.style == sb::ReticleStyle::Dot &&
+          sdef_reticle.reticle_style == static_cast<int>(sb::ReticleStyle::Dot) &&
+          rdef.outline && rdef.thickness >= 2.0f && rdef.opacity >= 0.90f && rdef.dot_size >= 2.0f,
+          "Default ReticleConfig and SandboxSettings use high-contrast outlined Dot reticle");
 
     // 6. Regression (P2-4): Extreme out-of-range integer values in INI clamp cleanly without wraparound
     sb::SandboxSettings clamped{};
@@ -2146,18 +2148,19 @@ static void test_range_weapons_ads_and_mouse() {
     CHECK(sn.scoped && !sn.auto_fire && sn.ads_zoom >= 4.0f && sn.ads_zoom <= 6.0f &&
           sn.hip_spread_deg > sn.ads_spread_deg && sn.rpm <= 80.0f,
           "Sniper: scoped 5x true magnification, slow fire, hip spread > scoped spread");
-    CHECK(!sg.auto_fire && sg.pellet_count == 8 && sg.rpm >= 65.0f && sg.rpm <= 75.0f &&
-          std::fabs(sg.damage - 16.8f) < 1e-4f && sg.hip_spread_deg >= 5.0f && sg.hip_spread_deg <= 6.5f &&
-          sg.ads_spread_deg < sg.hip_spread_deg && std::fabs(sg.ads_zoom - 1.25f) < 1e-4f && sg.is_shotgun,
-          "Shotgun: pump ~70 RPM, 8 pellets, 5-6 deg hip / tighter ADS, 1.25x zoom, 16.8 dmg/pellet (1.4x buff)");
+    CHECK(!sg.auto_fire && sg.pellet_count == 8 && std::fabs(sg.rpm - 84.0f) < 1e-3f &&
+          std::fabs(sg.damage - 15.12f) < 1e-4f && sg.hip_spread_deg >= 5.0f && sg.hip_spread_deg <= 6.5f &&
+          sg.ads_spread_deg < sg.hip_spread_deg && std::fabs(sg.ads_zoom - 1.25f) < 1e-4f &&
+          sg.is_shotgun && sg.has_cycle_feedback(),
+          "Shotgun: pump 84 RPM (+20% vs 70), 8 pellets, 5-6 deg hip / tighter ADS, 1.25x zoom, 15.12 dmg/pellet (-10% vs 16.8), cycle feedback ON");
     // Shotgun linear distance falloff (full up to 8m -> 30% by 25m)
     CHECK(std::fabs(weapon_falloff_mult(sg, 5.0f) - 1.0f) < 1e-4f &&
           std::fabs(weapon_falloff_mult(sg, 8.0f) - 1.0f) < 1e-4f &&
           std::fabs(weapon_falloff_mult(sg, 16.5f) - 0.65f) < 1e-3f &&
           std::fabs(weapon_falloff_mult(sg, 25.0f) - 0.30f) < 1e-4f &&
           std::fabs(weapon_falloff_mult(sg, 40.0f) - 0.30f) < 1e-4f &&
-          std::fabs(weapon_damage_at_distance(sg, 25.0f) - 5.04f) < 1e-3f,
-          "Shotgun falloff: 100% close range (<=8m), linear to 30% (5.04 dmg/pellet) at 25m+");
+          std::fabs(weapon_damage_at_distance(sg, 25.0f) - 4.536f) < 1e-3f,
+          "Shotgun falloff: 100% close range (<=8m), linear to 30% (4.536 dmg/pellet) at 25m+");
     // Shotgun audio synth renders finite, audible audio and expires
     {
         WeaponAudioSynth sga{};
@@ -2193,8 +2196,8 @@ static void test_range_weapons_ads_and_mouse() {
           shots_to_kill(dc.max_hp, ar.damage, dc.head_mult) == 2 && shots_to_kill(dc.max_hp, ar.damage, dc.limb_mult) == 8 &&
           shots_to_kill(dc.max_hp, br.damage, dc.upper_mult) == 3 && shots_to_kill(dc.max_hp, br.damage, dc.limb_mult) == 4 &&
           shots_to_kill(dc.max_hp, sg.damage, dc.upper_mult, sg.pellet_count) == 1 &&
-          shots_to_kill(dc.max_hp, sg.damage, dc.limb_mult, sg.pellet_count) == 1,
-          "STK head/upper/limbs = sniper 1/2/2, auto 2/6/8, battle 1/3/4, shotgun 16.8 (close, all pellets) 1/1/1");
+          shots_to_kill(dc.max_hp, sg.damage, dc.limb_mult, sg.pellet_count) == 2,
+          "STK head/upper/limbs = sniper 1/2/2, auto 2/6/8, battle 1/3/4, shotgun 15.12 (close, all pellets) 1/1/2");
 
     const Vec3 viewer{0.0f, 14.0f, 1.6f};
     const Vec3 fwd{0.0f, 1.0f, 0.0f};
@@ -3447,6 +3450,40 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     CHECK(!after_reset.ready && !bt.cycling && cue_t <= kBoltReadyCueS + 0.02f,
           "Ready cue lasts ~0.24 s; resetting (weapon swap) never fires a spurious ready cue");
 
+    // ---------------- 5b. Shotgun pump cycle & ready-to-shoot timing == fire cooldown (84 RPM) ----------------
+    {
+        const WeaponStats sg = weapon_defaults(WeaponId::Shotgun);
+        CHECK(sg.has_cycle_feedback() && !sg.bolt_action && sg.is_shotgun &&
+              !weapon_defaults(WeaponId::AutoRifle).has_cycle_feedback() &&
+              !weapon_defaults(WeaponId::BattleRifle).has_cycle_feedback() &&
+              std::fabs(sg.rpm - 84.0f) < 1e-3f && std::fabs(sg.damage - 15.12f) < 1e-4f,
+              "Shotgun uses sniper-style cycle/ready feedback at 84 RPM & 15.12 dmg/pellet (Auto/Battle have none)");
+        for (float fdt : {1.0f / 60.0f, 1.0f / 144.0f, 0.013f}) {
+            WeaponFireController wf_sg{};
+            wf_sg.auto_fire = sg.auto_fire;
+            wf_sg.fire_rpm  = sg.rpm;
+            BoltCycleTracker bt_sg{};
+            int ready_frame = -1;
+            for (int f = 0; f < 400 && ready_frame < 0; ++f) {
+                wf_sg.update(fdt, true, f == 0, f == 0);
+                const BoltCycleTracker::Events ev = bt_sg.update(wf_sg.cooldown_sec, wf_sg.shot_interval_sec(), fdt);
+                if (ev.ready) ready_frame = f;
+            }
+            WeaponFireController wf_sg2{};
+            wf_sg2.auto_fire = sg.auto_fire;
+            wf_sg2.fire_rpm  = sg.rpm;
+            int shots = 0, second_shot = -1;
+            for (int f = 0; f < 400 && second_shot < 0; ++f) {
+                shots += wf_sg2.update(fdt, true, true, true);
+                if (shots >= 2) second_shot = f;
+            }
+            const float expected_interval = 60.0f / 84.0f;
+            CHECK(ready_frame > 0 && ready_frame == second_shot && bt_sg.ready_cue() > 0.9f && !bt_sg.cycling &&
+                  std::fabs(wf_sg.shot_interval_sec() - expected_interval) < 1e-5f,
+                  "Shotgun ready cue fires on the exact frame the next shell is allowed (84 RPM = 0.7143s interval)");
+        }
+    }
+
     // Audio: new bolt / disc voices render finite, non-silent samples
     WeaponAudioSynth synth{};
     synth.trigger_bolt_mech(1);
@@ -3524,6 +3561,27 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
               std::fabs(r4_kept.range_disc_radius - 0.32f) < 1e-4f &&
               std::fabs(r5_default.range_disc_radius - 0.36f) < 1e-4f && std::fabs(r6_kept.range_disc_radius - 0.33f) < 1e-4f,
               "Rev 4/6: disc size default 0.36 m; older defaults (0.32 / 0.33) migrate to 0.36 while custom sizes and post-rev saves are kept");
+    }
+    {
+        // Rev 12: default reticle Crosshair+Dot -> Dot; shotgun +20% RPM (70 -> 84) and -10% damage (16.8 -> 15.12/pellet)
+        SandboxSettings r11_def{}, r11_custom{}, r12_kept{};
+        deserialize_sandbox_settings_ini(
+            "settings_rev=11\nreticle_style=0\nshotgun_damage=16.8\nshotgun_rpm=70\n", r11_def);
+        deserialize_sandbox_settings_ini(
+            "settings_rev=11\nreticle_style=3\nshotgun_damage=20\nshotgun_rpm=95\n", r11_custom);
+        deserialize_sandbox_settings_ini(
+            "settings_rev=12\nreticle_style=0\nshotgun_damage=16.8\nshotgun_rpm=70\n", r12_kept);
+        const int sg = static_cast<int>(WeaponId::Shotgun);
+        CHECK(r11_def.reticle_style == static_cast<int>(ReticleStyle::Dot) &&
+              std::fabs(r11_def.weapon_damage[sg] - 15.12f) < 1e-3f &&
+              std::fabs(r11_def.weapon_rpm[sg] - 84.0f) < 1e-3f &&
+              r11_custom.reticle_style == static_cast<int>(ReticleStyle::CircleDot) &&
+              std::fabs(r11_custom.weapon_damage[sg] - 20.0f) < 1e-3f &&
+              std::fabs(r11_custom.weapon_rpm[sg] - 95.0f) < 1e-3f &&
+              r12_kept.reticle_style == static_cast<int>(ReticleStyle::CrosshairDot) &&
+              std::fabs(r12_kept.weapon_damage[sg] - 16.8f) < 1e-3f &&
+              std::fabs(r12_kept.weapon_rpm[sg] - 70.0f) < 1e-3f,
+              "Rev 12: rev-11 old defaults migrate to Dot / 15.12 dmg / 84 RPM while custom choices and rev-12 saves stay intact");
     }
 }
 

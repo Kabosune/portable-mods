@@ -45,8 +45,10 @@ struct WeaponStats {
     float recoil_recover_hz = 8.0f;   // exponential recovery rate of the remaining kick
     float viewmodel_kick    = 1.0f;   // visual viewmodel recoil scale
     bool  scoped            = false;  // scope overlay + hidden viewmodel at full ADS
-    bool  is_shotgun        = false;  // triggers dedicated pump-shotgun blast + rack audio
+    bool  is_shotgun        = false;  // triggers dedicated pump-shotgun blast + rack audio & pump cycle indicator
     bool  bolt_action       = false;  // animated bolt cycle over the fire interval + "ready" cue when it locks
+    // Weapons with slow manual chambering (Sniper bolt / Shotgun pump) show the cycle arc + ready flash around the reticle.
+    bool  has_cycle_feedback() const { return bolt_action || is_shotgun; }
     float audio_pitch       = 1.0f;   // gunshot synth pitch / length scale
     float audio_length      = 1.0f;
     float muzzle_z          = -0.605f; // viewmodel-space muzzle position (flash)

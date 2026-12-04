@@ -2298,15 +2298,20 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         }
         if (range_bot != RangeBot::Off) range_bot_shots += shots;
 
-        // Bolt-action cycle: read-only view of the cooldown (locks exactly when the next shot is allowed)
-        if (weapon().bolt_action) {
+        // Manual-cycle feedback (Sniper bolt / Shotgun pump): read-only view of the cooldown (ready on exact frame next shot is allowed)
+        if (weapon().has_cycle_feedback()) {
             const BoltCycleTracker::Events bev = bolt.update(weapon_fire.cooldown_sec, weapon_fire.shot_interval_sec(), dt);
-            if (bev.ready) {
+            if (weapon().bolt_action) {
+                if (bev.ready) {
+                    weapon_audio.trigger_bolt_ready();
+                } else if (bev.phase_changed) {
+                    if (bev.phase == BoltPhase::Lift)      weapon_audio.trigger_bolt_mech(1);
+                    else if (bev.phase == BoltPhase::Pull) weapon_audio.trigger_bolt_mech(2);
+                    else if (bev.phase == BoltPhase::Push) weapon_audio.trigger_bolt_mech(3);
+                }
+            } else if (bev.ready) {
+                // Crisp ready click when the shotgun pump locks back forward
                 weapon_audio.trigger_bolt_ready();
-            } else if (bev.phase_changed) {
-                if (bev.phase == BoltPhase::Lift)      weapon_audio.trigger_bolt_mech(1);
-                else if (bev.phase == BoltPhase::Pull) weapon_audio.trigger_bolt_mech(2);
-                else if (bev.phase == BoltPhase::Push) weapon_audio.trigger_bolt_mech(3);
             }
         } else if (bolt.cycling || bolt.ready_cue_s > 0.0f) {
             bolt.reset();
@@ -2385,7 +2390,7 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         vm.muzzle_flash       = std::clamp(muzzle_flash_timer / 0.045f, 0.0f, 1.0f);
         vm.muzzle_flash_angle = muzzle_flash_angle;
         vm.viewmodel_fovy_deg = viewmodel_fovy_deg;
-        if (weapon().bolt_action) {
+        if (weapon().has_cycle_feedback()) {
             const BoltPose bp = bolt_cycle_pose(bolt.cycling ? bolt.progress : 1.0f);
             vm.bolt_lift        = bp.lift;
             vm.bolt_travel      = bp.travel;
