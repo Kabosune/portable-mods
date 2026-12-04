@@ -677,7 +677,9 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         } else if (app.fa_out.show_reticle) {
             draw_reticle_shape(dl, rx, ry, app.reticle);
         }
-        if (app.weapon().has_cycle_feedback()) draw_bolt_cycle_indicator(dl, rx, ry, w, h, scoped, app.bolt);
+        if (app.weapon().has_cycle_feedback() && app.reticle.shot_ready_indicator) {
+            draw_bolt_cycle_indicator(dl, rx, ry, w, h, scoped, app.bolt);
+        }
 
         // Hit marker X flash at reticle position
         if (app.hit_marker_timer > 0.0f && app.hit_marker_was_target) {
@@ -2029,11 +2031,25 @@ static void draw_range_disc_section(SandboxApp& app) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Base interval per launcher. Opposing wall pairs alternate in staggered opposite phase (~half interval apart).");
     ImGui::SliderFloat("Interval Jitter", &c.interval_jitter_s, 0.0f, 5.0f, "+/- %.1f s");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Organic timing variation per throw (opposing wall pairs keep a smooth alternating rhythm while centre launchers vary freely).");
+    ImGui::Checkbox("Continuous Launch (Overlap Discs)", &c.continuous_launch);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("OFF (default): each launcher waits until its current disc breaks or lands before throwing again.\n"
+                          "ON: launchers keep firing on their cadence even while previous discs are still airborne (capped at %d active discs).",
+                          kMaxActiveDiscs);
+    }
+    const int max_cap_slider = c.continuous_launch ? kMaxActiveDiscs : kDiscMaxInFlight;
+    if (!c.continuous_launch && c.max_in_flight > kDiscMaxInFlight) {
+        c.max_in_flight = kDiscMaxInFlight;
+    }
     char cap_fmt[48];
-    if (c.max_in_flight <= 0) std::snprintf(cap_fmt, sizeof(cap_fmt), "Auto (%d)", app.discs.active_launcher_count());
+    if (c.max_in_flight <= 0) std::snprintf(cap_fmt, sizeof(cap_fmt), "Auto (%d)", app.discs.effective_max_in_flight());
     else                      std::snprintf(cap_fmt, sizeof(cap_fmt), "%%d");
-    ImGui::SliderInt("Max discs in flight", &c.max_in_flight, 0, kDiscMaxInFlight, cap_fmt);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cap on discs airborne at once. Auto (0) = one per active launcher.\nA launcher that is due while the cap is full waits for a free slot.");
+    ImGui::SliderInt("Max discs in flight", &c.max_in_flight, 0, max_cap_slider, cap_fmt);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Cap on discs airborne at once. Auto (0) = one per active launcher (or %d with Continuous Launch).\n"
+                          "At the hard cap (%d), Continuous Launch recycles the oldest disc so launchers stay smooth.",
+                          kMaxActiveDiscs, kMaxActiveDiscs);
+    }
     ImGui::SliderFloat("Relaunch Delay", &c.relaunch_delay_s, 0.0f, 5.0f, "%.1f s");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("At the in-flight cap: pause after a disc breaks or falls out of play before the next throw.");
     ImGui::Text("In the air: %d / %d", static_cast<int>(app.discs.discs().size()), app.discs.effective_max_in_flight());
@@ -2288,6 +2304,11 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Checkbox("Dark Outline", &rc.outline);
                 if (rc.outline) {
                     ImGui::SliderFloat("Outline Thickness", &rc.outline_thickness, 0.5f, 4.0f, "%.1f px");
+                }
+                ImGui::Checkbox("Shot Ready Indicator (Shotgun / Sniper)", &rc.shot_ready_indicator);
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Show the cycle progress ring and fire-ready flash around the reticle\n"
+                                      "while cycling the Pump Shotgun or Sniper Rifle.");
                 }
             }
 

@@ -165,7 +165,8 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "reticle_color_r=" << s.reticle_color[0] << "\n";
     oss << "reticle_color_g=" << s.reticle_color[1] << "\n";
     oss << "reticle_color_b=" << s.reticle_color[2] << "\n";
-    oss << "reticle_opacity=" << s.reticle_opacity << "\n\n";
+    oss << "reticle_opacity=" << s.reticle_opacity << "\n";
+    oss << "shot_ready_indicator=" << (s.shot_ready_indicator ? 1 : 0) << "\n\n";
 
     oss << "[aim_range]\n";
     oss << "range_dummy_enabled=" << (s.range_dummy_enabled ? 1 : 0) << "\n";
@@ -191,6 +192,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "range_disc_speed_spread=" << s.range_disc_speed_spread << "\n";
     oss << "range_disc_heading_spread=" << s.range_disc_heading_spread << "\n";
     oss << "range_disc_max_in_flight=" << s.range_disc_max_in_flight << "\n";
+    oss << "disc_continuous_launch=" << (s.disc_continuous_launch ? 1 : 0) << "\n";
     oss << "range_disc_interval_jitter=" << s.range_disc_interval_jitter << "\n";
     oss << "range_disc_launchers=" << s.range_disc_launchers << "\n";
     oss << "range_disc_hp=" << s.range_disc_hp << "\n";
@@ -392,6 +394,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "reticle_color_g")           { s.reticle_color[1] = parse_float(val, s.reticle_color[1], 0.0f, 1.0f); parsed_keys++; }
         else if (key == "reticle_color_b")           { s.reticle_color[2] = parse_float(val, s.reticle_color[2], 0.0f, 1.0f); parsed_keys++; }
         else if (key == "reticle_opacity")           { s.reticle_opacity = parse_float(val, s.reticle_opacity, 0.10f, 1.00f); parsed_keys++; }
+        else if (key == "shot_ready_indicator")      { s.shot_ready_indicator = parse_bool(val, s.shot_ready_indicator); parsed_keys++; }
         else if (key == "range_dummy_enabled")       { s.range_dummy_enabled = parse_bool(val, s.range_dummy_enabled); parsed_keys++; }
         else if (key == "range_dummy_pattern")       { s.range_dummy_pattern = parse_int(val, s.range_dummy_pattern, 0, 2); parsed_keys++; }
         else if (key == "range_dummy_speed")         { s.range_dummy_speed = parse_float(val, s.range_dummy_speed, 0.5f, 9.0f); parsed_keys++; }
@@ -420,7 +423,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "range_disc_angle_spread")   { s.range_disc_angle_spread = parse_float(val, s.range_disc_angle_spread, 0.0f, 20.0f); parsed_keys++; }
         else if (key == "range_disc_speed_spread")   { s.range_disc_speed_spread = parse_float(val, s.range_disc_speed_spread, 0.0f, 5.0f); parsed_keys++; }
         else if (key == "range_disc_heading_spread") { s.range_disc_heading_spread = parse_float(val, s.range_disc_heading_spread, 0.0f, 25.0f); parsed_keys++; }
-        else if (key == "range_disc_max_in_flight")  { s.range_disc_max_in_flight = parse_int(val, s.range_disc_max_in_flight, 0, 8); parsed_keys++; }
+        else if (key == "range_disc_max_in_flight")  { s.range_disc_max_in_flight = parse_int(val, s.range_disc_max_in_flight, 0, kMaxActiveDiscs); parsed_keys++; }
+        else if (key == "disc_continuous_launch")    { s.disc_continuous_launch = parse_bool(val, s.disc_continuous_launch); parsed_keys++; }
         else if (key == "range_disc_interval_jitter") { s.range_disc_interval_jitter = parse_float(val, s.range_disc_interval_jitter, 0.0f, 5.0f); parsed_keys++; }
         else if (key == "range_disc_alternate")      { parsed_keys++; /* legacy: launchers now run independent timers */ }
         else if (key == "range_disc_launchers")      { s.range_disc_launchers = parse_int(val, s.range_disc_launchers, 0, 3); parsed_keys++; }

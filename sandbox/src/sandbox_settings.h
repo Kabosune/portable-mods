@@ -140,6 +140,7 @@ struct SandboxSettings {
     float reticle_outline_thickness = 1.6f;
     float reticle_color[3]          = {0.16f, 1.00f, 0.37f};
     float reticle_opacity           = 0.95f;
+    bool  shot_ready_indicator      = true;   // Shotgun / Sniper reticle cycle ring & fire-ready flash
 
     // Aiming Range strafe dummy & drill mode
     bool  range_dummy_enabled  = true;
@@ -166,7 +167,8 @@ struct SandboxSettings {
     float range_disc_angle_spread    = 6.0f;   // +/- deg
     float range_disc_speed_spread    = 1.2f;   // +/- m/s
     float range_disc_heading_spread  = 8.0f;   // +/- deg
-    int   range_disc_max_in_flight   = 0;      // 0 = Auto (one per active launcher), else 1..8
+    int   range_disc_max_in_flight   = 0;      // 0 = Auto (one per active launcher, or 32 when continuous), else 1..32
+    bool  disc_continuous_launch     = false;  // Launch on schedule even while a launcher's previous disc is still active
     int   range_disc_launchers       = 2;      // 0 near, 1 far, 2 all (close+mid+far), 3 mid
     float range_disc_hp              = 75.0f;  // Disc HP (kDiscDefaultHp; own value, not the dummies' HP)
     int   drill_type           = 0;      // 0 Static Grid, 1 Smooth Track, 2 Vertical Ladder

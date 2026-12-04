@@ -55,6 +55,7 @@ struct ReticleConfig {
     float        outline_thickness = 1.6f;  // px dark border around strokes/dots
     float        color[3]          = {0.16f, 1.00f, 0.37f}; // Crisp neon green
     float        opacity           = 0.95f; // 0.10..1.00
+    bool         shot_ready_indicator = true; // Shotgun / Sniper cycle arc & fire-ready flash around reticle
 };
 
 // Sandbox-specific weighty-aim defaults (0.03 inner deadzone, 0.98 outer saturation radius,

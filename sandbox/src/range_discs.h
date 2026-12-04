@@ -44,7 +44,10 @@ constexpr float kDiscDefaultRelaunchDelay  = 0.6f;  // s: at the in-flight cap, 
 constexpr float kDiscDefaultAngleSpreadDeg = 6.0f;  // +/- random elevation spread
 constexpr float kDiscDefaultSpeedSpread    = 1.2f;  // +/- random launch speed spread (m/s)
 constexpr float kDiscDefaultHeadingSpreadDeg = 8.0f; // +/- random heading spread
-constexpr int   kDiscMaxInFlight           = 8;     // slider max (one per launcher); 0 = Auto
+constexpr int   kDiscMaxInFlight           = 8;     // non-continuous slider max (one per launcher); 0 = Auto
+constexpr int   kMaxActiveDiscs            = 32;    // hard safety cap on simultaneous airborne discs (anti-lag)
+constexpr int   kMaxDiscShards             = 128;   // hard cap on active shatter/chip shards
+constexpr int   kMaxDiscBursts             = 32;    // hard cap on active break flashes
 constexpr float kDiscHitFlashS             = 0.16f; // non-lethal hit tint flash
 constexpr float kDiscDefaultHp             = 75.0f; // "Disc HP" (its own value, not linked to the dummies' HP)
 constexpr float kDiscMinHp                 = 1.0f;  // 1 = any hit breaks it
@@ -93,7 +96,8 @@ struct DiscConfig {
     float    angle_spread_deg   = kDiscDefaultAngleSpreadDeg;
     float    speed_spread       = kDiscDefaultSpeedSpread;
     float    heading_spread_deg = kDiscDefaultHeadingSpreadDeg;
-    int      max_in_flight      = 0;     // Max discs in flight: 0 = Auto (one per active launcher), else 1..8
+    int      max_in_flight      = 0;     // Max discs in flight: 0 = Auto (one per active launcher, or kMaxActiveDiscs when continuous)
+    bool     continuous_launch  = false; // Launch on schedule even while a launcher's previous disc is still active
     DiscLaunchers launchers     = DiscLaunchers::All;
     // HP of a newly launched disc ("Disc HP"). <= 0 also means break on the first hit.
     float    max_hp             = kDiscDefaultHp;
@@ -172,6 +176,8 @@ struct RenderDisc {
 
 class DiscThrower {
 public:
+    DiscThrower();
+
     DiscConfig cfg{};
     DiscStats  stats{};
 
@@ -196,8 +202,10 @@ public:
     // Launchers of a set: Near {0,4,1}, Far {2,5,3}, Both = all six. Returns the count.
     static int active_launchers(DiscLaunchers set, const int** out);
     int  active_launcher_count() const { const int* o = nullptr; return active_launchers(cfg.launchers, &o); }
-    // In-flight cap actually used (Auto = active launcher count).
+    // In-flight cap actually used (Auto = active launcher count, or kMaxActiveDiscs when continuous_launch is on).
     int  effective_max_in_flight() const;
+    // True if the given launcher currently has at least one active disc in flight.
+    bool launcher_has_active_disc(int launcher) const;
     // Seconds until a launcher's next throw (<= 0 = due, waiting for a free slot).
     float launcher_timer(int launcher) const { return launcher_timer_[std::clamp(launcher, 0, kDiscLauncherCount - 1)]; }
     // Near centre launcher: X of its next throw, and how visible it is now (0 hidden .. 1 fully shown; it

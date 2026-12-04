@@ -898,6 +898,7 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
     src.reticle_color[1]          = 0.96f;
     src.reticle_color[2]          = 1.00f;
     src.reticle_opacity           = 0.88f;
+    src.shot_ready_indicator      = false;
 
     const std::string ini_path = (std::filesystem::temp_directory_path() / "portable_mods_sandbox_settings_test.ini").string();
     const bool saved = sb::save_sandbox_settings_file(ini_path, src);
@@ -959,7 +960,8 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
           std::fabs(dst.reticle_color[0] - src.reticle_color[0]) < 1e-3f &&
           std::fabs(dst.reticle_color[1] - src.reticle_color[1]) < 1e-3f &&
           std::fabs(dst.reticle_color[2] - src.reticle_color[2]) < 1e-3f &&
-          std::fabs(dst.reticle_opacity - src.reticle_opacity) < 1e-3f,
+          std::fabs(dst.reticle_opacity - src.reticle_opacity) < 1e-3f &&
+          dst.shot_ready_indicator == src.shot_ready_indicator,
           "SandboxSettings INI save/load round-trip preserves all fields including reticle settings");
 
     // 4a. Touch look acceleration keys: defaults match the tc recommended curve, round-trip through INI
@@ -1300,8 +1302,9 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
     sb::SandboxSettings sdef_reticle{};
     CHECK(rdef.style == sb::ReticleStyle::Dot &&
           sdef_reticle.reticle_style == static_cast<int>(sb::ReticleStyle::Dot) &&
+          rdef.shot_ready_indicator && sdef_reticle.shot_ready_indicator &&
           rdef.outline && rdef.thickness >= 2.0f && rdef.opacity >= 0.90f && rdef.dot_size >= 2.0f,
-          "Default ReticleConfig and SandboxSettings use high-contrast outlined Dot reticle");
+          "Default ReticleConfig and SandboxSettings use high-contrast outlined Dot reticle with Shot Ready Indicator ON");
 
     // 6. Regression (P2-4): Extreme out-of-range integer values in INI clamp cleanly without wraparound
     sb::SandboxSettings clamped{};
@@ -3224,6 +3227,75 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
           wild.stats.misses > 0 && wild_max_dist > 50.0f && wild_max_dist <= kDiscMaxRangeM + 5.0f,
           "Extreme slider settings (1.6 m radius, 100 m/s launch speed) stay clear of dummies inside range, fly far outside, and despawn cleanly");
 
+    // Continuous Launch (Overlap Discs) toggle: OFF waits per launcher; ON overlaps on cadence up to kMaxActiveDiscs with zero heap growth
+    {
+        // Default OFF: even with short interval (0.5 s), long flight (50 m/s -> ~7.5 s) and high max_in_flight (8),
+        // each launcher waits until its active disc clears before launching another.
+        DiscThrower single{};
+        single.cfg.launchers = DiscLaunchers::Mid; // 2 launchers (6 & 7)
+        single.cfg.launch_speed = 50.0f;
+        single.cfg.launch_angle_deg = 50.0f;
+        single.cfg.launch_interval_s = 0.5f;
+        single.cfg.interval_jitter_s = 0.0f;
+        single.cfg.max_in_flight = 8;
+        single.reset();
+        int max_per_launcher_off = 0;
+        for (int i = 0; i < static_cast<int>(15.0f / dt); ++i) {
+            single.step(dt);
+            int per_l[kDiscLauncherCount] = {};
+            for (const auto& d : single.discs()) {
+                per_l[d.launcher]++;
+                max_per_launcher_off = std::max(max_per_launcher_off, per_l[d.launcher]);
+            }
+        }
+        CHECK(!DiscConfig{}.continuous_launch && max_per_launcher_off == 1 && single.stats.launched >= 4,
+              "Continuous Launch OFF (default): each launcher waits until its current disc clears before throwing again");
+
+        // Continuous Launch ON: launchers fire on schedule even while their first disc is still airborne and unbroken.
+        DiscThrower cont{};
+        cont.cfg.launchers = DiscLaunchers::Mid;
+        cont.cfg.continuous_launch = true;
+        cont.cfg.launch_speed = 50.0f;
+        cont.cfg.launch_angle_deg = 50.0f;
+        cont.cfg.launch_interval_s = 0.5f;
+        cont.cfg.interval_jitter_s = 0.0f;
+        cont.reset();
+        int max_per_launcher_on = 0;
+        for (int i = 0; i < static_cast<int>(3.5f / dt); ++i) {
+            cont.step(dt);
+            int per_l[kDiscLauncherCount] = {};
+            for (const auto& d : cont.discs()) {
+                per_l[d.launcher]++;
+                max_per_launcher_on = std::max(max_per_launcher_on, per_l[d.launcher]);
+            }
+        }
+        CHECK(cont.effective_max_in_flight() == kMaxActiveDiscs && max_per_launcher_on >= 3 &&
+              cont.stats.misses == 0 && cont.discs().size() >= 6,
+              "Continuous Launch ON: each launcher fires overlapping discs on cadence while earlier discs are still airborne");
+
+        // Hard active-disc safety cap (kMaxActiveDiscs = 32) & zero heap reallocations under rapid high-speed launches
+        DiscThrower stress{};
+        stress.cfg.launchers = DiscLaunchers::All;
+        stress.cfg.continuous_launch = true;
+        stress.cfg.launch_speed = 90.0f;
+        stress.cfg.launch_angle_deg = 50.0f;
+        stress.cfg.launch_interval_s = 0.3f;
+        stress.cfg.interval_jitter_s = 0.0f;
+        stress.reset();
+        const size_t cap_before = stress.discs().capacity();
+        int max_seen = 0;
+        bool never_exceeded = true;
+        for (int i = 0; i < static_cast<int>(12.0f / dt); ++i) {
+            stress.step(dt);
+            const int cur = static_cast<int>(stress.discs().size());
+            max_seen = std::max(max_seen, cur);
+            if (cur > kMaxActiveDiscs) never_exceeded = false;
+        }
+        CHECK(kMaxActiveDiscs == 32 && never_exceeded && max_seen == kMaxActiveDiscs &&
+              stress.stats.launched > kMaxActiveDiscs * 3 && stress.discs().capacity() == cap_before,
+              "Continuous Launch enforces hard kMaxActiveDiscs (32) cap with recycling and zero per-frame vector reallocations");
+    }
+
     // ---------------- 3. HP (same as the dummies) -> chip -> break -> delayed relaunch ----------------
     DiscThrower hb{};
     hb.cfg.launchers = DiscLaunchers::Near;
@@ -3541,22 +3613,29 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     ds.range_disc_speed = 95.0f;
     ds.range_disc_gravity = 6.0f;
     ds.range_disc_radius = 1.55f;
-    ds.range_disc_max_in_flight = 2;
+    ds.range_disc_max_in_flight = 16;
+    ds.disc_continuous_launch = true;
     ds.range_disc_interval_jitter = 2.25f;
     ds.range_disc_launchers = 1;
     ds.range_disc_hp = 120.0f;
+    ds.shot_ready_indicator = false;
     SandboxSettings dr{};
     const bool ok = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(ds), dr);
+    SandboxSettings legacy_missing{};
+    deserialize_sandbox_settings_ini("[aim_range]\nrange_discs_enabled=1\n", legacy_missing);
     CHECK(ok && !dr.range_discs_enabled && std::fabs(dr.range_disc_speed - 95.0f) < 1e-3f &&
           std::fabs(dr.range_disc_gravity - 6.0f) < 1e-3f && std::fabs(dr.range_disc_radius - 1.55f) < 1e-3f &&
-          dr.range_disc_max_in_flight == 2 && std::fabs(dr.range_disc_interval_jitter - 2.25f) < 1e-3f &&
+          dr.range_disc_max_in_flight == 16 && dr.disc_continuous_launch && !dr.shot_ready_indicator &&
+          !SandboxSettings{}.disc_continuous_launch && SandboxSettings{}.shot_ready_indicator &&
+          !legacy_missing.disc_continuous_launch && legacy_missing.shot_ready_indicator &&
+          std::fabs(dr.range_disc_interval_jitter - 2.25f) < 1e-3f &&
           SandboxSettings{}.range_disc_max_in_flight == 0 && std::fabs(SandboxSettings{}.range_disc_interval_s - kDiscDefaultLaunchInterval) < 1e-4f &&
           std::fabs(SandboxSettings{}.range_disc_interval_jitter - kDiscDefaultIntervalJitter) < 1e-4f && dr.range_disc_launchers == 1 &&
           std::fabs(dr.range_disc_hp - 120.0f) < 1e-3f &&
           SandboxSettings{}.range_disc_launchers == 2 &&
           std::fabs(SandboxSettings{}.range_disc_speed - kDiscDefaultLaunchSpeed) < 1e-4f &&
           std::fabs(SandboxSettings{}.range_disc_radius - kDiscDefaultRadius) < 1e-4f,
-          "Clay disc tunables persist through the settings ini (defaults match range_discs.h constants)");
+          "Clay disc tunables, Continuous Launch, and Shot Ready Indicator persist through the settings ini with expected defaults");
 
     // Settings revision 2: old-default values in an older ini move to the new defaults; player choices stay
     {

@@ -66,9 +66,26 @@ int DiscThrower::active_launchers(DiscLaunchers set, const int** out) {
     }
 }
 
+DiscThrower::DiscThrower() {
+    discs_.reserve(kMaxActiveDiscs);
+    shards_.reserve(kMaxDiscShards);
+    bursts_.reserve(kMaxDiscBursts);
+}
+
 int DiscThrower::effective_max_in_flight() const {
+    if (cfg.continuous_launch) {
+        if (cfg.max_in_flight <= 0) return kMaxActiveDiscs;
+        return std::clamp(cfg.max_in_flight, 1, kMaxActiveDiscs);
+    }
     if (cfg.max_in_flight <= 0) return active_launcher_count();
     return std::clamp(cfg.max_in_flight, 1, kDiscMaxInFlight);
+}
+
+bool DiscThrower::launcher_has_active_disc(int launcher) const {
+    for (const auto& d : discs_) {
+        if (d.launcher == launcher) return true;
+    }
+    return false;
 }
 
 float DiscThrower::next_interval() {
@@ -140,6 +157,9 @@ void DiscThrower::launch_one(int launcher) {
     d.serial     = ++serial_;
     d.max_hp     = std::clamp(cfg.max_hp, 0.0f, kDiscMaxHp);
     d.hp         = d.max_hp;
+    if (static_cast<int>(discs_.size()) >= kMaxActiveDiscs) {
+        discs_.erase(discs_.begin());
+    }
     discs_.push_back(d);
     stats.launched++;
 }
@@ -200,16 +220,28 @@ void DiscThrower::step(float dt) {
     // Decrement all active launcher timers first so partner re-phasing is order-independent.
     const int* act = nullptr;
     const int n = active_launchers(cfg.launchers, &act);
-    const int cap = effective_max_in_flight();
+    const int cap = std::min(effective_max_in_flight(), kMaxActiveDiscs);
     for (int k = 0; k < n; ++k) {
         launcher_timer_[act[k]] -= dt;
     }
     for (int k = 0; k < n; ++k) {
         const int l = act[k];
         if (launcher_timer_[l] > 0.0f) continue;
-        if (static_cast<int>(discs_.size()) >= cap) continue;
-        const bool was_full = static_cast<int>(discs_.size()) + 1 >= cap;
-        if (was_full && since_last_end_ < std::max(0.0f, cfg.relaunch_delay_s)) continue;
+        if (cfg.continuous_launch) {
+            if (static_cast<int>(discs_.size()) >= cap) {
+                if (cap >= kMaxActiveDiscs && !discs_.empty()) {
+                    // Hard active-disc safety cap: recycle the oldest disc in place (zero allocations)
+                    discs_.erase(discs_.begin());
+                } else {
+                    continue;
+                }
+            }
+        } else {
+            if (launcher_has_active_disc(l)) continue;
+            if (static_cast<int>(discs_.size()) >= cap) continue;
+            const bool was_full = static_cast<int>(discs_.size()) + 1 >= cap;
+            if (was_full && since_last_end_ < std::max(0.0f, cfg.relaunch_delay_s)) continue;
+        }
         const float overshoot = std::max(launcher_timer_[l], -dt);
         launch_one(l);
         if (launcher_has_partner(l)) {
@@ -290,6 +322,9 @@ DiscDamageResult DiscThrower::damage_disc(int index, float damage, Vec3 shooter_
         s.max_life = rng_.range(0.22f, 0.36f);
         s.life  = s.max_life;
         s.color = Vec3{1.00f, 0.62f, 0.22f};
+        if (static_cast<int>(shards_.size()) >= kMaxDiscShards) {
+            shards_.erase(shards_.begin());
+        }
         shards_.push_back(s);
     }
     return res;
@@ -307,6 +342,9 @@ void DiscThrower::break_disc(int index, Vec3 shooter_pos) {
     stats.last_break_air_s  = d.age;
     since_last_end_ = 0.0f;
 
+    if (static_cast<int>(bursts_.size()) >= kMaxDiscBursts) {
+        bursts_.erase(bursts_.begin());
+    }
     bursts_.push_back({d.pos, kBurstS, kBurstS});
     // Shatter: 10 shards fan out radially in the disc plane plus some carry-on momentum (sizes scale with the disc)
     const float g = std::clamp(cfg.gravity, 0.5f, 40.0f);
@@ -325,6 +363,9 @@ void DiscThrower::break_disc(int index, Vec3 shooter_pos) {
         s.max_life = rng_.range(0.45f, 0.75f);
         s.life  = s.max_life;
         s.color = (k % 3 == 0) ? Vec3{0.20f, 0.16f, 0.12f} : Vec3{1.00f, 0.50f, 0.14f};
+        if (static_cast<int>(shards_.size()) >= kMaxDiscShards) {
+            shards_.erase(shards_.begin());
+        }
         shards_.push_back(s);
     }
 }

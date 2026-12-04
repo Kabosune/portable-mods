@@ -59,6 +59,8 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     fa_out = {};
     fa_out.show_reticle = fa_bank.cfg.reticle.show_hip;
     auto_fill_adv_settings_tag();
+    range_disc_items.reserve(kMaxActiveDiscs + kMaxDiscBursts);
+    range_boxes.reserve(256);
 
     // Initialize Jolt Physics world from unified gym mesh
     const TeleportPoint spawn = GymMap::get_teleport(TeleportId::HubSpawn);
@@ -738,6 +740,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.reticle_color[1]          = reticle.color[1];
     s.reticle_color[2]          = reticle.color[2];
     s.reticle_opacity           = reticle.opacity;
+    s.shot_ready_indicator      = reticle.shot_ready_indicator;
 
     s.range_dummy_enabled  = dummies.cfg.enabled;
     s.range_dummy_pattern  = static_cast<int>(dummies.cfg.pattern);
@@ -762,6 +765,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.range_disc_speed_spread   = discs.cfg.speed_spread;
     s.range_disc_heading_spread = discs.cfg.heading_spread_deg;
     s.range_disc_max_in_flight  = discs.cfg.max_in_flight;
+    s.disc_continuous_launch    = discs.cfg.continuous_launch;
     s.range_disc_interval_jitter = discs.cfg.interval_jitter_s;
     s.range_disc_launchers      = static_cast<int>(discs.cfg.launchers);
     s.range_disc_hp             = discs.cfg.max_hp;
@@ -910,6 +914,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     reticle.color[1]          = std::clamp(s.reticle_color[1], 0.0f, 1.0f);
     reticle.color[2]          = std::clamp(s.reticle_color[2], 0.0f, 1.0f);
     reticle.opacity           = std::clamp(s.reticle_opacity, 0.10f, 1.00f);
+    reticle.shot_ready_indicator = s.shot_ready_indicator;
 
     const int rows = std::clamp(s.range_dummy_rows, 0, 7);
     const int per  = std::clamp(s.range_dummy_per_row, 1, kDummyMaxPerRow);
@@ -940,7 +945,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     discs.cfg.angle_spread_deg   = std::clamp(s.range_disc_angle_spread, 0.0f, 20.0f);
     discs.cfg.speed_spread       = std::clamp(s.range_disc_speed_spread, 0.0f, 5.0f);
     discs.cfg.heading_spread_deg = std::clamp(s.range_disc_heading_spread, 0.0f, 25.0f);
-    discs.cfg.max_in_flight      = std::clamp(s.range_disc_max_in_flight, 0, kDiscMaxInFlight);
+    discs.cfg.max_in_flight      = std::clamp(s.range_disc_max_in_flight, 0, kMaxActiveDiscs);
+    discs.cfg.continuous_launch  = s.disc_continuous_launch;
     discs.cfg.interval_jitter_s  = std::clamp(s.range_disc_interval_jitter, 0.0f, 5.0f);
     discs.cfg.launchers          = static_cast<DiscLaunchers>(std::clamp(s.range_disc_launchers, 0, static_cast<int>(DiscLaunchers::Count) - 1));
     discs.cfg.max_hp             = std::clamp(s.range_disc_hp, kDiscMinHp, kDiscMaxHp);
