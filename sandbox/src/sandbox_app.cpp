@@ -931,7 +931,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     if (layout_changed) reset_dummy();
     else dummies.sync_config();
     discs.cfg.enabled            = s.range_discs_enabled;
-    discs.cfg.launch_speed       = std::clamp(s.range_disc_speed, 4.0f, 30.0f);
+    discs.cfg.launch_speed       = std::clamp(s.range_disc_speed, kDiscMinLaunchSpeed, kDiscMaxLaunchSpeed);
     discs.cfg.launch_angle_deg   = std::clamp(s.range_disc_angle_deg, 15.0f, 80.0f);
     discs.cfg.gravity            = std::clamp(s.range_disc_gravity, 2.0f, 25.0f);
     discs.cfg.radius             = std::clamp(s.range_disc_radius, kDiscMinRadius, kDiscMaxRadius);

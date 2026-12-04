@@ -2019,10 +2019,10 @@ static void draw_range_disc_section(SandboxApp& app) {
     }
     c.max_hp = std::clamp(c.max_hp, kDiscMinHp, kDiscMaxHp);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("Discs retire below %.2f m inside the range (standing dummies ~1.78 m); roaming centre discs finish full arcs.",
+    ImGui::TextWrapped("Discs retire below %.2f m inside the range (standing dummies ~1.78 m) and fly freely past range walls to ground outside.",
                        DiscThrower::retire_z(c.radius));
     ImGui::PopStyleColor();
-    ImGui::SliderFloat("Launch Speed", &c.launch_speed, 4.0f, 30.0f, "%.1f m/s");
+    ImGui::SliderFloat("Launch Speed", &c.launch_speed, kDiscMinLaunchSpeed, kDiscMaxLaunchSpeed, "%.1f m/s");
     ImGui::SliderFloat("Launch Angle", &c.launch_angle_deg, 15.0f, 80.0f, "%.0f deg");
     ImGui::SliderFloat("Gravity", &c.gravity, 2.0f, 25.0f, "%.2f m/s^2");
     ImGui::SliderFloat("Launch Interval (each)", &c.launch_interval_s, 0.5f, 10.0f, "%.1f s");

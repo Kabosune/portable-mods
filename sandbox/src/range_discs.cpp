@@ -76,7 +76,7 @@ float DiscThrower::next_interval() {
     return std::max(kDiscMinIntervalS, cfg.launch_interval_s + rng_.range(-j, j));
 }
 
-float DiscThrower::clamped_radius() const { return std::clamp(cfg.radius, 0.08f, 1.0f); }
+float DiscThrower::clamped_radius() const { return std::clamp(cfg.radius, 0.08f, kDiscMaxRadius); }
 
 void DiscThrower::reset() {
     rng_.reseed(cfg.seed);
@@ -164,32 +164,24 @@ void DiscThrower::step(float dt) {
                                  [](const DiscShard& s) { return s.life <= 0.0f || s.pos.z < 1.85f; }),
                   shards_.end());
 
-    // Flight: exact ballistic positions; retire a disc once its descending arc drops below its floor
-    // or (for range-bounded launchers) reaches a range wall. Floating-centre discs (launcher 4) are
-    // allowed to arc outside the firing range footprint and complete their natural flight.
+    // Flight: exact ballistic positions. Discs are free to fly past the firing range boundary walls
+    // and continue their natural ballistic arc outside the range. Inside the range footprint,
+    // descending discs retire at retire_z(r) to stay clear of standing dummies; outside the range,
+    // they fly down to ground/floor contact (z <= kDiscOutsideGroundZ + r) or safety lifetime/distance caps.
     const float r = clamped_radius();
     const float range_floor_z = retire_z(r);
+    const float outside_floor_z = kDiscOutsideGroundZ + r;
     for (size_t i = 0; i < discs_.size();) {
         ClayDisc& d = discs_[i];
         d.age += dt;
         d.hit_flash = std::max(0.0f, d.hit_flash - dt);
         const Vec3 p = ballistic_position(d.launch_pos, d.launch_vel, g, d.age);
         const float vz = d.launch_vel.z - g * d.age;
-        const bool is_floating = (d.launcher == 4);
-        const bool outside_range = std::fabs(p.x) > kDiscMaxAbsX || p.y > 75.0f;
-        const float floor_z = (is_floating && outside_range) ? (kDiscFloatingOutsideZ + r) : range_floor_z;
-        const bool below = vz < 0.0f && p.z < floor_z;
-        // Wall cull applies to fixed/backstop launchers; floating-centre discs ignore side/backstop walls
-        // so arcs leaving the range footprint finish naturally instead of vanishing mid-flight.
-        bool walled = false;
-        if (is_floating) {
-            walled = (p.y < 13.0f);
-        } else {
-            walled = (std::fabs(p.x) + r > kDiscMaxAbsX && p.x * d.launch_vel.x > 0.0f) ||
-                     p.y < 13.0f || p.y > 75.0f;
-        }
-        const float max_flight = is_floating ? kDiscFloatingMaxFlightS : kDiscMaxFlightS;
-        if (below || walled || d.age > max_flight) {
+        const bool inside_range = std::fabs(p.x) <= kDiscMaxAbsX && p.y >= 16.0f && p.y <= 75.5f;
+        const float floor_z = inside_range ? range_floor_z : outside_floor_z;
+        const bool hit_floor = (vz < 0.0f && p.z < floor_z) || (!inside_range && p.z <= outside_floor_z);
+        const float dist_from_launch = length(p - d.launch_pos);
+        if (hit_floor || d.age > kDiscMaxFlightS || dist_from_launch > kDiscMaxRangeM) {
             stats.misses++; // damaged-but-unbroken discs count as misses too
             stats.streak = 0;
             since_last_end_ = 0.0f;

@@ -12,9 +12,10 @@
 // as a dummy's body. A non-lethal hit chips the disc (spark + tint + HP bar); the hit that empties its
 // HP shatters it. A disc that drops out of play unbroken is a miss.
 //
-// Discs are retired once descending below retire_z(), keeping them above standing dummy lanes while
-// staying shootable low into their arc. Floating-centre discs that arc outside the range footprint are
-// allowed to complete their natural ballistic flight without premature wall culling.
+// Discs inside the range are retired once descending below retire_z(), keeping them above standing
+// dummy lanes while staying shootable low into their arc. Any disc that crosses the firing range
+// boundary walls continues its natural ballistic flight outside the range and despawns on ground
+// contact (or generous lifetime/distance safety caps).
 // Pure simulation (no GL / SDL): stepped on the fixed range clock and unit-tested headlessly.
 
 #include "math_types.h"
@@ -27,12 +28,14 @@
 namespace sb {
 
 // ---- Tunable defaults (also exposed in Sandbox tab -> "Aiming Range: Clay Discs" and the ini) ----
-constexpr float kDiscDefaultLaunchSpeed    = 14.5f; // m/s at the launcher mouth
-constexpr float kDiscDefaultLaunchAngleDeg = 50.0f; // elevation above horizontal
-constexpr float kDiscDefaultGravity        = 9.81f; // m/s^2 (lower = floatier, higher arcs)
-constexpr float kDiscDefaultRadius         = 0.36f; // m ("Disc size"; ~8-9% larger default; hitbox, visuals & shatter scale)
-constexpr float kDiscMinRadius             = 0.10f; // Disc size slider range (radius, m)
-constexpr float kDiscMaxRadius             = 0.80f;
+constexpr float kDiscDefaultLaunchSpeed    = 14.5f;  // m/s at the launcher mouth
+constexpr float kDiscMinLaunchSpeed        = 4.0f;   // Launch Speed slider & ini range (m/s)
+constexpr float kDiscMaxLaunchSpeed        = 100.0f;
+constexpr float kDiscDefaultLaunchAngleDeg = 50.0f;  // elevation above horizontal
+constexpr float kDiscDefaultGravity        = 9.81f;  // m/s^2 (lower = floatier, higher arcs)
+constexpr float kDiscDefaultRadius         = 0.36f;  // m ("Disc size"; ~8-9% larger default; hitbox, visuals & shatter scale)
+constexpr float kDiscMinRadius             = 0.10f;  // Disc size slider range (radius, m)
+constexpr float kDiscMaxRadius             = 1.60f;
 constexpr float kDiscDefaultLaunchInterval = 3.5f;  // s: base interval of EACH launcher's own timer
 constexpr float kDiscDefaultIntervalJitter = 1.5f;  // s: each interval is base +/- a random jitter up to this
 constexpr float kDiscFirstLaunchS          = 0.4f;  // s: earliest first throw after a reset (+ random phase)
@@ -64,12 +67,12 @@ constexpr float kDiscFarCentreZ     = 7.0f;   // far centre: on the backstop cen
 constexpr float kDiscCentreRoamX     = 9.0f;  // near centre: each throw from a random X in [-9, 9] (side launchers at +-12.95)
 constexpr float kDiscCentreTelegraphS = 0.5f; // near centre: appears this long before its throw, gone right after
 constexpr float kDiscCentreFanDeg   = 30.0f;  // centre launchers fan their throws randomly +/- this (plus heading spread)
-constexpr float kDiscMinPlayZ           = 2.35f;  // disc centre drops lower before retiring (still above standing dummies)
-constexpr float kDiscFloatingOutsideZ   = 0.50f;  // floating-centre discs outside range bounds fall near ground level
-constexpr float kDiscMaxAbsX            = 13.6f;  // wall-launcher disc EDGE stays inside the side walls (inner face 13.65)
-constexpr float kDiscMaxFlightS         = 8.0f;   // safety retire time for range-bounded discs
-constexpr float kDiscFloatingMaxFlightS = 14.0f;  // generous flight-time budget for roaming centre discs arcing outside range
-constexpr float kDummyStandClearZ       = 2.05f;  // standing dummy (1.78 m) + clearance margin
+constexpr float kDiscMinPlayZ           = 2.35f;   // inside-range disc centre drops lower before retiring (above standing dummies)
+constexpr float kDiscOutsideGroundZ     = 0.0f;    // outside-range discs fall all the way to ground/floor level (bottom edge at Z=0)
+constexpr float kDiscMaxAbsX            = 13.6f;   // firing range inner side wall half-width (inner face 13.65)
+constexpr float kDiscMaxFlightS         = 25.0f;   // generous safety retire time so high-speed arcs land naturally without leaking
+constexpr float kDiscMaxRangeM          = 1200.0f; // generous max travel distance from launcher so low-gravity throws never leak
+constexpr float kDummyStandClearZ       = 2.05f;   // standing dummy (1.78 m) + clearance margin
 constexpr float kDummyMaxReachZ         = 2.75f;  // tallest dummy point: 1.78 m + ~0.6 m jump + HP bar
 
 // Which launcher sets throw. Launcher indices: 0 near-left, 1 near-right, 2 far-left, 3 far-right,

@@ -3055,8 +3055,8 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
           "Near set: all three near launchers (left, right, floating centre) keep throwing; unshot discs fall out of play as misses");
     CHECK(min_z_inside >= kDummyStandClearZ - 0.15f && min_z_inside >= DiscThrower::retire_z(th.cfg.radius) - th.cfg.radius - 0.15f,
           "Inside-range disc arcs stay clear of standing dummy height before retiring");
-    CHECK(side_max_abs_x <= 13.65f + 1e-3f && side_min_y > 24.0f + 1.0f && side_max_y < 39.0f - 1.0f,
-          "Near side launchers' arcs stay inside the side walls and between the 10 m and 25 m dummy rows (Y 24 / 39)");
+    CHECK(side_min_y > 24.0f + 1.0f && side_max_y < 39.0f - 1.0f && side_max_abs_x > 10.0f,
+          "Near side launchers throw cleanly between the 10 m and 25 m dummy rows (Y 24 / 39) without premature wall culling");
 
     // Far launcher pair: behind the 50 m row, higher, throwing across and toward the shooter
     const Vec3 fl = DiscThrower::launcher_pos(2), fr = DiscThrower::launcher_pos(3);
@@ -3128,9 +3128,8 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     CHECK(desync && !periodic && all_fired && jittered && in_range,
           "Independent launchers: random start phases, no fixed rotation, every launcher's interval jitters within base +/- jitter");
     CHECK(max_air >= 3 && max_air <= 8, "Several discs are in the air at once from independent launchers (cap 8 respected)");
-    CHECK(far_min_z >= kDummyStandClearZ - 0.15f && inside_min_z >= kDummyStandClearZ - 0.15f && far_max_abs_x <= 13.65f + 1e-3f &&
-          far_max_y <= 75.0f && far_min_y < 64.0f,
-          "Far-set arcs cross over the 50 m row toward the shooter, stay inside the walls; inside-range discs stay clear of standing dummies");
+    CHECK(inside_min_z >= kDummyStandClearZ - 0.15f && far_max_y <= 75.5f && far_min_y < 64.0f,
+          "Far-set arcs cross over the 50 m row toward the shooter; inside-range discs stay clear of standing dummies");
 
     // Cap respected when lowered; Auto follows the active set
     DiscThrower capped{};
@@ -3168,11 +3167,43 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     }
     CHECK(only_far && far_launched >= 6, "Launcher set Far throws only from the far set (left / centre / right)");
 
-    // Max-radius / max-spread config still stays clear of standing dummies inside the range
+    // Discs from side/backstop launchers can exit the firing range boundary walls and fall naturally to ground outside
+    {
+        DiscThrower exit_test{};
+        exit_test.cfg.launchers = DiscLaunchers::Mid; // side wall launchers only
+        exit_test.cfg.launch_speed = 35.0f;
+        exit_test.cfg.launch_angle_deg = 30.0f;
+        exit_test.cfg.speed_spread = 0.0f;
+        exit_test.cfg.angle_spread_deg = 0.0f;
+        exit_test.cfg.heading_spread_deg = 0.0f;
+        exit_test.cfg.max_in_flight = 1;
+        exit_test.reset();
+        while (exit_test.discs().empty()) exit_test.step(dt);
+        bool exited_wall = false;
+        float max_abs_x_seen = 0.0f;
+        float min_z_outside = 1e9f;
+        int steps = 0;
+        while (!exit_test.discs().empty() && steps < static_cast<int>(15.0f / dt)) {
+            exit_test.step(dt);
+            steps++;
+            for (const auto& d : exit_test.discs()) {
+                max_abs_x_seen = std::max(max_abs_x_seen, std::fabs(d.pos.x));
+                if (std::fabs(d.pos.x) > kDiscMaxAbsX + 2.0f) {
+                    exited_wall = true;
+                    min_z_outside = std::min(min_z_outside, d.pos.z);
+                }
+            }
+        }
+        CHECK(exited_wall && max_abs_x_seen > kDiscMaxAbsX + 20.0f && min_z_outside < kDiscMinPlayZ &&
+              exit_test.discs().empty() && exit_test.stats.misses == 1,
+              "Side-wall discs exit the firing range boundary freely, continue arcing outside, and despawn on ground contact");
+    }
+
+    // Max-radius (1.6 m) / max-speed (100 m/s) config still stays clear of standing dummies inside the range and never leaks
     DiscThrower wild{};
-    wild.cfg.radius = 0.80f;
+    wild.cfg.radius = kDiscMaxRadius;
     wild.cfg.gravity = 25.0f;
-    wild.cfg.launch_speed = 30.0f;
+    wild.cfg.launch_speed = kDiscMaxLaunchSpeed;
     wild.cfg.launch_angle_deg = 15.0f;
     wild.cfg.angle_spread_deg = 20.0f;
     wild.cfg.heading_spread_deg = 25.0f;
@@ -3180,15 +3211,18 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     wild.cfg.launch_interval_s = 0.2f;
     wild.reset();
     float wild_inside_min_z = 1e9f;
+    float wild_max_dist = 0.0f;
     for (int i = 0; i < static_cast<int>(20.0f / dt); ++i) {
         wild.step(dt);
         for (const auto& d : wild.discs()) {
             const bool inside_range = std::fabs(d.pos.x) <= kDiscMaxAbsX && d.pos.y >= 16.0f && d.pos.y <= 75.5f;
-            if (inside_range) wild_inside_min_z = std::min(wild_inside_min_z, d.pos.z - wild.cfg.radius);
+            if (inside_range) wild_inside_min_z = std::min(wild_inside_min_z, d.pos.z - wild.radius());
+            wild_max_dist = std::max(wild_max_dist, length(d.pos - d.launch_pos));
         }
     }
-    CHECK(wild_inside_min_z >= kDummyStandClearZ - 0.25f && wild.stats.launched > 10,
-          "Extreme slider settings (0.8 m radius, 3 in flight, flat fast throws) still stay above standing dummy height inside the range");
+    CHECK(wild_inside_min_z >= kDummyStandClearZ - 0.25f && wild.stats.launched > 10 &&
+          wild.stats.misses > 0 && wild_max_dist > 50.0f && wild_max_dist <= kDiscMaxRangeM + 5.0f,
+          "Extreme slider settings (1.6 m radius, 100 m/s launch speed) stay clear of dummies inside range, fly far outside, and despawn cleanly");
 
     // ---------------- 3. HP (same as the dummies) -> chip -> break -> delayed relaunch ----------------
     DiscThrower hb{};
@@ -3316,8 +3350,9 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     size_probe(kDiscMaxRadius, g_big, v_big, s_big);
     CHECK(std::fabs(g_small - kDiscMinRadius) < 0.01f && std::fabs(g_big - kDiscMaxRadius) < 0.01f &&
           std::fabs(v_small - kDiscMinRadius) < 1e-4f && std::fabs(v_big - kDiscMaxRadius) < 1e-4f &&
-          s_big > s_small * 4.0f && kDiscMinRadius <= 0.10f && kDiscMaxRadius >= 0.80f,
-          "Disc size (0.10-0.80 m radius) scales the hitbox, the rendered disc and the shatter shards together");
+          s_big > s_small * 4.0f && kDiscMinRadius <= 0.10f && std::fabs(kDiscMaxRadius - 1.60f) < 1e-5f &&
+          std::fabs(kDiscMaxLaunchSpeed - 100.0f) < 1e-5f,
+          "Disc size (0.10-1.60 m radius) scales hitbox/visual/shards together and launch speed cap reaches 100 m/s");
 
     DiscThrower off{};
     off.cfg.enabled = false;
@@ -3500,20 +3535,20 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     }
     CHECK(finite && peak > 0.05f, "Bolt click / ready click / disc shatter audio renders finite, audible samples");
 
-    // Settings round trip for the disc tunables
+    // Settings round trip for the disc tunables (including raised caps: 100 m/s speed & 1.60 m radius)
     SandboxSettings ds{};
     ds.range_discs_enabled = false;
-    ds.range_disc_speed = 17.5f;
+    ds.range_disc_speed = 95.0f;
     ds.range_disc_gravity = 6.0f;
-    ds.range_disc_radius = 0.45f;
+    ds.range_disc_radius = 1.55f;
     ds.range_disc_max_in_flight = 2;
     ds.range_disc_interval_jitter = 2.25f;
     ds.range_disc_launchers = 1;
     ds.range_disc_hp = 120.0f;
     SandboxSettings dr{};
     const bool ok = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(ds), dr);
-    CHECK(ok && !dr.range_discs_enabled && std::fabs(dr.range_disc_speed - 17.5f) < 1e-3f &&
-          std::fabs(dr.range_disc_gravity - 6.0f) < 1e-3f && std::fabs(dr.range_disc_radius - 0.45f) < 1e-3f &&
+    CHECK(ok && !dr.range_discs_enabled && std::fabs(dr.range_disc_speed - 95.0f) < 1e-3f &&
+          std::fabs(dr.range_disc_gravity - 6.0f) < 1e-3f && std::fabs(dr.range_disc_radius - 1.55f) < 1e-3f &&
           dr.range_disc_max_in_flight == 2 && std::fabs(dr.range_disc_interval_jitter - 2.25f) < 1e-3f &&
           SandboxSettings{}.range_disc_max_in_flight == 0 && std::fabs(SandboxSettings{}.range_disc_interval_s - kDiscDefaultLaunchInterval) < 1e-4f &&
           std::fabs(SandboxSettings{}.range_disc_interval_jitter - kDiscDefaultIntervalJitter) < 1e-4f && dr.range_disc_launchers == 1 &&

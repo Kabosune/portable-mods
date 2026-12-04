@@ -1,4 +1,5 @@
 #include "sandbox_settings.h"
+#include "range_discs.h"
 
 #include <algorithm>
 #include <cctype>
@@ -410,10 +411,10 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "range_dummy_seed")          { s.range_dummy_seed = parse_int(val, s.range_dummy_seed, 0, 999999); parsed_keys++; }
         else if (key == "range_clear_lane")          { s.range_clear_lane = parse_bool(val, s.range_clear_lane); parsed_keys++; }
         else if (key == "range_discs_enabled")       { s.range_discs_enabled = parse_bool(val, s.range_discs_enabled); parsed_keys++; }
-        else if (key == "range_disc_speed")          { s.range_disc_speed = parse_float(val, s.range_disc_speed, 4.0f, 30.0f); parsed_keys++; }
+        else if (key == "range_disc_speed")          { s.range_disc_speed = parse_float(val, s.range_disc_speed, kDiscMinLaunchSpeed, kDiscMaxLaunchSpeed); parsed_keys++; }
         else if (key == "range_disc_angle_deg")      { s.range_disc_angle_deg = parse_float(val, s.range_disc_angle_deg, 15.0f, 80.0f); parsed_keys++; }
         else if (key == "range_disc_gravity")        { s.range_disc_gravity = parse_float(val, s.range_disc_gravity, 2.0f, 25.0f); parsed_keys++; }
-        else if (key == "range_disc_radius")         { s.range_disc_radius = parse_float(val, s.range_disc_radius, 0.10f, 0.80f); parsed_keys++; }
+        else if (key == "range_disc_radius")         { s.range_disc_radius = parse_float(val, s.range_disc_radius, kDiscMinRadius, kDiscMaxRadius); parsed_keys++; }
         else if (key == "range_disc_interval_s")     { s.range_disc_interval_s = parse_float(val, s.range_disc_interval_s, 0.2f, 10.0f); parsed_keys++; }
         else if (key == "range_disc_relaunch_s")     { s.range_disc_relaunch_s = parse_float(val, s.range_disc_relaunch_s, 0.0f, 5.0f); parsed_keys++; }
         else if (key == "range_disc_angle_spread")   { s.range_disc_angle_spread = parse_float(val, s.range_disc_angle_spread, 0.0f, 20.0f); parsed_keys++; }
