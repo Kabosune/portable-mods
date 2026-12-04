@@ -30,6 +30,7 @@ struct SandboxSettings {
     bool  auto_fire            = true;   // legacy keys = Auto Rifle fire mode / RPM (kept for old ini files)
     float fire_rpm             = 600.0f;
     bool  hip_fire_spread      = false;  // OFF by default: single-shot weapons fire dead-center from hip (shotgun keeps pellet cone)
+    bool  weapon_recoil_enabled = true;  // ON by default: suppresses firing recoil kickback for all guns when OFF
     float gun_audio_volume     = 0.70f;
     bool  gun_audio_muted      = false;
     bool  hit_confirm_sound    = true;
@@ -135,7 +136,7 @@ struct SandboxSettings {
     float reticle_arm_size          = 10.0f;
     float reticle_gap               = 4.0f;
     float reticle_thickness         = 2.4f;
-    float reticle_dot_size          = 2.5f;
+    float reticle_dot_size          = 1.6f;
     bool  reticle_outline           = true;
     float reticle_outline_thickness = 1.6f;
     float reticle_color[3]          = {0.16f, 1.00f, 0.37f};
@@ -154,7 +155,7 @@ struct SandboxSettings {
     bool  range_dummy_jump     = false;
     bool  range_dummy_hp       = true;
     int   range_dummy_seed     = 1234;
-    bool  range_clear_lane     = false;
+    bool  range_clear_lane     = true;
     // Aiming Range clay discs (defaults = range_discs.h kDiscDefault* constants)
     bool  range_discs_enabled        = true;
     float range_disc_speed           = 14.5f;  // m/s
@@ -200,7 +201,8 @@ struct SandboxSettings {
 // Rev 10: hip-fire spread toggle (default OFF for single-shot weapons; Pump Shotgun keeps pellet cone).
 // Rev 11: trackpad aim default sensitivity 120 -> 100 deg/pad.
 // Rev 12: default reticle Crosshair+Dot -> Dot; shotgun +20% RPM (70 -> 84) and -10% damage (16.8 -> 15.12/pellet).
-constexpr int kSandboxSettingsRevision = 12;
+// Rev 13: default reticle Center Dot Size 2.5 -> 1.6 px; Firing Range Clear Lane default OFF -> ON.
+constexpr int kSandboxSettingsRevision = 13;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

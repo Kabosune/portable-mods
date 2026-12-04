@@ -1297,14 +1297,17 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
               "Reset Gyro Tuning restores tuning but keeps Gyro Mode");
     }
 
-    // 5. Default ReticleConfig & SandboxSettings provide high-contrast neon-green outlined Dot reticle
+    // 5. Default ReticleConfig & SandboxSettings provide high-contrast neon-green outlined Dot reticle (1.6 px center dot)
     sb::ReticleConfig rdef{};
     sb::SandboxSettings sdef_reticle{};
     CHECK(rdef.style == sb::ReticleStyle::Dot &&
           sdef_reticle.reticle_style == static_cast<int>(sb::ReticleStyle::Dot) &&
           rdef.shot_ready_indicator && sdef_reticle.shot_ready_indicator &&
-          rdef.outline && rdef.thickness >= 2.0f && rdef.opacity >= 0.90f && rdef.dot_size >= 2.0f,
-          "Default ReticleConfig and SandboxSettings use high-contrast outlined Dot reticle with Shot Ready Indicator ON");
+          rdef.outline && rdef.thickness >= 2.0f && rdef.opacity >= 0.90f &&
+          std::fabs(rdef.dot_size - 1.6f) < 1e-4f &&
+          std::fabs(sdef_reticle.reticle_dot_size - 1.6f) < 1e-4f &&
+          sdef_reticle.range_clear_lane,
+          "Default ReticleConfig and SandboxSettings use 1.6 px outlined Dot reticle, Shot Ready Indicator ON, and Clear Lane ON");
 
     // 6. Regression (P2-4): Extreme out-of-range integer values in INI clamp cleanly without wraparound
     sb::SandboxSettings clamped{};
@@ -2179,6 +2182,34 @@ static void test_range_weapons_ads_and_mouse() {
         }
         CHECK(active && finite && pk > 0.1f && pk <= 1.0f && sga.active_voice_count() == 0,
               "Shotgun blast + pump rack audio renders finite audible PCM and expires cleanly");
+    }
+    // Weapon Recoil toggle (default ON): suppresses camera & viewmodel kickback for all 4 guns when OFF
+    {
+        SandboxSettings def_rec{};
+        CHECK(def_rec.weapon_recoil_enabled, "Weapon Recoil defaults to ON");
+        const WeaponStats all_guns[4] = {ar, br, sn, sg};
+        bool on_ok = true;
+        bool off_ok = true;
+        for (int i = 0; i < 4; ++i) {
+            const EffectiveWeaponRecoil r_on  = effective_weapon_recoil(all_guns[i], true, 0.0f);
+            const EffectiveWeaponRecoil r_off = effective_weapon_recoil(all_guns[i], false, 0.0f);
+            if (r_on.viewmodel_kick <= 0.0f) on_ok = false;
+            if (i > 0 && (r_on.pitch_deg <= 0.0f || r_on.yaw_deg <= 0.0f)) on_ok = false;
+            if (r_off.pitch_deg != 0.0f || r_off.yaw_deg != 0.0f || r_off.viewmodel_kick != 0.0f) off_ok = false;
+        }
+        CHECK(on_ok && off_ok,
+              "Weapon Recoil ON keeps camera/viewmodel kickback; OFF suppresses all recoil for Auto/Battle/Sniper/Shotgun");
+
+        SandboxSettings s_off{}, rt_off{}, s_on{}, rt_on{}, missing_key{};
+        s_off.weapon_recoil_enabled = false;
+        s_on.weapon_recoil_enabled  = true;
+        const bool p_off = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(s_off), rt_off);
+        const bool p_on  = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(s_on), rt_on);
+        const bool p_mis = deserialize_sandbox_settings_ini("settings_rev=13\nauto_fire=1\n", missing_key);
+        CHECK(p_off && !rt_off.weapon_recoil_enabled &&
+              p_on && rt_on.weapon_recoil_enabled &&
+              p_mis && missing_key.weapon_recoil_enabled,
+              "weapon_recoil_enabled persists cleanly through INI round-trip and defaults ON when omitted");
     }
     // Shotgun stats: 1 shot per trigger pull + pellet hit %
     {
@@ -3731,6 +3762,20 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
               std::fabs(r12_kept.weapon_damage[sg] - 16.8f) < 1e-3f &&
               std::fabs(r12_kept.weapon_rpm[sg] - 70.0f) < 1e-3f,
               "Rev 12: rev-11 old defaults migrate to Dot / 15.12 dmg / 84 RPM while custom choices and rev-12 saves stay intact");
+    }
+    {
+        // Rev 13: default reticle Center Dot Size 2.5 -> 1.6 px; Firing Range Clear Lane default OFF -> ON
+        SandboxSettings r12_def{}, r12_custom{}, r13_kept{};
+        deserialize_sandbox_settings_ini(
+            "settings_rev=12\nreticle_dot_size=2.5\nrange_clear_lane=0\n", r12_def);
+        deserialize_sandbox_settings_ini(
+            "settings_rev=12\nreticle_dot_size=3.2\nrange_clear_lane=1\n", r12_custom);
+        deserialize_sandbox_settings_ini(
+            "settings_rev=13\nreticle_dot_size=2.5\nrange_clear_lane=0\n", r13_kept);
+        CHECK(std::fabs(r12_def.reticle_dot_size - 1.6f) < 1e-4f && r12_def.range_clear_lane &&
+              std::fabs(r12_custom.reticle_dot_size - 3.2f) < 1e-4f && r12_custom.range_clear_lane &&
+              std::fabs(r13_kept.reticle_dot_size - 2.5f) < 1e-4f && !r13_kept.range_clear_lane,
+              "Rev 13: rev-12 old defaults migrate to 1.6 px Center Dot and Clear Lane ON while custom choices and rev-13 saves stay intact");
     }
 }
 

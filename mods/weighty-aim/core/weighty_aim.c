@@ -372,7 +372,7 @@ float wa_bezier_eval(const float pts[4], float x) {
 }
 
 static float wa_eval_curve_unit(const wa_stick_cfg_t* cfg, float n) {
-    static const float balanced_bezier[4] = { 0.20f, 0.00f, 1.00f, 0.80f };
+    static const float balanced_bezier[4] = { 0.16f, 0.00f, 1.00f, 0.84f };
     switch (cfg->curve) {
     case WA_CURVE_LINEAR:
         return n;

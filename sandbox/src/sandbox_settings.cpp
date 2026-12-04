@@ -48,6 +48,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "auto_fire=" << (s.auto_fire ? 1 : 0) << "\n";
     oss << "fire_rpm=" << s.fire_rpm << "\n";
     oss << "hip_fire_spread=" << (s.hip_fire_spread ? 1 : 0) << "\n";
+    oss << "weapon_recoil_enabled=" << (s.weapon_recoil_enabled ? 1 : 0) << "\n";
     oss << "gun_audio_volume=" << s.gun_audio_volume << "\n";
     oss << "gun_audio_muted=" << (s.gun_audio_muted ? 1 : 0) << "\n";
     oss << "hit_confirm_sound=" << (s.hit_confirm_sound ? 1 : 0) << "\n\n";
@@ -297,6 +298,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         if (key == "auto_fire")                      { s.auto_fire = parse_bool(val, s.auto_fire); s.weapon_auto[0] = s.auto_fire; parsed_keys++; }
         else if (key == "fire_rpm")                  { s.fire_rpm = parse_float(val, s.fire_rpm, 60.0f, 1500.0f); s.weapon_rpm[0] = s.fire_rpm; parsed_keys++; }
         else if (key == "hip_fire_spread")           { s.hip_fire_spread = parse_bool(val, s.hip_fire_spread); parsed_keys++; }
+        else if (key == "weapon_recoil_enabled")     { s.weapon_recoil_enabled = parse_bool(val, s.weapon_recoil_enabled); parsed_keys++; }
         else if (key == "gun_audio_volume")          { s.gun_audio_volume = parse_float(val, s.gun_audio_volume, 0.0f, 1.5f); parsed_keys++; }
         else if (key == "gun_audio_muted")           { s.gun_audio_muted = parse_bool(val, s.gun_audio_muted); parsed_keys++; }
         else if (key == "hit_confirm_sound")         { s.hit_confirm_sound = parse_bool(val, s.hit_confirm_sound); parsed_keys++; }
@@ -484,6 +486,11 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         const int sg = static_cast<int>(WeaponId::Shotgun);
         if (std::fabs(s.weapon_damage[sg] - 16.8f) < 1e-3f) s.weapon_damage[sg] = 15.12f;
         if (std::fabs(s.weapon_rpm[sg] - 70.0f) < 1e-3f)    s.weapon_rpm[sg]    = 84.0f;
+    }
+    if (settings_rev < 13) {
+        // Default reticle Center Dot Size 2.5 -> 1.6 px; Firing Range Clear Lane default OFF -> ON
+        if (std::fabs(s.reticle_dot_size - 2.5f) < 1e-3f) s.reticle_dot_size = 1.6f;
+        if (!s.range_clear_lane) s.range_clear_lane = true;
     }
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a

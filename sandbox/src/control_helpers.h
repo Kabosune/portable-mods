@@ -50,7 +50,7 @@ struct ReticleConfig {
     float        arm_size          = 10.0f; // px (or circle radius in CircleDot mode)
     float        gap               = 4.0f;  // px
     float        thickness         = 2.4f;  // px
-    float        dot_size          = 2.5f;  // px radius
+    float        dot_size          = 1.6f;  // px radius
     bool         outline           = true;
     float        outline_thickness = 1.6f;  // px dark border around strokes/dots
     float        color[3]          = {0.16f, 1.00f, 0.37f}; // Crisp neon green

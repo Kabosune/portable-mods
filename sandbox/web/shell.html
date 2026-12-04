@@ -716,10 +716,51 @@
         updateOverlays();
       });
 
-      document.addEventListener('pointerlockchange', function () {
+      function requestCanvasPointerLock() {
+        if (!canvas || document.pointerLockElement === canvas || !canvas.requestPointerLock) return;
+        try {
+          focusCanvas();
+          const p = canvas.requestPointerLock();
+          if (p && typeof p.catch === 'function') {
+            p.catch(function () {});
+          }
+        } catch (_) {}
+      }
+
+      function syncPointerLockFromDom() {
         pointerLocked = (document.pointerLockElement === canvas);
         if (window.Module && window.Module._sb_web_on_pointer_lock_change) {
           window.Module._sb_web_on_pointer_lock_change(pointerLocked ? 1 : 0);
+        }
+        updateOverlays();
+      }
+
+      document.addEventListener('pointerlockchange', syncPointerLockFromDom);
+      document.addEventListener('pointerlockerror', syncPointerLockFromDom);
+
+      // Click-to-relock directly inside the DOM user gesture after Alt+Tab / Esc / blur
+      canvas.addEventListener('mousedown', function (ev) {
+        if (ev.button !== 0 && ev.button !== 2) return;
+        if (started && !uiOpen && !touchMode && document.pointerLockElement !== canvas) {
+          requestCanvasPointerLock();
+        }
+      });
+
+      window.addEventListener('blur', function () {
+        pointerLocked = (document.pointerLockElement === canvas);
+        if (window.Module && window.Module._sb_web_on_window_focus_change) {
+          window.Module._sb_web_on_window_focus_change(0);
+        }
+        updateOverlays();
+      });
+
+      window.addEventListener('focus', function () {
+        pointerLocked = (document.pointerLockElement === canvas);
+        if (window.Module && window.Module._sb_web_on_window_focus_change) {
+          window.Module._sb_web_on_window_focus_change(1);
+        }
+        if (started && !uiOpen) {
+          focusCanvas();
         }
         updateOverlays();
       });
@@ -750,6 +791,7 @@
       document.addEventListener('fullscreenchange', onFsChange);
       document.addEventListener('webkitfullscreenchange', onFsChange);
       document.addEventListener('visibilitychange', function () {
+        pointerLocked = (document.pointerLockElement === canvas);
         if (window.Module && window.Module._sb_web_on_visibility_change) {
           window.Module._sb_web_on_visibility_change(document.hidden ? 1 : 0);
         }
@@ -757,6 +799,7 @@
           scheduleCanvasSync(true);
           if (!uiOpen) focusCanvas();
         }
+        updateOverlays();
       });
 
       // Callbacks invoked from WASM (main.cpp)

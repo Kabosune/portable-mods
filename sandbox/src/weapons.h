@@ -69,6 +69,24 @@ inline float weapon_falloff_mult(const WeaponStats& w, float dist_m) {
     return 1.0f + (std::clamp(w.falloff_min_mult, 0.05f, 1.0f) - 1.0f) * t;
 }
 
+// Effective per-shot firing recoil (camera kick + visual viewmodel kickback scale).
+// When weapon_recoil_enabled is false, all firing recoil kickback is suppressed for every gun.
+struct EffectiveWeaponRecoil {
+    float pitch_deg      = 0.0f;
+    float yaw_deg        = 0.0f;
+    float viewmodel_kick = 0.0f;
+};
+
+inline EffectiveWeaponRecoil effective_weapon_recoil(const WeaponStats& w, bool weapon_recoil_enabled, float ads_amount) {
+    if (!weapon_recoil_enabled) return {};
+    const float a = std::clamp(ads_amount, 0.0f, 1.0f);
+    EffectiveWeaponRecoil out{};
+    out.pitch_deg      = std::max(0.0f, w.recoil_pitch_deg) * (1.0f - 0.35f * a);
+    out.yaw_deg        = std::max(0.0f, w.recoil_yaw_deg);
+    out.viewmodel_kick = std::max(0.2f, w.viewmodel_kick);
+    return out;
+}
+
 inline float weapon_damage_at_distance(const WeaponStats& w, float dist_m) {
     return w.damage * weapon_falloff_mult(w, dist_m);
 }

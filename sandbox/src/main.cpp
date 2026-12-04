@@ -320,33 +320,120 @@ struct MainLoopState {
 #if defined(__EMSCRIPTEN__)
     bool              web_started             = false;
     bool              web_page_hidden         = false;
+    bool              web_window_focused      = true;
     bool              web_pointer_locked      = false;
+    bool              web_swallow_relock_click = false;
     bool              web_touch_style_applied = false;
     bool              web_settings_loaded     = false;
     bool              web_last_ui_open        = false;
     bool              web_last_touch_enabled  = false;
+
+    bool query_web_pointer_locked() const {
+        return EM_ASM_INT({
+            return (typeof document !== 'undefined' &&
+                    typeof Module !== 'undefined' &&
+                    Module.canvas &&
+                    document.pointerLockElement === Module.canvas) ? 1 : 0;
+        }) != 0;
+    }
+
+    void request_web_pointer_lock() {
+        EM_ASM({
+            try {
+                var c = (typeof Module !== 'undefined' && Module.canvas)
+                    ? Module.canvas
+                    : document.getElementById('canvas');
+                if (!c || document.pointerLockElement === c || !c.requestPointerLock) return;
+                try { c.focus({ preventScroll: true }); } catch (e) { try { c.focus(); } catch (_) {} }
+                var p = c.requestPointerLock();
+                if (p && typeof p.catch === 'function') {
+                    p.catch(function () {});
+                }
+            } catch (e) {}
+        });
+    }
+
+    void exit_web_pointer_lock() {
+        EM_ASM({
+            try {
+                if (document.pointerLockElement && document.exitPointerLock) {
+                    var p = document.exitPointerLock();
+                    if (p && typeof p.catch === 'function') {
+                        p.catch(function () {});
+                    }
+                }
+            } catch (e) {}
+        });
+    }
 #endif
+
+    bool is_any_ui_open() const {
+        return app.ui_open || app.adv_report_open || app.adv_trends_open ||
+               app.duel_summary_open || app.touch_editor.active;
+    }
+
+    bool is_relative_mouse_active() const {
+        const bool any_ui = is_any_ui_open();
+#if defined(__ANDROID__)
+        (void)any_ui;
+        return false;
+#elif defined(__EMSCRIPTEN__)
+        return web_started && !web_page_hidden && web_pointer_locked &&
+               !any_ui && !app.fpv_mode && !app.touch_controls_enabled;
+#else
+        return (cli.smoke_frames == 0) && window && SDL_GetWindowRelativeMouseMode(window) &&
+               !any_ui && !app.fpv.overlay_wants_input() && !app.fpv_mode && !app.touch_controls_enabled;
+#endif
+    }
+
+    void sync_imgui_mouse_flags(bool relative_active) {
+        ImGuiIO& io = ImGui::GetIO();
+        if (relative_active) {
+            io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+        } else {
+            io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+            SDL_ShowCursor();
+        }
+    }
 
     void sync_mouse_capture(bool allow_web_request = false) {
 #if defined(__ANDROID__)
         (void)allow_web_request;
         SDL_SetWindowRelativeMouseMode(window, false);
+        sync_imgui_mouse_flags(false);
 #elif defined(__EMSCRIPTEN__)
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
-        const bool want_capture = web_started && !any_ui && !app.fpv_mode && !app.touch_controls_enabled;
+        // Never leave SDL3's SDL_WINDOW_MOUSE_RELATIVE_MODE flag set on Emscripten: when pointer
+        // lock exits (Alt+Tab / Esc / blur), SDL_PrivateSendMouseMotion() silently drops all
+        // non-relative mouse motion whenever SDL_WINDOW_MOUSE_RELATIVE_MODE is still set, breaking
+        // ImGui UI interaction, and SDL_SetWindowRelativeMouseMode(true) early-returns as a no-op.
+        // SDL3's Emscripten pointerlockchange handler already emits relative xrel/yrel motion
+        // whenever document.pointerLockElement === canvas.
+        if (SDL_GetWindowRelativeMouseMode(window)) {
+            SDL_SetWindowRelativeMouseMode(window, false);
+        }
+        web_pointer_locked = query_web_pointer_locked();
+        const bool any_ui = is_any_ui_open();
+        const bool want_capture = web_started && !web_page_hidden && !any_ui &&
+                                  !app.fpv_mode && !app.touch_controls_enabled;
         if (!want_capture) {
             if (web_pointer_locked) {
-                SDL_SetWindowRelativeMouseMode(window, false);
+                exit_web_pointer_lock();
+                web_pointer_locked = query_web_pointer_locked();
             }
         } else if (allow_web_request && !web_pointer_locked) {
-            SDL_SetWindowRelativeMouseMode(window, true);
+            request_web_pointer_lock();
+            web_pointer_locked = query_web_pointer_locked();
         }
+        sync_imgui_mouse_flags(want_capture && web_pointer_locked);
 #else
         (void)allow_web_request;
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
-        const bool capture = (cli.smoke_frames == 0) && !any_ui && !app.fpv.overlay_wants_input() &&
-                             !app.fpv_mode && !app.touch_controls_enabled;
+        const SDL_WindowFlags wf = SDL_GetWindowFlags(window);
+        const bool win_focused = (wf & SDL_WINDOW_INPUT_FOCUS) != 0 && (wf & SDL_WINDOW_MINIMIZED) == 0;
+        const bool any_ui = is_any_ui_open();
+        const bool capture = win_focused && (cli.smoke_frames == 0) && !any_ui &&
+                             !app.fpv.overlay_wants_input() && !app.fpv_mode && !app.touch_controls_enabled;
         SDL_SetWindowRelativeMouseMode(window, capture);
+        sync_imgui_mouse_flags(capture && SDL_GetWindowRelativeMouseMode(window));
 #endif
     }
 
@@ -435,9 +522,12 @@ struct MainLoopState {
                 s.ScrollbarRounding = 9.0f;
                 web_touch_style_applied = true;
             }
-            if (web_pointer_locked) {
+            if (web_pointer_locked || SDL_GetWindowRelativeMouseMode(window)) {
+                exit_web_pointer_lock();
                 SDL_SetWindowRelativeMouseMode(window, false);
+                web_pointer_locked = false;
             }
+            sync_imgui_mouse_flags(false);
         } else {
             app.touch_controls_enabled = false;
             app.mobile_ui_mode         = false;
@@ -515,6 +605,9 @@ struct MainLoopState {
                 SDL_GetCurrentDisplayOrientation(disp_id));
             app.input.begin_frame();
         }
+
+        // Keep pointer-lock / relative-mouse / ImGui NoMouse flags synced before polling events
+        sync_mouse_capture(false);
 
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -601,28 +694,51 @@ struct MainLoopState {
                 e.type == SDL_EVENT_JOYSTICK_BUTTON_UP;
 
             // Always forward release & window events to Dear ImGui so keys/buttons never stick across panel toggles.
+            // Also forward mouse events whenever relative mouse aiming is not active so ImGui always tracks cursor
+            // position cleanly across Alt+Tab and focus transitions.
             // Forward gamepad events to ImGui ONLY while Select/View controller-UI focus is active (never fighting gameplay).
             const bool is_release_or_win =
                 e.type == SDL_EVENT_KEY_UP ||
                 e.type == SDL_EVENT_MOUSE_BUTTON_UP ||
                 (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST);
-            const bool any_imgui_open = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
+            const bool is_mouse_event =
+                e.type == SDL_EVENT_MOUSE_MOTION ||
+                e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                e.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+                e.type == SDL_EVENT_MOUSE_WHEEL;
+            const bool any_imgui_open = is_any_ui_open();
+            const bool rel_active_now = is_relative_mouse_active();
             const bool is_back_button_ev =
                 (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
                 e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK;
             const bool allow_gp_to_imgui = any_imgui_open && app.controller_ui_focus && !app.fpv.overlay_wants_input() && !is_back_button_ev;
-            if ((any_imgui_open || is_release_or_win) && (!is_gamepad_event || allow_gp_to_imgui)) {
+            if ((any_imgui_open || is_release_or_win || (!rel_active_now && is_mouse_event)) &&
+                (!is_gamepad_event || allow_gp_to_imgui)) {
                 ImGui_ImplSDL3_ProcessEvent(&e);
             }
 
 #if defined(__EMSCRIPTEN__)
             // Clicking canvas while gameplay is active and pointer is unlocked re-locks Pointer Lock
-            // cleanly without firing a stray shot.
+            // cleanly without firing a stray shot (also swallow the click if DOM mousedown just locked).
             if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which != SDL_TOUCH_MOUSEID) {
                 app.resume_audio_on_gesture();
-                if (web_started && !any_imgui_open && !app.touch_controls_enabled && !web_pointer_locked) {
+                if (web_swallow_relock_click) {
+                    web_swallow_relock_click = false;
+                    app.input.clear_transient_state();
+                    continue;
+                }
+                web_pointer_locked = query_web_pointer_locked();
+                if (web_started && !any_imgui_open && !app.fpv_mode && !app.touch_controls_enabled && !web_pointer_locked) {
                     sync_mouse_capture(true);
                     continue;
+                }
+            }
+#else
+            // Clicking back into an unfocused/unlocked desktop gameplay canvas re-acquires relative mouse cleanly.
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which != SDL_TOUCH_MOUSEID) {
+                if ((cli.smoke_frames == 0) && !any_imgui_open && !app.fpv.overlay_wants_input() &&
+                    !app.fpv_mode && !app.touch_controls_enabled && !SDL_GetWindowRelativeMouseMode(window)) {
+                    sync_mouse_capture(true);
                 }
             }
 #endif
@@ -636,6 +752,25 @@ struct MainLoopState {
                 break;
             }
 
+            if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST || e.type == SDL_EVENT_WINDOW_MINIMIZED) {
+                app.input.clear_transient_state();
+                app.fpv.release_all_keys();
+                SDL_SetWindowRelativeMouseMode(window, false);
+                sync_imgui_mouse_flags(false);
+#if defined(__EMSCRIPTEN__)
+                web_window_focused = false;
+                web_pointer_locked = query_web_pointer_locked();
+                notify_web_ui_state();
+#endif
+            } else if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED || e.type == SDL_EVENT_WINDOW_RESTORED) {
+                app.input.clear_transient_state();
+#if defined(__EMSCRIPTEN__)
+                web_window_focused = true;
+                web_pointer_locked = query_web_pointer_locked();
+#endif
+                sync_mouse_capture(false);
+            }
+
             if (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN) {
                 applied_fullscreen = true;
                 app.fullscreen     = true;
@@ -646,8 +781,10 @@ struct MainLoopState {
 #if defined(__EMSCRIPTEN__)
             if (e.type == SDL_EVENT_WINDOW_HIDDEN) {
                 web_page_hidden = true;
+                sync_mouse_capture(false);
             } else if (e.type == SDL_EVENT_WINDOW_SHOWN) {
                 web_page_hidden = false;
+                sync_mouse_capture(false);
             }
 #endif
 
@@ -677,8 +814,8 @@ struct MainLoopState {
                 }
 #endif
 
-                // Tab, Esc, or Android Back button toggles our Tuning Panel (or exits Touch Layout Editor / popups first)
-                if (key == SDLK_TAB || key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
+                // Tab (without Alt), Esc, or Android Back button toggles our Tuning Panel (or exits Touch Layout Editor / popups first)
+                if ((key == SDLK_TAB && (e.key.mod & SDL_KMOD_ALT) == 0) || key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
                     if (app.touch_editor.active) {
                         app.exit_touch_layout_editor(false);
                     } else if (app.fpv.overlay_is_open()) {
@@ -748,14 +885,18 @@ struct MainLoopState {
             app.fpv.handle_sdl_event(e, app.fpv_mode, !app.ui_open);
 
 #if defined(__EMSCRIPTEN__)
-            const bool capture_now = web_started && !app.ui_open && !app.adv_report_open && !app.adv_trends_open &&
-                                     !app.duel_summary_open && !app.touch_editor.active && (web_pointer_locked || app.touch_controls_enabled);
+            const bool capture_now = web_started && !web_page_hidden && !is_any_ui_open() &&
+                                     (web_pointer_locked || app.touch_controls_enabled);
 #else
-            const bool capture_now = !app.ui_open && !app.adv_report_open && !app.adv_trends_open &&
-                                     !app.duel_summary_open && !app.touch_editor.active && !app.fpv.overlay_wants_input();
+            const SDL_WindowFlags cur_wf = SDL_GetWindowFlags(window);
+            const bool cur_win_focused = (cur_wf & SDL_WINDOW_INPUT_FOCUS) != 0 && (cur_wf & SDL_WINDOW_MINIMIZED) == 0;
+            const bool capture_now = cur_win_focused && !is_any_ui_open() && !app.fpv.overlay_wants_input();
 #endif
             app.input.process_event(e, capture_now);
         }
+#if defined(__EMSCRIPTEN__)
+        web_swallow_relock_click = false;
+#endif
 
         if (!running || app_in_background.load(std::memory_order_acquire) || app_terminating.load(std::memory_order_acquire)) {
             return;
@@ -765,10 +906,10 @@ struct MainLoopState {
         // On mobile browsers, entering fullscreen or locking orientation on documentElement can
         // transiently fire window blur and clear SDL_WINDOW_INPUT_FOCUS without a follow-up focus
         // event, which would freeze touch gameplay until a second fullscreen/flip action. While the
-        // page is visible and touch play (or pointer lock) is active, keep gameplay input live.
+        // page is visible and touch play (or pointer lock / window focus) is active, keep gameplay input live.
         const bool sdl_focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
         const bool focused = web_started && !web_page_hidden &&
-                             (sdl_focused || app.touch_controls_enabled || web_pointer_locked);
+                             (sdl_focused || web_window_focused || app.touch_controls_enabled || web_pointer_locked);
 #else
         const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0 || (cli.smoke_frames > 0);
 #endif
@@ -894,17 +1035,16 @@ EMSCRIPTEN_KEEPALIVE void sb_web_set_webhid_connected(int connected, int num_tou
 
 EMSCRIPTEN_KEEPALIVE void sb_web_on_user_gesture(int request_pointer_lock) {
     if (!g_web_state) return;
-    g_web_state->web_started     = true;
-    g_web_state->web_page_hidden = false;
+    g_web_state->web_started        = true;
+    g_web_state->web_page_hidden    = false;
+    g_web_state->web_window_focused = true;
     g_web_state->app.resume_audio_on_gesture();
     if (g_web_state->app.touch_controls_enabled) {
         g_web_state->app.touch.clear_all();
         g_web_state->touch_mouse_suppressed = false;
-        if (g_web_state->web_pointer_locked) {
-            SDL_SetWindowRelativeMouseMode(g_web_state->window, false);
-        }
-    } else if (request_pointer_lock) {
-        g_web_state->sync_mouse_capture(true);
+        g_web_state->sync_mouse_capture(false);
+    } else {
+        g_web_state->sync_mouse_capture(request_pointer_lock != 0);
     }
     g_web_state->notify_web_ui_state();
 }
@@ -923,11 +1063,26 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_visibility_change(int hidden) {
     const bool is_hidden = (hidden != 0);
     g_web_state->web_page_hidden = is_hidden;
     if (is_hidden) {
+        g_web_state->web_window_focused = false;
         g_web_state->app.on_enter_background();
+        g_web_state->sync_mouse_capture(false);
     } else {
         g_web_state->app.on_enter_foreground();
         g_web_state->reset_clock_flag.store(true, std::memory_order_release);
+        g_web_state->sync_mouse_capture(false);
     }
+    g_web_state->notify_web_ui_state();
+}
+
+EMSCRIPTEN_KEEPALIVE void sb_web_on_window_focus_change(int focused) {
+    if (!g_web_state) return;
+    g_web_state->web_window_focused = (focused != 0);
+    g_web_state->app.input.clear_transient_state();
+    if (!g_web_state->web_window_focused) {
+        g_web_state->app.fpv.release_all_keys();
+    }
+    g_web_state->sync_mouse_capture(false);
+    g_web_state->notify_web_ui_state();
 }
 
 EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
@@ -935,18 +1090,24 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     const auto& st = *g_web_state;
     const bool sdl_focused = st.window && ((SDL_GetWindowFlags(st.window) & SDL_WINDOW_INPUT_FOCUS) != 0);
     const bool focused = st.web_started && !st.web_page_hidden &&
-                         (sdl_focused || st.app.touch_controls_enabled || st.web_pointer_locked);
+                         (sdl_focused || st.web_window_focused || st.app.touch_controls_enabled || st.web_pointer_locked);
     switch (field) {
-    case 0: return st.app.cam_yaw_rad * sb::kRadToDeg;
-    case 1: return st.app.cam_pitch_rad * sb::kRadToDeg;
-    case 2: return st.app.player_char.feet_pos.x;
-    case 3: return st.app.player_char.feet_pos.y;
-    case 4: return st.app.touch.ctx().screen_w;
-    case 5: return st.app.touch.ctx().screen_h;
-    case 6: return focused ? 1.0f : 0.0f;
-    case 7: return st.app.touch_controls_enabled ? 1.0f : 0.0f;
-    case 8: return static_cast<float>(st.app.aim_stats.shots_fired);
-    case 9: return static_cast<float>(st.app.reticle.style);
+    case 0:  return st.app.cam_yaw_rad * sb::kRadToDeg;
+    case 1:  return st.app.cam_pitch_rad * sb::kRadToDeg;
+    case 2:  return st.app.player_char.feet_pos.x;
+    case 3:  return st.app.player_char.feet_pos.y;
+    case 4:  return st.app.touch.ctx().screen_w;
+    case 5:  return st.app.touch.ctx().screen_h;
+    case 6:  return focused ? 1.0f : 0.0f;
+    case 7:  return st.app.touch_controls_enabled ? 1.0f : 0.0f;
+    case 8:  return static_cast<float>(st.app.aim_stats.shots_fired);
+    case 9:  return static_cast<float>(st.app.reticle.style);
+    case 10: return st.web_pointer_locked ? 1.0f : 0.0f;
+    case 11: return st.is_any_ui_open() ? 1.0f : 0.0f;
+    case 12: return (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse) ? 1.0f : 0.0f;
+    case 13: return (st.window && SDL_GetWindowRelativeMouseMode(st.window)) ? 1.0f : 0.0f;
+    case 14: return ImGui::GetIO().MousePos.x;
+    case 15: return ImGui::GetIO().MousePos.y;
     default: return 0.0f;
     }
 }
@@ -967,16 +1128,21 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_pointer_lock_change(int locked) {
     if (!g_web_state) return;
     const bool was_locked = g_web_state->web_pointer_locked;
     g_web_state->web_pointer_locked = (locked != 0);
-    if (was_locked && !g_web_state->web_pointer_locked && g_web_state->web_started &&
-        !g_web_state->app.touch_controls_enabled) {
-        const bool any_ui = g_web_state->app.ui_open || g_web_state->app.adv_report_open ||
-                            g_web_state->app.adv_trends_open || g_web_state->app.duel_summary_open ||
-                            g_web_state->app.touch_editor.active;
-        if (!any_ui) {
-            g_web_state->app.ui_open = true;
-            g_web_state->app.input.clear_transient_state();
+    if (g_web_state->web_pointer_locked && !was_locked) {
+        // Drop any pre-lock absolute cursor jump and swallow the relock click so no stray shot fires.
+        SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);
+        g_web_state->app.input.clear_transient_state();
+        g_web_state->web_swallow_relock_click = true;
+    } else if (!g_web_state->web_pointer_locked) {
+        g_web_state->web_swallow_relock_click = false;
+        g_web_state->app.input.clear_transient_state();
+        if (was_locked && g_web_state->web_started && !g_web_state->app.touch_controls_enabled) {
+            if (!g_web_state->is_any_ui_open()) {
+                g_web_state->app.ui_open = true;
+            }
         }
     }
+    g_web_state->sync_mouse_capture(false);
     g_web_state->notify_web_ui_state();
 }
 

@@ -639,6 +639,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gun_audio_muted          = weapon_audio.muted();
     s.hit_confirm_sound        = weapon_audio.hit_confirm_enabled();
     s.hip_fire_spread          = hip_fire_spread;
+    s.weapon_recoil_enabled    = weapon_recoil_enabled;
     s.fullscreen               = fullscreen;
     s.base_world_fovy_deg      = base_world_fovy_deg;
     s.viewmodel_fovy_deg       = viewmodel_fovy_deg;
@@ -801,7 +802,14 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     weapon_audio.set_volume(s.gun_audio_volume);
     weapon_audio.set_muted(s.gun_audio_muted);
     weapon_audio.set_hit_confirm_enabled(s.hit_confirm_sound);
-    hip_fire_spread = s.hip_fire_spread;
+    hip_fire_spread       = s.hip_fire_spread;
+    weapon_recoil_enabled = s.weapon_recoil_enabled;
+    if (!weapon_recoil_enabled) {
+        recoil_debt_deg = 0.0f;
+        recoil_kick     = 0.0f;
+        recoil_vel      = 0.0f;
+        recoil_roll_deg = 0.0f;
+    }
 
     if (apply_fullscreen) {
         fullscreen = s.fullscreen;
@@ -1433,17 +1441,24 @@ void SandboxApp::fire_hitscan() {
 
     // Damped spring recoil kick + subtle roll & brief muzzle flash
     shot_visual_seq++;
-    const float vk = std::max(0.2f, w.viewmodel_kick);
-    recoil_vel         = std::min(recoil_vel + 16.5f * vk, 22.0f * vk);
-    recoil_kick        = std::min(1.15f * vk, recoil_kick + 0.35f * vk);
-    if (w.recoil_pitch_deg > 0.0f || w.recoil_yaw_deg > 0.0f) {
-        const float kick = w.recoil_pitch_deg * (1.0f - 0.35f * ads_amount);
-        cam_pitch_rad = std::clamp(cam_pitch_rad + kick * kDegToRad, -89.0f * kDegToRad, 89.0f * kDegToRad);
-        recoil_debt_deg += kick;
-        cam_yaw_rad += spread_rng.range(-w.recoil_yaw_deg, w.recoil_yaw_deg) * kDegToRad;
+    if (weapon_recoil_enabled) {
+        const EffectiveWeaponRecoil rec = effective_weapon_recoil(w, true, ads_amount);
+        const float vk = rec.viewmodel_kick;
+        recoil_vel         = std::min(recoil_vel + 16.5f * vk, 22.0f * vk);
+        recoil_kick        = std::min(1.15f * vk, recoil_kick + 0.35f * vk);
+        if (rec.pitch_deg > 0.0f || rec.yaw_deg > 0.0f) {
+            cam_pitch_rad = std::clamp(cam_pitch_rad + rec.pitch_deg * kDegToRad, -89.0f * kDegToRad, 89.0f * kDegToRad);
+            recoil_debt_deg += rec.pitch_deg;
+            cam_yaw_rad += spread_rng.range(-rec.yaw_deg, rec.yaw_deg) * kDegToRad;
+        }
+        const float roll_sign = (shot_visual_seq & 1u) ? 1.0f : -1.0f;
+        recoil_roll_deg    = roll_sign * (1.1f + 0.4f * static_cast<float>(shot_visual_seq % 3u));
+    } else {
+        recoil_debt_deg = 0.0f;
+        recoil_kick     = 0.0f;
+        recoil_vel      = 0.0f;
+        recoil_roll_deg = 0.0f;
     }
-    const float roll_sign = (shot_visual_seq & 1u) ? 1.0f : -1.0f;
-    recoil_roll_deg    = roll_sign * (1.1f + 0.4f * static_cast<float>(shot_visual_seq % 3u));
     muzzle_flash_timer = 0.045f;
     muzzle_flash_angle = static_cast<float>(shot_visual_seq) * 1.17f;
 

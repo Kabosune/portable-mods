@@ -1814,10 +1814,25 @@ static void draw_weapon_section(SandboxApp& app) {
                           "hip-fire spread so shots land dead-center on the reticle even when not fully ADS.\n"
                           "Pump Shotgun always keeps its multi-pellet cone.");
     }
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Weapon Recoil", &app.weapon_recoil_enabled)) {
+        if (!app.weapon_recoil_enabled) {
+            app.recoil_debt_deg = 0.0f;
+            app.recoil_kick     = 0.0f;
+            app.recoil_vel      = 0.0f;
+            app.recoil_roll_deg = 0.0f;
+        }
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("ON by default: firing kicks the camera and weapon viewmodel back.\n"
+                          "Turn OFF to suppress firing recoil kickback for all guns.");
+    }
     if (w.hip_spread_deg > 0.0f || w.recoil_pitch_deg > 0.0f) {
         const float eff_hip = (w.pellet_count > 1 || app.hip_fire_spread) ? w.hip_spread_deg : 0.0f;
-        ImGui::TextDisabled("Hip spread %.1f deg -> %.1f ADS | recoil %.1f deg up, +/-%.2f side",
-                            eff_hip, w.ads_spread_deg, w.recoil_pitch_deg, w.recoil_yaw_deg);
+        const EffectiveWeaponRecoil eff_rec = effective_weapon_recoil(w, app.weapon_recoil_enabled, 0.0f);
+        ImGui::TextDisabled("Hip spread %.1f deg -> %.1f ADS | recoil %.1f deg up, +/-%.2f side%s",
+                            eff_hip, w.ads_spread_deg, eff_rec.pitch_deg, eff_rec.yaw_deg,
+                            app.weapon_recoil_enabled ? "" : " (off)");
     }
 
     if (ImGui::TreeNodeEx("ADS Weapon Position", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -2592,7 +2607,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("Classic: native game response.\n"
                                   "Linear: 1:1 deflection.\n"
-                                  "Balanced: symmetric cubic Bezier (0.20, 0.00, 1.00, 0.80).\n"
+                                  "Balanced: symmetric cubic Bezier (0.16, 0.00, 1.00, 0.84).\n"
                                   "Steady: n^1.5 power curve.\n"
                                   "Custom 1-3: user Bezier slots.");
             }

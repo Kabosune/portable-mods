@@ -94,6 +94,7 @@ struct SandboxApp {
                                                   weapon_defaults(WeaponId::Shotgun)};
     WeaponId             current_weapon     = WeaponId::AutoRifle;
     bool                 hip_fire_spread    = false; // OFF by default: single-shot weapons fire dead-center from hip
+    bool                 weapon_recoil_enabled = true; // ON by default: suppresses firing recoil kickback for all guns when OFF
     HostAds              host_ads{};
     bool                 force_ads_hold     = false; // CLI --ads-hold (scripted ADS captures)
     float                ads_amount         = 0.0f;  // host ADS 0..1 (drives FOV, viewmodel, scope, ADS sens)
@@ -172,7 +173,7 @@ struct SandboxApp {
     // Aiming Range: human-proportioned strafe dummy + timed drill mode (both stepped on a fixed sim clock)
     enum class RangeBot : int { Off = 0, DummyHead, DummyBody, Drill, Discs };
     DummySquad             dummies;                     // strafe dummies spread across the 10/25/50 m rows
-    bool                   range_clear_lane    = false; // hide the moving box targets in front of / level with the farthest dummy row
+    bool                   range_clear_lane    = true;  // hide the moving box targets in front of / level with the farthest dummy row
     DiscThrower            discs;                       // clay discs on gravity arcs, high above the dummy lanes
     std::vector<RenderDisc> range_disc_items;
     int                    range_bot_shot_limit = -1;   // --range-bot-shots N: scripted bot stops after N shots (-1 = no limit)

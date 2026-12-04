@@ -32,7 +32,7 @@ static void test_curves_and_bezier(void) {
     cfg.sensitivity = 1.5f;
     CHECK(approx(wa_curve_output(&cfg, 0.5f), 0.75f, 1e-4f), "Classic still applies sensitivity");
 
-    /* Linear, Steady (n^1.5), and Balanced (symmetric cubic Bezier 0.20, 0.00, 1.00, 0.80) */
+    /* Linear, Steady (n^1.5), and Balanced (symmetric cubic Bezier 0.16, 0.00, 1.00, 0.84) */
     cfg.sensitivity = 1.0f;
     cfg.inner_deadzone = 0.0f;
     cfg.outer_deadzone = 1.0f;
@@ -46,17 +46,17 @@ static void test_curves_and_bezier(void) {
     CHECK(approx(wa_curve_output(&cfg, 1.0f), 1.0f, 1e-5f), "Steady curve reaches 1.0 at full deflection");
 
     cfg.curve = WA_CURVE_BALANCED;
-    const float bal_pts[4] = { 0.20f, 0.00f, 1.00f, 0.80f };
+    const float bal_pts[4] = { 0.16f, 0.00f, 1.00f, 0.84f };
     CHECK(strcmp(wa_curve_name(WA_CURVE_BALANCED), "Balanced") == 0, "Balanced curve name");
     CHECK(!wa_is_custom_curve(WA_CURVE_BALANCED), "Balanced is a built-in curve");
     CHECK(approx(wa_curve_output(&cfg, 0.0f), 0.0f, 1e-5f) && approx(wa_curve_output(&cfg, 1.0f), 1.0f, 1e-5f),
           "Balanced curve endpoints (0,0) and (1,1)");
-    CHECK(approx(wa_curve_output(&cfg, 0.575f), 0.425f, 1e-4f),
-          "Balanced curve passes through Bezier t=0.5 point (0.575, 0.425)");
+    CHECK(approx(wa_curve_output(&cfg, 0.56f), 0.44f, 1e-4f),
+          "Balanced curve passes through Bezier t=0.5 point (0.56, 0.44)");
     CHECK(approx(wa_curve_output(&cfg, 0.25f), wa_bezier_eval(bal_pts, 0.25f), 1e-5f) &&
           approx(wa_curve_output(&cfg, 0.50f), wa_bezier_eval(bal_pts, 0.50f), 1e-5f) &&
           approx(wa_curve_output(&cfg, 0.75f), wa_bezier_eval(bal_pts, 0.75f), 1e-5f),
-          "Balanced curve matches cubic Bezier (0.20, 0.00, 1.00, 0.80)");
+          "Balanced curve matches cubic Bezier (0.16, 0.00, 1.00, 0.84)");
 
     /* Bezier identity (0,0)-(1,1) with linear control points */
     float lin_pts[4] = { 0.25f, 0.25f, 0.75f, 0.75f };
