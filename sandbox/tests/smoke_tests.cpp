@@ -2483,8 +2483,20 @@ static void test_advanced_trainer(const sb::GymMap& gym, sb::PhysicsWorld& physi
     CHECK(all_scenarios_ok && hp_bar_seen && move_markers_seen,
           "All AdvancedTrainer scenarios run Countdown->Running->Finished with valid targets, HP bars & movement markers");
 
-    // 1b. Brush Stroke: smooth path, perfect tracker holds a long streak, round hitbox rejects corners
+    // 1b. Brush Stroke: default & first in UI display order, smooth path, perfect tracker holds a long streak, round hitbox rejects corners
     {
+        bool seen_sc[kAdvScenarioCount] = {};
+        for (const AdvScenarioId id : kAdvScenarioDisplayOrder) {
+            const int idx = static_cast<int>(id);
+            if (idx >= 0 && idx < kAdvScenarioCount) seen_sc[idx] = true;
+        }
+        bool all_unique = true;
+        for (int i = 0; i < kAdvScenarioCount; ++i) all_unique = all_unique && seen_sc[i];
+        CHECK(AdvTrainerConfig{}.scenario == AdvScenarioId::BrushStroke &&
+              kAdvScenarioDisplayOrder[0] == AdvScenarioId::BrushStroke &&
+              static_cast<int>(AdvScenarioId::StaticClicking) == 0 && all_unique,
+              "Brush Stroke is the default and first UI Aim Trainer scenario while preserving stable enum IDs");
+
         AdvancedTrainer tr{};
         AdvTrainerConfig cfg{};
         cfg.scenario = AdvScenarioId::BrushStroke;
@@ -3607,11 +3619,34 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     }
     CHECK(finite && peak > 0.05f, "Bolt click / ready click / disc shatter audio renders finite, audible samples");
 
-    // Settings round trip for the disc tunables (including raised caps: 100 m/s speed & 1.60 m radius)
+    // Settings round trip for the disc tunables (including raised caps: 100 m/s speed, 70 m/s^2 gravity & 1.60 m radius)
+    {
+        DiscThrower hi_g{};
+        hi_g.cfg.launchers = DiscLaunchers::Near;
+        hi_g.cfg.launch_speed = 40.0f;
+        hi_g.cfg.launch_angle_deg = 50.0f;
+        hi_g.cfg.gravity = kDiscMaxGravity;
+        hi_g.cfg.speed_spread = 0.0f;
+        hi_g.cfg.angle_spread_deg = 0.0f;
+        hi_g.cfg.heading_spread_deg = 0.0f;
+        hi_g.cfg.max_in_flight = 1;
+        hi_g.reset();
+        while (hi_g.discs().empty()) hi_g.step(dt);
+        const ClayDisc d0 = hi_g.discs().front();
+        for (int i = 0; i < 30; ++i) hi_g.step(dt); // 0.25 s
+        const ClayDisc d1 = hi_g.discs().front();
+        const Vec3 expected_p = DiscThrower::ballistic_position(d0.launch_pos, d0.launch_vel, kDiscMaxGravity, d1.age);
+        SandboxSettings hi_g_clamp{};
+        deserialize_sandbox_settings_ini("range_disc_gravity=120.0\n", hi_g_clamp);
+        CHECK(std::fabs(kDiscMaxGravity - 70.0f) < 1e-5f &&
+              length(d1.pos - expected_p) < 1e-3f &&
+              std::fabs(hi_g_clamp.range_disc_gravity - kDiscMaxGravity) < 1e-4f,
+              "Disc max gravity reaches 70 m/s^2 in ballistic simulation and INI clamping");
+    }
     SandboxSettings ds{};
     ds.range_discs_enabled = false;
     ds.range_disc_speed = 95.0f;
-    ds.range_disc_gravity = 6.0f;
+    ds.range_disc_gravity = 68.5f;
     ds.range_disc_radius = 1.55f;
     ds.range_disc_max_in_flight = 16;
     ds.disc_continuous_launch = true;
@@ -3624,7 +3659,7 @@ static void test_range_discs_and_bolt_cycle(const sb::GymMap& gym, sb::PhysicsWo
     SandboxSettings legacy_missing{};
     deserialize_sandbox_settings_ini("[aim_range]\nrange_discs_enabled=1\n", legacy_missing);
     CHECK(ok && !dr.range_discs_enabled && std::fabs(dr.range_disc_speed - 95.0f) < 1e-3f &&
-          std::fabs(dr.range_disc_gravity - 6.0f) < 1e-3f && std::fabs(dr.range_disc_radius - 1.55f) < 1e-3f &&
+          std::fabs(dr.range_disc_gravity - 68.5f) < 1e-3f && std::fabs(dr.range_disc_radius - 1.55f) < 1e-3f &&
           dr.range_disc_max_in_flight == 16 && dr.disc_continuous_launch && !dr.shot_ready_indicator &&
           !SandboxSettings{}.disc_continuous_launch && SandboxSettings{}.shot_ready_indicator &&
           !legacy_missing.disc_continuous_launch && legacy_missing.shot_ready_indicator &&

@@ -211,7 +211,8 @@ static void apply_imgui_style(bool mobile_touch, float mobile_scale) {
         s.FramePadding      = ImVec2(10.0f, 7.0f);
         s.ItemSpacing       = ImVec2(10.0f, 8.0f);
         s.GrabMinSize       = 22.0f;
-        s.ScrollbarSize     = 22.0f;
+        s.ScrollbarSize     = 44.0f; // 2x wider for easy touch scrolling on phones
+        s.ScrollbarRounding = 10.0f;
         s.ScaleAllSizes(mobile_scale);
 
         ImGuiIO& io = ImGui::GetIO();
@@ -430,7 +431,8 @@ struct MainLoopState {
                 s.FramePadding      = ImVec2(9.0f, 6.0f);
                 s.ItemSpacing       = ImVec2(8.0f, 7.0f);
                 s.GrabMinSize       = 20.0f;
-                s.ScrollbarSize     = 18.0f;
+                s.ScrollbarSize     = 36.0f; // 2x wider for easy touch scrolling on phones
+                s.ScrollbarRounding = 9.0f;
                 web_touch_style_applied = true;
             }
             if (web_pointer_locked) {

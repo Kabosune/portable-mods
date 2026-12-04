@@ -2026,7 +2026,7 @@ static void draw_range_disc_section(SandboxApp& app) {
     ImGui::PopStyleColor();
     ImGui::SliderFloat("Launch Speed", &c.launch_speed, kDiscMinLaunchSpeed, kDiscMaxLaunchSpeed, "%.1f m/s");
     ImGui::SliderFloat("Launch Angle", &c.launch_angle_deg, 15.0f, 80.0f, "%.0f deg");
-    ImGui::SliderFloat("Gravity", &c.gravity, 2.0f, 25.0f, "%.2f m/s^2");
+    ImGui::SliderFloat("Gravity", &c.gravity, kDiscMinGravity, kDiscMaxGravity, "%.2f m/s^2");
     ImGui::SliderFloat("Launch Interval (each)", &c.launch_interval_s, 0.5f, 10.0f, "%.1f s");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Base interval per launcher. Opposing wall pairs alternate in staggered opposite phase (~half interval apart).");
     ImGui::SliderFloat("Interval Jitter", &c.interval_jitter_s, 0.0f, 5.0f, "+/- %.1f s");

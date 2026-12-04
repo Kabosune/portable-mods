@@ -416,7 +416,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "range_discs_enabled")       { s.range_discs_enabled = parse_bool(val, s.range_discs_enabled); parsed_keys++; }
         else if (key == "range_disc_speed")          { s.range_disc_speed = parse_float(val, s.range_disc_speed, kDiscMinLaunchSpeed, kDiscMaxLaunchSpeed); parsed_keys++; }
         else if (key == "range_disc_angle_deg")      { s.range_disc_angle_deg = parse_float(val, s.range_disc_angle_deg, 15.0f, 80.0f); parsed_keys++; }
-        else if (key == "range_disc_gravity")        { s.range_disc_gravity = parse_float(val, s.range_disc_gravity, 2.0f, 25.0f); parsed_keys++; }
+        else if (key == "range_disc_gravity")        { s.range_disc_gravity = parse_float(val, s.range_disc_gravity, kDiscMinGravity, kDiscMaxGravity); parsed_keys++; }
         else if (key == "range_disc_radius")         { s.range_disc_radius = parse_float(val, s.range_disc_radius, kDiscMinRadius, kDiscMaxRadius); parsed_keys++; }
         else if (key == "range_disc_interval_s")     { s.range_disc_interval_s = parse_float(val, s.range_disc_interval_s, 0.2f, 10.0f); parsed_keys++; }
         else if (key == "range_disc_relaunch_s")     { s.range_disc_relaunch_s = parse_float(val, s.range_disc_relaunch_s, 0.0f, 5.0f); parsed_keys++; }

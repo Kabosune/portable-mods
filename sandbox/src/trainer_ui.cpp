@@ -1110,8 +1110,7 @@ static void draw_trainer_trends_window(SandboxApp& app, int win_w, int win_h) {
                 ImGui::TableSetupColumn("Scenario", ImGuiTableColumnFlags_WidthStretch, 0.68f);
                 ImGui::TableSetupColumn("Best",     ImGuiTableColumnFlags_WidthStretch, 0.32f);
                 ImGui::TableHeadersRow();
-                for (int i = 0; i < kAdvScenarioCount; ++i) {
-                    const auto sc_id = static_cast<AdvScenarioId>(i);
+                for (const AdvScenarioId sc_id : kAdvScenarioDisplayOrder) {
                     const int pb = app.adv_trainer.personal_best(sc_id);
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn(); ImGui::TextUnformatted(adv_scenario_name(sc_id));
@@ -1161,8 +1160,7 @@ static void draw_trainer_trends_window(SandboxApp& app, int win_w, int win_h) {
     } else {
         ImGui::SeparatorText("Personal Bests");
         if (ImGui::BeginTable("adv_pb_tbl_m", 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-            for (int i = 0; i < kAdvScenarioCount; ++i) {
-                const auto sc_id = static_cast<AdvScenarioId>(i);
+            for (const AdvScenarioId sc_id : kAdvScenarioDisplayOrder) {
                 const int pb = app.adv_trainer.personal_best(sc_id);
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn(); ImGui::TextUnformatted(adv_scenario_name(sc_id));
@@ -1498,15 +1496,17 @@ void draw_trainer_tab(SandboxApp& app) {
     ImGui::SameLine();
     ImGui::TextDisabled("South Studio Bay (-Y)");
 
-    // Scenario selector (all scenarios)
+    // Scenario selector (Brush Stroke first & default; enum IDs stay stable for saved history)
     AdvTrainerConfig& c = app.adv_trainer_cfg;
     const char* scen_names[kAdvScenarioCount];
+    int si = 0;
     for (int i = 0; i < kAdvScenarioCount; ++i) {
-        scen_names[i] = adv_scenario_name(static_cast<AdvScenarioId>(i));
+        const AdvScenarioId id = kAdvScenarioDisplayOrder[i];
+        scen_names[i] = adv_scenario_name(id);
+        if (id == c.scenario) si = i;
     }
-    int si = static_cast<int>(c.scenario);
     if (ImGui::Combo("Scenario", &si, scen_names, kAdvScenarioCount)) {
-        c.scenario = static_cast<AdvScenarioId>(std::clamp(si, 0, kAdvScenarioCount - 1));
+        c.scenario = kAdvScenarioDisplayOrder[std::clamp(si, 0, kAdvScenarioCount - 1)];
     }
     ImGui::TextWrapped("%s", adv_scenario_desc(c.scenario));
 

@@ -31,6 +31,19 @@ enum class AdvScenarioId : int {
 };
 constexpr int kAdvScenarioCount = static_cast<int>(AdvScenarioId::Count);
 
+// UI display order for Aim Trainer scenarios (Brush Stroke first; enum IDs stay stable for saved history).
+inline constexpr AdvScenarioId kAdvScenarioDisplayOrder[kAdvScenarioCount] = {
+    AdvScenarioId::BrushStroke,
+    AdvScenarioId::StaticClicking,
+    AdvScenarioId::DynamicClicking,
+    AdvScenarioId::PreciseTracking,
+    AdvScenarioId::ReactiveTracking,
+    AdvScenarioId::SpeedSwitching,
+    AdvScenarioId::EvasiveSwitching,
+    AdvScenarioId::VerticalFlicks,
+    AdvScenarioId::MovementAiming,
+};
+
 const char*     adv_scenario_name(AdvScenarioId id);
 const char*     adv_scenario_key(AdvScenarioId id);
 const char*     adv_scenario_desc(AdvScenarioId id);
@@ -51,7 +64,7 @@ const char* adv_difficulty_name(AdvDifficulty d);
 float       adv_difficulty_scalar(AdvDifficulty d);
 
 struct AdvTrainerConfig {
-    AdvScenarioId scenario            = AdvScenarioId::StaticClicking;
+    AdvScenarioId scenario            = AdvScenarioId::BrushStroke;
     AdvDifficulty difficulty          = AdvDifficulty::Standard;
     bool          adaptive_difficulty = false;
     float         duration_s          = 30.0f;

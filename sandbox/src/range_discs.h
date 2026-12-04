@@ -33,6 +33,8 @@ constexpr float kDiscMinLaunchSpeed        = 4.0f;   // Launch Speed slider & in
 constexpr float kDiscMaxLaunchSpeed        = 100.0f;
 constexpr float kDiscDefaultLaunchAngleDeg = 50.0f;  // elevation above horizontal
 constexpr float kDiscDefaultGravity        = 9.81f;  // m/s^2 (lower = floatier, higher arcs)
+constexpr float kDiscMinGravity            = 2.0f;   // Gravity slider & ini range (m/s^2)
+constexpr float kDiscMaxGravity            = 70.0f;
 constexpr float kDiscDefaultRadius         = 0.36f;  // m ("Disc size"; ~8-9% larger default; hitbox, visuals & shatter scale)
 constexpr float kDiscMinRadius             = 0.10f;  // Disc size slider range (radius, m)
 constexpr float kDiscMaxRadius             = 1.60f;

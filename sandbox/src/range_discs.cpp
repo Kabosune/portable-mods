@@ -168,7 +168,7 @@ void DiscThrower::step(float dt) {
     if (dt <= 0.0f) return;
     sim_time_       += dt;
     since_last_end_ += dt;
-    const float g = std::clamp(cfg.gravity, 0.5f, 40.0f);
+    const float g = std::clamp(cfg.gravity, 0.5f, kDiscMaxGravity);
 
     // Shard debris (visual only): tumble + gravity, retire before it could reach dummy height
     for (auto& s : shards_) {
@@ -307,7 +307,7 @@ DiscDamageResult DiscThrower::damage_disc(int index, float damage, Vec3 shooter_
     d.hit_flash = kDiscHitFlashS;
     const float r = clamped_radius();
     const Vec3 away = normalize(hit_point - shooter_pos);
-    const float g = std::clamp(cfg.gravity, 0.5f, 40.0f);
+    const float g = std::clamp(cfg.gravity, 0.5f, kDiscMaxGravity);
     const Vec3 vel_now{d.launch_vel.x, d.launch_vel.y, d.launch_vel.z - g * d.age};
     for (int k = 0; k < 3; ++k) {
         const float a = rng_.range(0.0f, 2.0f * kPi);
@@ -347,7 +347,7 @@ void DiscThrower::break_disc(int index, Vec3 shooter_pos) {
     }
     bursts_.push_back({d.pos, kBurstS, kBurstS});
     // Shatter: 10 shards fan out radially in the disc plane plus some carry-on momentum (sizes scale with the disc)
-    const float g = std::clamp(cfg.gravity, 0.5f, 40.0f);
+    const float g = std::clamp(cfg.gravity, 0.5f, kDiscMaxGravity);
     const Vec3 vel_now{d.launch_vel.x, d.launch_vel.y, d.launch_vel.z - g * d.age};
     const float r = clamped_radius();
     for (int k = 0; k < 10; ++k) {
