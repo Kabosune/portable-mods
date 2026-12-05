@@ -490,7 +490,9 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     }
 
     bool jump_now   = allow_kbm && keys && keys[SDL_SCANCODE_SPACE];
-    bool crouch_now = allow_kbm && keys && (keys[SDL_SCANCODE_C] || (ctrl_crouch_ && keys[SDL_SCANCODE_LCTRL]));
+    // Left Ctrl and C both crouch everywhere. In a browser Ctrl+W is the close-tab shortcut; the shell's
+    // "Leave page?" prompt + sb_web_reset_input cover it (C is the safe key there).
+    bool crouch_now = allow_kbm && keys && (keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_C]);
     bool dash_now   = allow_kbm && keys && keys[SDL_SCANCODE_LSHIFT];
     bool fire_now   = allow_kbm && lmb_held_;
 

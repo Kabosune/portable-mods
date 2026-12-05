@@ -31,7 +31,6 @@ struct SandboxSettings {
     float fire_rpm             = 600.0f;
     bool  hip_fire_spread      = false;  // OFF by default: single-shot weapons fire dead-center from hip (shotgun keeps pellet cone)
     bool  weapon_recoil_enabled = true;  // ON by default: suppresses firing recoil kickback for all guns when OFF
-    bool  ctrl_crouch          = kCtrlCrouchDefault; // Left Ctrl also crouches (C always does); off on web (Ctrl+W)
     float gun_audio_volume     = 0.70f;
     bool  gun_audio_muted      = false;
     bool  hit_confirm_sound    = true;

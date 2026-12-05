@@ -114,9 +114,6 @@ public:
     void set_webhid_connected(bool connected, int num_touchpads);
     // Multiplier on relative mouse motion (web: devicePixelRatio in Firefox, whose movementX is in CSS px)
     void set_mouse_motion_scale(float s) { mouse_motion_scale_ = (s > 0.0f && s < 16.0f) ? s : 1.0f; }
-    // Left Ctrl as a second crouch key next to C (kCtrlCrouchDefault: off on web, on elsewhere)
-    void set_ctrl_crouch(bool on) { ctrl_crouch_ = on; }
-    bool ctrl_crouch() const { return ctrl_crouch_; }
 
     bool        has_gamepad() const { return gamepad_ != nullptr || has_webhid_gamepad_; }
     std::string gamepad_name() const {
@@ -191,7 +188,6 @@ private:
     float            last_raw_right_stick_[2] = {0.0f, 0.0f};
 
     float mouse_motion_scale_ = 1.0f;
-    bool  ctrl_crouch_        = kCtrlCrouchDefault;
     float mouse_dx_accum_ = 0.0f;
     float mouse_dy_accum_ = 0.0f;
     bool  lmb_held_          = false;
