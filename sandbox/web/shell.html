@@ -334,6 +334,7 @@
         <div><b>Mobile:</b> Landscape touch controls + Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
         <div><b>Controller:</b> Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
         <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead).</div>
+        <div class="help"><b>Firefox + display scaling (e.g. Linux HiDPI):</b> Firefox rounds mouse movement to whole CSS pixels, so very slow aim can be lost. Zoom this tab out until the scale is 100% (200% scaling &rarr; 50% zoom, 150% &rarr; 67%).</div>
         <div class="help"><b>Ctrl+W</b> closes the tab in a normal window (browsers don't let pages block it): crouch with <b>C</b>. In fullscreen, Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt.</div>
       </div>
 
@@ -745,8 +746,22 @@
         } catch (_) {}
       }
 
+      // Firefox reports MouseEvent.movementX/Y as integer CSS pixels. When devicePixelRatio != 1 (display
+      // scaling or page zoom) sub-CSS-pixel motion is rounded away before the page sees it, so slow aim is
+      // lost; nothing downstream can recover it. Tell the player once how to get back to a 1:1 ratio.
+      const isGecko = /\bFirefox\//.test(navigator.userAgent);
+      let dprHintShown = false;
+      function maybeShowFirefoxScaleHint() {
+        const dpr = window.devicePixelRatio || 1;
+        if (!isGecko || dprHintShown || Math.abs(dpr - 1) < 0.01) return;
+        dprHintShown = true;
+        showToast('Firefox at ' + Math.round(dpr * 100) + '% scale drops slow mouse movement. Zoom this tab to ' +
+          Math.round(100 / dpr) + '% for full precision.', 7000);
+      }
+
       function syncPointerLockFromDom() {
         pointerLocked = (document.pointerLockElement === canvas);
+        if (pointerLocked) maybeShowFirefoxScaleHint();
         if (window.Module && window.Module._sb_web_on_pointer_lock_change) {
           window.Module._sb_web_on_pointer_lock_change(pointerLocked ? 1 : 0);
         }
