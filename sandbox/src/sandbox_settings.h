@@ -48,6 +48,8 @@ struct SandboxSettings {
     bool  swap_sticks           = false; // controller: left stick looks, right stick moves (fallback for odd browser layouts)
     bool  steam_desktop_hint_dismissed = false; // web: player dismissed the "Steam Input looks set to Desktop" hint
     bool  show_hud             = true;
+    bool  ascii_mode           = false;  // easter egg: render the 3D scene as ASCII glyphs (bottom of the Sandbox tab)
+    bool  ascii_edges          = false;  // ASCII mode sub-option: / \ | _ - strokes on luminance edges (shown only with ASCII mode)
     bool  ads_toggle_mode      = false;
 
     // Controls

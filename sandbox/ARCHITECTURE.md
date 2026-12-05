@@ -57,7 +57,8 @@ sandbox/
 │   ├── gym_map.h / .cpp          # Unified procedural Testing Gym (Hub, Movement, Range, FPV Yard, Advanced Trainer Studio, 1v1 Duel Arena)
 │   ├── physics_world.h / .cpp    # Jolt Physics world, static gym MeshShape, capsule collide-and-slide, raycasts
 │   ├── input_manager.h / .cpp    # SDL3 raw mouse, keyboard, un-deadzoned gamepad sticks, Start/Select buttons & gyro/accel sensors
-│   ├── renderer.h / .cpp         # OpenGL 3.3 / GLES3 3D world, dynamic boxes, 4 weapon viewmodels, player/enemy tracers, FBO, PNG writer
+│   ├── renderer.h / .cpp         # OpenGL 3.3 / GLES3 3D world, dynamic boxes, 4 weapon viewmodels, player/enemy tracers, FBO, ASCII post-process, PNG writer
+│   ├── ascii_glyphs.h / .c       # Pure-C11 8x8 glyph atlas + glyph picks for the "ASCII mode :3" easter egg (unit-tested)
 │   ├── fpv_bridge.h / .cpp       # libfpv lifecycle, launch pad resets, static surfaces, camera/OSD/overlay GL3/GLES3, SDL3 audio stream
 │   ├── sandbox_app.h / .cpp      # Fixed-timestep FPS+FPV+Trainer+Duel simulation wiring all mod cores + weapon audio together
 │   ├── ui_hud.h / .cpp           # Dear ImGui HUD (speedometer, aiming stats, reticle, ellipse, touch overlay) + Tuning Panel

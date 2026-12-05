@@ -43,6 +43,8 @@ struct SandboxApp {
     FpvCamView fpv_cam_view             = FpvCamView::Fpv;
     bool       ui_open                  = false;
     bool       show_hud                 = true;
+    bool       ascii_mode               = false; // "ASCII mode :3" post-process (easter egg)
+    bool       ascii_edges              = false; // ASCII mode: Sobel edge strokes
     bool       fullscreen               = false;
     bool       controller_bypasses_menu = true;
     bool       controller_ui_focus      = false; // Select/View: controller drives ImGui UI instead of gameplay

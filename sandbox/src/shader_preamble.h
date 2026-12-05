@@ -147,4 +147,65 @@ void main() {
 }
 )";
 
+// "ASCII mode :3" easter egg post-process (full-screen triangle with kBlitVsBody). Splits the frame into
+// u_cell-px cells, picks a glyph from the R8 atlas built by asc_build_atlas() (ascii_glyphs.h; glyph
+// indices and the ramp / edge rules below mirror asc_ramp_index / asc_edge_glyph) and tints it with the
+// cell's scene color on black. u_edges adds a cell-level luminance Sobel for / \ | - _ strokes.
+inline constexpr const char* kAsciiFsBody = R"(
+uniform sampler2D u_scene;
+uniform sampler2D u_glyphs;
+uniform vec2  u_fb_size;
+uniform float u_cell;
+uniform int   u_edges;
+out vec4 o_color;
+
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// Average of 4 bilinear taps (~16 px) around the cell center
+vec3 cell_color(vec2 cell) {
+    vec2 c = (cell + 0.5) * u_cell / u_fb_size;
+    vec2 q = (0.25 * u_cell) / u_fb_size;
+    return 0.25 * (texture(u_scene, c + vec2(-q.x, -q.y)).rgb + texture(u_scene, c + vec2(q.x, -q.y)).rgb +
+                   texture(u_scene, c + vec2(-q.x,  q.y)).rgb + texture(u_scene, c + vec2(q.x,  q.y)).rgb);
+}
+
+void main() {
+    vec2 px = gl_FragCoord.xy;
+    vec2 cell = floor(px / u_cell);
+    vec3 col = cell_color(cell);
+    float lum = luma(col);
+    int glyph = clamp(int(lum * 10.0), 0, 9);
+
+    if (u_edges != 0) {
+        float tl = luma(cell_color(cell + vec2(-1.0,  1.0)));
+        float t  = luma(cell_color(cell + vec2( 0.0,  1.0)));
+        float tr = luma(cell_color(cell + vec2( 1.0,  1.0)));
+        float l  = luma(cell_color(cell + vec2(-1.0,  0.0)));
+        float r  = luma(cell_color(cell + vec2( 1.0,  0.0)));
+        float bl = luma(cell_color(cell + vec2(-1.0, -1.0)));
+        float b  = luma(cell_color(cell + vec2( 0.0, -1.0)));
+        float br = luma(cell_color(cell + vec2( 1.0, -1.0)));
+        float gx = (tr + 2.0 * r + br) - (tl + 2.0 * l + bl);
+        float gy = (tl + 2.0 * t + tr) - (bl + 2.0 * b + br);
+        if (gx * gx + gy * gy > 0.45 * 0.45) {
+            float a = atan(gy, gx);
+            if (a < 0.0) a += 3.14159265;
+            float s = a * (8.0 / 3.14159265);
+            if (s < 1.0 || s >= 7.0) glyph = 12;        // '|'
+            else if (s < 3.0)        glyph = 11;        // '\'
+            else if (s < 5.0)        glyph = (gy > 0.0) ? 3 : 13; // '-' / '_'
+            else                     glyph = 10;        // '/'
+        }
+    }
+
+    // Nearest-filtered atlas lookup (atlas row 0 = glyph top, so flip the cell-local y)
+    vec2 g = clamp(floor(fract(px / u_cell) * 8.0), vec2(0.0), vec2(7.0));
+    vec2 atlas_px = vec2(float(glyph) * 8.0 + g.x, 7.0 - g.y) + 0.5;
+    float ink = texture(u_glyphs, atlas_px / vec2(112.0, 8.0)).r;
+    float peak = max(max(col.r, col.g), max(col.b, 1e-3));
+    vec3 tint = mix(col, col / peak, 0.5); // brighten dim cells so sparse glyphs stay visible
+    o_color = vec4(tint * ink, 1.0);
+}
+)";
+
 } // namespace sb

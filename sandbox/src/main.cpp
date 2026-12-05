@@ -38,6 +38,7 @@ struct CliOptions {
     std::string fpv_data_dir;
     bool        ui_open       = false;
     bool        debug_ellipse = false;
+    int         ascii_mode    = 0;     // --ascii-mode [edges]: 1 = ASCII mode, 2 = + edge strokes
     bool        fullscreen    = false;      // --fullscreen: force fullscreen for this run
     bool        windowed      = false;      // --windowed: force a window for this run (not saved)
     bool        gyro_advanced = false;      // --ui-gyro-advanced: expand gyro Advanced + Diagnostics
@@ -108,6 +109,10 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--fpv-data-dir")  o.fpv_data_dir = next();
         else if (a == "--ui-open")       o.ui_open = true;
         else if (a == "--debug-ellipse") o.debug_ellipse = true;
+        else if (a == "--ascii-mode") {
+            o.ascii_mode = 1;
+            if (i + 1 < argc && std::string(argv[i + 1]) == "edges") { o.ascii_mode = 2; ++i; }
+        }
         else if (a == "--fullscreen")    o.fullscreen = true;
         else if (a == "--windowed")      o.windowed = true;
         else if (a == "--ui-gyro-advanced") o.gyro_advanced = true;
@@ -1460,6 +1465,10 @@ int main(int argc, char** argv) {
 #endif
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;
+    if (cli.ascii_mode > 0) {
+        app.ascii_mode  = true;
+        app.ascii_edges = cli.ascii_mode > 1;
+    }
     app.requested_ui_tab = parse_ui_tab_index(cli.ui_tab);
     if (cli.fullscreen) {
         app.fullscreen = true;

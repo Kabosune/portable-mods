@@ -2549,6 +2549,16 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::TextDisabled("%s", app.settings_status.c_str());
             }
 
+            // Easter egg: deliberately tiny and last in the list
+            ImGui::Spacing();
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 1.0f));
+            ImGui::Checkbox("ASCII mode :3", &app.ascii_mode);
+            if (app.ascii_mode) {
+                ImGui::SameLine();
+                ImGui::Checkbox("edges", &app.ascii_edges);
+            }
+            ImGui::PopStyleVar();
+
             ImGui::EndTabItem();
         }
 

@@ -83,6 +83,10 @@ public:
     // Blit offscreen FBO to default framebuffer (used when FPV video shader is not active)
     void blit_fbo_to_screen(int fb_w, int fb_h);
 
+    // "ASCII mode :3": draw the offscreen FBO to the default framebuffer as tinted ASCII glyphs.
+    // Shader + glyph atlas are created on first use, so the pass costs nothing while the mode is off.
+    void render_ascii_to_screen(int fb_w, int fb_h, int cell_px, bool edges);
+
     // Save current front/back framebuffer as an uncompressed PNG file (zero external deps)
     static bool save_png_screenshot(const std::string& path, int width, int height);
 
@@ -101,6 +105,9 @@ private:
     GLuint scene_prog_ = 0;
     GLuint line_prog_  = 0;
     GLuint blit_prog_  = 0;
+    GLuint ascii_prog_ = 0;
+    GLuint glyph_tex_  = 0;
+    bool   ascii_init_failed_ = false;
     GLuint empty_vao_  = 0;
 
     GLuint line_vao_   = 0;

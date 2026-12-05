@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "ascii_glyphs.h"
 #include "weapons.h"
 #include "shader_preamble.h"
 
@@ -390,6 +391,10 @@ void Renderer::shutdown() {
     if (scene_prog_) glDeleteProgram(scene_prog_);
     if (line_prog_)  glDeleteProgram(line_prog_);
     if (blit_prog_)  glDeleteProgram(blit_prog_);
+    if (ascii_prog_) glDeleteProgram(ascii_prog_);
+    if (glyph_tex_)  glDeleteTextures(1, &glyph_tex_);
+    ascii_prog_ = glyph_tex_ = 0;
+    ascii_init_failed_ = false;
     line_vbo_ = line_vao_ = empty_vao_ = scene_prog_ = line_prog_ = blit_prog_ = 0;
 }
 
@@ -641,6 +646,49 @@ void Renderer::blit_fbo_to_screen(int fb_w, int fb_h) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, fbo_tex_);
     glUniform1i(glGetUniformLocation(blit_prog_, "u_tex"), 0);
+    glBindVertexArray(empty_vao_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+void Renderer::render_ascii_to_screen(int fb_w, int fb_h, int cell_px, bool edges) {
+    if (!ascii_prog_ && !ascii_init_failed_) {
+        ascii_prog_ = link_program(kBlitVsBody, kAsciiFsBody);
+        uint8_t atlas[ASC_ATLAS_W * ASC_ATLAS_H];
+        if (ascii_prog_ && asc_build_atlas(atlas, sizeof(atlas))) {
+            glGenTextures(1, &glyph_tex_);
+            glBindTexture(GL_TEXTURE_2D, glyph_tex_);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ASC_ATLAS_W, ASC_ATLAS_H, 0, GL_RED, GL_UNSIGNED_BYTE, atlas);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        if (!ascii_prog_ || !glyph_tex_) {
+            std::fprintf(stderr, "[renderer] ASCII mode unavailable (shader/atlas init failed); plain blit\n");
+            ascii_init_failed_ = true;
+        }
+    }
+    if (ascii_init_failed_) {
+        blit_fbo_to_screen(fb_w, fb_h);
+        return;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, fb_w, fb_h);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glUseProgram(ascii_prog_);
+    glActiveTexture(GL_TEXTURE0 + 1);
+    glBindTexture(GL_TEXTURE_2D, glyph_tex_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, fbo_tex_);
+    glUniform1i(glGetUniformLocation(ascii_prog_, "u_scene"), 0);
+    glUniform1i(glGetUniformLocation(ascii_prog_, "u_glyphs"), 1);
+    glUniform2f(glGetUniformLocation(ascii_prog_, "u_fb_size"), static_cast<float>(fbo_w_), static_cast<float>(fbo_h_));
+    glUniform1f(glGetUniformLocation(ascii_prog_, "u_cell"), static_cast<float>(std::max(1, cell_px)));
+    glUniform1i(glGetUniformLocation(ascii_prog_, "u_edges"), edges ? 1 : 0);
     glBindVertexArray(empty_vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }

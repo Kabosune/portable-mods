@@ -855,6 +855,8 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
     src.viewmodel_fovy_deg       = 62.0f;
     src.mouse_sens_deg_per_px    = 0.18f;
     src.show_hud                 = false;
+    src.ascii_mode               = true;
+    src.ascii_edges              = true;
     src.ads_toggle_mode          = true;
     src.controller_bypasses_menu = false;
     src.touch_look_sens          = 315.0f;
@@ -918,6 +920,7 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
           std::fabs(dst.viewmodel_fovy_deg - src.viewmodel_fovy_deg) < 0.01f &&
           std::fabs(dst.mouse_sens_deg_per_px - src.mouse_sens_deg_per_px) < 1e-4f &&
           dst.show_hud == src.show_hud &&
+          dst.ascii_mode == src.ascii_mode && dst.ascii_edges == src.ascii_edges &&
           dst.ads_toggle_mode == src.ads_toggle_mode &&
           dst.controller_bypasses_menu == src.controller_bypasses_menu &&
           std::fabs(dst.touch_look_sens - src.touch_look_sens) < 0.01f &&

@@ -105,6 +105,7 @@ Capture headless/automated visual verification screenshots:
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
 - `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer` — Select a specific Tuning Panel tab on startup
 - `--debug-ellipse` — Enable the `free-aim` debug ellipse overlay at startup
+- `--ascii-mode [edges]` — Start in ASCII mode :3 (optionally with edge strokes) for this run
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
 - `--ui-scroll-to <gyro|flick|mouse|range|drills|touch>` — Scroll the Tuning Panel so that section is on screen (`touch` = Touch Look Acceleration / Edge Turn, with `--touch-ui`) (for captures; `--ui-focus` is an alias)
 - `--flick-stick` — Enable Flick Stick for this run (not saved unless you press Save)

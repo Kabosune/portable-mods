@@ -62,6 +62,8 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "ads_vm_offset_z=" << s.ads_vm_offset_z << "\n";
     oss << "mouse_sens_deg_per_px=" << s.mouse_sens_deg_per_px << "\n";
     oss << "show_hud=" << (s.show_hud ? 1 : 0) << "\n";
+    oss << "ascii_mode=" << (s.ascii_mode ? 1 : 0) << "\n";
+    oss << "ascii_edges=" << (s.ascii_edges ? 1 : 0) << "\n";
     oss << "ads_toggle_mode=" << (s.ads_toggle_mode ? 1 : 0) << "\n\n";
 
     oss << "[controls]\n";
@@ -312,6 +314,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "ads_vm_offset_z")           { s.ads_vm_offset_z = parse_float(val, s.ads_vm_offset_z, kAdsVmOffsetMinZ, kAdsVmOffsetMaxZ); parsed_keys++; }
         else if (key == "mouse_sens_deg_per_px")     { s.mouse_sens_deg_per_px = parse_float(val, s.mouse_sens_deg_per_px, kMouseSensMin, kMouseSensMax); parsed_keys++; }
         else if (key == "show_hud")                  { s.show_hud = parse_bool(val, s.show_hud); parsed_keys++; }
+        else if (key == "ascii_mode")                { s.ascii_mode = parse_bool(val, s.ascii_mode); parsed_keys++; }
+        else if (key == "ascii_edges")               { s.ascii_edges = parse_bool(val, s.ascii_edges); parsed_keys++; }
         else if (key == "ads_toggle_mode")           { s.ads_toggle_mode = parse_bool(val, s.ads_toggle_mode); parsed_keys++; }
         else if (key == "controller_bypasses_menu")  { s.controller_bypasses_menu = parse_bool(val, s.controller_bypasses_menu); parsed_keys++; }
         else if (key == "touch_look_sens")           { s.touch_look_sens = parse_float(val, s.touch_look_sens, 40.0f, 400.0f); parsed_keys++; }

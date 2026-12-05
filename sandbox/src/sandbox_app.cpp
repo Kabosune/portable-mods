@@ -1,4 +1,5 @@
 #include "sandbox_app.h"
+#include "ascii_glyphs.h"
 
 #if defined(__EMSCRIPTEN__)
 #  include <emscripten/emscripten.h>
@@ -652,6 +653,8 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.swap_sticks              = input.swap_sticks;
     s.steam_desktop_hint_dismissed = steam_desktop_hint_dismissed;
     s.show_hud                 = show_hud;
+    s.ascii_mode               = ascii_mode;
+    s.ascii_edges              = ascii_edges;
     s.ads_toggle_mode          = ads_toggle_mode;
     s.controller_bypasses_menu = controller_bypasses_menu;
     s.touch_fps_preset         = static_cast<int>(touch.fps_preset());
@@ -828,6 +831,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     input.swap_sticks        = s.swap_sticks;
     steam_desktop_hint_dismissed = s.steam_desktop_hint_dismissed;
     show_hud                 = s.show_hud;
+    ascii_mode               = s.ascii_mode;
+    ascii_edges              = s.ascii_edges;
     ads_toggle_mode          = s.ads_toggle_mode;
     controller_bypasses_menu = s.controller_bypasses_menu;
     touch.set_fps_preset(static_cast<TouchFpsPreset>(std::clamp(s.touch_fps_preset, 0, 1)));
@@ -2416,9 +2421,16 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
 void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale, float frame_dt) {
     if (fb_w <= 0 || fb_h <= 0) return;
 
+    // ASCII mode renders the scene off-screen, then draws it as glyphs; when off the FPS path stays direct.
+    const bool ascii = ascii_mode;
 #if SB_WITH_FPV
     renderer.ensure_fbo(fb_w, fb_h);
+#else
+    if (ascii) renderer.ensure_fbo(fb_w, fb_h);
 #endif
+    // Cell size scales with the OS/browser content scale (ui_scale = display scale / pixel density)
+    const float content_scale = ui_scale * (win_w > 0 ? static_cast<float>(fb_w) / static_cast<float>(win_w) : 1.0f);
+    const int ascii_cell = asc_cell_px(content_scale);
     const float aspect = static_cast<float>(fb_w) / static_cast<float>(fb_h);
 
     Mat4 view{};
@@ -2435,7 +2447,7 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         view = mat4_view_from_basis(eye, basis.right, basis.up, basis.forward);
         proj = mat4_perspective(current_world_fovy, aspect, 0.08f, 450.0f);
 
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
         renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &range_boxes,
                               &range_disc_items);
 
@@ -2478,6 +2490,7 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         }
         // Fully scoped sniper: the scope overlay replaces the viewmodel (drawn by the HUD)
         if (!scope_view_active()) renderer.render_viewmodel(vm, fb_w, fb_h);
+        if (ascii) renderer.render_ascii_to_screen(fb_w, fb_h, ascii_cell, ascii_edges);
     } else {
         float fpv_fovy = 95.0f;
         float fpv_near = 0.03f;
@@ -2491,6 +2504,8 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
 
         if (fpv_cam_view == FpvCamView::Fpv) {
             fpv.render_fpv_video_and_osd(renderer.fbo_color_tex(), fb_w, fb_h, fb_w, fb_h, win_w, win_h, true, fpv_cam_view);
+        } else if (ascii) {
+            renderer.render_ascii_to_screen(fb_w, fb_h, ascii_cell, ascii_edges);
         } else {
             renderer.blit_fbo_to_screen(fb_w, fb_h);
         }
