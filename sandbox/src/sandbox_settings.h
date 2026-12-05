@@ -42,7 +42,7 @@ struct SandboxSettings {
     float ads_vm_offset_x      = kDefaultAdsVmOffsetX; // ADS viewmodel Right/Left offset (m)
     float ads_vm_offset_y      = kDefaultAdsVmOffsetY; // ADS viewmodel Up/Down offset (m)
     float ads_vm_offset_z      = kDefaultAdsVmOffsetZ; // ADS viewmodel Forward/Back offset (m)
-    float mouse_sens_deg_per_px = 0.11f; // degrees per mouse count (legacy key, still the source of truth)
+    float mouse_sens_deg_per_px = 0.06f; // degrees per mouse count (legacy key, still the source of truth)
     float mouse_dpi             = 800.0f;
     bool  mouse_invert_y        = false;
     bool  show_hud             = true;

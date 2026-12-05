@@ -334,6 +334,7 @@
         <div><b>Mobile:</b> Landscape touch controls + Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
         <div><b>Controller:</b> Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
         <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead).</div>
+        <div class="help" id="mouse-input-status"><b>Mouse:</b> Raw input: on</div>
         <div class="help"><b>Firefox + display scaling / zoom:</b> mouse sensitivity is corrected to match Chrome at any zoom, but Firefox rounds movement to whole CSS pixels, so very slow fine aim needs zoom = 100 &divide; scale % (200% scaling &rarr; 50% zoom, 150% &rarr; 67%).</div>
         <div class="help"><b>Crouch:</b> <b>C</b> or <b>Left Ctrl</b>. Holding Ctrl while pressing W triggers the browser's <b>Ctrl+W</b> close-tab shortcut: in fullscreen Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt. Crouch with C to avoid it.</div>
       </div>
@@ -729,28 +730,106 @@
       });
 
       // Pointer lock is only ever requested synchronously inside a DOM user gesture (click / keydown):
-      // Firefox and Waterfox reject requests made later from the WASM main loop. No Chrome-only options
-      // (unadjustedMovement) are passed, so the same call works everywhere.
+      // Firefox and Waterfox reject requests made later from the WASM main loop.
       function wantsPointerLock() {
         return started && !uiOpen && !touchMode;
       }
 
-      function requestCanvasPointerLock() {
-        if (!canvas || document.pointerLockElement === canvas || !canvas.requestPointerLock) return;
-        try {
-          focusCanvas();
-          const p = canvas.requestPointerLock();
-          if (p && typeof p.catch === 'function') {
-            p.catch(function () {});
-          }
-        } catch (_) {}
+      const isGecko = /\bFirefox\//.test(navigator.userAgent); // also Waterfox / LibreWolf
+
+      // Raw mouse input: Chromium's unadjustedMovement lock reports raw sensor counts (no OS pointer
+      // acceleration), the same counts the desktop exe reads through SDL raw input, so cm/360 matches the
+      // exe at any page zoom / display scale. Gecko has no such option and is never sent one: Firefox keeps
+      // its plain requestPointerLock() and the devicePixelRatio scaling below.
+      // rawMouse: 'try' until a raw lock resolves ('on') or the browser / OS rejects the option ('off').
+      let rawMouse = isGecko ? 'off' : 'try';
+      let rawLockPending = false;
+      let suppressLockErrorUntil = 0;
+
+      function updateMouseInputStatus() {
+        const el = document.getElementById('mouse-input-status');
+        if (!el) return;
+        if (isGecko) {
+          el.innerHTML = '<b>Mouse:</b> Firefox uses your OS mouse settings: turn off <b>Enhance pointer precision</b> ' +
+            '(Windows) or use a <b>flat</b> acceleration profile (Linux) for exe-like aim.';
+        } else if (rawMouse === 'off') {
+          el.innerHTML = '<b>Mouse:</b> Raw input: off (not supported by this browser / OS), so your OS pointer ' +
+            'acceleration applies: turn off <b>Enhance pointer precision</b> (Windows) for exe-like aim.';
+        } else {
+          el.innerHTML = '<b>Mouse:</b> Raw input: on';
+        }
       }
 
+      function requestPlainPointerLock() {
+        const p = canvas.requestPointerLock();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function () {});
+        }
+      }
+
+      function onRawLockRejected(err) {
+        rawLockPending = false;
+        const unsupported = !!err && err.name === 'NotSupportedError';
+        if (!unsupported) {
+          // Not about the option (exited too recently, no gesture, lock disabled): pointerlockerror may
+          // already have been swallowed for this request, so report it here.
+          if (wantsPointerLock() && document.pointerLockElement !== canvas) {
+            showToast('Mouse capture refused. Click the game view to retry.', 4200);
+          }
+          return;
+        }
+        rawMouse = 'off';
+        updateMouseInputStatus();
+        if (!wantsPointerLock() || document.pointerLockElement === canvas) return;
+        // Same gesture if its transient activation is still live; otherwise the "Click to capture mouse"
+        // hint (shown whenever gameplay runs unlocked) makes the next click take the plain path.
+        const ua = navigator.userActivation;
+        if (!ua || ua.isActive) {
+          suppressLockErrorUntil = performance.now() + 500;
+          try { requestPlainPointerLock(); } catch (_) {}
+        }
+        updateOverlays();
+      }
+
+      function requestCanvasPointerLock() {
+        if (!canvas || document.pointerLockElement === canvas || !canvas.requestPointerLock) return;
+        try { focusCanvas(); } catch (_) {}
+        if (rawMouse !== 'off') {
+          let p;
+          try {
+            p = canvas.requestPointerLock({ unadjustedMovement: true });
+          } catch (err) {
+            // Synchronous throw: the option itself was refused; retry plain inside this same gesture.
+            rawMouse = 'off';
+            updateMouseInputStatus();
+            try { requestPlainPointerLock(); } catch (_) {}
+            return;
+          }
+          if (p && typeof p.then === 'function') {
+            rawLockPending = true;
+            suppressLockErrorUntil = performance.now() + 500;
+            p.then(function () {
+              rawLockPending = false;
+              if (rawMouse !== 'on') { rawMouse = 'on'; updateMouseInputStatus(); }
+            }, onRawLockRejected);
+          } else {
+            // Pre-promise pointer lock API: the options object is ignored and a plain lock was requested.
+            rawMouse = 'off';
+            updateMouseInputStatus();
+          }
+          return;
+        }
+        try { requestPlainPointerLock(); } catch (_) {}
+      }
+      // The WASM side (Tab closing the Tuning Panel inside a keydown gesture) locks through this too.
+      window.sbRequestCanvasPointerLock = requestCanvasPointerLock;
+      updateMouseInputStatus();
+
       // Firefox reports MouseEvent.movementX/Y in integer CSS pixels, so page zoom / display scaling changes
-      // sensitivity; Chromium reports (roughly) device pixels. Scale Gecko motion by the live devicePixelRatio
-      // so sensitivity matches Chrome at any zoom. Sub-CSS-pixel motion is still rounded away by Firefox
-      // before the page sees it, so slow fine aim needs devicePixelRatio 1: tell the player once.
-      const isGecko = /\bFirefox\//.test(navigator.userAgent); // also Waterfox / LibreWolf
+      // sensitivity; Chromium reports device pixels (raw counts with unadjustedMovement), independent of zoom.
+      // Scale Gecko motion by the live devicePixelRatio so sensitivity matches Chrome at any zoom. Sub-CSS-pixel
+      // motion is still rounded away by Firefox before the page sees it, so slow fine aim needs
+      // devicePixelRatio 1: tell the player once.
       let motionScaleSent = 0;
       function syncMouseMotionScale() {
         const s = isGecko ? (window.devicePixelRatio || 1) : 1;
@@ -795,6 +874,9 @@
       document.addEventListener('pointerlockchange', syncPointerLockFromDom);
       document.addEventListener('pointerlockerror', function () {
         syncPointerLockFromDom();
+        // A raw (unadjustedMovement) request in flight or its in-gesture plain retry: the promise handler
+        // decides whether to retry or report, so no toast here.
+        if (rawLockPending || performance.now() < suppressLockErrorUntil) return;
         if (wantsPointerLock()) {
           showToast('Mouse capture refused. Click the game view to retry (Firefox/Waterfox: full-screen-api.pointer-lock.enabled must be true).', 4200);
         }

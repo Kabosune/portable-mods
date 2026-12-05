@@ -347,6 +347,11 @@ struct MainLoopState {
     void request_web_pointer_lock() {
         EM_ASM({
             try {
+                // shell.html's version asks for raw (unadjustedMovement) input where supported.
+                if (typeof window.sbRequestCanvasPointerLock === 'function') {
+                    window.sbRequestCanvasPointerLock();
+                    return;
+                }
                 var c = (typeof Module !== 'undefined' && Module.canvas)
                     ? Module.canvas
                     : document.getElementById('canvas');
