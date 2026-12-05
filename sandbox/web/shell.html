@@ -307,6 +307,11 @@
     #lock-hint.visible {
       display: block;
     }
+
+    .controls-summary .help {
+      opacity: 0.8;
+      font-size: 0.9em;
+    }
   </style>
 </head>
 <body>
@@ -328,6 +333,8 @@
         <div><b>Desktop:</b> Click to lock mouse &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
         <div><b>Mobile:</b> Landscape touch controls + Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
         <div><b>Controller:</b> Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
+        <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead).</div>
+        <div class="help"><b>Ctrl+W</b> closes the tab in a normal window (browsers don't let pages block it): crouch with <b>C</b>. In fullscreen, Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt.</div>
       </div>
 
       <div class="btn-row">
@@ -348,7 +355,7 @@
   </div>
 
   <div id="web-toast"></div>
-  <div id="lock-hint">Click anywhere to resume mouse aim &bull; Tab / Esc: Tuning Panel</div>
+  <div id="lock-hint">Click to capture mouse &bull; Tab / Esc: Tuning Panel</div>
 
   <script src="webhid_controller.js"></script>
   <script>
@@ -372,8 +379,12 @@
       const webToast = document.getElementById('web-toast');
       const lockHint = document.getElementById('lock-hint');
 
-      const isTouchDevice = (navigator.maxTouchPoints > 0) ||
-        (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      // Touch-first device: primary pointer is coarse, or touch with no fine pointer at all. Touchscreen
+      // laptops / Steam Deck desktop report maxTouchPoints > 0 but keep a mouse/trackpad: they get desktop
+      // mode (pointer lock) rather than touch controls.
+      const mq = function (q) { return !!(window.matchMedia && window.matchMedia(q).matches); };
+      const isTouchDevice = mq('(pointer: coarse)') ||
+        (navigator.maxTouchPoints > 0 && !mq('(any-pointer: fine)'));
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       const needsIOSMotionPerm = typeof DeviceMotionEvent !== 'undefined' &&
@@ -716,6 +727,13 @@
         updateOverlays();
       });
 
+      // Pointer lock is only ever requested synchronously inside a DOM user gesture (click / keydown):
+      // Firefox and Waterfox reject requests made later from the WASM main loop. No Chrome-only options
+      // (unadjustedMovement) are passed, so the same call works everywhere.
+      function wantsPointerLock() {
+        return started && !uiOpen && !touchMode;
+      }
+
       function requestCanvasPointerLock() {
         if (!canvas || document.pointerLockElement === canvas || !canvas.requestPointerLock) return;
         try {
@@ -736,7 +754,63 @@
       }
 
       document.addEventListener('pointerlockchange', syncPointerLockFromDom);
-      document.addEventListener('pointerlockerror', syncPointerLockFromDom);
+      document.addEventListener('pointerlockerror', function () {
+        syncPointerLockFromDom();
+        if (wantsPointerLock()) {
+          showToast('Mouse capture refused. Click the game view to retry (Firefox/Waterfox: full-screen-api.pointer-lock.enabled must be true).', 4200);
+        }
+      });
+
+      // Capture-phase keydown runs before SDL's window listener.
+      window.addEventListener('keydown', function (ev) {
+        if (!started) return;
+        // Tab toggles the Tuning Panel here, inside the gesture, so closing it can re-lock the mouse in
+        // Firefox; SDL never sees it (no double toggle, no browser focus change).
+        if (ev.code === 'Tab' && !ev.altKey && !ev.ctrlKey && !ev.metaKey) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          if (!ev.repeat && window.Module && window.Module._sb_web_toggle_menu) {
+            window.Module._sb_web_toggle_menu();
+          }
+          return;
+        }
+        // Ctrl+W/T/N/Q only reach the page in fullscreen with Keyboard Lock (Chromium); swallow them there.
+        if ((ev.ctrlKey || ev.metaKey) && /^Key[WTNQ]$/.test(ev.code)) {
+          ev.preventDefault();
+        }
+        if (wantsPointerLock() && document.pointerLockElement !== canvas && ev.code !== 'Escape' && !ev.repeat) {
+          requestCanvasPointerLock();
+        }
+      }, true);
+
+      // Keyboard Lock API (Chromium, fullscreen only): Ctrl+W etc. go to the game instead of closing the tab.
+      function syncKeyboardLock() {
+        const kb = navigator.keyboard;
+        if (!kb || typeof kb.lock !== 'function') return;
+        try {
+          if (isFullscreenActive() && started && !touchMode) {
+            const p = kb.lock(['KeyW', 'KeyT', 'KeyN', 'KeyQ']);
+            if (p && typeof p.catch === 'function') p.catch(function () {});
+          } else {
+            kb.unlock();
+          }
+        } catch (_) {}
+      }
+
+      // Fallback everywhere else: confirm before leaving while playing (an accidental Ctrl+W asks first).
+      window.addEventListener('beforeunload', function (ev) {
+        if (!started || touchMode) return;
+        ev.preventDefault();
+        ev.returnValue = '';
+      });
+
+      window.addEventListener('gamepadconnected', function (ev) {
+        const gp = ev.gamepad;
+        if (!gp) return;
+        const name = String(gp.id || 'Controller').slice(0, 48);
+        showToast('Controller connected: ' + name +
+          (gp.mapping === 'standard' ? '' : ' (non-standard layout, auto-mapped)'), 3200);
+      });
 
       // Click-to-relock directly inside the DOM user gesture after Alt+Tab / Esc / blur
       canvas.addEventListener('mousedown', function (ev) {
@@ -782,6 +856,7 @@
         });
       }
       function onFsChange() {
+        syncKeyboardLock();
         updateFullscreenLabels();
         scheduleCanvasSync(true);
         if (started && !uiOpen) {

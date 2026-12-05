@@ -437,6 +437,28 @@ struct MainLoopState {
 #endif
     }
 
+    // Tab / Esc / Back: close the topmost popup or toggle the Tuning Panel; re-capture the mouse when all closed
+    void toggle_menu(bool allow_web_request) {
+        if (app.touch_editor.active) {
+            app.exit_touch_layout_editor(false);
+        } else if (app.fpv.overlay_is_open()) {
+            app.fpv.set_overlay_open(false);
+        } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open || app.duel_summary_open)) {
+            app.adv_report_open = false;
+            app.adv_trends_open = false;
+            app.duel_summary_open = false;
+        } else {
+            app.ui_open = !app.ui_open;
+            if (app.ui_open) app.fpv.release_all_keys();
+        }
+        const bool closed_all = !is_any_ui_open();
+        if (closed_all) {
+            app.controller_ui_focus = false;
+        }
+        sync_mouse_capture(closed_all && allow_web_request);
+        sync_imgui_gamepad();
+    }
+
     void sync_imgui_gamepad() {
         ImGuiIO& io = ImGui::GetIO();
         const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
@@ -729,7 +751,10 @@ struct MainLoopState {
                 }
                 web_pointer_locked = query_web_pointer_locked();
                 if (web_started && !any_imgui_open && !app.fpv_mode && !app.touch_controls_enabled && !web_pointer_locked) {
-                    sync_mouse_capture(true);
+                    // Swallow the capture click. The lock itself is requested by shell.html's canvas mousedown
+                    // handler: Firefox only grants requestPointerLock() synchronously inside the DOM gesture,
+                    // and this SDL event is processed a frame later.
+                    sync_mouse_capture(false);
                     continue;
                 }
             }
@@ -816,24 +841,10 @@ struct MainLoopState {
 
                 // Tab (without Alt), Esc, or Android Back button toggles our Tuning Panel (or exits Touch Layout Editor / popups first)
                 if ((key == SDLK_TAB && (e.key.mod & SDL_KMOD_ALT) == 0) || key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
-                    if (app.touch_editor.active) {
-                        app.exit_touch_layout_editor(false);
-                    } else if (app.fpv.overlay_is_open()) {
-                        app.fpv.set_overlay_open(false);
-                    } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open || app.duel_summary_open)) {
-                        app.adv_report_open = false;
-                        app.adv_trends_open = false;
-                        app.duel_summary_open = false;
-                    } else {
-                        app.ui_open = !app.ui_open;
-                        if (app.ui_open) app.fpv.release_all_keys();
-                    }
-                    const bool closed_all = !app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.touch_editor.active;
-                    if (closed_all) {
-                        app.controller_ui_focus = false;
-                    }
-                    sync_mouse_capture(closed_all);
-                    sync_imgui_gamepad();
+                    // Web: Tab arrives via _sb_web_toggle_menu from shell.html (inside the DOM gesture). Esc lands here
+                    // a frame later; the lock request then only succeeds with recent user activation, otherwise
+                    // pointerlockerror shows the "Click to capture mouse" hint.
+                    toggle_menu(true);
                     continue;
                 }
 
@@ -1156,20 +1167,8 @@ EMSCRIPTEN_KEEPALIVE void sb_web_toggle_menu(void) {
     if (!g_web_state) return;
     g_web_state->web_started = true;
     g_web_state->app.resume_audio_on_gesture();
-    if (g_web_state->app.touch_editor.active) {
-        g_web_state->app.exit_touch_layout_editor(false);
-    } else if (!g_web_state->app.ui_open &&
-        (g_web_state->app.adv_report_open || g_web_state->app.adv_trends_open || g_web_state->app.duel_summary_open)) {
-        g_web_state->app.adv_report_open   = false;
-        g_web_state->app.adv_trends_open   = false;
-        g_web_state->app.duel_summary_open = false;
-    } else {
-        g_web_state->app.ui_open = !g_web_state->app.ui_open;
-    }
-    const bool closed_all = !g_web_state->app.ui_open && !g_web_state->app.adv_report_open &&
-                            !g_web_state->app.adv_trends_open && !g_web_state->app.duel_summary_open &&
-                            !g_web_state->app.touch_editor.active;
-    g_web_state->sync_mouse_capture(closed_all);
+    // Called synchronously from shell.html's Tab keydown, so the pointer-lock request is inside the gesture.
+    g_web_state->toggle_menu(true);
     g_web_state->notify_web_ui_state();
 }
 

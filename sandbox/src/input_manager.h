@@ -144,13 +144,25 @@ public:
 
 private:
     void try_open_gamepad(SDL_JoystickID id);
-    void close_gamepad();
+    void activate_gamepad(SDL_Gamepad* gp, SDL_JoystickID id);
+    // Clears active-pad state; closes the handle unless it is being moved to standby
+    void release_active_gamepad(bool close_handle);
+    void close_gamepad() { release_active_gamepad(true); }
+    // Swap a standby pad in as the active one (the previous active pad goes to standby)
+    void promote_standby(int slot);
+    int  standby_slot(SDL_JoystickID id) const;
     void scan_existing_gamepads();
     void open_device_sensors();
     void close_device_sensors();
 
     SDL_Gamepad*     gamepad_      = nullptr;
     SDL_JoystickID   gamepad_id_   = 0;
+    // Other connected pads, kept open so the pad the player actually uses becomes active. Browsers
+    // (Firefox especially) and Steam Input often expose several devices for one controller, e.g. a
+    // Steam Virtual Gamepad plus the raw Steam Controller; the first one enumerated may be the idle one.
+    static constexpr int kMaxStandbyPads = 4;
+    SDL_Gamepad*     standby_[kMaxStandbyPads]    = {};
+    SDL_JoystickID   standby_id_[kMaxStandbyPads] = {};
     std::string      gamepad_name_;
     bool             has_gyro_     = false;
     bool             has_accel_    = false;

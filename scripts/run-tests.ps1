@@ -124,6 +124,14 @@ $tests = @(
             (Join-Path $RepoRoot 'sandbox\tests\test_brush_stroke.c')
         )
         Include = (Join-Path $RepoRoot 'sandbox\src')
+    },
+    @{
+        Name    = 'test_web_pad_layout'
+        Sources = @(
+            (Join-Path $RepoRoot 'sandbox\src\web_pad_layout.c'),
+            (Join-Path $RepoRoot 'sandbox\tests\test_web_pad_layout.c')
+        )
+        Include = (Join-Path $RepoRoot 'sandbox\src')
     }
 )
 

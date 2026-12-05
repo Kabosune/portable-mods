@@ -216,6 +216,7 @@ add_library(sandbox_sim STATIC
   src/sandbox_settings.cpp
   src/touch_input_adapter.cpp
   src/brush_stroke.c
+  src/web_pad_layout.c
 )
 target_include_directories(sandbox_sim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(sandbox_sim PUBLIC

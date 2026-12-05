@@ -1,5 +1,6 @@
 #include "input_manager.h"
 #include "math_types.h"
+#include "web_pad_layout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,11 @@ void InputManager::init() {
 void InputManager::shutdown() {
     close_device_sensors();
     close_gamepad();
+    for (int i = 0; i < kMaxStandbyPads; ++i) {
+        if (standby_[i]) SDL_CloseGamepad(standby_[i]);
+        standby_[i]    = nullptr;
+        standby_id_[i] = 0;
+    }
 }
 
 void InputManager::open_device_sensors() {
@@ -206,18 +212,72 @@ void InputManager::scan_existing_gamepads() {
     SDL_JoystickID* ids = SDL_GetGamepads(&count);
     if (!ids) return;
     for (int i = 0; i < count; ++i) {
-        if (!gamepad_) {
-            try_open_gamepad(ids[i]);
-        }
+        try_open_gamepad(ids[i]);
     }
     SDL_free(ids);
 }
 
-void InputManager::try_open_gamepad(SDL_JoystickID id) {
-    if (gamepad_ || gamepads_disabled) return;
-    SDL_Gamepad* gp = SDL_OpenGamepad(id);
-    if (!gp) return;
+// Browser pads reported with Gamepad API mapping != "standard" (common in Firefox/Waterfox) otherwise get
+// SDL's generic default mapping (sticks on a0..a3), which misreads raw HID / joydev axis orders.
+static SDL_Gamepad* open_gamepad_with_layout_fallback(SDL_JoystickID id) {
+#if defined(__EMSCRIPTEN__)
+    const SDL_GUID guid = SDL_GetJoystickGUIDForID(id);
+    if (!(guid.data[15] & WPL_GUID_STANDARD_BIT)) {
+        if (SDL_Joystick* js = SDL_OpenJoystick(id)) {
+            const wpl_pad_t pad = {guid.data[15], SDL_GetJoystickVendor(js), SDL_GetJoystickProduct(js),
+                                   SDL_GetNumJoystickAxes(js), SDL_GetNumJoystickButtons(js)};
+            char mapping[512];
+            const wpl_layout_t layout = wpl_build_mapping(&pad, SDL_GetJoystickName(js), mapping, sizeof(mapping));
+            if (layout != WPL_LAYOUT_DEFAULT) SDL_SetGamepadMapping(id, mapping);
+            SDL_Log("[input] Non-standard browser pad %04x:%04x (%d axes, %d buttons) -> %s layout",
+                    pad.vendor, pad.product, pad.num_axes, pad.num_buttons, wpl_layout_name(layout));
+            SDL_Gamepad* gp = SDL_OpenGamepad(id);
+            SDL_CloseJoystick(js);
+            return gp;
+        }
+    }
+#endif
+    return SDL_OpenGamepad(id);
+}
 
+int InputManager::standby_slot(SDL_JoystickID id) const {
+    for (int i = 0; i < kMaxStandbyPads; ++i) {
+        if (standby_[i] && standby_id_[i] == id) return i;
+    }
+    return -1;
+}
+
+void InputManager::try_open_gamepad(SDL_JoystickID id) {
+    if (gamepads_disabled || id == 0) return;
+    if ((gamepad_ && id == gamepad_id_) || standby_slot(id) >= 0) return;
+    SDL_Gamepad* gp = open_gamepad_with_layout_fallback(id);
+    if (!gp) return;
+    if (!gamepad_) {
+        activate_gamepad(gp, id);
+        return;
+    }
+    for (int i = 0; i < kMaxStandbyPads; ++i) {
+        if (!standby_[i]) {
+            standby_[i]    = gp;
+            standby_id_[i] = id;
+            SDL_Log("[input] Extra gamepad on standby: %s (press a button on it to switch)", SDL_GetGamepadName(gp));
+            return;
+        }
+    }
+    SDL_CloseGamepad(gp);
+}
+
+void InputManager::promote_standby(int slot) {
+    if (slot < 0 || slot >= kMaxStandbyPads || !standby_[slot]) return;
+    SDL_Gamepad*         next    = standby_[slot];
+    const SDL_JoystickID next_id = standby_id_[slot];
+    standby_[slot]    = gamepad_;
+    standby_id_[slot] = gamepad_ ? gamepad_id_ : 0;
+    release_active_gamepad(false);
+    activate_gamepad(next, next_id);
+}
+
+void InputManager::activate_gamepad(SDL_Gamepad* gp, SDL_JoystickID id) {
     gamepad_    = gp;
     gamepad_id_ = id;
     const char* name = SDL_GetGamepadName(gp);
@@ -248,10 +308,10 @@ void InputManager::try_open_gamepad(SDL_JoystickID id) {
             gamepad_name_.c_str(), has_gyro_ ? "yes" : "no", has_accel_ ? "yes" : "no", pads);
 }
 
-void InputManager::close_gamepad() {
+void InputManager::release_active_gamepad(bool close_handle) {
     if (gamepad_) {
-        SDL_Log("[input] Gamepad disconnected: %s", gamepad_name_.c_str());
-        SDL_CloseGamepad(gamepad_);
+        SDL_Log("[input] Gamepad %s: %s", close_handle ? "disconnected" : "on standby", gamepad_name_.c_str());
+        if (close_handle) SDL_CloseGamepad(gamepad_);
         gamepad_    = nullptr;
         gamepad_id_ = 0;
         gamepad_name_.clear();
@@ -319,7 +379,24 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
     case SDL_EVENT_GAMEPAD_REMOVED:
         if (gamepad_ && e.gdevice.which == gamepad_id_) {
             close_gamepad();
+            for (int i = 0; i < kMaxStandbyPads && !gamepad_; ++i) {
+                if (standby_[i]) promote_standby(i); // standby slot ends up empty (active was null)
+            }
             scan_existing_gamepads();
+        } else if (const int slot = standby_slot(e.gdevice.which); slot >= 0) {
+            SDL_CloseGamepad(standby_[slot]);
+            standby_[slot]    = nullptr;
+            standby_id_[slot] = 0;
+        }
+        break;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        if (gamepad_ && e.gbutton.which != gamepad_id_) promote_standby(standby_slot(e.gbutton.which));
+        break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        // Only deliberate stick deflection switches pads (triggers may rest at an extreme on raw layouts)
+        if (gamepad_ && e.gaxis.which != gamepad_id_ && e.gaxis.axis <= SDL_GAMEPAD_AXIS_RIGHTY &&
+            (e.gaxis.value > 24000 || e.gaxis.value < -24000)) {
+            promote_standby(standby_slot(e.gaxis.which));
         }
         break;
     case SDL_EVENT_MOUSE_MOTION:
@@ -403,10 +480,13 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     float move_fwd = 0.0f;
     float move_rgt = 0.0f;
     if (allow_kbm && keys) {
-        if (keys[SDL_SCANCODE_W]) move_fwd += 1.0f;
-        if (keys[SDL_SCANCODE_S]) move_fwd -= 1.0f;
-        if (keys[SDL_SCANCODE_D]) move_rgt += 1.0f;
-        if (keys[SDL_SCANCODE_A]) move_rgt -= 1.0f;
+        // Arrow keys too: Steam Input's Desktop layout (used when the browser has no Gamepad layout) sends them
+        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])    move_fwd += 1.0f;
+        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])  move_fwd -= 1.0f;
+        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) move_rgt += 1.0f;
+        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])  move_rgt -= 1.0f;
+        move_fwd = std::clamp(move_fwd, -1.0f, 1.0f);
+        move_rgt = std::clamp(move_rgt, -1.0f, 1.0f);
     }
 
     bool jump_now   = allow_kbm && keys && keys[SDL_SCANCODE_SPACE];
