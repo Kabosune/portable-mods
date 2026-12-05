@@ -1170,6 +1170,20 @@ EMSCRIPTEN_KEEPALIVE const char* sb_web_controller_report(void) {
     return report.c_str();
 }
 
+// Steam Input Desktop-layout hint (detection lives in shell.html). op 0: 1 if the player dismissed it
+// before (persisted setting); op 1: detected this session (Controller section shows the fix); op 2: the
+// player dismissed it (saved right away so it never nags again).
+EMSCRIPTEN_KEEPALIVE int sb_web_steam_desktop_hint(int op) {
+    if (!g_web_state) return 0;
+    auto& app = g_web_state->app;
+    if (op == 1) app.steam_desktop_suspected = true;
+    if (op == 2 && !app.steam_desktop_hint_dismissed) {
+        app.steam_desktop_hint_dismissed = true;
+        app.flush_settings_autosave();
+    }
+    return app.steam_desktop_hint_dismissed ? 1 : 0;
+}
+
 EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
     if (!g_web_state) return;
     const bool loaded = g_web_state->app.reload_persistent_data();

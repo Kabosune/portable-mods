@@ -46,6 +46,7 @@ struct SandboxSettings {
     float mouse_dpi             = 800.0f;
     bool  mouse_invert_y        = false;
     bool  swap_sticks           = false; // controller: left stick looks, right stick moves (fallback for odd browser layouts)
+    bool  steam_desktop_hint_dismissed = false; // web: player dismissed the "Steam Input looks set to Desktop" hint
     bool  show_hud             = true;
     bool  ads_toggle_mode      = false;
 

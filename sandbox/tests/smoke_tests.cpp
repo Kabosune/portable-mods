@@ -1113,6 +1113,12 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
         sb::SandboxSettings swd{};
         CHECK(sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(sw), swd) && swd.swap_sticks,
               "Swap sticks round-trips through INI");
+        sb::SandboxSettings hd{};
+        CHECK(!hd.steam_desktop_hint_dismissed, "Steam Desktop-layout hint starts not dismissed");
+        hd.steam_desktop_hint_dismissed = true;
+        sb::SandboxSettings hdd{};
+        CHECK(sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(hd), hdd) && hdd.steam_desktop_hint_dismissed,
+              "Steam Desktop-layout hint dismissal round-trips through INI");
 
         // Pre-existing sandbox_settings.ini files have no wa_gyro_vertical key -> new 75% default applies
         sb::SandboxSettings legacy{};
@@ -1440,6 +1446,13 @@ static void test_android_gles3_shaders_sensors_and_touch() {
     }
 
     // 3. Real mods/touch-controls-backed TouchInputAdapter
+    // Utility pills (Reset / FPV-FPS Mode / Menu): the Mode pill only exists in SANDBOX_WITH_FPV builds,
+    // so FPV-off builds (web, CI, plain native configs) have Reset + Menu only.
+#if !defined(SB_WITH_FPV) || SB_WITH_FPV
+    constexpr int kUtilityPills = 3;
+#else
+    constexpr int kUtilityPills = 2;
+#endif
     auto find_btn = [](const sb::TouchInputAdapter& t, tc_action_t a, int nth = 0) -> int {
         for (int i = 0; i < t.ctx().eff.num_buttons; ++i) {
             if (t.ctx().eff.buttons[i].action == a && nth-- == 0) return i;
@@ -1457,7 +1470,7 @@ static void test_android_gles3_shaders_sensors_and_touch() {
         hi.set_controls_scale(0.7f);
         bool all_big = true;
         int pills = 0;
-        float pill_px[3] = {0, 0, 0}, pill_rx[3] = {0, 0, 0};
+        float pill_px[3] = {0, 0, 0}, pill_rx[3] = {0, 0, 0}; // sized for the FPV build's 3 pills
         for (int mode = 0; mode < 2; ++mode) {
             hi.set_fpv_mode(mode == 1);
             tc_draw_list_t dl{};
@@ -1466,14 +1479,14 @@ static void test_android_gles3_shaders_sensors_and_touch() {
                 const tc_draw_item_t& it = dl.items[i];
                 if (it.kind != TC_DRAW_BUTTON) continue;
                 if (std::min(it.prx, it.pry) * 2.0f < 48.0f * 2.75f - 0.5f) all_big = false;
-                if (mode == 0 && sb::TouchInputAdapter::is_utility_action(it.action) && pills < 3) {
+                if (mode == 0 && sb::TouchInputAdapter::is_utility_action(it.action) && pills < kUtilityPills) {
                     pill_px[pills] = it.px;
                     pill_rx[pills] = it.prx;
                     pills++;
                 }
             }
         }
-        bool no_overlap = pills == 3;
+        bool no_overlap = pills == kUtilityPills;
         for (int a = 0; a < pills; ++a)
             for (int b = a + 1; b < pills; ++b)
                 if (std::fabs(pill_px[a] - pill_px[b]) < pill_rx[a] + pill_rx[b]) no_overlap = false;
@@ -1648,7 +1661,7 @@ static void test_android_gles3_shaders_sensors_and_touch() {
         const sb::TouchFrameOutput g1 = t.sample_and_consume(1.0f / 60.0f);
         tc_draw_list_t ui_dl{};
         t.build_draw_list(&ui_dl);
-        bool only_pills = ui_dl.count == 3;
+        bool only_pills = ui_dl.count == kUtilityPills;
         for (int i = 0; i < ui_dl.count; ++i)
             if (!sb::TouchInputAdapter::is_utility_action(ui_dl.items[i].action)) only_pills = false;
         CHECK(stick_blocked && look_blocked && menu_ok && g1.toggle_menu_pressed && only_pills &&

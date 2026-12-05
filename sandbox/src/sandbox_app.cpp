@@ -650,6 +650,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.mouse_dpi                = mouse_dpi;
     s.mouse_invert_y           = mouse_invert_y;
     s.swap_sticks              = input.swap_sticks;
+    s.steam_desktop_hint_dismissed = steam_desktop_hint_dismissed;
     s.show_hud                 = show_hud;
     s.ads_toggle_mode          = ads_toggle_mode;
     s.controller_bypasses_menu = controller_bypasses_menu;
@@ -825,6 +826,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     mouse_dpi                = std::clamp(s.mouse_dpi, 50.0f, 32000.0f);
     mouse_invert_y           = s.mouse_invert_y;
     input.swap_sticks        = s.swap_sticks;
+    steam_desktop_hint_dismissed = s.steam_desktop_hint_dismissed;
     show_hud                 = s.show_hud;
     ads_toggle_mode          = s.ads_toggle_mode;
     controller_bypasses_menu = s.controller_bypasses_menu;

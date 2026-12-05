@@ -67,6 +67,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "[controls]\n";
     oss << "controller_bypasses_menu=" << (s.controller_bypasses_menu ? 1 : 0) << "\n";
     oss << "swap_sticks=" << (s.swap_sticks ? 1 : 0) << "\n";
+    oss << "steam_desktop_hint_dismissed=" << (s.steam_desktop_hint_dismissed ? 1 : 0) << "\n";
     oss << "touch_fps_preset=" << s.touch_fps_preset << "\n";
     oss << "touch_look_sens=" << s.touch_look_sens << "\n";
     oss << "touch_scale=" << s.touch_scale << "\n";
@@ -409,6 +410,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "mouse_ads_mult")            { (void)val; parsed_keys++; /* legacy key ignored */ }
         else if (key == "mouse_invert_y")            { s.mouse_invert_y = parse_bool(val, s.mouse_invert_y); parsed_keys++; }
         else if (key == "swap_sticks")               { s.swap_sticks = parse_bool(val, s.swap_sticks); parsed_keys++; }
+        else if (key == "steam_desktop_hint_dismissed") { s.steam_desktop_hint_dismissed = parse_bool(val, s.steam_desktop_hint_dismissed); parsed_keys++; }
         else if (key == "weapon_selected")           { s.weapon_selected = parse_int(val, s.weapon_selected, 0, kWeaponCount - 1); parsed_keys++; }
         else if (key == "settings_rev")              { settings_rev = parse_int(val, 1, 1, 1000); }
         else if (parse_weapon_key(key, val, s))      { parsed_keys++; }

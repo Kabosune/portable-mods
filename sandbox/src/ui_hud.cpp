@@ -1912,6 +1912,15 @@ static void draw_controller_section(SandboxApp& app) {
     ImGui::Text("Active: %s", app.input.has_gamepad() ? app.input.gamepad_name().c_str() : "none");
     ImGui::Checkbox("Swap sticks (left stick looks, right stick moves)", &app.input.swap_sticks);
     ImGui::TextDisabled("Use if the browser / Steam Input reports the sticks the wrong way round.");
+    ImGui::PushTextWrapPos(0.0f);
+    if (app.steam_desktop_suspected) {
+        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f),
+                           "Steam Input looks set to Desktop. Switch this browser to a Gamepad layout in Steam.");
+    } else {
+        ImGui::TextDisabled("Steam Controller / Deck stick turning the camera? Steam Input is on the Desktop "
+                            "layout: switch this browser to a Gamepad layout in Steam.");
+    }
+    ImGui::PopTextWrapPos();
     if (ImGui::TreeNode("Controller diagnostics")) {
         ImGui::TextDisabled("What the browser / OS sends for each pad. Move a stick or press a button to see it.");
         const std::string report = app.input.controller_report();

@@ -321,6 +321,9 @@ struct SandboxApp {
     // (debounced) after a slider / edit is released while it is open, so changes survive a refresh
     // without pressing Save Settings. Off for scripted runs (smoke tests, CLI overrides).
     bool            settings_autosave = false;
+    // Web: Steam Input Desktop-layout hint (shell.html detects it; dismissal persists in settings).
+    bool            steam_desktop_hint_dismissed = false;
+    bool            steam_desktop_suspected      = false; // this session only, shown under Controller
     void            reset_settings_autosave();        // current values count as saved
     void            tick_settings_autosave(bool ui_item_active); // once per frame, after the UI pass
     bool            flush_settings_autosave();        // write now if anything changed (menu close / background)

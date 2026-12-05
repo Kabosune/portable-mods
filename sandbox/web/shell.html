@@ -287,6 +287,39 @@
       display: block;
     }
 
+    #steam-hint {
+      position: fixed;
+      left: 50%;
+      top: max(96px, calc(env(safe-area-inset-top) + 88px));
+      transform: translateX(-50%);
+      z-index: 19;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      max-width: min(92vw, 480px);
+      padding: 8px 8px 8px 14px;
+      border-radius: 12px;
+      background: rgba(40, 30, 8, 0.94);
+      border: 1px solid rgba(250, 204, 21, 0.55);
+      font-size: 0.8rem;
+      color: #fef3c7;
+    }
+
+    #steam-hint.visible {
+      display: flex;
+    }
+
+    #steam-hint button {
+      flex: none;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 204, 21, 0.55);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+
     #lock-hint {
       position: fixed;
       left: 50%;
@@ -357,6 +390,10 @@
   </div>
 
   <div id="web-toast"></div>
+  <div id="steam-hint" role="status">
+    <span>Steam Input looks set to Desktop. Switch this browser to a Gamepad layout in Steam.</span>
+    <button id="steam-hint-close" type="button" title="Don't show this again">Got it</button>
+  </div>
   <div id="lock-hint">Click to capture mouse &bull; Tab / Esc: Tuning Panel</div>
 
   <script src="webhid_controller.js"></script>
@@ -937,6 +974,85 @@
         const name = String(gp.id || 'Controller').slice(0, 48);
         showToast('Controller connected: ' + name +
           (gp.mapping === 'standard' ? '' : ' (non-standard layout, auto-mapped)'), 3200);
+      });
+
+      // Steam Input Desktop-layout hint. With the Desktop layout Steam turns a Steam Controller / Deck stick
+      // into mouse motion (camera turns) or arrow keys while the browser's Valve pad stays silent. Heuristic,
+      // all of which must hold before the hint shows (once per page load; "Got it" persists in settings):
+      //  - navigator.getGamepads() lists a Valve pad (id contains vendor 28de), polled every 250 ms while armed;
+      //  - that pad has sent nothing this page load: no button > 0.5, no axis beyond 0.3. As soon as it does, a
+      //    Gamepad layout is working and detection stops for good (no polling either);
+      //  - mouse motion with no mouse button held, and/or arrow keys, keeps arriving (gaps < 300 ms) for 1.5 s;
+      //  - no mouse button, wheel or other key in that run or the 2 s before it. A mouse + keyboard player clicks,
+      //    scrolls and presses WASD while moving the mouse; the Desktop layout's stick sends motion / arrows only.
+      // Not shown in touch mode or once dismissed.
+      const steamHint = document.getElementById('steam-hint');
+      const steamHintClose = document.getElementById('steam-hint-close');
+      const STEAM_HINT_RUN_MS = 1500, STEAM_HINT_GAP_MS = 300, STEAM_HINT_QUIET_MS = 2000;
+      let steamHintArmed = true;       // false once shown, dismissed, or the Valve pad proved it works
+      let steamPadPresent = false;
+      let steamRunStart = 0, steamRunLast = 0, steamOtherInputAt = -1e9;
+      const steamPadTimer = setInterval(pollSteamPad, 250);
+      function stopSteamHint() {
+        steamHintArmed = false;
+        clearInterval(steamPadTimer);
+      }
+      function steamHintDismissed() {
+        return !!(window.Module && window.Module._sb_web_steam_desktop_hint && window.Module._sb_web_steam_desktop_hint(0));
+      }
+      function pollSteamPad() {
+        if (!steamHintArmed && !steamHint.classList.contains('visible')) { clearInterval(steamPadTimer); return; }
+        let present = false;
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        for (let i = 0; pads && i < pads.length; ++i) {
+          const gp = pads[i];
+          if (!gp || !/28de/i.test(gp.id || '')) continue;
+          present = true;
+          const active = gp.buttons.some(function (b) { return b && (b.pressed || b.value > 0.5); }) ||
+            gp.axes.some(function (v) { return Math.abs(v) > 0.3; });
+          if (active) { // a Gamepad layout is working: never show (and hide if showing)
+            stopSteamHint();
+            steamHint.classList.remove('visible');
+            return;
+          }
+        }
+        steamPadPresent = present;
+        if (!present) steamRunStart = 0;
+      }
+      function noteSteamOtherInput() {
+        steamOtherInputAt = performance.now();
+        steamRunStart = 0;
+      }
+      function noteSteamDesktopInput() {
+        if (!steamHintArmed || !steamPadPresent || !started || touchMode) return;
+        const now = performance.now();
+        if (!steamRunStart || now - steamRunLast > STEAM_HINT_GAP_MS) steamRunStart = now;
+        steamRunLast = now;
+        if (steamRunStart - steamOtherInputAt < STEAM_HINT_QUIET_MS) return;
+        if (now - steamRunStart < STEAM_HINT_RUN_MS) return;
+        steamHintArmed = false; // keep polling while visible: pad input (layout fixed) hides it
+        if (!sandboxReady || steamHintDismissed()) return;
+        window.Module._sb_web_steam_desktop_hint(1);
+        steamHint.classList.add('visible');
+        console.log('[input] Valve pad silent while mouse / arrow input arrives: Steam Input looks set to Desktop.');
+      }
+      document.addEventListener('mousemove', function (ev) {
+        if (!steamHintArmed) return;
+        if (ev.buttons) { noteSteamOtherInput(); return; }
+        if (ev.movementX || ev.movementY) noteSteamDesktopInput();
+      }, { capture: true, passive: true });
+      document.addEventListener('mousedown', function () { if (steamHintArmed) noteSteamOtherInput(); }, true);
+      document.addEventListener('wheel', function () { if (steamHintArmed) noteSteamOtherInput(); },
+        { capture: true, passive: true });
+      document.addEventListener('keydown', function (ev) {
+        if (!steamHintArmed) return;
+        if (/^Arrow/.test(ev.key)) noteSteamDesktopInput(); else noteSteamOtherInput();
+      }, true);
+      steamHintClose.addEventListener('click', function () {
+        steamHint.classList.remove('visible');
+        stopSteamHint();
+        if (window.Module && window.Module._sb_web_steam_desktop_hint) window.Module._sb_web_steam_desktop_hint(2);
+        if (started && !uiOpen && !touchMode) focusCanvas();
       });
 
       // Click-to-relock directly inside the DOM user gesture after Alt+Tab / Esc / blur
