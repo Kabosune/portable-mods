@@ -775,12 +775,19 @@
           'is rounded away. Zoom this tab to ' + Math.round(100 / dpr) + '% for full precision.', 7000);
       }
 
+      // Set by beforeunload until the player is back (next key / click / relock). Firefox drops pointer lock
+      // for the "Leave page?" prompt; that loss must not open the Tuning Panel, only show the capture hint.
+      let leavePromptShown = false;
+
       function syncPointerLockFromDom() {
         pointerLocked = (document.pointerLockElement === canvas);
+        if (pointerLocked) leavePromptShown = false;
         syncMouseMotionScale();
         if (pointerLocked) maybeShowFirefoxScaleHint();
         if (window.Module && window.Module._sb_web_on_pointer_lock_change) {
-          window.Module._sb_web_on_pointer_lock_change(pointerLocked ? 1 : 0);
+          // Esc opens the menu; losing the lock to a prompt / focus change keeps gameplay + hint.
+          const openMenu = !leavePromptShown && !document.hidden && document.hasFocus();
+          window.Module._sb_web_on_pointer_lock_change(pointerLocked ? 1 : 0, openMenu ? 1 : 0);
         }
         updateOverlays();
       }
@@ -796,6 +803,7 @@
       // Capture-phase keydown runs before SDL's window listener.
       window.addEventListener('keydown', function (ev) {
         if (!started) return;
+        leavePromptShown = false;
         // Tab toggles the Tuning Panel here, inside the gesture, so closing it can re-lock the mouse in
         // Firefox; SDL never sees it (no double toggle, no browser focus change).
         if (ev.code === 'Tab' && !ev.altKey && !ev.ctrlKey && !ev.metaKey) {
@@ -831,7 +839,12 @@
 
       // Fallback everywhere else: confirm before leaving while playing (an accidental Ctrl+W asks first).
       window.addEventListener('beforeunload', function (ev) {
-        if (!started || touchMode) return;
+        if (!started) return;
+        // The keyups for Ctrl+W (or whatever is held) go to the prompt, never to the page: release them
+        // now so "Stay on page" resumes cleanly.
+        if (window.Module && window.Module._sb_web_reset_input) window.Module._sb_web_reset_input();
+        if (touchMode) return;
+        leavePromptShown = true;
         ev.preventDefault();
         ev.returnValue = '';
       });
@@ -846,6 +859,7 @@
 
       // Click-to-relock directly inside the DOM user gesture after Alt+Tab / Esc / blur
       canvas.addEventListener('mousedown', function (ev) {
+        leavePromptShown = false;
         if (ev.button !== 0 && ev.button !== 2) return;
         if (started && !uiOpen && !touchMode && document.pointerLockElement !== canvas) {
           requestCanvasPointerLock();

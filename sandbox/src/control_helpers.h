@@ -8,6 +8,14 @@
 
 namespace sb {
 
+// Left Ctrl also crouches (C always does). OFF by default in browsers: holding W and pressing Ctrl to
+// crouch is Ctrl+W, which closes the tab (only Chromium fullscreen Keyboard Lock can stop that).
+#if defined(__EMSCRIPTEN__)
+constexpr bool kCtrlCrouchDefault = false;
+#else
+constexpr bool kCtrlCrouchDefault = true;
+#endif
+
 // Bindable gamepad input for the weighty-aim Gyro Button Mode (persisted as int in sandbox_settings.ini).
 // Face, shoulder and trigger buttons only (no D-pad, no stick clicks).
 enum class GyroButton : int {

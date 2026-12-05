@@ -2211,6 +2211,19 @@ static void test_range_weapons_ads_and_mouse() {
               p_mis && missing_key.weapon_recoil_enabled,
               "weapon_recoil_enabled persists cleanly through INI round-trip and defaults ON when omitted");
     }
+    // Left Ctrl crouch: optional second key next to C, ON on desktop/Android, OFF on web (Ctrl+W closes the tab)
+    {
+        SandboxSettings def{}, s_off{}, rt_off{}, s_on{}, rt_on{}, missing_key{};
+        s_off.ctrl_crouch = false;
+        s_on.ctrl_crouch  = true;
+        const bool p_off = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(s_off), rt_off);
+        const bool p_on  = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(s_on), rt_on);
+        const bool p_mis = deserialize_sandbox_settings_ini("settings_rev=13\nauto_fire=1\n", missing_key);
+        CHECK(def.ctrl_crouch == kCtrlCrouchDefault && kCtrlCrouchDefault &&
+              p_off && !rt_off.ctrl_crouch && p_on && rt_on.ctrl_crouch &&
+              p_mis && missing_key.ctrl_crouch == kCtrlCrouchDefault,
+              "ctrl_crouch defaults ON off-web and persists through INI round-trip");
+    }
     // Shotgun stats: 1 shot per trigger pull + pellet hit %
     {
         AimStats st{};

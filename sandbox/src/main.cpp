@@ -278,6 +278,13 @@ static bool SDLCALL android_lifecycle_event_watch(void* userdata, SDL_Event* e) 
         break;
     }
     case SDL_EVENT_TERMINATING: {
+#if defined(__EMSCRIPTEN__)
+        // SDL3 sends TERMINATING from the page's beforeunload, which the player can cancel ("Stay on
+        // page" after an accidental Ctrl+W). Latching app_terminating here froze the simulation for
+        // the rest of the session. Web settings are already persisted as they change; the shell
+        // clears held input through sb_web_reset_input() from its own beforeunload handler.
+        break;
+#endif
         std::lock_guard<std::mutex> lock(*ctx->mtx);
         ctx->app->on_enter_background();
 #if defined(__ANDROID__)
@@ -554,6 +561,15 @@ struct MainLoopState {
             app.touch_controls_enabled = false;
             app.mobile_ui_mode         = false;
         }
+    }
+
+    // Release every held key / button. Browsers drop keyup events while focus is elsewhere (beforeunload
+    // prompt, Alt+Tab, pointer-lock exit), so anything held then would otherwise stay down in SDL.
+    void reset_web_input() {
+        SDL_ResetKeyboard();
+        app.input.clear_transient_state();
+        app.edge_latch.clear();
+        app.fpv.release_all_keys();
     }
 
     void notify_web_ui_state() {
@@ -1073,6 +1089,7 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_visibility_change(int hidden) {
     if (!g_web_state) return;
     const bool is_hidden = (hidden != 0);
     g_web_state->web_page_hidden = is_hidden;
+    g_web_state->reset_web_input();
     if (is_hidden) {
         g_web_state->web_window_focused = false;
         g_web_state->app.on_enter_background();
@@ -1088,10 +1105,7 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_visibility_change(int hidden) {
 EMSCRIPTEN_KEEPALIVE void sb_web_on_window_focus_change(int focused) {
     if (!g_web_state) return;
     g_web_state->web_window_focused = (focused != 0);
-    g_web_state->app.input.clear_transient_state();
-    if (!g_web_state->web_window_focused) {
-        g_web_state->app.fpv.release_all_keys();
-    }
+    g_web_state->reset_web_input();
     g_web_state->sync_mouse_capture(false);
     g_web_state->notify_web_ui_state();
 }
@@ -1135,7 +1149,15 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
     g_web_state->app.fullscreen = g_web_state->applied_fullscreen;
 }
 
-EMSCRIPTEN_KEEPALIVE void sb_web_on_pointer_lock_change(int locked) {
+// beforeunload (e.g. Ctrl+W): the keyups for Ctrl / W go to the browser's "Leave page?" prompt.
+EMSCRIPTEN_KEEPALIVE void sb_web_reset_input(void) {
+    if (!g_web_state) return;
+    g_web_state->reset_web_input();
+}
+
+// open_menu = 0 when the lock was lost to something other than the player (beforeunload prompt,
+// focus change): gameplay stays up with the "Click to capture mouse" hint instead of the Tuning Panel.
+EMSCRIPTEN_KEEPALIVE void sb_web_on_pointer_lock_change(int locked, int open_menu) {
     if (!g_web_state) return;
     const bool was_locked = g_web_state->web_pointer_locked;
     g_web_state->web_pointer_locked = (locked != 0);
@@ -1146,8 +1168,8 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_pointer_lock_change(int locked) {
         g_web_state->web_swallow_relock_click = true;
     } else if (!g_web_state->web_pointer_locked) {
         g_web_state->web_swallow_relock_click = false;
-        g_web_state->app.input.clear_transient_state();
-        if (was_locked && g_web_state->web_started && !g_web_state->app.touch_controls_enabled) {
+        g_web_state->reset_web_input();
+        if (open_menu && was_locked && g_web_state->web_started && !g_web_state->app.touch_controls_enabled) {
             if (!g_web_state->is_any_ui_open()) {
                 g_web_state->app.ui_open = true;
             }

@@ -1905,6 +1905,12 @@ static void draw_mouse_section(SandboxApp& app) {
     }
     ImGui::TextDisabled("Zoom sensitivity: automatic focal-length matching (tan ratio, no slider needed)");
     ImGui::Checkbox("Invert Y (mouse)", &app.mouse_invert_y);
+    bool ctrl_crouch = app.input.ctrl_crouch();
+    if (ImGui::Checkbox("Left Ctrl Also Crouches", &ctrl_crouch)) app.input.set_ctrl_crouch(ctrl_crouch);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("C always crouches. Left Ctrl can crouch too (default OFF in the browser:\n"
+                          "W + Ctrl is Ctrl+W, which closes the tab outside fullscreen Keyboard Lock).");
+    }
 }
 
 static void draw_range_dummy_section(SandboxApp& app) {

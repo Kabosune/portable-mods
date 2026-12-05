@@ -640,6 +640,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.hit_confirm_sound        = weapon_audio.hit_confirm_enabled();
     s.hip_fire_spread          = hip_fire_spread;
     s.weapon_recoil_enabled    = weapon_recoil_enabled;
+    s.ctrl_crouch              = input.ctrl_crouch();
     s.fullscreen               = fullscreen;
     s.base_world_fovy_deg      = base_world_fovy_deg;
     s.viewmodel_fovy_deg       = viewmodel_fovy_deg;
@@ -804,6 +805,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     weapon_audio.set_hit_confirm_enabled(s.hit_confirm_sound);
     hip_fire_spread       = s.hip_fire_spread;
     weapon_recoil_enabled = s.weapon_recoil_enabled;
+    input.set_ctrl_crouch(s.ctrl_crouch);
     if (!weapon_recoil_enabled) {
         recoil_debt_deg = 0.0f;
         recoil_kick     = 0.0f;

@@ -490,7 +490,7 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     }
 
     bool jump_now   = allow_kbm && keys && keys[SDL_SCANCODE_SPACE];
-    bool crouch_now = allow_kbm && keys && (keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_C]);
+    bool crouch_now = allow_kbm && keys && (keys[SDL_SCANCODE_C] || (ctrl_crouch_ && keys[SDL_SCANCODE_LCTRL]));
     bool dash_now   = allow_kbm && keys && keys[SDL_SCANCODE_LSHIFT];
     bool fire_now   = allow_kbm && lmb_held_;
 
