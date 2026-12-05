@@ -112,6 +112,8 @@ public:
                              float lt, float rt, uint32_t buttons_mask);
     void push_webhid_touchpad(int touchpad, int finger, int phase, float x, float y);
     void set_webhid_connected(bool connected, int num_touchpads);
+    // Multiplier on relative mouse motion (web: devicePixelRatio in Firefox, whose movementX is in CSS px)
+    void set_mouse_motion_scale(float s) { mouse_motion_scale_ = (s > 0.0f && s < 16.0f) ? s : 1.0f; }
 
     bool        has_gamepad() const { return gamepad_ != nullptr || has_webhid_gamepad_; }
     std::string gamepad_name() const {
@@ -185,6 +187,7 @@ private:
     tpa_ctx_t        trackpad_{};
     float            last_raw_right_stick_[2] = {0.0f, 0.0f};
 
+    float mouse_motion_scale_ = 1.0f;
     float mouse_dx_accum_ = 0.0f;
     float mouse_dy_accum_ = 0.0f;
     bool  lmb_held_          = false;

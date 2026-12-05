@@ -401,8 +401,8 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
         break;
     case SDL_EVENT_MOUSE_MOTION:
         if (mouse_captured && e.motion.which != SDL_TOUCH_MOUSEID) {
-            mouse_dx_accum_ += e.motion.xrel;
-            mouse_dy_accum_ += e.motion.yrel;
+            mouse_dx_accum_ += e.motion.xrel * mouse_motion_scale_;
+            mouse_dy_accum_ += e.motion.yrel * mouse_motion_scale_;
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:

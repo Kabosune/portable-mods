@@ -1157,6 +1157,11 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_pointer_lock_change(int locked) {
     g_web_state->notify_web_ui_state();
 }
 
+EMSCRIPTEN_KEEPALIVE void sb_web_set_mouse_motion_scale(float scale) {
+    if (!g_web_state) return;
+    g_web_state->app.input.set_mouse_motion_scale(scale);
+}
+
 EMSCRIPTEN_KEEPALIVE void sb_web_enable_touch_ui(int enable) {
     if (!g_web_state) return;
     g_web_state->enable_web_touch_mode(enable != 0);

@@ -283,7 +283,7 @@ if(ANDROID)
 elseif(EMSCRIPTEN)
   set(_sb_web_shell "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
   set(_sb_web_hid   "${CMAKE_CURRENT_SOURCE_DIR}/web/webhid_controller.js")
-  set(_sb_exported_funcs "['_main','_sb_web_push_device_motion','_sb_web_push_webhid_imu','_sb_web_push_webhid_gamepad','_sb_web_push_webhid_touchpad','_sb_web_set_webhid_connected','_sb_web_on_user_gesture','_sb_web_set_canvas_size','_sb_web_on_visibility_change','_sb_web_on_window_focus_change','_sb_web_debug_state','_sb_web_on_storage_ready','_sb_web_on_pointer_lock_change','_sb_web_enable_touch_ui','_sb_web_toggle_menu']")
+  set(_sb_exported_funcs "['_main','_sb_web_push_device_motion','_sb_web_push_webhid_imu','_sb_web_push_webhid_gamepad','_sb_web_push_webhid_touchpad','_sb_web_set_webhid_connected','_sb_web_on_user_gesture','_sb_web_set_canvas_size','_sb_web_on_visibility_change','_sb_web_on_window_focus_change','_sb_web_debug_state','_sb_web_on_storage_ready','_sb_web_on_pointer_lock_change','_sb_web_enable_touch_ui','_sb_web_toggle_menu','_sb_web_set_mouse_motion_scale']")
   target_link_options(${SANDBOX_APP_TARGET} PRIVATE
     "--shell-file" "${_sb_web_shell}"
     "-sUSE_WEBGL2=1"
