@@ -1107,6 +1107,13 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
               std::fabs(gd.wa_gyro_accel_start - 20.0f) < 1e-3f && std::fabs(gd.wa_gyro_accel_full - 120.0f) < 1e-3f,
               "Gyro settings set (World space, button mode/binding, invert X, advanced) round-trips through INI");
 
+        sb::SandboxSettings sw{};
+        CHECK(!sw.swap_sticks, "Swap sticks defaults OFF");
+        sw.swap_sticks = true;
+        sb::SandboxSettings swd{};
+        CHECK(sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(sw), swd) && swd.swap_sticks,
+              "Swap sticks round-trips through INI");
+
         // Pre-existing sandbox_settings.ini files have no wa_gyro_vertical key -> new 75% default applies
         sb::SandboxSettings legacy{};
         sb::deserialize_sandbox_settings_ini("[weighty_aim]\nwa_gyro_mode=1\nwa_gyro_sensitivity=3.5\n", legacy);

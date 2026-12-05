@@ -6,6 +6,10 @@
 #include <cmath>
 #include <cstdio>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
+
 namespace sb {
 
 InputManager::~InputManager() {
@@ -217,27 +221,152 @@ void InputManager::scan_existing_gamepads() {
     SDL_free(ids);
 }
 
+static inline float normalize_axis(Sint16 raw) {
+    // Raw un-deadzoned conversion to [-1, +1] so weighty_aim owns radial deadzones exclusively
+    return raw < 0 ? (static_cast<float>(raw) / 32768.0f) : (static_cast<float>(raw) / 32767.0f);
+}
+
 // Browser pads reported with Gamepad API mapping != "standard" (common in Firefox/Waterfox) otherwise get
-// SDL's generic default mapping (sticks on a0..a3), which misreads raw HID / joydev axis orders.
-static SDL_Gamepad* open_gamepad_with_layout_fallback(SDL_JoystickID id) {
+// SDL's generic default mapping (sticks on a0..a3), which misreads raw HID / joydev axis orders. Gecko's
+// Linux evdev hid-steam pads are "standard" but carry their triggers on the hat axes (web_pad_layout.c).
+
 #if defined(__EMSCRIPTEN__)
-    const SDL_GUID guid = SDL_GetJoystickGUIDForID(id);
-    if (!(guid.data[15] & WPL_GUID_STANDARD_BIT)) {
-        if (SDL_Joystick* js = SDL_OpenJoystick(id)) {
-            const wpl_pad_t pad = {guid.data[15], SDL_GetJoystickVendor(js), SDL_GetJoystickProduct(js),
-                                   SDL_GetNumJoystickAxes(js), SDL_GetNumJoystickButtons(js)};
-            char mapping[512];
-            const wpl_layout_t layout = wpl_build_mapping(&pad, SDL_GetJoystickName(js), mapping, sizeof(mapping));
-            if (layout != WPL_LAYOUT_DEFAULT) SDL_SetGamepadMapping(id, mapping);
-            SDL_Log("[input] Non-standard browser pad %04x:%04x (%d axes, %d buttons) -> %s layout",
-                    pad.vendor, pad.product, pad.num_axes, pad.num_buttons, wpl_layout_name(layout));
-            SDL_Gamepad* gp = SDL_OpenGamepad(id);
-            SDL_CloseJoystick(js);
-            return gp;
+EM_JS_DEPS(sb_input_diag, "$stringToUTF8,$lengthBytesUTF8");
+
+EM_JS(int, sb_web_is_gecko, (), {
+    return navigator.userAgent.indexOf('Firefox/') >= 0 ? 1 : 0; // also Waterfox / LibreWolf
+});
+
+// One line per browser pad: exactly what navigator.getGamepads() reports (for Controller diagnostics).
+EM_JS(int, sb_web_gamepad_report, (char* out, int out_len), {
+    let text = '';
+    try {
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        for (let i = 0; i < pads.length; i++) {
+            const p = pads[i];
+            if (!p) continue;
+            const ax = Array.prototype.map.call(p.axes, function(v, k) { return 'a' + k + '=' + v.toFixed(2); }).join(' ');
+            const pressed = [];
+            for (let b = 0; b < p.buttons.length; b++) {
+                const bt = p.buttons[b];
+                if (bt.pressed || bt.value > 0.05) pressed.push('b' + b + (bt.value > 0 && bt.value < 1 ? '=' + bt.value.toFixed(2) : ''));
+            }
+            text += 'Browser pad ' + i + ': id="' + p.id + '" mapping="' + p.mapping + '" axes=' + p.axes.length +
+                    ' buttons=' + p.buttons.length + (p.connected ? '' : ' (disconnected)') + '\n' +
+                    '  raw axes: ' + (ax || '-') + '\n  pressed: ' + (pressed.join(' ') || '-') + '\n';
         }
+    } catch (e) { text += 'Gamepad API error: ' + e + '\n'; }
+    if (!text) text = 'Browser reports no gamepads (press a button on the controller).\n';
+    stringToUTF8(text, out, out_len);
+    return lengthBytesUTF8(text);
+});
+#endif
+
+SDL_Gamepad* InputManager::open_gamepad_with_layout_fallback(SDL_JoystickID id) {
+    const char* note = "native";
+#if defined(__EMSCRIPTEN__)
+    note = "default";
+    const SDL_GUID guid = SDL_GetJoystickGUIDForID(id);
+    if (SDL_Joystick* js = SDL_OpenJoystick(id)) {
+        const wpl_pad_t pad = {guid.data[15], SDL_GetJoystickVendor(js), SDL_GetJoystickProduct(js),
+                               SDL_GetNumJoystickAxes(js), SDL_GetNumJoystickButtons(js),
+                               sb_web_is_gecko() ? WPL_BROWSER_GECKO : WPL_BROWSER_OTHER};
+        char mapping[512];
+        const wpl_layout_t layout = wpl_build_mapping(&pad, SDL_GetJoystickName(js), mapping, sizeof(mapping));
+        if (layout != WPL_LAYOUT_DEFAULT) SDL_SetGamepadMapping(id, mapping);
+        note = wpl_layout_name(layout);
+        SDL_Log("[input] Browser pad %04x:%04x (%s, %d axes, %d buttons) -> %s layout", pad.vendor, pad.product,
+                (guid.data[15] & WPL_GUID_STANDARD_BIT) ? "standard" : "non-standard", pad.num_axes,
+                pad.num_buttons, note);
+        SDL_Gamepad* gp = SDL_OpenGamepad(id);
+        SDL_CloseJoystick(js);
+        if (!gp) return nullptr;
+        for (int i = 0; i < kMaxLayoutNotes; ++i) {
+            if (layout_note_id_[i] == id || i == kMaxLayoutNotes - 1 || !layout_note_id_[i]) {
+                layout_note_id_[i] = id;
+                layout_note_[i]    = note;
+                break;
+            }
+        }
+        return gp;
     }
 #endif
+    (void)note;
     return SDL_OpenGamepad(id);
+}
+
+std::string InputManager::controller_report() const {
+    std::string r;
+    char line[640];
+#if defined(__EMSCRIPTEN__)
+    {
+        std::string web(4096, '\0');
+        const int n = sb_web_gamepad_report(web.data(), static_cast<int>(web.size()));
+        web.resize(std::min<size_t>(static_cast<size_t>(std::max(n, 0)), web.size() - 1));
+        r += web;
+    }
+#endif
+    if (has_webhid_gamepad_) r += "WebHID pad active (overrides the Gamepad API)\n";
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetJoysticks(&count);
+    if (count == 0) r += "SDL: no joysticks\n";
+    for (int i = 0; i < count && ids; ++i) {
+        const SDL_JoystickID id = ids[i];
+        char guid_str[40] = {0};
+        SDL_GUIDToString(SDL_GetJoystickGUIDForID(id), guid_str, sizeof(guid_str));
+        const char* layout = nullptr;
+        for (int k = 0; k < kMaxLayoutNotes; ++k) {
+            if (layout_note_id_[k] == id) layout = layout_note_[k];
+        }
+        const char* role = (gamepad_ && id == gamepad_id_) ? "ACTIVE" : (standby_slot(id) >= 0 ? "standby" : "not opened");
+        const char* name = SDL_GetJoystickNameForID(id);
+        std::snprintf(line, sizeof(line), "SDL pad %u [%s]: %s  %04x:%04x  guid %s  layout: %s\n",
+                      static_cast<unsigned>(id), role, name ? name : "?", SDL_GetJoystickVendorForID(id),
+                      SDL_GetJoystickProductForID(id), guid_str, layout ? layout : "-");
+        r += line;
+        if (char* m = SDL_GetGamepadMappingForID(id)) {
+            r += "  mapping: ";
+            r += m;
+            r += "\n";
+            SDL_free(m);
+        }
+        if (SDL_Joystick* js = SDL_GetJoystickFromID(id)) {
+            std::string vals = "  SDL raw:";
+            const int na = SDL_GetNumJoystickAxes(js);
+            for (int a = 0; a < na; ++a) {
+                std::snprintf(line, sizeof(line), " a%d=%.2f", a, SDL_GetJoystickAxis(js, a) / 32767.0f);
+                vals += line;
+            }
+            const int nh = SDL_GetNumJoystickHats(js);
+            for (int h = 0; h < nh; ++h) {
+                std::snprintf(line, sizeof(line), " h%d=%d", h, SDL_GetJoystickHat(js, h));
+                vals += line;
+            }
+            vals += " | down:";
+            const int nb = SDL_GetNumJoystickButtons(js);
+            for (int b = 0; b < nb; ++b) {
+                if (SDL_GetJoystickButton(js, b)) {
+                    std::snprintf(line, sizeof(line), " b%d", b);
+                    vals += line;
+                }
+            }
+            r += vals + "\n";
+        }
+        if (SDL_Gamepad* gp = SDL_GetGamepadFromID(id)) {
+            std::snprintf(line, sizeof(line), "  mapped: LX %.2f LY %.2f  RX %.2f RY %.2f  LT %.2f RT %.2f\n",
+                          normalize_axis(SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_LEFTX)),
+                          normalize_axis(SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_LEFTY)),
+                          normalize_axis(SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_RIGHTX)),
+                          normalize_axis(SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_RIGHTY)),
+                          normalize_axis(SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_LEFT_TRIGGER)),
+                          normalize_axis(SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)));
+            r += line;
+        }
+    }
+    SDL_free(ids);
+    std::snprintf(line, sizeof(line), "Swap sticks: %s\n", swap_sticks ? "ON" : "off");
+    r += line;
+    return r;
 }
 
 int InputManager::standby_slot(SDL_JoystickID id) const {
@@ -468,11 +597,6 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
     }
 }
 
-static inline float normalize_axis(Sint16 raw) {
-    // Raw un-deadzoned conversion to [-1, +1] so weighty_aim owns radial deadzones exclusively
-    return raw < 0 ? (static_cast<float>(raw) / 32768.0f) : (static_cast<float>(raw) / 32767.0f);
-}
-
 InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     InputFrame out{};
     const bool* keys = SDL_GetKeyboardState(nullptr);
@@ -508,8 +632,8 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     if (has_webhid_gamepad_) {
         // Authoritative WebHID gamepad state (avoids Chrome Web Gamepad API lockup in BT report 0x31/0x11
         // and prevents double-applying sticks/buttons if SDL_Gamepad also reports simultaneously).
-        const float raw_rx = webhid_gp_.rx;
-        const float raw_ry = webhid_gp_.ry;
+        const float raw_rx = swap_sticks ? webhid_gp_.lx : webhid_gp_.rx;
+        const float raw_ry = swap_sticks ? webhid_gp_.ly : webhid_gp_.ry;
         last_raw_right_stick_[0] = raw_rx;
         last_raw_right_stick_[1] = raw_ry;
 
@@ -521,8 +645,8 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
         gp_ads_pressed     = allow_gamepad && raw_gp_ads && !prev_gp_ads_;
 
         if (allow_gamepad) {
-            out.left_stick_x  = webhid_gp_.lx;
-            out.left_stick_y  = webhid_gp_.ly;
+            out.left_stick_x  = swap_sticks ? webhid_gp_.rx : webhid_gp_.lx;
+            out.left_stick_y  = swap_sticks ? webhid_gp_.ry : webhid_gp_.ly;
             out.look_stick_x  = raw_rx;
             out.look_stick_y  = raw_ry;
             out.left_trigger  = raw_lt;
@@ -567,8 +691,12 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
         }
 
         // SDL Y axes are +down; flip to +up so stick_y = +1 pitches up / moves forward
-        const float raw_rx =  normalize_axis(SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_RIGHTX));
-        const float raw_ry = -normalize_axis(SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_RIGHTY));
+        const SDL_GamepadAxis look_x = swap_sticks ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX;
+        const SDL_GamepadAxis look_y = swap_sticks ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY;
+        const SDL_GamepadAxis move_x = swap_sticks ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX;
+        const SDL_GamepadAxis move_y = swap_sticks ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY;
+        const float raw_rx =  normalize_axis(SDL_GetGamepadAxis(gamepad_, look_x));
+        const float raw_ry = -normalize_axis(SDL_GetGamepadAxis(gamepad_, look_y));
         last_raw_right_stick_[0] = raw_rx;
         last_raw_right_stick_[1] = raw_ry;
 
@@ -580,8 +708,8 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
         gp_ads_pressed     = allow_gamepad && raw_gp_ads && !prev_gp_ads_;
 
         if (allow_gamepad) {
-            out.left_stick_x  =  normalize_axis(SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_LEFTX));
-            out.left_stick_y  = -normalize_axis(SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_LEFTY));
+            out.left_stick_x  =  normalize_axis(SDL_GetGamepadAxis(gamepad_, move_x));
+            out.left_stick_y  = -normalize_axis(SDL_GetGamepadAxis(gamepad_, move_y));
             out.look_stick_x  = raw_rx;
             out.look_stick_y  = raw_ry;
             out.left_trigger  = raw_lt;

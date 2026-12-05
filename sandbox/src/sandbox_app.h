@@ -300,6 +300,12 @@ struct SandboxApp {
     };
     TouchLayoutEditorState touch_editor{};
 
+    std::string autosave_saved_ini_;            // serialized settings as last written / loaded
+    uint64_t    autosave_dirty_since_ms_ = 0;   // first unsaved, released change (0 = none pending)
+    uint64_t    autosave_last_poll_ms_   = 0;
+    bool        autosave_prev_ui_open_   = false;
+    std::string autosave_ini() const;           // capture_settings() as autosave would write it
+
     // Local INI settings persistence
     SandboxSettings capture_settings() const;
     void            apply_settings(const SandboxSettings& s, bool apply_fullscreen = true);
@@ -310,6 +316,14 @@ struct SandboxApp {
     void            mark_player_prefs_persisted();     // current gyro mode / flick count as already saved
     bool            load_settings(bool apply_fullscreen = true);
     void            reset_all_defaults();
+
+    // Auto-save: every setting is written to the ini when the Tuning Panel closes and shortly
+    // (debounced) after a slider / edit is released while it is open, so changes survive a refresh
+    // without pressing Save Settings. Off for scripted runs (smoke tests, CLI overrides).
+    bool            settings_autosave = false;
+    void            reset_settings_autosave();        // current values count as saved
+    void            tick_settings_autosave(bool ui_item_active); // once per frame, after the UI pass
+    bool            flush_settings_autosave();        // write now if anything changed (menu close / background)
 
     // Touch Layout Editor lifecycle
     void enter_touch_layout_editor();

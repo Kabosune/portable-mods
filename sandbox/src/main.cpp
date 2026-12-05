@@ -281,8 +281,13 @@ static bool SDLCALL android_lifecycle_event_watch(void* userdata, SDL_Event* e) 
 #if defined(__EMSCRIPTEN__)
         // SDL3 sends TERMINATING from the page's beforeunload, which the player can cancel ("Stay on
         // page" after an accidental Ctrl+W). Latching app_terminating here froze the simulation for
-        // the rest of the session. Web settings are already persisted as they change; the shell
-        // clears held input through sb_web_reset_input() from its own beforeunload handler.
+        // the rest of the session. Web settings auto-save on menu close / slider release; flush any
+        // pending change here (best effort). The shell clears held input through sb_web_reset_input()
+        // from its own beforeunload handler.
+        {
+            std::lock_guard<std::mutex> lock(*ctx->mtx);
+            ctx->app->flush_settings_autosave();
+        }
         break;
 #endif
         std::lock_guard<std::mutex> lock(*ctx->mtx);
@@ -980,6 +985,7 @@ struct MainLoopState {
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
         sb::draw_sandbox_ui(app, win_w, win_h);
+        app.tick_settings_autosave(ImGui::IsAnyItemActive());
         ImGui::Render();
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, fb_w, fb_h);
@@ -1138,8 +1144,30 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 13: return (st.window && SDL_GetWindowRelativeMouseMode(st.window)) ? 1.0f : 0.0f;
     case 14: return ImGui::GetIO().MousePos.x;
     case 15: return ImGui::GetIO().MousePos.y;
+    case 16: return st.app.player_char.feet_pos.z;
+    case 17: return st.app.input.swap_sticks ? 1.0f : 0.0f;
+    case 18: return st.app.mouse_sens_deg_per_px;
+    case 19: return st.app.settings_autosave ? 1.0f : 0.0f;
+    case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
     default: return 0.0f;
     }
+}
+
+// Debug / automation hooks (headless browser tests): 0 = mouse sensitivity, 1 = Swap sticks.
+// Behaves like a player changing the value in the Tuning Panel.
+EMSCRIPTEN_KEEPALIVE void sb_web_debug_set(int field, float value) {
+    if (!g_web_state) return;
+    auto& app = g_web_state->app;
+    if (field == 0) app.mouse_sens_deg_per_px = std::clamp(value, sb::kMouseSensMin, sb::kMouseSensMax);
+    if (field == 1) app.input.swap_sticks = value != 0.0f;
+}
+
+// Same text as Tuning Panel > Sandbox > Controller > Controller diagnostics.
+EMSCRIPTEN_KEEPALIVE const char* sb_web_controller_report(void) {
+    static std::string report;
+    if (!g_web_state) return "";
+    report = g_web_state->app.input.controller_report();
+    return report.c_str();
 }
 
 EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
@@ -1152,6 +1180,9 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
         g_web_state->app.mark_player_prefs_persisted();
     }
     g_web_state->app.fullscreen = g_web_state->applied_fullscreen;
+    // Values as loaded (or defaults on a fresh install) count as saved; changes from here on auto-save.
+    g_web_state->app.reset_settings_autosave();
+    g_web_state->app.settings_autosave = g_web_state->cli.smoke_frames == 0;
 }
 
 // beforeunload (e.g. Ctrl+W): the keyups for Ctrl / W go to the browser's "Leave page?" prompt.
@@ -1529,6 +1560,23 @@ int main(int argc, char** argv) {
             app.finish_duel_match();
         }
         app.duel_summary_open = true;
+    }
+
+    // Settings auto-save (menu close / slider release) only for player launches: scripted runs and
+    // other one-run CLI overrides must never be written into the player's ini.
+    {
+        bool player_launch = cli.smoke_frames == 0 && cli.screenshot_path.empty();
+        for (int i = 1; i < argc && player_launch; ++i) {
+            const std::string a = argv[i];
+            if (a != "--fullscreen" && a != "--windowed") player_launch = false;
+        }
+        app.reset_settings_autosave();
+#if defined(__EMSCRIPTEN__)
+        (void)player_launch;
+        app.settings_autosave = false; // enabled by sb_web_on_storage_ready once IDBFS has been read
+#else
+        app.settings_autosave = player_launch;
+#endif
     }
 
     state->applied_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;

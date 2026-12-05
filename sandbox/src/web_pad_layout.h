@@ -21,8 +21,12 @@ typedef enum {
     WPL_LAYOUT_WIN_HID_XINPUT, /* Windows HID usage-indexed, XInput-style: right stick Rx/Ry, shared Z trigger */
     WPL_LAYOUT_WIN_HID_DINPUT, /* Windows HID usage-indexed, DirectInput-style: right stick Z/Rz */
     WPL_LAYOUT_LINUX_XPAD,     /* Linux joydev xpad / Steam Virtual Gamepad: X,Y,Z,RX,RY,RZ,HAT0X,HAT0Y */
-    WPL_LAYOUT_LINUX_STEAM     /* Linux hid-steam Steam Controller / Deck (Steam not running) */
+    WPL_LAYOUT_LINUX_STEAM,    /* Linux joydev (Firefox < 123) hid-steam Steam Controller / Deck (Steam not running) */
+    WPL_LAYOUT_LINUX_EVDEV_STEAM /* Linux evdev (Firefox >= 123) hid-steam: "standard", triggers on hat axes */
 } wpl_layout_t;
+
+/* Browser engine reporting the pad (Gamepad.id formats and axis orders differ). */
+enum { WPL_BROWSER_OTHER = 0, WPL_BROWSER_GECKO = 1 };
 
 typedef struct {
     uint8_t  guid_byte15; /* SDL_GUID.data[15] for the device */
@@ -30,6 +34,7 @@ typedef struct {
     uint16_t product;
     int      num_axes;
     int      num_buttons;
+    int      browser;     /* WPL_BROWSER_* */
 } wpl_pad_t;
 
 wpl_layout_t wpl_classify(const wpl_pad_t* pad);

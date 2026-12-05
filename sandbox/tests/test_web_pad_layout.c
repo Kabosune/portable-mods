@@ -25,6 +25,7 @@ static wpl_pad_t pad(int os, int standard, unsigned vid, unsigned pid, int axes,
     p.product = (uint16_t)pid;
     p.num_axes = axes;
     p.num_buttons = buttons;
+    p.browser = WPL_BROWSER_GECKO;
     return p;
 }
 
@@ -68,6 +69,51 @@ int main(void) {
     /* Linux hid-steam (Steam not running): Steam Controller 28de:1102/1142. */
     p = pad(WPL_OS_LINUX, 0, 0x28de, 0x1142, 8, 13);
     CHECK(wpl_classify(&p) == WPL_LAYOUT_LINUX_STEAM, "hid-steam");
+    /* joydev keys: BTN_THUMB, BTN_THUMB2 precede BTN_A; triggers on HAT2Y (LT) / HAT2X (RT). */
+    wpl_build_mapping(&p, "Steam Controller", buf, sizeof buf);
+    CHECK(strstr(buf, "a:b2,b:b3,x:b4,y:b5,") != NULL, "joydev SC buttons: %s", buf);
+    CHECK(strstr(buf, "leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a7,righttrigger:a6") != NULL, "joydev SC axes: %s", buf);
+    p = pad(WPL_OS_LINUX, 0, 0x28de, 0x1205, 10, 24);
+    wpl_build_mapping(&p, "Steam Deck", buf, sizeof buf);
+    CHECK(strstr(buf, "a:b3,") != NULL && strstr(buf, "lefttrigger:a9,righttrigger:a8") != NULL, "joydev Deck: %s", buf);
+
+    /* Gecko >= 123 evdev (all current Firefox / Waterfox): hid-steam is "standard" with sticks on
+     * a0..a3 and the triggers on the remaining hat axes. */
+    p = pad(WPL_OS_LINUX, 1, 0x28de, 0x1102, 6, 19);
+    CHECK(wpl_build_mapping(&p, "Steam Controller", buf, sizeof buf) == WPL_LAYOUT_LINUX_EVDEV_STEAM, "evdev SC");
+    CHECK(strstr(buf, "leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a5,righttrigger:a4") != NULL, "evdev SC axes: %s", buf);
+    CHECK(strstr(buf, "a:b0,b:b1,") != NULL && strstr(buf, "dpup:h0.1") != NULL, "evdev SC buttons: %s", buf);
+    p = pad(WPL_OS_LINUX, 1, 0x28de, 0x1205, 8, 21);
+    wpl_build_mapping(&p, "Steam Deck", buf, sizeof buf);
+    CHECK(strstr(buf, "lefttrigger:a7,righttrigger:a6") != NULL, "evdev Deck triggers: %s", buf);
+    p = pad(WPL_OS_LINUX, 1, 0x28de, 0x1102, 6, 19);
+    p.browser = WPL_BROWSER_OTHER;
+    CHECK(wpl_classify(&p) == WPL_LAYOUT_DEFAULT, "Chromium standard Valve pad untouched");
+    p = pad(WPL_OS_LINUX, 1, 0x28de, 0x11ff, 6, 17);
+    CHECK(wpl_classify(&p) == WPL_LAYOUT_DEFAULT, "evdev Steam Virtual Gamepad already standard");
+    p = pad(WPL_OS_WINDOWS, 1, 0x28de, 0x1102, 6, 17);
+    CHECK(wpl_classify(&p) == WPL_LAYOUT_DEFAULT, "standard Windows Valve pad untouched");
+
+    /* Invariant: no layout ever moves the left stick off a0/a1 (Valve pads report the stick on
+     * ABS_X/ABS_Y or HID X/Y in every Gecko backend), and the right stick never lands on a0/a1. */
+    {
+        static const unsigned pids[] = {0x1102, 0x1142, 0x1201, 0x1202, 0x1205, 0x11ff, 0x1302, 0x1303, 0x1304, 0x1305};
+        static const int oses[] = {WPL_OS_WINDOWS, WPL_OS_LINUX, WPL_OS_MAC, WPL_OS_UNKNOWN};
+        for (size_t i = 0; i < sizeof pids / sizeof pids[0]; ++i)
+            for (size_t o = 0; o < sizeof oses / sizeof oses[0]; ++o)
+                for (int st = 0; st < 2; ++st)
+                    for (int br = 0; br < 2; ++br)
+                        for (int axes = 0; axes <= 16; ++axes) {
+                            p = pad(oses[o], st, 0x28de, pids[i], axes, 20);
+                            p.browser = br;
+                            if (wpl_build_mapping(&p, "Valve", buf, sizeof buf) == WPL_LAYOUT_DEFAULT) continue;
+                            CHECK(strstr(buf, "leftx:a0,lefty:a1,") != NULL, "left stick moved: %04x os%d st%d ax%d %s",
+                                  pids[i], oses[o], st, axes, buf);
+                            CHECK(strstr(buf, "rightx:a0") == NULL && strstr(buf, "rightx:a1") == NULL &&
+                                  strstr(buf, "righty:a0") == NULL && strstr(buf, "righty:a1") == NULL,
+                                  "right stick on left axes: %s", buf);
+                        }
+    }
 
     /* macOS / unknown OS: leave alone. */
     p = pad(WPL_OS_MAC, 0, 0x045e, 0x028e, 6, 15);

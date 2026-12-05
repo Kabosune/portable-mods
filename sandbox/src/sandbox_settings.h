@@ -45,6 +45,7 @@ struct SandboxSettings {
     float mouse_sens_deg_per_px = 0.06f; // degrees per mouse count (legacy key, still the source of truth)
     float mouse_dpi             = 800.0f;
     bool  mouse_invert_y        = false;
+    bool  swap_sticks           = false; // controller: left stick looks, right stick moves (fallback for odd browser layouts)
     bool  show_hud             = true;
     bool  ads_toggle_mode      = false;
 

@@ -1907,6 +1907,27 @@ static void draw_mouse_section(SandboxApp& app) {
     ImGui::Checkbox("Invert Y (mouse)", &app.mouse_invert_y);
 }
 
+static void draw_controller_section(SandboxApp& app) {
+    if (!ImGui::CollapsingHeader("Controller")) return;
+    ImGui::Text("Active: %s", app.input.has_gamepad() ? app.input.gamepad_name().c_str() : "none");
+    ImGui::Checkbox("Swap sticks (left stick looks, right stick moves)", &app.input.swap_sticks);
+    ImGui::TextDisabled("Use if the browser / Steam Input reports the sticks the wrong way round.");
+    if (ImGui::TreeNode("Controller diagnostics")) {
+        ImGui::TextDisabled("What the browser / OS sends for each pad. Move a stick or press a button to see it.");
+        const std::string report = app.input.controller_report();
+        if (ImGui::Button("Copy report")) {
+            SDL_SetClipboardText(report.c_str());
+            SDL_Log("[input] Controller report:\n%s", report.c_str());
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(also printed to the browser console)");
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(report.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::TreePop();
+    }
+}
+
 static void draw_range_dummy_section(SandboxApp& app) {
     if (app.ui_scroll_to == "range") {
         ImGui::SetNextItemOpen(true);
@@ -2507,6 +2528,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             draw_range_dummy_section(app);
             draw_range_disc_section(app);
             draw_drill_section(app);
+            draw_controller_section(app);
 
             ImGui::SeparatorText("Local Settings (sandbox_settings.ini)");
             if (ImGui::Button("Save Settings"))      app.save_settings();

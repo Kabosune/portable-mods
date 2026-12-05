@@ -94,6 +94,14 @@ public:
     // Raw opened SDL_Gamepad handle for ImGui_ImplSDL3 manual gamepad navigation when UI has controller focus
     SDL_Gamepad* gamepad_handle() const { return gamepad_; }
 
+    // Player option (saved): left stick looks, right stick moves. Fallback for browsers / Steam Input
+    // layouts that report the sticks the other way round.
+    bool swap_sticks = false;
+
+    // Multi-line report of every connected controller (browser Gamepad.id / mapping and raw axes +
+    // buttons on the web, SDL GUID / mapping / layout / raw values everywhere) for Controller diagnostics.
+    std::string controller_report() const;
+
     // Build current input snapshot with independent KB+Mouse and Gamepad gating.
     InputFrame sample(bool allow_kbm, bool allow_gamepad);
     // Reset mouse delta accumulator after consuming in simulation step
@@ -145,6 +153,7 @@ public:
     int              num_touchpads() const { return trackpad_.num_pads; }
 
 private:
+    SDL_Gamepad* open_gamepad_with_layout_fallback(SDL_JoystickID id);
     void try_open_gamepad(SDL_JoystickID id);
     void activate_gamepad(SDL_Gamepad* gp, SDL_JoystickID id);
     // Clears active-pad state; closes the handle unless it is being moved to standby
@@ -166,6 +175,10 @@ private:
     SDL_Gamepad*     standby_[kMaxStandbyPads]    = {};
     SDL_JoystickID   standby_id_[kMaxStandbyPads] = {};
     std::string      gamepad_name_;
+    // Layout chosen for each opened pad (diagnostics); slots reused when pads come and go.
+    static constexpr int kMaxLayoutNotes = 8;
+    SDL_JoystickID   layout_note_id_[kMaxLayoutNotes] = {};
+    const char*      layout_note_[kMaxLayoutNotes]    = {};
     bool             has_gyro_     = false;
     bool             has_accel_    = false;
 

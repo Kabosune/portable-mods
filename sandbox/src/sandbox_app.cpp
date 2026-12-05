@@ -649,6 +649,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.mouse_sens_deg_per_px    = mouse_sens_deg_per_px;
     s.mouse_dpi                = mouse_dpi;
     s.mouse_invert_y           = mouse_invert_y;
+    s.swap_sticks              = input.swap_sticks;
     s.show_hud                 = show_hud;
     s.ads_toggle_mode          = ads_toggle_mode;
     s.controller_bypasses_menu = controller_bypasses_menu;
@@ -823,6 +824,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     mouse_sens_deg_per_px    = std::clamp(s.mouse_sens_deg_per_px, kMouseSensMin, kMouseSensMax);
     mouse_dpi                = std::clamp(s.mouse_dpi, 50.0f, 32000.0f);
     mouse_invert_y           = s.mouse_invert_y;
+    input.swap_sticks        = s.swap_sticks;
     show_hud                 = s.show_hud;
     ads_toggle_mode          = s.ads_toggle_mode;
     controller_bypasses_menu = s.controller_bypasses_menu;
@@ -972,11 +974,65 @@ bool SandboxApp::save_settings() {
         settings_status = "Saved to " + settings_path;
         fullscreen_persisted = s.fullscreen;
         mark_player_prefs_persisted();
+        reset_settings_autosave();
         sync_persistent_storage();
         return true;
     }
     settings_status = "Failed to save " + settings_path;
     return false;
+}
+
+std::string SandboxApp::autosave_ini() const {
+    SandboxSettings s = capture_settings();
+    s.fullscreen = fullscreen_persisted; // never persist a one-run --windowed / --fullscreen override
+    return serialize_sandbox_settings_ini(s);
+}
+
+void SandboxApp::reset_settings_autosave() {
+    autosave_saved_ini_      = autosave_ini();
+    autosave_dirty_since_ms_ = 0;
+}
+
+bool SandboxApp::flush_settings_autosave() {
+    if (!settings_autosave) return false;
+    autosave_dirty_since_ms_ = 0;
+    const std::string ini = autosave_ini();
+    if (ini == autosave_saved_ini_) return false;
+    SandboxSettings s = capture_settings();
+    s.fullscreen = fullscreen_persisted;
+    autosave_saved_ini_ = ini; // also on failure: don't retry every frame on a read-only location
+    if (!save_sandbox_settings_file(settings_path, s)) {
+        settings_status = "Auto-save failed: " + settings_path;
+        return false;
+    }
+    settings_status = "Auto-saved to " + settings_path;
+    mark_player_prefs_persisted();
+    sync_persistent_storage();
+    return true;
+}
+
+void SandboxApp::tick_settings_autosave(bool ui_item_active) {
+    if (!settings_autosave) return;
+    const bool ui_now = ui_open || touch_editor.active;
+    const bool closed = autosave_prev_ui_open_ && !ui_now;
+    autosave_prev_ui_open_ = ui_now;
+    if (closed) {
+        flush_settings_autosave();
+        return;
+    }
+    if (!ui_now) return;
+    const uint64_t now = SDL_GetTicks();
+    if (ui_item_active) { // dragging a slider / typing: wait for the release
+        autosave_dirty_since_ms_ = 0;
+        return;
+    }
+    if (autosave_dirty_since_ms_ != 0) {
+        if (now - autosave_dirty_since_ms_ >= 600) flush_settings_autosave();
+        return;
+    }
+    if (now - autosave_last_poll_ms_ < 250) return;
+    autosave_last_poll_ms_ = now;
+    if (autosave_ini() != autosave_saved_ini_) autosave_dirty_since_ms_ = now;
 }
 
 bool SandboxApp::persist_player_prefs() {
@@ -1022,6 +1078,7 @@ bool SandboxApp::load_settings(bool apply_fullscreen) {
     if (load_sandbox_settings_file(settings_path, s)) {
         apply_settings(s, apply_fullscreen);
         mark_player_prefs_persisted();
+        reset_settings_autosave();
         settings_status = "Loaded " + settings_path;
         return true;
     }
