@@ -1,6 +1,6 @@
 # Portable Mods Testing Sandbox
 
-Standalone C/C++20 + CMake testing gym for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, and `fpv-drone` / `libfpv`), built with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
+Standalone C/C++20 + CMake testing gym for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, and `fpv-drone` / `libfpv`), built with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design, coordinate-space contracts, and dependency graph.
 
@@ -12,6 +12,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design, coordinate-space con
 - **Advanced Aim Trainer Wing (`Trainer` Tab, South Studio Wing):** 8 core aim scenarios (Static/Dynamic Clicking, Precise/Reactive Tracking, Speed/Evasive Switching, Vertical Flicks, Movement Aiming) powered by `mods/aim-analytics`, featuring angular sizing, fixed seeds, Adaptive Difficulty (~75% target), weakest-skill Auto-Routine queue, live crosshair trail & metric strip, Post-Run Report (6-axis radar, 8-direction octant flick heatmap, tracking error timeline, worst-engagement path replay, plain-language coaching), and Trends & Settings A/B Compare persisted to `aim_trainer_history.json` / `aim_trainer_runs.csv`.
 - **1v1 Duel Arena vs Humanlike Bot (`Trainer` Tab, South Arena):** Symmetric cover/elevation 1v1 arena against a Quake-movement bot using human-proportioned hitboxes, selectable weapon, strict Jolt LOS (no wallhacks), humanlike aim (reaction delay, ballistic flick + micro-correction, tracking lag, noise, recoil/spread), 4 presets (`Easy`/`Medium`/`Hard`/`Pro`) + 5 advanced sliders, configurable HP & First-to-N rounds, arena-only player damage with screen flash & directional damage indicator, and full `mods/aim-analytics` duel summary & history logging.
 - **Live Stick & Deadzone Visualizer:** Real-time 2D circular stick plot alongside the `weighty-aim` Bezier response curve showing unit circle (`1.0`), `0.98` outer saturation ring, `0.03` inner deadzone circle, raw right-stick vector, and post-`weighty-aim` scaled output — stays live while the Tuning Panel is open via controller bypass!
+- **Pogo Action Mode (`P`, `Pogo Action` Tab):** Third-person pogo-bounce action platformer feel from `mods/pogo-action` on a 60 Hz tick: variable jump with jump-cut, coyote time, sprint burst and air-stall, dash, dive, pogo bounce off red ground posts (3 hits, respawn) and amber floating lanterns, hit-stop, 3-hit lunge combo, auto-turn / auto-pitch orbit camera with spring-arm collision, and lock-on. Switch the `Prototype` / `Fixed` presets or toggle each prototype quirk live; the preset and quirk toggles persist.
 - **FPV Launch Pads & Position Reset:** Instant `R` drone reset (and buttons in both the `Sandbox` and `FPV Drone` tabs) restoring upright launch-pad pose, zero linear/angular velocity, and disarmed idle throttle, plus quick launch-pad teleports and "Set Drone Spawn Here".
 
 ---
@@ -81,6 +82,7 @@ Capture headless/automated visual verification screenshots:
 | `RMB` / `L2` | Aim Down Sights (ADS; true optical zoom + automatic focal-length zoom sens) | — |
 | `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles) | — |
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |
+| `P` | Toggle FPS ↔ Pogo Action (third-person) mode | — |
 | `V` | — | Cycle FPV / Chase / LOS camera |
 | `R` | Reset player to active teleport | Repair & reset drone upright to launch pad |
 | `G` | Start / restart the selected Aim Drill (teleports to the Aiming Range) | — |
@@ -100,10 +102,10 @@ Capture headless/automated visual verification screenshots:
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
-- `--mode fps|fpv` — Start in FPS or FPV Drone mode
+- `--mode fps|fpv|pogo` — Start in FPS, FPV Drone or Pogo Action mode
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
-- `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer` — Select a specific Tuning Panel tab on startup
+- `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo` — Select a specific Tuning Panel tab on startup
 - `--debug-ellipse` — Enable the `free-aim` debug ellipse overlay at startup
 - `--ascii-mode [edges]` — Start in ASCII mode :3 (optionally with edge strokes) for this run
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
@@ -127,6 +129,25 @@ Capture headless/automated visual verification screenshots:
 - `--adv-scenario static|dynamic|precise|reactive|speed|evasive|vertical|movement|brush` — Auto-start an Advanced Aim Trainer scenario (with `--adv-difficulty easy|standard|hard`, `--adv-duration <s>`, `--adv-countdown <s>`, `--adv-seed <N>`, `--adv-adaptive`, `--adv-bot`)
 - `--show-report` / `--show-trends` / `--seed-demo-history` — Open the Post-Run Report or Trends & Settings A/B Compare windows (optionally seeded with synthetic multi-session history)
 - `--duel-start` — Auto-start a 1v1 Duel Arena match (with `--duel-difficulty easy|medium|hard|pro`, `--duel-rounds <N>`, `--duel-bot-weapon auto|battle|sniper|shotgun`, `--duel-countdown <s>`, `--duel-seed <N>`, `--duel-player-bot`, `--duel-show-summary`)
+
+---
+
+## Pogo Action Mode (`P`)
+
+Third-person mode driven by `mods/pogo-action` (pure C11 core, Y-up meters, converted at the adapter boundary in `src/pogo_mode.cpp`: `zup = (x, -z, y)`). Press `P` (or the button in the `Pogo Action` tab) to switch from FPS at your current spot; 6 red ground posts (3 hits each, respawn after 3 s) and 5 amber lanterns stacked upward spawn around you. `R` resets to the active teleport and respawns them.
+
+| Action | Keyboard / Mouse | Controller |
+| :--- | :--- | :--- |
+| Move / camera | `WASD` / mouse | Left stick / right stick |
+| Jump (hold for height, release to cut) | `Space` | `South (A)` |
+| Sprint (press = burst; in air with move input = air-stall) | `Left Shift` | `RT` |
+| Dash | `E` | `RB` |
+| Dive (hold, in air) | `Q` | `LT` |
+| Attack (opens the pogo hitbox; hold to bounce higher) | `RMB` | `North (Y)` |
+| 3-hit combo (lunge, air float) | `LMB` | `West (X)` |
+| Lock-on (toggle) | `T` / `Left Ctrl` / middle mouse | `LB` |
+
+On touch, move, look, jump, fire (attack), dash and crouch (dive) carry over from the FPS layout. The HUD shows speed, vertical speed, cooldowns, pogo/hit counts, time scale and camera state. The physics tick is fixed at the prototype's 60 Hz so per-tick quirks match; the core's hit-stop drives the clock's time scale. The posts are hitboxes only (no collision bodies), and the world counts as one body for the `Pogo on any hit` quirk (floor within the hitbox below you, or a wall ahead).
 
 ---
 

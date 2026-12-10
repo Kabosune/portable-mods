@@ -4,6 +4,7 @@
 #include "duel_arena.h"
 #include "gym_map.h"
 #include "physics_world.h"
+#include "pogo_mode.h"
 #include "range_discs.h"
 #include "range_dummy.h"
 #include "sandbox_settings.h"
@@ -3993,6 +3994,61 @@ static void test_web_gyro_orientations_and_webhid_reports() {
           "DualShock 4 USB (0x01) and Bluetooth (0x11) WebHID reports decode sticks, triggers, D-pad, and buttons");
 }
 
+static void test_pogo_action_integration(const sb::GymMap& gym, sb::PhysicsWorld& physics) {
+    (void)gym;
+    const sb::TeleportPoint hub = sb::GymMap::get_teleport(sb::TeleportId::HubSpawn);
+    physics.teleport_player(hub.position);
+
+    sb::PogoMode pogo;
+    pogo.enter(physics, hub.yaw_rad);
+    CHECK(pogo.active && pogo.posts.size() == 11, "Pogo Action enters with 6 ground posts + 5 lanterns");
+
+    const float dt = 1.0f / 60.0f;
+    sb::PogoFrameInput idle{};
+    for (int i = 0; i < 30; ++i) pogo.step(physics, idle, dt);
+    CHECK(pogo.on_floor, "Pogo Action character settles on the hub floor (Jolt move-and-slide)");
+
+    // Coordinate round trip (Y-up core <-> Z-up sandbox)
+    float y[3];
+    sb::pogo_to_yup({1.0f, 2.0f, 3.0f}, y);
+    const sb::Vec3 z = sb::pogo_to_zup(y);
+    CHECK(y[1] == 3.0f && y[2] == -2.0f && z.x == 1.0f && z.y == 2.0f && z.z == 3.0f, "Pogo Y-up <-> Z-up conversion round-trips");
+
+    // Full-hold jump rises well above the floor
+    sb::PogoFrameInput jump{};
+    jump.held = PA_BTN_JUMP;
+    for (int i = 0; i < 40; ++i) pogo.step(physics, jump, dt);
+    CHECK(pogo.peak_height > 5.0f, "Pogo Action full jump clears 5 m");
+    for (int i = 0; i < 120; ++i) pogo.step(physics, idle, dt);
+    CHECK(pogo.on_floor, "Pogo Action lands again");
+
+    // Airborne attack next to a lantern pogos (damageable hit fires twice in Prototype)
+    const sb::PogoPost lantern = pogo.posts[7];
+    physics.teleport_player(lantern.center - sb::Vec3{0.0f, 0.0f, 1.0f}); // hitbox top is 1.5 m above the feet
+    pogo.feet     = physics.query_character_state().feet_pos;
+    pogo.on_floor = false;
+    pogo.state.vel[1] = -6.0f;
+    sb::PogoFrameInput attack{};
+    attack.held = PA_BTN_ATTACK;
+    const int before = pogo.pogo_total;
+    for (int i = 0; i < 4; ++i) pogo.step(physics, attack, dt);
+    CHECK(pogo.pogo_total - before >= 2 && pogo.state.vel[1] > 15.0f, "Pogo Action airborne attack on a lantern pogos upward");
+
+    // Camera stays finite and behind the character
+    sb::Vec3 eye{}, r{}, u{}, f{};
+    float fovy = 0.0f;
+    pogo.camera(physics, eye, r, u, f, fovy);
+    CHECK(std::isfinite(eye.x) && std::isfinite(f.z) && fovy > 80.0f && fovy < 100.0f, "Pogo Action orbit camera pose");
+
+    // Quirk mask persistence helpers
+    pogo.set_preset(PA_PRESET_FIXED);
+    CHECK(pogo.quirk_mask() == 0, "Pogo Fixed preset clears every quirk bit");
+    pogo.apply_quirk_mask(127);
+    CHECK(pogo.quirk_mask() == 127 && pogo.params.stick_look_deg == 2.5f, "Pogo quirk mask restores the prototype quirks");
+    pogo.active = false;
+    physics.teleport_player(hub.position);
+}
+
 int main() {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
@@ -4003,6 +4059,7 @@ int main() {
     if (phys_ok) {
         test_gym_and_jolt_physics(gym, physics);
         test_quake_movement_integration(gym, physics);
+        test_pogo_action_integration(gym, physics);
     }
     test_input_latch_and_fpv_gamepad_mapper();
     test_weapon_fire_and_audio_synth();

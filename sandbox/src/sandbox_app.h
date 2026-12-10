@@ -10,6 +10,7 @@
 #include "input_manager.h"
 #include "math_types.h"
 #include "physics_world.h"
+#include "pogo_mode.h"
 #include "qm_physics.h"
 #include "range_discs.h"
 #include "range_dummy.h"
@@ -61,7 +62,7 @@ struct SandboxApp {
 #endif
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
     bool       fullscreen_persisted     = true;  // last fullscreen choice written to the ini (F11 persistence)
@@ -130,6 +131,9 @@ struct SandboxApp {
     qm_params_t    qm_params{};
     qm_state_t     qm_state{};
     float          qm_speed_scale = 1.0f;
+
+    // Pogo Action: third-person pogo-bounce platformer mode (mods/pogo-action)
+    PogoMode pogo;
 
     // 2. weighty-aim state
     wa_player_t wa_player{};
@@ -270,6 +274,7 @@ struct SandboxApp {
     void set_drone_spawn_at_player();
     void set_qm_preset(qm_preset_id_t preset);
     void toggle_fpv_mode();
+    void toggle_pogo_mode();
     void toggle_csv_logging(bool enable);
     void set_audio_paused(bool paused);
     void resume_audio_on_gesture();

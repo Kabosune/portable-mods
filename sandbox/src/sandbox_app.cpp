@@ -141,6 +141,7 @@ void SandboxApp::teleport(TeleportId id) {
 
 void SandboxApp::reset_player() {
     teleport(last_teleport);
+    if (pogo.active) pogo.enter(physics, cam_yaw_rad);
 }
 
 void SandboxApp::reset_aim_stats() {
@@ -524,8 +525,31 @@ void SandboxApp::set_drone_spawn_at_player() {
     fpv.reset_drone();
 }
 
+void SandboxApp::toggle_pogo_mode() {
+    if (fpv_mode) return;
+    edge_latch.clear();
+    if (!pogo.active) {
+        pogo.enter(physics, cam_yaw_rad);
+        touch.clear_ads_toggle();
+        ads_toggled_on = false;
+        return;
+    }
+    // Back to FPS at the current spot, looking where the orbit camera looked
+    pogo.active   = false;
+    player_char   = physics.query_character_state();
+    cam_yaw_rad   = pogo.fps_yaw_rad();
+    cam_pitch_rad = 0.0f;
+    qm_state_init(&qm_state, &qm_params);
+    qm_state.pos[0] = player_char.feet_pos.x;
+    qm_state.pos[1] = player_char.feet_pos.y;
+    qm_state.pos[2] = player_char.feet_pos.z;
+    smoothed_eye_h  = player_char.eye_height;
+    fa_reset_state(&fa_state);
+}
+
 void SandboxApp::toggle_fpv_mode() {
     if (!fpv.is_ready()) return;
+    if (!fpv_mode && pogo.active) toggle_pogo_mode();
     fpv_mode = !fpv_mode;
     edge_latch.clear();
     if (!fpv_mode) {
@@ -729,6 +753,8 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.wa_flick_snap             = static_cast<int>(wa_player.flick_cfg.snap);
 
     s.qm_preset       = static_cast<int>(qm_preset);
+    s.pogo_preset     = static_cast<int>(pogo.preset);
+    s.pogo_quirks     = pogo.quirk_mask();
     s.physics_tick_hz = physics_tick_hz;
     s.fa_preset       = static_cast<int>(fa_bank.cfg.preset);
     s.fa_force_original_aim = fa_force_original_aim;
@@ -915,6 +941,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_flick_state_init(&wa_player.flick_state);
 
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
+    pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
+    pogo.apply_quirk_mask(std::clamp(s.pogo_quirks, 0, 127));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
     fa_profile_apply_preset(&fa_bank, static_cast<fa_preset_t>(std::clamp(s.fa_preset, 0, FA_PRESET_COUNT - 1)));
     fa_force_original_aim = s.fa_force_original_aim;
@@ -2319,7 +2347,45 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
 
     const bool drill_was_active = drill.active();
 
-    if (!fpv_mode) {
+    if (pogo.active && !fpv_mode) {
+        // Pogo Action: map inputs to pogo actions (prototype layout + E/Q/T keys for dash/dive/lock-on)
+        const bool kbm = routing.allow_kbm;
+        const bool gp  = routing.allow_gamepad;
+        const bool* keys = kbm ? SDL_GetKeyboardState(nullptr) : nullptr;
+        SDL_MouseButtonFlags mb = 0;
+        if (kbm && !touch_controls_enabled) mb = SDL_GetMouseState(nullptr, nullptr);
+        uint32_t held = 0;
+        if (in.jump_held) held |= PA_BTN_JUMP;
+        if ((keys && keys[SDL_SCANCODE_LSHIFT]) || (gp && in.right_trigger > 0.35f)) held |= PA_BTN_SPRINT;
+        if ((keys && keys[SDL_SCANCODE_E]) || (gp && in.gp_rb) || (allow_touch_gameplay && touch_out.dash_pressed))
+            held |= PA_BTN_DASH;
+        if ((keys && keys[SDL_SCANCODE_Q]) || (gp && in.left_trigger > 0.35f) ||
+            (allow_touch_gameplay && touch_out.crouch_held))
+            held |= PA_BTN_DIVE;
+        if ((mb & SDL_BUTTON_RMASK) || (gp && in.gp_north) || (allow_touch_gameplay && touch_out.fire_held))
+            held |= PA_BTN_ATTACK;
+        if ((mb & SDL_BUTTON_LMASK) || (gp && in.gp_west)) held |= PA_BTN_COMBO;
+        if ((keys && (keys[SDL_SCANCODE_T] || keys[SDL_SCANCODE_LCTRL])) || (mb & SDL_BUTTON_MMASK) || (gp && in.gp_lb))
+            held |= PA_BTN_LOCK_ON;
+
+        PogoFrameInput pin{};
+        pin.move_x   = in.move_right;
+        pin.move_y   = in.move_forward;
+        pin.held     = held;
+        pin.look_x   = gp ? in.look_stick_x : 0.0f;
+        pin.look_y   = gp ? in.look_stick_y : 0.0f;
+        pin.mouse_dx = kbm ? in.mouse_dx : 0.0f;
+        pin.mouse_dy = kbm ? in.mouse_dy : 0.0f;
+        // Touch look (degrees) rides the mouse path at the core's deg-per-pixel scale
+        if (pogo.params.mouse_deg_per_px > 0.0f) {
+            pin.mouse_dx += touch_look_dx / pogo.params.mouse_deg_per_px;
+            pin.mouse_dy += touch_look_dy / pogo.params.mouse_deg_per_px;
+        }
+        pogo.step(physics, pin, dt);
+        player_char = physics.query_character_state();
+        edge_latch.clear();
+        step_range_sim(dt, in, 0.0f, 0.0f, false);
+    } else if (!fpv_mode) {
         const bool active_fps = routing.allow_kbm || routing.allow_gamepad;
 
         // 1. Advance aim and camera recoil recovery to Frame N+1
@@ -2439,7 +2505,19 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
     Mat4 proj{};
     Vec3 eye{};
 
-    if (!fpv_mode) {
+    if (pogo.active && !fpv_mode) {
+        Vec3 right{}, up{}, fwd{};
+        float fovy = 85.0f;
+        pogo.camera(physics, eye, right, up, fwd, fovy);
+        view = mat4_view_from_basis(eye, right, up, fwd);
+        proj = mat4_perspective(fovy, aspect, 0.08f, 450.0f);
+        std::vector<RenderBox> boxes = range_boxes;
+        pogo.append_render_boxes(boxes);
+        glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
+        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &boxes,
+                              &range_disc_items);
+        if (ascii) renderer.render_ascii_to_screen(fb_w, fb_h, ascii_cell, ascii_edges);
+    } else if (!fpv_mode) {
         eye = {
             player_char.feet_pos.x,
             player_char.feet_pos.y,
