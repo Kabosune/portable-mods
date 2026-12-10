@@ -59,6 +59,12 @@ static void draw_curve_graph_widget(const wa_stick_cfg_t& cfg, float live_mag, I
         }
     }
 
+    // Anti-deadzone step at the inner deadzone (output jumps from 0 to anti_deadzone_y)
+    if (g.anti_deadzone_y > 0.001f) {
+        dl->AddLine(to_pt(g.inner_deadzone_x, 0.0f), to_pt(g.inner_deadzone_x, g.anti_deadzone_y),
+                    IM_COL32(76, 224, 168, 255), 2.4f);
+    }
+
     // Custom Bezier control handles
     if (g.has_custom_handles) {
         const ImVec2 a0 = to_pt(g.anchor0[0],  g.anchor0[1]);
@@ -2728,6 +2734,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             if (sc.outer_deadzone < sc.inner_deadzone + 0.05f) {
                 sc.outer_deadzone = std::min(1.0f, sc.inner_deadzone + 0.05f);
+            }
+            ImGui::SliderFloat("Anti-Deadzone",        &sc.anti_deadzone, 0.0f, 0.40f, "%.2f");
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Output starts at this value just past the inner deadzone and the curve is\n"
+                                  "scaled into [anti-deadzone, 1], cancelling a game's own hidden deadzone.\n"
+                                  "0 = off (default). Not applied to Classic.");
             }
             ImGui::SliderFloat("Full Stick Speed (deg/s)", &app.full_stick_deg_per_sec, 60.0f, 450.0f, "%.0f");
 

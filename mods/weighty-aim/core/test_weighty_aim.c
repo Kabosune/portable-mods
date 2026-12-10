@@ -1324,6 +1324,79 @@ static void test_gyro_button_toggle(void) {
     CHECK(out[0] == 0.0f, "While Aiming + Toggle OFF: stays blocked while ADS");
 }
 
+static void test_anti_deadzone(void) {
+    wa_stick_cfg_t cfg;
+    wa_stick_cfg_defaults(&cfg);
+    CHECK(cfg.anti_deadzone == 0.0f, "Anti-deadzone defaults to 0 (off)");
+
+    /* Default 0 gives the exact old output for every non-Classic curve */
+    static const float old_balanced[4] = { 0.16f, 0.00f, 1.00f, 0.84f };
+    cfg.inner_deadzone = 0.10f;
+    cfg.outer_deadzone = 0.90f;
+    cfg.sensitivity = 1.5f;
+    cfg.curve = WA_CURVE_BALANCED;
+    int exact = 1;
+    for (int i = 0; i <= 20; ++i) {
+        float d = (float)i / 20.0f;
+        float n = (d - 0.10f) / (0.90f - 0.10f); /* same expression as the core */
+        n = n < 0.0f ? 0.0f : (n > 1.0f ? 1.0f : n);
+        exact &= wa_curve_output(&cfg, d) == wa_bezier_eval(old_balanced, n) * 1.5f;
+    }
+    CHECK(exact, "anti_deadzone = 0 is bit-identical to the old Balanced output");
+
+    /* 0.1: just past the inner deadzone reads ~0.1, full deflection still reads 1 * sens */
+    cfg.anti_deadzone = 0.10f;
+    cfg.sensitivity = 1.0f;
+    CHECK(wa_curve_output(&cfg, 0.10f) == 0.0f && wa_curve_output(&cfg, 0.05f) == 0.0f,
+          "Anti-deadzone: still 0 inside the inner deadzone");
+    CHECK(approx(wa_curve_output(&cfg, 0.1001f), 0.10f, 1e-3f), "Anti-deadzone: output starts at 0.1 just past inner");
+    CHECK(approx(wa_curve_output(&cfg, 1.0f), 1.0f, 1e-5f), "Anti-deadzone: full deflection still reads 1");
+    cfg.sensitivity = 2.0f;
+    CHECK(approx(wa_curve_output(&cfg, 0.95f), 2.0f, 1e-5f), "Anti-deadzone: full deflection reads 1 * sensitivity");
+    cfg.sensitivity = 1.0f;
+    {
+        float n = 0.5f;
+        float expect = 0.10f + 0.90f * wa_bezier_eval(old_balanced, n);
+        CHECK(approx(wa_curve_output(&cfg, 0.10f + n * 0.80f), expect, 1e-5f),
+              "Anti-deadzone scales the curve into [ad, 1]");
+    }
+
+    /* Radial stick path uses it too (diagonal, direction preserved) */
+    wa_stick_state_t st;
+    wa_stick_state_init(&st);
+    cfg.boost_mode = WA_BOOST_OFF;
+    float out[2];
+    wa_process_stick(&cfg, &st, 0.0715f, 0.0715f, 1.0f / 60.0f, 0, out);
+    CHECK(approx(hypotf(out[0], out[1] / cfg.vertical_sens), 0.10f, 2e-3f) && out[0] > 0.0f,
+          "Anti-deadzone applies to wa_process_stick just past the inner deadzone");
+    wa_process_stick(&cfg, &st, 0.05f, 0.0f, 1.0f / 60.0f, 0, out);
+    CHECK(out[0] == 0.0f && out[1] == 0.0f, "Anti-deadzone: process_stick is 0 inside the inner deadzone");
+
+    /* Clamped to 0.40, and not applied to Classic */
+    cfg.anti_deadzone = 0.9f;
+    CHECK(approx(wa_curve_output(&cfg, 0.1001f), 0.40f, 1e-3f), "Anti-deadzone clamps to 0.40");
+    cfg.curve = WA_CURVE_CLASSIC;
+    cfg.anti_deadzone = 0.2f;
+    CHECK(approx(wa_curve_output(&cfg, 0.05f), 0.05f, 1e-6f), "Anti-deadzone is not applied to Classic");
+
+    /* Graph exposes the step, and custom handles start at it */
+    wa_select_curve(&cfg, WA_CURVE_CUSTOM1);
+    cfg.anti_deadzone = 0.2f;
+    cfg.sensitivity = 1.0f;
+    wa_curve_graph_t g;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(approx(g.anti_deadzone_y, 0.2f, 1e-6f) && approx(g.anchor0[1], 0.2f, 1e-6f) &&
+          approx(g.anchor0[0], 0.10f, 1e-6f), "Graph reports the anti-deadzone step at the inner deadzone");
+    cfg.curve = WA_CURVE_CLASSIC;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.anti_deadzone_y == 0.0f, "Graph: no anti-deadzone step for Classic");
+
+    /* Reset Stick Response clears it */
+    cfg.anti_deadzone = 0.3f;
+    wa_reset_stick_response(&cfg);
+    CHECK(cfg.anti_deadzone == 0.0f, "Reset Stick Response clears the anti-deadzone");
+}
+
 int main(void) {
     test_curves_and_bezier();
     test_radial_deadzone_and_diagonals();
@@ -1336,11 +1409,12 @@ int main(void) {
     test_autocal_ignores_slow_pans();
     test_ads_stick_multiplier();
     test_gyro_button_toggle();
+    test_anti_deadzone();
 
     if (g_failures > 0) {
         fprintf(stderr, "weighty_aim tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("weighty_aim tests: ALL PASSED (11 suites)\n");
+    printf("weighty_aim tests: ALL PASSED (12 suites)\n");
     return 0;
 }

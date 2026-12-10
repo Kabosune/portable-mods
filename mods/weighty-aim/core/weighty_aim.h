@@ -113,6 +113,12 @@ typedef struct wa_stick_cfg {
     float           boost_delay;                 /* Seconds before ramp starts, default 0.1 */
     float           boost_time;                  /* Seconds to ramp 0->1 (smoothstep), default 0.25 */
     float           boost_vertical;              /* Vertical share of boost (0..1), default 0.35 */
+
+    /* Anti-deadzone: 0.00..0.40 of output, default 0.00 (off). Non-Classic curves only: just past
+     * the inner deadzone the output jumps to this value and the curve is scaled into
+     * [anti_deadzone, 1] (out = ad + (1 - ad) * curve(n) for n > 0, 0 inside the inner deadzone),
+     * to cancel a hidden deadzone the host game applies after this mod. */
+    float           anti_deadzone;
 } wa_stick_cfg_t;
 
 /* Per-player persistent stick runtime state */
@@ -249,6 +255,9 @@ typedef struct wa_curve_graph {
     int   has_live_marker;                    /* 1 if current stick deflection > 0.02 */
     float live_x;                             /* Normalized X of live stick deflection */
     float live_y;                             /* Normalized Y of live curve output */
+    float anti_deadzone_y;                    /* Normalized Y of the step at inner_deadzone_x where the
+                                               * curve starts (anti-deadzone * sens / y_max); 0 when off
+                                               * or Classic */
 } wa_curve_graph_t;
 
 /* Metadata helpers */

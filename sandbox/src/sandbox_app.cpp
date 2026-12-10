@@ -699,6 +699,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.wa_sensitivity            = wa_player.stick_cfg.sensitivity;
     s.wa_vertical_sens          = wa_player.stick_cfg.vertical_sens;
     s.wa_ads_sensitivity        = wa_player.stick_cfg.ads_sensitivity;
+    s.wa_anti_deadzone          = wa_player.stick_cfg.anti_deadzone;
     s.wa_full_stick_deg_per_sec = full_stick_deg_per_sec;
     s.wa_gyro_mode              = static_cast<int>(wa_player.gyro_cfg.mode);
     s.phone_gyro_enabled        = phone_gyro_enabled;
@@ -882,6 +883,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_player.stick_cfg.sensitivity   = std::clamp(s.wa_sensitivity, 0.25f, 2.50f);
     wa_player.stick_cfg.vertical_sens = std::clamp(s.wa_vertical_sens, 0.25f, 2.00f);
     wa_player.stick_cfg.ads_sensitivity = std::clamp(s.wa_ads_sensitivity, 0.10f, 2.00f);
+    wa_player.stick_cfg.anti_deadzone   = std::clamp(s.wa_anti_deadzone, 0.0f, 0.40f);
     full_stick_deg_per_sec            = std::clamp(s.wa_full_stick_deg_per_sec, 60.0f, 450.0f);
     wa_player.gyro_cfg.mode           = static_cast<wa_gyro_mode_t>(std::clamp(s.wa_gyro_mode, 0, WA_GYRO_COUNT - 1));
     phone_gyro_enabled                = s.phone_gyro_enabled;

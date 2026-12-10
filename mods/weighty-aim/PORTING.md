@@ -35,6 +35,7 @@ If **[ENGINE]** supports C/C++ or C FFI, compile `core/weighty_aim.c` directly; 
   - `out_dir = (stick / mag) * curve(n)`
 - **Inner deadzone:** `0%–40%` (default `1%`).
 - **Outer deadzone:** `10%–100%` (default `95%`), always clamped so `outer >= inner + 5%`.
+- **Anti-deadzone** (`anti_deadzone`, `0%–40%` of output, default `0%` = off): for non-Classic curves, output just past the inner deadzone starts at this value and the curve is scaled into `[anti_deadzone, 1]`: `out = ad + (1 - ad) * curve(n)` for `n > 0`, and `0` inside the inner deadzone. Full deflection still reads `1 × sensitivity`. Use it to cancel a hidden deadzone that **[GAME]** applies *after* this mod (report it in Discovery); leave it at `0` otherwise, since a step at the inner deadzone makes tiny corrections harder. Never applied to Classic (the game's native response). The graph shows the step as a vertical rise at the inner deadzone (`wa_curve_graph_t.anti_deadzone_y`). Reset Stick Response clears it.
 - **Game's Built-In Deadzone** toggle (`game_builtin_deadzone`): when **[GAME]** applies its own deadzone, expose a toggle so players can bypass it and let only this mod's deadzones apply.
 
 ### 2.3 Sensitivity
@@ -135,6 +136,7 @@ Reference: JibbSmart, *Good Gyro Controls Part 2: The Flick Stick* (GyroWiki). C
   - Vertical Sensitivity (`25%–200%`)
   - Inner Deadzone (`0%–40%`)
   - Outer Deadzone (`10%–100%`)
+  - Anti-Deadzone (`0%–40%`, default `0%`)
   - Custom Curve `X1`, `Y1`, `X2`, `Y2` (`0.0–1.0`)
   - Game's Built-In Deadzone (checkbox)
   - Reset Stick Response

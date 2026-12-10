@@ -47,6 +47,13 @@ static void wa_effective_deadzones(const wa_stick_cfg_t* cfg, float* out_inner, 
     *out_outer = outer;
 }
 
+static float wa_effective_anti_deadzone(const wa_stick_cfg_t* cfg) {
+    if (cfg->curve == WA_CURVE_CLASSIC) {
+        return 0.0f;
+    }
+    return wa_clampf(cfg->anti_deadzone, 0.0f, 0.40f);
+}
+
 const char* wa_curve_name(wa_curve_t curve) {
     switch (curve) {
     case WA_CURVE_CLASSIC:  return "Classic";
@@ -208,6 +215,7 @@ void wa_stick_cfg_defaults(wa_stick_cfg_t* cfg) {
     cfg->sensitivity = 1.0f;
     cfg->vertical_sens = 0.80f;
     cfg->ads_sensitivity = 0.75f;
+    cfg->anti_deadzone = 0.0f;
 
     cfg->boost_mode = WA_BOOST_RAMPED;
     cfg->boost_amount = 2.0f;
@@ -283,6 +291,7 @@ void wa_reset_stick_response(wa_stick_cfg_t* cfg) {
     cfg->vertical_sens = defaults.vertical_sens;
     cfg->ads_sensitivity = defaults.ads_sensitivity;
     cfg->game_builtin_deadzone = defaults.game_builtin_deadzone;
+    cfg->anti_deadzone = defaults.anti_deadzone;
 }
 
 void wa_reset_boost(wa_stick_cfg_t* cfg) {
@@ -414,6 +423,17 @@ static float wa_eval_curve_unit(const wa_stick_cfg_t* cfg, float n) {
     }
 }
 
+/* Curve output in [0, 1] for normalized deflection n, with the anti-deadzone applied:
+ * 0 inside the inner deadzone (n <= 0), ad + (1 - ad) * curve(n) past it. */
+static float wa_eval_response_unit(const wa_stick_cfg_t* cfg, float n) {
+    if (n <= 0.0f) {
+        return 0.0f;
+    }
+    float ad = wa_effective_anti_deadzone(cfg);
+    float c = wa_eval_curve_unit(cfg, n);
+    return (ad > 0.0f) ? ad + (1.0f - ad) * c : c;
+}
+
 float wa_curve_output(const wa_stick_cfg_t* cfg, float deflection) {
     if (!cfg) {
         return 0.0f;
@@ -428,7 +448,7 @@ float wa_curve_output(const wa_stick_cfg_t* cfg, float deflection) {
     float lo, hi;
     wa_effective_deadzones(cfg, &lo, &hi);
     float n = wa_clampf((d - lo) / (hi - lo), 0.0f, 1.0f);
-    return wa_eval_curve_unit(cfg, n) * sens;
+    return wa_eval_response_unit(cfg, n) * sens;
 }
 
 int wa_game_builtin_deadzone_wanted(const wa_stick_cfg_t* cfg, int force_original_aim) {
@@ -538,7 +558,7 @@ void wa_process_stick(
     float lo, hi;
     wa_effective_deadzones(cfg, &lo, &hi);
     float n = wa_clampf((mag - lo) / (hi - lo), 0.0f, 1.0f);
-    float o = wa_eval_curve_unit(cfg, n) * sens;
+    float o = wa_eval_response_unit(cfg, n) * sens;
 
     out_rate[0] = (rx / mag) * o;
     out_rate[1] = (ry / mag) * o * vert;
@@ -616,14 +636,20 @@ void wa_build_curve_graph(
         out_graph->linear_norm[i] = wa_clampf(x / y_max, 0.0f, 1.0f);
     }
 
+    /* Anti-deadzone: the curve starts at (inner, ad) and the Bezier is scaled into [ad, 1] */
+    float ad = wa_effective_anti_deadzone(cfg);
+    out_graph->anti_deadzone_y = wa_clampf(ad * sens / y_max, 0.0f, 1.0f);
+
     if (wa_is_custom_curve(cfg->curve)) {
+        float cy1 = ad + (1.0f - ad) * wa_clampf(cfg->bezier[1], 0.0f, 1.0f);
+        float cy2 = ad + (1.0f - ad) * wa_clampf(cfg->bezier[3], 0.0f, 1.0f);
         out_graph->has_custom_handles = 1;
         out_graph->anchor0[0] = lo;
-        out_graph->anchor0[1] = 0.0f;
+        out_graph->anchor0[1] = out_graph->anti_deadzone_y;
         out_graph->control1[0] = lo + wa_clampf(cfg->bezier[0], 0.0f, 1.0f) * (hi - lo);
-        out_graph->control1[1] = wa_clampf(wa_clampf(cfg->bezier[1], 0.0f, 1.0f) * sens / y_max, 0.0f, 1.0f);
+        out_graph->control1[1] = wa_clampf(cy1 * sens / y_max, 0.0f, 1.0f);
         out_graph->control2[0] = lo + wa_clampf(cfg->bezier[2], 0.0f, 1.0f) * (hi - lo);
-        out_graph->control2[1] = wa_clampf(wa_clampf(cfg->bezier[3], 0.0f, 1.0f) * sens / y_max, 0.0f, 1.0f);
+        out_graph->control2[1] = wa_clampf(cy2 * sens / y_max, 0.0f, 1.0f);
         out_graph->anchor1[0] = hi;
         out_graph->anchor1[1] = wa_clampf(sens / y_max, 0.0f, 1.0f);
     }

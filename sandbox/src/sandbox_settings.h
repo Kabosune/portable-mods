@@ -95,6 +95,7 @@ struct SandboxSettings {
     float wa_sensitivity            = 1.0f;
     float wa_vertical_sens          = 0.80f;
     float wa_ads_sensitivity        = 0.75f;  // controller look-stick multiplier while ADS / scoped (weighty-aim)
+    float wa_anti_deadzone          = 0.0f;   // output step just past the inner deadzone, 0..0.40 (0 = off)
     float wa_full_stick_deg_per_sec = 180.0f;
     int   wa_gyro_mode              = static_cast<int>(kSandboxDefaultGyroMode); // Always On: controller gyro aims out of the box
     bool  phone_gyro_enabled        = false; // Phone Gyro Aim: lets the device's own gyro drive aim (touch play)

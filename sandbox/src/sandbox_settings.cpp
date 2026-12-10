@@ -123,6 +123,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "wa_sensitivity=" << s.wa_sensitivity << "\n";
     oss << "wa_vertical_sens=" << s.wa_vertical_sens << "\n";
     oss << "wa_ads_sensitivity=" << s.wa_ads_sensitivity << "\n";
+    oss << "wa_anti_deadzone=" << s.wa_anti_deadzone << "\n";
     oss << "wa_full_stick_deg_per_sec=" << s.wa_full_stick_deg_per_sec << "\n";
     oss << "wa_gyro_mode=" << s.wa_gyro_mode << "\n";
     oss << "phone_gyro=" << (s.phone_gyro_enabled ? 1 : 0) << "\n";
@@ -354,6 +355,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "wa_sensitivity")            { s.wa_sensitivity = parse_float(val, s.wa_sensitivity, 0.25f, 2.50f); parsed_keys++; }
         else if (key == "wa_vertical_sens")          { s.wa_vertical_sens = parse_float(val, s.wa_vertical_sens, 0.25f, 2.00f); parsed_keys++; }
         else if (key == "wa_ads_sensitivity")        { s.wa_ads_sensitivity = parse_float(val, s.wa_ads_sensitivity, 0.10f, 2.00f); parsed_keys++; }
+        else if (key == "wa_anti_deadzone")          { s.wa_anti_deadzone = parse_float(val, s.wa_anti_deadzone, 0.0f, 0.40f); parsed_keys++; }
         else if (key == "wa_full_stick_deg_per_sec") { s.wa_full_stick_deg_per_sec = parse_float(val, s.wa_full_stick_deg_per_sec, 60.0f, 450.0f); parsed_keys++; }
         else if (key == "wa_gyro_mode")              { s.wa_gyro_mode = parse_int(val, s.wa_gyro_mode, 0, WA_GYRO_COUNT - 1); saw_gyro_mode = true; parsed_keys++; }
         else if (key == "phone_gyro")                { s.phone_gyro_enabled = parse_bool(val, s.phone_gyro_enabled); saw_phone_gyro = true; parsed_keys++; }
