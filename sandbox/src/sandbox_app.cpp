@@ -942,7 +942,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
 
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
-    pogo.apply_quirk_mask(std::clamp(s.pogo_quirks, 0, 127));
+    pogo.apply_quirk_mask(std::clamp(s.pogo_quirks, 0, 255));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
     fa_profile_apply_preset(&fa_bank, static_cast<fa_preset_t>(std::clamp(s.fa_preset, 0, FA_PRESET_COUNT - 1)));
     fa_force_original_aim = s.fa_force_original_aim;

@@ -237,6 +237,7 @@ void pa_preset_defaults(pa_preset_id_t preset, pa_params_t* p) {
     p->quirk_combo_dive_lock_always = 1;
     p->quirk_move_basis_pitch       = 1;
     p->quirk_stick_look_per_frame   = 1;
+    p->quirk_dash_no_input_friction = 1;
 
     if (preset == PA_PRESET_FIXED) {
         p->quirk_dash_double_move       = 0;
@@ -246,6 +247,8 @@ void pa_preset_defaults(pa_preset_id_t preset, pa_params_t* p) {
         p->quirk_combo_dive_lock_always = 0;
         p->quirk_move_basis_pitch       = 0;
         p->quirk_stick_look_per_frame   = 0;
+        p->quirk_dash_no_input_friction = 0;
+        p->dash_speed                   = 42.0f;  /* One move per tick: keeps the ~6.3 m dash */
         p->stick_look_deg               = 150.0f; /* 2.5 deg/frame at the prototype's 60 Hz */
     }
 }
@@ -679,8 +682,10 @@ int pa_step(const pa_params_t* p, const pa_input_t* in, pa_state_t* s, pa_output
         }
         out->anim = floor ? PA_ANIM_WALK : PA_ANIM_JUMP;
     } else {
-        s->vel[0] = pa_move_toward(s->vel[0], 0.0f, friction * dt);
-        s->vel[2] = pa_move_toward(s->vel[2], 0.0f, friction * dt);
+        if (!s->dashing || p->quirk_dash_no_input_friction) {
+            s->vel[0] = pa_move_toward(s->vel[0], 0.0f, friction * dt);
+            s->vel[2] = pa_move_toward(s->vel[2], 0.0f, friction * dt);
+        }
         out->anim = floor ? PA_ANIM_IDLE : PA_ANIM_JUMP;
     }
 

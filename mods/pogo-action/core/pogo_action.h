@@ -38,7 +38,7 @@ extern "C" {
 
 typedef enum pa_preset_id {
     PA_PRESET_PROTOTYPE = 0, /* Tuned prototype feel, quirks included (default) */
-    PA_PRESET_FIXED     = 1, /* Same tuning with every documented quirk corrected */
+    PA_PRESET_FIXED     = 1, /* Quirks corrected; dash_speed doubled to keep the dash distance */
     PA_PRESET_COUNT     = 2
 } pa_preset_id_t;
 
@@ -109,7 +109,7 @@ typedef struct pa_params {
     float coyote_time;            /* Grace window after leaving the floor (s) */
 
     /* Dash & dive */
-    float dash_speed;             /* Dash burst speed along facing (m/s) */
+    float dash_speed;             /* Dash burst speed along facing (m/s); Fixed doubles it (no double move) */
     float dash_duration;          /* Dash duration (s); gravity is off while dashing */
     float dive_down_speed;        /* Forced fall speed while diving (m/s, positive = down) */
     float dive_forward_speed;     /* Forward speed along facing while diving with input (m/s) */
@@ -175,6 +175,7 @@ typedef struct pa_params {
     int   quirk_combo_dive_lock_always;/* Combo press sets dive lock even on cooldown */
     int   quirk_move_basis_pitch;     /* Move/lock-on direction built from the pitched camera basis */
     int   quirk_stick_look_per_frame; /* Stick look is per frame (frame-rate dependent) */
+    int   quirk_dash_no_input_friction;/* Dash without move input is braked by ground friction */
 } pa_params_t;
 
 /* ------------------------------------------------------------------------- */

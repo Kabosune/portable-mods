@@ -88,19 +88,19 @@ public:
     float fps_yaw_rad() const { return state.cam_yaw_deg * kDegToRad; } // core yaw == qm yaw convention
 
     // Quirk toggles packed as bits (persisted in sandbox_settings.ini), in pa_params_t field order.
-    static constexpr int kQuirkCount = 7;
+    static constexpr int kQuirkCount = 8;
     int* quirk_field(int i) {
         int* f[kQuirkCount] = {&params.quirk_dash_double_move, &params.quirk_hitstop_short,
                                &params.quirk_pogo_any_hit, &params.quirk_pogo_double_on_damage,
                                &params.quirk_combo_dive_lock_always, &params.quirk_move_basis_pitch,
-                               &params.quirk_stick_look_per_frame};
+                               &params.quirk_stick_look_per_frame, &params.quirk_dash_no_input_friction};
         return (i >= 0 && i < kQuirkCount) ? f[i] : nullptr;
     }
     int quirk_mask() const {
         const int v[kQuirkCount] = {params.quirk_dash_double_move, params.quirk_hitstop_short,
                                     params.quirk_pogo_any_hit, params.quirk_pogo_double_on_damage,
                                     params.quirk_combo_dive_lock_always, params.quirk_move_basis_pitch,
-                                    params.quirk_stick_look_per_frame};
+                                    params.quirk_stick_look_per_frame, params.quirk_dash_no_input_friction};
         int m = 0;
         for (int i = 0; i < kQuirkCount; ++i) m |= (v[i] ? 1 : 0) << i;
         return m;

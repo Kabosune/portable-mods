@@ -92,13 +92,14 @@ static void test_presets(void) {
     CHECK(a.pogo_velocity == 22.0f && a.pogo_hold_time == 0.135f, "pogo constants");
     CHECK(a.quirk_dash_double_move && a.quirk_hitstop_short && a.quirk_pogo_any_hit &&
               a.quirk_pogo_double_on_damage && a.quirk_combo_dive_lock_always && a.quirk_move_basis_pitch &&
-              a.quirk_stick_look_per_frame,
+              a.quirk_stick_look_per_frame && a.quirk_dash_no_input_friction,
           "Prototype keeps every quirk");
     CHECK(!b.quirk_dash_double_move && !b.quirk_hitstop_short && !b.quirk_pogo_any_hit &&
               !b.quirk_pogo_double_on_damage && !b.quirk_combo_dive_lock_always && !b.quirk_move_basis_pitch &&
-              !b.quirk_stick_look_per_frame,
+              !b.quirk_stick_look_per_frame && !b.quirk_dash_no_input_friction,
           "Fixed clears every quirk");
-    CHECK(b.max_speed == a.max_speed && b.dash_speed == a.dash_speed, "Fixed keeps the tuning");
+    CHECK(b.max_speed == a.max_speed && b.dive_forward_speed == a.dive_forward_speed, "Fixed keeps the tuning");
+    CHECK(a.dash_speed == 21.0f && b.dash_speed == 42.0f, "Fixed doubles dash speed (single move keeps the distance)");
     pa_preset_id_t id;
     CHECK(pa_preset_from_name("fixed", &id) && id == PA_PRESET_FIXED, "preset key lookup");
     CHECK(pa_preset_from_name("Prototype", &id) && id == PA_PRESET_PROTOTYPE, "preset name lookup");
@@ -234,24 +235,48 @@ static void test_sprint_burst_and_stall(void) {
     CHECK(h.out.events & PA_EV_AIR_STALL, "pogo resets the stall cooldown");
 }
 
-static float dash_distance(pa_preset_id_t preset) {
+static float dash_distance_ex(const pa_params_t* p, float stick) {
     host_t h;
-    host_init(&h, preset);
+    host_init(&h, PA_PRESET_PROTOTYPE);
+    h.p = *p;
     h.s.facing_rad = 0.0f;
     h.s.cam_yaw_deg = 180.0f; /* camera forward = +Z = facing */
     host_tick(&h, 0, 0, 0);
     float start = h.pos[2];
-    host_tick(&h, 0, 1, PA_BTN_DASH);
-    for (int i = 0; i < 9; ++i) host_tick(&h, 0, 1, 0);
+    host_tick(&h, 0, stick, PA_BTN_DASH);
+    for (int i = 0; i < 9; ++i) host_tick(&h, 0, stick, 0);
     return h.pos[2] - start;
 }
 
+static float dash_distance(pa_preset_id_t preset, float stick) {
+    pa_params_t p;
+    pa_preset_defaults(preset, &p);
+    return dash_distance_ex(&p, stick);
+}
+
 static void test_dash(void) {
-    float proto = dash_distance(PA_PRESET_PROTOTYPE);
-    float fixed = dash_distance(PA_PRESET_FIXED);
-    CHECK(fixed > 2.6f && fixed < 3.4f, "fixed dash ~3.15 m");
-    CHECK(proto > 5.6f && proto < 6.6f, "prototype dash ~6.3 m (double move)");
-    CHECK(proto / fixed > 1.8f && proto / fixed < 2.2f, "prototype dash ~2x");
+    float proto = dash_distance(PA_PRESET_PROTOTYPE, 1.0f);
+    float fixed = dash_distance(PA_PRESET_FIXED, 1.0f);
+    float proto_idle = dash_distance(PA_PRESET_PROTOTYPE, 0.0f);
+    float fixed_idle = dash_distance(PA_PRESET_FIXED, 0.0f);
+    CHECK(proto > 5.6f && proto < 6.6f, "prototype stick dash ~6.1 m (double move)");
+    /* 42 m/s single move: ~6.7 m. The prototype's start tick moves once (no double), hence ~0.6 m less. */
+    CHECK(fixed > 6.3f && fixed < 7.0f, "fixed stick dash keeps ~6.3+ m (42 m/s, single move)");
+    CHECK(fabsf(proto - fixed) < 0.8f, "fixed stick dash close to the prototype distance");
+    CHECK(proto_idle > 2.9f && proto_idle < 3.7f, "prototype no-stick dash cut to ~3.3 m by friction 120");
+    CHECK(fixed_idle > 6.3f && fixed_idle < 7.1f, "fixed no-stick dash goes the full distance");
+    CHECK(fabsf(fixed_idle - fixed) < 0.5f, "fixed no-stick dash ~ stick dash");
+
+    /* Single-flag checks on the Prototype tuning */
+    pa_params_t p;
+    pa_preset_defaults(PA_PRESET_PROTOTYPE, &p);
+    p.quirk_dash_double_move = 0;
+    float single = dash_distance_ex(&p, 1.0f);
+    CHECK(single > 2.6f && single < 3.4f, "double move off at 21 m/s: ~3.2 m");
+    CHECK(proto / single > 1.8f && proto / single < 2.2f, "double move ~2x");
+    pa_preset_defaults(PA_PRESET_PROTOTYPE, &p);
+    p.quirk_dash_no_input_friction = 0;
+    CHECK(dash_distance_ex(&p, 0.0f) > 5.6f, "no-input friction off: no-stick dash keeps its speed");
 
     /* Gravity off during an air dash */
     host_t h;
@@ -390,6 +415,17 @@ static void test_hitstop(void) {
     float t = 0.0f;
     while (pa_hitstop_update(&p, &s, 0.001f) < 1.0f && t < 1.0f) t += 0.001f;
     CHECK(t > 0.095f && t < 0.105f, "fixed: hit-stop lasts the full 0.1 s real time");
+
+    /* Fixed pogo off a plain pogo surface: one 0.05 s request, held for the full 0.05 s */
+    pa_hit_t spike = {0, 1};
+    pa_state_init(&s, &p, 0, 0);
+    in.hits = &spike;
+    pa_step(&p, &in, &s, &out);
+    CHECK(out.pogo_count == 1 && out.hitstop_requests == 1 && out.hitstop_longest == 0.05f, "fixed: pogo requests 0.05 s");
+    t = 0.0f;
+    while (pa_hitstop_update(&p, &s, 0.001f) < 1.0f && t < 1.0f) t += 0.001f;
+    CHECK(t > 0.045f && t < 0.055f, "fixed: pogo hit-stop lasts the full 0.05 s real time");
+    in.hits = &enemy;
     CHECK(pa_hitstop_update(&p, &s, NAN) == 1.0f, "NaN real dt is ignored");
 }
 

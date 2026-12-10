@@ -3094,17 +3094,18 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::EndCombo();
             }
             ImGui::SameLine();
-            draw_help_marker("Prototype: the tuned feel with every quirk kept. Fixed: same tuning, quirks corrected.");
+            draw_help_marker("Prototype: the tuned feel with every quirk kept. Fixed: quirks corrected, dash speed 42 m/s to keep the dash distance.");
 
             if (ImGui::CollapsingHeader("Prototype Quirks", ImGuiTreeNodeFlags_DefaultOpen)) {
                 static const char* kQuirks[PogoMode::kQuirkCount][2] = {
-                    {"Dash moves twice (~2x distance)", "Dash ticks run move-and-slide twice: ~6 m instead of ~3 m."},
+                    {"Dash moves twice (~2x distance)", "Dash ticks run move-and-slide twice: ~6 m instead of ~3 m at 21 m/s. The Fixed preset turns this off and dashes at 42 m/s instead."},
                     {"Short hit-stop (duration x 0.05)", "Hit-stop waits duration*0.05 real seconds (~one frame) and the first expiry restores time."},
                     {"Pogo on any hit (walls, floor)", "Any airborne hitbox contact pogos. Off: only damageable or pogo-flagged bodies."},
                     {"Damageable hit pogos twice", "Pogo fires before and after damage (two hit-stops, one bounce)."},
                     {"Blocked combo press sets dive lock", "Pressing combo during its cooldown still locks the dive until released."},
                     {"Pitched camera skews diagonals", "Move direction uses the pitched camera basis: diagonals lean toward strafe when looking up/down."},
                     {"Stick look per frame", "Stick look is 2.5 deg per rendered frame (frame-rate dependent). Off: 150 deg/s."},
+                    {"No-stick dash braked by friction", "A dash with no move input loses speed to ground friction (120) every tick: ~3.3 m. Off: full distance."},
                 };
                 for (int i = 0; i < PogoMode::kQuirkCount; ++i) {
                     int* f = pg.quirk_field(i);

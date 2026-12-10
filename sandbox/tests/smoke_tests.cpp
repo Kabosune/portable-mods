@@ -4043,8 +4043,8 @@ static void test_pogo_action_integration(const sb::GymMap& gym, sb::PhysicsWorld
     // Quirk mask persistence helpers
     pogo.set_preset(PA_PRESET_FIXED);
     CHECK(pogo.quirk_mask() == 0, "Pogo Fixed preset clears every quirk bit");
-    pogo.apply_quirk_mask(127);
-    CHECK(pogo.quirk_mask() == 127 && pogo.params.stick_look_deg == 2.5f, "Pogo quirk mask restores the prototype quirks");
+    pogo.apply_quirk_mask(255);
+    CHECK(pogo.quirk_mask() == 255 && pogo.params.stick_look_deg == 2.5f, "Pogo quirk mask restores the prototype quirks");
     pogo.active = false;
     physics.teleport_player(hub.position);
 }
