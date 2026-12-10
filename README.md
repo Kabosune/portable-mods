@@ -105,3 +105,9 @@ gcc -std=c11 -Wall -Wextra -Werror mods/aim-analytics/core/aim_analytics.c mods/
 - **Upstream Projects:**
   - [`libfpv`](https://github.com/hammerill/libfpv) by hammerill & contributors (GPL-3.0-or-later; client/shared dual-licensed `GPL-3.0-or-later OR MIT`)
   - [`perfect_dark_weighty_aim`](https://github.com/Kabosune/perfect_dark_weighty_aim) (MIT)
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 Kabosune. This covers the code in this repository; git submodules and other vendored upstream projects (such as `libfpv` above) keep their own licenses.
