@@ -32,7 +32,7 @@ static void test_curves_and_bezier(void) {
     cfg.sensitivity = 1.5f;
     CHECK(approx(wa_curve_output(&cfg, 0.5f), 0.75f, 1e-4f), "Classic still applies sensitivity");
 
-    /* Linear, Steady (n^1.5), and Balanced (symmetric cubic Bezier 0.16, 0.00, 1.00, 0.84) */
+    /* Linear, Steady (n^1.5), and Balanced (cubic Bezier 0.16, 0.00, 1.00, 0.84: ease-in with a steep edge) */
     cfg.sensitivity = 1.0f;
     cfg.inner_deadzone = 0.0f;
     cfg.outer_deadzone = 1.0f;

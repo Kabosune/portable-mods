@@ -2697,7 +2697,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("Classic: native game response.\n"
                                   "Linear: 1:1 deflection.\n"
-                                  "Balanced: symmetric cubic Bezier (0.16, 0.00, 1.00, 0.84).\n"
+                                  "Balanced: ease-in with a steep edge, cubic Bezier (0.16, 0.00, 1.00, 0.84).\n"
                                   "Steady: n^1.5 power curve.\n"
                                   "Glide Precise: slow start, quick edge (0.40, 0.16, 0.70, 0.40).\n"
                                   "Glide: gentle start, quick edge (0.30, 0.12, 0.70, 0.45).\n"
