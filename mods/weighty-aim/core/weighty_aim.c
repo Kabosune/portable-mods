@@ -47,6 +47,13 @@ static void wa_effective_deadzones(const wa_stick_cfg_t* cfg, float* out_inner, 
     *out_outer = outer;
 }
 
+static float wa_effective_anti_deadzone(const wa_stick_cfg_t* cfg) {
+    if (cfg->curve == WA_CURVE_CLASSIC) {
+        return 0.0f;
+    }
+    return wa_clampf(cfg->anti_deadzone, 0.0f, 0.40f);
+}
+
 const char* wa_curve_name(wa_curve_t curve) {
     switch (curve) {
     case WA_CURVE_CLASSIC:  return "Classic";
@@ -56,6 +63,10 @@ const char* wa_curve_name(wa_curve_t curve) {
     case WA_CURVE_CUSTOM1:  return "Custom 1";
     case WA_CURVE_CUSTOM2:  return "Custom 2";
     case WA_CURVE_CUSTOM3:  return "Custom 3";
+    case WA_CURVE_GLIDE_PRECISE:    return "Glide Precise";
+    case WA_CURVE_GLIDE:            return "Glide";
+    case WA_CURVE_GLIDE_BALANCED:   return "Glide Balanced";
+    case WA_CURVE_GLIDE_RESPONSIVE: return "Glide Responsive";
     default:                return "Classic";
     }
 }
@@ -186,7 +197,8 @@ int wa_is_custom_curve(wa_curve_t curve) {
 }
 
 void wa_stick_cfg_defaults(wa_stick_cfg_t* cfg) {
-    static const float default_bezier[4] = { 0.4f, 0.0f, 0.75f, 1.0f };
+    /* Custom slots start from Glide: gentle start, quick but bounded edge */
+    static const float default_bezier[4] = { 0.30f, 0.12f, 0.70f, 0.45f };
     if (!cfg) {
         return;
     }
@@ -203,6 +215,7 @@ void wa_stick_cfg_defaults(wa_stick_cfg_t* cfg) {
     cfg->sensitivity = 1.0f;
     cfg->vertical_sens = 0.80f;
     cfg->ads_sensitivity = 0.75f;
+    cfg->anti_deadzone = 0.0f;
 
     cfg->boost_mode = WA_BOOST_RAMPED;
     cfg->boost_amount = 2.0f;
@@ -278,6 +291,7 @@ void wa_reset_stick_response(wa_stick_cfg_t* cfg) {
     cfg->vertical_sens = defaults.vertical_sens;
     cfg->ads_sensitivity = defaults.ads_sensitivity;
     cfg->game_builtin_deadzone = defaults.game_builtin_deadzone;
+    cfg->anti_deadzone = defaults.anti_deadzone;
 }
 
 void wa_reset_boost(wa_stick_cfg_t* cfg) {
@@ -352,40 +366,169 @@ float wa_bezier_eval(const float pts[4], float x) {
     float x2 = wa_clampf(pts[2], 0.0f, 1.0f);
     float y2 = wa_clampf(pts[3], 0.0f, 1.0f);
 
+    /* Solve x(t) = target for t with Newton-Raphson inside a bracket [lo, hi] that shrinks every
+     * step. x(t) is non-decreasing for control x in [0, 1], so the bracket always holds the root.
+     * When the slope is flat (x1 = 0 near t = 0, x2 = 1 near t = 1) or a Newton step would leave
+     * the bracket, take a bisection step instead. Usually converges in 3-5 iterations. */
+    const float ax = 1.0f + 3.0f * x1 - 3.0f * x2; /* x(t) = ((ax t + bx) t + cx) t */
+    const float bx = 3.0f * x2 - 6.0f * x1;
+    const float cx = 3.0f * x1;
+
     float lo = 0.0f;
     float hi = 1.0f;
     float t = target;
 
-    for (int i = 0; i < 24; ++i) {
-        float u = 1.0f - t;
-        float xt = 3.0f * u * u * t * x1 + 3.0f * u * t * t * x2 + t * t * t;
-        if (xt < target) {
+    for (int i = 0; i < 32; ++i) {
+        float f = ((ax * t + bx) * t + cx) * t - target;
+        if (f == 0.0f) {
+            break;
+        }
+        if (f < 0.0f) {
             lo = t;
         } else {
             hi = t;
         }
-        t = 0.5f * (lo + hi);
+        float dxdt = (3.0f * ax * t + 2.0f * bx) * t + cx;
+        float next;
+        if (dxdt > 1e-6f) {
+            next = t - f / dxdt;
+            if (!(next > lo && next < hi)) {
+                next = 0.5f * (lo + hi);
+            }
+        } else {
+            next = 0.5f * (lo + hi);
+        }
+        float step = fabsf(next - t);
+        t = next;
+        if (step < 1e-7f || hi - lo < 1e-7f) {
+            break;
+        }
     }
 
     float u = 1.0f - t;
     return 3.0f * u * u * t * y1 + 3.0f * u * t * t * y2 + t * t * t;
 }
 
+/* Bezier control points of the active curve (built-in preset or custom slot), or NULL when the
+ * curve is not a Bezier (Linear, Steady). Classic and unknown values fall back to Balanced, the
+ * same as wa_eval_curve_unit has always done for them. */
+static const float* wa_curve_bezier_points(const wa_stick_cfg_t* cfg) {
+    static const float balanced_bezier[4]         = { 0.16f, 0.00f, 1.00f, 0.84f };
+    static const float glide_precise_bezier[4]    = { 0.40f, 0.16f, 0.70f, 0.40f };
+    static const float glide_bezier[4]            = { 0.30f, 0.12f, 0.70f, 0.45f };
+    static const float glide_balanced_bezier[4]   = { 0.20f, 0.07f, 0.84f, 0.64f };
+    static const float glide_responsive_bezier[4] = { 0.25f, 0.15f, 0.70f, 0.60f };
+    switch (cfg->curve) {
+    case WA_CURVE_LINEAR:
+    case WA_CURVE_STEADY:
+        return NULL;
+    case WA_CURVE_CUSTOM1:
+    case WA_CURVE_CUSTOM2:
+    case WA_CURVE_CUSTOM3:
+        return cfg->bezier;
+    case WA_CURVE_GLIDE_PRECISE:    return glide_precise_bezier;
+    case WA_CURVE_GLIDE:            return glide_bezier;
+    case WA_CURVE_GLIDE_BALANCED:   return glide_balanced_bezier;
+    case WA_CURVE_GLIDE_RESPONSIVE: return glide_responsive_bezier;
+    case WA_CURVE_BALANCED:
+    default:
+        return balanced_bezier;
+    }
+}
+
 static float wa_eval_curve_unit(const wa_stick_cfg_t* cfg, float n) {
-    static const float balanced_bezier[4] = { 0.16f, 0.00f, 1.00f, 0.84f };
     switch (cfg->curve) {
     case WA_CURVE_LINEAR:
         return n;
     case WA_CURVE_STEADY:
         return n * sqrtf(n);
-    case WA_CURVE_CUSTOM1:
-    case WA_CURVE_CUSTOM2:
-    case WA_CURVE_CUSTOM3:
-        return wa_bezier_eval(cfg->bezier, n);
-    case WA_CURVE_BALANCED:
     default:
-        return wa_bezier_eval(balanced_bezier, n);
+        return wa_bezier_eval(wa_curve_bezier_points(cfg), n);
     }
+}
+
+/* Curve output in [0, 1] for normalized deflection n, with the anti-deadzone applied:
+ * 0 inside the inner deadzone (n <= 0), ad + (1 - ad) * curve(n) past it. */
+static float wa_eval_response_unit(const wa_stick_cfg_t* cfg, float n) {
+    if (n <= 0.0f) {
+        return 0.0f;
+    }
+    float ad = wa_effective_anti_deadzone(cfg);
+    float c = wa_eval_curve_unit(cfg, n);
+    return (ad > 0.0f) ? ad + (1.0f - ad) * c : c;
+}
+
+/* Slope readout for wa_curve_graph_t (see the header for the exact definitions) */
+static void wa_curve_slopes(const wa_stick_cfg_t* cfg, wa_curve_graph_t* g) {
+    if (cfg->curve == WA_CURVE_CLASSIC) {
+        return; /* all 0, no warnings */
+    }
+    if (cfg->curve == WA_CURVE_LINEAR) {
+        g->start_slope = 1.0f;
+        g->end_slope = 1.0f;
+        g->peak_slope = 1.0f;
+        return;
+    }
+    if (cfg->curve == WA_CURVE_STEADY) {
+        g->start_slope = 0.0f; /* d/dn n^1.5 = 1.5 * sqrt(n) */
+        g->end_slope = 1.5f;
+        g->peak_slope = 1.5f;
+        g->warn_dead_start = 1;
+        return;
+    }
+
+    const float* pts = wa_curve_bezier_points(cfg);
+    float x1 = wa_clampf(pts[0], 0.0f, 1.0f);
+    float y1 = wa_clampf(pts[1], 0.0f, 1.0f);
+    float x2 = wa_clampf(pts[2], 0.0f, 1.0f);
+    float y2 = wa_clampf(pts[3], 0.0f, 1.0f);
+
+    /* Start tangent points at P1, or at P2 when P1 sits on the (0,0) anchor */
+    float sx = x1, sy = y1;
+    if (sx <= 0.0f && sy <= 0.0f) {
+        sx = x2;
+        sy = y2;
+    }
+    if (sx > 0.0f) {
+        g->start_slope = sy / sx;
+    } else {
+        g->start_slope = (sy > 0.0f) ? WA_SLOPE_INFINITE : 1.0f;
+    }
+
+    /* End tangent comes from P2, or from P1 when P2 sits on the (1,1) anchor */
+    float ex = 1.0f - x2, ey = 1.0f - y2;
+    if (ex <= 0.0f && ey <= 0.0f) {
+        ex = 1.0f - x1;
+        ey = 1.0f - y1;
+    }
+    if (ex > 0.0f) {
+        g->end_slope = ey / ex;
+    } else {
+        g->end_slope = (ey > 0.0f) ? WA_SLOPE_INFINITE : 1.0f;
+    }
+    if (g->start_slope > WA_SLOPE_INFINITE) {
+        g->start_slope = WA_SLOPE_INFINITE;
+    }
+    if (g->end_slope > WA_SLOPE_INFINITE) {
+        g->end_slope = WA_SLOPE_INFINITE;
+    }
+
+    enum { STEPS = 256 };
+    float prev = 0.0f;
+    float peak = 0.0f;
+    for (int i = 1; i <= STEPS; ++i) {
+        float n = (float)i / (float)STEPS;
+        float y = wa_bezier_eval(pts, n);
+        float s = (y - prev) * (float)STEPS;
+        if (s > peak) {
+            peak = s;
+        }
+        prev = y;
+    }
+    g->peak_slope = peak;
+
+    g->warn_dead_start = (g->start_slope < WA_SLOPE_DEAD_START) ? 1 : 0;
+    g->warn_steep_edge = (g->end_slope > WA_SLOPE_STEEP_EDGE || x2 >= 1.0f) ? 1 : 0;
 }
 
 float wa_curve_output(const wa_stick_cfg_t* cfg, float deflection) {
@@ -402,7 +545,7 @@ float wa_curve_output(const wa_stick_cfg_t* cfg, float deflection) {
     float lo, hi;
     wa_effective_deadzones(cfg, &lo, &hi);
     float n = wa_clampf((d - lo) / (hi - lo), 0.0f, 1.0f);
-    return wa_eval_curve_unit(cfg, n) * sens;
+    return wa_eval_response_unit(cfg, n) * sens;
 }
 
 int wa_game_builtin_deadzone_wanted(const wa_stick_cfg_t* cfg, int force_original_aim) {
@@ -512,7 +655,7 @@ void wa_process_stick(
     float lo, hi;
     wa_effective_deadzones(cfg, &lo, &hi);
     float n = wa_clampf((mag - lo) / (hi - lo), 0.0f, 1.0f);
-    float o = wa_eval_curve_unit(cfg, n) * sens;
+    float o = wa_eval_response_unit(cfg, n) * sens;
 
     out_rate[0] = (rx / mag) * o;
     out_rate[1] = (ry / mag) * o * vert;
@@ -590,17 +733,25 @@ void wa_build_curve_graph(
         out_graph->linear_norm[i] = wa_clampf(x / y_max, 0.0f, 1.0f);
     }
 
+    /* Anti-deadzone: the curve starts at (inner, ad) and the Bezier is scaled into [ad, 1] */
+    float ad = wa_effective_anti_deadzone(cfg);
+    out_graph->anti_deadzone_y = wa_clampf(ad * sens / y_max, 0.0f, 1.0f);
+
     if (wa_is_custom_curve(cfg->curve)) {
+        float cy1 = ad + (1.0f - ad) * wa_clampf(cfg->bezier[1], 0.0f, 1.0f);
+        float cy2 = ad + (1.0f - ad) * wa_clampf(cfg->bezier[3], 0.0f, 1.0f);
         out_graph->has_custom_handles = 1;
         out_graph->anchor0[0] = lo;
-        out_graph->anchor0[1] = 0.0f;
+        out_graph->anchor0[1] = out_graph->anti_deadzone_y;
         out_graph->control1[0] = lo + wa_clampf(cfg->bezier[0], 0.0f, 1.0f) * (hi - lo);
-        out_graph->control1[1] = wa_clampf(wa_clampf(cfg->bezier[1], 0.0f, 1.0f) * sens / y_max, 0.0f, 1.0f);
+        out_graph->control1[1] = wa_clampf(cy1 * sens / y_max, 0.0f, 1.0f);
         out_graph->control2[0] = lo + wa_clampf(cfg->bezier[2], 0.0f, 1.0f) * (hi - lo);
-        out_graph->control2[1] = wa_clampf(wa_clampf(cfg->bezier[3], 0.0f, 1.0f) * sens / y_max, 0.0f, 1.0f);
+        out_graph->control2[1] = wa_clampf(cy2 * sens / y_max, 0.0f, 1.0f);
         out_graph->anchor1[0] = hi;
         out_graph->anchor1[1] = wa_clampf(sens / y_max, 0.0f, 1.0f);
     }
+
+    wa_curve_slopes(cfg, out_graph);
 
     float live = wa_clampf(current_stick_mag, 0.0f, 1.0f);
     if (live > 0.02f) {

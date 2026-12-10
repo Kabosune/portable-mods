@@ -59,6 +59,12 @@ static void draw_curve_graph_widget(const wa_stick_cfg_t& cfg, float live_mag, I
         }
     }
 
+    // Anti-deadzone step at the inner deadzone (output jumps from 0 to anti_deadzone_y)
+    if (g.anti_deadzone_y > 0.001f) {
+        dl->AddLine(to_pt(g.inner_deadzone_x, 0.0f), to_pt(g.inner_deadzone_x, g.anti_deadzone_y),
+                    IM_COL32(76, 224, 168, 255), 2.4f);
+    }
+
     // Custom Bezier control handles
     if (g.has_custom_handles) {
         const ImVec2 a0 = to_pt(g.anchor0[0],  g.anchor0[1]);
@@ -82,6 +88,46 @@ static void draw_curve_graph_widget(const wa_stick_cfg_t& cfg, float live_mag, I
     std::snprintf(ylbl, sizeof(ylbl), "Response (y_max %.2fx)", g.y_max);
     dl->AddText(ImVec2(p0.x + 6.0f, p0.y + 4.0f), IM_COL32(200, 212, 226, 215), ylbl);
     ImGui::Dummy(size);
+}
+
+// Plain-language slope readout + warnings from wa_curve_graph_t (non-Classic curves)
+static const char* curve_start_word(float s) {
+    if (s < WA_SLOPE_DEAD_START) return "Dead start";
+    if (s < 0.6f)  return "Gentle start";
+    if (s < 0.95f) return "Soft start";
+    if (s <= 1.05f) return "Even start";
+    return "Quick start";
+}
+
+static const char* curve_edge_word(float s) {
+    if (s > WA_SLOPE_STEEP_EDGE) return "very steep edge";
+    if (s > 1.5f)  return "quick edge";
+    if (s > 1.05f) return "firm edge";
+    if (s >= 0.95f) return "even edge";
+    return "soft edge";
+}
+
+static void format_slope(char* buf, size_t n, float s) {
+    if (s >= WA_SLOPE_INFINITE) std::snprintf(buf, n, "vertical");
+    else                        std::snprintf(buf, n, "%.2fx", s);
+}
+
+static void draw_curve_slope_readout(const wa_stick_cfg_t& cfg) {
+    if (cfg.curve == WA_CURVE_CLASSIC) return;
+    wa_curve_graph_t g{};
+    wa_build_curve_graph(&cfg, 0.0f, 2, &g);
+    char a[24], b[24];
+    format_slope(a, sizeof(a), g.start_slope);
+    format_slope(b, sizeof(b), g.end_slope);
+    ImGui::TextDisabled("%s (%s) -> %s (%s), peak %.2fx",
+                        curve_start_word(g.start_slope), a, curve_edge_word(g.end_slope), b, g.peak_slope);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Slope of the curve vs linear (1.00x = 1:1) at the start of travel, at full\n"
+                          "deflection, and its steepest point. Ignores sensitivity and deadzones.");
+    }
+    const ImVec4 warn(1.0f, 0.72f, 0.30f, 1.0f);
+    if (g.warn_dead_start) ImGui::TextColored(warn, "The first part of travel will feel dead");
+    if (g.warn_steep_edge) ImGui::TextColored(warn, "Very steep at the edge: small shakes become big turns");
 }
 
 static void draw_stick_visualizer_widget(
@@ -2635,8 +2681,11 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             static const wa_curve_t kCurveOrder[] = {
                 WA_CURVE_CLASSIC, WA_CURVE_LINEAR, WA_CURVE_BALANCED, WA_CURVE_STEADY,
+                WA_CURVE_GLIDE_PRECISE, WA_CURVE_GLIDE, WA_CURVE_GLIDE_BALANCED, WA_CURVE_GLIDE_RESPONSIVE,
                 WA_CURVE_CUSTOM1, WA_CURVE_CUSTOM2, WA_CURVE_CUSTOM3,
             };
+            static_assert(sizeof(kCurveOrder) / sizeof(kCurveOrder[0]) == WA_CURVE_COUNT,
+                          "Look Curve menu must list every wa_curve_t");
             if (ImGui::BeginCombo("Look Curve", wa_curve_name(sc.curve))) {
                 for (const auto c : kCurveOrder) {
                     if (ImGui::Selectable(wa_curve_name(c), sc.curve == c)) {
@@ -2648,8 +2697,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("Classic: native game response.\n"
                                   "Linear: 1:1 deflection.\n"
-                                  "Balanced: symmetric cubic Bezier (0.16, 0.00, 1.00, 0.84).\n"
+                                  "Balanced: ease-in with a steep edge, cubic Bezier (0.16, 0.00, 1.00, 0.84).\n"
                                   "Steady: n^1.5 power curve.\n"
+                                  "Glide Precise: slow start, quick edge (0.40, 0.16, 0.70, 0.40).\n"
+                                  "Glide: gentle start, quick edge (0.30, 0.12, 0.70, 0.45).\n"
+                                  "Glide Balanced: smoother mid-range (0.20, 0.07, 0.84, 0.64).\n"
+                                  "Glide Responsive: livelier start, mild edge (0.25, 0.15, 0.70, 0.60).\n"
                                   "Custom 1-3: user Bezier slots.");
             }
 
@@ -2696,6 +2749,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 const float unit_50 = (sens > 1e-5f) ? (wa_curve_output(&sc, raw_50) / sens) : 0.0f;
                 ImGui::TextDisabled("50%% stick ref: %.0f%% out (%.0f%% of linear)",
                                     unit_50 * 100.0f, (unit_50 / 0.50f) * 100.0f);
+                draw_curve_slope_readout(sc);
             }
 
             ImGui::SliderFloat("Sensitivity",          &sc.sensitivity, 0.25f, 2.50f, "%.2fx");
@@ -2721,6 +2775,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             if (sc.outer_deadzone < sc.inner_deadzone + 0.05f) {
                 sc.outer_deadzone = std::min(1.0f, sc.inner_deadzone + 0.05f);
+            }
+            ImGui::SliderFloat("Anti-Deadzone",        &sc.anti_deadzone, 0.0f, 0.40f, "%.2f");
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Output starts at this value just past the inner deadzone and the curve is\n"
+                                  "scaled into [anti-deadzone, 1], cancelling a game's own hidden deadzone.\n"
+                                  "0 = off (default). Not applied to Classic.");
             }
             ImGui::SliderFloat("Full Stick Speed (deg/s)", &app.full_stick_deg_per_sec, 60.0f, 450.0f, "%.0f");
 

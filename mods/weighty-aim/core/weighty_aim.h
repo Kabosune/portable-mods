@@ -34,15 +34,27 @@ extern "C" {
 #define WA_NUM_CUSTOM_CURVES 3
 #define WA_GRAPH_MAX_SAMPLES 65
 
+/* Curve slope readout (wa_curve_graph_t): slopes are of the unit curve out = curve(n) on the
+ * normalized deflection n (1.0 = linear), before deadzones, anti-deadzone and sensitivity. */
+#define WA_SLOPE_INFINITE   1.0e6f /* Sentinel for a vertical tangent (Bezier x1 = 0 or x2 = 1) */
+#define WA_SLOPE_DEAD_START 0.2f   /* start_slope below this sets warn_dead_start */
+#define WA_SLOPE_STEEP_EDGE 2.6f   /* end_slope above this (or Bezier x2 = 1) sets warn_steep_edge */
+
 typedef enum wa_curve {
     WA_CURVE_CLASSIC  = 0, /* Host game's native response (sensitivity & boost still apply) */
     WA_CURVE_LINEAR   = 1, /* out = n */
-    WA_CURVE_BALANCED = 2, /* Symmetric cubic Bezier (0.16, 0.00, 1.00, 0.84) */
+    WA_CURVE_BALANCED = 2, /* Cubic Bezier (0.16, 0.00, 1.00, 0.84): ease-in with a steep edge */
     WA_CURVE_CUSTOM1  = 3, /* Cubic Bezier (0,0)->(1,1) slot 1 */
     WA_CURVE_CUSTOM2  = 4, /* Cubic Bezier (0,0)->(1,1) slot 2 */
     WA_CURVE_CUSTOM3  = 5, /* Cubic Bezier (0,0)->(1,1) slot 3 */
     WA_CURVE_STEADY   = 6, /* out = n^1.5 */
-    WA_CURVE_COUNT    = 7
+    /* Glide presets: cubic Beziers with a gentle (never flat) start and a quick, bounded edge.
+     * Appended after Steady so saved integer values keep meaning the same curve. */
+    WA_CURVE_GLIDE_PRECISE    = 7,  /* Cubic Bezier (0.40, 0.16, 0.70, 0.40): slow start, quick edge */
+    WA_CURVE_GLIDE            = 8,  /* Cubic Bezier (0.30, 0.12, 0.70, 0.45): custom slot seed */
+    WA_CURVE_GLIDE_BALANCED   = 9,  /* Cubic Bezier (0.20, 0.07, 0.84, 0.64): smoother mid-range */
+    WA_CURVE_GLIDE_RESPONSIVE = 10, /* Cubic Bezier (0.25, 0.15, 0.70, 0.60): livelier start, mild edge */
+    WA_CURVE_COUNT            = 11
 } wa_curve_t;
 
 typedef enum wa_boost_mode {
@@ -107,6 +119,12 @@ typedef struct wa_stick_cfg {
     float           boost_delay;                 /* Seconds before ramp starts, default 0.1 */
     float           boost_time;                  /* Seconds to ramp 0->1 (smoothstep), default 0.25 */
     float           boost_vertical;              /* Vertical share of boost (0..1), default 0.35 */
+
+    /* Anti-deadzone: 0.00..0.40 of output, default 0.00 (off). Non-Classic curves only: just past
+     * the inner deadzone the output jumps to this value and the curve is scaled into
+     * [anti_deadzone, 1] (out = ad + (1 - ad) * curve(n) for n > 0, 0 inside the inner deadzone),
+     * to cancel a hidden deadzone the host game applies after this mod. */
+    float           anti_deadzone;
 } wa_stick_cfg_t;
 
 /* Per-player persistent stick runtime state */
@@ -243,6 +261,27 @@ typedef struct wa_curve_graph {
     int   has_live_marker;                    /* 1 if current stick deflection > 0.02 */
     float live_x;                             /* Normalized X of live stick deflection */
     float live_y;                             /* Normalized Y of live curve output */
+    float anti_deadzone_y;                    /* Normalized Y of the step at inner_deadzone_x where the
+                                               * curve starts (anti-deadzone * sens / y_max); 0 when off
+                                               * or Classic */
+
+    /* Slope readout (see WA_SLOPE_*), in units of the linear slope (1.0 = 1:1):
+     *   Bezier curves (Balanced, Glide*, Custom 1-3):
+     *     start_slope = y1 / x1, end_slope = (1 - y2) / (1 - x2); WA_SLOPE_INFINITE when the
+     *     tangent is vertical (x1 = 0 with y1 > 0, x2 = 1 with y2 < 1). A degenerate end handle
+     *     (x1 = y1 = 0, or x2 = y2 = 1) uses the limit through the other control point.
+     *     peak_slope = steepest chord over 256 equal steps of n (always finite).
+     *   Linear: 1 / 1 / 1.   Steady (n^1.5): 0 / 1.5 / 1.5 (computed from the derivative).
+     *   Classic: all 0 and no warnings (the host's native response is unknown to the core).
+     * Warnings: warn_dead_start = start_slope < WA_SLOPE_DEAD_START ("the first part of travel
+     * will feel dead"); warn_steep_edge = end_slope > WA_SLOPE_STEEP_EDGE or Bezier x2 = 1
+     * ("very steep at the edge: small shakes become big turns"). Balanced (0.16, 0, 1, 0.84)
+     * sets both; the Glide presets set neither. */
+    float start_slope;
+    float end_slope;
+    float peak_slope;
+    int   warn_dead_start;
+    int   warn_steep_edge;
 } wa_curve_graph_t;
 
 /* Metadata helpers */

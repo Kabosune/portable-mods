@@ -32,7 +32,7 @@ static void test_curves_and_bezier(void) {
     cfg.sensitivity = 1.5f;
     CHECK(approx(wa_curve_output(&cfg, 0.5f), 0.75f, 1e-4f), "Classic still applies sensitivity");
 
-    /* Linear, Steady (n^1.5), and Balanced (symmetric cubic Bezier 0.16, 0.00, 1.00, 0.84) */
+    /* Linear, Steady (n^1.5), and Balanced (cubic Bezier 0.16, 0.00, 1.00, 0.84: ease-in with a steep edge) */
     cfg.sensitivity = 1.0f;
     cfg.inner_deadzone = 0.0f;
     cfg.outer_deadzone = 1.0f;
@@ -58,11 +58,69 @@ static void test_curves_and_bezier(void) {
           approx(wa_curve_output(&cfg, 0.75f), wa_bezier_eval(bal_pts, 0.75f), 1e-5f),
           "Balanced curve matches cubic Bezier (0.16, 0.00, 1.00, 0.84)");
 
+    /* Glide presets (appended after Steady so saved values keep their meaning) */
+    CHECK(WA_CURVE_STEADY == 6 && WA_CURVE_GLIDE_PRECISE == 7 && WA_CURVE_GLIDE == 8 &&
+          WA_CURVE_GLIDE_BALANCED == 9 && WA_CURVE_GLIDE_RESPONSIVE == 10 && WA_CURVE_COUNT == 11,
+          "Glide presets are appended after Steady");
+    CHECK(strcmp(wa_curve_name(WA_CURVE_GLIDE_PRECISE), "Glide Precise") == 0 &&
+          strcmp(wa_curve_name(WA_CURVE_GLIDE), "Glide") == 0 &&
+          strcmp(wa_curve_name(WA_CURVE_GLIDE_BALANCED), "Glide Balanced") == 0 &&
+          strcmp(wa_curve_name(WA_CURVE_GLIDE_RESPONSIVE), "Glide Responsive") == 0,
+          "Glide preset names");
+    CHECK(!wa_is_custom_curve(WA_CURVE_GLIDE) && !wa_is_custom_curve(WA_CURVE_GLIDE_RESPONSIVE),
+          "Glide presets are built-in curves");
+    {
+        /* Normalized curve after the deadzone rescale: n = (d - inner) / (outer - inner) */
+        wa_stick_cfg_t g;
+        wa_stick_cfg_defaults(&g);
+        g.inner_deadzone = 0.05f;
+        g.outer_deadzone = 0.95f;
+        const float lo = 0.05f, span = 0.90f;
+        static const float glide_n[5]   = { 0.10f, 0.25f, 0.50f, 0.75f, 0.90f };
+        static const float glide_out[5] = { 0.046f, 0.136f, 0.339f, 0.616f, 0.830f };
+        static const float gbal_n[5]    = { 0.10f, 0.30f, 0.50f, 0.70f, 0.90f };
+        static const float gbal_out[5]  = { 0.052f, 0.200f, 0.377f, 0.581f, 0.828f };
+        for (int i = 0; i < 5; ++i) {
+            g.curve = WA_CURVE_GLIDE;
+            CHECK(approx(wa_curve_output(&g, lo + glide_n[i] * span), glide_out[i], 0.005f),
+                  "Glide preset reference values");
+            g.curve = WA_CURVE_GLIDE_BALANCED;
+            CHECK(approx(wa_curve_output(&g, lo + gbal_n[i] * span), gbal_out[i], 0.005f),
+                  "Glide Balanced preset reference values");
+        }
+        static const float pts[4][4] = {
+            { 0.40f, 0.16f, 0.70f, 0.40f }, { 0.30f, 0.12f, 0.70f, 0.45f },
+            { 0.20f, 0.07f, 0.84f, 0.64f }, { 0.25f, 0.15f, 0.70f, 0.60f },
+        };
+        for (int c = 0; c < 4; ++c) {
+            g.curve = (wa_curve_t)(WA_CURVE_GLIDE_PRECISE + c);
+            CHECK(approx(wa_curve_output(&g, lo + 0.4f * span), wa_bezier_eval(pts[c], 0.4f), 1e-5f) &&
+                  approx(wa_curve_output(&g, 1.0f), 1.0f, 1e-5f) &&
+                  wa_curve_output(&g, lo + 0.02f * span) > 0.0f,
+                  "Glide presets follow their Bezier points, reach 1.0, and never start flat");
+        }
+    }
+
     /* Bezier identity (0,0)-(1,1) with linear control points */
     float lin_pts[4] = { 0.25f, 0.25f, 0.75f, 0.75f };
     CHECK(approx(wa_bezier_eval(lin_pts, 0.0f), 0.0f, 1e-5f), "Bezier at 0");
     CHECK(approx(wa_bezier_eval(lin_pts, 0.5f), 0.5f, 1e-4f), "Linear Bezier at 0.5");
     CHECK(approx(wa_bezier_eval(lin_pts, 1.0f), 1.0f, 1e-5f), "Bezier at 1");
+
+    /* New configs seed the active custom curve and all three slots with Glide */
+    {
+        wa_stick_cfg_t d;
+        wa_stick_cfg_defaults(&d);
+        static const float glide[4] = { 0.30f, 0.12f, 0.70f, 0.45f };
+        int seeded = 1;
+        for (int k = 0; k < 4; ++k) {
+            seeded &= approx(d.bezier[k], glide[k], 1e-6f);
+            for (int s = 0; s < WA_NUM_CUSTOM_CURVES; ++s) {
+                seeded &= approx(d.bezier_profiles[s][k], glide[k], 1e-6f);
+            }
+        }
+        CHECK(seeded, "Custom curve and slots default to Glide (0.30, 0.12, 0.70, 0.45)");
+    }
 
     /* Custom slots remember independent points */
     wa_select_curve(&cfg, WA_CURVE_CUSTOM1);
@@ -71,8 +129,9 @@ static void test_curves_and_bezier(void) {
     wa_curve_points_changed(&cfg);
 
     wa_select_curve(&cfg, WA_CURVE_CUSTOM2);
-    CHECK(approx(cfg.bezier[0], 0.4f, 1e-5f) && approx(cfg.bezier[1], 0.0f, 1e-5f),
-          "Custom 2 retains default points independently of Custom 1");
+    CHECK(approx(cfg.bezier[0], 0.30f, 1e-5f) && approx(cfg.bezier[1], 0.12f, 1e-5f) &&
+          approx(cfg.bezier[2], 0.70f, 1e-5f) && approx(cfg.bezier[3], 0.45f, 1e-5f),
+          "Custom 2 retains its Glide seed points independently of Custom 1");
     cfg.bezier[0] = 0.9f;
     cfg.bezier[1] = 0.1f;
     wa_curve_points_changed(&cfg);
@@ -1265,6 +1324,241 @@ static void test_gyro_button_toggle(void) {
     CHECK(out[0] == 0.0f, "While Aiming + Toggle OFF: stays blocked while ADS");
 }
 
+static void test_anti_deadzone(void) {
+    wa_stick_cfg_t cfg;
+    wa_stick_cfg_defaults(&cfg);
+    CHECK(cfg.anti_deadzone == 0.0f, "Anti-deadzone defaults to 0 (off)");
+
+    /* Default 0 gives the exact old output for every non-Classic curve */
+    static const float old_balanced[4] = { 0.16f, 0.00f, 1.00f, 0.84f };
+    cfg.inner_deadzone = 0.10f;
+    cfg.outer_deadzone = 0.90f;
+    cfg.sensitivity = 1.5f;
+    cfg.curve = WA_CURVE_BALANCED;
+    int exact = 1;
+    for (int i = 0; i <= 20; ++i) {
+        float d = (float)i / 20.0f;
+        float n = (d - 0.10f) / (0.90f - 0.10f); /* same expression as the core */
+        n = n < 0.0f ? 0.0f : (n > 1.0f ? 1.0f : n);
+        exact &= wa_curve_output(&cfg, d) == wa_bezier_eval(old_balanced, n) * 1.5f;
+    }
+    CHECK(exact, "anti_deadzone = 0 is bit-identical to the old Balanced output");
+
+    /* 0.1: just past the inner deadzone reads ~0.1, full deflection still reads 1 * sens */
+    cfg.anti_deadzone = 0.10f;
+    cfg.sensitivity = 1.0f;
+    CHECK(wa_curve_output(&cfg, 0.10f) == 0.0f && wa_curve_output(&cfg, 0.05f) == 0.0f,
+          "Anti-deadzone: still 0 inside the inner deadzone");
+    CHECK(approx(wa_curve_output(&cfg, 0.1001f), 0.10f, 1e-3f), "Anti-deadzone: output starts at 0.1 just past inner");
+    CHECK(approx(wa_curve_output(&cfg, 1.0f), 1.0f, 1e-5f), "Anti-deadzone: full deflection still reads 1");
+    cfg.sensitivity = 2.0f;
+    CHECK(approx(wa_curve_output(&cfg, 0.95f), 2.0f, 1e-5f), "Anti-deadzone: full deflection reads 1 * sensitivity");
+    cfg.sensitivity = 1.0f;
+    {
+        float n = 0.5f;
+        float expect = 0.10f + 0.90f * wa_bezier_eval(old_balanced, n);
+        CHECK(approx(wa_curve_output(&cfg, 0.10f + n * 0.80f), expect, 1e-5f),
+              "Anti-deadzone scales the curve into [ad, 1]");
+    }
+
+    /* Radial stick path uses it too (diagonal, direction preserved) */
+    wa_stick_state_t st;
+    wa_stick_state_init(&st);
+    cfg.boost_mode = WA_BOOST_OFF;
+    float out[2];
+    wa_process_stick(&cfg, &st, 0.0715f, 0.0715f, 1.0f / 60.0f, 0, out);
+    CHECK(approx(hypotf(out[0], out[1] / cfg.vertical_sens), 0.10f, 2e-3f) && out[0] > 0.0f,
+          "Anti-deadzone applies to wa_process_stick just past the inner deadzone");
+    wa_process_stick(&cfg, &st, 0.05f, 0.0f, 1.0f / 60.0f, 0, out);
+    CHECK(out[0] == 0.0f && out[1] == 0.0f, "Anti-deadzone: process_stick is 0 inside the inner deadzone");
+
+    /* Clamped to 0.40, and not applied to Classic */
+    cfg.anti_deadzone = 0.9f;
+    CHECK(approx(wa_curve_output(&cfg, 0.1001f), 0.40f, 1e-3f), "Anti-deadzone clamps to 0.40");
+    cfg.curve = WA_CURVE_CLASSIC;
+    cfg.anti_deadzone = 0.2f;
+    CHECK(approx(wa_curve_output(&cfg, 0.05f), 0.05f, 1e-6f), "Anti-deadzone is not applied to Classic");
+
+    /* Graph exposes the step, and custom handles start at it */
+    wa_select_curve(&cfg, WA_CURVE_CUSTOM1);
+    cfg.anti_deadzone = 0.2f;
+    cfg.sensitivity = 1.0f;
+    wa_curve_graph_t g;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(approx(g.anti_deadzone_y, 0.2f, 1e-6f) && approx(g.anchor0[1], 0.2f, 1e-6f) &&
+          approx(g.anchor0[0], 0.10f, 1e-6f), "Graph reports the anti-deadzone step at the inner deadzone");
+    cfg.curve = WA_CURVE_CLASSIC;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.anti_deadzone_y == 0.0f, "Graph: no anti-deadzone step for Classic");
+
+    /* Reset Stick Response clears it */
+    cfg.anti_deadzone = 0.3f;
+    wa_reset_stick_response(&cfg);
+    CHECK(cfg.anti_deadzone == 0.0f, "Reset Stick Response clears the anti-deadzone");
+}
+
+static void test_curve_slopes(void) {
+    wa_stick_cfg_t cfg;
+    wa_stick_cfg_defaults(&cfg);
+    wa_curve_graph_t g;
+
+    cfg.curve = WA_CURVE_CLASSIC;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == 0.0f && g.end_slope == 0.0f && g.peak_slope == 0.0f &&
+          !g.warn_dead_start && !g.warn_steep_edge, "Classic: slopes 0, no warnings");
+
+    cfg.curve = WA_CURVE_LINEAR;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == 1.0f && g.end_slope == 1.0f && g.peak_slope == 1.0f &&
+          !g.warn_dead_start && !g.warn_steep_edge, "Linear: slopes 1/1/1, no warnings");
+
+    cfg.curve = WA_CURVE_STEADY;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == 0.0f && approx(g.end_slope, 1.5f, 1e-6f) && approx(g.peak_slope, 1.5f, 1e-6f) &&
+          g.warn_dead_start && !g.warn_steep_edge, "Steady: slopes 0/1.5/1.5, dead-start warning");
+
+    /* Balanced (0.16, 0, 1, 0.84): flat start and a vertical edge, so both warnings */
+    cfg.curve = WA_CURVE_BALANCED;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == 0.0f && g.end_slope == WA_SLOPE_INFINITE && g.warn_dead_start && g.warn_steep_edge &&
+          g.peak_slope > WA_SLOPE_STEEP_EDGE && g.peak_slope < WA_SLOPE_INFINITE,
+          "Balanced: start 0, infinite end, both warnings, finite sampled peak");
+
+    /* Glide presets: start = y1/x1, end = (1-y2)/(1-x2), no warnings */
+    static const float expect[4][2] = { { 0.40f, 2.0f }, { 0.40f, 1.8333f }, { 0.35f, 2.25f }, { 0.60f, 1.3333f } };
+    for (int c = 0; c < 4; ++c) {
+        cfg.curve = (wa_curve_t)(WA_CURVE_GLIDE_PRECISE + c);
+        wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+        CHECK(approx(g.start_slope, expect[c][0], 1e-3f) && approx(g.end_slope, expect[c][1], 1e-3f) &&
+              !g.warn_dead_start && !g.warn_steep_edge && g.peak_slope >= g.end_slope - 0.05f &&
+              g.peak_slope < WA_SLOPE_STEEP_EDGE,
+              "Glide presets: slope readout and no warnings");
+    }
+
+    /* Custom: thresholds and sentinels */
+    wa_select_curve(&cfg, WA_CURVE_CUSTOM1);
+    const float old_seed[4] = { 0.40f, 0.00f, 0.75f, 1.00f };
+    memcpy(cfg.bezier, old_seed, sizeof(old_seed));
+    wa_curve_points_changed(&cfg);
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == 0.0f && g.end_slope == 0.0f && g.warn_dead_start && !g.warn_steep_edge,
+          "Old custom seed reads as a dead start that levels off at the top");
+
+    const float vert[4] = { 0.00f, 0.30f, 1.00f, 0.70f };
+    memcpy(cfg.bezier, vert, sizeof(vert));
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == WA_SLOPE_INFINITE && g.end_slope == WA_SLOPE_INFINITE &&
+          !g.warn_dead_start && g.warn_steep_edge, "x1 = 0 / x2 = 1 give the infinite sentinel");
+
+    const float steep[4] = { 0.30f, 0.07f, 0.80f, 0.40f };
+    memcpy(cfg.bezier, steep, sizeof(steep));
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(approx(g.start_slope, 0.2333f, 1e-3f) && !g.warn_dead_start &&
+          approx(g.end_slope, 3.0f, 1e-4f) && g.warn_steep_edge,
+          "Start slope 0.23 is not dead; end slope 3.0 is steep");
+
+    const float degenerate[4] = { 0.00f, 0.00f, 1.00f, 1.00f };
+    memcpy(cfg.bezier, degenerate, sizeof(degenerate));
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(approx(g.start_slope, 1.0f, 1e-6f) && approx(g.end_slope, 1.0f, 1e-6f) && g.warn_steep_edge,
+          "Handles on both anchors: straight line slopes, x2 = 1 still warns");
+
+    /* Slopes ignore sensitivity, deadzones and anti-deadzone */
+    cfg.curve = WA_CURVE_GLIDE;
+    cfg.sensitivity = 2.0f;
+    cfg.inner_deadzone = 0.2f;
+    cfg.anti_deadzone = 0.3f;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(approx(g.start_slope, 0.40f, 1e-4f) && approx(g.end_slope, 1.8333f, 1e-3f),
+          "Slope readout is of the unit curve");
+}
+
+/* The 24-step bisection wa_bezier_eval used before the Newton-Raphson solver (reference) */
+static float old_bezier_eval(const float pts[4], float x) {
+    float target = x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
+    if (target <= 0.0f) return 0.0f;
+    if (target >= 1.0f) return 1.0f;
+    float x1 = pts[0], y1 = pts[1], x2 = pts[2], y2 = pts[3];
+    float lo = 0.0f, hi = 1.0f, t = target;
+    for (int i = 0; i < 24; ++i) {
+        float u = 1.0f - t;
+        float xt = 3.0f * u * u * t * x1 + 3.0f * u * t * t * x2 + t * t * t;
+        if (xt < target) lo = t; else hi = t;
+        t = 0.5f * (lo + hi);
+    }
+    float u = 1.0f - t;
+    return 3.0f * u * u * t * y1 + 3.0f * u * t * t * y2 + t * t * t;
+}
+
+static void test_bezier_newton_matches_bisection(void) {
+    static const float presets[][4] = {
+        { 0.16f, 0.00f, 1.00f, 0.84f }, /* Balanced */
+        { 0.40f, 0.16f, 0.70f, 0.40f }, { 0.30f, 0.12f, 0.70f, 0.45f },
+        { 0.20f, 0.07f, 0.84f, 0.64f }, { 0.25f, 0.15f, 0.70f, 0.60f }, /* Glide */
+        { 0.40f, 0.00f, 0.75f, 1.00f }, /* old custom seed */
+        { 0.25f, 0.25f, 0.75f, 0.75f }, /* straight line */
+    };
+    float worst = 0.0f;
+    for (size_t p = 0; p < sizeof(presets) / sizeof(presets[0]); ++p) {
+        for (int i = 0; i <= 2000; ++i) {
+            float x = (float)i / 2000.0f;
+            float d = fabsf(wa_bezier_eval(presets[p], x) - old_bezier_eval(presets[p], x));
+            if (d > worst) worst = d;
+        }
+    }
+    CHECK(worst <= 1e-4f, "Newton Bezier matches the old bisection for presets and edge cases");
+
+    /* Random valid control points (deterministic LCG) */
+    unsigned int seed = 12345u;
+    float worst_rand = 0.0f;
+    for (int c = 0; c < 2000; ++c) {
+        float pts[4];
+        for (int k = 0; k < 4; ++k) {
+            seed = seed * 1664525u + 1013904223u;
+            pts[k] = (float)(seed >> 8) / 16777215.0f;
+        }
+        for (int i = 0; i <= 200; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            float x = (i % 2) ? (float)(seed >> 8) / 16777215.0f : (float)i / 200.0f;
+            float d = fabsf(wa_bezier_eval(pts, x) - old_bezier_eval(pts, x));
+            if (d > worst_rand) worst_rand = d;
+        }
+    }
+    CHECK(worst_rand <= 1e-4f, "Newton Bezier matches the old bisection for random control points");
+
+    /* Degenerate handles with flat or vertical tangents: compare with a double-precision
+     * solve (the old 24-step bisection itself is ~2.5e-3 off at the flat inflection of
+     * (1, 0, 0, 1), which Newton with the bisection fallback resolves). */
+    static const float edges[][4] = {
+        { 0.00f, 0.00f, 1.00f, 1.00f }, { 0.00f, 1.00f, 1.00f, 0.00f },
+        { 1.00f, 0.00f, 0.00f, 1.00f }, { 0.00f, 0.50f, 0.00f, 0.50f },
+        { 1.00f, 0.50f, 1.00f, 0.50f }, { 1.00f, 1.00f, 1.00f, 1.00f },
+    };
+    float worst_edge = 0.0f;
+    for (size_t p = 0; p < sizeof(edges) / sizeof(edges[0]); ++p) {
+        for (int i = 0; i <= 2000; ++i) {
+            double x = (double)i / 2000.0;
+            double lo = 0.0, hi = 1.0, t = x;
+            for (int k = 0; k < 100; ++k) {
+                t = 0.5 * (lo + hi);
+                double u = 1.0 - t;
+                double xt = 3.0 * u * u * t * edges[p][0] + 3.0 * u * t * t * edges[p][2] + t * t * t;
+                if (xt < x) lo = t; else hi = t;
+            }
+            double u = 1.0 - t;
+            double y = (i == 0) ? 0.0 : (i == 2000) ? 1.0
+                     : 3.0 * u * u * t * edges[p][1] + 3.0 * u * t * t * edges[p][3] + t * t * t;
+            float d = (float)fabs((double)wa_bezier_eval(edges[p], (float)x) - y);
+            if (d > worst_edge) worst_edge = d;
+        }
+    }
+    CHECK(worst_edge <= 1e-4f, "Newton Bezier is accurate for degenerate control points");
+    if (worst > 1e-4f || worst_rand > 1e-4f || worst_edge > 1e-4f) {
+        fprintf(stderr, "  worst diffs: preset %.3g, random %.3g, degenerate %.3g\n",
+                (double)worst, (double)worst_rand, (double)worst_edge);
+    }
+}
+
 int main(void) {
     test_curves_and_bezier();
     test_radial_deadzone_and_diagonals();
@@ -1277,11 +1571,14 @@ int main(void) {
     test_autocal_ignores_slow_pans();
     test_ads_stick_multiplier();
     test_gyro_button_toggle();
+    test_anti_deadzone();
+    test_curve_slopes();
+    test_bezier_newton_matches_bisection();
 
     if (g_failures > 0) {
         fprintf(stderr, "weighty_aim tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("weighty_aim tests: ALL PASSED (11 suites)\n");
+    printf("weighty_aim tests: ALL PASSED (14 suites)\n");
     return 0;
 }

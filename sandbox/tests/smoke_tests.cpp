@@ -1281,6 +1281,21 @@ static void test_sandbox_wa_defaults_menu_bypass_and_settings() {
             CHECK(pg2.phone_gyro_enabled, "Phone Gyro Aim opt-in round-trips through the INI");
         }
 
+        // 4f2. Anti-deadzone (weighty-aim): off by default, persisted and clamped in the INI
+        {
+            sb::SandboxSettings a{};
+            a.wa_anti_deadzone = 0.12f;
+            sb::SandboxSettings b{};
+            sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(a), b);
+            sb::SandboxSettings c{};
+            sb::deserialize_sandbox_settings_ini("wa_anti_deadzone=0.9\n", c);
+            wa_stick_cfg_t sc{};
+            sb::apply_sandbox_wa_defaults(sc);
+            CHECK(sb::SandboxSettings{}.wa_anti_deadzone == 0.0f && sc.anti_deadzone == 0.0f &&
+                  std::fabs(b.wa_anti_deadzone - 0.12f) < 1e-5f && std::fabs(c.wa_anti_deadzone - 0.40f) < 1e-6f,
+                  "Anti-deadzone: defaults off, round-trips through the INI, clamps to 0.40");
+        }
+
         // 4g. Controller ADS Sensitivity (weighty-aim): 75% default, 100% at hip, persisted
         {
             wa_stick_cfg_t sc{};
