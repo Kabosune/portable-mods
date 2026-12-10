@@ -99,7 +99,7 @@ static void test_presets(void) {
               !b.quirk_stick_look_per_frame && !b.quirk_dash_no_input_friction,
           "Fixed clears every quirk");
     CHECK(b.max_speed == a.max_speed && b.dive_forward_speed == a.dive_forward_speed, "Fixed keeps the tuning");
-    CHECK(a.dash_speed == 21.0f && b.dash_speed == 42.0f, "Fixed doubles dash speed (single move keeps the distance)");
+    CHECK(a.dash_speed == 21.0f && b.dash_speed == 38.5f, "Fixed dash speed 38.5 (single move keeps the distance)");
     pa_preset_id_t id;
     CHECK(pa_preset_from_name("fixed", &id) && id == PA_PRESET_FIXED, "preset key lookup");
     CHECK(pa_preset_from_name("Prototype", &id) && id == PA_PRESET_PROTOTYPE, "preset name lookup");
@@ -260,11 +260,11 @@ static void test_dash(void) {
     float proto_idle = dash_distance(PA_PRESET_PROTOTYPE, 0.0f);
     float fixed_idle = dash_distance(PA_PRESET_FIXED, 0.0f);
     CHECK(proto > 5.6f && proto < 6.6f, "prototype stick dash ~6.1 m (double move)");
-    /* 42 m/s single move: ~6.7 m. The prototype's start tick moves once (no double), hence ~0.6 m less. */
-    CHECK(fixed > 6.3f && fixed < 7.0f, "fixed stick dash keeps ~6.3+ m (42 m/s, single move)");
-    CHECK(fabsf(proto - fixed) < 0.8f, "fixed stick dash close to the prototype distance");
+    /* 38.5 m/s single move: 6.10 m vs the prototype's 6.07 m (closest 0.5 m/s step). */
+    CHECK(fixed > 5.9f && fixed < 6.3f, "fixed stick dash keeps ~6.1 m (38.5 m/s, single move)");
+    CHECK(fabsf(proto - fixed) < 0.05f, "fixed stick dash matches the prototype distance");
     CHECK(proto_idle > 2.9f && proto_idle < 3.7f, "prototype no-stick dash cut to ~3.3 m by friction 120");
-    CHECK(fixed_idle > 6.3f && fixed_idle < 7.1f, "fixed no-stick dash goes the full distance");
+    CHECK(fixed_idle > 6.2f && fixed_idle < 6.6f, "fixed no-stick dash goes the full distance (~6.4 m)");
     CHECK(fabsf(fixed_idle - fixed) < 0.5f, "fixed no-stick dash ~ stick dash");
 
     /* Single-flag checks on the Prototype tuning */

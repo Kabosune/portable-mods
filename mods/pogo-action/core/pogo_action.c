@@ -248,7 +248,7 @@ void pa_preset_defaults(pa_preset_id_t preset, pa_params_t* p) {
         p->quirk_move_basis_pitch       = 0;
         p->quirk_stick_look_per_frame   = 0;
         p->quirk_dash_no_input_friction = 0;
-        p->dash_speed                   = 42.0f;  /* One move per tick: keeps the ~6.3 m dash */
+        p->dash_speed                   = 38.5f;  /* One move per tick: stick dash 6.10 m vs Prototype 6.07 m */
         p->stick_look_deg               = 150.0f; /* 2.5 deg/frame at the prototype's 60 Hz */
     }
 }

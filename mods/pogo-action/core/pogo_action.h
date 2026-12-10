@@ -38,7 +38,7 @@ extern "C" {
 
 typedef enum pa_preset_id {
     PA_PRESET_PROTOTYPE = 0, /* Tuned prototype feel, quirks included (default) */
-    PA_PRESET_FIXED     = 1, /* Quirks corrected; dash_speed doubled to keep the dash distance */
+    PA_PRESET_FIXED     = 1, /* Quirks corrected; dash_speed 38.5 keeps the dash distance */
     PA_PRESET_COUNT     = 2
 } pa_preset_id_t;
 
@@ -109,7 +109,7 @@ typedef struct pa_params {
     float coyote_time;            /* Grace window after leaving the floor (s) */
 
     /* Dash & dive */
-    float dash_speed;             /* Dash burst speed along facing (m/s); Fixed doubles it (no double move) */
+    float dash_speed;             /* Dash burst speed along facing (m/s); Fixed 38.5 (no double move) */
     float dash_duration;          /* Dash duration (s); gravity is off while dashing */
     float dive_down_speed;        /* Forced fall speed while diving (m/s, positive = down) */
     float dive_forward_speed;     /* Forward speed along facing while diving with input (m/s) */

@@ -3094,11 +3094,11 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::EndCombo();
             }
             ImGui::SameLine();
-            draw_help_marker("Prototype: the tuned feel with every quirk kept. Fixed: quirks corrected, dash speed 42 m/s to keep the dash distance.");
+            draw_help_marker("Prototype: the tuned feel with every quirk kept. Fixed: quirks corrected, dash speed 38.5 m/s to keep the dash distance.");
 
             if (ImGui::CollapsingHeader("Prototype Quirks", ImGuiTreeNodeFlags_DefaultOpen)) {
                 static const char* kQuirks[PogoMode::kQuirkCount][2] = {
-                    {"Dash moves twice (~2x distance)", "Dash ticks run move-and-slide twice: ~6 m instead of ~3 m at 21 m/s. The Fixed preset turns this off and dashes at 42 m/s instead."},
+                    {"Dash moves twice (~2x distance)", "Dash ticks run move-and-slide twice: ~6 m instead of ~3 m at 21 m/s. The Fixed preset turns this off and dashes at 38.5 m/s instead."},
                     {"Short hit-stop (duration x 0.05)", "Hit-stop waits duration*0.05 real seconds (~one frame) and the first expiry restores time."},
                     {"Pogo on any hit (walls, floor)", "Any airborne hitbox contact pogos. Off: only damageable or pogo-flagged bodies."},
                     {"Damageable hit pogos twice", "Pogo fires before and after damage (two hit-stops, one bounce)."},
