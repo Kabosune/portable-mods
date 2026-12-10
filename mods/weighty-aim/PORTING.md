@@ -25,8 +25,20 @@ If **[ENGINE]** supports C/C++ or C FFI, compile `core/weighty_aim.c` directly; 
 ### 2.1 Stick Curves (Applied After Deadzones)
 - **Classic** (`WA_CURVE_CLASSIC`, default unless specified otherwise): **[GAME]**'s own native response untouched (sensitivity and turn boost still apply).
 - **Linear** (`WA_CURVE_LINEAR`): `out = n`
-- **Balanced** (`WA_CURVE_BALANCED`): `out = n^1.5` (halfway between linear and squared)
-- **Custom 1–3** (`WA_CURVE_CUSTOM1..3`): Cubic Bezier from `(0, 0)` to `(1, 1)` with control points `(x1, y1), (x2, y2)` in `[0, 1]` (DS4Windows style). Solve `x(t) = n` via 24-step bisection and return `y(t)`. Default points: `(0.4, 0.0, 0.75, 1.0)`. Each custom slot remembers its own points.
+- **Balanced** (`WA_CURVE_BALANCED`): cubic Bezier `(0.16, 0.00, 1.00, 0.84)` — an ease-in with a steep edge (flat start, vertical tangent at full deflection; the slope readout flags both).
+- **Steady** (`WA_CURVE_STEADY`): `out = n^1.5` (halfway between linear and squared).
+- **Glide presets** (cubic Beziers with a gentle, never-flat start and a quick but bounded edge; the slope readout raises no warnings for any of them):
+
+  | Curve | Enum | Points `(x1, y1, x2, y2)` | Start → edge slope |
+  | :--- | :--- | :--- | :--- |
+  | Glide Precise | `WA_CURVE_GLIDE_PRECISE` (7) | `(0.40, 0.16, 0.70, 0.40)` | `0.40×` → `2.00×` |
+  | Glide | `WA_CURVE_GLIDE` (8) | `(0.30, 0.12, 0.70, 0.45)` | `0.40×` → `1.83×` |
+  | Glide Balanced | `WA_CURVE_GLIDE_BALANCED` (9) | `(0.20, 0.07, 0.84, 0.64)` | `0.35×` → `2.25×` |
+  | Glide Responsive | `WA_CURVE_GLIDE_RESPONSIVE` (10) | `(0.25, 0.15, 0.70, 0.60)` | `0.60×` → `1.33×` |
+
+  Reference values (normalized curve, after the deadzone rescale): Glide `0.10/0.25/0.50/0.75/0.90 → 0.046/0.136/0.339/0.616/0.830`; Glide Balanced `0.10/0.30/0.50/0.70/0.90 → 0.052/0.200/0.377/0.581/0.828`. The Glide presets were designed alongside the DSZ Bezier curve work ([MaximumFreak/dsz#79](https://github.com/MaximumFreak/dsz/pull/79)).
+- **Custom 1–3** (`WA_CURVE_CUSTOM1..3`): Cubic Bezier from `(0, 0)` to `(1, 1)` with control points `(x1, y1), (x2, y2)` in `[0, 1]` (DS4Windows style). Solve `x(t) = n` for `t` and return `y(t)`: `wa_bezier_eval` uses Newton-Raphson kept inside a shrinking `[lo, hi]` bracket, falling back to a bisection step where `dx/dt` is flat or a Newton step would leave the bracket (a plain 24-step bisection gives the same result within `1e-4` if you need something simpler). New configs seed every slot with Glide `(0.30, 0.12, 0.70, 0.45)`; older versions seeded `(0.40, 0.00, 0.75, 1.00)`, which starts flat and levels off near the top. Only the default changed, so points a player already saved are kept. Each custom slot remembers its own points.
+- **Saved values:** `wa_curve_t` values are stable integers; new curves are only ever appended before `WA_CURVE_COUNT`, so a saved curve index keeps meaning the same curve. Clamp loaded values to `0..WA_CURVE_COUNT - 1`.
 
 ### 2.2 Radial Deadzones (Non-Classic Curves)
 - Use **radial** deadzones (never per-axis) so diagonals track straight lines:
@@ -61,8 +73,14 @@ Use `wa_build_curve_graph()` to drive the menu widget:
   3. Subtle `25% / 50% / 75%` grid lines.
   4. Dotted linear reference line.
   5. Live curve (updating immediately as sliders move).
-  6. For Custom 1–3, both Bezier control points and their handle lines to `(inner, 0)` and `(outer, sens)`.
-  7. Optional live stick deflection marker.
+  6. For Custom 1–3, both Bezier control points and their handle lines to `(inner, anti_deadzone)` and `(outer, sens)`.
+  7. With an anti-deadzone, a vertical step at the inner deadzone from `0` up to `anti_deadzone_y`.
+  8. Optional live stick deflection marker.
+- **Slope readout** (`start_slope`, `end_slope`, `peak_slope`, in units of the linear slope, of the unit curve before deadzones, anti-deadzone and sensitivity):
+  - Bezier curves (Balanced, Glide, Custom): `start = y1 / x1`, `end = (1 - y2) / (1 - x2)`; a vertical tangent (`x1 = 0` with `y1 > 0`, or `x2 = 1` with `y2 < 1`) reports `WA_SLOPE_INFINITE` (`1e6`). `peak_slope` is the steepest chord over 256 steps (always finite).
+  - Linear `1 / 1 / 1`; Steady `0 / 1.5 / 1.5`; Classic all `0` with no warnings (the game's native response is unknown to the core).
+  - Show it as a plain line under the graph, e.g. *"Gentle start (0.40×) → quick edge (1.83×)"*.
+- **Warnings:** `warn_dead_start` (start slope `< 0.2`): *"The first part of travel will feel dead"*. `warn_steep_edge` (end slope `> 2.6` or `x2 = 1`): *"Very steep at the edge: small shakes become big turns"*. Balanced correctly shows both; the Glide presets show neither.
 
 ### 2.6 Separate Reset Actions
 - **Reset Stick Response** (`wa_reset_stick_response`): resets curve, inner/outer deadzones, sensitivity, vertical sensitivity, and built-in deadzone toggle. Leaves Turn Boost and saved Custom 1–3 Bezier points intact.
@@ -130,8 +148,8 @@ Reference: JibbSmart, *Good Gyro Controls Part 2: The Flick Stick* (GyroWiki). C
 ## 3. Recommended Menu Layout
 
 - **Stick Response**
-  - Look Curve (`Classic`, `Linear`, `Balanced`, `Custom 1–3`)
-  - Live Curve Graph
+  - Look Curve (`Classic`, `Linear`, `Balanced`, `Steady`, `Glide Precise`, `Glide`, `Glide Balanced`, `Glide Responsive`, `Custom 1–3`)
+  - Live Curve Graph + slope readout line and warnings
   - Sensitivity (`0.25x–2.5x`)
   - Vertical Sensitivity (`25%–200%`)
   - Inner Deadzone (`0%–40%`)
