@@ -90,6 +90,46 @@ static void draw_curve_graph_widget(const wa_stick_cfg_t& cfg, float live_mag, I
     ImGui::Dummy(size);
 }
 
+// Plain-language slope readout + warnings from wa_curve_graph_t (non-Classic curves)
+static const char* curve_start_word(float s) {
+    if (s < WA_SLOPE_DEAD_START) return "Dead start";
+    if (s < 0.6f)  return "Gentle start";
+    if (s < 0.95f) return "Soft start";
+    if (s <= 1.05f) return "Even start";
+    return "Quick start";
+}
+
+static const char* curve_edge_word(float s) {
+    if (s > WA_SLOPE_STEEP_EDGE) return "very steep edge";
+    if (s > 1.5f)  return "quick edge";
+    if (s > 1.05f) return "firm edge";
+    if (s >= 0.95f) return "even edge";
+    return "soft edge";
+}
+
+static void format_slope(char* buf, size_t n, float s) {
+    if (s >= WA_SLOPE_INFINITE) std::snprintf(buf, n, "vertical");
+    else                        std::snprintf(buf, n, "%.2fx", s);
+}
+
+static void draw_curve_slope_readout(const wa_stick_cfg_t& cfg) {
+    if (cfg.curve == WA_CURVE_CLASSIC) return;
+    wa_curve_graph_t g{};
+    wa_build_curve_graph(&cfg, 0.0f, 2, &g);
+    char a[24], b[24];
+    format_slope(a, sizeof(a), g.start_slope);
+    format_slope(b, sizeof(b), g.end_slope);
+    ImGui::TextDisabled("%s (%s) -> %s (%s), peak %.2fx",
+                        curve_start_word(g.start_slope), a, curve_edge_word(g.end_slope), b, g.peak_slope);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Slope of the curve vs linear (1.00x = 1:1) at the start of travel, at full\n"
+                          "deflection, and its steepest point. Ignores sensitivity and deadzones.");
+    }
+    const ImVec4 warn(1.0f, 0.72f, 0.30f, 1.0f);
+    if (g.warn_dead_start) ImGui::TextColored(warn, "The first part of travel will feel dead");
+    if (g.warn_steep_edge) ImGui::TextColored(warn, "Very steep at the edge: small shakes become big turns");
+}
+
 static void draw_stick_visualizer_widget(
     const wa_stick_cfg_t& cfg,
     const float raw_xy[2],
@@ -2709,6 +2749,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 const float unit_50 = (sens > 1e-5f) ? (wa_curve_output(&sc, raw_50) / sens) : 0.0f;
                 ImGui::TextDisabled("50%% stick ref: %.0f%% out (%.0f%% of linear)",
                                     unit_50 * 100.0f, (unit_50 / 0.50f) * 100.0f);
+                draw_curve_slope_readout(sc);
             }
 
             ImGui::SliderFloat("Sensitivity",          &sc.sensitivity, 0.25f, 2.50f, "%.2fx");

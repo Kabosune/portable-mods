@@ -434,6 +434,79 @@ static float wa_eval_response_unit(const wa_stick_cfg_t* cfg, float n) {
     return (ad > 0.0f) ? ad + (1.0f - ad) * c : c;
 }
 
+/* Slope readout for wa_curve_graph_t (see the header for the exact definitions) */
+static void wa_curve_slopes(const wa_stick_cfg_t* cfg, wa_curve_graph_t* g) {
+    if (cfg->curve == WA_CURVE_CLASSIC) {
+        return; /* all 0, no warnings */
+    }
+    if (cfg->curve == WA_CURVE_LINEAR) {
+        g->start_slope = 1.0f;
+        g->end_slope = 1.0f;
+        g->peak_slope = 1.0f;
+        return;
+    }
+    if (cfg->curve == WA_CURVE_STEADY) {
+        g->start_slope = 0.0f; /* d/dn n^1.5 = 1.5 * sqrt(n) */
+        g->end_slope = 1.5f;
+        g->peak_slope = 1.5f;
+        g->warn_dead_start = 1;
+        return;
+    }
+
+    const float* pts = wa_curve_bezier_points(cfg);
+    float x1 = wa_clampf(pts[0], 0.0f, 1.0f);
+    float y1 = wa_clampf(pts[1], 0.0f, 1.0f);
+    float x2 = wa_clampf(pts[2], 0.0f, 1.0f);
+    float y2 = wa_clampf(pts[3], 0.0f, 1.0f);
+
+    /* Start tangent points at P1, or at P2 when P1 sits on the (0,0) anchor */
+    float sx = x1, sy = y1;
+    if (sx <= 0.0f && sy <= 0.0f) {
+        sx = x2;
+        sy = y2;
+    }
+    if (sx > 0.0f) {
+        g->start_slope = sy / sx;
+    } else {
+        g->start_slope = (sy > 0.0f) ? WA_SLOPE_INFINITE : 1.0f;
+    }
+
+    /* End tangent comes from P2, or from P1 when P2 sits on the (1,1) anchor */
+    float ex = 1.0f - x2, ey = 1.0f - y2;
+    if (ex <= 0.0f && ey <= 0.0f) {
+        ex = 1.0f - x1;
+        ey = 1.0f - y1;
+    }
+    if (ex > 0.0f) {
+        g->end_slope = ey / ex;
+    } else {
+        g->end_slope = (ey > 0.0f) ? WA_SLOPE_INFINITE : 1.0f;
+    }
+    if (g->start_slope > WA_SLOPE_INFINITE) {
+        g->start_slope = WA_SLOPE_INFINITE;
+    }
+    if (g->end_slope > WA_SLOPE_INFINITE) {
+        g->end_slope = WA_SLOPE_INFINITE;
+    }
+
+    enum { STEPS = 256 };
+    float prev = 0.0f;
+    float peak = 0.0f;
+    for (int i = 1; i <= STEPS; ++i) {
+        float n = (float)i / (float)STEPS;
+        float y = wa_bezier_eval(pts, n);
+        float s = (y - prev) * (float)STEPS;
+        if (s > peak) {
+            peak = s;
+        }
+        prev = y;
+    }
+    g->peak_slope = peak;
+
+    g->warn_dead_start = (g->start_slope < WA_SLOPE_DEAD_START) ? 1 : 0;
+    g->warn_steep_edge = (g->end_slope > WA_SLOPE_STEEP_EDGE || x2 >= 1.0f) ? 1 : 0;
+}
+
 float wa_curve_output(const wa_stick_cfg_t* cfg, float deflection) {
     if (!cfg) {
         return 0.0f;
@@ -653,6 +726,8 @@ void wa_build_curve_graph(
         out_graph->anchor1[0] = hi;
         out_graph->anchor1[1] = wa_clampf(sens / y_max, 0.0f, 1.0f);
     }
+
+    wa_curve_slopes(cfg, out_graph);
 
     float live = wa_clampf(current_stick_mag, 0.0f, 1.0f);
     if (live > 0.02f) {

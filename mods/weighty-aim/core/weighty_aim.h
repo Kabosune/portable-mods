@@ -34,6 +34,12 @@ extern "C" {
 #define WA_NUM_CUSTOM_CURVES 3
 #define WA_GRAPH_MAX_SAMPLES 65
 
+/* Curve slope readout (wa_curve_graph_t): slopes are of the unit curve out = curve(n) on the
+ * normalized deflection n (1.0 = linear), before deadzones, anti-deadzone and sensitivity. */
+#define WA_SLOPE_INFINITE   1.0e6f /* Sentinel for a vertical tangent (Bezier x1 = 0 or x2 = 1) */
+#define WA_SLOPE_DEAD_START 0.2f   /* start_slope below this sets warn_dead_start */
+#define WA_SLOPE_STEEP_EDGE 2.6f   /* end_slope above this (or Bezier x2 = 1) sets warn_steep_edge */
+
 typedef enum wa_curve {
     WA_CURVE_CLASSIC  = 0, /* Host game's native response (sensitivity & boost still apply) */
     WA_CURVE_LINEAR   = 1, /* out = n */
@@ -258,6 +264,24 @@ typedef struct wa_curve_graph {
     float anti_deadzone_y;                    /* Normalized Y of the step at inner_deadzone_x where the
                                                * curve starts (anti-deadzone * sens / y_max); 0 when off
                                                * or Classic */
+
+    /* Slope readout (see WA_SLOPE_*), in units of the linear slope (1.0 = 1:1):
+     *   Bezier curves (Balanced, Glide*, Custom 1-3):
+     *     start_slope = y1 / x1, end_slope = (1 - y2) / (1 - x2); WA_SLOPE_INFINITE when the
+     *     tangent is vertical (x1 = 0 with y1 > 0, x2 = 1 with y2 < 1). A degenerate end handle
+     *     (x1 = y1 = 0, or x2 = y2 = 1) uses the limit through the other control point.
+     *     peak_slope = steepest chord over 256 equal steps of n (always finite).
+     *   Linear: 1 / 1 / 1.   Steady (n^1.5): 0 / 1.5 / 1.5 (computed from the derivative).
+     *   Classic: all 0 and no warnings (the host's native response is unknown to the core).
+     * Warnings: warn_dead_start = start_slope < WA_SLOPE_DEAD_START ("the first part of travel
+     * will feel dead"); warn_steep_edge = end_slope > WA_SLOPE_STEEP_EDGE or Bezier x2 = 1
+     * ("very steep at the edge: small shakes become big turns"). Balanced (0.16, 0, 1, 0.84)
+     * sets both; the Glide presets set neither. */
+    float start_slope;
+    float end_slope;
+    float peak_slope;
+    int   warn_dead_start;
+    int   warn_steep_edge;
 } wa_curve_graph_t;
 
 /* Metadata helpers */

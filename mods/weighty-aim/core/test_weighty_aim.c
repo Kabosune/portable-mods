@@ -1397,6 +1397,82 @@ static void test_anti_deadzone(void) {
     CHECK(cfg.anti_deadzone == 0.0f, "Reset Stick Response clears the anti-deadzone");
 }
 
+static void test_curve_slopes(void) {
+    wa_stick_cfg_t cfg;
+    wa_stick_cfg_defaults(&cfg);
+    wa_curve_graph_t g;
+
+    cfg.curve = WA_CURVE_CLASSIC;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == 0.0f && g.end_slope == 0.0f && g.peak_slope == 0.0f &&
+          !g.warn_dead_start && !g.warn_steep_edge, "Classic: slopes 0, no warnings");
+
+    cfg.curve = WA_CURVE_LINEAR;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == 1.0f && g.end_slope == 1.0f && g.peak_slope == 1.0f &&
+          !g.warn_dead_start && !g.warn_steep_edge, "Linear: slopes 1/1/1, no warnings");
+
+    cfg.curve = WA_CURVE_STEADY;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == 0.0f && approx(g.end_slope, 1.5f, 1e-6f) && approx(g.peak_slope, 1.5f, 1e-6f) &&
+          g.warn_dead_start && !g.warn_steep_edge, "Steady: slopes 0/1.5/1.5, dead-start warning");
+
+    /* Balanced (0.16, 0, 1, 0.84): flat start and a vertical edge, so both warnings */
+    cfg.curve = WA_CURVE_BALANCED;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == 0.0f && g.end_slope == WA_SLOPE_INFINITE && g.warn_dead_start && g.warn_steep_edge &&
+          g.peak_slope > WA_SLOPE_STEEP_EDGE && g.peak_slope < WA_SLOPE_INFINITE,
+          "Balanced: start 0, infinite end, both warnings, finite sampled peak");
+
+    /* Glide presets: start = y1/x1, end = (1-y2)/(1-x2), no warnings */
+    static const float expect[4][2] = { { 0.40f, 2.0f }, { 0.40f, 1.8333f }, { 0.35f, 2.25f }, { 0.60f, 1.3333f } };
+    for (int c = 0; c < 4; ++c) {
+        cfg.curve = (wa_curve_t)(WA_CURVE_GLIDE_PRECISE + c);
+        wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+        CHECK(approx(g.start_slope, expect[c][0], 1e-3f) && approx(g.end_slope, expect[c][1], 1e-3f) &&
+              !g.warn_dead_start && !g.warn_steep_edge && g.peak_slope >= g.end_slope - 0.05f &&
+              g.peak_slope < WA_SLOPE_STEEP_EDGE,
+              "Glide presets: slope readout and no warnings");
+    }
+
+    /* Custom: thresholds and sentinels */
+    wa_select_curve(&cfg, WA_CURVE_CUSTOM1);
+    const float old_seed[4] = { 0.40f, 0.00f, 0.75f, 1.00f };
+    memcpy(cfg.bezier, old_seed, sizeof(old_seed));
+    wa_curve_points_changed(&cfg);
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == 0.0f && g.end_slope == 0.0f && g.warn_dead_start && !g.warn_steep_edge,
+          "Old custom seed reads as a dead start that levels off at the top");
+
+    const float vert[4] = { 0.00f, 0.30f, 1.00f, 0.70f };
+    memcpy(cfg.bezier, vert, sizeof(vert));
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(g.start_slope == WA_SLOPE_INFINITE && g.end_slope == WA_SLOPE_INFINITE &&
+          !g.warn_dead_start && g.warn_steep_edge, "x1 = 0 / x2 = 1 give the infinite sentinel");
+
+    const float steep[4] = { 0.30f, 0.07f, 0.80f, 0.40f };
+    memcpy(cfg.bezier, steep, sizeof(steep));
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(approx(g.start_slope, 0.2333f, 1e-3f) && !g.warn_dead_start &&
+          approx(g.end_slope, 3.0f, 1e-4f) && g.warn_steep_edge,
+          "Start slope 0.23 is not dead; end slope 3.0 is steep");
+
+    const float degenerate[4] = { 0.00f, 0.00f, 1.00f, 1.00f };
+    memcpy(cfg.bezier, degenerate, sizeof(degenerate));
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(approx(g.start_slope, 1.0f, 1e-6f) && approx(g.end_slope, 1.0f, 1e-6f) && g.warn_steep_edge,
+          "Handles on both anchors: straight line slopes, x2 = 1 still warns");
+
+    /* Slopes ignore sensitivity, deadzones and anti-deadzone */
+    cfg.curve = WA_CURVE_GLIDE;
+    cfg.sensitivity = 2.0f;
+    cfg.inner_deadzone = 0.2f;
+    cfg.anti_deadzone = 0.3f;
+    wa_build_curve_graph(&cfg, 0.0f, 65, &g);
+    CHECK(approx(g.start_slope, 0.40f, 1e-4f) && approx(g.end_slope, 1.8333f, 1e-3f),
+          "Slope readout is of the unit curve");
+}
+
 int main(void) {
     test_curves_and_bezier();
     test_radial_deadzone_and_diagonals();
@@ -1410,11 +1486,12 @@ int main(void) {
     test_ads_stick_multiplier();
     test_gyro_button_toggle();
     test_anti_deadzone();
+    test_curve_slopes();
 
     if (g_failures > 0) {
         fprintf(stderr, "weighty_aim tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("weighty_aim tests: ALL PASSED (12 suites)\n");
+    printf("weighty_aim tests: ALL PASSED (13 suites)\n");
     return 0;
 }
