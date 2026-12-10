@@ -249,6 +249,7 @@ void pa_preset_defaults(pa_preset_id_t preset, pa_params_t* p) {
         p->quirk_stick_look_per_frame   = 0;
         p->quirk_dash_no_input_friction = 0;
         p->dash_speed                   = 38.5f;  /* One move per tick: stick dash 6.10 m vs Prototype 6.07 m */
+        p->dash_exit_speed              = 15.5f;  /* Prototype stick dash speed at the same point of its end tick */
         p->stick_look_deg               = 150.0f; /* 2.5 deg/frame at the prototype's 60 Hz */
     }
 }
@@ -550,6 +551,14 @@ int pa_step(const pa_params_t* p, const pa_input_t* in, pa_state_t* s, pa_output
             s->dashing = 0;
             s->vel[0] = pa_move_toward(s->vel[0], 0.0f, friction * dt);
             s->vel[2] = pa_move_toward(s->vel[2], 0.0f, friction * dt);
+            if (p->dash_exit_speed > 0.0f) {
+                float h = sqrtf(s->vel[0] * s->vel[0] + s->vel[2] * s->vel[2]);
+                if (h > p->dash_exit_speed) {
+                    float k = p->dash_exit_speed / h;
+                    s->vel[0] *= k;
+                    s->vel[2] *= k;
+                }
+            }
             out->events |= PA_EV_DASH_END;
         }
         if (p->quirk_dash_double_move) {

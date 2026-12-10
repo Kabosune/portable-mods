@@ -111,6 +111,7 @@ typedef struct pa_params {
     /* Dash & dive */
     float dash_speed;             /* Dash burst speed along facing (m/s); Fixed 38.5 (no double move) */
     float dash_duration;          /* Dash duration (s); gravity is off while dashing */
+    float dash_exit_speed;        /* Horizontal speed cap when a dash ends (m/s, direction kept); 0 = off */
     float dive_down_speed;        /* Forced fall speed while diving (m/s, positive = down) */
     float dive_forward_speed;     /* Forward speed along facing while diving with input (m/s) */
 

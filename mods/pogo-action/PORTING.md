@@ -61,7 +61,7 @@ Hitbox contacts: report each body once per contact start (`body_entered`), as `p
    - Pogo rise: `g *= pogo_gravity_mult`, and `*= low_jump_gravity_mult` unless attack is held inside `pogo_hold_time`.
    - Otherwise: releasing jump starts the jump-cut (`g *= jump_cut_gravity_mult` for `jump_cut_time`); without the cut, `g *= low_jump_gravity_mult` unless jump is held inside `jump_hold_time`.
    - Gravity applies only in the air and not while dashing. **Friction is `ground_friction` (120) on the floor or while dashing, `air_friction` (5) in the air.** On the floor or while dashing the pogo rise and jump-cut reset.
-2. **Dash state:** count down; when it ends, decelerate horizontal speed once by friction. (Prototype: this tick moves twice, see quirk 1.)
+2. **Dash state:** count down; when it ends, decelerate horizontal speed once by friction, then cap it at `dash_exit_speed` keeping its direction (`0` = no cap). (Prototype: this tick moves twice, see quirk 1.)
 3. **Timers:** on the floor coyote time refills and both sprint cooldowns clear; in the air coyote time counts down. A lock-on target missing from `targets` unlocks.
 4. **Actions:**
    - Jump on press when on the floor or within coyote time: `vel.y = jump_velocity`, start the hold window.
@@ -93,7 +93,7 @@ Hit-stop: every request holds the time scale at `hitstop_time_scale` for its dur
 
 ## 5. Presets and Prototype Quirks
 
-Both presets share every tuned value except `dash_speed` (`Fixed`: 38.5 m/s, see quirk 1). `Prototype` keeps each quirk; `Fixed` clears them. Each quirk is also an independent `quirk_*` flag.
+Both presets share every tuned value except `dash_speed` (`Fixed`: 38.5 m/s, see quirk 1) and `dash_exit_speed` (`Fixed`: 15.5 m/s, see below). `Prototype` keeps each quirk; `Fixed` clears them. Each quirk is also an independent `quirk_*` flag.
 
 | # | Flag | Prototype behaviour (default) | `Fixed` |
 | :--- | :--- | :--- | :--- |
@@ -106,7 +106,17 @@ Both presets share every tuned value except `dash_speed` (`Fixed`: 38.5 m/s, see
 | 6 | `quirk_stick_look_per_frame` | Stick look turns `stick_look_deg = 2.5°` **per rendered frame** (150°/s at 60 fps, 360°/s at 144 fps). | `stick_look_deg = 150` deg/s, scaled by `dt`. |
 | 7 | `quirk_dash_no_input_friction` | A dash with **no stick input** is braked by ground friction (120) every dashing tick, because the no-input branch still runs: about **3.3 m** instead of about 6.1 m. | No friction while dashing without input: about **6.42 m** at 38.5 m/s, close to the stick dash. |
 
-Quirks 5–7 were found while porting; they are kept in `Prototype` for the same reason as the four listed ones. `Fixed` also changes one tuned value: `dash_speed` 21 → 38.5 (see quirk 1). Behaviour kept in both presets (not quirk flags, documented so ports do not "fix" them by accident):
+Quirks 5–7 were found while porting; they are kept in `Prototype` for the same reason as the four listed ones. `Fixed` also changes two tuned values: `dash_speed` 21 → 38.5 (see quirk 1) and `dash_exit_speed` 0 → 15.5.
+
+**Dash exit speed.** The faster single-move dash would otherwise end at about 32.7 m/s instead of the Prototype's 15.15 m/s and slide much further. `dash_exit_speed` caps horizontal speed at the point where the dash ends (after the end-of-dash friction, before the tick's steering). 15.5 m/s is the Prototype stick dash's speed at that same point (21 − 10 × 0.35 stick pull − 2.0 end friction), so the Fixed stick dash leaves its end tick at exactly the Prototype's 15.15 m/s.
+
+| Dash from rest, stick held / no stick | Dash distance | Exit speed | Total after 1 s |
+| :--- | :--- | :--- | :--- |
+| Prototype | 6.07 m / 3.32 m | 15.15 / 0 m/s | 13.81 m / 3.32 m |
+| Fixed (`dash_exit_speed` 15.5) | 6.10 m / 6.42 m | 15.15 / 13.5 m/s | 13.58 m / 7.29 m |
+| Fixed without the cap | 6.10 m / 6.42 m | 32.65 / 34.5 m/s | 26.16 m / 11.67 m |
+
+The Fixed stick total is 0.23 m shorter only because the Prototype end tick still moves twice. Without the stick, the capped exit is then braked by ground friction (120), so the slide stops within about 0.9 m. Behaviour kept in both presets (not quirk flags, documented so ports do not "fix" them by accident):
 - Air dashes are unlimited (one at a time) and hold height (no gravity while dashing); a jump pressed during a dash keeps its full upward speed until the dash ends.
 - Any jump release while rising (outside a pogo) starts the jump-cut, including after a combo air float.
 - The prototype's sprite never shows its dash animation: the walk/idle/jump calls later in the tick override it. `out.anim` reports what actually plays.
@@ -135,6 +145,7 @@ Quirks 5–7 were found while porting; they are kept in `Prototype` for the same
 | `JUMP_CUT_DURATION` | 0.1 | `jump_cut_time` |
 | `COYOTE_TIME` | 0.15 | `coyote_time` |
 | `DASH_SPEED` (dash) | 21.0 (`Fixed`: 38.5, single move) | `dash_speed` |
+| — (no prototype constant; Fixed only) | 0 = off (`Fixed`: 15.5) | `dash_exit_speed` |
 | `DASH_SPEED` (dive forward) | 21.0 | `dive_forward_speed` |
 | `DASH_DURATION` | 0.15 | `dash_duration` |
 | `DIVE_SPEED` | 25.0 | `dive_down_speed` |

@@ -3094,7 +3094,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::EndCombo();
             }
             ImGui::SameLine();
-            draw_help_marker("Prototype: the tuned feel with every quirk kept. Fixed: quirks corrected, dash speed 38.5 m/s to keep the dash distance.");
+            draw_help_marker("Prototype: the tuned feel with every quirk kept. Fixed: quirks corrected, dash speed 38.5 m/s to keep the dash distance, exit capped at 15.5 m/s.");
 
             if (ImGui::CollapsingHeader("Prototype Quirks", ImGuiTreeNodeFlags_DefaultOpen)) {
                 static const char* kQuirks[PogoMode::kQuirkCount][2] = {
@@ -3134,6 +3134,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 auto& p = pg.params;
                 ImGui::SliderFloat("Dash Speed##pogo", &p.dash_speed, 5.0f, 50.0f);
                 ImGui::SliderFloat("Dash Duration (s)##pogo", &p.dash_duration, 0.05f, 0.5f);
+                ImGui::SliderFloat("Dash Exit Speed (0 = off)##pogo", &p.dash_exit_speed, 0.0f, 40.0f, "%.1f m/s");
+                ImGui::SameLine();
+                draw_help_marker("Caps horizontal speed when a dash ends, keeping its direction. Fixed uses 15.5 m/s, the Prototype dash's own exit speed.");
                 ImGui::SliderFloat("Dive Down Speed##pogo", &p.dive_down_speed, 5.0f, 50.0f);
                 ImGui::SliderFloat("Pogo Velocity##pogo", &p.pogo_velocity, 5.0f, 40.0f);
                 ImGui::SliderFloat("Pogo Hold (s)##pogo", &p.pogo_hold_time, 0.0f, 0.5f);

@@ -254,6 +254,58 @@ static float dash_distance(pa_preset_id_t preset, float stick) {
     return dash_distance_ex(&p, stick);
 }
 
+/* Dash from rest, then keep the same stick for 1 s (60 ticks in total). */
+typedef struct dash_run {
+    float dash_dist;   /* distance after the dash window (10 ticks) */
+    float total_1s;    /* distance after 1 s */
+    float exit_speed;  /* horizontal speed kept after the tick that ends the dash */
+} dash_run_t;
+
+static dash_run_t dash_run(pa_preset_id_t preset, float stick) {
+    dash_run_t r = {0.0f, 0.0f, -1.0f};
+    host_t h;
+    host_init(&h, preset);
+    h.s.facing_rad  = 0.0f;
+    h.s.cam_yaw_deg = 180.0f;
+    host_tick(&h, 0, 0, 0);
+    float start = h.pos[2];
+    host_tick(&h, 0, stick, PA_BTN_DASH);
+    for (int i = 1; i < 60; ++i) {
+        host_tick(&h, 0, stick, 0);
+        if (h.out.events & PA_EV_DASH_END) r.exit_speed = horiz(h.out.kept_vel);
+        if (i == 9) r.dash_dist = h.pos[2] - start;
+    }
+    r.total_1s = h.pos[2] - start;
+    return r;
+}
+
+static void test_dash_exit_speed(void) {
+    pa_params_t a, b;
+    pa_preset_defaults(PA_PRESET_PROTOTYPE, &a);
+    pa_preset_defaults(PA_PRESET_FIXED, &b);
+    CHECK(a.dash_exit_speed == 0.0f, "Prototype: no dash exit cap");
+    CHECK(b.dash_exit_speed == 15.5f, "Fixed: dash exit cap 15.5 m/s");
+
+    dash_run_t ps = dash_run(PA_PRESET_PROTOTYPE, 1.0f);
+    dash_run_t pn = dash_run(PA_PRESET_PROTOTYPE, 0.0f);
+    dash_run_t fs = dash_run(PA_PRESET_FIXED, 1.0f);
+    dash_run_t fn = dash_run(PA_PRESET_FIXED, 0.0f);
+
+    /* Prototype stick dash ends at 21 - 10 x 0.35 (stick pull) - 2 (end friction) = 15.5 m/s at the
+       dash-end point, then 15.15 m/s after the tick's stick pull. The Fixed cap is that 15.5. */
+    CHECK(NEAR(ps.exit_speed, 15.15f, 1e-3f), "Prototype stick dash exits at 15.15 m/s");
+    CHECK(NEAR(fs.exit_speed, ps.exit_speed, 1e-3f), "Fixed stick dash exits at the Prototype speed");
+    CHECK(fn.exit_speed <= 15.5f + 1e-3f, "Fixed no-stick dash exits at most 15.5 m/s");
+    CHECK(NEAR(ps.total_1s, 13.81f, 0.05f) && NEAR(pn.total_1s, 3.32f, 0.05f), "Prototype 1 s totals 13.8 / 3.3 m");
+    /* Same exit speed; the Prototype end tick still moves twice (one extra 15.5/60 m pass), so ~0.23 m more. */
+    CHECK(NEAR(fs.total_1s, ps.total_1s, 0.3f), "Fixed stick 1 s total matches the Prototype slide");
+    CHECK(fn.total_1s > fn.dash_dist && fn.total_1s < fn.dash_dist + 1.5f, "Fixed no-stick slide stops quickly after the cap");
+
+    /* The cap keeps direction and never raises speed */
+    b.dash_exit_speed = 100.0f;
+    CHECK(dash_distance_ex(&b, 1.0f) > fs.dash_dist - 1e-3f, "a cap above the exit speed changes nothing");
+}
+
 static void test_dash(void) {
     float proto = dash_distance(PA_PRESET_PROTOTYPE, 1.0f);
     float fixed = dash_distance(PA_PRESET_FIXED, 1.0f);
@@ -682,6 +734,7 @@ int main(void) {
     test_ground_movement();
     test_sprint_burst_and_stall();
     test_dash();
+    test_dash_exit_speed();
     test_dive();
     test_pogo();
     test_hitstop();
