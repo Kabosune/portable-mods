@@ -190,7 +190,8 @@ int wa_is_custom_curve(wa_curve_t curve) {
 }
 
 void wa_stick_cfg_defaults(wa_stick_cfg_t* cfg) {
-    static const float default_bezier[4] = { 0.4f, 0.0f, 0.75f, 1.0f };
+    /* Custom slots start from Glide: gentle start, quick but bounded edge */
+    static const float default_bezier[4] = { 0.30f, 0.12f, 0.70f, 0.45f };
     if (!cfg) {
         return;
     }

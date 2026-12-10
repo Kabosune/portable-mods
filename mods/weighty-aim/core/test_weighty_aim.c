@@ -107,6 +107,21 @@ static void test_curves_and_bezier(void) {
     CHECK(approx(wa_bezier_eval(lin_pts, 0.5f), 0.5f, 1e-4f), "Linear Bezier at 0.5");
     CHECK(approx(wa_bezier_eval(lin_pts, 1.0f), 1.0f, 1e-5f), "Bezier at 1");
 
+    /* New configs seed the active custom curve and all three slots with Glide */
+    {
+        wa_stick_cfg_t d;
+        wa_stick_cfg_defaults(&d);
+        static const float glide[4] = { 0.30f, 0.12f, 0.70f, 0.45f };
+        int seeded = 1;
+        for (int k = 0; k < 4; ++k) {
+            seeded &= approx(d.bezier[k], glide[k], 1e-6f);
+            for (int s = 0; s < WA_NUM_CUSTOM_CURVES; ++s) {
+                seeded &= approx(d.bezier_profiles[s][k], glide[k], 1e-6f);
+            }
+        }
+        CHECK(seeded, "Custom curve and slots default to Glide (0.30, 0.12, 0.70, 0.45)");
+    }
+
     /* Custom slots remember independent points */
     wa_select_curve(&cfg, WA_CURVE_CUSTOM1);
     cfg.bezier[0] = 0.2f;
@@ -114,8 +129,9 @@ static void test_curves_and_bezier(void) {
     wa_curve_points_changed(&cfg);
 
     wa_select_curve(&cfg, WA_CURVE_CUSTOM2);
-    CHECK(approx(cfg.bezier[0], 0.4f, 1e-5f) && approx(cfg.bezier[1], 0.0f, 1e-5f),
-          "Custom 2 retains default points independently of Custom 1");
+    CHECK(approx(cfg.bezier[0], 0.30f, 1e-5f) && approx(cfg.bezier[1], 0.12f, 1e-5f) &&
+          approx(cfg.bezier[2], 0.70f, 1e-5f) && approx(cfg.bezier[3], 0.45f, 1e-5f),
+          "Custom 2 retains its Glide seed points independently of Custom 1");
     cfg.bezier[0] = 0.9f;
     cfg.bezier[1] = 0.1f;
     wa_curve_points_changed(&cfg);
