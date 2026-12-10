@@ -56,6 +56,10 @@ const char* wa_curve_name(wa_curve_t curve) {
     case WA_CURVE_CUSTOM1:  return "Custom 1";
     case WA_CURVE_CUSTOM2:  return "Custom 2";
     case WA_CURVE_CUSTOM3:  return "Custom 3";
+    case WA_CURVE_GLIDE_PRECISE:    return "Glide Precise";
+    case WA_CURVE_GLIDE:            return "Glide";
+    case WA_CURVE_GLIDE_BALANCED:   return "Glide Balanced";
+    case WA_CURVE_GLIDE_RESPONSIVE: return "Glide Responsive";
     default:                return "Classic";
     }
 }
@@ -371,20 +375,41 @@ float wa_bezier_eval(const float pts[4], float x) {
     return 3.0f * u * u * t * y1 + 3.0f * u * t * t * y2 + t * t * t;
 }
 
+/* Bezier control points of the active curve (built-in preset or custom slot), or NULL when the
+ * curve is not a Bezier (Linear, Steady). Classic and unknown values fall back to Balanced, the
+ * same as wa_eval_curve_unit has always done for them. */
+static const float* wa_curve_bezier_points(const wa_stick_cfg_t* cfg) {
+    static const float balanced_bezier[4]         = { 0.16f, 0.00f, 1.00f, 0.84f };
+    static const float glide_precise_bezier[4]    = { 0.40f, 0.16f, 0.70f, 0.40f };
+    static const float glide_bezier[4]            = { 0.30f, 0.12f, 0.70f, 0.45f };
+    static const float glide_balanced_bezier[4]   = { 0.20f, 0.07f, 0.84f, 0.64f };
+    static const float glide_responsive_bezier[4] = { 0.25f, 0.15f, 0.70f, 0.60f };
+    switch (cfg->curve) {
+    case WA_CURVE_LINEAR:
+    case WA_CURVE_STEADY:
+        return NULL;
+    case WA_CURVE_CUSTOM1:
+    case WA_CURVE_CUSTOM2:
+    case WA_CURVE_CUSTOM3:
+        return cfg->bezier;
+    case WA_CURVE_GLIDE_PRECISE:    return glide_precise_bezier;
+    case WA_CURVE_GLIDE:            return glide_bezier;
+    case WA_CURVE_GLIDE_BALANCED:   return glide_balanced_bezier;
+    case WA_CURVE_GLIDE_RESPONSIVE: return glide_responsive_bezier;
+    case WA_CURVE_BALANCED:
+    default:
+        return balanced_bezier;
+    }
+}
+
 static float wa_eval_curve_unit(const wa_stick_cfg_t* cfg, float n) {
-    static const float balanced_bezier[4] = { 0.16f, 0.00f, 1.00f, 0.84f };
     switch (cfg->curve) {
     case WA_CURVE_LINEAR:
         return n;
     case WA_CURVE_STEADY:
         return n * sqrtf(n);
-    case WA_CURVE_CUSTOM1:
-    case WA_CURVE_CUSTOM2:
-    case WA_CURVE_CUSTOM3:
-        return wa_bezier_eval(cfg->bezier, n);
-    case WA_CURVE_BALANCED:
     default:
-        return wa_bezier_eval(balanced_bezier, n);
+        return wa_bezier_eval(wa_curve_bezier_points(cfg), n);
     }
 }
 

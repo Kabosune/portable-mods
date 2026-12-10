@@ -2635,8 +2635,11 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             static const wa_curve_t kCurveOrder[] = {
                 WA_CURVE_CLASSIC, WA_CURVE_LINEAR, WA_CURVE_BALANCED, WA_CURVE_STEADY,
+                WA_CURVE_GLIDE_PRECISE, WA_CURVE_GLIDE, WA_CURVE_GLIDE_BALANCED, WA_CURVE_GLIDE_RESPONSIVE,
                 WA_CURVE_CUSTOM1, WA_CURVE_CUSTOM2, WA_CURVE_CUSTOM3,
             };
+            static_assert(sizeof(kCurveOrder) / sizeof(kCurveOrder[0]) == WA_CURVE_COUNT,
+                          "Look Curve menu must list every wa_curve_t");
             if (ImGui::BeginCombo("Look Curve", wa_curve_name(sc.curve))) {
                 for (const auto c : kCurveOrder) {
                     if (ImGui::Selectable(wa_curve_name(c), sc.curve == c)) {
@@ -2650,6 +2653,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                                   "Linear: 1:1 deflection.\n"
                                   "Balanced: symmetric cubic Bezier (0.16, 0.00, 1.00, 0.84).\n"
                                   "Steady: n^1.5 power curve.\n"
+                                  "Glide Precise: slow start, quick edge (0.40, 0.16, 0.70, 0.40).\n"
+                                  "Glide: gentle start, quick edge (0.30, 0.12, 0.70, 0.45).\n"
+                                  "Glide Balanced: smoother mid-range (0.20, 0.07, 0.84, 0.64).\n"
+                                  "Glide Responsive: livelier start, mild edge (0.25, 0.15, 0.70, 0.60).\n"
                                   "Custom 1-3: user Bezier slots.");
             }
 

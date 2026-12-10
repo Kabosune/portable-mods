@@ -42,7 +42,13 @@ typedef enum wa_curve {
     WA_CURVE_CUSTOM2  = 4, /* Cubic Bezier (0,0)->(1,1) slot 2 */
     WA_CURVE_CUSTOM3  = 5, /* Cubic Bezier (0,0)->(1,1) slot 3 */
     WA_CURVE_STEADY   = 6, /* out = n^1.5 */
-    WA_CURVE_COUNT    = 7
+    /* Glide presets: cubic Beziers with a gentle (never flat) start and a quick, bounded edge.
+     * Appended after Steady so saved integer values keep meaning the same curve. */
+    WA_CURVE_GLIDE_PRECISE    = 7,  /* Cubic Bezier (0.40, 0.16, 0.70, 0.40): slow start, quick edge */
+    WA_CURVE_GLIDE            = 8,  /* Cubic Bezier (0.30, 0.12, 0.70, 0.45): custom slot seed */
+    WA_CURVE_GLIDE_BALANCED   = 9,  /* Cubic Bezier (0.20, 0.07, 0.84, 0.64): smoother mid-range */
+    WA_CURVE_GLIDE_RESPONSIVE = 10, /* Cubic Bezier (0.25, 0.15, 0.70, 0.60): livelier start, mild edge */
+    WA_CURVE_COUNT            = 11
 } wa_curve_t;
 
 typedef enum wa_boost_mode {

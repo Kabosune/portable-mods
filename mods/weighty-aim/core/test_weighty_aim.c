@@ -58,6 +58,49 @@ static void test_curves_and_bezier(void) {
           approx(wa_curve_output(&cfg, 0.75f), wa_bezier_eval(bal_pts, 0.75f), 1e-5f),
           "Balanced curve matches cubic Bezier (0.16, 0.00, 1.00, 0.84)");
 
+    /* Glide presets (appended after Steady so saved values keep their meaning) */
+    CHECK(WA_CURVE_STEADY == 6 && WA_CURVE_GLIDE_PRECISE == 7 && WA_CURVE_GLIDE == 8 &&
+          WA_CURVE_GLIDE_BALANCED == 9 && WA_CURVE_GLIDE_RESPONSIVE == 10 && WA_CURVE_COUNT == 11,
+          "Glide presets are appended after Steady");
+    CHECK(strcmp(wa_curve_name(WA_CURVE_GLIDE_PRECISE), "Glide Precise") == 0 &&
+          strcmp(wa_curve_name(WA_CURVE_GLIDE), "Glide") == 0 &&
+          strcmp(wa_curve_name(WA_CURVE_GLIDE_BALANCED), "Glide Balanced") == 0 &&
+          strcmp(wa_curve_name(WA_CURVE_GLIDE_RESPONSIVE), "Glide Responsive") == 0,
+          "Glide preset names");
+    CHECK(!wa_is_custom_curve(WA_CURVE_GLIDE) && !wa_is_custom_curve(WA_CURVE_GLIDE_RESPONSIVE),
+          "Glide presets are built-in curves");
+    {
+        /* Normalized curve after the deadzone rescale: n = (d - inner) / (outer - inner) */
+        wa_stick_cfg_t g;
+        wa_stick_cfg_defaults(&g);
+        g.inner_deadzone = 0.05f;
+        g.outer_deadzone = 0.95f;
+        const float lo = 0.05f, span = 0.90f;
+        static const float glide_n[5]   = { 0.10f, 0.25f, 0.50f, 0.75f, 0.90f };
+        static const float glide_out[5] = { 0.046f, 0.136f, 0.339f, 0.616f, 0.830f };
+        static const float gbal_n[5]    = { 0.10f, 0.30f, 0.50f, 0.70f, 0.90f };
+        static const float gbal_out[5]  = { 0.052f, 0.200f, 0.377f, 0.581f, 0.828f };
+        for (int i = 0; i < 5; ++i) {
+            g.curve = WA_CURVE_GLIDE;
+            CHECK(approx(wa_curve_output(&g, lo + glide_n[i] * span), glide_out[i], 0.005f),
+                  "Glide preset reference values");
+            g.curve = WA_CURVE_GLIDE_BALANCED;
+            CHECK(approx(wa_curve_output(&g, lo + gbal_n[i] * span), gbal_out[i], 0.005f),
+                  "Glide Balanced preset reference values");
+        }
+        static const float pts[4][4] = {
+            { 0.40f, 0.16f, 0.70f, 0.40f }, { 0.30f, 0.12f, 0.70f, 0.45f },
+            { 0.20f, 0.07f, 0.84f, 0.64f }, { 0.25f, 0.15f, 0.70f, 0.60f },
+        };
+        for (int c = 0; c < 4; ++c) {
+            g.curve = (wa_curve_t)(WA_CURVE_GLIDE_PRECISE + c);
+            CHECK(approx(wa_curve_output(&g, lo + 0.4f * span), wa_bezier_eval(pts[c], 0.4f), 1e-5f) &&
+                  approx(wa_curve_output(&g, 1.0f), 1.0f, 1e-5f) &&
+                  wa_curve_output(&g, lo + 0.02f * span) > 0.0f,
+                  "Glide presets follow their Bezier points, reach 1.0, and never start flat");
+        }
+    }
+
     /* Bezier identity (0,0)-(1,1) with linear control points */
     float lin_pts[4] = { 0.25f, 0.25f, 0.75f, 0.75f };
     CHECK(approx(wa_bezier_eval(lin_pts, 0.0f), 0.0f, 1e-5f), "Bezier at 0");
