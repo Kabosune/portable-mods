@@ -1473,6 +1473,92 @@ static void test_curve_slopes(void) {
           "Slope readout is of the unit curve");
 }
 
+/* The 24-step bisection wa_bezier_eval used before the Newton-Raphson solver (reference) */
+static float old_bezier_eval(const float pts[4], float x) {
+    float target = x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
+    if (target <= 0.0f) return 0.0f;
+    if (target >= 1.0f) return 1.0f;
+    float x1 = pts[0], y1 = pts[1], x2 = pts[2], y2 = pts[3];
+    float lo = 0.0f, hi = 1.0f, t = target;
+    for (int i = 0; i < 24; ++i) {
+        float u = 1.0f - t;
+        float xt = 3.0f * u * u * t * x1 + 3.0f * u * t * t * x2 + t * t * t;
+        if (xt < target) lo = t; else hi = t;
+        t = 0.5f * (lo + hi);
+    }
+    float u = 1.0f - t;
+    return 3.0f * u * u * t * y1 + 3.0f * u * t * t * y2 + t * t * t;
+}
+
+static void test_bezier_newton_matches_bisection(void) {
+    static const float presets[][4] = {
+        { 0.16f, 0.00f, 1.00f, 0.84f }, /* Balanced */
+        { 0.40f, 0.16f, 0.70f, 0.40f }, { 0.30f, 0.12f, 0.70f, 0.45f },
+        { 0.20f, 0.07f, 0.84f, 0.64f }, { 0.25f, 0.15f, 0.70f, 0.60f }, /* Glide */
+        { 0.40f, 0.00f, 0.75f, 1.00f }, /* old custom seed */
+        { 0.25f, 0.25f, 0.75f, 0.75f }, /* straight line */
+    };
+    float worst = 0.0f;
+    for (size_t p = 0; p < sizeof(presets) / sizeof(presets[0]); ++p) {
+        for (int i = 0; i <= 2000; ++i) {
+            float x = (float)i / 2000.0f;
+            float d = fabsf(wa_bezier_eval(presets[p], x) - old_bezier_eval(presets[p], x));
+            if (d > worst) worst = d;
+        }
+    }
+    CHECK(worst <= 1e-4f, "Newton Bezier matches the old bisection for presets and edge cases");
+
+    /* Random valid control points (deterministic LCG) */
+    unsigned int seed = 12345u;
+    float worst_rand = 0.0f;
+    for (int c = 0; c < 2000; ++c) {
+        float pts[4];
+        for (int k = 0; k < 4; ++k) {
+            seed = seed * 1664525u + 1013904223u;
+            pts[k] = (float)(seed >> 8) / 16777215.0f;
+        }
+        for (int i = 0; i <= 200; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            float x = (i % 2) ? (float)(seed >> 8) / 16777215.0f : (float)i / 200.0f;
+            float d = fabsf(wa_bezier_eval(pts, x) - old_bezier_eval(pts, x));
+            if (d > worst_rand) worst_rand = d;
+        }
+    }
+    CHECK(worst_rand <= 1e-4f, "Newton Bezier matches the old bisection for random control points");
+
+    /* Degenerate handles with flat or vertical tangents: compare with a double-precision
+     * solve (the old 24-step bisection itself is ~2.5e-3 off at the flat inflection of
+     * (1, 0, 0, 1), which Newton with the bisection fallback resolves). */
+    static const float edges[][4] = {
+        { 0.00f, 0.00f, 1.00f, 1.00f }, { 0.00f, 1.00f, 1.00f, 0.00f },
+        { 1.00f, 0.00f, 0.00f, 1.00f }, { 0.00f, 0.50f, 0.00f, 0.50f },
+        { 1.00f, 0.50f, 1.00f, 0.50f }, { 1.00f, 1.00f, 1.00f, 1.00f },
+    };
+    float worst_edge = 0.0f;
+    for (size_t p = 0; p < sizeof(edges) / sizeof(edges[0]); ++p) {
+        for (int i = 0; i <= 2000; ++i) {
+            double x = (double)i / 2000.0;
+            double lo = 0.0, hi = 1.0, t = x;
+            for (int k = 0; k < 100; ++k) {
+                t = 0.5 * (lo + hi);
+                double u = 1.0 - t;
+                double xt = 3.0 * u * u * t * edges[p][0] + 3.0 * u * t * t * edges[p][2] + t * t * t;
+                if (xt < x) lo = t; else hi = t;
+            }
+            double u = 1.0 - t;
+            double y = (i == 0) ? 0.0 : (i == 2000) ? 1.0
+                     : 3.0 * u * u * t * edges[p][1] + 3.0 * u * t * t * edges[p][3] + t * t * t;
+            float d = (float)fabs((double)wa_bezier_eval(edges[p], (float)x) - y);
+            if (d > worst_edge) worst_edge = d;
+        }
+    }
+    CHECK(worst_edge <= 1e-4f, "Newton Bezier is accurate for degenerate control points");
+    if (worst > 1e-4f || worst_rand > 1e-4f || worst_edge > 1e-4f) {
+        fprintf(stderr, "  worst diffs: preset %.3g, random %.3g, degenerate %.3g\n",
+                (double)worst, (double)worst_rand, (double)worst_edge);
+    }
+}
+
 int main(void) {
     test_curves_and_bezier();
     test_radial_deadzone_and_diagonals();
@@ -1487,11 +1573,12 @@ int main(void) {
     test_gyro_button_toggle();
     test_anti_deadzone();
     test_curve_slopes();
+    test_bezier_newton_matches_bisection();
 
     if (g_failures > 0) {
         fprintf(stderr, "weighty_aim tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("weighty_aim tests: ALL PASSED (13 suites)\n");
+    printf("weighty_aim tests: ALL PASSED (14 suites)\n");
     return 0;
 }

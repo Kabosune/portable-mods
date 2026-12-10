@@ -366,19 +366,43 @@ float wa_bezier_eval(const float pts[4], float x) {
     float x2 = wa_clampf(pts[2], 0.0f, 1.0f);
     float y2 = wa_clampf(pts[3], 0.0f, 1.0f);
 
+    /* Solve x(t) = target for t with Newton-Raphson inside a bracket [lo, hi] that shrinks every
+     * step. x(t) is non-decreasing for control x in [0, 1], so the bracket always holds the root.
+     * When the slope is flat (x1 = 0 near t = 0, x2 = 1 near t = 1) or a Newton step would leave
+     * the bracket, take a bisection step instead. Usually converges in 3-5 iterations. */
+    const float ax = 1.0f + 3.0f * x1 - 3.0f * x2; /* x(t) = ((ax t + bx) t + cx) t */
+    const float bx = 3.0f * x2 - 6.0f * x1;
+    const float cx = 3.0f * x1;
+
     float lo = 0.0f;
     float hi = 1.0f;
     float t = target;
 
-    for (int i = 0; i < 24; ++i) {
-        float u = 1.0f - t;
-        float xt = 3.0f * u * u * t * x1 + 3.0f * u * t * t * x2 + t * t * t;
-        if (xt < target) {
+    for (int i = 0; i < 32; ++i) {
+        float f = ((ax * t + bx) * t + cx) * t - target;
+        if (f == 0.0f) {
+            break;
+        }
+        if (f < 0.0f) {
             lo = t;
         } else {
             hi = t;
         }
-        t = 0.5f * (lo + hi);
+        float dxdt = (3.0f * ax * t + 2.0f * bx) * t + cx;
+        float next;
+        if (dxdt > 1e-6f) {
+            next = t - f / dxdt;
+            if (!(next > lo && next < hi)) {
+                next = 0.5f * (lo + hi);
+            }
+        } else {
+            next = 0.5f * (lo + hi);
+        }
+        float step = fabsf(next - t);
+        t = next;
+        if (step < 1e-7f || hi - lo < 1e-7f) {
+            break;
+        }
     }
 
     float u = 1.0f - t;
