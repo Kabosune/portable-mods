@@ -234,7 +234,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
 
         if (b.action == TC_ACTION_RESET) {
             b.pos[0] = 0.340f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
-            set_label(b, pogo_mode_ ? "Crown" : "Reset");
+            set_label(b, pogo_mode_ ? (crown_ ? "Spar" : "Crown") : "Reset");
         } else if (b.action == TC_ACTION_MODE_SWITCH) {
             b.pos[0] = 0.447f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
             set_label(b, fpv_mode_ ? "FPS" : (!pogo_mode_ ? "Pogo" : (fpv_available_ ? "FPV" : "FPS")));
@@ -385,8 +385,9 @@ void TouchInputAdapter::set_safe_area(float l, float r, float t, float b) {
     if (changed) apply_settings();
 }
 
-void TouchInputAdapter::set_pogo_mode(bool active, bool fpv_available) {
-    if (pogo_mode_ == active && fpv_available_ == fpv_available) return;
+void TouchInputAdapter::set_pogo_mode(bool active, bool fpv_available, bool crown) {
+    if (pogo_mode_ == active && fpv_available_ == fpv_available && crown_==crown) return;
+    crown_=crown;
     pogo_mode_ = active;
     fpv_available_ = fpv_available;
     refresh_layout(true);

@@ -538,6 +538,7 @@ void SandboxApp::toggle_pogo_mode() {
     // Back to FPS at the current spot, looking where the orbit camera looked
     pogo.active   = false;
     pogo.tower.active = false;
+    pogo.spar = {};
     player_char   = physics.query_character_state();
     cam_yaw_rad   = pogo.fps_yaw_rad();
     cam_pitch_rad = 0.0f;
@@ -2102,7 +2103,7 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     if (!modal_ui_open) {
         controller_ui_focus = false;
     }
-    touch.set_pogo_mode(pogo.active, fpv.is_ready());
+    touch.set_pogo_mode(pogo.active, fpv.is_ready(),pogo.tower.active && pogo.tower.hard);
     touch.set_fpv_mode(fpv_mode);
     touch.set_layout_edit_mode(touch_editor.active);
     touch.set_ui_open(ui_open || adv_report_open || adv_trends_open || duel_summary_open);
@@ -2127,7 +2128,7 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
                                    ? (gyro_toggle_on ? "Gyro ON" : "Gyro OFF")
                                    : "Gyro";
         if (pogo.active)
-            touch.set_gyro_pill(true, true, pogo.tower.active ? "Retry" : "Tower");
+            touch.set_gyro_pill(true, true, pogo.spar.active ? "Again" : pogo.tower.active ? "Retry" : "Tower");
         else touch.set_gyro_pill(show_gyro_pill, gyro_toggle_on, gyro_lbl);
         // Gyro ON/OFF notice pops up on each Toggle-mode flip, then fades (see toggle_toast_step)
         const bool toggle_mode = !fpv_mode && gyro_aim_active() &&
@@ -2162,7 +2163,8 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             touch.set_hud_expanded(hud_expanded);
         }
         if (touch_out.reset_pressed) {
-            if (pogo.active) pogo.start_tower(false,true);
+            if (pogo.active && pogo.tower.active && pogo.tower.hard) pogo.start_spar();
+            else if (pogo.active) pogo.start_tower(false,true);
             else if (fpv_mode) {
                 fpv.reset_drone();
                 touch.reset_latched(); // Throttle back to idle after a drone reset
@@ -2362,7 +2364,10 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             else if (pogo.tower.active) pogo.enter(physics,cam_yaw_rad);
             else pogo.start_tower(false);
         }
-        if (pogo.active && r_now && !prev_gp_dpad_right) pogo.start_tower(true);
+        if (pogo.active && r_now && !prev_gp_dpad_right) {
+            if (in.gp_lb) pogo.start_spar();
+            else pogo.start_tower(true);
+        }
         prev_gp_dpad_right = r_now;
         prev_gp_dpad_left  = l_now;
         weapon_fire.auto_fire = weapon().auto_fire;
@@ -2410,7 +2415,8 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         }
         const bool retry = gp && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
         if ((retry && !pogo.retry_down) || (allow_touch_gameplay && touch_out.gyro_pressed)) {
-            if (!pogo.tower.active || pogo.tower.finished())
+            if (pogo.spar.active) pogo.start_spar();
+            else if (!pogo.tower.active || pogo.tower.finished())
                 pogo.start_tower(pogo.tower.active && pogo.tower.timed,pogo.tower.active && pogo.tower.hard);
             else pogo.retry();
         }

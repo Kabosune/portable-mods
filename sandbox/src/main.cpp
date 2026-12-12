@@ -901,6 +901,10 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
+                    if (app.pogo.active && key == SDLK_K) {
+                        app.pogo.start_spar();
+                        continue;
+                    }
                     if (app.pogo.active && key == SDLK_J) {
                         app.pogo.start_tower(false,true);
                         continue;
@@ -911,7 +915,8 @@ struct MainLoopState {
                         continue;
                     }
                     if (key == SDLK_R && app.pogo.tower.active) {
-                        if (app.pogo.tower.finished()) app.pogo.start_tower(app.pogo.tower.timed,app.pogo.tower.hard);
+                        if (app.pogo.spar.active) app.pogo.start_spar();
+                        else if (app.pogo.tower.finished()) app.pogo.start_tower(app.pogo.tower.timed,app.pogo.tower.hard);
                         else app.pogo.retry();
                         continue;
                     }
@@ -1178,6 +1183,9 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 42: return st.app.pogo.tower.elapsed;
     case 43: return st.app.pogo.tower.streak;
     case 44: return st.app.pogo.tower.active && st.app.pogo.tower.hard;
+    case 45: return st.app.pogo.spar.active ? st.app.pogo.spar.life : -1;
+    case 46: return st.app.pogo.spar.active ? st.app.pogo.spar.shell : -1;
+    case 47: return st.app.pogo.state.locked;
     case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
     default: return 0.0f;
     }
@@ -1488,7 +1496,10 @@ int main(int argc, char** argv) {
         app.fpv.set_active_mode(true, app.fpv_cam_view);
     }
 #endif
-    if (cli.mode == "pogo" || cli.mode == "tower") app.toggle_pogo_mode();
+    if (cli.mode == "pogo" || cli.mode == "tower" || cli.mode == "crown" || cli.mode == "prism")
+        app.toggle_pogo_mode();
+    if (cli.mode == "crown") app.pogo.start_tower(false,true);
+    if (cli.mode == "prism") app.pogo.start_spar();
     if (cli.mode == "tower") app.pogo.start_tower(false);
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;

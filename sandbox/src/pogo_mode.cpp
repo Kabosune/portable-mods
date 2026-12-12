@@ -63,6 +63,7 @@ void PogoMode::note(const char* text) {
 }
 
 void PogoMode::enter(PhysicsWorld& phys, float fps_yaw_rad) {
+    spar = {};
     tower.active = false;
     const CharacterMoveResult cr = phys.query_character_state();
     feet     = cr.feet_pos;
@@ -118,9 +119,10 @@ void PogoMode::spawn_posts(PhysicsWorld& phys) {
 }
 
 void PogoMode::start_tower(bool timed, bool hard) {
+    spar = {};
     tower.hard = hard;
     tower.active = true;
-    tower.timed = timed;
+    tower.timed = timed && !hard;
     tower.started = false;
     tower.elapsed = tower.phase = 0;
     tower.gate = tower.longest = 0;
@@ -134,6 +136,25 @@ void PogoMode::start_tower(bool timed, bool hard) {
         posts.push_back(p);
     });
     retry();
+}
+
+void PogoMode::start_spar() {
+    // Share isolated camera and controls with the tower, with a separate floor.
+    tower.active=true;
+    tower.hard=tower.timed=tower.started=false;
+    tower.gate=tower.streak=0;
+    tower.elapsed=0;
+    tower.shelves.clear();
+    spar={};
+    spar.active=true;
+    PogoPost target{};
+    target.center=spar.core;
+    target.half={.85f,.85f,1};
+    target.floating=true;
+    posts.assign(1,target);
+    retry();
+    feet={0,-4,0};
+    note("Lock on and dodge");
 }
 
 void PogoMode::retry() {
@@ -167,7 +188,7 @@ bool PogoMode::in_reach(const PogoPost& p) const {
 void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt) {
     if (!active || !(real_dt > 0.0f)) return;
 
-    if (tower.active && !tower.finished()) {
+    if (tower.active && !spar.active && !tower.finished()) {
         if (in.held || in.move_x || in.move_y) tower.started = true;
         if (tower.started) tower.elapsed += real_dt;
     }
@@ -238,6 +259,12 @@ void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt)
 
 void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& in) {
     if (tower.active && tower.finished()) return;
+    if (spar.active) {
+        if (spar.over()) return;
+        spar.tick(feet,state.dashing,dt);
+        posts.front().center=spar.core;
+        if (spar.over()) return;
+    }
     // In the tower a held attack renews on descent, including on touch.
     if (tower.active && !on_floor && state.vel[1] <= 0 && (in.held & PA_BTN_ATTACK))
         state.attack_timer = dt*2;
@@ -251,6 +278,7 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
     } else {
         for (auto& p : posts) {
             if (p.hp <= 0 || p.hit_this_window || hit_count >= 15) continue;
+            if (spar.active && (spar.flash>0 || (!on_floor && state.vel[1]>0))) continue;
             if (tower.active && tower.hard) {
                 Vec3 d=p.center-feet;
                 if (on_floor || state.vel[1]>0 || p.id!=tower.gate*6+tower.strikes ||
@@ -323,12 +351,28 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
     // 4. Host move-and-slide (Jolt CharacterVirtual), then write the slid velocity back
     const Vec3 v = pogo_to_zup(last_out.move_vel);
     CharacterMoveResult res{};
-    if (tower.active) {
+    if (spar.active) {
+        if (last_out.events & PA_EV_HIT_CONFIRM)
+            spar.strike(last_out.events & PA_EV_POGO ? 3 : 1);
+        else if ((last_out.events & PA_EV_COMBO_STEP) && in_reach(posts.front())) {
+            spar.strike(last_out.combo_step==3 ? 3 : 1);
+        }
+        res.velocity=v;
+        res.feet_pos=feet+v*dt;
+        Spar::contain(res.feet_pos);
+        res.on_ground=res.feet_pos.z<=0;
+        if (res.on_ground) res.feet_pos.z=res.velocity.z=0;
+    } else if (tower.active) {
         res.feet_pos = feet;
         res.velocity = v;
         int prior = tower.gate;
         tower.move(res.feet_pos,res.velocity,res.on_ground,dt);
         if (tower.gate != prior) note("Beacon saved");
+        if (tower.hard && tower.strikes && tower.riding==tower.gate*2) {
+            // Returning to the departure pad starts a fresh flight.
+            tower.strikes=0;
+            tower.ferry=tower.dashed=false;
+        }
         float cutoff=tower.checkpoint(tower.gate).z-5;
         if (tower.hard && tower.strikes) cutoff+=3*tower.strikes+(tower.ferry ? 3 : 0);
         if (res.feet_pos.z < cutoff) {
@@ -396,7 +440,48 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
     auto box = [&](Vec3 pos, Vec3 size, Vec3 color, float light=0, float angle=0) {
         out.push_back({pos,size,angle,color,light});
     };
-    if (tower.active) {
+    if (spar.active) {
+        Vec3 hot{1,.18f,.09f}, cold{.22f,.55f,1};
+        box(feet,{150,150,150},{.13f,.04f,.07f});
+        box({0,0,-.4f},{11,11,.4f},{.17f,.11f,.14f});
+        for (int i=-10;i<=10;i+=2) {
+            float v=float(i);
+            for (int side : {-1,1}) {
+                box({v,side*10.6f,.5f},{.12f,.12f,.5f},hot,1);
+                box({side*10.6f,v,.5f},{.12f,.12f,.5f},hot,1);
+            }
+            box({0,v,.01f},{10,.016f,.01f},{.4f,.2f,.21f});
+            box({v,0,.01f},{.016f,10,.01f},{.4f,.2f,.21f});
+        }
+        auto ring=[&](Vec3 center,float r,Vec3 color) {
+            for (int i=0;i<48;++i) {
+                float a=i*kPi/24;
+                box({center.x+r*std::cos(a),center.y+r*std::sin(a),.06f},
+                    {.055f,r*.066f,.025f},color,1,a);
+            }
+        };
+        ring(feet,.52f,spar.grace>0 ? hot : jade);
+        if (spar.phase==Spar::Aim) {
+            auto d=spar.direction;
+            box(spar.core+d*5-Vec3{0,0,.92f},{5,1.55f,.02f},hot,.7f,std::atan2(d.y,d.x));
+        }
+        if (spar.phase==Spar::Charge || spar.phase==Spar::Pulse) {
+            ring(spar.core,6,hot);
+            ring(spar.core,spar.phase==Spar::Pulse ? 5.7f : 6*(1-spar.left/.85f),gold);
+        }
+        if (spar.shell) {
+            Vec3 color=spar.flash>0 ? Vec3{1,1,1} : spar.phase==Spar::Recover ? jade :
+                       spar.phase==Spar::Orbit ? cold : hot;
+            box(spar.core,{.52f,.52f,.52f},color,1,spar.spin);
+            for (int i=0;i<4;++i) {
+                float a=i*kPi/2+spar.spin;
+                Vec3 offset{std::cos(a),std::sin(a),0};
+                box(spar.core+offset*(.8f+spar.flash*3),{.14f,.35f,.55f},ink,0,a);
+                box(spar.core+offset*(.96f+spar.flash*3),{.04f,.33f,.11f},color,1,a);
+            }
+            if (state.locked) ring(spar.core,1.15f,gold);
+        }
+    } else if (tower.active) {
         // Inward-visible sky shell, distant tiled spires and lit clerestories.
         box(feet,{180,180,180},ink);
         for (int i=-3; i<(tower.hard ? 39 : 15); ++i) {
@@ -493,6 +578,7 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
     }
 
     // Targets
+    if (spar.active) return;
     for (const auto& p : posts) {
         if (p.hp <= 0) continue;
         RenderBox b{};

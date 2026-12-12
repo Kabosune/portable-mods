@@ -5,6 +5,7 @@
 // (x right, y forward, z up). Conversion: zup = (x, -z, y), yup = (X, Z, -Y).
 
 #include "pogo_tower.h"
+#include "pogo_spar.h"
 #include "physics_world.h"
 #include "pogo_action.h"
 #include "range_common.h"
@@ -49,6 +50,8 @@ struct PogoPost {
 class PogoMode {
 public:
     TowerRun tower;
+    Spar spar;
+    void start_spar();
     bool retry_down = false;
     float camera_lift = 0;
     void start_tower(bool timed, bool hard=false);

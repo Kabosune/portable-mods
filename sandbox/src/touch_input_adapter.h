@@ -168,7 +168,7 @@ public:
     void  set_safe_area(float left_frac, float right_frac, float top_frac, float bottom_frac);
 
     // Mode / UI / contextual gating
-    void set_pogo_mode(bool active, bool fpv_available);
+    void set_pogo_mode(bool active, bool fpv_available, bool crown=false);
     void set_fpv_mode(bool fpv_mode);
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
     void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
@@ -279,6 +279,7 @@ private:
     float display_scale_ = 1.0f;
     float safe_[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // l, r, t, b
 
+    bool crown_=false;
     bool pogo_mode_ = false;
     bool fpv_available_ = false;
     bool fpv_mode_               = false;

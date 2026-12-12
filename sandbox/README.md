@@ -102,7 +102,7 @@ Capture headless/automated visual verification screenshots:
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
-- `--mode fps|fpv|pogo|tower` — Start in FPS, FPV Drone, Pogo Action or Pogo Tower mode
+- `--mode fps|fpv|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown or Prism mode
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
 - `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo` — Select a specific Tuning Panel tab on startup
@@ -317,3 +317,9 @@ Click **Save Settings** in the `Sandbox` tab to write your local preferences (fu
 Enter Pogo with P, D-pad Up or the Pogo pill. Start Crown from the Pogo Action tab, J, LB + D-pad Left or the Crown pill, including at the old summit. Practice starts on that same 48 m arch. The original trial best stays separate.
 
 Jump (Space/A) and hold Attack (RMB/Y). Steer over each gold lamp on descent. Land on the moving jade tile after three hits, jump again and light three more. Dash (E/RB) near the apex after hit six in Breach and Switchback. R, D-pad Down or Retry returns to the saved arch. Finish at 144 m. V or D-pad Left returns to range.
+
+### Prism spar
+
+From Pogo, choose Prism spar in the Pogo Action tab, press K, hold LB and press D-pad Right, or tap Crown then Spar in the same top slot. Rematch with R, D-pad Down or Again. Use V / D-pad Left or the Range button to leave.
+
+Lock with T / LB / Lock. Sidestep the orange lane, jump over the six-metre pulse or dash through contact. Jade signals 1.55 seconds of recovery with +1 damage per hit. Tap LMB / X / Combo to lunge in a three-hit sequence. A finisher or descending aerial Attack deals three damage before the bonus. Each hit taken grants one second of protection.

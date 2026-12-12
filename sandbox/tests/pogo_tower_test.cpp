@@ -4,6 +4,57 @@ using namespace sb;
 int main() {
     PhysicsWorld world;
     for (int preset=0;preset<2;++preset) {
+        PogoMode duel;
+        duel.active=true;
+        duel.set_preset((pa_preset_id_t)preset);
+        duel.start_spar();
+        auto& s=duel.spar;
+        auto advance=[&](int frames,uint32_t held,float forward=0) {
+            PogoFrameInput in;
+            in.held=held;
+            in.move_y=forward;
+            while (frames--) duel.step(world,in,1.f/60);
+        };
+        advance(1,PA_BTN_LOCK_ON);
+        if (!duel.state.locked || s.core.x==0) return 10;
+        advance(160,0);
+        if (s.life!=4 || s.phase!=Spar::Recover || s.grace<=0) return 11;
+        advance(3600,0);
+        if (s.life || !s.over()) return 12;
+        duel.start_spar();
+        if (s.over() || s.life!=5 || s.shell!=18) return 13;
+        for (bool pulse : {false,true}) {
+            Spar dodge;
+            dodge.nextPulse=pulse;
+            dodge.left=.001f;
+            dodge.tick({},false,.01f);
+            if (dodge.phase!=(pulse ? Spar::Charge : Spar::Aim)) return 14;
+            for (int i=0;i<135;++i)
+                dodge.tick(pulse ? Vec3{0,0,2} : Vec3{4,0,0},false,.01f);
+            if (dodge.life!=5 || dodge.phase!=Spar::Recover) return 15;
+        }
+        Spar pulse;
+        pulse.phase=Spar::Pulse;
+        pulse.left=.22f;
+        pulse.tick({},true,.016f);
+        if (pulse.life!=5) return 18;
+        pulse.tick({},false,.016f);
+        pulse.tick({},false,.016f);
+        if (pulse.life!=4 || pulse.grace<=0) return 19;
+        // Approach with lock, then chain actual combo edges to victory.
+        advance(1,PA_BTN_LOCK_ON);
+        for (int frame=0;frame<1800 && !s.over();++frame)
+            advance(1,frame%16==0 ? PA_BTN_COMBO : 0,Spar::distance(duel.feet-s.core)>2 ? 1.f : 0.f);
+        printf("%s Prism life %d shell %d\n",pa_preset_name(duel.preset),s.life,s.shell);
+        if (s.shell || !s.life) return 16;
+        duel.start_spar();
+        s.phase=Spar::Recover;
+        s.left=2;
+        s.core={0,-2,1};
+        advance(90,PA_BTN_JUMP|PA_BTN_ATTACK);
+        if (duel.pogo_total==0 || s.shell!=14) return 17;
+    }
+    for (int preset=0;preset<2;++preset) {
         PogoMode pg;
         pg.active=true;
         pg.set_preset((pa_preset_id_t)preset);
@@ -42,6 +93,17 @@ int main() {
             if (pg.feet.z<target.z-8) return 7;
         }
         if (!t.finished() || pg.hit_total!=24) return 8;
+        pg.start_tower(false,true);
+        PogoFrameInput straight;
+        straight.move_y=1;
+        straight.held=PA_BTN_JUMP|PA_BTN_ATTACK;
+        for (int i=0;i<300;++i) pg.step(world,straight,1.f/60);
+        if (t.gate!=0) return 20;
+        t.gate=2;
+        t.ferry=t.dashed=true;
+        t.strikes=6;
+        pg.retry();
+        if (pg.feet.z!=96 || t.ferry || t.dashed || t.strikes) return 21;
     }
     for (int preset=0; preset<2; ++preset) for (int fast=0; fast<=1; ++fast) {
         PogoMode pg;
