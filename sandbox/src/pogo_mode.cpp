@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 
 namespace sb {
 
@@ -11,12 +12,58 @@ void PogoMode::set_preset(pa_preset_id_t p) {
     pa_preset_defaults(preset, &params);
 }
 
+// PT1 encodes a base preset and the four tower overrides in native core units.
+void PogoMode::export_tune(char (&code)[96]) const {
+    std::snprintf(code,sizeof(code),"PT1-%d-%.3f-%.3f-%.3f-%.3f",int(preset),
+                  params.gravity,params.pogo_velocity,params.dash_speed,params.air_control);
+}
+
+bool PogoMode::load_tune(const char* code) {
+    int id;
+    float gravity,bounce,dash,air;
+    char extra;
+    if (std::sscanf(code,"PT1-%1d-%f-%f-%f-%f%c",&id,&gravity,&bounce,&dash,&air,&extra)!=5 ||
+        !(id>=0 && id<PA_PRESET_COUNT && gravity>=5 && gravity<=60 && bounce>=1 &&
+          bounce<=60 && dash>=1 && dash<=100 && air>=0 && air<=3)) return false;
+    set_preset(static_cast<pa_preset_id_t>(id));
+    params.gravity = gravity;
+    params.pogo_velocity = bounce;
+    params.dash_speed = dash;
+    params.air_control = air;
+    return true;
+}
+
+// Preview a held strike through the same fixed step as gameplay.
+float PogoMode::bounce_height(float speed) const {
+    auto p = params;
+    p.pogo_velocity = speed;
+    pa_state_t sim{};
+    pa_state_init(&sim,&p,0,0);
+    pa_hit_t hit{};
+    hit.damageable = 1;
+    pa_input_t in{};
+    in.dt = 1.f/std::clamp(tick_hz,30,240);
+    in.held = PA_BTN_ATTACK;
+    in.hits = &hit;
+    in.hit_count = 1;
+    float h = 0;
+    for (int i=0; i<2000; ++i) {
+        pa_output_t out{};
+        pa_step(&p,&in,&sim,&out);
+        if (out.move_vel[1]<=0) break;
+        h += out.move_vel[1]*in.dt;
+        in.hit_count = 0;
+    }
+    return h;
+}
+
 void PogoMode::note(const char* text) {
     last_event       = text;
     last_event_timer = 1.2f;
 }
 
 void PogoMode::enter(PhysicsWorld& phys, float fps_yaw_rad) {
+    tower.active = false;
     const CharacterMoveResult cr = phys.query_character_state();
     feet     = cr.feet_pos;
     on_floor = cr.on_ground;
@@ -70,9 +117,57 @@ void PogoMode::spawn_posts(PhysicsWorld& phys) {
     }
 }
 
+void PogoMode::start_tower(bool timed) {
+    tower.active = true;
+    tower.timed = timed;
+    tower.started = false;
+    tower.elapsed = tower.phase = 0;
+    tower.gate = tower.longest = 0;
+    posts.clear();
+    tower.build([&](Vec3 center) {
+        PogoPost p{};
+        p.center = center;
+        p.id = static_cast<int>(posts.size());
+        p.floating = true;
+        p.half = {0.7f,0.7f,0.8f};
+        posts.push_back(p);
+    });
+    retry();
+}
+
+void PogoMode::retry() {
+    feet = TowerRun::gate_pos(tower.gate);
+    on_floor = true;
+    tower.streak = 0;
+    camera_lift = 0;
+    tower.riding = -1;
+    pa_state_init(&state, &params, kPi, 0);
+    state.cam_pitch_deg = -19;
+    last_out = {};
+    latch_pressed_ = latch_released_ = 0;
+    slash_timer = combo_timer_fx = pogo_fx = 0;
+    for (auto& p : posts) p.hit_this_window = false;
+    note("Hold Jump + Attack");
+}
+
+bool PogoMode::in_reach(const PogoPost& p) const {
+    float pos[3], center[3], half[3];
+    pogo_to_yup(feet,pos);
+    pa_attack_box(&params,&state,pos,center,half);
+    const Vec3 d = p.center - pogo_to_zup(center);
+    float c = std::cos(state.facing_rad), s = std::sin(state.facing_rad);
+    float r = std::max(p.half.x,p.half.y);
+    return std::abs(d.x*c+d.y*s)<=half[0]+r && std::abs(d.z)<=half[1]+p.half.z &&
+           std::abs(d.x*s-d.y*c)<=half[2]+r;
+}
+
 void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt) {
     if (!active || !(real_dt > 0.0f)) return;
 
+    if (tower.active && !tower.finished()) {
+        if (in.held || in.move_x || in.move_y) tower.started = true;
+        if (tower.started) tower.elapsed += real_dt;
+    }
     // Edges are latched per rendered frame and consumed by the next physics tick
     uint32_t pressed = 0, released = 0;
     pa_button_edges(prev_held_, in.held, &pressed, &released);
@@ -101,7 +196,19 @@ void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt)
     ci.mouse_px[1]   = in.mouse_dy;
     ci.sprint_held   = (in.held & PA_BTN_SPRINT) ? 1 : 0;
     pogo_to_yup(feet, ci.pos);
-    pa_camera_step(&params, &ci, &state);
+    auto camera_params = params;
+    if (tower.active) {
+        camera_params.turn_max = 0;
+        camera_params.pitch_neutral_low_deg = -24;
+        camera_params.pitch_neutral_high_deg = -14;
+    }
+    pa_camera_step(&camera_params, &ci, &state);
+    if (tower.active) {
+        // Look farther down the chain near the apex. Blend away on manual orbit.
+        float lift = std::clamp(.6f-state.vel[1]*.045f,-.3f,1.45f);
+        if (state.locked || state.manual_timer>0) lift = 0;
+        camera_lift += (lift-camera_lift)*std::min(1.f,real_dt*6);
+    }
 
     // Visual timers and target respawn (real time)
     slash_timer      = std::max(0.0f, slash_timer - real_dt);
@@ -119,6 +226,10 @@ void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt)
 }
 
 void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& in) {
+    if (tower.active && tower.finished()) return;
+    // In the tower a held attack renews on descent, including on touch.
+    if (tower.active && !on_floor && state.vel[1] <= 0 && (in.held & PA_BTN_ATTACK))
+        state.attack_timer = dt*2;
     // 1. Hitbox contacts while the normal-attack window is open (body_entered: once per body per window)
     pa_hit_t hits[16];
     int      hit_count = 0;
@@ -127,20 +238,9 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
         world_hit_window_ = false;
         for (auto& p : posts) p.hit_this_window = false;
     } else {
-        float feet_y[3], c_y[3], half[3];
-        pogo_to_yup(feet, feet_y);
-        pa_attack_box(&params, &state, feet_y, c_y, half);
-        const Vec3 c = pogo_to_zup(c_y);
-        const float f = state.facing_rad;
-        // Facing frame axes in Z-up: local +X = (cos f, 0, -sin f)_yup, local +Z = (sin f, 0, cos f)_yup
-        const Vec3 ax{std::cos(f), std::sin(f), 0.0f};
-        const Vec3 az{std::sin(f), -std::cos(f), 0.0f};
         for (auto& p : posts) {
             if (p.hp <= 0 || p.hit_this_window || hit_count >= 15) continue;
-            const Vec3 d  = p.center - c;
-            const float r = std::max(p.half.x, p.half.y);
-            if (std::fabs(dot(d, ax)) <= half[0] + r && std::fabs(d.z) <= half[1] + p.half.z &&
-                std::fabs(dot(d, az)) <= half[2] + r) {
+            if (in_reach(p)) {
                 p.hit_this_window = true;
                 pa_hit_t h{};
                 h.damageable = 1;
@@ -154,7 +254,12 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
             }
         }
         // Static world (floor below or wall ahead inside the box) counts as one body
-        if (!world_hit_window_) {
+        if (!tower.active && !world_hit_window_) {
+            float feet_y[3], c_y[3], half[3];
+            pogo_to_yup(feet, feet_y);
+            pa_attack_box(&params, &state, feet_y, c_y, half);
+            const float f = state.facing_rad;
+            const Vec3 az{std::sin(f), -std::cos(f), 0.0f};
             const float below = half[1] - params.attack_box_offset[1];
             const RaycastHit down  = phys.raycast_world(feet + Vec3{0, 0, 0.1f}, {0.0f, 0.0f, -1.0f}, below + 0.1f);
             const RaycastHit ahead = phys.raycast_world(feet + Vec3{0, 0, 0.9f}, az, params.attack_box_offset[2] + half[2]);
@@ -195,7 +300,18 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
 
     // 4. Host move-and-slide (Jolt CharacterVirtual), then write the slid velocity back
     const Vec3 v = pogo_to_zup(last_out.move_vel);
-    const CharacterMoveResult res = phys.step_character(v, dt, false, last_out.move_vel[1] > 0.0f);
+    CharacterMoveResult res{};
+    if (tower.active) {
+        res.feet_pos = feet;
+        res.velocity = v;
+        int prior = tower.gate;
+        tower.move(res.feet_pos,res.velocity,res.on_ground,dt);
+        if (tower.gate != prior) note("Beacon saved");
+        if (res.feet_pos.z < TowerRun::gate_pos(tower.gate).z - 5) {
+            retry();
+            return;
+        }
+    } else res = phys.step_character(v, dt, false, last_out.move_vel[1] > 0.0f);
     feet     = res.feet_pos;
     on_floor = res.on_ground;
     float slid[3];
@@ -205,6 +321,11 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
     // 5. Events -> visuals / telemetry
     const uint32_t ev = last_out.events;
     if (ev & PA_EV_POGO) {
+        if (tower.active) {
+            tower.burst = feet;
+            ++tower.streak;
+            tower.longest = std::max(tower.longest,tower.streak);
+        }
         pogo_total += last_out.pogo_count;
         pogo_fx = 0.4f;
         note(last_out.pogo_count > 1 ? "POGO x2" : "POGO");
@@ -230,6 +351,58 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
     const Vec3 fwd{std::sin(f), -std::cos(f), 0.0f};
     const float yaw = f + kPi; // RenderBox yaw: local +Y rotated CCW around +Z
 
+    const Vec3 ink{.075f,.065f,.16f}, jade{.17f,1,.88f}, gold{1,.64f,.16f};
+    auto box = [&](Vec3 pos, Vec3 size, Vec3 color, float light=0, float angle=0) {
+        out.push_back({pos,size,angle,color,light});
+    };
+    if (tower.active) {
+        // Inward-visible sky shell, distant tiled spires and lit clerestories.
+        box(feet,{180,180,180},ink);
+        for (int i=-3; i<15; ++i) {
+            float y = i*8.f;
+            if (std::abs(y-feet.y)>58) continue;
+            for (int side : {-1,1}) {
+                Vec3 crown{side*(20.f+9.f*std::cos(i*4.f+side)),y,y*.52f+16*std::sin(i*2.f+side)};
+                box(crown-Vec3{0,0,40},{2,2,40},ink);
+                box(crown,{3,3,.42f},ink);
+                box(crown+Vec3{0,0,2},{1,1,2},ink);
+                box(crown+Vec3{0,0,5},{.14f,.14f,2},ink);
+                box(crown-Vec3{0,0,1},{2.01f,2.01f,.09f},gold,.8f);
+            }
+        }
+        float shadow = -100;
+        for (const auto& s : tower.shelves) {
+            float r = s.radius;
+            Vec3 trim = s.gate==TowerRun::summit ? gold : jade;
+            box(s.top-Vec3{0,0,.27f},{r,r,.27f},{.29f,.29f,.47f});
+            box(s.top-Vec3{0,0,.24f},{r+.02f,r+.02f,.055f},trim,1);
+            for (int j=1;j<=3;++j) {
+                float w = r*(1-j*.21f);
+                box(s.top-Vec3{0,0,j*.92f},{w,w,.48f},ink);
+            }
+            if (s.gate>=0) {
+                for (float x : {-r,r}) {
+                    box(s.top+Vec3{x,0,2.4f},{.18f,.18f,2.4f},ink);
+                    box(s.top+Vec3{x,0,4},{.23f,.23f,.36f},trim,1);
+                }
+                box(s.top+Vec3{0,0,5},{r+.75f,.38f,.17f},ink);
+                box(s.top+Vec3{0,0,4.8f},{r,.15f,.04f},trim,1);
+            }
+            if (s.under(feet) && feet.z>=s.top.z) shadow=std::max(shadow,s.top.z);
+        }
+        if (shadow>-100) for (int j=0;j<3;++j)
+            box({feet.x,feet.y,shadow+.018f},{.39f,.24f,.01f},ink,0,j*kPi/3);
+        if (pogo_fx>0) {
+            float t=1-pogo_fx/.4f;
+            for (int j=0;j<16;++j) {
+                float a=j*kPi/8;
+                Vec3 d{std::cos(a),std::sin(a),0};
+                box(tower.burst+d*(.45f+2*t),{.04f,.22f,.04f},jade,1,a);
+                box(tower.burst+d*(t*(1+j%3))+Vec3{0,0,t*(5+j%4-6*t)},
+                    Vec3{.08f,.08f,.14f}*(1-t),gold,1,a);
+            }
+        }
+    }
     // Character body + nose (shows facing)
     RenderBox body{};
     body.center   = feet + Vec3{0.0f, 0.0f, 0.9f};
@@ -237,6 +410,18 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
     body.yaw_rad  = yaw;
     body.color    = state.dashing ? Vec3{0.55f, 0.85f, 1.0f} : Vec3{0.18f, 0.72f, 0.66f};
     body.emissive = pogo_fx > 0.0f ? 0.6f * (pogo_fx / 0.4f) : 0.0f;
+    if (tower.active) {
+        // Capped travelling cloak with a trailing gold sash.
+        body.half = {.29f,.24f,.54f};
+        body.center.z -= .17f;
+        body.color = {.12f,.55f,.6f};
+        box(feet+Vec3{0,0,1.51f},{.29f,.27f,.29f},ink,0,yaw);
+        box(feet+Vec3{0,0,1.25f},{.34f,.31f,.07f},gold,.75f,yaw);
+        box(feet+Vec3{0,0,1.18f}-fwd*.47f,{.11f,.32f,.045f},gold,.8f,yaw);
+        for (float sign : {-1.f,1.f})
+            box(feet+Vec3{0,0,.13f}+Vec3{std::cos(f),std::sin(f),0}*(sign*.16f),
+                {.11f,.19f,.13f},ink,0,yaw);
+    }
     out.push_back(body);
     RenderBox nose{};
     nose.center  = feet + Vec3{0.0f, 0.0f, 1.45f} + fwd * 0.33f;
@@ -270,6 +455,20 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
         }
         b.emissive = p.flash > 0.0f ? 1.0f : (p.floating ? 0.25f : 0.0f);
         if (p.flash > 0.0f) b.color = {1.0f, 1.0f, 1.0f};
+        if (tower.active) {
+            bool ready = !on_floor && in_reach(p) && !p.hit_this_window;
+            Vec3 light = ready ? jade : (p.id%7>=4 ? Vec3{1,.29f,.47f} : gold);
+            b.color = p.flash>0 ? Vec3{1,1,1} : light;
+            b.emissive = 1;
+            b.yaw_rad = kPi/4;
+            for (float z : {-.83f,.83f})
+                box(p.center+Vec3{0,0,z},{.78f,.78f,.08f},ink,0,b.yaw_rad);
+            box(p.center-Vec3{0,0,1.12f},{.09f,.09f,.23f},light,1);
+            if (ready) for (int i=0;i<8;++i) {
+                float a = i*kPi/4;
+                box(p.center+Vec3{std::cos(a),std::sin(a),.98f},{.065f,.39f,.05f},jade,1,a);
+            }
+        }
         out.push_back(b);
         if (state.locked && state.lock_id == p.id) {
             RenderBox m{};
@@ -293,7 +492,11 @@ void PogoMode::camera(const PhysicsWorld& phys, Vec3& eye, Vec3& right, Vec3& up
     // Spring-arm collision: pull the camera in front of the first world hit
     const Vec3 arm = cam - pivot;
     const float arm_len = length(arm);
-    if (arm_len > 1e-3f) {
+    if (tower.active) {
+        cam = pivot + arm*1.35f;
+        cam.z += camera_lift;
+        if (tower.impulse) cam.z += 0.12f*std::sin(pogo_fx*36)*pogo_fx/0.4f;
+    } else if (arm_len > 1e-3f) {
         const Vec3 dir = arm * (1.0f / arm_len);
         const RaycastHit hit = phys.raycast_world(pivot, dir, arm_len);
         if (hit.hit) cam = pivot + dir * std::max(0.3f, hit.distance - 0.2f);

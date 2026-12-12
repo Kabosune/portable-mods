@@ -329,6 +329,12 @@ endif()
 # 8. Headless Automated Smoke Test Suite (CTest — desktop/host builds)
 # ---------------------------------------------------------------------------
 if(NOT ANDROID AND NOT EMSCRIPTEN)
+  add_executable(pogo_tower_test tests/pogo_tower_test.cpp)
+  target_link_libraries(pogo_tower_test PRIVATE sandbox_sim)
+  if(MINGW)
+    target_link_options(pogo_tower_test PRIVATE -static-libgcc -static-libstdc++ -static)
+  endif()
+  add_test(NAME pogo_tower COMMAND pogo_tower_test)
   add_executable(sandbox_smoke_tests
     tests/smoke_tests.cpp
   )

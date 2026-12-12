@@ -901,6 +901,16 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
+                    if (app.pogo.active && (key == SDLK_V || key == SDLK_B)) {
+                        if (key == SDLK_V && app.pogo.tower.active) app.pogo.enter(app.physics,app.cam_yaw_rad);
+                        else app.pogo.start_tower(key == SDLK_B);
+                        continue;
+                    }
+                    if (key == SDLK_R && app.pogo.tower.active) {
+                        if (app.pogo.tower.finished()) app.pogo.start_tower(app.pogo.tower.timed);
+                        else app.pogo.retry();
+                        continue;
+                    }
                     if (key == SDLK_R) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
@@ -1159,6 +1169,10 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 17: return st.app.input.swap_sticks ? 1.0f : 0.0f;
     case 18: return st.app.mouse_sens_deg_per_px;
     case 19: return st.app.settings_autosave ? 1.0f : 0.0f;
+    case 40: return st.app.pogo.active ? (st.app.pogo.tower.active ? 2.f : 1.f) : 0.f;
+    case 41: return st.app.pogo.feet.z;
+    case 42: return st.app.pogo.tower.elapsed;
+    case 43: return st.app.pogo.tower.streak;
     case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
     default: return 0.0f;
     }
@@ -1469,7 +1483,8 @@ int main(int argc, char** argv) {
         app.fpv.set_active_mode(true, app.fpv_cam_view);
     }
 #endif
-    if (cli.mode == "pogo") app.toggle_pogo_mode();
+    if (cli.mode == "pogo" || cli.mode == "tower") app.toggle_pogo_mode();
+    if (cli.mode == "tower") app.pogo.start_tower(false);
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;
     if (cli.ascii_mode > 0) {

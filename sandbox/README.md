@@ -102,7 +102,7 @@ Capture headless/automated visual verification screenshots:
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
-- `--mode fps|fpv|pogo` — Start in FPS, FPV Drone or Pogo Action mode
+- `--mode fps|fpv|pogo|tower` — Start in FPS, FPV Drone, Pogo Action or Pogo Tower mode
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
 - `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo` — Select a specific Tuning Panel tab on startup
@@ -131,6 +131,27 @@ Capture headless/automated visual verification screenshots:
 - `--duel-start` — Auto-start a 1v1 Duel Arena match (with `--duel-difficulty easy|medium|hard|pro`, `--duel-rounds <N>`, `--duel-bot-weapon auto|battle|sniper|shotgun`, `--duel-countdown <s>`, `--duel-seed <N>`, `--duel-player-bot`, `--duel-show-summary`)
 
 ---
+
+## Pogo Tower
+
+Enter Pogo with **P**, D-pad Up or the **Pogo** pill. The original practice range is still the default.
+
+| In Pogo | Keyboard | D-pad | Touch |
+|---|---|---|---|
+| Free climb | V | Left | Tower |
+| Start fresh time trial | B | Right | Menu ? Pogo Action ? Time trial |
+| Retry from beacon | R | Down | Retry |
+| Back to range | V | Left | Menu ? Pogo Action ? Range |
+
+Steer forward into the gold lane on the right. Hold Jump and Attack (Space and right mouse, A and Y, or the two touch buttons). Attack renews on descent. Mint rings mean the lantern is inside strike range. Aim back toward the arch after four gold bounces. The pink shortcut takes three bounces and a dash (E, RB or Dash) toward the arch. Lanes swap at each beacon. Stop on the island, release Jump and jump again. Moving shelves offer a rest and break the chain.
+
+Time starts on movement or action input. Falls and retries keep the clock running. Land at 48 m to finish and retry for a fresh run. The local best includes both presets and custom tuning. Pogo Action ? Tower tuning & sharing exports a PT1 text code for the base preset, gravity, bounce velocity, dash speed and air control. Copy the text, paste it on another build and choose Apply. Other tweaks reset to preset defaults. Bounce height assumes held Attack and dash distance is approximate. Extreme tuning can make a route unreachable.
+
+### Motion Bot integration
+
+Replace the procedural actor in `PogoMode::append_render_boxes`. One world unit is one meter. Put the root at the sole midpoint (`feet`), height 1.8 m, Z up, local +Y forward, yaw `state.facing_rad + kPi`. The C core is Y up and maps to sandbox (x, -z, y). Use in-place clips. Sample `last_out.anim` and consume `PA_EV_JUMP`, `PA_EV_DASH`, `PA_EV_DIVE`, `PA_EV_ATTACK`, `PA_EV_COMBO_STEP` and `PA_EV_POGO` after each physics tick. Edge-trigger held dives and use the airborne-to-ground transition for landing. Treat a double pogo as one impulse. Reset trails on retry. Keep collision and root movement in the host.
+
+Build the desktop target `pogo_tower_test` and run `ctest -R ^pogo_tower$` in the build directory for fixed-step route and recovery checks.
 
 ## Pogo Action Mode (`P`)
 

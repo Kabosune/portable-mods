@@ -109,7 +109,7 @@ void WeaponAudioSynth::trigger_hit_confirm() {
     v.pitch_mult = 1.0f + jitter * 0.015f;
 }
 
-void WeaponAudioSynth::trigger_headshot_confirm() {
+void WeaponAudioSynth::trigger_headshot_confirm(float pitch) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!hit_confirm_enabled_) return;
     Voice& v = alloc_voice_locked();
@@ -119,7 +119,7 @@ void WeaponAudioSynth::trigger_headshot_confirm() {
     v.total_samples = (kSampleRate * 140) / 1000; // 140 ms two-note ding
     seed_counter_  += 0x7F4A7C15u;
     v.rng_state     = seed_counter_ ^ 0x5BD1E995u;
-    v.pitch_mult    = 1.0f + next_signed_unit(v.rng_state) * 0.01f;
+    v.pitch_mult    = pitch > 0 ? pitch : 1.0f + next_signed_unit(v.rng_state) * 0.01f;
 }
 
 void WeaponAudioSynth::trigger_player_damaged(bool headshot) {

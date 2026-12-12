@@ -364,6 +364,33 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     const float lh = ImGui::GetTextLineHeight();
     const float hs = std::sqrt(st.vel[0] * st.vel[0] + st.vel[2] * st.vel[2]);
 
+    if (pg.tower.active) {
+        const auto& t = pg.tower;
+        float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y()+6 : 14;
+        float x = win_w*.5f, w = std::min(x-4, 235.f);
+        dl->AddRectFilled({x-w,y},{x+w,y+3*lh+24},IM_COL32(14,12,36,225),10);
+        auto line = [&](const char* msg, float offset, ImU32 color) {
+            dl->AddText({x-ImGui::CalcTextSize(msg).x*.5f,y+6+offset},color,msg);
+        };
+        char buf[128];
+        std::snprintf(buf,sizeof(buf),"%s   /   %02d m   /   Beacon %d of 3",
+                      t.finished() ? "SUMMIT" : "POGO TOWER",std::max(0,int(pg.feet.z)),t.gate);
+        line(buf,0,IM_COL32(255,214,137,255));
+        dl->AddRectFilled({x-w+10,y+lh+8},{x+w-10,y+lh+11},IM_COL32(66,58,95,255));
+        dl->AddRectFilled({x-w+10,y+lh+8},{x-w+10+(2*w-20)*std::clamp(pg.feet.z/48.f,0.f,1.f),y+lh+11},
+                          IM_COL32(82,239,211,255));
+        if (t.timed) std::snprintf(buf,sizeof(buf),"%.2fs   Best %.2fs   Chain %d / %d",t.elapsed,t.best,t.streak,t.longest);
+        else std::snprintf(buf,sizeof(buf),"Free climb    /    Chain %d    /    Longest %d",t.streak,t.longest);
+        line(buf,lh+8,IM_COL32_WHITE);
+        const char* hint = app.touch_controls_enabled ? "Jump + hold Attack  /  Pink shortcut" :
+            "Space / A + hold RMB / Y    R / Down retry";
+        if (t.streak==3 && t.burst.x*(t.gate==1 ? -1 : 1)<0)
+            hint = "Dash toward the arch!";
+        if (t.finished()) hint = "Summit reached   /   Retry to restart";
+        else if (pg.last_event_timer>0 && t.started && t.streak!=3) hint = pg.last_event.c_str();
+        line(hint,2*lh+10,IM_COL32(133,241,221,255));
+        return;
+    }
     if (app.touch_controls_enabled) {
         char status[128];
         std::snprintf(status, sizeof(status), "Pogo  %s  |  %d bounces  %d hits%s",
@@ -379,7 +406,7 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     }
 
     char line1[200], line2[220], line3[200];
-    std::snprintf(line1, sizeof(line1), "MODE: POGO ACTION  |  %s  |  %.0f FPS  |  P: FPS mode",
+    std::snprintf(line1, sizeof(line1), "MODE: POGO ACTION  |  %s  |  %.0f FPS  |  V/Left: Tower | B/Right: Race | P: FPS",
                   pa_preset_name(pg.preset), app.fps_smoothed);
     std::snprintf(line2, sizeof(line2),
                   "WASD move | Space jump | Shift sprint | E dash | Q dive | RMB attack/pogo | LMB combo | T/Ctrl lock");
@@ -1023,7 +1050,7 @@ static void draw_touch_overlay(const SandboxApp& app) {
     };
 
     // Gyro pill in Toggle mode: full brightness when it flips, then fades back to a dim (still tappable) rest
-    const bool  gyro_pill_fades = app.wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE;
+    const bool  gyro_pill_fades = !app.pogo.active && app.wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE;
     const float gyro_pill_k     = std::max(0.4f, toggle_toast_alpha(app.gyro_toggle_toast_timer));
 
     for (int i = 0; i < list.count; ++i) {
@@ -3095,6 +3122,51 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             ImGui::SameLine();
             if (ImGui::Button("Respawn Targets") && pg.active) pg.spawn_posts(app.physics);
+            if (ImGui::Button("Free climb")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.start_tower(false);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Time trial")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.start_tower(true);
+            }
+            if (pg.tower.active) {
+                ImGui::SameLine();
+                if (ImGui::Button("Range")) pg.enter(app.physics,app.cam_yaw_rad);
+            }
+            ImGui::TextWrapped("Hold Jump and Attack. Follow gold or dash after the third pink bounce. Land at arches to save.");
+            ImGui::Checkbox("Bounce camera impulse",&pg.tower.impulse);
+            if (ImGui::CollapsingHeader("Tower tuning & sharing")) {
+                auto& p = pg.params;
+                ImGui::SliderFloat("Gravity",&p.gravity,5,60,"%.1f m/s^2",ImGuiSliderFlags_AlwaysClamp);
+                auto height = [&](float v) { return pg.bounce_height(v); };
+                float rise = height(p.pogo_velocity);
+                if (ImGui::SliderFloat("Bounce height",&rise,height(8),height(40),"%.2f m",ImGuiSliderFlags_AlwaysClamp)) {
+                    float lo=8, hi=40;
+                    for (int i=0; i<15; ++i) {
+                        float mid = (lo+hi)*.5f;
+                        if (height(mid)<rise) lo=mid;
+                        else hi=mid;
+                    }
+                    p.pogo_velocity = hi;
+                }
+                float scale = p.dash_duration*(p.quirk_dash_double_move ? 2.f : 1.f);
+                float distance = p.dash_speed*scale;
+                if (ImGui::SliderFloat("Dash distance (approx)",&distance,scale*5,scale*50,"%.1f m",ImGuiSliderFlags_AlwaysClamp))
+                    p.dash_speed = distance/scale;
+                ImGui::SliderFloat("Air control",&p.air_control,0,2,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+                if (ImGui::Button("Reset tuning")) pg.set_preset(pg.preset);
+                static char code[96]{};
+                static bool invalid = false;
+                ImGui::SameLine();
+                if (ImGui::Button("Export")) { pg.export_tune(code); invalid = false; }
+                ImGui::SameLine();
+                if (ImGui::Button("Apply")) invalid = !pg.load_tune(code);
+                ImGui::InputText("PT1 code",code,sizeof(code),ImGuiInputTextFlags_AutoSelectAll);
+                if (invalid) ImGui::TextUnformatted("Invalid tower code");
+                ImGui::TextWrapped("Export shares the preset plus these four values. Apply resets other tweaks.");
+            }
             ImGui::TextWrapped("Third-person pogo-bounce action platformer feel. Attack (RMB / Y) in the air to pogo off "
                                "targets; hold attack to bounce higher. Red posts take 3 hits, amber lanterns climb upward.");
 

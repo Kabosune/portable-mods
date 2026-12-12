@@ -75,7 +75,7 @@ public:
         int vp_w,
         int vp_h,
         const std::vector<RenderBox>* extra_boxes = nullptr,  // Yaw-oriented dynamic boxes (strafe dummy, drill targets)
-        const std::vector<RenderDisc>* discs = nullptr);      // Clay discs (face the viewer)
+        const std::vector<RenderDisc>* discs = nullptr, bool tower = false);      // Clay discs (face the viewer)
 
     // Separate depth-cleared first-person weapon viewmodel pass with independent viewmodel FOV
     void render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int vp_h);

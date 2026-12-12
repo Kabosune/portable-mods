@@ -32,7 +32,7 @@ public:
     // Trigger a crisp high-pitched hit-confirm tick/ping (~36 ms) when enabled.
     void trigger_hit_confirm();
     // Trigger a distinct two-note rising headshot "ding" (~140 ms) when hit-confirm is enabled.
-    void trigger_headshot_confirm();
+    void trigger_headshot_confirm(float pitch = 0);
     // Trigger a low punchy player-damaged thud (~110 ms) for 1v1 Duel Arena feedback.
     void trigger_player_damaged(bool headshot = false);
     // Short metallic bolt-handling click for one bolt-action phase (1 = lift, 2 = pull back, 3 = push forward).

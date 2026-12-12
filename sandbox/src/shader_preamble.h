@@ -78,6 +78,7 @@ uniform vec3  u_eye;
 uniform vec3  u_tint;
 uniform float u_emissive;
 uniform float u_fog_scale;
+uniform bool u_tower;
 
 out vec4 o_color;
 
@@ -106,6 +107,17 @@ void main() {
     float dist = length(v_world - u_eye);
     float fog = clamp(dist * u_fog_scale, 0.0, 1.0);
     vec3 sky = vec3(0.56, 0.70, 0.84);
+    if (u_tower) {
+        vec3 ray = normalize(v_world-u_eye);
+        float dusk = smoothstep(-0.68,0.32,ray.z);
+        sky = mix(vec3(.065,.045,.18),vec3(.46,.32,.66),dusk);
+        sky = mix(sky,vec3(.035,.06,.21),smoothstep(.0,.55,ray.z));
+        sky += vec3(.42,.33,.24)*exp(-6.0*abs(ray.z+.08));
+        float moon = length(ray-normalize(vec3(.34,1.,.18)));
+        sky += vec3(1.,.85,.54)*(.43*exp(-6.*moon)+1.-smoothstep(.08,.084,moon));
+        fog = smoothstep(8.,80.,dist);
+        col += max(0.,u_emissive-.8)*u_tint*1.5;
+    }
     o_color = vec4(mix(col, sky, fog * fog), 1.0);
 }
 )";

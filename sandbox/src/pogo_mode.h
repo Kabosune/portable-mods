@@ -4,7 +4,7 @@
 // The core runs in Y-up meters (x right, y up, z back); the sandbox world is Z-up meters
 // (x right, y forward, z up). Conversion: zup = (x, -z, y), yup = (X, Z, -Y).
 
-#include "math_types.h"
+#include "pogo_tower.h"
 #include "physics_world.h"
 #include "pogo_action.h"
 #include "range_common.h"
@@ -48,6 +48,15 @@ struct PogoPost {
 
 class PogoMode {
 public:
+    TowerRun tower;
+    bool retry_down = false;
+    float camera_lift = 0;
+    void start_tower(bool timed);
+    void retry();
+    float bounce_height(float speed) const;
+    bool load_tune(const char* code);
+    void export_tune(char (&code)[96]) const;
+    bool in_reach(const PogoPost& p) const;
     bool           active = false;
     pa_preset_id_t preset = PA_PRESET_PROTOTYPE;
     pa_params_t    params{};

@@ -536,6 +536,7 @@ void SandboxApp::toggle_pogo_mode() {
     }
     // Back to FPS at the current spot, looking where the orbit camera looked
     pogo.active   = false;
+    pogo.tower.active = false;
     player_char   = physics.query_character_state();
     cam_yaw_rad   = pogo.fps_yaw_rad();
     cam_pitch_rad = 0.0f;
@@ -753,6 +754,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.wa_flick_snap             = static_cast<int>(wa_player.flick_cfg.snap);
 
     s.qm_preset       = static_cast<int>(qm_preset);
+    s.tower_best = pogo.tower.best;
     s.pogo_preset     = static_cast<int>(pogo.preset);
     s.pogo_quirks     = pogo.quirk_mask();
     s.physics_tick_hz = physics_tick_hz;
@@ -941,6 +943,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_flick_state_init(&wa_player.flick_state);
 
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
+    pogo.tower.best = s.tower_best;
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
     pogo.apply_quirk_mask(std::clamp(s.pogo_quirks, 0, 255));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
@@ -2122,7 +2125,9 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         const char* gyro_lbl = (wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE)
                                    ? (gyro_toggle_on ? "Gyro ON" : "Gyro OFF")
                                    : "Gyro";
-        touch.set_gyro_pill(show_gyro_pill, gyro_toggle_on, gyro_lbl);
+        if (pogo.active)
+            touch.set_gyro_pill(true, true, pogo.tower.active ? "Retry" : "Tower");
+        else touch.set_gyro_pill(show_gyro_pill, gyro_toggle_on, gyro_lbl);
         // Gyro ON/OFF notice pops up on each Toggle-mode flip, then fades (see toggle_toast_step)
         const bool toggle_mode = !fpv_mode && gyro_aim_active() &&
                                  wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE;
@@ -2245,7 +2250,7 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         const bool l1_free = static_cast<GyroButton>(wa_gyro_button) != GyroButton::LeftShoulder;
         int force = fa_force_original_aim ? 1 : 0;
         if (fa_toggle_button_step(&fa_toggle_btn, input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) ? 1 : 0,
-                                  (routing.allow_gamepad && !fpv_mode && l1_free) ? 1 : 0, &force)) {
+                                  (routing.allow_gamepad && !pogo.active && !fpv_mode && l1_free) ? 1 : 0, &force)) {
             fa_force_original_aim = force != 0;
             fa_toggle_toast_timer = kToggleToastTotalS;
         }
@@ -2350,6 +2355,11 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         if (!pogo.active && !fpv_mode && l_now && !prev_gp_dpad_left) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
         }
+        if (pogo.active && l_now && !prev_gp_dpad_left) {
+            if (pogo.tower.active) pogo.enter(physics,cam_yaw_rad);
+            else pogo.start_tower(false);
+        }
+        if (pogo.active && r_now && !prev_gp_dpad_right) pogo.start_tower(true);
         prev_gp_dpad_right = r_now;
         prev_gp_dpad_left  = l_now;
         weapon_fire.auto_fire = weapon().auto_fire;
@@ -2395,7 +2405,19 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             pin.mouse_dx += touch_look_dx / pogo.params.mouse_deg_per_px;
             pin.mouse_dy -= touch_look_dy / pogo.params.mouse_deg_per_px;
         }
+        const bool retry = gp && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        if ((retry && !pogo.retry_down) || (allow_touch_gameplay && touch_out.gyro_pressed)) {
+            if (!pogo.tower.active || pogo.tower.finished())
+                pogo.start_tower(pogo.tower.active && pogo.tower.timed);
+            else pogo.retry();
+        }
+        pogo.retry_down = retry;
+        int previous = pogo.pogo_total;
         pogo.step(physics, pin, dt);
+        if (pogo.tower.active && previous != pogo.pogo_total) {
+            constexpr float notes[] = {.25f,.281f,.315f,.375f,.42f,.5f,.562f,.63f};
+            weapon_audio.trigger_headshot_confirm(notes[std::clamp(pogo.tower.streak-1,0,7)]);
+        }
         player_char = physics.query_character_state();
         edge_latch.clear();
         step_range_sim(dt, in, 0.0f, 0.0f, false);
@@ -2525,11 +2547,14 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         pogo.camera(physics, eye, right, up, fwd, fovy);
         view = mat4_view_from_basis(eye, right, up, fwd);
         proj = mat4_perspective(fovy, aspect, 0.08f, 450.0f);
-        std::vector<RenderBox> boxes = range_boxes;
+        std::vector<RenderBox> boxes;
+        if (!pogo.tower.active) boxes = range_boxes;
         pogo.append_render_boxes(boxes);
         glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
-        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &boxes,
-                              &range_disc_items);
+        if (pogo.tower.active)
+            renderer.render_world(view,proj,eye,{},{},{},fb_w,fb_h,&boxes,nullptr,true);
+        else renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &boxes,
+                                   &range_disc_items);
         if (ascii) renderer.render_ascii_to_screen(fb_w, fb_h, ascii_cell, ascii_edges);
     } else if (!fpv_mode) {
         eye = {

@@ -439,7 +439,7 @@ void Renderer::render_world(
     int vp_w,
     int vp_h,
     const std::vector<RenderBox>* extra_boxes,
-    const std::vector<RenderDisc>* discs) {
+    const std::vector<RenderDisc>* discs, bool tower) {
     glViewport(0, 0, vp_w, vp_h);
     glClearColor(0.56f, 0.70f, 0.84f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -464,7 +464,8 @@ void Renderer::render_world(
     glUniformMatrix4fv(loc_model, 1, GL_FALSE, ident.m);
     glUniform3f(loc_tint, 1.0f, 1.0f, 1.0f);
     glUniform1f(loc_emis, 0.0f);
-    gym_mesh_.draw();
+    glUniform1i(glGetUniformLocation(scene_prog_, "u_tower"), tower);
+    if (!tower) gym_mesh_.draw();
 
     // 2. Dynamic Aiming Range Targets (highlight bright gold/white on hit)
     for (const auto& t : targets) {
@@ -585,6 +586,7 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     glUniform3f(glGetUniformLocation(scene_prog_, "u_eye"), 0.0f, 0.0f, 0.0f);
     glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), 1.0f, 1.0f, 1.0f);
     glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.0f);
+    glUniform1i(glGetUniformLocation(scene_prog_, "u_tower"), 0);
     glUniform1f(glGetUniformLocation(scene_prog_, "u_fog_scale"), 0.0f);
 
     if (vm.weapon == 1)      battle_rifle_mesh_.draw();
