@@ -1,4 +1,5 @@
 #pragma once
+#include "player_motion.h"
 
 // Shared helpers for the Aiming Range strafe dummy and drill mode:
 // a tiny seeded RNG (repeatable runs), yaw-oriented box ray tests, and
@@ -56,6 +57,7 @@ struct RenderBox {
 // Pose of the loaded player model (Pogo actor contract: root at the sole midpoint, Z up, local +Y forward).
 // Scale squashes about the feet; pitch tilts forward about hip height (positive = nose down).
 struct ActorPose {
+    PlayerMotion motion;
     bool  visible  = false;
     Vec3  feet{};
     float yaw_rad  = 0.0f;

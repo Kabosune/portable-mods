@@ -1186,6 +1186,10 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 45: return st.app.pogo.spar.active ? st.app.pogo.spar.life : -1;
     case 46: return st.app.pogo.spar.active ? st.app.pogo.spar.shell : -1;
     case 47: return st.app.pogo.state.locked;
+    case 48: return st.app.pogo.use_model ? st.app.pogo.motion.clip : -1;
+    case 49: return st.app.pogo.motion.hits;
+    case 50: return st.app.pogo.motion.misses;
+    case 51: return st.app.pogo.motion.time;
     case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
     default: return 0.0f;
     }

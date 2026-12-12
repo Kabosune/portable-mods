@@ -364,24 +364,11 @@ bool Renderer::init(const MeshData& gym_mesh) {
     drone_body_mesh_.upload(build_drone_body_mesh());
     drone_prop_mesh_.upload(build_drone_prop_mesh());
 
-    pm_mesh hornet{};
-    if (pm_load_glb(sb_hornet_glb, sb_hornet_glb_size, 1.8f, &hornet)) {
-        MeshData md{};
-        md.vertices.resize(hornet.vert_count);
-        md.indices.resize(hornet.vert_count);
-        for (uint32_t i = 0; i < hornet.vert_count; ++i) {
-            GymVertex& d = md.vertices[i];
-            std::memcpy(d.pos, hornet.verts[i].pos, sizeof(d.pos));
-            std::memcpy(d.normal, hornet.verts[i].nrm, sizeof(d.normal));
-            std::memcpy(d.color, hornet.verts[i].col, sizeof(d.color));
-            d.grid_scale = 0.0f;
-            md.indices[i] = i;
-        }
-        player_mesh_.upload(md);
-        std::printf("[Renderer] Hornet V3 player model: %u triangles\n", hornet.tri_count);
-        pm_free(&hornet);
+    if (player_rig_.load()) {
+        player_mesh_.upload(player_rig_.mesh);
+        std::printf("[Renderer] Hornet V4 player model: %u triangles\n", player_mesh_.index_count/3);
     } else {
-        std::printf("[Renderer] Hornet V3 player model failed to load; using the box placeholder\n");
+        std::printf("[Renderer] Hornet V4 load failed, using box placeholder\n");
     }
     return true;
 }
@@ -399,6 +386,7 @@ void Renderer::shutdown() {
     muzzle_flash_mesh_.destroy();
     drone_body_mesh_.destroy();
     drone_prop_mesh_.destroy();
+    player_mesh_.destroy();
 
     if (fbo_)       glDeleteFramebuffers(1, &fbo_);
     if (fbo_tex_)   glDeleteTextures(1, &fbo_tex_);
@@ -522,6 +510,10 @@ void Renderer::render_world(
         glUniformMatrix4fv(loc_model, 1, GL_FALSE, m.m);
         glUniform3f(loc_tint, 1.0f, 1.0f, 1.0f);
         glUniform1f(loc_emis, actor.emissive);
+        player_rig_.pose(actor.motion);
+        const auto& vertices=player_rig_.mesh.vertices;
+        glBindBuffer(GL_ARRAY_BUFFER,player_mesh_.vbo);
+        glBufferData(GL_ARRAY_BUFFER,vertices.size()*sizeof(GymVertex),vertices.data(),GL_STREAM_DRAW);
         player_mesh_.draw();
     }
 

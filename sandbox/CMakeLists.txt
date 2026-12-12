@@ -205,8 +205,8 @@ endif()
 # ---------------------------------------------------------------------------
 # 6. Headless simulation core (Gym + Jolt Physics + Touch Adapter + Mods)
 # ---------------------------------------------------------------------------
-# Hornet V3 player model, embedded in the binary (the web deploy ships only index.{html,js,wasm})
-set(_sb_hornet_glb "${CMAKE_CURRENT_SOURCE_DIR}/assets/hornet/Hornet-V3.glb")
+# Hornet V4 player model, embedded in the binary (the web deploy ships only index.{html,js,wasm})
+set(_sb_hornet_glb "${CMAKE_CURRENT_SOURCE_DIR}/assets/hornet/Hornet-V4.glb")
 add_custom_command(
   OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/hornet_glb.c"
   COMMAND ${CMAKE_COMMAND} -DIN=${_sb_hornet_glb} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hornet_glb.c -DNAME=sb_hornet_glb
@@ -230,6 +230,7 @@ add_library(sandbox_sim STATIC
   src/web_pad_layout.c
   src/ascii_glyphs.c
   src/player_model.c
+  src/player_rig.cpp
   "${CMAKE_CURRENT_BINARY_DIR}/hornet_glb.c"
 )
 target_include_directories(sandbox_sim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")

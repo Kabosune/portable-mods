@@ -1,7 +1,37 @@
 #include "pogo_mode.h"
+#include "player_rig.h"
 #include <cstdio>
 using namespace sb;
 int main() {
+    PlayerRig rig;
+    if (!rig.load()) return 22;
+    auto rest=rig.mesh.vertices;
+    int eyes=0;
+    float low=10,high=-10;
+    for (const auto& v:rest) {
+        if (v.color[0]<.01f && v.pos[2]>1) ++eyes;
+        low=std::min(low,v.pos[2]);
+        high=std::max(high,v.pos[2]);
+    }
+    printf("Rig %zu vertices, eyes %d, idle z %.3f to %.3f\n",rest.size(),eyes,low,high);
+    if (!eyes || std::abs(low)>.1f || std::abs(high-1.8f)>.1f) return 23;
+    PlayerMotion anim;
+    for (int i=0;i<=PlayerMotion::Flip;++i) {
+        anim.play(PlayerMotion::Clip(i));
+        anim.time=.18f;
+        rig.pose(anim);
+        float delta=0;
+        for (size_t j=0;j<rest.size();++j)
+            for (int a=0;a<3;++a)
+                delta+=std::abs(rest[j].pos[a]-rig.mesh.vertices[j].pos[a]);
+        if (!(delta>.1f && std::isfinite(delta))) return 24;
+    }
+    anim={};
+    anim.tick(.01f,false,true,false,false);
+    anim.tick(.4f,false,true,false,false);
+    if (anim.clip!=PlayerMotion::Dive) return 25;
+    anim.tick(.01f,false,false,false,false);
+    if (anim.clip!=PlayerMotion::Miss || anim.hits || anim.misses!=1) return 26;
     PhysicsWorld world;
     for (int preset=0;preset<2;++preset) {
         PogoMode duel;
@@ -88,6 +118,8 @@ int main() {
             int old=t.strikes;
             pg.step(world,in,1.f/60);
             if (!ground && pg.on_floor) pause=12;
+            if (t.strikes>old && (pg.motion.hits!=unsigned(pg.hit_total) ||
+                pg.motion.clip!=PlayerMotion::Tuck+(pg.hit_total-1)%3)) return 27;
             if (old==6 && !t.strikes)
                 printf("%s Crown arch %d %.2fs hits %d\n",pa_preset_name(pg.preset),t.gate,t.elapsed,pg.hit_total);
             if (pg.feet.z<target.z-8) return 7;

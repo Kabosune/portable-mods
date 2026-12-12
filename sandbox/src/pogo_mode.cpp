@@ -64,6 +64,7 @@ void PogoMode::note(const char* text) {
 
 void PogoMode::enter(PhysicsWorld& phys, float fps_yaw_rad) {
     spar = {};
+    motion={};
     tower.active = false;
     const CharacterMoveResult cr = phys.query_character_state();
     feet     = cr.feet_pos;
@@ -120,6 +121,7 @@ void PogoMode::spawn_posts(PhysicsWorld& phys) {
 
 void PogoMode::start_tower(bool timed, bool hard) {
     spar = {};
+    motion={};
     tower.hard = hard;
     tower.active = true;
     tower.timed = timed && !hard;
@@ -146,6 +148,7 @@ void PogoMode::start_spar() {
     tower.elapsed=0;
     tower.shelves.clear();
     spar={};
+    motion={};
     spar.active=true;
     PogoPost target{};
     target.center=spar.core;
@@ -158,6 +161,8 @@ void PogoMode::start_spar() {
 }
 
 void PogoMode::retry() {
+    motion.clip=PlayerMotion::Idle;
+    motion.time=0;
     tower.strikes=0;
     tower.ferry=tower.dashed=false;
     feet = tower.checkpoint(tower.gate);
@@ -169,7 +174,7 @@ void PogoMode::retry() {
     state.cam_pitch_deg = -19;
     last_out = {};
     latch_pressed_ = latch_released_ = 0;
-    slash_timer = combo_timer_fx = pogo_fx = land_fx = model_tilt = 0;
+    slash_timer = combo_timer_fx = pogo_fx = 0;
     for (auto& p : posts) p.hit_this_window = false;
     note("Hold Jump + Attack");
 }
@@ -238,14 +243,6 @@ void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt)
     slash_timer      = std::max(0.0f, slash_timer - real_dt);
     combo_timer_fx   = std::max(0.0f, combo_timer_fx - real_dt);
     pogo_fx          = std::max(0.0f, pogo_fx - real_dt);
-    land_fx          = std::max(0.0f, land_fx - real_dt);
-    {
-        // Lean into the airborne strike and dashes, upright otherwise.
-        float want = 0.0f;
-        if (!on_floor && slash_timer > 0.0f) want = 0.45f;
-        else if (state.dashing) want = 0.3f;
-        model_tilt += (want - model_tilt) * std::min(1.0f, real_dt * 14.0f);
-    }
     last_event_timer = std::max(0.0f, last_event_timer - real_dt);
     for (auto& p : posts) {
         p.flash = std::max(0.0f, p.flash - real_dt);
@@ -381,7 +378,6 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
         }
     } else res = phys.step_character(v, dt, false, last_out.move_vel[1] > 0.0f);
     feet     = res.feet_pos;
-    if (res.on_ground && !on_floor) land_fx = 0.2f;
     on_floor = res.on_ground;
     float slid[3];
     pogo_to_yup(res.velocity, slid);
@@ -389,6 +385,10 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
 
     // 5. Events -> visuals / telemetry
     const uint32_t ev = last_out.events;
+    // Consume one confirmed contact per physics tick, even under the double-pogo quirk.
+    // Anticipate the apex by a few frames so Dive reaches its strike pose on descent.
+    bool request=(ev & PA_EV_DIVE) || ((in.held & PA_BTN_ATTACK) && state.vel[1]<=4);
+    motion.tick(dt,on_floor,request,(ev & PA_EV_POGO) && (ev & PA_EV_HIT_CONFIRM),ev & PA_EV_DASH);
     if (ev & PA_EV_POGO) {
         if (tower.active) {
             tower.burst = feet;
@@ -419,13 +419,7 @@ ActorPose PogoMode::actor_pose() const {
     a.visible = active && use_model;
     a.feet    = feet;
     a.yaw_rad = state.facing_rad + kPi;
-    a.pitch_rad = model_tilt;
-    // Squash on landing, stretch on a pogo bounce (volume roughly kept).
-    const float squash = land_fx > 0.0f ? 0.16f * std::sin(kPi * land_fx / 0.2f) : 0.0f;
-    const float stretch = pogo_fx > 0.0f ? 0.1f * (pogo_fx / 0.4f) : 0.0f;
-    const float sz = 1.0f - squash + stretch;
-    const float sxy = 1.0f / std::sqrt(std::max(0.5f, sz));
-    a.scale = {sxy, sxy, sz};
+    a.motion = motion;
     a.emissive = pogo_fx > 0.0f ? 0.35f * (pogo_fx / 0.4f) : (state.dashing ? 0.15f : 0.0f);
     return a;
 }

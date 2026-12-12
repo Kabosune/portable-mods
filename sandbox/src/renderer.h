@@ -2,6 +2,7 @@
 
 #include "gl_loader.h"
 #include "gym_map.h"
+#include "player_rig.h"
 #include "math_types.h"
 #include "range_common.h"
 #include "range_discs.h"
@@ -90,7 +91,7 @@ public:
     // Save current front/back framebuffer as an uncompressed PNG file (zero external deps)
     static bool save_png_screenshot(const std::string& path, int width, int height);
 
-    // Hornet V3 player model (embedded GLB). False when it failed to load: callers draw the box placeholder.
+    // Hornet V4 player model (embedded GLB). False when it failed to load: callers draw the box placeholder.
     bool has_player_model() const { return player_mesh_.index_count > 0; }
     // Drawn by the next render_world when visible (set per frame).
     ActorPose actor{};
@@ -137,6 +138,7 @@ private:
     GpuMesh drone_body_mesh_;
     GpuMesh drone_prop_mesh_;
     GpuMesh player_mesh_;
+    PlayerRig player_rig_;
 };
 
 } // namespace sb

@@ -149,9 +149,10 @@ Time starts on movement or action input. Falls and retries keep the clock runnin
 
 ### Motion Bot integration
 
-Replace the procedural actor in `PogoMode::append_render_boxes`. One world unit is one meter. Put the root at the sole midpoint (`feet`), height 1.8 m, Z up, local +Y forward, yaw `state.facing_rad + kPi`. The C core is Y up and maps to sandbox (x, -z, y). Use in-place clips. Sample `last_out.anim` and consume `PA_EV_JUMP`, `PA_EV_DASH`, `PA_EV_DIVE`, `PA_EV_ATTACK`, `PA_EV_COMBO_STEP` and `PA_EV_POGO` after each physics tick. Edge-trigger held dives and use the airborne-to-ground transition for landing. Treat a double pogo as one impulse. Reset trails on retry. Keep collision and root movement in the host.
+CMake embeds the supplied Hornet V4 GLB. The 14-joint skin includes the Obsidian eyes. The controller owns translation, facing, collision and velocity. The renderer samples local translation, scale and shortest-arc quaternion rotations from the seven authored clips. The bind pose is 1.8 m tall, Z up and facing local +Y. A box actor remains available if loading fails.
 
-The player is the static Hornet V3 model (`assets/hornet/Hornet-V3.glb`, about 29k triangles). CMake embeds the GLB in the binary, so the web build needs no extra file. `src/player_model.c` bakes it with cgltf into this frame, and `PogoMode::actor_pose` adds a landing squash, a bounce stretch and a forward tilt for strikes and dashes. If loading fails, the box actor is drawn instead. `scripts/run-tests.ps1` runs `test_player_model`.
+Idle loops every 72 frames at 60 fps. Hold Attack near the apex or use Dive to enter PogoDive with a short blend. Dive holds frame 14 until resolved. Release without a hit for PogoMiss. Confirmed airborne hits cycle Tuck, Layout and Wheel once per contact, including on Prototype. Dash from the common air pose to play Backflip. The focused pogo_tower test checks the rig, eye vertices, clip movement and real rebound order. The original static loader test still exercises V3.
+
 
 Build the desktop target `pogo_tower_test` and run `ctest -R ^pogo_tower$` in the build directory for fixed-step route and recovery checks.
 
