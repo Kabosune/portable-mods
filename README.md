@@ -6,6 +6,8 @@ Engine-agnostic gameplay mod cores and porting blueprints designed to be dropped
 
 **[Play the Testing Sandbox in your browser](https://kabosune.github.io/portable-mods/)** — runs directly via WebAssembly + WebGL 2 with no install required. Supports desktop (mouse + keyboard), mobile (touch + gyro), and controllers (including WebHID gyro/touchpad on Chromium browsers). *FPV drone mode is excluded to keep the web build light; use a native download below for Betaflight FPV flight.*
 
+**[Play the test branch](https://kabosune.github.io/portable-mods/test/)**. Push changes to `test` to publish a preview. Keep the Test sandbox updated workflow on that branch. A push to either branch rebuilds both sites from their respective heads. Only the workflow on `main` deploys, and both builds must succeed before the previous deployment is replaced. Append `commit.txt` to either URL to check its revision. Both sites share a browser origin, so use trusted code on `test` and a separate browser profile for independent saved settings.
+
 ## Download the sandbox
 
 Try every module in the **Testing Sandbox** (firing range, aim trainer, FPV drone). These links always point at the newest build:

@@ -3,24 +3,34 @@ name: Deploy Web Sandbox to GitHub Pages
 on:
   push:
     branches: [main]
+  # Pages accepts deployments from main only. A test push signals this
+  # workflow on main without passing any artifacts or credentials to it.
+  workflow_run:
+    workflows: [Test sandbox updated]
+    branches: [test]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    strategy:
+      matrix:
+        branch: [main, test]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: refs/heads/${{ matrix.branch }}
+          persist-credentials: false
           submodules: false
 
       - name: Initialize SDL3 and Dear ImGui submodules
@@ -44,31 +54,51 @@ jobs:
             -DSANDBOX_WITH_FPV=OFF
           cmake --build sandbox/build-web --target portable_mods_sandbox --parallel
 
-      - name: Stage GitHub Pages site
+      - name: Stage browser assets
         run: |
           mkdir -p _site
-          cp sandbox/build-web/index.html \
-             sandbox/build-web/index.js \
-             sandbox/build-web/index.wasm \
-             sandbox/build-web/webhid_controller.js \
-             _site/
+          cp sandbox/build-web/{index.html,index.js,index.wasm,webhid_controller.js} _site/
+          git rev-parse HEAD > _site/commit.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-${{ matrix.branch }}
+          path: _site/
+          retention-days: 1
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-main
+          path: production
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-test
+          path: preview
+      - name: Assemble both sites from separate asset lists
+        run: |
+          mkdir -p _site/test
+          for file in index.html index.js index.wasm webhid_controller.js commit.txt; do
+            cp "production/$file" "_site/$file"
+            cp "preview/$file" "_site/test/$file"
+          done
           touch _site/.nojekyll
-          ls -lh _site/
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
 
   deploy:
+    needs: package
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
     steps:
       - name: Deploy to GitHub Pages
         id: deployment

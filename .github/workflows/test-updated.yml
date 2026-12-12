@@ -1,0 +1,13 @@
+name: Test sandbox updated
+
+on:
+  push:
+    branches: [test]
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Requesting a rebuild of the test sandbox on main"
