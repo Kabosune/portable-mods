@@ -103,6 +103,7 @@ struct SandboxApp {
     float                ads_amount         = 0.0f;  // host ADS 0..1 (drives FOV, viewmodel, scope, ADS sens)
     float                recoil_debt_deg    = 0.0f;  // camera pitch kick still to recover
     RangeRng             spread_rng{0xC0FFEEu};
+    bool                 prev_gp_dpad_up = false;
     bool                 prev_gp_dpad_right = false;
     bool                 prev_gp_dpad_left  = false;
     float                recoil_kick        = 0.0f;

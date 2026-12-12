@@ -364,13 +364,27 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     const float lh = ImGui::GetTextLineHeight();
     const float hs = std::sqrt(st.vel[0] * st.vel[0] + st.vel[2] * st.vel[2]);
 
+    if (app.touch_controls_enabled) {
+        char status[128];
+        std::snprintf(status, sizeof(status), "Pogo  %s  |  %d bounces  %d hits%s",
+                      pa_preset_name(pg.preset), pg.pogo_total, pg.hit_total, st.locked ? "  LOCK" : "");
+        const float x = (win_w - ImGui::CalcTextSize(status).x) * 0.5f;
+        const float y = app.touch.top_pills_bottom_y() + 4.0f;
+        dl->AddText(ImVec2(x, y), IM_COL32_WHITE, status);
+        if (app.hud_expanded) {
+            std::snprintf(status, sizeof(status), "%.1f m/s   Vy %.1f   Combo %d", hs, st.vel[1], st.combo_count);
+            dl->AddText(ImVec2(x, y + lh), IM_COL32_WHITE, status);
+        }
+        return;
+    }
+
     char line1[200], line2[220], line3[200];
     std::snprintf(line1, sizeof(line1), "MODE: POGO ACTION  |  %s  |  %.0f FPS  |  P: FPS mode",
                   pa_preset_name(pg.preset), app.fps_smoothed);
     std::snprintf(line2, sizeof(line2),
                   "WASD move | Space jump | Shift sprint | E dash | Q dive | RMB attack/pogo | LMB combo | T/Ctrl lock");
     std::snprintf(line3, sizeof(line3),
-                  "Pad: A jump | RT sprint | RB dash | LT dive | Y attack/pogo | X combo | LB lock");
+                  "Pad: D-up mode | A jump | RT sprint | RB dash | LT dive | Y attack/pogo | X combo | LB lock");
     const int lines = app.hud_expanded ? 3 : 1;
     float box_w = ImGui::CalcTextSize(line1).x;
     if (lines > 1) box_w = std::max({box_w, ImGui::CalcTextSize(line2).x, ImGui::CalcTextSize(line3).x});

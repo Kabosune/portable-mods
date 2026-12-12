@@ -42,7 +42,7 @@ For a Z-up engine (`+X` right, `+Y` forward, `+Z` up) convert at the boundary: `
 | `pa_hitstop_update(params, state, real_dt)` | Once per rendered frame, before the physics ticks | **Real** (unscaled) seconds; returns the time scale to apply |
 
 Per tick:
-1. Fill `pa_input_t`: `dt`, `move`, `held` / `pressed` / `released` (`PA_BTN_*`; `pa_button_edges()` derives edges from held masks; latch edges between ticks when the render rate is higher than the tick), `on_floor` from the **last** move, character `pos`, the hitbox contacts since the last tick (`hits`) and the lock-on candidates (`targets`, with stable ids).
+1. Fill `pa_input_t`: `dt`, `move`, `held` / `pressed` / `released` (`PA_BTN_*`; `pa_button_edges()` derives edges from held masks; latch edges between ticks when the render rate is higher than the tick), `on_floor` from the **last** move, character `pos`, the hitbox contacts since the last tick (`hits`) and the lock-on candidates (`targets`, with stable nonnegative 32-bit ids and finite positions).
 2. `pa_step()`; it returns `0` and changes nothing when `dt` is not finite or `<= 0`.
 3. Move the character with `out.move_vel` (move-and-slide), then `pa_apply_move_result(state, &out, slid_velocity)`.
 4. React to `out.events` (`PA_EV_*`): start the hitbox on `PA_EV_ATTACK` (open while `state.attack_timer > 0`), play combo animations on `PA_EV_COMBO_STEP` (`out.combo_step`), flip the sprite on `PA_EV_POGO`, and so on. `out.anim`, `out.fx_dash_trail` and `out.fx_sprint_ground` mirror the prototype's sprite and particle choices.
@@ -84,7 +84,7 @@ Camera (`pa_camera_step`, the prototype's `_process`):
   - **Auto-turn** from side input: wait `turn_delay`, then ramp (`turn_ramp`/s) toward `-move_x * turn_max`, rotating `turn_speed * turn_deg_per_unit` deg/s. A sign flip of the side input resets speed and delay; releasing it ramps the speed back to zero.
   - **Auto-pitch** with any move input: outside the `[pitch_neutral_low_deg, pitch_neutral_high_deg]` safe zone, move back toward the zone at `auto_pitch_speed` deg/s.
 - Strafe tilt: roll lerps to `-move_x * tilt_deg` (weight `tilt_lerp_rate * dt`).
-- Stick look above `stick_look_threshold_sq`: sets the override, zeroes auto-turn, turns by `stick_look_deg` (per frame or per second, see quirk 7) and clamps pitch to `[pitch_min_deg, pitch_max_deg]`.
+- Stick look above `stick_look_threshold_sq`: sets the override, zeroes auto-turn, turns by `stick_look_deg` (per frame or per second, see quirk 6) and clamps pitch to `[pitch_min_deg, pitch_max_deg]`.
 - `pa_camera_pose()` gives the pivot (`cam_pivot_offset` from the character origin), the arm end (`cam_distance` along `back`) and the forward vector. Shorten the arm on collision host-side (spring arm).
 
 Hit-stop: every request holds the time scale at `hitstop_time_scale` for its duration in **real** time. The host sets its engine time scale from `pa_hitstop_update()`.
@@ -219,6 +219,7 @@ Inspect **[GAME]** / **[ENGINE]** and report:
 
 - `dt <= 0` or non-finite: `pa_step()` and `pa_camera_step()` do nothing. Non-finite inputs and state are sanitized.
 - Skip velocity writes (keep latching button edges) during death, cutscenes, pause menus, loading, vehicles, swimming and scripted traversal. Reset `dashing`, `pogo_boosting` and the hit-stop list when leaving those states, and restore the time scale to 1.
+- Map touch and trackpad look in degrees (positive up) to `mouse_px = (dx, -dy) / mouse_deg_per_px` when sensitivity is positive. Keep stick look positive up. Clear held actions on mode changes.
 - Keep the mod off by default in an existing game (`start_enabled = false`) with a toggle, and persist the preset and quirk flags.
 
 ---

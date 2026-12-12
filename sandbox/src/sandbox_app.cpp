@@ -526,7 +526,7 @@ void SandboxApp::set_drone_spawn_at_player() {
 }
 
 void SandboxApp::toggle_pogo_mode() {
-    if (fpv_mode) return;
+    if (fpv_mode) toggle_fpv_mode();
     edge_latch.clear();
     if (!pogo.active) {
         pogo.enter(physics, cam_yaw_rad);
@@ -2098,6 +2098,7 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     if (!modal_ui_open) {
         controller_ui_focus = false;
     }
+    touch.set_pogo_mode(pogo.active, fpv.is_ready());
     touch.set_fpv_mode(fpv_mode);
     touch.set_layout_edit_mode(touch_editor.active);
     touch.set_ui_open(ui_open || adv_report_open || adv_trends_open || duel_summary_open);
@@ -2113,7 +2114,7 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         touch.set_dash_available(dash_usable);
     }
     {
-        const bool show_gyro_pill = !fpv_mode && gyro_aim_active() &&
+        const bool show_gyro_pill = !pogo.active && !fpv_mode && gyro_aim_active() &&
                                     wa_player.gyro_cfg.button_mode != WA_GYRO_BUTTON_ALWAYS_ON;
         const bool gyro_toggle_on = (wa_player.gyro_cfg.button_mode == WA_GYRO_BUTTON_TOGGLE)
                                         ? (wa_gyro_toggle_active(&wa_player.gyro_state) != 0)
@@ -2144,8 +2145,11 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             touch.set_overlay_open(fpv.overlay_is_open());
         }
         if (touch_out.toggle_mode_pressed) {
-            toggle_fpv_mode();
+            if (fpv_mode || (pogo.active && fpv.is_ready())) toggle_fpv_mode();
+            else toggle_pogo_mode();
+            touch.set_pogo_mode(pogo.active, fpv.is_ready());
             touch.set_fpv_mode(fpv_mode);
+            touch_out = {}; // Discard actions from the old layout.
         }
         if (touch_out.toggle_hud_pressed) {
             hud_expanded = !hud_expanded;
@@ -2207,6 +2211,13 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             controller_ui_focus = false;
         }
     }
+
+    const bool up = input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_UP);
+    if (routing.allow_gamepad && !modal_ui_open && !fpv_mode && up && !prev_gp_dpad_up) {
+        toggle_pogo_mode();
+        touch_out = {};
+    }
+    prev_gp_dpad_up = up;
 
     InputFrame in = input.sample(routing.allow_kbm, routing.allow_gamepad);
     input.consume_mouse_delta();
@@ -2333,10 +2344,10 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     {
         const bool r_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
         const bool l_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
-        if (!fpv_mode && r_now && !prev_gp_dpad_right) {
+        if (!pogo.active && !fpv_mode && r_now && !prev_gp_dpad_right) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
         }
-        if (!fpv_mode && l_now && !prev_gp_dpad_left) {
+        if (!pogo.active && !fpv_mode && l_now && !prev_gp_dpad_left) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
         }
         prev_gp_dpad_right = r_now;
@@ -2355,17 +2366,20 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         SDL_MouseButtonFlags mb = 0;
         if (kbm && !touch_controls_enabled) mb = SDL_GetMouseState(nullptr, nullptr);
         uint32_t held = 0;
-        if (in.jump_held) held |= PA_BTN_JUMP;
-        if ((keys && keys[SDL_SCANCODE_LSHIFT]) || (gp && in.right_trigger > 0.35f)) held |= PA_BTN_SPRINT;
+        if (in.jump_held || (allow_touch_gameplay && touch_out.jump_pressed)) held |= PA_BTN_JUMP;
+        if ((keys && keys[SDL_SCANCODE_LSHIFT]) || (gp && in.right_trigger > 0.35f) ||
+            (allow_touch_gameplay && touch_out.sprint_held)) held |= PA_BTN_SPRINT;
         if ((keys && keys[SDL_SCANCODE_E]) || (gp && in.gp_rb) || (allow_touch_gameplay && touch_out.dash_pressed))
             held |= PA_BTN_DASH;
         if ((keys && keys[SDL_SCANCODE_Q]) || (gp && in.left_trigger > 0.35f) ||
-            (allow_touch_gameplay && touch_out.crouch_held))
+            (allow_touch_gameplay && (touch_out.crouch_held || touch_out.crouch_pressed)))
             held |= PA_BTN_DIVE;
-        if ((mb & SDL_BUTTON_RMASK) || (gp && in.gp_north) || (allow_touch_gameplay && touch_out.fire_held))
+        if ((mb & SDL_BUTTON_RMASK) || (gp && in.gp_north) || (allow_touch_gameplay && (touch_out.fire_held || touch_out.fire_pressed)))
             held |= PA_BTN_ATTACK;
-        if ((mb & SDL_BUTTON_LMASK) || (gp && in.gp_west)) held |= PA_BTN_COMBO;
-        if ((keys && (keys[SDL_SCANCODE_T] || keys[SDL_SCANCODE_LCTRL])) || (mb & SDL_BUTTON_MMASK) || (gp && in.gp_lb))
+        if ((mb & SDL_BUTTON_LMASK) || (gp && in.gp_west) ||
+            (allow_touch_gameplay && touch_out.ads_pressed)) held |= PA_BTN_COMBO;
+        if ((keys && (keys[SDL_SCANCODE_T] || keys[SDL_SCANCODE_LCTRL])) || (mb & SDL_BUTTON_MMASK) || (gp && in.gp_lb) ||
+            (allow_touch_gameplay && touch_out.lock_held))
             held |= PA_BTN_LOCK_ON;
 
         PogoFrameInput pin{};
@@ -2376,10 +2390,10 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         pin.look_y   = gp ? in.look_stick_y : 0.0f;
         pin.mouse_dx = kbm ? in.mouse_dx : 0.0f;
         pin.mouse_dy = kbm ? in.mouse_dy : 0.0f;
-        // Touch look (degrees) rides the mouse path at the core's deg-per-pixel scale
+        // Touch and trackpad deltas are degrees (+up), mouse deltas are pixels (+down).
         if (pogo.params.mouse_deg_per_px > 0.0f) {
             pin.mouse_dx += touch_look_dx / pogo.params.mouse_deg_per_px;
-            pin.mouse_dy += touch_look_dy / pogo.params.mouse_deg_per_px;
+            pin.mouse_dy -= touch_look_dy / pogo.params.mouse_deg_per_px;
         }
         pogo.step(physics, pin, dt);
         player_char = physics.query_character_state();

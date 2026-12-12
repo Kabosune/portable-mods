@@ -896,8 +896,9 @@ struct MainLoopState {
                         continue;
                     }
 #endif
-                    if (key == SDLK_P && !app.fpv_mode) {
+                    if (key == SDLK_P) {
                         app.toggle_pogo_mode();
+                        sync_mouse_capture();
                         continue;
                     }
                     if (key == SDLK_R) {
@@ -909,7 +910,7 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode) {
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active) {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }

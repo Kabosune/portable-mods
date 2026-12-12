@@ -366,6 +366,7 @@ int pa_select_lock_target(const pa_params_t* p, const pa_state_t* s, const float
     int   best = -1;
     float best_score = -1.0f;
     for (int i = 0; i < target_count; ++i) {
+        if (targets[i].id < 0) continue;
         float d[3] = {targets[i].pos[0] - pos[0], targets[i].pos[1] - pos[1], targets[i].pos[2] - pos[2]};
         if (!pa_finite(d[0]) || !pa_finite(d[1]) || !pa_finite(d[2])) {
             continue;
@@ -389,7 +390,8 @@ static int pa_find_target(const pa_input_t* in, int32_t id) {
         return -1;
     }
     for (int i = 0; i < in->target_count; ++i) {
-        if (in->targets[i].id == id) {
+        const pa_target_t* t = &in->targets[i];
+        if (t->id == id && pa_finite(t->pos[0]) && pa_finite(t->pos[1]) && pa_finite(t->pos[2])) {
             return i;
         }
     }

@@ -122,6 +122,7 @@ struct TouchFrameOutput {
     bool  fpv_sticks_active = false;
 
     // Held states
+    bool lock_held = false;
     bool jump_held   = false;
     bool crouch_held = false;
     bool sprint_held = false;
@@ -167,6 +168,7 @@ public:
     void  set_safe_area(float left_frac, float right_frac, float top_frac, float bottom_frac);
 
     // Mode / UI / contextual gating
+    void set_pogo_mode(bool active, bool fpv_available);
     void set_fpv_mode(bool fpv_mode);
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
     void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
@@ -209,7 +211,7 @@ public:
     bool  left_fire_button() const { return left_fire_button_; }
     void  set_release_to_fire(bool enable);     // Release-to-Fire for Shotgun / Sniper (default true)
     bool  release_to_fire() const { return release_to_fire_; }
-    bool  release_to_fire_active() const { return release_to_fire_ && release_to_fire_weapon_ && !fpv_mode_; }
+    bool  release_to_fire_active() const { return release_to_fire_ && release_to_fire_weapon_ && !fpv_mode_ && !pogo_mode_; }
     void  set_floating_stick(bool floating);    // Floating (dynamic) vs Fixed left move stick (default true)
     bool  floating_stick() const { return floating_stick_; }
     void  set_look_accel(const TouchLookAccel& accel); // Clamped to the UI ranges
@@ -277,6 +279,8 @@ private:
     float display_scale_ = 1.0f;
     float safe_[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // l, r, t, b
 
+    bool pogo_mode_ = false;
+    bool fpv_available_ = false;
     bool fpv_mode_               = false;
     bool ui_open_                = false;
     bool overlay_open_           = false;

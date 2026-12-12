@@ -1465,13 +1465,7 @@ static void test_android_gles3_shaders_sensors_and_touch() {
     }
 
     // 3. Real mods/touch-controls-backed TouchInputAdapter
-    // Utility pills (Reset / FPV-FPS Mode / Menu): the Mode pill only exists in SANDBOX_WITH_FPV builds,
-    // so FPV-off builds (web, CI, plain native configs) have Reset + Menu only.
-#if !defined(SB_WITH_FPV) || SB_WITH_FPV
     constexpr int kUtilityPills = 3;
-#else
-    constexpr int kUtilityPills = 2;
-#endif
     auto find_btn = [](const sb::TouchInputAdapter& t, tc_action_t a, int nth = 0) -> int {
         for (int i = 0; i < t.ctx().eff.num_buttons; ++i) {
             if (t.ctx().eff.buttons[i].action == a && nth-- == 0) return i;
@@ -4042,20 +4036,74 @@ static void test_pogo_action_integration(const sb::GymMap& gym, sb::PhysicsWorld
 
     // Quirk mask persistence helpers
     pogo.set_preset(PA_PRESET_FIXED);
-    CHECK(pogo.quirk_mask() == 0, "Pogo Fixed preset clears every quirk bit");
+    CHECK(pogo.quirk_mask() == 0 && pogo.params.dash_exit_speed == 15.5f,
+          "Pogo Fixed preset clears quirks and preserves the exit cap");
+    physics.teleport_player(hub.position);
+    pogo.enter(physics, hub.yaw_rad);
+    sb::PogoFrameInput dash{};
+    dash.held = PA_BTN_DASH;
+    pogo.step(physics, dash, dt * 0.5f);
+    pogo.step(physics, idle, dt * 0.5f);
+    CHECK(pogo.state.dashing, "A dash tap shorter than one tick survives until the next tick");
     pogo.apply_quirk_mask(255);
     CHECK(pogo.quirk_mask() == 255 && pogo.params.stick_look_deg == 2.5f, "Pogo quirk mask restores the prototype quirks");
     pogo.active = false;
     physics.teleport_player(hub.position);
 }
 
-int main() {
+static void test_pogo_touch() {
+    for (auto preset : {sb::TouchFpsPreset::TwoThumb, sb::TouchFpsPreset::Claw}) {
+        sb::TouchInputAdapter t{};
+        t.set_viewport(1280, 720);
+        t.set_fps_preset(preset);
+        t.set_dash_available(false);
+        t.set_release_to_fire_weapon(true);
+        t.set_one_tap_ads_fire(true);
+        auto press = [&](tc_action_t action, const char* label) {
+            const auto& layout = t.ctx().eff;
+            for (int i = 0; i < layout.num_buttons; ++i) {
+                const auto& b = layout.buttons[i];
+                if (b.action == action && b.enabled && std::strcmp(b.label, label) == 0)
+                    return t.on_finger_down(100 + i, b.pos[0], b.pos[1]);
+            }
+            return false;
+        };
+        constexpr float dt = 1.0f / 60;
+        CHECK(press(TC_ACTION_MODE_SWITCH, "Pogo") && t.sample_and_consume(dt).toggle_mode_pressed,
+              "Touch offers Pogo even without FPV");
+        t.set_pogo_mode(true, false);
+        CHECK(press(TC_ACTION_FIRE, "Attack") && press(sb::kTouchActionDash, "Dash"),
+              "Pogo attack and dash available independently of FPS settings");
+        auto frame = t.sample_and_consume(dt);
+        CHECK(frame.fire_held && frame.dash_pressed && !frame.ads_pressed, "Attack never triggers Combo");
+        t.clear_all();
+        CHECK(press(TC_ACTION_ALT_FIRE, "Combo") && press(TC_ACTION_WEAPON_NEXT, "Lock") &&
+              press(TC_ACTION_CROUCH, "Dive"), "Pogo supports simultaneous touch actions");
+        frame = t.sample_and_consume(dt);
+        CHECK(frame.ads_pressed && frame.lock_held && frame.crouch_held && !frame.weapon_next_pressed,
+              "Pogo lock leaves weapon unchanged");
+        t.set_pogo_mode(true, true);
+        CHECK(press(TC_ACTION_MODE_SWITCH, "FPV"), "FPV stays reachable after Pogo when available");
+        t.set_pogo_mode(false, false);
+        CHECK(t.active_finger_count() == 0 && t.release_to_fire_active(), "FPS restores weapon behavior on exit");
+    }
+}
+
+int main(int argc, char** argv) {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
     sb::PhysicsWorld physics{};
     const bool phys_ok = physics.init(gym.static_mesh, sb::GymMap::get_teleport(sb::TeleportId::HubSpawn).position);
     CHECK(phys_ok, "Jolt PhysicsWorld initializes with Testing Gym static MeshShape");
 
+    if (argc == 2 && std::strcmp(argv[1], "--pogo-only") == 0) {
+        test_pogo_touch();
+        if (phys_ok) test_pogo_action_integration(gym, physics);
+        physics.shutdown();
+        std::printf("Pogo: %d passed, %d failed\n", g_pass, g_fail);
+        return g_fail == 0 ? 0 : 1;
+    }
+    test_pogo_touch();
     if (phys_ok) {
         test_gym_and_jolt_physics(gym, physics);
         test_quake_movement_integration(gym, physics);

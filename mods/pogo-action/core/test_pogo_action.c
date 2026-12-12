@@ -662,6 +662,16 @@ static void test_lock_on(void) {
     host_tick_ex(&h, 0, 0, 0, NULL, 0, t + 1, 2);
     CHECK((h.out.events & PA_EV_LOCK_OFF) && !h.s.locked, "target gone -> unlock");
 
+    /* A stale candidate must neither mask a valid one nor corrupt an existing lock. */
+    pa_target_t stale[] = {{-1, {0, 0, -5}}, {12, {1, 0, -5}}};
+    host_init(&h, PA_PRESET_FIXED);
+    host_tick_ex(&h, 0, 0, PA_BTN_LOCK_ON, NULL, 0, stale, 2);
+    CHECK(h.s.locked && h.s.lock_id == 12, "negative target ids are skipped");
+    stale[1].pos[0] = NAN;
+    host_tick_ex(&h, 0, 0, 0, NULL, 0, stale, 2);
+    CHECK((h.out.events & PA_EV_LOCK_OFF) && !h.s.locked && isfinite(h.s.facing_rad),
+          "invalid tracked position releases lock without poisoning facing");
+
     /* Stick direction picks the target behind */
     host_init(&h, PA_PRESET_PROTOTYPE);
     host_tick_ex(&h, 0, -1.0f, PA_BTN_LOCK_ON, NULL, 0, t, 3);

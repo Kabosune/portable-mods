@@ -215,7 +215,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
 
         // Contextual Dash button: hidden and inert when disabled/unavailable in gameplay; visible in Edit Mode
         if (b.action == kTouchActionDash) {
-            b.enabled = (dash_available_ || layout_edit_mode_) ? 1 : 0;
+            b.enabled = (pogo_mode_ || dash_available_ || layout_edit_mode_) ? 1 : 0;
         }
 
         // Touch ADS mode (owned by mods/touch-controls): Toggle by default; Hold enables drag-to-aim
@@ -232,16 +232,12 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             }
         }
 
-        // Compact top utility bar:
-        // With FPV: 4 pills (Reset | FPV/FPS | HUD +/- | Menu/Close).
-        // Without FPV (SB_WITH_FPV == 0): 3 pills (Reset | HUD +/- | Menu/Close).
-#if !defined(SB_WITH_FPV) || SB_WITH_FPV
         if (b.action == TC_ACTION_RESET) {
             b.pos[0] = 0.340f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
             set_label(b, "Reset");
         } else if (b.action == TC_ACTION_MODE_SWITCH) {
             b.pos[0] = 0.447f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
-            set_label(b, fpv_mode_ ? "FPS" : "FPV");
+            set_label(b, fpv_mode_ ? "FPS" : (!pogo_mode_ ? "Pogo" : (fpv_available_ ? "FPV" : "FPS")));
         } else if (b.action == TC_ACTION_HUD_TOGGLE) {
             b.pos[0] = 0.553f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
             set_label(b, hud_expanded_ ? "HUD -" : "HUD +");
@@ -251,28 +247,20 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
         } else if (b.action == TC_ACTION_WEAPON_NEXT) {
             set_label(b, weapon_label_);
         }
-#else
-        if (b.action == TC_ACTION_MODE_SWITCH) {
-            for (int k = i + 1; k < l.num_buttons; ++k) {
-                l.buttons[k - 1] = l.buttons[k];
+
+        if (pogo_mode_) {
+            if (b.action == TC_ACTION_CROUCH) set_label(b, "Dive");
+            if (b.action == TC_ACTION_FIRE) {
+                set_label(b, "Attack");
+                b.secondary_action = TC_ACTION_NONE;
             }
-            l.num_buttons--;
-            --i;
-            continue;
+            if (b.action == TC_ACTION_ALT_FIRE) {
+                set_label(b, "Combo");
+                b.behavior = TC_BEHAVIOR_MOMENTARY;
+                b.drag_look = 0;
+            }
+            if (b.action == TC_ACTION_WEAPON_NEXT) set_label(b, "Lock");
         }
-        if (b.action == TC_ACTION_RESET) {
-            b.pos[0] = 0.380f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
-            set_label(b, "Reset");
-        } else if (b.action == TC_ACTION_HUD_TOGGLE) {
-            b.pos[0] = 0.500f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
-            set_label(b, hud_expanded_ ? "HUD -" : "HUD +");
-        } else if (b.action == TC_ACTION_MENU) {
-            b.pos[0] = 0.620f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
-            set_label(b, (ui_open_ || overlay_open_) ? "Close" : "Menu");
-        } else if (b.action == TC_ACTION_WEAPON_NEXT) {
-            set_label(b, weapon_label_);
-        }
-#endif
 
         if (b.shape == TC_SHAPE_CIRCLE) {
             b.radius = std::max(b.radius, need_r);
@@ -395,6 +383,13 @@ void TouchInputAdapter::set_safe_area(float l, float r, float t, float b) {
         }
     }
     if (changed) apply_settings();
+}
+
+void TouchInputAdapter::set_pogo_mode(bool active, bool fpv_available) {
+    if (pogo_mode_ == active && fpv_available_ == fpv_available) return;
+    pogo_mode_ = active;
+    fpv_available_ = fpv_available;
+    refresh_layout(true);
 }
 
 void TouchInputAdapter::set_fpv_mode(bool fpv_mode) {
@@ -771,7 +766,11 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
         out.fire_pressed        = o->just_pressed[TC_ACTION_FIRE] != 0;
         out.ads_pressed         = o->just_pressed[TC_ACTION_ALT_FIRE] != 0;
         out.gyro_pressed        = o->just_pressed[TC_ACTION_GYRO_TOGGLE] != 0;
-        out.weapon_next_pressed = o->just_pressed[TC_ACTION_WEAPON_NEXT] != 0;
+        if (pogo_mode_) {
+            out.lock_held = o->held[TC_ACTION_WEAPON_NEXT] || o->just_pressed[TC_ACTION_WEAPON_NEXT];
+        } else {
+            out.weapon_next_pressed = o->just_pressed[TC_ACTION_WEAPON_NEXT] != 0;
+        }
         out.weapon_prev_pressed = o->just_pressed[TC_ACTION_WEAPON_PREV] != 0;
     } else {
         out.fpv_throttle = o->stick[0].y;

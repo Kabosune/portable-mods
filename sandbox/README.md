@@ -134,20 +134,24 @@ Capture headless/automated visual verification screenshots:
 
 ## Pogo Action Mode (`P`)
 
-Third-person mode driven by `mods/pogo-action` (pure C11 core, Y-up meters, converted at the adapter boundary in `src/pogo_mode.cpp`: `zup = (x, -z, y)`). Press `P` (or the button in the `Pogo Action` tab) to switch from FPS at your current spot; 6 red ground posts (3 hits each, respawn after 3 s) and 5 amber lanterns stacked upward spawn around you. `R` resets to the active teleport and respawns them.
+Third-person mode driven by `mods/pogo-action` (pure C11 core, Y-up meters, converted at the adapter boundary in `src/pogo_mode.cpp`: `zup = (x, -z, y)`). Press `P`, D-pad Up, or tap **Pogo** to switch from FPS at your current spot. Six red ground posts (3 hits each, respawn after 3 s) and 5 amber lanterns stacked upward spawn around you. `R` resets to the active teleport and respawns them.
 
-| Action | Keyboard / Mouse | Controller |
-| :--- | :--- | :--- |
-| Move / camera | `WASD` / mouse | Left stick / right stick |
-| Jump (hold for height, release to cut) | `Space` | `South (A)` |
-| Sprint (press = burst; in air with move input = air-stall) | `Left Shift` | `RT` |
-| Dash | `E` | `RB` |
-| Dive (hold, in air) | `Q` | `LT` |
-| Attack (opens the pogo hitbox; hold to bounce higher) | `RMB` | `North (Y)` |
-| 3-hit combo (lunge, air float) | `LMB` | `West (X)` |
-| Lock-on (toggle) | `T` / `Left Ctrl` / middle mouse | `LB` |
+| Action | Keyboard / Mouse | Controller | Touch |
+| :--- | :--- | :--- | :--- |
+| Move / camera | `WASD` / mouse | Left stick / right stick | Move stick / swipe |
+| Jump (hold for height, release to cut) | `Space` | `South (A)` | Jump |
+| Sprint (press = burst; in air with move input = air-stall) | `Left Shift` | `RT` | Push forward past the stick ring |
+| Dash | `E` | `RB` | Dash |
+| Dive (hold, in air) | `Q` | `LT` | Dive |
+| Attack (opens the pogo hitbox; hold to bounce higher) | `RMB` | `North (Y)` | Attack |
+| 3-hit combo (lunge, air float) | `LMB` | `West (X)` | Combo |
+| Lock-on (toggle) | `T` / `Left Ctrl` / middle mouse | `LB` | Lock |
 
-On touch, move, look, jump, fire (attack), dash and crouch (dive) carry over from the FPS layout. The HUD shows speed, vertical speed, cooldowns, pogo/hit counts, time scale and camera state. The physics tick is fixed at the prototype's 60 Hz so per-tick quirks match; the core's hit-stop drives the clock's time scale. The posts are hitboxes only (no collision bodies), and the world counts as one body for the `Pogo on any hit` quirk (floor within the hitbox below you, or a wall ahead).
+Jump toward a post or lantern. Press Attack just before reaching it and hold through contact for a higher bounce. Choose Prototype or Fixed in the Pogo Action tab. On touch, the top button shows the next mode and cycles FPS to Pogo to FPV to FPS, skipping FPV when unavailable. Two-Thumb and Claw both reuse the saved FPS button positions.
+
+For a focused check, run `sandbox_smoke_tests --pogo-only` from your desktop build directory.
+
+The physics tick is fixed at the prototype's 60 Hz so per-tick quirks match; the core's hit-stop drives the clock's time scale. The posts are hitboxes only (no collision bodies), and the world counts as one body for the `Pogo on any hit` quirk (floor within the hitbox below you, or a wall ahead).
 
 ---
 
