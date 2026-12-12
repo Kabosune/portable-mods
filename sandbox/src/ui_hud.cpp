@@ -3120,8 +3120,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::Button(pg.active ? "Return to FPS Mode (P)" : "Enter Pogo Action Mode (P)")) {
                 app.toggle_pogo_mode();
             }
-            ImGui::SameLine();
-            if (ImGui::Button("Respawn Targets") && pg.active) pg.spawn_posts(app.physics);
+            if (pg.active && !pg.tower.active) {
+                ImGui::SameLine();
+                if (ImGui::Button("Respawn Targets")) pg.spawn_posts(app.physics);
+            }
             if (ImGui::Button("Free climb")) {
                 if (!pg.active) app.toggle_pogo_mode();
                 pg.start_tower(false);
