@@ -357,12 +357,93 @@ static void draw_bolt_cycle_indicator(ImDrawList* dl, float cx, float cy, float 
     }
 }
 
+// Pogo Action HUD: status banner, controls and a live readout of the core state.
+static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int win_h) {
+    const PogoMode& pg = app.pogo;
+    const pa_state_t& st = pg.state;
+    const float lh = ImGui::GetTextLineHeight();
+    const float hs = std::sqrt(st.vel[0] * st.vel[0] + st.vel[2] * st.vel[2]);
+
+    if (app.touch_controls_enabled) {
+        char status[128];
+        std::snprintf(status, sizeof(status), "Pogo  %s  |  %d bounces  %d hits%s",
+                      pa_preset_name(pg.preset), pg.pogo_total, pg.hit_total, st.locked ? "  LOCK" : "");
+        const float x = (win_w - ImGui::CalcTextSize(status).x) * 0.5f;
+        const float y = app.touch.top_pills_bottom_y() + 4.0f;
+        dl->AddText(ImVec2(x, y), IM_COL32_WHITE, status);
+        if (app.hud_expanded) {
+            std::snprintf(status, sizeof(status), "%.1f m/s   Vy %.1f   Combo %d", hs, st.vel[1], st.combo_count);
+            dl->AddText(ImVec2(x, y + lh), IM_COL32_WHITE, status);
+        }
+        return;
+    }
+
+    char line1[200], line2[220], line3[200];
+    std::snprintf(line1, sizeof(line1), "MODE: POGO ACTION  |  %s  |  %.0f FPS  |  P: FPS mode",
+                  pa_preset_name(pg.preset), app.fps_smoothed);
+    std::snprintf(line2, sizeof(line2),
+                  "WASD move | Space jump | Shift sprint | E dash | Q dive | RMB attack/pogo | LMB combo | T/Ctrl lock");
+    std::snprintf(line3, sizeof(line3),
+                  "Pad: D-up mode | A jump | RT sprint | RB dash | LT dive | Y attack/pogo | X combo | LB lock");
+    const int lines = app.hud_expanded ? 3 : 1;
+    float box_w = ImGui::CalcTextSize(line1).x;
+    if (lines > 1) box_w = std::max({box_w, ImGui::CalcTextSize(line2).x, ImGui::CalcTextSize(line3).x});
+    box_w = std::min(static_cast<float>(win_w) - 28.0f, box_w + 24.0f);
+    const ImVec2 p0(14.0f, 14.0f);
+    const ImVec2 p1(p0.x + box_w, p0.y + lh * static_cast<float>(lines) + 8.0f + 4.0f * static_cast<float>(lines));
+    dl->AddRectFilled(p0, p1, IM_COL32(14, 18, 24, 195), 6.0f);
+    dl->AddRect(p0, p1, IM_COL32(90, 120, 155, 165), 6.0f);
+    dl->PushClipRect(p0, p1, true);
+    dl->AddText(ImVec2(p0.x + 12.0f, p0.y + 6.0f), IM_COL32(238, 244, 252, 255), line1);
+    if (lines > 1) {
+        dl->AddText(ImVec2(p0.x + 12.0f, p0.y + 10.0f + lh), IM_COL32(170, 190, 212, 235), line2);
+        dl->AddText(ImVec2(p0.x + 12.0f, p0.y + 14.0f + lh * 2.0f), IM_COL32(170, 190, 212, 235), line3);
+    }
+    dl->PopClipRect();
+
+    // Readout (bottom-left)
+    char r[8][96];
+    int n = 0;
+    std::snprintf(r[n++], sizeof(r[0]), "Speed %5.1f m/s   Vy %6.1f m/s", hs, st.vel[1]);
+    std::snprintf(r[n++], sizeof(r[0]), "%s%s%s%s", pg.on_floor ? "GROUND" : "AIR",
+                  st.dashing ? "  DASH" : "", st.pogo_boosting ? "  POGO-RISE" : "", st.dive_locked ? "  dive-lock" : "");
+    std::snprintf(r[n++], sizeof(r[0]), "Pogos %d   Hits %d   Peak %.1f m", pg.pogo_total, pg.hit_total, pg.peak_height);
+    std::snprintf(r[n++], sizeof(r[0]), "Combo %d/%d   cooldown %.2f s", st.combo_count, pg.params.combo_hits,
+                  std::max(0.0f, st.combo_cooldown_timer));
+    std::snprintf(r[n++], sizeof(r[0]), "Burst cd %.2f   Stall cd %.2f", std::max(0.0f, st.sprint_burst_timer),
+                  std::max(0.0f, st.sprint_stall_timer));
+    std::snprintf(r[n++], sizeof(r[0]), "Time scale %.2f   Hit-stops %d", pg.time_scale, pg.hitstop_total);
+    std::snprintf(r[n++], sizeof(r[0]), "Cam yaw %.0f  pitch %.0f  FOV %.1f%s", st.cam_yaw_deg, st.cam_pitch_deg,
+                  st.cam_fov_deg, st.locked ? "  LOCKED" : "");
+    float rw = 0.0f;
+    for (int i = 0; i < n; ++i) rw = std::max(rw, ImGui::CalcTextSize(r[i]).x);
+    const ImVec2 q0(14.0f, static_cast<float>(win_h) - 14.0f - (lh + 3.0f) * static_cast<float>(n) - 12.0f);
+    const ImVec2 q1(q0.x + rw + 24.0f, static_cast<float>(win_h) - 14.0f);
+    dl->AddRectFilled(q0, q1, IM_COL32(14, 18, 24, 175), 6.0f);
+    for (int i = 0; i < n; ++i) {
+        dl->AddText(ImVec2(q0.x + 12.0f, q0.y + 6.0f + (lh + 3.0f) * static_cast<float>(i)), IM_COL32(226, 236, 248, 245), r[i]);
+    }
+
+    // Event toast (center)
+    if (pg.last_event_timer > 0.0f && !pg.last_event.empty()) {
+        const float a = std::clamp(pg.last_event_timer / 0.4f, 0.0f, 1.0f);
+        const ImVec2 ts = ImGui::CalcTextSize(pg.last_event.c_str());
+        const ImVec2 c(static_cast<float>(win_w) * 0.5f - ts.x * 0.5f, static_cast<float>(win_h) * 0.30f);
+        dl->AddText(ImVec2(c.x + 1.0f, c.y + 1.0f), IM_COL32(0, 0, 0, static_cast<int>(200 * a)), pg.last_event.c_str());
+        dl->AddText(c, IM_COL32(255, 236, 160, static_cast<int>(255 * a)), pg.last_event.c_str());
+    }
+}
+
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
     if (!app.show_hud) return;
 
     // Draw HUD behind ImGui windows while the Tuning Panel or Trainer Analytics popups are open so reticle/speedometer never obscure controls
     const bool any_ui_modal = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
     ImDrawList* dl = any_ui_modal ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
+    if (app.pogo.active && !app.fpv_mode) {
+        draw_pogo_hud(app, dl, win_w, win_h);
+        return;
+    }
     const float w = static_cast<float>(win_w);
     const float h = static_cast<float>(win_h);
     const float aspect = w / std::max(1.0f, h);
@@ -3001,6 +3082,96 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // ===================================================================
         if (ImGui::BeginTabItem("Trainer", nullptr, tab_flags(5))) {
             draw_trainer_tab(app);
+            ImGui::EndTabItem();
+        }
+
+        // ===================================================================
+        // TAB 7: pogo-action (third-person pogo-bounce platformer core)
+        // ===================================================================
+        if (ImGui::BeginTabItem("Pogo Action", nullptr, tab_flags(6))) {
+            PogoMode& pg = app.pogo;
+            if (ImGui::Button(pg.active ? "Return to FPS Mode (P)" : "Enter Pogo Action Mode (P)")) {
+                app.toggle_pogo_mode();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Respawn Targets") && pg.active) pg.spawn_posts(app.physics);
+            ImGui::TextWrapped("Third-person pogo-bounce action platformer feel. Attack (RMB / Y) in the air to pogo off "
+                               "targets; hold attack to bounce higher. Red posts take 3 hits, amber lanterns climb upward.");
+
+            int p_idx = static_cast<int>(pg.preset);
+            if (ImGui::BeginCombo("Preset##pogo", pa_preset_name(pg.preset))) {
+                for (int i = 0; i < PA_PRESET_COUNT; ++i) {
+                    const auto id = static_cast<pa_preset_id_t>(i);
+                    if (ImGui::Selectable(pa_preset_name(id), p_idx == i)) pg.set_preset(id);
+                    if (p_idx == i) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            draw_help_marker("Prototype: the tuned feel with every quirk kept. Fixed: quirks corrected, dash speed 38.5 m/s to keep the dash distance, exit capped at 15.5 m/s.");
+
+            if (ImGui::CollapsingHeader("Prototype Quirks", ImGuiTreeNodeFlags_DefaultOpen)) {
+                static const char* kQuirks[PogoMode::kQuirkCount][2] = {
+                    {"Dash moves twice (~2x distance)", "Dash ticks run move-and-slide twice: ~6 m instead of ~3 m at 21 m/s. The Fixed preset turns this off and dashes at 38.5 m/s instead."},
+                    {"Short hit-stop (duration x 0.05)", "Hit-stop waits duration*0.05 real seconds (~one frame) and the first expiry restores time."},
+                    {"Pogo on any hit (walls, floor)", "Any airborne hitbox contact pogos. Off: only damageable or pogo-flagged bodies."},
+                    {"Damageable hit pogos twice", "Pogo fires before and after damage (two hit-stops, one bounce)."},
+                    {"Blocked combo press sets dive lock", "Pressing combo during its cooldown still locks the dive until released."},
+                    {"Pitched camera skews diagonals", "Move direction uses the pitched camera basis: diagonals lean toward strafe when looking up/down."},
+                    {"Stick look per frame", "Stick look is 2.5 deg per rendered frame (frame-rate dependent). Off: 150 deg/s."},
+                    {"No-stick dash braked by friction", "A dash with no move input loses speed to ground friction (120) every tick: ~3.3 m. Off: full distance."},
+                };
+                for (int i = 0; i < PogoMode::kQuirkCount; ++i) {
+                    int* f = pg.quirk_field(i);
+                    bool on = *f != 0;
+                    if (ImGui::Checkbox(kQuirks[i][0], &on)) {
+                        *f = on ? 1 : 0;
+                        if (i == 6) pg.params.stick_look_deg = on ? 2.5f : 150.0f;
+                    }
+                    ImGui::SameLine();
+                    draw_help_marker(kQuirks[i][1]);
+                }
+            }
+            if (ImGui::CollapsingHeader("Movement & Jump")) {
+                auto& p = pg.params;
+                ImGui::SliderFloat("Run Speed (m/s)##pogo", &p.max_speed, 2.0f, 15.0f);
+                ImGui::SliderFloat("Acceleration##pogo", &p.acceleration, 5.0f, 80.0f);
+                ImGui::SliderFloat("Air Control##pogo", &p.air_control, 0.0f, 2.0f);
+                ImGui::SliderFloat("Sprint Multiplier##pogo", &p.sprint_multiplier, 1.0f, 4.0f);
+                ImGui::SliderFloat("Sprint Burst (m/s)##pogo", &p.sprint_boost, 0.0f, 20.0f);
+                ImGui::SliderFloat("Gravity##pogo", &p.gravity, 5.0f, 60.0f);
+                ImGui::SliderFloat("Jump Velocity##pogo", &p.jump_velocity, 5.0f, 40.0f);
+                ImGui::SliderFloat("Jump Hold (s)##pogo", &p.jump_hold_time, 0.0f, 1.0f);
+                ImGui::SliderFloat("Coyote Time (s)##pogo", &p.coyote_time, 0.0f, 0.5f);
+            }
+            if (ImGui::CollapsingHeader("Dash, Dive & Pogo")) {
+                auto& p = pg.params;
+                ImGui::SliderFloat("Dash Speed##pogo", &p.dash_speed, 5.0f, 50.0f);
+                ImGui::SliderFloat("Dash Duration (s)##pogo", &p.dash_duration, 0.05f, 0.5f);
+                ImGui::SliderFloat("Dash Exit Speed (0 = off)##pogo", &p.dash_exit_speed, 0.0f, 40.0f, "%.1f m/s");
+                ImGui::SameLine();
+                draw_help_marker("Caps horizontal speed when a dash ends, keeping its direction. Fixed uses 15.5 m/s, the Prototype dash's own exit speed.");
+                ImGui::SliderFloat("Dive Down Speed##pogo", &p.dive_down_speed, 5.0f, 50.0f);
+                ImGui::SliderFloat("Pogo Velocity##pogo", &p.pogo_velocity, 5.0f, 40.0f);
+                ImGui::SliderFloat("Pogo Hold (s)##pogo", &p.pogo_hold_time, 0.0f, 0.5f);
+                ImGui::SliderFloat("Hit-Stop Scale##pogo", &p.hitstop_time_scale, 0.0f, 1.0f);
+                ImGui::Checkbox("Show attack slash##pogo", &pg.show_slash);
+            }
+            if (ImGui::CollapsingHeader("Camera & Lock-On")) {
+                auto& p = pg.params;
+                ImGui::SliderFloat("Mouse (deg/px)##pogo", &p.mouse_deg_per_px, 0.01f, 0.3f);
+                ImGui::SliderFloat("Auto-Turn Max##pogo", &p.turn_max, 0.0f, 6.0f);
+                ImGui::SliderFloat("Auto-Turn Delay (s)##pogo", &p.turn_delay, 0.0f, 1.0f);
+                ImGui::SliderFloat("Auto-Pitch (deg/s)##pogo", &p.auto_pitch_speed, 0.0f, 90.0f);
+                ImGui::SliderFloat("Base FOV##pogo", &p.base_fov_deg, 50.0f, 110.0f);
+                ImGui::SliderFloat("Sprint FOV##pogo", &p.sprint_fov_deg, 50.0f, 120.0f);
+                ImGui::SliderFloat("Arm Length (m)##pogo", &p.cam_distance, 2.0f, 12.0f);
+                ImGui::SliderFloat("Lock Range (m)##pogo", &p.lock_range, 5.0f, 60.0f);
+                bool tog = p.lock_toggle != 0;
+                if (ImGui::Checkbox("Lock-On Toggle (off = hold)##pogo", &tog)) p.lock_toggle = tog ? 1 : 0;
+            }
+            ImGui::TextDisabled("Physics tick: %d Hz (prototype rate)   Pogos %d   Hits %d", pg.tick_hz, pg.pogo_total,
+                                pg.hit_total);
             ImGui::EndTabItem();
         }
 

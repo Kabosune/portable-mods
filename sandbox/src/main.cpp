@@ -184,6 +184,7 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "fpv" || name == "drone") return 4;
 #endif
     if (name == "trainer" || name == "adv" || name == "advanced") return 5;
+    if (name == "pogo" || name == "pogo-action") return 6;
     return -1;
 }
 
@@ -895,6 +896,11 @@ struct MainLoopState {
                         continue;
                     }
 #endif
+                    if (key == SDLK_P) {
+                        app.toggle_pogo_mode();
+                        sync_mouse_capture();
+                        continue;
+                    }
                     if (key == SDLK_R) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
@@ -904,7 +910,7 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode) {
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active) {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
@@ -1463,6 +1469,7 @@ int main(int argc, char** argv) {
         app.fpv.set_active_mode(true, app.fpv_cam_view);
     }
 #endif
+    if (cli.mode == "pogo") app.toggle_pogo_mode();
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;
     if (cli.ascii_mode > 0) {

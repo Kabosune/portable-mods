@@ -186,6 +186,7 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/touch-controls/core/tc_look_accel.c"
   "${MODS_DIR}/trackpad-aim/core/trackpad_aim.c"
   "${MODS_DIR}/aim-analytics/core/aim_analytics.c"
+  "${MODS_DIR}/pogo-action/core/pogo_action.c"
 )
 target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/quake-movement/core"
@@ -195,6 +196,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/trackpad-aim/core"
   "${MODS_DIR}/zoom-sens/core"
   "${MODS_DIR}/aim-analytics/core"
+  "${MODS_DIR}/pogo-action/core"
 )
 if(NOT MSVC)
   target_compile_options(portable_mod_cores PRIVATE -Wall -Wextra)
@@ -212,6 +214,7 @@ add_library(sandbox_sim STATIC
   src/duel_arena.cpp
   src/weapons.cpp
   src/physics_world.cpp
+  src/pogo_mode.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
   src/touch_input_adapter.cpp

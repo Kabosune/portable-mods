@@ -4,6 +4,7 @@
 #include "duel_arena.h"
 #include "gym_map.h"
 #include "physics_world.h"
+#include "pogo_mode.h"
 #include "range_discs.h"
 #include "range_dummy.h"
 #include "sandbox_settings.h"
@@ -1464,13 +1465,7 @@ static void test_android_gles3_shaders_sensors_and_touch() {
     }
 
     // 3. Real mods/touch-controls-backed TouchInputAdapter
-    // Utility pills (Reset / FPV-FPS Mode / Menu): the Mode pill only exists in SANDBOX_WITH_FPV builds,
-    // so FPV-off builds (web, CI, plain native configs) have Reset + Menu only.
-#if !defined(SB_WITH_FPV) || SB_WITH_FPV
     constexpr int kUtilityPills = 3;
-#else
-    constexpr int kUtilityPills = 2;
-#endif
     auto find_btn = [](const sb::TouchInputAdapter& t, tc_action_t a, int nth = 0) -> int {
         for (int i = 0; i < t.ctx().eff.num_buttons; ++i) {
             if (t.ctx().eff.buttons[i].action == a && nth-- == 0) return i;
@@ -3993,16 +3988,126 @@ static void test_web_gyro_orientations_and_webhid_reports() {
           "DualShock 4 USB (0x01) and Bluetooth (0x11) WebHID reports decode sticks, triggers, D-pad, and buttons");
 }
 
-int main() {
+static void test_pogo_action_integration(const sb::GymMap& gym, sb::PhysicsWorld& physics) {
+    (void)gym;
+    const sb::TeleportPoint hub = sb::GymMap::get_teleport(sb::TeleportId::HubSpawn);
+    physics.teleport_player(hub.position);
+
+    sb::PogoMode pogo;
+    pogo.enter(physics, hub.yaw_rad);
+    CHECK(pogo.active && pogo.posts.size() == 11, "Pogo Action enters with 6 ground posts + 5 lanterns");
+
+    const float dt = 1.0f / 60.0f;
+    sb::PogoFrameInput idle{};
+    for (int i = 0; i < 30; ++i) pogo.step(physics, idle, dt);
+    CHECK(pogo.on_floor, "Pogo Action character settles on the hub floor (Jolt move-and-slide)");
+
+    // Coordinate round trip (Y-up core <-> Z-up sandbox)
+    float y[3];
+    sb::pogo_to_yup({1.0f, 2.0f, 3.0f}, y);
+    const sb::Vec3 z = sb::pogo_to_zup(y);
+    CHECK(y[1] == 3.0f && y[2] == -2.0f && z.x == 1.0f && z.y == 2.0f && z.z == 3.0f, "Pogo Y-up <-> Z-up conversion round-trips");
+
+    // Full-hold jump rises well above the floor
+    sb::PogoFrameInput jump{};
+    jump.held = PA_BTN_JUMP;
+    for (int i = 0; i < 40; ++i) pogo.step(physics, jump, dt);
+    CHECK(pogo.peak_height > 5.0f, "Pogo Action full jump clears 5 m");
+    for (int i = 0; i < 120; ++i) pogo.step(physics, idle, dt);
+    CHECK(pogo.on_floor, "Pogo Action lands again");
+
+    // Airborne attack next to a lantern pogos (damageable hit fires twice in Prototype)
+    const sb::PogoPost lantern = pogo.posts[7];
+    physics.teleport_player(lantern.center - sb::Vec3{0.0f, 0.0f, 1.0f}); // hitbox top is 1.5 m above the feet
+    pogo.feet     = physics.query_character_state().feet_pos;
+    pogo.on_floor = false;
+    pogo.state.vel[1] = -6.0f;
+    sb::PogoFrameInput attack{};
+    attack.held = PA_BTN_ATTACK;
+    const int before = pogo.pogo_total;
+    for (int i = 0; i < 4; ++i) pogo.step(physics, attack, dt);
+    CHECK(pogo.pogo_total - before >= 2 && pogo.state.vel[1] > 15.0f, "Pogo Action airborne attack on a lantern pogos upward");
+
+    // Camera stays finite and behind the character
+    sb::Vec3 eye{}, r{}, u{}, f{};
+    float fovy = 0.0f;
+    pogo.camera(physics, eye, r, u, f, fovy);
+    CHECK(std::isfinite(eye.x) && std::isfinite(f.z) && fovy > 80.0f && fovy < 100.0f, "Pogo Action orbit camera pose");
+
+    // Quirk mask persistence helpers
+    pogo.set_preset(PA_PRESET_FIXED);
+    CHECK(pogo.quirk_mask() == 0 && pogo.params.dash_exit_speed == 15.5f,
+          "Pogo Fixed preset clears quirks and preserves the exit cap");
+    physics.teleport_player(hub.position);
+    pogo.enter(physics, hub.yaw_rad);
+    sb::PogoFrameInput dash{};
+    dash.held = PA_BTN_DASH;
+    pogo.step(physics, dash, dt * 0.5f);
+    pogo.step(physics, idle, dt * 0.5f);
+    CHECK(pogo.state.dashing, "A dash tap shorter than one tick survives until the next tick");
+    pogo.apply_quirk_mask(255);
+    CHECK(pogo.quirk_mask() == 255 && pogo.params.stick_look_deg == 2.5f, "Pogo quirk mask restores the prototype quirks");
+    pogo.active = false;
+    physics.teleport_player(hub.position);
+}
+
+static void test_pogo_touch() {
+    for (auto preset : {sb::TouchFpsPreset::TwoThumb, sb::TouchFpsPreset::Claw}) {
+        sb::TouchInputAdapter t{};
+        t.set_viewport(1280, 720);
+        t.set_fps_preset(preset);
+        t.set_dash_available(false);
+        t.set_release_to_fire_weapon(true);
+        t.set_one_tap_ads_fire(true);
+        auto press = [&](tc_action_t action, const char* label) {
+            const auto& layout = t.ctx().eff;
+            for (int i = 0; i < layout.num_buttons; ++i) {
+                const auto& b = layout.buttons[i];
+                if (b.action == action && b.enabled && std::strcmp(b.label, label) == 0)
+                    return t.on_finger_down(100 + i, b.pos[0], b.pos[1]);
+            }
+            return false;
+        };
+        constexpr float dt = 1.0f / 60;
+        CHECK(press(TC_ACTION_MODE_SWITCH, "Pogo") && t.sample_and_consume(dt).toggle_mode_pressed,
+              "Touch offers Pogo even without FPV");
+        t.set_pogo_mode(true, false);
+        CHECK(press(TC_ACTION_FIRE, "Attack") && press(sb::kTouchActionDash, "Dash"),
+              "Pogo attack and dash available independently of FPS settings");
+        auto frame = t.sample_and_consume(dt);
+        CHECK(frame.fire_held && frame.dash_pressed && !frame.ads_pressed, "Attack never triggers Combo");
+        t.clear_all();
+        CHECK(press(TC_ACTION_ALT_FIRE, "Combo") && press(TC_ACTION_WEAPON_NEXT, "Lock") &&
+              press(TC_ACTION_CROUCH, "Dive"), "Pogo supports simultaneous touch actions");
+        frame = t.sample_and_consume(dt);
+        CHECK(frame.ads_pressed && frame.lock_held && frame.crouch_held && !frame.weapon_next_pressed,
+              "Pogo lock leaves weapon unchanged");
+        t.set_pogo_mode(true, true);
+        CHECK(press(TC_ACTION_MODE_SWITCH, "FPV"), "FPV stays reachable after Pogo when available");
+        t.set_pogo_mode(false, false);
+        CHECK(t.active_finger_count() == 0 && t.release_to_fire_active(), "FPS restores weapon behavior on exit");
+    }
+}
+
+int main(int argc, char** argv) {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
     sb::PhysicsWorld physics{};
     const bool phys_ok = physics.init(gym.static_mesh, sb::GymMap::get_teleport(sb::TeleportId::HubSpawn).position);
     CHECK(phys_ok, "Jolt PhysicsWorld initializes with Testing Gym static MeshShape");
 
+    if (argc == 2 && std::strcmp(argv[1], "--pogo-only") == 0) {
+        test_pogo_touch();
+        if (phys_ok) test_pogo_action_integration(gym, physics);
+        physics.shutdown();
+        std::printf("Pogo: %d passed, %d failed\n", g_pass, g_fail);
+        return g_fail == 0 ? 0 : 1;
+    }
+    test_pogo_touch();
     if (phys_ok) {
         test_gym_and_jolt_physics(gym, physics);
         test_quake_movement_integration(gym, physics);
+        test_pogo_action_integration(gym, physics);
     }
     test_input_latch_and_fpv_gamepad_mapper();
     test_weapon_fire_and_audio_synth();

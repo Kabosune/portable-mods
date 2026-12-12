@@ -118,6 +118,14 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\aim-analytics\core')
     },
     @{
+        Name    = 'test_pogo_action'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pogo-action\core\pogo_action.c'),
+            (Join-Path $RepoRoot 'mods\pogo-action\core\test_pogo_action.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pogo-action\core')
+    },
+    @{
         Name    = 'test_brush_stroke'
         Sources = @(
             (Join-Path $RepoRoot 'sandbox\src\brush_stroke.c'),

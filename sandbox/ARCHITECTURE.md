@@ -1,6 +1,6 @@
 # Portable Mods Testing Sandbox — Architecture
 
-A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, and `fpv-drone` / `libfpv`) running inside a single unified greybox **Testing Gym** with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
+A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, and `fpv-drone` / `libfpv`) running inside a single unified greybox **Testing Gym** with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
 
 ---
 
@@ -13,6 +13,7 @@ A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`q
    - `mods/touch-controls/core/touch_controls.c`
    - `mods/zoom-sens/core/zoom_sens.h` (header-only pure C11)
    - `mods/aim-analytics/core/aim_analytics.c`
+   - `mods/pogo-action/core/pogo_action.c`
    - `mods/fpv-drone/vendor/libfpv` (CMake subdirectory target `libfpv::fpv`)
    All cores are compiled and linked directly from `../mods/`. No mod logic is copied into `sandbox/`.
 2. **Single Source of Truth for Geometry:**
@@ -87,6 +88,7 @@ sandbox/
        ├──► ../mods/touch-controls/core/touch_controls.c  (C11, direct)
        ├──► ../mods/zoom-sens/core/zoom_sens.h            (C11 header-only)
        ├──► ../mods/aim-analytics/core/aim_analytics.c    (C11, direct)
+       ├──► ../mods/pogo-action/core/pogo_action.c        (C11, direct)
        └──► Jolt (FetchContent v5.2.0, static, double-precision OFF)
 
                 ┌──────────────────────────┐
@@ -127,6 +129,7 @@ Matches `qm_physics.h` 1:1:
 | Boundary | Target Space | Exact Map | Handedness / Winding |
 | :--- | :--- | :--- | :--- |
 | **`qm_physics`** | Z-up RH meters | Identity `(x, y, z)` | Preserved |
+| **`pogo_action`** | Y-up RH meters (camera yaw/pitch in degrees) | `to_core(x, y, z) = (x, z, -y)`<br>`from_core(x, y, z) = (x, -z, y)`; core camera yaw equals the sandbox yaw | `det = +1` |
 | **`libfpv`** | Configurable `fpv_coord_system` | `{ right = POS_X, up = POS_Z, forward = POS_Y, units_per_meter = 1.0f }` | Preserved internally by `libfpv` |
 | **Jolt Physics** | Y-up RH meters | `to_jolt(x, y, z) = (x, z, -y)`<br>`from_jolt(x, y, z) = (x, -z, y)` | `det = +1` (strictly right-handed; preserves triangle winding, normals, and lengths) |
 | **OpenGL 3.3** | Clip space (view looks down `-Z`) | World vertices stay Z-up; `viewFromBasis(eye, right, up, forward)` maps `(right, up, -forward)` into view `(X, Y, Z)` | Preserved (`GL_CCW` front faces) |
