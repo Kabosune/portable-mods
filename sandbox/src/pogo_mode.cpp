@@ -145,7 +145,7 @@ void PogoMode::retry() {
     state.cam_pitch_deg = -19;
     last_out = {};
     latch_pressed_ = latch_released_ = 0;
-    slash_timer = combo_timer_fx = pogo_fx = 0;
+    slash_timer = combo_timer_fx = pogo_fx = land_fx = model_tilt = 0;
     for (auto& p : posts) p.hit_this_window = false;
     note("Hold Jump + Attack");
 }
@@ -214,6 +214,14 @@ void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt)
     slash_timer      = std::max(0.0f, slash_timer - real_dt);
     combo_timer_fx   = std::max(0.0f, combo_timer_fx - real_dt);
     pogo_fx          = std::max(0.0f, pogo_fx - real_dt);
+    land_fx          = std::max(0.0f, land_fx - real_dt);
+    {
+        // Lean into the airborne strike and dashes, upright otherwise.
+        float want = 0.0f;
+        if (!on_floor && slash_timer > 0.0f) want = 0.45f;
+        else if (state.dashing) want = 0.3f;
+        model_tilt += (want - model_tilt) * std::min(1.0f, real_dt * 14.0f);
+    }
     last_event_timer = std::max(0.0f, last_event_timer - real_dt);
     for (auto& p : posts) {
         p.flash = std::max(0.0f, p.flash - real_dt);
@@ -313,6 +321,7 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
         }
     } else res = phys.step_character(v, dt, false, last_out.move_vel[1] > 0.0f);
     feet     = res.feet_pos;
+    if (res.on_ground && !on_floor) land_fx = 0.2f;
     on_floor = res.on_ground;
     float slid[3];
     pogo_to_yup(res.velocity, slid);
@@ -343,6 +352,22 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
     if (ev & PA_EV_AIR_STALL) note("AIR STALL");
     if (ev & PA_EV_LOCK_ON) note("LOCK ON");
     if (ev & PA_EV_LOCK_OFF) note("LOCK OFF");
+}
+
+ActorPose PogoMode::actor_pose() const {
+    ActorPose a{};
+    a.visible = active && use_model;
+    a.feet    = feet;
+    a.yaw_rad = state.facing_rad + kPi;
+    a.pitch_rad = model_tilt;
+    // Squash on landing, stretch on a pogo bounce (volume roughly kept).
+    const float squash = land_fx > 0.0f ? 0.16f * std::sin(kPi * land_fx / 0.2f) : 0.0f;
+    const float stretch = pogo_fx > 0.0f ? 0.1f * (pogo_fx / 0.4f) : 0.0f;
+    const float sz = 1.0f - squash + stretch;
+    const float sxy = 1.0f / std::sqrt(std::max(0.5f, sz));
+    a.scale = {sxy, sxy, sz};
+    a.emissive = pogo_fx > 0.0f ? 0.35f * (pogo_fx / 0.4f) : (state.dashing ? 0.15f : 0.0f);
+    return a;
 }
 
 void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
@@ -403,32 +428,34 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
             }
         }
     }
-    // Character body + nose (shows facing)
-    RenderBox body{};
-    body.center   = feet + Vec3{0.0f, 0.0f, 0.9f};
-    body.half     = {0.3f, 0.3f, 0.9f};
-    body.yaw_rad  = yaw;
-    body.color    = state.dashing ? Vec3{0.55f, 0.85f, 1.0f} : Vec3{0.18f, 0.72f, 0.66f};
-    body.emissive = pogo_fx > 0.0f ? 0.6f * (pogo_fx / 0.4f) : 0.0f;
-    if (tower.active) {
-        // Capped travelling cloak with a trailing gold sash.
-        body.half = {.29f,.24f,.54f};
-        body.center.z -= .17f;
-        body.color = {.12f,.55f,.6f};
-        box(feet+Vec3{0,0,1.51f},{.29f,.27f,.29f},ink,0,yaw);
-        box(feet+Vec3{0,0,1.25f},{.34f,.31f,.07f},gold,.75f,yaw);
-        box(feet+Vec3{0,0,1.18f}-fwd*.47f,{.11f,.32f,.045f},gold,.8f,yaw);
-        for (float sign : {-1.f,1.f})
-            box(feet+Vec3{0,0,.13f}+Vec3{std::cos(f),std::sin(f),0}*(sign*.16f),
-                {.11f,.19f,.13f},ink,0,yaw);
+    // Character body + nose (shows facing): placeholder when the host has no player model
+    if (!use_model) {
+        RenderBox body{};
+        body.center   = feet + Vec3{0.0f, 0.0f, 0.9f};
+        body.half     = {0.3f, 0.3f, 0.9f};
+        body.yaw_rad  = yaw;
+        body.color    = state.dashing ? Vec3{0.55f, 0.85f, 1.0f} : Vec3{0.18f, 0.72f, 0.66f};
+        body.emissive = pogo_fx > 0.0f ? 0.6f * (pogo_fx / 0.4f) : 0.0f;
+        if (tower.active) {
+            // Capped travelling cloak with a trailing gold sash.
+            body.half = {.29f,.24f,.54f};
+            body.center.z -= .17f;
+            body.color = {.12f,.55f,.6f};
+            box(feet+Vec3{0,0,1.51f},{.29f,.27f,.29f},ink,0,yaw);
+            box(feet+Vec3{0,0,1.25f},{.34f,.31f,.07f},gold,.75f,yaw);
+            box(feet+Vec3{0,0,1.18f}-fwd*.47f,{.11f,.32f,.045f},gold,.8f,yaw);
+            for (float sign : {-1.f,1.f})
+                box(feet+Vec3{0,0,.13f}+Vec3{std::cos(f),std::sin(f),0}*(sign*.16f),
+                    {.11f,.19f,.13f},ink,0,yaw);
+        }
+        out.push_back(body);
+        RenderBox nose{};
+        nose.center  = feet + Vec3{0.0f, 0.0f, 1.45f} + fwd * 0.33f;
+        nose.half    = {0.12f, 0.12f, 0.08f};
+        nose.yaw_rad = yaw;
+        nose.color   = {0.95f, 0.92f, 0.85f};
+        out.push_back(nose);
     }
-    out.push_back(body);
-    RenderBox nose{};
-    nose.center  = feet + Vec3{0.0f, 0.0f, 1.45f} + fwd * 0.33f;
-    nose.half    = {0.12f, 0.12f, 0.08f};
-    nose.yaw_rad = yaw;
-    nose.color   = {0.95f, 0.92f, 0.85f};
-    out.push_back(nose);
 
     // Normal-attack slash (pogo hitbox window) and combo slash
     if (show_slash && (slash_timer > 0.0f || combo_timer_fx > 0.0f)) {

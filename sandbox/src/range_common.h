@@ -53,6 +53,17 @@ struct RenderBox {
     float emissive = 0.0f;
 };
 
+// Pose of the loaded player model (Pogo actor contract: root at the sole midpoint, Z up, local +Y forward).
+// Scale squashes about the feet; pitch tilts forward about hip height (positive = nose down).
+struct ActorPose {
+    bool  visible  = false;
+    Vec3  feet{};
+    float yaw_rad  = 0.0f;
+    float pitch_rad = 0.0f;
+    Vec3  scale{1.0f, 1.0f, 1.0f};
+    float emissive = 0.0f;
+};
+
 // Ray vs yaw-oriented box. Returns entry distance in [0, max_t] (0 when origin is inside).
 inline bool ray_yaw_box_intersect(Vec3 origin, Vec3 dir, float max_t, Vec3 center, Vec3 half, float yaw_rad,
                                   float& t_out) {

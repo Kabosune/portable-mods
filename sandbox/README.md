@@ -151,6 +151,8 @@ Time starts on movement or action input. Falls and retries keep the clock runnin
 
 Replace the procedural actor in `PogoMode::append_render_boxes`. One world unit is one meter. Put the root at the sole midpoint (`feet`), height 1.8 m, Z up, local +Y forward, yaw `state.facing_rad + kPi`. The C core is Y up and maps to sandbox (x, -z, y). Use in-place clips. Sample `last_out.anim` and consume `PA_EV_JUMP`, `PA_EV_DASH`, `PA_EV_DIVE`, `PA_EV_ATTACK`, `PA_EV_COMBO_STEP` and `PA_EV_POGO` after each physics tick. Edge-trigger held dives and use the airborne-to-ground transition for landing. Treat a double pogo as one impulse. Reset trails on retry. Keep collision and root movement in the host.
 
+The player is the static Hornet V3 model (`assets/hornet/Hornet-V3.glb`, about 29k triangles). CMake embeds the GLB in the binary, so the web build needs no extra file. `src/player_model.c` bakes it with cgltf into this frame, and `PogoMode::actor_pose` adds a landing squash, a bounce stretch and a forward tilt for strikes and dashes. If loading fails, the box actor is drawn instead. `scripts/run-tests.ps1` runs `test_player_model`.
+
 Build the desktop target `pogo_tower_test` and run `ctest -R ^pogo_tower$` in the build directory for fixed-step route and recovery checks.
 
 ## Pogo Action Mode (`P`)

@@ -148,6 +148,14 @@ $tests = @(
             (Join-Path $RepoRoot 'sandbox\tests\test_ascii_glyphs.c')
         )
         Include = (Join-Path $RepoRoot 'sandbox\src')
+    },
+    @{
+        Name    = 'test_player_model'
+        Sources = @(
+            (Join-Path $RepoRoot 'sandbox\src\player_model.c'),
+            (Join-Path $RepoRoot 'sandbox\tests\test_player_model.c')
+        )
+        Include = (Join-Path $RepoRoot 'sandbox\src')
     }
 )
 

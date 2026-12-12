@@ -2,6 +2,7 @@
 #include "ascii_glyphs.h"
 #include "weapons.h"
 #include "shader_preamble.h"
+#include "player_model.h"
 
 #include <algorithm>
 #include <cmath>
@@ -362,6 +363,26 @@ bool Renderer::init(const MeshData& gym_mesh) {
     muzzle_flash_mesh_.upload(build_muzzle_flash_mesh());
     drone_body_mesh_.upload(build_drone_body_mesh());
     drone_prop_mesh_.upload(build_drone_prop_mesh());
+
+    pm_mesh hornet{};
+    if (pm_load_glb(sb_hornet_glb, sb_hornet_glb_size, 1.8f, &hornet)) {
+        MeshData md{};
+        md.vertices.resize(hornet.vert_count);
+        md.indices.resize(hornet.vert_count);
+        for (uint32_t i = 0; i < hornet.vert_count; ++i) {
+            GymVertex& d = md.vertices[i];
+            std::memcpy(d.pos, hornet.verts[i].pos, sizeof(d.pos));
+            std::memcpy(d.normal, hornet.verts[i].nrm, sizeof(d.normal));
+            std::memcpy(d.color, hornet.verts[i].col, sizeof(d.color));
+            d.grid_scale = 0.0f;
+            md.indices[i] = i;
+        }
+        player_mesh_.upload(md);
+        std::printf("[Renderer] Hornet V3 player model: %u triangles\n", hornet.tri_count);
+        pm_free(&hornet);
+    } else {
+        std::printf("[Renderer] Hornet V3 player model failed to load; using the box placeholder\n");
+    }
     return true;
 }
 
@@ -488,6 +509,20 @@ void Renderer::render_world(
             glUniform1f(loc_emis, b.emissive);
             unit_box_mesh_.draw();
         }
+    }
+
+    // 2b. Player model (Pogo third person)
+    if (actor.visible && has_player_model()) {
+        const Vec3 hip{0.0f, 0.0f, 0.9f};
+        const Mat4 m = mat4_mul(mat4_translate(actor.feet),
+                       mat4_mul(mat4_rot_z(actor.yaw_rad),
+                       mat4_mul(mat4_translate(hip),
+                       mat4_mul(mat4_rot_x(-actor.pitch_rad),
+                       mat4_mul(mat4_translate(hip * -1.0f), mat4_scale(actor.scale))))));
+        glUniformMatrix4fv(loc_model, 1, GL_FALSE, m.m);
+        glUniform3f(loc_tint, 1.0f, 1.0f, 1.0f);
+        glUniform1f(loc_emis, actor.emissive);
+        player_mesh_.draw();
     }
 
     // 2c. Clay discs: flat round discs turned to face the shooter (hit test = disc radius)

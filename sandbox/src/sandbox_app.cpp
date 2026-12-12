@@ -95,6 +95,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
 
 void SandboxApp::init_gl() {
     renderer.init(gym.static_mesh);
+    pogo.use_model = renderer.has_player_model();
     fpv.init_gl_renderers();
 }
 
@@ -2550,11 +2551,13 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         std::vector<RenderBox> boxes;
         if (!pogo.tower.active) boxes = range_boxes;
         pogo.append_render_boxes(boxes);
+        renderer.actor = pogo.actor_pose();
         glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
         if (pogo.tower.active)
             renderer.render_world(view,proj,eye,{},{},{},fb_w,fb_h,&boxes,nullptr,true);
         else renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &boxes,
                                    &range_disc_items);
+        renderer.actor.visible = false;
         if (ascii) renderer.render_ascii_to_screen(fb_w, fb_h, ascii_cell, ascii_edges);
     } else if (!fpv_mode) {
         eye = {

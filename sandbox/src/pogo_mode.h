@@ -78,6 +78,9 @@ public:
     float       slash_timer    = 0.0f;
     float       combo_timer_fx = 0.0f;
     float       pogo_fx        = 0.0f;
+    float       land_fx        = 0.0f;  // landing squash timer (s)
+    float       model_tilt     = 0.0f;  // smoothed forward tilt of the player model (rad)
+    bool        use_model      = false; // host loaded the player model: skip the box actor
     float       peak_height    = 0.0f; // above the entry floor
     float       entry_floor_z  = 0.0f;
     std::string last_event;
@@ -92,6 +95,7 @@ public:
     void spawn_posts(PhysicsWorld& phys);           // ring of enemies + lantern stairs around the character
     void step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt);
     void append_render_boxes(std::vector<RenderBox>& out) const;
+    ActorPose actor_pose() const;                   // player model pose (visible only with use_model)
     // Third-person camera with world collision. Returns eye position, basis and vertical FOV.
     void camera(const PhysicsWorld& phys, Vec3& eye, Vec3& right, Vec3& up, Vec3& forward, float& fovy) const;
     float fps_yaw_rad() const { return state.cam_yaw_deg * kDegToRad; } // core yaw == qm yaw convention
