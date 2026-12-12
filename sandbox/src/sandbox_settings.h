@@ -128,6 +128,7 @@ struct SandboxSettings {
 
     // Active presets & physics rate
     int   qm_preset       = static_cast<int>(QM_PRESET_QUAKE_VQ3);
+    float tower_best = 0;
     int   pogo_preset     = 0;   // mods/pogo-action preset (0 = Prototype, 1 = Fixed)
     int   pogo_quirks     = 255; // quirk toggles as bits (Prototype = all on)
     int   physics_tick_hz = 120;

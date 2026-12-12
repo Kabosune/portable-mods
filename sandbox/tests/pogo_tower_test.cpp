@@ -1,0 +1,197 @@
+#include "pogo_mode.h"
+#include "player_rig.h"
+#include <cstdio>
+using namespace sb;
+int main() {
+    PlayerRig rig;
+    if (!rig.load()) return 22;
+    auto rest=rig.mesh.vertices;
+    int eyes=0;
+    float low=10,high=-10;
+    for (const auto& v:rest) {
+        if (v.color[0]<.01f && v.pos[2]>1) ++eyes;
+        low=std::min(low,v.pos[2]);
+        high=std::max(high,v.pos[2]);
+    }
+    printf("Rig %zu vertices, eyes %d, idle z %.3f to %.3f\n",rest.size(),eyes,low,high);
+    if (!eyes || std::abs(low)>.1f || std::abs(high-1.8f)>.1f) return 23;
+    PlayerMotion anim;
+    for (int i=0;i<=PlayerMotion::Flip;++i) {
+        anim.play(PlayerMotion::Clip(i));
+        anim.time=.18f;
+        rig.pose(anim);
+        float delta=0;
+        for (size_t j=0;j<rest.size();++j)
+            for (int a=0;a<3;++a)
+                delta+=std::abs(rest[j].pos[a]-rig.mesh.vertices[j].pos[a]);
+        if (!(delta>.1f && std::isfinite(delta))) return 24;
+    }
+    anim={};
+    anim.tick(.01f,false,true,false,false);
+    anim.tick(.4f,false,true,false,false);
+    if (anim.clip!=PlayerMotion::Dive) return 25;
+    anim.tick(.01f,false,false,false,false);
+    if (anim.clip!=PlayerMotion::Miss || anim.hits || anim.misses!=1) return 26;
+    PhysicsWorld world;
+    for (int preset=0;preset<2;++preset) {
+        PogoMode duel;
+        duel.active=true;
+        duel.set_preset((pa_preset_id_t)preset);
+        duel.start_spar();
+        auto& s=duel.spar;
+        auto advance=[&](int frames,uint32_t held,float forward=0) {
+            PogoFrameInput in;
+            in.held=held;
+            in.move_y=forward;
+            while (frames--) duel.step(world,in,1.f/60);
+        };
+        advance(1,PA_BTN_LOCK_ON);
+        if (!duel.state.locked || s.core.x==0) return 10;
+        advance(160,0);
+        if (s.life!=4 || s.phase!=Spar::Recover || s.grace<=0) return 11;
+        advance(3600,0);
+        if (s.life || !s.over()) return 12;
+        duel.start_spar();
+        if (s.over() || s.life!=5 || s.shell!=18) return 13;
+        for (bool pulse : {false,true}) {
+            Spar dodge;
+            dodge.nextPulse=pulse;
+            dodge.left=.001f;
+            dodge.tick({},false,.01f);
+            if (dodge.phase!=(pulse ? Spar::Charge : Spar::Aim)) return 14;
+            for (int i=0;i<135;++i)
+                dodge.tick(pulse ? Vec3{0,0,2} : Vec3{4,0,0},false,.01f);
+            if (dodge.life!=5 || dodge.phase!=Spar::Recover) return 15;
+        }
+        Spar pulse;
+        pulse.phase=Spar::Pulse;
+        pulse.left=.22f;
+        pulse.tick({},true,.016f);
+        if (pulse.life!=5) return 18;
+        pulse.tick({},false,.016f);
+        pulse.tick({},false,.016f);
+        if (pulse.life!=4 || pulse.grace<=0) return 19;
+        // Approach with lock, then chain actual combo edges to victory.
+        advance(1,PA_BTN_LOCK_ON);
+        for (int frame=0;frame<1800 && !s.over();++frame)
+            advance(1,frame%16==0 ? PA_BTN_COMBO : 0,Spar::distance(duel.feet-s.core)>2 ? 1.f : 0.f);
+        printf("%s Prism life %d shell %d\n",pa_preset_name(duel.preset),s.life,s.shell);
+        if (s.shell || !s.life) return 16;
+        duel.start_spar();
+        s.phase=Spar::Recover;
+        s.left=2;
+        s.core={0,-2,1};
+        advance(90,PA_BTN_JUMP|PA_BTN_ATTACK);
+        if (duel.pogo_total==0 || s.shell!=14) return 17;
+    }
+    for (int preset=0;preset<2;++preset) {
+        PogoMode pg;
+        pg.active=true;
+        pg.set_preset((pa_preset_id_t)preset);
+        pg.start_tower(false,true);
+        auto& t=pg.tower;
+        // Crossing a locked arch must not save, even with all six hits but no dash.
+        for (int gate : {0,2}) {
+            TowerRun skip=t;
+            skip.gate=gate;
+            skip.strikes=gate ? 6 : 0;
+            skip.ferry=gate!=0;
+            Vec3 pos=skip.checkpoint(gate+1), vel{0,0,-1};
+            bool landed=false;
+            skip.move(pos,vel,landed,1.f/60);
+            if (landed || skip.gate!=gate) return 9;
+        }
+        int pause=0;
+        for (int frame=0;frame<3600 && !t.finished();++frame) {
+            Vec3 target=t.strikes==6 ? t.checkpoint(t.gate+1) :
+                (t.strikes==3 && !t.ferry ? t.shelves[2*t.gate+1].top :
+                 pg.posts[t.gate*6+t.strikes].center);
+            Vec3 d=target-pg.feet;
+            PogoFrameInput in;
+            in.held=PA_BTN_ATTACK|PA_BTN_JUMP;
+            in.move_x=std::clamp(d.x*.42f,-.85f,.85f);
+            in.move_y=std::clamp(d.y*.45f,0.f,1.f);
+            if (t.gate>=2 && t.strikes==6 && !t.dashed && pg.state.vel[1]<4)
+                in.held|=PA_BTN_DASH;
+            if (pause>0) { --pause; in={}; }
+            bool ground=pg.on_floor;
+            int old=t.strikes;
+            pg.step(world,in,1.f/60);
+            if (!ground && pg.on_floor) pause=12;
+            if (t.strikes>old && (pg.motion.hits!=unsigned(pg.hit_total) ||
+                pg.motion.clip!=PlayerMotion::Tuck+(pg.hit_total-1)%3)) return 27;
+            if (old==6 && !t.strikes)
+                printf("%s Crown arch %d %.2fs hits %d\n",pa_preset_name(pg.preset),t.gate,t.elapsed,pg.hit_total);
+            if (pg.feet.z<target.z-8) return 7;
+        }
+        if (!t.finished() || pg.hit_total!=24) return 8;
+        pg.start_tower(false,true);
+        PogoFrameInput straight;
+        straight.move_y=1;
+        straight.held=PA_BTN_JUMP|PA_BTN_ATTACK;
+        for (int i=0;i<300;++i) pg.step(world,straight,1.f/60);
+        if (t.gate!=0) return 20;
+        t.gate=2;
+        t.ferry=t.dashed=true;
+        t.strikes=6;
+        pg.retry();
+        if (pg.feet.z!=96 || t.ferry || t.dashed || t.strikes) return 21;
+    }
+    for (int preset=0; preset<2; ++preset) for (int fast=0; fast<=1; ++fast) {
+        PogoMode pg;
+        pg.active = true;
+        pg.set_preset((pa_preset_id_t)preset);
+        float rise = pg.bounce_height(pg.params.pogo_velocity);
+        if (!(rise>5 && rise<6 && pg.bounce_height(25)>rise)) return 6;
+        pg.start_tower(true);
+        auto& t = pg.tower;
+        int pause = 0;
+        for (int frame=0; frame<1800 && !t.finished(); ++frame) {
+            PogoFrameInput input;
+            input.held = PA_BTN_ATTACK | (pg.on_floor && (frame%2==0) ? 0 : PA_BTN_JUMP);
+            float side = (t.gate==1 ? -1.f : 1.f)*(fast ? -1 : 1);
+            float y = pg.feet.y-TowerRun::gate_pos(t.gate).y;
+            float target = y < 20 ? 4*side : 0;
+            input.move_x = std::clamp((target-pg.feet.x)*.32f,-.7f,.7f);
+            input.move_y = 1;
+            if (fast && t.streak==3 && y>21 && y<22) input.held |= PA_BTN_DASH;
+            if (pause>0) {
+                input = {};
+                --pause;
+            }
+            int gate = t.gate;
+            pg.step(world,input,1.f/60);
+            if (t.gate!=gate) pause=12;
+            // Catch a miss before automatic checkpoint recovery can hide it.
+            if (pg.feet.z < TowerRun::gate_pos(t.gate).z - 1.f) return 1;
+        }
+        std::printf("%s %s %.2fs, chain %d\n",pa_preset_name(pg.preset),
+                    fast ? "shortcut" : "gold",t.elapsed,t.longest);
+        if (!t.finished() || t.best!=t.elapsed || t.best<=0 || t.longest!=(fast ? 3 : 4)) return 2;
+        float record = t.best;
+        pg.start_tower(false);
+        t.gate = 1;
+        pg.feet.z = -10;
+        pg.step(world,{},1.f/60);
+        if (!pg.on_floor || pg.feet.z!=16 || t.streak || t.best!=record) return 3;
+
+        // Fall onto the ferry and verify the rider follows it without stick input.
+        t.gate = 0;
+        pg.feet = t.shelves[1].top + Vec3{0,0,.1f};
+        pg.state.vel[1] = -8;
+        pg.on_floor = false;
+        pg.step(world,{},1.f/60);
+        float offset = pg.feet.x-t.shelves[1].top.x;
+        float start = pg.feet.x;
+        for (int i=0;i<20;++i) pg.step(world,{},1.f/60);
+        if (!pg.on_floor || pg.feet.x==start ||
+            std::abs(pg.feet.x-t.shelves[1].top.x-offset)>.001f) return 4;
+
+        char code[96];
+        pg.params.gravity = 18.5f;
+        pg.export_tune(code);
+        pg.set_preset(PA_PRESET_FIXED);
+        if (!pg.load_tune(code) || pg.params.gravity!=18.5f || pg.preset!=preset ||
+            pg.load_tune("PT1-0-nan-22-21-1") || pg.params.gravity!=18.5f) return 5;
+    }
+}

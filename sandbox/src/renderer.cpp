@@ -2,6 +2,7 @@
 #include "ascii_glyphs.h"
 #include "weapons.h"
 #include "shader_preamble.h"
+#include "player_model.h"
 
 #include <algorithm>
 #include <cmath>
@@ -362,6 +363,13 @@ bool Renderer::init(const MeshData& gym_mesh) {
     muzzle_flash_mesh_.upload(build_muzzle_flash_mesh());
     drone_body_mesh_.upload(build_drone_body_mesh());
     drone_prop_mesh_.upload(build_drone_prop_mesh());
+
+    if (player_rig_.load()) {
+        player_mesh_.upload(player_rig_.mesh);
+        std::printf("[Renderer] Hornet V4 player model: %u triangles\n", player_mesh_.index_count/3);
+    } else {
+        std::printf("[Renderer] Hornet V4 load failed, using box placeholder\n");
+    }
     return true;
 }
 
@@ -378,6 +386,7 @@ void Renderer::shutdown() {
     muzzle_flash_mesh_.destroy();
     drone_body_mesh_.destroy();
     drone_prop_mesh_.destroy();
+    player_mesh_.destroy();
 
     if (fbo_)       glDeleteFramebuffers(1, &fbo_);
     if (fbo_tex_)   glDeleteTextures(1, &fbo_tex_);
@@ -439,7 +448,7 @@ void Renderer::render_world(
     int vp_w,
     int vp_h,
     const std::vector<RenderBox>* extra_boxes,
-    const std::vector<RenderDisc>* discs) {
+    const std::vector<RenderDisc>* discs, bool tower) {
     glViewport(0, 0, vp_w, vp_h);
     glClearColor(0.56f, 0.70f, 0.84f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -464,7 +473,8 @@ void Renderer::render_world(
     glUniformMatrix4fv(loc_model, 1, GL_FALSE, ident.m);
     glUniform3f(loc_tint, 1.0f, 1.0f, 1.0f);
     glUniform1f(loc_emis, 0.0f);
-    gym_mesh_.draw();
+    glUniform1i(glGetUniformLocation(scene_prog_, "u_tower"), tower);
+    if (!tower) gym_mesh_.draw();
 
     // 2. Dynamic Aiming Range Targets (highlight bright gold/white on hit)
     for (const auto& t : targets) {
@@ -487,6 +497,24 @@ void Renderer::render_world(
             glUniform1f(loc_emis, b.emissive);
             unit_box_mesh_.draw();
         }
+    }
+
+    // 2b. Player model (Pogo third person)
+    if (actor.visible && has_player_model()) {
+        const Vec3 hip{0.0f, 0.0f, 0.9f};
+        const Mat4 m = mat4_mul(mat4_translate(actor.feet),
+                       mat4_mul(mat4_rot_z(actor.yaw_rad),
+                       mat4_mul(mat4_translate(hip),
+                       mat4_mul(mat4_rot_x(-actor.pitch_rad),
+                       mat4_mul(mat4_translate(hip * -1.0f), mat4_scale(actor.scale))))));
+        glUniformMatrix4fv(loc_model, 1, GL_FALSE, m.m);
+        glUniform3f(loc_tint, 1.0f, 1.0f, 1.0f);
+        glUniform1f(loc_emis, actor.emissive);
+        player_rig_.pose(actor.motion);
+        const auto& vertices=player_rig_.mesh.vertices;
+        glBindBuffer(GL_ARRAY_BUFFER,player_mesh_.vbo);
+        glBufferData(GL_ARRAY_BUFFER,vertices.size()*sizeof(GymVertex),vertices.data(),GL_STREAM_DRAW);
+        player_mesh_.draw();
     }
 
     // 2c. Clay discs: flat round discs turned to face the shooter (hit test = disc radius)
@@ -585,6 +613,7 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     glUniform3f(glGetUniformLocation(scene_prog_, "u_eye"), 0.0f, 0.0f, 0.0f);
     glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), 1.0f, 1.0f, 1.0f);
     glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.0f);
+    glUniform1i(glGetUniformLocation(scene_prog_, "u_tower"), 0);
     glUniform1f(glGetUniformLocation(scene_prog_, "u_fog_scale"), 0.0f);
 
     if (vm.weapon == 1)      battle_rifle_mesh_.draw();

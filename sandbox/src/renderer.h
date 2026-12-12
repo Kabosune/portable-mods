@@ -2,6 +2,7 @@
 
 #include "gl_loader.h"
 #include "gym_map.h"
+#include "player_rig.h"
 #include "math_types.h"
 #include "range_common.h"
 #include "range_discs.h"
@@ -75,7 +76,7 @@ public:
         int vp_w,
         int vp_h,
         const std::vector<RenderBox>* extra_boxes = nullptr,  // Yaw-oriented dynamic boxes (strafe dummy, drill targets)
-        const std::vector<RenderDisc>* discs = nullptr);      // Clay discs (face the viewer)
+        const std::vector<RenderDisc>* discs = nullptr, bool tower = false);      // Clay discs (face the viewer)
 
     // Separate depth-cleared first-person weapon viewmodel pass with independent viewmodel FOV
     void render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int vp_h);
@@ -89,6 +90,11 @@ public:
 
     // Save current front/back framebuffer as an uncompressed PNG file (zero external deps)
     static bool save_png_screenshot(const std::string& path, int width, int height);
+
+    // Hornet V4 player model (embedded GLB). False when it failed to load: callers draw the box placeholder.
+    bool has_player_model() const { return player_mesh_.index_count > 0; }
+    // Drawn by the next render_world when visible (set per frame).
+    ActorPose actor{};
 
 private:
     struct GpuMesh {
@@ -131,6 +137,8 @@ private:
     GpuMesh muzzle_flash_mesh_;
     GpuMesh drone_body_mesh_;
     GpuMesh drone_prop_mesh_;
+    GpuMesh player_mesh_;
+    PlayerRig player_rig_;
 };
 
 } // namespace sb

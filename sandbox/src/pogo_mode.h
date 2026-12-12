@@ -4,7 +4,8 @@
 // The core runs in Y-up meters (x right, y up, z back); the sandbox world is Z-up meters
 // (x right, y forward, z up). Conversion: zup = (x, -z, y), yup = (X, Z, -Y).
 
-#include "math_types.h"
+#include "pogo_tower.h"
+#include "pogo_spar.h"
 #include "physics_world.h"
 #include "pogo_action.h"
 #include "range_common.h"
@@ -48,6 +49,18 @@ struct PogoPost {
 
 class PogoMode {
 public:
+    TowerRun tower;
+    PlayerMotion motion;
+    Spar spar;
+    void start_spar();
+    bool retry_down = false;
+    float camera_lift = 0;
+    void start_tower(bool timed, bool hard=false);
+    void retry();
+    float bounce_height(float speed) const;
+    bool load_tune(const char* code);
+    void export_tune(char (&code)[96]) const;
+    bool in_reach(const PogoPost& p) const;
     bool           active = false;
     pa_preset_id_t preset = PA_PRESET_PROTOTYPE;
     pa_params_t    params{};
@@ -69,6 +82,7 @@ public:
     float       slash_timer    = 0.0f;
     float       combo_timer_fx = 0.0f;
     float       pogo_fx        = 0.0f;
+    bool        use_model      = false; // host loaded the player model: skip the box actor
     float       peak_height    = 0.0f; // above the entry floor
     float       entry_floor_z  = 0.0f;
     std::string last_event;
@@ -83,6 +97,7 @@ public:
     void spawn_posts(PhysicsWorld& phys);           // ring of enemies + lantern stairs around the character
     void step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt);
     void append_render_boxes(std::vector<RenderBox>& out) const;
+    ActorPose actor_pose() const;                   // player model pose (visible only with use_model)
     // Third-person camera with world collision. Returns eye position, basis and vertical FOV.
     void camera(const PhysicsWorld& phys, Vec3& eye, Vec3& right, Vec3& up, Vec3& forward, float& fovy) const;
     float fps_yaw_rad() const { return state.cam_yaw_deg * kDegToRad; } // core yaw == qm yaw convention

@@ -6,7 +6,9 @@ Engine-agnostic gameplay mod cores and porting blueprints designed to be dropped
 
 **[Play the Testing Sandbox in your browser](https://kabosune.github.io/portable-mods/)** — runs directly via WebAssembly + WebGL 2 with no install required. Supports desktop (mouse + keyboard), mobile (touch + gyro), and controllers (including WebHID gyro/touchpad on Chromium browsers). *FPV drone mode is excluded to keep the web build light; use a native download below for Betaflight FPV flight.*
 
-**[Play the test branch](https://kabosune.github.io/portable-mods/test/)**. Push changes to `test` to publish a preview. Keep the Test sandbox updated workflow on that branch. A push to either branch rebuilds both sites from their respective heads. Only the workflow on `main` deploys, and both builds must succeed before the previous deployment is replaced. Append `commit.txt` to either URL to check its revision. Both sites share a browser origin, so use trusted code on `test` and a separate browser profile for independent saved settings.
+**[Play the test branch](https://kabosune.github.io/portable-mods/test/)**. Push changes to `test` to publish a preview. Keep the Test sandbox updated workflow on that branch. By default, pushes to either branch rebuild production from the pinned commit and Emscripten version in `.github/workflows/pages.yml` and the preview from the tip of `test`. Only the workflow on `main` deploys, and both builds must succeed before the previous deployment is replaced. Append `commit.txt` to either URL to check its revision. Both sites share a browser origin, so use trusted code on `test` and a separate browser profile for independent saved settings.
+
+**Promoting production.** Set `ref` for the `main` matrix entry in `.github/workflows/pages.yml` to the full SHA of a reviewed commit already on `main`. Push the workflow change to `main` without a skip marker and verify the root `commit.txt` after deployment. To merge without triggering Pages, include `[skip ci]` in the tip commit message. This skips push workflows for that push only.
 
 ## Download the sandbox
 

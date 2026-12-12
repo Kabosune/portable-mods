@@ -102,7 +102,7 @@ Capture headless/automated visual verification screenshots:
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
-- `--mode fps|fpv|pogo` — Start in FPS, FPV Drone or Pogo Action mode
+- `--mode fps|fpv|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown or Prism mode
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
 - `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo` — Select a specific Tuning Panel tab on startup
@@ -131,6 +131,30 @@ Capture headless/automated visual verification screenshots:
 - `--duel-start` — Auto-start a 1v1 Duel Arena match (with `--duel-difficulty easy|medium|hard|pro`, `--duel-rounds <N>`, `--duel-bot-weapon auto|battle|sniper|shotgun`, `--duel-countdown <s>`, `--duel-seed <N>`, `--duel-player-bot`, `--duel-show-summary`)
 
 ---
+
+## Pogo Tower
+
+Enter Pogo with **P**, D-pad Up or the **Pogo** pill. The original practice range is still the default.
+
+| In Pogo | Keyboard | D-pad | Touch |
+|---|---|---|---|
+| Free climb | V | Left | Tower |
+| Start fresh time trial | B | Right | Menu ? Pogo Action ? Time trial |
+| Retry from beacon | R | Down | Retry |
+| Back to range | V | Left | Menu ? Pogo Action ? Range |
+
+Steer forward into the gold lane on the right. Hold Jump and Attack (Space and right mouse, A and Y, or the two touch buttons). Attack renews on descent. Mint rings mean the lantern is inside strike range. Aim back toward the arch after four gold bounces. The pink shortcut takes three bounces and a dash (E, RB or Dash) toward the arch. Lanes swap at each beacon. Stop on the island, release Jump and jump again. Moving shelves offer a rest and break the chain.
+
+Time starts on movement or action input. Falls and retries keep the clock running. Land at 48 m to finish and retry for a fresh run. The local best includes both presets and custom tuning. Pogo Action ? Tower tuning & sharing exports a PT1 text code for the base preset, gravity, bounce velocity, dash speed and air control. Copy the text, paste it on another build and choose Apply. Other tweaks reset to preset defaults. Bounce height assumes held Attack and dash distance is approximate. Extreme tuning can make a route unreachable.
+
+### Motion Bot integration
+
+CMake embeds the supplied Hornet V4 GLB. The 14-joint skin includes the Obsidian eyes. The controller owns translation, facing, collision and velocity. The renderer samples local translation, scale and shortest-arc quaternion rotations from the seven authored clips. The bind pose is 1.8 m tall, Z up and facing local +Y. A box actor remains available if loading fails.
+
+Idle loops every 72 frames at 60 fps. Hold Attack near the apex or use Dive to enter PogoDive with a short blend. Dive holds frame 14 until resolved. Release without a hit for PogoMiss. Confirmed airborne hits cycle Tuck, Layout and Wheel once per contact, including on Prototype. Dash from the common air pose to play Backflip. The focused pogo_tower test checks the rig, eye vertices, clip movement and real rebound order. The original static loader test still exercises V3.
+
+
+Build the desktop target `pogo_tower_test` and run `ctest -R ^pogo_tower$` in the build directory for fixed-step route and recovery checks.
 
 ## Pogo Action Mode (`P`)
 
@@ -288,3 +312,15 @@ Click **Save Settings** in the `Sandbox` tab to write your local preferences (fu
 - **Author & Maintainer:** KaboWabo/Kabosune (me :3)
 - **AI Assistance:** Gemini 4 Neon
 - **Libraries:** SDL3, Dear ImGui, Jolt Physics, and `libfpv` (Betaflight SimITL)
+
+### Crown ascent
+
+Enter Pogo with P, D-pad Up or the Pogo pill. Start Crown from the Pogo Action tab, J, LB + D-pad Left or the Crown pill, including at the old summit. Practice starts on that same 48 m arch. The original trial best stays separate.
+
+Jump (Space/A) and hold Attack (RMB/Y). Steer over each gold lamp on descent. Land on the moving jade tile after three hits, jump again and light three more. Dash (E/RB) near the apex after hit six in Breach and Switchback. R, D-pad Down or Retry returns to the saved arch. Finish at 144 m. V or D-pad Left returns to range.
+
+### Prism spar
+
+From Pogo, choose Prism spar in the Pogo Action tab, press K, hold LB and press D-pad Right, or tap Crown then Spar in the same top slot. Rematch with R, D-pad Down or Again. Use V / D-pad Left or the Range button to leave.
+
+Lock with T / LB / Lock. Sidestep the orange lane, jump over the six-metre pulse or dash through contact. Jade signals 1.55 seconds of recovery with +1 damage per hit. Tap LMB / X / Combo to lunge in a three-hit sequence. A finisher or descending aerial Attack deals three damage before the bonus. Each hit taken grants one second of protection.
