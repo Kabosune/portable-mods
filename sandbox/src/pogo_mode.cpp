@@ -117,7 +117,8 @@ void PogoMode::spawn_posts(PhysicsWorld& phys) {
     }
 }
 
-void PogoMode::start_tower(bool timed) {
+void PogoMode::start_tower(bool timed, bool hard) {
+    tower.hard = hard;
     tower.active = true;
     tower.timed = timed;
     tower.started = false;
@@ -136,7 +137,9 @@ void PogoMode::start_tower(bool timed) {
 }
 
 void PogoMode::retry() {
-    feet = TowerRun::gate_pos(tower.gate);
+    tower.strikes=0;
+    tower.ferry=tower.dashed=false;
+    feet = tower.checkpoint(tower.gate);
     on_floor = true;
     tower.streak = 0;
     camera_lift = 0;
@@ -248,6 +251,12 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
     } else {
         for (auto& p : posts) {
             if (p.hp <= 0 || p.hit_this_window || hit_count >= 15) continue;
+            if (tower.active && tower.hard) {
+                Vec3 d=p.center-feet;
+                if (on_floor || state.vel[1]>0 || p.id!=tower.gate*6+tower.strikes ||
+                    (tower.strikes>=3 && !tower.ferry) || tower.strikes>=6 ||
+                    d.x*d.x+d.y*d.y>4.f) continue;
+            }
             if (in_reach(p)) {
                 p.hit_this_window = true;
                 pa_hit_t h{};
@@ -306,6 +315,11 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
     pin.target_count = target_count;
     pa_step(&params, &pin, &state, &last_out);
 
+    if (tower.active && tower.hard) {
+        if ((last_out.events & PA_EV_DASH) && tower.strikes==6) tower.dashed=true;
+        if (last_out.events & PA_EV_POGO) ++tower.strikes;
+    }
+
     // 4. Host move-and-slide (Jolt CharacterVirtual), then write the slid velocity back
     const Vec3 v = pogo_to_zup(last_out.move_vel);
     CharacterMoveResult res{};
@@ -315,7 +329,9 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
         int prior = tower.gate;
         tower.move(res.feet_pos,res.velocity,res.on_ground,dt);
         if (tower.gate != prior) note("Beacon saved");
-        if (res.feet_pos.z < TowerRun::gate_pos(tower.gate).z - 5) {
+        float cutoff=tower.checkpoint(tower.gate).z-5;
+        if (tower.hard && tower.strikes) cutoff+=3*tower.strikes+(tower.ferry ? 3 : 0);
+        if (res.feet_pos.z < cutoff) {
             retry();
             return;
         }
@@ -383,7 +399,7 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
     if (tower.active) {
         // Inward-visible sky shell, distant tiled spires and lit clerestories.
         box(feet,{180,180,180},ink);
-        for (int i=-3; i<15; ++i) {
+        for (int i=-3; i<(tower.hard ? 39 : 15); ++i) {
             float y = i*8.f;
             if (std::abs(y-feet.y)>58) continue;
             for (int side : {-1,1}) {
@@ -395,10 +411,17 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
                 box(crown-Vec3{0,0,1},{2.01f,2.01f,.09f},gold,.8f);
             }
         }
+        if (tower.hard && tower.finished()) {
+            for (int i=0;i<40;++i) {
+                float a=i*kPi/20;
+                box(tower.checkpoint(TowerRun::crown)+Vec3{5*std::cos(a),5*std::sin(a),3+2*std::cos(8*a)},
+                    {.08f,.08f,.7f},i%2 ? jade : gold,1,a);
+            }
+        }
         float shadow = -100;
         for (const auto& s : tower.shelves) {
             float r = s.radius;
-            Vec3 trim = s.gate==TowerRun::summit ? gold : jade;
+            Vec3 trim = s.gate==(tower.hard ? TowerRun::crown : TowerRun::summit) ? gold : jade;
             box(s.top-Vec3{0,0,.27f},{r,r,.27f},{.29f,.29f,.47f});
             box(s.top-Vec3{0,0,.24f},{r+.02f,r+.02f,.055f},trim,1);
             for (int j=1;j<=3;++j) {
@@ -485,6 +508,12 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
         if (tower.active) {
             bool ready = !on_floor && in_reach(p) && !p.hit_this_window;
             Vec3 light = ready ? jade : (p.id%7>=4 ? Vec3{1,.29f,.47f} : gold);
+            if (tower.hard) {
+                int next=tower.gate*6+tower.strikes;
+                if (p.id<next && p.flash<=0) continue;
+                ready = ready && p.id==next && state.vel[1]<=0;
+                light = p.id==next ? (ready ? jade : gold) : Vec3{.36f,.28f,.55f};
+            }
             b.color = p.flash>0 ? Vec3{1,1,1} : light;
             b.emissive = 1;
             b.yaw_rad = kPi/4;

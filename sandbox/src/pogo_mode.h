@@ -51,7 +51,7 @@ public:
     TowerRun tower;
     bool retry_down = false;
     float camera_lift = 0;
-    void start_tower(bool timed);
+    void start_tower(bool timed, bool hard=false);
     void retry();
     float bounce_height(float speed) const;
     bool load_tune(const char* code);

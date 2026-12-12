@@ -375,12 +375,17 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         char buf[128];
         std::snprintf(buf,sizeof(buf),"%s   /   %02d m   /   Beacon %d of 3",
                       t.finished() ? "SUMMIT" : "POGO TOWER",std::max(0,int(pg.feet.z)),t.gate);
+        if (t.hard) {
+            const char* names[]={"Needle","Drift","Breach","Switchback","CROWN WON"};
+            std::snprintf(buf,sizeof(buf),"CROWN   /   %s   /   %d m",names[t.gate],int(pg.feet.z));
+        }
         line(buf,0,IM_COL32(255,214,137,255));
         dl->AddRectFilled({x-w+10,y+lh+8},{x+w-10,y+lh+11},IM_COL32(66,58,95,255));
-        dl->AddRectFilled({x-w+10,y+lh+8},{x-w+10+(2*w-20)*std::clamp(pg.feet.z/48.f,0.f,1.f),y+lh+11},
+        dl->AddRectFilled({x-w+10,y+lh+8},{x-w+10+(2*w-20)*std::clamp(t.hard ? (pg.feet.z-48)/96 : pg.feet.z/48.f,0.f,1.f),y+lh+11},
                           IM_COL32(82,239,211,255));
         if (t.timed) std::snprintf(buf,sizeof(buf),"%.2fs   Best %.2fs   Chain %d / %d",t.elapsed,t.best,t.streak,t.longest);
         else std::snprintf(buf,sizeof(buf),"Free climb    /    Chain %d    /    Longest %d",t.streak,t.longest);
+        if (t.hard) std::snprintf(buf,sizeof(buf),"Arches %d/4    Hits %d/6    %.2fs",t.gate,t.strikes,t.elapsed);
         line(buf,lh+8,IM_COL32_WHITE);
         const char* hint = app.touch_controls_enabled ? "Jump + hold Attack  /  Pink shortcut" :
             "Space / A + hold RMB / Y    R / Down retry";
@@ -388,6 +393,13 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
             hint = "Dash toward the arch!";
         if (t.finished()) hint = "Summit reached   /   Retry to restart";
         else if (pg.last_event_timer>0 && t.started && t.streak!=3) hint = pg.last_event.c_str();
+        if (t.finished()) hint = "Crown above!   J / LB + Left / Crown";
+        if (t.hard) {
+            hint = "Jump + hold Attack   /   Follow gold";
+            if (t.strikes==3 && !t.ferry) hint="Land on the moving jade tile";
+            if (t.strikes==6) hint=t.gate>=2 && !t.dashed ? "Dash to arch!   E / RB / Dash" : "Land under the arch";
+            if (t.finished()) hint="All 24 lit!   R / Down / Retry";
+        }
         line(hint,2*lh+10,IM_COL32(133,241,221,255));
         return;
     }
@@ -3136,6 +3148,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (pg.tower.active) {
                 ImGui::SameLine();
                 if (ImGui::Button("Range")) pg.enter(app.physics,app.cam_yaw_rad);
+            }
+            if (ImGui::Button("Crown (hard)  J / LB + Left")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.start_tower(false,true);
             }
             ImGui::TextWrapped("Hold Jump and Attack. Follow gold or dash after the third pink bounce. Land at arches to save.");
             ImGui::Checkbox("Bounce camera impulse",&pg.tower.impulse);

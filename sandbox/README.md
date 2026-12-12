@@ -311,3 +311,9 @@ Click **Save Settings** in the `Sandbox` tab to write your local preferences (fu
 - **Author & Maintainer:** KaboWabo/Kabosune (me :3)
 - **AI Assistance:** Gemini 4 Neon
 - **Libraries:** SDL3, Dear ImGui, Jolt Physics, and `libfpv` (Betaflight SimITL)
+
+### Crown ascent
+
+Enter Pogo with P, D-pad Up or the Pogo pill. Start Crown from the Pogo Action tab, J, LB + D-pad Left or the Crown pill, including at the old summit. Practice starts on that same 48 m arch. The original trial best stays separate.
+
+Jump (Space/A) and hold Attack (RMB/Y). Steer over each gold lamp on descent. Land on the moving jade tile after three hits, jump again and light three more. Dash (E/RB) near the apex after hit six in Breach and Switchback. R, D-pad Down or Retry returns to the saved arch. Finish at 144 m. V or D-pad Left returns to range.

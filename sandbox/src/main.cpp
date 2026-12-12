@@ -901,13 +901,17 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
+                    if (app.pogo.active && key == SDLK_J) {
+                        app.pogo.start_tower(false,true);
+                        continue;
+                    }
                     if (app.pogo.active && (key == SDLK_V || key == SDLK_B)) {
                         if (key == SDLK_V && app.pogo.tower.active) app.pogo.enter(app.physics,app.cam_yaw_rad);
                         else app.pogo.start_tower(key == SDLK_B);
                         continue;
                     }
                     if (key == SDLK_R && app.pogo.tower.active) {
-                        if (app.pogo.tower.finished()) app.pogo.start_tower(app.pogo.tower.timed);
+                        if (app.pogo.tower.finished()) app.pogo.start_tower(app.pogo.tower.timed,app.pogo.tower.hard);
                         else app.pogo.retry();
                         continue;
                     }
@@ -1173,6 +1177,7 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 41: return st.app.pogo.feet.z;
     case 42: return st.app.pogo.tower.elapsed;
     case 43: return st.app.pogo.tower.streak;
+    case 44: return st.app.pogo.tower.active && st.app.pogo.tower.hard;
     case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
     default: return 0.0f;
     }

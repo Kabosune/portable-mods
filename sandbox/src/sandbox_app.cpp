@@ -2162,7 +2162,8 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             touch.set_hud_expanded(hud_expanded);
         }
         if (touch_out.reset_pressed) {
-            if (fpv_mode) {
+            if (pogo.active) pogo.start_tower(false,true);
+            else if (fpv_mode) {
                 fpv.reset_drone();
                 touch.reset_latched(); // Throttle back to idle after a drone reset
             } else {
@@ -2357,7 +2358,8 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
         }
         if (pogo.active && l_now && !prev_gp_dpad_left) {
-            if (pogo.tower.active) pogo.enter(physics,cam_yaw_rad);
+            if (in.gp_lb) pogo.start_tower(false,true);
+            else if (pogo.tower.active) pogo.enter(physics,cam_yaw_rad);
             else pogo.start_tower(false);
         }
         if (pogo.active && r_now && !prev_gp_dpad_right) pogo.start_tower(true);
@@ -2409,7 +2411,7 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         const bool retry = gp && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
         if ((retry && !pogo.retry_down) || (allow_touch_gameplay && touch_out.gyro_pressed)) {
             if (!pogo.tower.active || pogo.tower.finished())
-                pogo.start_tower(pogo.tower.active && pogo.tower.timed);
+                pogo.start_tower(pogo.tower.active && pogo.tower.timed,pogo.tower.active && pogo.tower.hard);
             else pogo.retry();
         }
         pogo.retry_down = retry;
