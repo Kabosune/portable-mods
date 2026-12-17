@@ -3232,7 +3232,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::TextWrapped("Export shares the preset plus these four values. Apply resets other tweaks.");
             }
             ImGui::TextWrapped("Third-person pogo-bounce action platformer feel. Attack (RMB / Y) in the air to pogo off "
-                               "targets; hold attack to bounce higher. Red posts take 3 hits, amber lanterns climb upward.");
+                               "targets. Tap once per bounce. Red posts take 3 hits, amber lanterns climb upward.");
 
             int p_idx = static_cast<int>(pg.preset);
             if (ImGui::BeginCombo("Preset##pogo", pa_preset_name(pg.preset))) {

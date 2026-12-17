@@ -258,6 +258,9 @@ void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt)
         camera_params.pitch_neutral_high_deg = -14;
     }
     pa_camera_step(&camera_params, &ci, &state);
+    // The range camera pivots at ankle height. Looking up at a close target
+    // would put the end of the isolated arena's spring arm below the floor.
+    if (spar.active) state.cam_pitch_deg=std::min(state.cam_pitch_deg,-16.f);
     if (tower.active) {
         // Look farther down the chain near the apex. Blend away on manual orbit.
         float lift = std::clamp(.6f-state.vel[1]*.045f,-.3f,1.45f);
@@ -501,7 +504,7 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
                 float a=i*kPi/14;
                 Vec3 axis{std::cos(a),std::sin(a),0};
                 float h=7.f+(i*7)%11;
-                Vec3 base=axis*(17.f+i%4);
+                Vec3 base=axis*(25.f+i%4);
                 box(base+Vec3{0,0,h-6},{1,1,h},ink,0,a);
                 box(base-axis*1.02f+Vec3{0,0,h-6},{.04f,.16f,h-.4f},ember,.8f,a);
                 for (int j=0;j<3;++j)

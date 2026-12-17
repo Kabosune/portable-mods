@@ -91,7 +91,14 @@ int main() {
         };
         advance(1,PA_BTN_LOCK_ON);
         if (!duel.state.locked || s.core.x==0) return 10;
-        advance(160,0);
+        for (int i=0;i<45;++i) {
+            advance(1,0);
+            Vec3 eye,right,up,forward;
+            float fov;
+            duel.camera(world,eye,right,up,forward,fov);
+            if (eye.z<1 || forward.z>=0) return 39;
+        }
+        advance(115,0);
         if (s.life!=4 || s.phase!=Spar::Recover || s.grace<=0) return 11;
         advance(3600,0);
         if (s.life || !s.over()) return 12;
