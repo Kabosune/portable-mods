@@ -33,6 +33,50 @@ int main() {
     anim.tick(.01f,false,false,false,false);
     if (anim.clip!=PlayerMotion::Miss || anim.hits || anim.misses!=1) return 26;
     PhysicsWorld world;
+    PogoMode foundry;
+    foundry.active=true;
+    auto run=[&](int frames,uint32_t buttons,float forward=0) {
+        while (frames--) foundry.step(world,{0,forward,buttons},1.f/60);
+    };
+    auto& keeper=foundry.spar;
+    foundry.start_spar(1);
+    run(31,0,1);
+    run(100,PA_BTN_JUMP,1);
+    if (!foundry.on_floor || foundry.feet.y<4) return 30;
+    foundry.start_spar(2);
+    run(90,0,1);
+    if (keeper.room!=2 || foundry.feet.y>0) return 31;
+    keeper.shell=0;
+    foundry.feet={0,9.5f,0};
+    foundry.on_floor=true;
+    run(1,0);
+    if (keeper.room!=3 || !foundry.shortcut) return 32;
+    keeper.phase=Spar::Recover;
+    keeper.left=2;
+    keeper.core={0,-2,1};
+    run(42,PA_BTN_COMBO);
+    if (keeper.shell!=34 || foundry.swings!=1 || keeper.charge!=1) return 33;
+    keeper.life=3;
+    keeper.charge=3;
+    run(25,PA_BTN_DIVE);
+    keeper.hurt();
+    if (keeper.focus || keeper.life!=2) return 34;
+    run(60,PA_BTN_DIVE);
+    if (keeper.life!=3 || keeper.charge) return 35;
+    foundry.start_spar(3);
+    run(3600,0);
+    if (keeper.life) return 36;
+    foundry.start_spar(3);
+    run(1,PA_BTN_LOCK_ON);
+    for (int i=0;i<5400 && !keeper.over();++i) {
+        bool dodge=(keeper.phase==Spar::Aim || keeper.phase==Spar::Charge || keeper.phase==Spar::Mark) && keeper.left<.055f;
+        run(1,dodge ? PA_BTN_DASH : i%21==0 ? PA_BTN_COMBO : 0,
+            Spar::distance(foundry.feet-keeper.core)>1.6f ? 1.f : 0.f);
+    }
+    printf("Keeper %d HP, life %d\n",keeper.shell,keeper.life);
+    if (!foundry.medal || keeper.shell || !keeper.life) return 37;
+    foundry.start_spar(3);
+    if (keeper.shell!=36 || keeper.life!=5 || keeper.charge || foundry.swings) return 38;
     for (int preset=0;preset<2;++preset) {
         PogoMode duel;
         duel.active=true;
@@ -71,17 +115,19 @@ int main() {
         pulse.tick({},false,.016f);
         pulse.tick({},false,.016f);
         if (pulse.life!=4 || pulse.grace<=0) return 19;
-        // Approach with lock, then chain actual combo edges to victory.
+        // Approach with lock, then use separate slash presses to victory.
         advance(1,PA_BTN_LOCK_ON);
         for (int frame=0;frame<1800 && !s.over();++frame)
-            advance(1,frame%16==0 ? PA_BTN_COMBO : 0,Spar::distance(duel.feet-s.core)>2 ? 1.f : 0.f);
+            advance(1,frame%22==0 ? PA_BTN_COMBO : 0,Spar::distance(duel.feet-s.core)>2 ? 1.f : 0.f);
         printf("%s Prism life %d shell %d\n",pa_preset_name(duel.preset),s.life,s.shell);
         if (s.shell || !s.life) return 16;
         duel.start_spar();
         s.phase=Spar::Recover;
         s.left=2;
         s.core={0,-2,1};
-        advance(90,PA_BTN_JUMP|PA_BTN_ATTACK);
+        duel.on_floor=false;
+        duel.feet.z=2;
+        advance(90,PA_BTN_ATTACK);
         if (duel.pogo_total==0 || s.shell!=14) return 17;
     }
     for (int preset=0;preset<2;++preset) {
@@ -108,7 +154,8 @@ int main() {
                  pg.posts[t.gate*6+t.strikes].center);
             Vec3 d=target-pg.feet;
             PogoFrameInput in;
-            in.held=PA_BTN_ATTACK|PA_BTN_JUMP;
+            in.held=PA_BTN_JUMP;
+            if (!pg.on_floor && pg.state.vel[1]<=0 && d.z>=-3.1f && Spar::distance(d)<2.1f) in.held|=PA_BTN_ATTACK;
             in.move_x=std::clamp(d.x*.42f,-.85f,.85f);
             in.move_y=std::clamp(d.y*.45f,0.f,1.f);
             if (t.gate>=2 && t.strikes==6 && !t.dashed && pg.state.vel[1]<4)
@@ -148,7 +195,7 @@ int main() {
         int pause = 0;
         for (int frame=0; frame<1800 && !t.finished(); ++frame) {
             PogoFrameInput input;
-            input.held = PA_BTN_ATTACK | (pg.on_floor && (frame%2==0) ? 0 : PA_BTN_JUMP);
+            input.held = (!pg.on_floor && pg.state.vel[1]<=0 && std::any_of(pg.posts.begin(),pg.posts.end(),[&](const auto& post){return pg.in_reach(post);}) ? PA_BTN_ATTACK : 0) | (pg.on_floor && (frame%2==0) ? 0 : PA_BTN_JUMP);
             float side = (t.gate==1 ? -1.f : 1.f)*(fast ? -1 : 1);
             float y = pg.feet.y-TowerRun::gate_pos(t.gate).y;
             float target = y < 20 ? 4*side : 0;

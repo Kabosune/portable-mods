@@ -2415,14 +2415,23 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
         }
         const bool retry = gp && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
         if ((retry && !pogo.retry_down) || (allow_touch_gameplay && touch_out.gyro_pressed)) {
-            if (pogo.spar.active) pogo.start_spar();
+            if (pogo.spar.active) pogo.start_spar(pogo.spar.room);
             else if (!pogo.tower.active || pogo.tower.finished())
                 pogo.start_tower(pogo.tower.active && pogo.tower.timed,pogo.tower.active && pogo.tower.hard);
             else pogo.retry();
         }
         pogo.retry_down = retry;
         int previous = pogo.pogo_total;
+        auto before=pogo.spar;
+        int swings=pogo.swings;
         pogo.step(physics, pin, dt);
+        if (pogo.spar.active && before.life!=pogo.spar.life)
+            weapon_audio.trigger_headshot_confirm(before.life>pogo.spar.life ? .13f : .94f);
+        else if (pogo.spar.active && before.shell!=pogo.spar.shell)
+            weapon_audio.trigger_headshot_confirm(pogo.spar.shell ? .54f : 1.f);
+        else if (pogo.spar.active && before.phase!=pogo.spar.phase && pogo.spar.phase!=Spar::Orbit)
+            weapon_audio.trigger_headshot_confirm(pogo.spar.phase==Spar::Recover ? .72f : .21f);
+        else if (swings!=pogo.swings) weapon_audio.trigger_headshot_confirm(.29f);
         if (pogo.tower.active && previous != pogo.pogo_total) {
             constexpr float notes[] = {.25f,.281f,.315f,.375f,.42f,.5f,.562f,.63f};
             weapon_audio.trigger_headshot_confirm(notes[std::clamp(pogo.tower.streak-1,0,7)]);

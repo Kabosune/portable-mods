@@ -375,16 +375,25 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         char buf[128];
         if (pg.spar.active) {
             const auto& s=pg.spar;
-            const char* moves[]={"Orbit  /  T or LB to lock","CHARGE  /  Sidestep","Rush!",
-                                 "PULSE  /  Jump","Pulse!","OPEN  /  Strike for +1"};
-            std::snprintf(buf,sizeof(buf),"YOU %d/5    /    PRISM %d/18   %s",s.life,s.shell,st.locked ? "LOCK" : "");
+            const char* names[]={"PRISM","CINDER LOCK","TIDE MILL","BELLKEEPER I","BELLKEEPER II"};
+            const char* moves[]={"T / LB lock   |   Air RMB / Y to pogo","LANE   /   Dodge sideways","RUSH",
+                                 "RING   /   Jump then downstrike","PULSE","OPEN   /   Slash now!",
+                                 "TOLL   /   Dash out of the circle","IMPACT"};
+            std::snprintf(buf,sizeof(buf),"HP %d/5    %s  %d/%d    Focus %d/6",s.life,names[s.fierce()?4:s.room],s.shell,s.capacity,s.charge);
             line(buf,0,s.grace>0 ? IM_COL32(255,106,79,255) : IM_COL32_WHITE);
-            line(!s.life ? "DEFEAT" : !s.shell ? "VICTORY" : moves[s.phase],lh+4,
+            const char* hint=moves[s.phase];
+            if (s.workshop() && pg.feet.y<1) hint=s.room==1 ?
+                (pg.shortcut ? "Gold lift left to keeper  /  Jump ahead" : "Run to lip, then hold Space + W") :
+                "Cross via the jade ferry  /  Jump the ring";
+            if (!s.shell) hint=s.workshop() ? "Checkpoint ahead  /  Enter the jade gate" :
+                s.room==3 ? "VICTORY   /   Gilded crest earned" : "VICTORY";
+            line(!s.life ? "DEFEAT" : hint,lh+4,
                  s.phase==Spar::Recover ? IM_COL32(86,246,214,255) : IM_COL32(255,188,98,255));
             if (s.over()) line("Rematch   R / Down / Again",2*lh+8,IM_COL32_WHITE);
             else {
-                std::snprintf(buf,sizeof(buf),"%.1fs   /   %s",s.left,s.flash>0 ? "HIT!" :
-                    s.grace>0 ? "Shielded" : "Combo or bounce");
+                std::snprintf(buf,sizeof(buf),"%.1fs   /   %s",std::max(0.f,s.left),
+                    s.focus>0 ? "Healing... stay still" : s.flash>0 ? "Contact!" :
+                    s.grace>0 ? "Shielded" : "3 hits + hold Q / LT still to heal");
                 line(buf,2*lh+8,IM_COL32_WHITE);
             }
             return;
@@ -403,14 +412,14 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         else std::snprintf(buf,sizeof(buf),"Free climb    /    Chain %d    /    Longest %d",t.streak,t.longest);
         if (t.hard) std::snprintf(buf,sizeof(buf),"Arches %d/4    Hits %d/6    %.2fs",t.gate,t.strikes,t.elapsed);
         line(buf,lh+8,IM_COL32_WHITE);
-        const char* hint = app.touch_controls_enabled ? "Jump + hold Attack  /  Pink shortcut" :
-            "Space / A + hold RMB / Y    R / Down retry";
+        const char* hint = app.touch_controls_enabled ? "Jump + tap Attack  /  Pink shortcut" :
+            "Space / A + tap RMB / Y    R / Down retry";
         if (t.streak==3 && t.burst.x*(t.gate==1 ? -1 : 1)<0)
             hint = "Dash toward the arch!";
         if (pg.last_event_timer>0 && t.started && t.streak!=3) hint = pg.last_event.c_str();
         if (t.finished()) hint = "J / LB+Left / Crown to climb higher";
         if (t.hard) {
-            hint = "Jump + hold Attack   /   Follow gold";
+            hint = "Jump + tap Attack   /   Follow gold";
             if (t.strikes==3 && !t.ferry) hint="Land on the moving jade tile";
             if (t.strikes==6) hint=t.gate>=2 && !t.dashed ? "Dash to arch!   E / RB / Dash" : "Land under the arch";
             if (t.finished()) hint="All 24 lit!   R / Down / Retry";
@@ -426,19 +435,19 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         const float y = app.touch.top_pills_bottom_y() + 4.0f;
         dl->AddText(ImVec2(x, y), IM_COL32_WHITE, status);
         if (app.hud_expanded) {
-            std::snprintf(status, sizeof(status), "%.1f m/s   Vy %.1f   Combo %d", hs, st.vel[1], st.combo_count);
+            std::snprintf(status, sizeof(status), "%.1f m/s   Vy %.1f   Swings %d", hs, st.vel[1], pg.swings);
             dl->AddText(ImVec2(x, y + lh), IM_COL32_WHITE, status);
         }
         return;
     }
 
     char line1[200], line2[220], line3[200];
-    std::snprintf(line1, sizeof(line1), "POGO %s %.0f FPS | V/Left Tower | B/Right Race | J/LB+Left Crown | K/LB+Right Spar | P FPS",
+    std::snprintf(line1, sizeof(line1), "POGO %s %.0f FPS | V/Left Tower | B/Right Race | J/LB+Left Crown | K Spar | N Foundry | M Keeper | P FPS",
                   pa_preset_name(pg.preset), app.fps_smoothed);
     std::snprintf(line2, sizeof(line2),
-                  "WASD move | Space jump | Shift sprint | E dash | Q dive | RMB attack/pogo | LMB combo | T/Ctrl lock");
+                  "WASD move | Space jump | Shift sprint | E dash | Q dive | RMB attack/pogo | LMB slash | T/Ctrl lock");
     std::snprintf(line3, sizeof(line3),
-                  "Pad: D-up mode | A jump | RT sprint | RB dash | LT dive | Y attack/pogo | X combo | LB lock");
+                  "Pad: D-up mode | A jump | RT sprint | RB dash | LT dive | Y attack/pogo | X slash | LB lock");
     const int lines = app.hud_expanded ? 3 : 1;
     float box_w = ImGui::CalcTextSize(line1).x;
     if (lines > 1) box_w = std::max({box_w, ImGui::CalcTextSize(line2).x, ImGui::CalcTextSize(line3).x});
@@ -462,8 +471,7 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     std::snprintf(r[n++], sizeof(r[0]), "%s%s%s%s", pg.on_floor ? "GROUND" : "AIR",
                   st.dashing ? "  DASH" : "", st.pogo_boosting ? "  POGO-RISE" : "", st.dive_locked ? "  dive-lock" : "");
     std::snprintf(r[n++], sizeof(r[0]), "Pogos %d   Hits %d   Peak %.1f m", pg.pogo_total, pg.hit_total, pg.peak_height);
-    std::snprintf(r[n++], sizeof(r[0]), "Combo %d/%d   cooldown %.2f s", st.combo_count, pg.params.combo_hits,
-                  std::max(0.0f, st.combo_cooldown_timer));
+    std::snprintf(r[n++], sizeof(r[0]), "Slash recovery %.2f s",pg.recovery);
     std::snprintf(r[n++], sizeof(r[0]), "Burst cd %.2f   Stall cd %.2f", std::max(0.0f, st.sprint_burst_timer),
                   std::max(0.0f, st.sprint_stall_timer));
     std::snprintf(r[n++], sizeof(r[0]), "Time scale %.2f   Hit-stops %d", pg.time_scale, pg.hitstop_total);
@@ -3151,6 +3159,25 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 if (ImGui::Button("Respawn Targets")) pg.spawn_posts(app.physics);
             }
+            ImGui::SeparatorText("Travel / fresh start");
+            if (ImGui::Button("Range start")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.enter(app.physics,app.cam_yaw_rad);
+            }
+            if (ImGui::Button("Bellfoundry  N")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.start_spar(1);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Tide Mill")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.start_spar(2);
+            }
+            if (ImGui::Button("Bellkeeper  M")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.start_spar(3);
+            }
+            ImGui::TextWrapped("LMB / X slash. Air RMB / Y pogo. E / RB evade. Stand still and hold Q / LT to heal. Break bronze guards, then enter the green arch.");
             if (ImGui::Button("Free climb")) {
                 if (!pg.active) app.toggle_pogo_mode();
                 pg.start_tower(false);
@@ -3162,7 +3189,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             if (pg.tower.active) {
                 ImGui::SameLine();
-                if (ImGui::Button("Range")) pg.enter(app.physics,app.cam_yaw_rad);
+                ImGui::TextDisabled("R to retry");
             }
             if (ImGui::Button("Crown (hard)  J / LB + Left")) {
                 if (!pg.active) app.toggle_pogo_mode();
@@ -3172,7 +3199,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 if (!pg.active) app.toggle_pogo_mode();
                 pg.start_spar();
             }
-            ImGui::TextWrapped("Hold Jump and Attack. Follow gold or dash after the third pink bounce. Land at arches to save.");
+            ImGui::TextWrapped("Hold Jump and tap Attack on descent. Follow gold or dash after the third pink bounce. Land at arches to save.");
             ImGui::Checkbox("Bounce camera impulse",&pg.tower.impulse);
             if (ImGui::CollapsingHeader("Tower tuning & sharing")) {
                 auto& p = pg.params;
@@ -3231,6 +3258,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     {"No-stick dash braked by friction", "A dash with no move input loses speed to ground friction (120) every tick: ~3.3 m. Off: full distance."},
                 };
                 for (int i = 0; i < PogoMode::kQuirkCount; ++i) {
+                    if (i==3 || i==4) continue; // Legacy double bounce and combo are disabled.
                     int* f = pg.quirk_field(i);
                     bool on = *f != 0;
                     if (ImGui::Checkbox(kQuirks[i][0], &on)) {

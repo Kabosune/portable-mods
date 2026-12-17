@@ -52,7 +52,10 @@ public:
     TowerRun tower;
     PlayerMotion motion;
     Spar spar;
-    void start_spar();
+    void start_spar(int room=0);
+    bool shortcut=false, medal=false, down=false;
+    float recovery=0, swing_yaw=0;
+    int swings=0;
     bool retry_down = false;
     float camera_lift = 0;
     void start_tower(bool timed, bool hard=false);
@@ -77,10 +80,8 @@ public:
     // Telemetry
     int         pogo_total     = 0;
     int         hit_total      = 0;
-    int         combo_last     = 0;
     int         hitstop_total  = 0;
     float       slash_timer    = 0.0f;
-    float       combo_timer_fx = 0.0f;
     float       pogo_fx        = 0.0f;
     bool        use_model      = false; // host loaded the player model: skip the box actor
     float       peak_height    = 0.0f; // above the entry floor

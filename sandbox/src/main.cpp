@@ -901,6 +901,10 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
+                    if (app.pogo.active && (key==SDLK_N || key==SDLK_M)) {
+                        app.pogo.start_spar(key==SDLK_N ? 1 : 3);
+                        continue;
+                    }
                     if (app.pogo.active && key == SDLK_K) {
                         app.pogo.start_spar();
                         continue;
@@ -915,7 +919,7 @@ struct MainLoopState {
                         continue;
                     }
                     if (key == SDLK_R && app.pogo.tower.active) {
-                        if (app.pogo.spar.active) app.pogo.start_spar();
+                        if (app.pogo.spar.active) app.pogo.start_spar(app.pogo.spar.room);
                         else if (app.pogo.tower.finished()) app.pogo.start_tower(app.pogo.tower.timed,app.pogo.tower.hard);
                         else app.pogo.retry();
                         continue;
@@ -1190,6 +1194,11 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 49: return st.app.pogo.motion.hits;
     case 50: return st.app.pogo.motion.misses;
     case 51: return st.app.pogo.motion.time;
+    case 52: return st.app.pogo.spar.room;
+    case 53: return st.app.pogo.swings;
+    case 54: return st.app.pogo.feet.y;
+    case 55: return st.app.pogo.spar.phase;
+    case 56: return st.app.pogo.spar.charge;
     case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
     default: return 0.0f;
     }
