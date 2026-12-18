@@ -2,6 +2,12 @@
 #include "player_rig.h"
 #include <cstdio>
 using namespace sb;
+// Route waypoints are world-space, but the player's stick rotates with the view.
+static void steer(const PogoMode& pg, PogoFrameInput& in) {
+    float a=pg.fps_yaw_rad(), x=in.move_x, y=in.move_y;
+    in.move_x=x*std::cos(a)+y*std::sin(a);
+    in.move_y=y*std::cos(a)-x*std::sin(a);
+}
 int main() {
     PlayerRig rig;
     if (!rig.load()) return 22;
@@ -33,6 +39,45 @@ int main() {
     anim.tick(.01f,false,false,false,false);
     if (anim.clip!=PlayerMotion::Miss || anim.hits || anim.misses!=1) return 26;
     PhysicsWorld world;
+    // Recorded at 60 Hz in Prism on 477a0f9, including 20 ticks of forward input.
+    struct Arc { int held, ticks; float peak, y; };
+    for (Arc arc : {Arc{1,52,3.40556f,-.706f},Arc{12,67,5.89444f,-.12183f},Arc{60,89,8.95f,.171f}}) {
+        PogoMode pg;
+        pg.active=true;
+        pg.start_spar();
+        float peak=0;
+        for (int i=0;i<arc.ticks;++i) {
+            PogoFrameInput in{0,i<20 ? 1.f : 0.f};
+            if (i<arc.held) in.held=PA_BTN_JUMP;
+            pg.step(world,in,1.f/60);
+            peak=std::max(peak,pg.feet.z);
+            if (pg.on_floor!=(i+1==arc.ticks)) return 40;
+        }
+        if (std::abs(peak-arc.peak)>.001f || std::abs(pg.feet.y-arc.y)>.001f) return 41;
+    }
+    {
+        PogoMode pg;
+        pg.active=true;
+        pg.start_spar();
+        pg.step(world,{0,0,PA_BTN_JUMP},1.f/120);
+        pg.step(world,{},1.f/120);
+        float peak=0;
+        for (int i=0;i<51;++i) {
+            pg.step(world,{},1.f/60);
+            peak=std::max(peak,pg.feet.z);
+        }
+        if (!pg.on_floor || std::abs(peak-3.40556f)>.001f) return 42;
+        pg.start_spar();
+        for (int i=0;i<30;++i) pg.step(world,{1,0},1.f/60);
+        float yaw=pg.state.cam_yaw_deg;
+        if (yaw>=-2) return 43;
+        pg.step(world,{-1,0,0,0,0,-20,0},1.f/60);
+        float manual=pg.state.cam_yaw_deg;
+        for (int i=0;i<10;++i) pg.step(world,{-1,0},1.f/60);
+        if (manual<=yaw || pg.state.cam_yaw_deg!=manual) return 44;
+        for (int i=0;i<40;++i) pg.step(world,{-1,0},1.f/60);
+        if (pg.state.cam_yaw_deg<=manual) return 45;
+    }
     PogoMode foundry;
     foundry.active=true;
     auto run=[&](int frames,uint32_t buttons,float forward=0) {
@@ -170,6 +215,7 @@ int main() {
             if (pause>0) { --pause; in={}; }
             bool ground=pg.on_floor;
             int old=t.strikes;
+            steer(pg,in);
             pg.step(world,in,1.f/60);
             if (!ground && pg.on_floor) pause=12;
             if (t.strikes>old && (pg.motion.hits!=unsigned(pg.hit_total) ||
@@ -214,6 +260,7 @@ int main() {
                 --pause;
             }
             int gate = t.gate;
+            steer(pg,input);
             pg.step(world,input,1.f/60);
             if (t.gate!=gate) pause=12;
             // Catch a miss before automatic checkpoint recovery can hide it.

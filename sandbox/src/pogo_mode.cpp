@@ -7,6 +7,27 @@
 
 namespace sb {
 
+namespace {
+constexpr Vec3 mist{.66f,.84f,1}, mint{.17f,1,.88f}, amber{1,.64f,.16f}, scarlet{1,.15f,.09f};
+}
+
+void PogoMode::burst(Vec3 origin, Vec3 color, int count, float spread, float rise, float duration) {
+    for (int i=0;i<count;++i) {
+        float angle=(next_spark_%360)*2.4f;
+        float speed=spread*(.7f+.1f*(i%5));
+        Vec3 v{speed*std::cos(angle),speed*std::sin(angle),rise*(.8f+.2f*(i%3))};
+        Spark& s=sparks_[next_spark_++ % std::size(sparks_)];
+        s={origin+Vec3{0,0,.08f},v,color,duration,duration,rise>3 ? 3.f : 1.f};
+    }
+}
+
+void PogoMode::reset_effects() {
+    lead_={};
+    trail_delay_=0;
+    for (auto& s:sparks_) s.life=0;
+    burst(feet,mint,12,1.6f,4,.46f);
+}
+
 void PogoMode::set_preset(pa_preset_id_t p) {
     preset = (p >= 0 && p < PA_PRESET_COUNT) ? p : PA_PRESET_PROTOTYPE;
     pa_preset_defaults(preset, &params);
@@ -71,6 +92,7 @@ void PogoMode::enter(PhysicsWorld& phys, float fps_yaw_rad) {
     tower.active = false;
     const CharacterMoveResult cr = phys.query_character_state();
     feet     = cr.feet_pos;
+    reset_effects();
     on_floor = cr.on_ground;
     // Core camera yaw (deg) matches the sandbox FPS yaw convention; face along the view.
     const float yaw_deg = fps_yaw_rad * kRadToDeg;
@@ -172,7 +194,6 @@ void PogoMode::start_spar(int room) {
     accum_=0;
     swings=hit_total=pogo_total=0;
     retry();
-    feet={0,spar.workshop() ? -8.f : -4.f,0};
     note("Lock on and dodge");
 }
 
@@ -184,7 +205,8 @@ void PogoMode::retry() {
     motion.time=0;
     tower.strikes=0;
     tower.ferry=tower.dashed=false;
-    feet = tower.checkpoint(tower.gate);
+    feet = spar.active ? Vec3{0,spar.workshop() ? -8.f : -4.f,0} : tower.checkpoint(tower.gate);
+    reset_effects();
     on_floor = true;
     tower.streak = 0;
     camera_lift = 0;
@@ -233,6 +255,11 @@ void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt)
     // Hit-stop runs on real time; the engine time scale drives the physics clock and camera
     time_scale = pa_hitstop_update(&params, &state, real_dt);
     const float scaled_dt = real_dt * time_scale;
+    for (auto& s:sparks_) if (s.life>0) {
+        s.life-=scaled_dt;
+        s.pos=s.pos+s.velocity*scaled_dt;
+        s.velocity.z-=9*scaled_dt;
+    }
 
     const float fixed_dt = 1.0f / static_cast<float>(std::clamp(tick_hz, 30, 240));
     accum_ = std::min(accum_ + scaled_dt, fixed_dt * 8.0f);
@@ -253,11 +280,16 @@ void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt)
     pogo_to_yup(feet, ci.pos);
     auto camera_params = params;
     if (tower.active) {
-        camera_params.turn_max = 0;
         camera_params.pitch_neutral_low_deg = -24;
         camera_params.pitch_neutral_high_deg = -14;
     }
     pa_camera_step(&camera_params, &ci, &state);
+    // Lead in world space so reversing or releasing the stick doesn't snap the frame.
+    Vec3 target{state.vel[0],-state.vel[2],0};
+    target=target*std::min(.11f,1.35f/std::max(.01f,length(target)));
+    if (state.locked || state.manual_timer>0 || state.dashing) target={};
+    if (state.locked) state.turn_speed=0;
+    lead_=lead_+(target-lead_)*(1-std::exp(-7*scaled_dt));
     // The range camera pivots at ankle height. Looking up at a close target
     // would put the end of the isolated arena's spring arm below the floor.
     if (spar.active) state.cam_pitch_deg=std::min(state.cam_pitch_deg,-16.f);
@@ -265,7 +297,7 @@ void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt)
         // Look farther down the chain near the apex. Blend away on manual orbit.
         float lift = std::clamp(.6f-state.vel[1]*.045f,-.3f,1.45f);
         if (state.locked || state.manual_timer>0) lift = 0;
-        camera_lift += (lift-camera_lift)*std::min(1.f,real_dt*6);
+        camera_lift += (lift-camera_lift)*(1-std::exp(-6*scaled_dt));
     }
 
     // Visual timers and target respawn (real time)
@@ -283,14 +315,23 @@ void PogoMode::step(PhysicsWorld& phys, const PogoFrameInput& in, float real_dt)
 }
 
 void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& in) {
+    const bool grounded=on_floor;
+    const float impact=-state.vel[1];
     if (tower.active && tower.finished()) return;
     if (spar.active) {
         if (spar.over()) return;
+        int life=spar.life;
+        auto phase=spar.phase;
         spar.tick(feet,state.dashing,dt);
         spar.channel(on_floor && !state.dashing && (in.held&PA_BTN_DIVE) &&
                      !(in.held&(PA_BTN_ATTACK|PA_BTN_COMBO|PA_BTN_DASH|PA_BTN_JUMP)) &&
                      std::hypot(in.move_x,in.move_y)<.1f,dt);
         posts.front().center=spar.core;
+        if (life!=spar.life)
+            burst(feet+Vec3{0,0,.6f},life<spar.life ? mint : scarlet,
+                  spar.life ? 10 : 24,life<spar.life ? 1.f : 4.f,4,spar.life ? .34f : .68f);
+        if (phase!=spar.phase && (spar.phase==Spar::Aim || spar.phase==Spar::Charge || spar.phase==Spar::Mark))
+            burst(spar.phase==Spar::Mark ? spar.mark : spar.core,amber,8,2,4,.28f);
         if (spar.over()) return;
     }
     // Latch direction for the entire swing, including hit-stop.
@@ -335,6 +376,7 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
                     if (p.hp <= 0) p.respawn = 3.0f;
                 }
                 p.flash = 0.12f;
+                burst(p.center,amber,8,4,2,.26f);
                 hit_total++;
                 if (down) { world_hit_window_=true; break; }
             }
@@ -372,7 +414,11 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
     pin.dt       = dt;
     pin.move[0]  = in.move_x;
     pin.move[1]  = in.move_y;
-    pin.held     = in.held | (state.pogo_boosting || (down && hit_count) ? PA_BTN_ATTACK : 0);
+    pin.held     = in.held;
+    if (down && (in.held & PA_BTN_COMBO)) pin.held |= PA_BTN_ATTACK;
+    // Tower routes use held jump with separate, single-tap strikes.
+    if (tower.active && !spar.active && (in.held & PA_BTN_JUMP) && state.pogo_boosting)
+        pin.held |= PA_BTN_ATTACK;
     pin.pressed  = latch_pressed_ & ~(PA_BTN_ATTACK|PA_BTN_COMBO);
     pin.released = latch_released_;
     latch_pressed_ = latch_released_ = 0;
@@ -386,6 +432,9 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
     rules.quirk_pogo_double_on_damage=0;
     if (!down && hit_count) pin.hit_count=0;
     pa_step(&rules, &pin, &state, &last_out);
+    // A tap entirely between ticks releases on the first rising tick.
+    if ((last_out.events & PA_EV_JUMP) && !(pin.held & PA_BTN_JUMP))
+        latch_released_ |= PA_BTN_JUMP;
     if (!down && hit_count) last_out.events|=PA_EV_HIT_CONFIRM;
     if (slash) last_out.events|=PA_EV_ATTACK;
 
@@ -398,8 +447,10 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
     const Vec3 v = pogo_to_zup(last_out.move_vel);
     CharacterMoveResult res{};
     if (spar.active) {
-        if (last_out.events & PA_EV_HIT_CONFIRM)
+        if (last_out.events & PA_EV_HIT_CONFIRM) {
             spar.strike(last_out.events & PA_EV_POGO ? 3 : 1);
+            if (!spar.shell) burst(spar.core,amber,20,5,4,.56f);
+        }
         if (spar.room==3 && !spar.shell) medal=true;
         res.velocity=v;
         res.feet_pos=feet+v*dt;
@@ -450,6 +501,23 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
 
     // 5. Events -> visuals / telemetry
     const uint32_t ev = last_out.events;
+    if (ev & PA_EV_JUMP) burst(feet-v*dt,mist,7,2,.9f,.2f);
+    if (!grounded && on_floor && impact>2) burst(feet,mist,9,3,1.4f,.29f);
+    if ((ev & PA_EV_POGO) && (!tower.active || spar.active)) burst(feet,mint,12,4,2,.32f);
+    if (ev & (PA_EV_DASH|PA_EV_SPRINT_BURST|PA_EV_AIR_STALL)) burst(feet,mint,7,2,4,.24f);
+    trail_delay_-=dt;
+    if (trail_delay_<=0) {
+        if (state.dashing) {
+            burst(feet+Vec3{0,0,.55f},mint,3,1,4,.18f);
+            trail_delay_=.025f;
+        } else if (!on_floor && v.z < -9) {
+            burst(feet+Vec3{0,0,1},mist,2,2,4,.14f);
+            trail_delay_=.07f;
+        } else if (on_floor && std::hypot(v.x,v.y)>3) {
+            burst(feet,mist,3,1.3f,1.2f,.21f);
+            trail_delay_=.13f;
+        }
+    }
     // Consume one confirmed contact per physics tick, even under the double-pogo quirk.
     // Anticipate the apex by a few frames so Dive reaches its strike pose on descent.
     bool request=(ev & PA_EV_DIVE) || (down && state.attack_timer>0);
@@ -492,6 +560,10 @@ void PogoMode::append_render_boxes(std::vector<RenderBox>& out) const {
     auto box = [&](Vec3 pos, Vec3 size, Vec3 color, float light=0, float angle=0) {
         out.push_back({pos,size,angle,color,light});
     };
+    for (const auto& s:sparks_) if (s.life>0) {
+        float r=.055f*s.life/s.duration;
+        box(s.pos,{r,r,r*s.stretch},s.color,.85f,s.life*8);
+    }
     if (spar.active) {
         Vec3 hot{1,.18f,.09f}, cold{.22f,.55f,1};
         if (spar.room) {
@@ -735,7 +807,7 @@ void PogoMode::camera(const PhysicsWorld& phys, Vec3& eye, Vec3& right, Vec3& up
     pogo_to_yup(feet, pos_y);
     pa_camera_pose(&params, &state, pos_y, pivot_y, cam_y, fwd_y);
     const Vec3 pivot = pogo_to_zup(pivot_y);
-    Vec3 cam = pogo_to_zup(cam_y);
+    Vec3 cam = pogo_to_zup(cam_y)+lead_;
 
     // Spring-arm collision: pull the camera in front of the first world hit
     const Vec3 arm = cam - pivot;

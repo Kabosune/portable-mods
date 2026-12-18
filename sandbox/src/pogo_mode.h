@@ -128,6 +128,16 @@ public:
     }
 
 private:
+    struct Spark {
+        Vec3 pos, velocity, color;
+        float life, duration, stretch;
+    };
+    Spark sparks_[48]{};
+    unsigned next_spark_=0;
+    float trail_delay_=0;
+    Vec3 lead_{};
+    void burst(Vec3 origin, Vec3 color, int count, float spread, float rise, float duration);
+    void reset_effects();
     uint32_t prev_held_       = 0;
     uint32_t latch_pressed_   = 0;
     uint32_t latch_released_  = 0;
