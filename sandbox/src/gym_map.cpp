@@ -129,8 +129,11 @@ GymMap GymMap::build() {
     m.add_box({15.0f, -5.0f, -0.5f}, {105.0f, 105.0f, 0.5f}, floor_col, 1.0f);
 
     // Subtle perimeter low curb walls so player/drone have clear arena boundaries
+    // North perimeter splits cleanly around X in [-60, -36] to open a 24m portal into the Apex Movement Playground.
     const Vec3 wall_col{0.34f, 0.37f, 0.42f};
-    m.add_box({ 15.0f,  100.0f, 4.0f}, {105.0f, 0.5f, 4.0f}, wall_col, 0.5f);
+    m.add_box({-75.0f,  100.0f, 4.0f}, { 15.0f, 0.5f, 4.0f}, wall_col, 0.5f);
+    m.add_box({ 42.0f,  100.0f, 4.0f}, { 78.0f, 0.5f, 4.0f}, wall_col, 0.5f);
+    m.add_box({-48.0f,  100.0f, 7.6f}, { 12.5f, 0.5f, 0.4f}, {0.14f, 0.84f, 0.94f}, 0.0f);
     m.add_box({ 15.0f, -110.0f, 4.0f}, {105.0f, 0.5f, 4.0f}, wall_col, 0.5f);
     m.add_box({-90.0f,   -5.0f, 4.0f}, {  0.5f, 105.0f, 4.0f}, wall_col, 0.5f);
     m.add_box({120.0f,   -5.0f, 4.0f}, {  0.5f, 105.0f, 4.0f}, wall_col, 0.5f);
@@ -449,6 +452,432 @@ GymMap GymMap::build() {
         gym.duel_arena.bot_spawn_yaw    = 0.0f;
     }
 
+    // -----------------------------------------------------------------------
+    // 7. Dedicated Apex Movement Playground (X: -130 .. +110, Y: +100 .. +250)
+    //    Strictly disjoint north of all existing wings (Aiming Range ends at Y=76.5).
+    //    6 interactive zones calibrated to C11 Apex physics:
+    //      max_rise = 3.0m, superglide = 13 m/s + 4 m/s Z, grapple max_length = 21.6m
+    // -----------------------------------------------------------------------
+    {
+        ApexPlaygroundLayout& ap = gym.apex_playground;
+        ap.min_x = -130.0f;
+        ap.max_x =  110.0f;
+        ap.min_y =  100.0f;
+        ap.max_y =  250.0f;
+
+        // Aesthetic palette: dark slate procedural grid decks + crisp color-coded accents
+        const Vec3 slate_deck{0.24f, 0.27f, 0.33f};
+        const Vec3 slate_wall{0.20f, 0.23f, 0.29f};
+        const Vec3 block_body{0.33f, 0.37f, 0.44f};
+        const Vec3 dark_pillar{0.26f, 0.30f, 0.37f};
+        const Vec3 cyan_grapple{0.14f, 0.84f, 0.94f};
+        const Vec3 amber_ledge{0.96f, 0.56f, 0.16f};
+        const Vec3 lime_pad{0.26f, 0.86f, 0.38f};
+        const Vec3 coral_wall{0.94f, 0.32f, 0.36f};
+        const Vec3 gold_mark{0.96f, 0.80f, 0.20f};
+        const Vec3 ramp_blue{0.24f, 0.66f, 0.88f};
+        const Vec3 ramp_teal{0.18f, 0.78f, 0.68f};
+
+        // Helper: flat-top block with flush high-contrast cap (exact top Z = z0 + h, zero lip snag)
+        auto add_capped_block = [&](float cx, float cy, float z0, float hx, float hy, float h,
+                                    Vec3 body_col, Vec3 cap_col, float cap_t = 0.10f) {
+            const float ct = std::min(cap_t, h * 0.35f);
+            const float bh = h - ct;
+            if (bh > 1e-4f) {
+                m.add_box({cx, cy, z0 + bh * 0.5f}, {hx, hy, bh * 0.5f}, body_col, 1.0f);
+            }
+            m.add_box({cx, cy, z0 + bh + ct * 0.5f}, {hx, hy, ct * 0.5f}, cap_col, 1.0f);
+        };
+
+        // Contiguous North Expansion Floor (top at exact Z = 0.0, X: [-130, +110], Y: [+100, +250])
+        m.add_box({-10.0f, 175.0f, -0.5f}, {120.0f, 75.0f, 0.5f}, slate_deck, 1.0f);
+
+        // Playground Perimeter Walls (6 m tall, plus SW connector matching main wall at Y=100)
+        m.add_box({ -10.0f, 250.0f, 3.0f}, {120.5f,  0.5f, 3.0f}, slate_wall, 0.5f);
+        m.add_box({-130.0f, 175.0f, 3.0f}, {  0.5f, 75.0f, 3.0f}, slate_wall, 0.5f);
+        m.add_box({ 110.0f, 175.0f, 3.0f}, {  0.5f, 75.0f, 3.0f}, slate_wall, 0.5f);
+        m.add_box({-110.0f, 100.0f, 4.0f}, { 20.0f,  0.5f, 4.0f}, wall_col,   0.5f);
+
+        // Central Spawn Plaza at (-48, 110, 0) & color-coded floor guide strips to every zone
+        m.add_box({-48.0f, 110.0f, 0.012f}, {4.5f, 4.0f, 0.012f}, lime_pad * 0.72f, 1.0f);
+        m.add_box({-48.0f,  98.0f, 0.012f}, {2.0f, 8.0f, 0.012f}, cyan_grapple * 0.65f, 1.0f); // Portal entry strip
+        m.add_box({-39.0f, 114.0f, 0.010f}, {5.0f, 0.9f, 0.010f}, amber_ledge * 0.85f, 0.0f);  // -> Zone 1/2 East
+        m.add_box({-64.0f, 110.0f, 0.010f}, {11.0f, 0.9f, 0.010f}, cyan_grapple * 0.85f, 0.0f);// -> Zone 4 West
+        m.add_box({-48.0f, 140.0f, 0.010f}, {0.9f, 26.0f, 0.010f}, coral_wall * 0.80f, 0.0f);  // -> Zone 4b/4c North
+
+        ap.main_spawn = {"Apex Playground", {-48.0f, 110.0f, 0.05f}, 0.0f, -0.02f};
+
+        // -------------------------------------------------------------------
+        // Zone 1 — Wall Climb & Mantle Gallery (X: -32 .. -10, Y: 115 .. 136)
+        //   4 climbable blocks (1.0, 1.6, 2.2, 2.8m <= max_rise 3.0m) + 3.6m boundary block
+        // -------------------------------------------------------------------
+        ap.zone1_climb_spawn = {"Zone 1: Wall Climb & Mantle", {-21.0f, 116.0f, 0.05f}, 0.0f, -0.02f};
+        m.add_box({-21.0f, 116.0f, 0.010f}, {9.5f, 1.8f, 0.010f}, amber_ledge * 0.35f, 1.0f);
+
+        const float climb_heights[5] = {1.0f, 1.6f, 2.2f, 2.8f, 3.6f};
+        const float climb_y0 = 123.0f;
+        const float climb_depth = 4.0f;
+        const float climb_width = 3.5f;
+        for (int i = 0; i < 5; ++i) {
+            const float cx = -30.0f + static_cast<float>(i) * 4.5f;
+            const float h  = climb_heights[i];
+            const bool within_limit = (h <= 3.0f);
+            const Vec3 cap_col = within_limit ? amber_ledge : coral_wall;
+            add_capped_block(cx, climb_y0 + climb_depth * 0.5f, 0.0f,
+                             climb_width * 0.5f, climb_depth * 0.5f, h,
+                             block_body, cap_col, 0.12f);
+            // Approach marker pad on floor in front of each block
+            m.add_box({cx, climb_y0 - 2.2f, 0.010f}, {1.4f, 0.6f, 0.010f}, cap_col * 0.78f, 0.0f);
+
+            ApexClimbWallSpec spec{};
+            spec.height_m = h;
+            spec.approach_pos = {cx, climb_y0 - 2.0f, 0.05f};
+            spec.lip_center   = {cx, climb_y0, h};
+            spec.top_center   = {cx, climb_y0 + climb_depth * 0.5f, h};
+            spec.within_climb_limit = within_limit;
+            ap.climb_walls.push_back(spec);
+        }
+        // Return ramp behind the 2.8m block (Y=127..135, slopes down to Z=0 along +Y)
+        m.add_ramp_oriented({-16.5f, 135.0f, 0.0f}, 3.5f, 8.0f, 2.8f, kPi, slate_deck * 1.45f, 1.0f);
+
+        // -------------------------------------------------------------------
+        // Zone 2 — Superglide, Ledge Boost & Mantle Jump Terrace (X: -4 .. +32, Y: 103 .. 150)
+        //   Elevated launch terrace (Z=4.4m) with 1.4m, 2.0m, 2.6m climb blocks facing
+        //   7.5m, 10.5m, and 13.5m gaps + dedicated Mantle Jump Shaft (2.2m ledge under 5.2m balcony)
+        // -------------------------------------------------------------------
+        const float terrace_z = 4.4f;
+        ap.zone2_superglide_spawn = {"Zone 2: Superglide Terrace", {10.0f, 114.0f, terrace_z + 0.05f}, 0.0f, -0.02f};
+        // Main elevated launch terrace (X: 0..20, Y: 111..124, top Z=4.4m)
+        m.add_box({10.0f, 117.5f, terrace_z * 0.5f}, {10.0f, 6.5f, terrace_z * 0.5f}, block_body * 0.92f, 1.0f);
+        // Walkable west access ramp (X: -4..0, Y: 103..117 -> Z=0..4.4m) + flush top landing (Y: 117..121)
+        m.add_ramp_oriented({-2.0f, 103.0f, 0.0f}, 4.0f, 14.0f, terrace_z, 0.0f, ramp_blue * 0.85f, 1.0f);
+        m.add_box({-2.0f, 119.0f, terrace_z * 0.5f}, {2.0f, 2.0f, terrace_z * 0.5f}, block_body * 0.92f, 1.0f);
+
+        struct SgDef { float cx; float climb_h; float gap; float land_z; float land_depth; };
+        const SgDef sg_defs[3] = {
+            { 3.2f, 1.4f,  7.5f, 2.6f,  8.0f}, // Ledge-boost (10 m/s) & superglide (dZ=3.2m)
+            {10.0f, 2.0f, 10.5f, 2.6f,  9.0f}, // Superglide standard (dZ=3.8m)
+            {16.8f, 2.6f, 13.5f, 0.2f, 10.0f}, // Max superglide (dZ=6.8m)
+        };
+        const float sg_block_y0 = 123.1f;
+        const float sg_block_y1 = 124.0f;
+        const float sg_block_w  = 4.4f;
+        for (int i = 0; i < 3; ++i) {
+            const SgDef& d = sg_defs[i];
+            const float top_z = terrace_z + d.climb_h;
+            add_capped_block(d.cx, (sg_block_y0 + sg_block_y1) * 0.5f, terrace_z,
+                             sg_block_w * 0.5f, (sg_block_y1 - sg_block_y0) * 0.5f, d.climb_h,
+                             block_body, amber_ledge, 0.12f);
+
+            const float land_y0 = sg_block_y1 + d.gap;
+            const float land_y1 = land_y0 + d.land_depth;
+            add_capped_block(d.cx, (land_y0 + land_y1) * 0.5f, 0.0f,
+                             (sg_block_w + 1.0f) * 0.5f, d.land_depth * 0.5f, d.land_z,
+                             block_body * 0.95f, lime_pad, 0.10f);
+            // Return ramp down to ground for elevated landing decks
+            if (d.land_z > 1.0f) {
+                const float ret_run = std::min(7.0f, d.land_z * 2.2f);
+                m.add_ramp_oriented({d.cx, land_y1 + ret_run, 0.0f}, 3.6f, ret_run, d.land_z, kPi,
+                                    slate_deck * 1.45f, 1.0f);
+            }
+
+            ApexSuperglideLaneSpec lane{};
+            lane.climb_height_m = d.climb_h;
+            lane.gap_m          = d.gap;
+            lane.approach_pos   = {d.cx, sg_block_y0 - 3.0f, terrace_z + 0.05f};
+            lane.lip_center     = {d.cx, sg_block_y0, top_z};
+            lane.launch_edge    = {d.cx, sg_block_y1, top_z};
+            lane.landing_front  = {d.cx, land_y0, d.land_z};
+            lane.landing_center = {d.cx, (land_y0 + land_y1) * 0.5f, d.land_z};
+            ap.superglide_lanes.push_back(lane);
+        }
+
+        // Mantle Jump Shaft / Overhang (X: 22..31, Y: 106..129)
+        ap.zone2_mantle_jump_spawn = {"Zone 2: Mantle Jump Shaft", {26.5f, 120.0f, 0.05f}, 0.0f, 0.05f};
+        // 2.2m climbable ledge facing -Y
+        add_capped_block(26.5f, 126.0f, 0.0f, 3.5f, 2.0f, 2.2f, block_body, amber_ledge, 0.12f);
+        // Side framing walls supporting overhead balcony
+        m.add_box({22.5f, 125.5f, 2.85f}, {0.5f, 3.5f, 2.85f}, dark_pillar, 1.0f);
+        m.add_box({30.5f, 125.5f, 2.85f}, {0.5f, 3.5f, 2.85f}, dark_pillar, 1.0f);
+        // Overhead balcony overhang (exact bottom at Z = 5.2m, top at Z = 5.7m)
+        m.add_box({26.5f, 125.5f, 5.45f}, {4.5f, 3.5f, 0.25f}, block_body * 1.1f, 1.0f);
+        m.add_box({26.5f, 122.05f, 5.45f}, {4.5f, 0.10f, 0.26f}, cyan_grapple, 0.0f);
+        // High landing platform across shaft (south side, Z = 3.4m) + south return ramp
+        add_capped_block(26.5f, 115.5f, 0.0f, 3.5f, 2.5f, 3.4f, block_body, lime_pad, 0.12f);
+        m.add_ramp_oriented({26.5f, 106.0f, 0.0f}, 4.5f, 7.0f, 3.4f, 0.0f, slate_deck * 1.45f, 1.0f);
+        ap.mantle_shaft_ledge_lip       = {26.5f, 124.0f, 2.2f};
+        ap.mantle_shaft_overhang_bottom = {26.5f, 124.0f, 5.2f};
+        ap.mantle_shaft_high_landing    = {26.5f, 115.5f, 3.4f};
+
+        // -------------------------------------------------------------------
+        // Zone 3 — Slide-Jump, Bhop & Tap-Strafe Corner Arena (X: -4 .. +35, Y: 154 .. 210)
+        //   22-deg and 28-deg downhill slide-jump ramps (14m run), stepped bhop pads (4.5m spacing),
+        //   90-deg and 180-deg tap-strafe corner gates/pillars, and 6m tall parallel wall-bounce panel
+        // -------------------------------------------------------------------
+        const float z3_run = 14.0f;
+        const float z3_h22 = z3_run * std::tan(22.0f * kDegToRad); // ~5.656m
+        const float z3_h28 = z3_run * std::tan(28.0f * kDegToRad); // ~7.444m
+        ap.zone3_slide_strafe_spawn = {"Zone 3: Slide & Tap-Strafe", {4.0f, 156.5f, z3_h22 + 0.05f}, 0.0f, -0.08f};
+
+        // Downhill ramps sloping down toward +Y (base at Y=174, top at Y=160)
+        m.add_ramp_oriented({ 4.0f, 174.0f, 0.0f}, 6.0f, z3_run, z3_h22, kPi, ramp_blue, 1.0f);
+        m.add_ramp_oriented({12.0f, 174.0f, 0.0f}, 6.0f, z3_run, z3_h28, kPi, ramp_teal, 1.0f);
+        // Flat top launch decks behind each ramp (Y: 154..160)
+        m.add_box({ 4.0f, 157.0f, z3_h22 * 0.5f}, {3.0f, 3.0f, z3_h22 * 0.5f}, ramp_blue * 0.80f, 1.0f);
+        m.add_box({12.0f, 157.0f, z3_h28 * 0.5f}, {3.0f, 3.0f, z3_h28 * 0.5f}, ramp_teal * 0.80f, 1.0f);
+        // Walkable west access ramp up to 22-deg deck + connecting ramp from 22-deg to 28-deg deck
+        m.add_ramp_oriented({-1.5f, 174.0f, 0.0f}, 3.6f, 16.0f, z3_h22, kPi, slate_deck * 1.45f, 1.0f);
+        m.add_box({-1.5f, 156.0f, z3_h22 * 0.5f}, {1.8f, 2.0f, z3_h22 * 0.5f}, slate_deck * 1.45f, 1.0f);
+        m.add_ramp_oriented({ 7.0f, 157.0f, z3_h22}, 5.0f, 2.0f, z3_h28 - z3_h22, -kPi * 0.5f, slate_deck * 1.55f, 1.0f);
+        m.add_box({ 8.0f, 157.0f, z3_h22 * 0.5f}, {1.0f, 2.5f, z3_h22 * 0.5f}, block_body * 0.85f, 1.0f);
+
+        ap.ramp22_sample_xy = { 4.0f, 167.0f, 0.0f};
+        ap.ramp28_sample_xy = {12.0f, 167.0f, 0.0f};
+
+        // Smooth high-contrast runway strip
+        m.add_box({8.0f, 189.0f, 0.008f}, {8.0f, 15.0f, 0.008f}, {0.34f, 0.39f, 0.46f}, 1.0f);
+
+        // Stepped Bhop Pads (4.5m spacing along X = 4.0)
+        for (int i = 0; i < 5; ++i) {
+            const float py = 178.5f + static_cast<float>(i) * 4.5f;
+            const float pz = 0.20f + static_cast<float>(i) * 0.10f;
+            add_capped_block(4.0f, py, 0.0f, 1.3f, 0.9f, pz, block_body, lime_pad, 0.06f);
+            ap.bhop_pad_centers.push_back({4.0f, py, pz});
+        }
+
+        // 90-deg Tap-Strafe Corner Pillar & Exit Gate
+        m.add_box({15.0f, 198.0f, 3.0f}, {0.8f, 0.8f, 3.0f}, dark_pillar, 1.0f);
+        m.add_box({15.0f, 198.0f, 2.2f}, {0.86f, 0.86f, 0.22f}, amber_ledge, 0.0f);
+        add_gate(m, {20.5f, 198.0f, 0.0f}, 5.2f, 4.4f, kPi * 0.5f, amber_ledge);
+        ap.tap_strafe_90_pillar = {15.0f, 198.0f, 3.0f};
+
+        // 180-deg Tap-Strafe Hairpin Divider & Arch Gate
+        m.add_box({26.0f, 201.0f, 2.75f}, {0.5f, 2.5f, 2.75f}, dark_pillar, 1.0f);
+        m.add_box({26.0f, 201.0f, 2.20f}, {0.56f, 2.54f, 0.22f}, coral_wall, 0.0f);
+        add_gate(m, {26.0f, 205.5f, 0.0f}, 7.0f, 4.4f, 0.0f, coral_wall);
+        ap.tap_strafe_180_divider = {26.0f, 201.0f, 2.75f};
+
+        // Parallel 6m Tall Wall-Bounce Panel facing -X (inner face at X = 33.2)
+        m.add_box({33.5f, 184.0f, 3.0f}, {0.3f, 12.0f, 3.0f}, dark_pillar, 1.0f);
+        m.add_box({33.17f, 184.0f, 1.8f}, {0.04f, 11.8f, 0.22f}, coral_wall, 0.0f);
+        m.add_box({33.17f, 184.0f, 3.4f}, {0.04f, 11.8f, 0.16f}, cyan_grapple, 0.0f);
+        ap.wall_bounce_panel_center = {33.2f, 184.0f, 3.0f};
+
+        // -------------------------------------------------------------------
+        // Zone 4 — Pathfinder Grapple Jump & Slingshot Yard
+        // -------------------------------------------------------------------
+        // 4a. Flat Ground Grapple-Jump Strip (26m x 60m, X: -124..-98, Y: 106..166)
+        ap.zone4a_grapple_jump_spawn = {"Zone 4a: Grapple-Jump Strip", {-111.0f, 108.0f, 0.05f}, 0.0f, -0.02f};
+        m.add_box({-111.0f, 136.0f, 0.008f}, {13.0f, 30.0f, 0.008f}, {0.28f, 0.32f, 0.39f}, 1.0f);
+        // Marked spawn pad (Y = 108 = 0m reference)
+        m.add_box({-111.0f, 108.0f, 0.015f}, {2.5f, 1.6f, 0.015f}, lime_pad * 0.85f, 1.0f);
+        // Highlighted ground anchor strips/curbs at 16m (Y=124) and 20m (Y=128)
+        add_capped_block(-111.0f, 124.0f, 0.0f, 8.0f, 0.45f, 0.45f, dark_pillar, cyan_grapple, 0.12f);
+        add_capped_block(-111.0f, 128.0f, 0.0f, 8.0f, 0.45f, 0.80f, dark_pillar, cyan_grapple, 0.14f);
+        ap.grapple_strip_curb_16m = {-111.0f, 124.0f, 0.45f};
+        ap.grapple_strip_curb_20m = {-111.0f, 128.0f, 0.80f};
+        ap.grapple_anchor_markers.push_back(ap.grapple_strip_curb_16m);
+        ap.grapple_anchor_markers.push_back(ap.grapple_strip_curb_20m);
+        // 4.0m tall hurdle wall at 24m (Y=132) — impossible to jump/climb; cleared with timed grapple-jump!
+        add_capped_block(-111.0f, 132.0f, 0.0f, 11.0f, 0.40f, 4.0f, block_body, coral_wall, 0.25f);
+        ap.grapple_strip_hurdle_top = {-111.0f, 132.0f, 4.0f};
+        // Floor distance markers at 25m (133), 35m (143), 45m (153), 55m (163)
+        const float strip_marks[4] = {25.0f, 35.0f, 45.0f, 55.0f};
+        const Vec3  strip_cols[4]  = {gold_mark, cyan_grapple, lime_pad, amber_ledge};
+        for (int i = 0; i < 4; ++i) {
+            const float my = 108.0f + strip_marks[i];
+            m.add_box({-111.0f, my, 0.016f}, {11.0f, 0.24f, 0.016f}, strip_cols[i], 0.0f);
+            // Side distance bollards
+            m.add_box({-122.5f, my, 0.8f}, {0.25f, 0.25f, 0.8f}, strip_cols[i], 0.0f);
+            m.add_box({ -99.5f, my, 0.8f}, {0.25f, 0.25f, 0.8f}, strip_cols[i], 0.0f);
+        }
+
+        // 4b. Pillar & 90-deg Corner Slingshot Alley (X: -124..-12, Y: 168..208)
+        ap.zone4b_slingshot_spawn = {"Zone 4b: Pillar Slingshot Alley", {-118.0f, 190.0f, 0.05f}, -kPi * 0.5f, -0.02f};
+        m.add_box({-118.0f, 190.0f, 0.015f}, {2.0f, 2.5f, 0.015f}, lime_pad * 0.85f, 1.0f);
+        // 3 freestanding 1.2m x 1.2m x 12m anchor pillars spaced 18m apart (18m lateral clearance each side!)
+        for (int i = 0; i < 3; ++i) {
+            const float px = -100.0f + static_cast<float>(i) * 18.0f;
+            m.add_box({px, 190.0f, 6.0f}, {0.6f, 0.6f, 6.0f}, dark_pillar, 1.0f);
+            for (float rz : {4.0f, 7.5f, 11.0f}) {
+                m.add_box({px, 190.0f, rz}, {0.66f, 0.66f, 0.20f}, cyan_grapple, 0.0f);
+            }
+            ap.slingshot_pillars.push_back({px, 190.0f, 7.5f});
+            ap.grapple_anchor_markers.push_back({px, 190.0f, 7.5f});
+        }
+        // 10m tall 90-deg L-corner building + blind-corner exit gate (south lane)
+        m.add_box({-40.0f, 185.0f, 5.0f}, {6.0f, 3.0f, 5.0f}, block_body * 0.88f, 1.0f);
+        m.add_box({-37.0f, 175.0f, 5.0f}, {3.0f, 7.0f, 5.0f}, block_body * 0.88f, 1.0f);
+        // Highlighted corner anchor band at (-34.0, 188.0, Z=5..9)
+        m.add_box({-34.0f, 188.0f, 7.0f}, {0.35f, 0.35f, 2.0f}, cyan_grapple, 0.0f);
+        ap.corner_slingshot_anchor = {-34.0f, 188.0f, 7.0f};
+        ap.grapple_anchor_markers.push_back(ap.corner_slingshot_anchor);
+        // Blind corner exit target gate 14m around the corner
+        add_gate(m, {-26.0f, 174.0f, 0.0f}, 6.0f, 5.0f, 0.0f, lime_pad);
+        ap.corner_slingshot_gate = {-26.0f, 174.0f, 0.0f};
+
+        // 4c. Overhead "Spider-Man" Pendulum Beams (X: -124..-10, Y: 216..244)
+        ap.zone4c_pendulum_spawn = {"Zone 4c: Spider-Man Beams", {-116.0f, 230.0f, 4.05f}, -kPi * 0.5f, 0.06f};
+        // Elevated start deck (Z=4m) + south access ramp
+        add_capped_block(-117.0f, 230.0f, 0.0f, 5.0f, 7.0f, 4.0f, block_body, lime_pad, 0.14f);
+        m.add_ramp_oriented({-117.0f, 213.0f, 0.0f}, 4.5f, 10.0f, 4.0f, 0.0f, slate_deck * 1.45f, 1.0f);
+        // Elevated end deck (Z=4m) + south return ramp
+        add_capped_block(-15.0f, 230.0f, 0.0f, 5.0f, 7.0f, 4.0f, block_body, lime_pad, 0.14f);
+        m.add_ramp_oriented({-15.0f, 213.0f, 0.0f}, 4.5f, 10.0f, 4.0f, 0.0f, slate_deck * 1.45f, 1.0f);
+        // 4 overhead crossbeams (0.8m x 1.0m, 14m wide) at Z = 11, 12, 13, 12m, spaced 22m apart
+        const float beam_zs[4] = {11.0f, 12.0f, 13.0f, 12.0f};
+        for (int i = 0; i < 4; ++i) {
+            const float bx = -98.0f + static_cast<float>(i) * 22.0f;
+            const float bz = beam_zs[i];
+            // Overhead beam
+            m.add_box({bx, 230.0f, bz}, {0.4f, 7.0f, 0.5f}, dark_pillar, 1.0f);
+            m.add_box({bx, 230.0f, bz - 0.52f}, {0.42f, 6.8f, 0.08f}, cyan_grapple, 0.0f);
+            // Outer support pylons outside the 14m clear swing lane
+            m.add_box({bx, 222.5f, bz * 0.5f}, {0.45f, 0.45f, bz * 0.5f}, slate_wall * 1.35f, 1.0f);
+            m.add_box({bx, 237.5f, bz * 0.5f}, {0.45f, 0.45f, bz * 0.5f}, slate_wall * 1.35f, 1.0f);
+            // Floor lane stripe under beam
+            m.add_box({bx, 230.0f, 0.012f}, {0.22f, 7.0f, 0.012f}, cyan_grapple * 0.55f, 0.0f);
+            ap.pendulum_beams.push_back({bx, 230.0f, bz});
+            ap.grapple_anchor_markers.push_back({bx, 230.0f, bz - 0.5f});
+        }
+
+        // 4d. Vertical Ascent Tower & Range Calibration Wall (X: -90..-55, Y: 108..164)
+        ap.zone4d_tower_spawn = {"Zone 4d: Ascent Tower & Range", {-80.0f, 117.5f, 0.05f}, 0.0f, 0.0f};
+        // Tall Range Calibration Wall (front face at Y=138.0 facing -Y, 16m wide x 12m tall)
+        m.add_box({-80.0f, 138.5f, 6.0f}, {8.0f, 0.5f, 6.0f}, dark_pillar, 1.0f);
+        m.add_box({-80.0f, 137.97f, 1.62f}, {7.8f, 0.04f, 0.14f}, cyan_grapple, 0.0f);
+        m.add_box({-80.0f, 137.97f, 4.50f}, {7.8f, 0.04f, 0.14f}, amber_ledge, 0.0f);
+        m.add_box({-80.0f, 137.97f, 8.50f}, {7.8f, 0.04f, 0.14f}, gold_mark, 0.0f);
+        ap.range_wall_face = {-80.0f, 138.0f, 1.62f};
+        ap.range_wall_max_line_y = 138.0f - 21.6f; // 116.4m (exact R5 850 hu max)
+        // Floor calibration ticks at 15m, 18m, 20m, 21.6m (max), 25m from Y=138.0
+        const float cal_dists[5] = {15.0f, 18.0f, 20.0f, 21.6f, 25.0f};
+        const Vec3  cal_cols[5]  = {lime_pad, cyan_grapple, amber_ledge, coral_wall, {0.55f, 0.24f, 0.26f}};
+        for (int i = 0; i < 5; ++i) {
+            const float tick_y = 138.0f - cal_dists[i];
+            const float thick = (i == 3) ? 0.24f : 0.14f;
+            m.add_box({-80.0f, tick_y, 0.015f}, {7.8f, thick, 0.015f}, cal_cols[i], 0.0f);
+        }
+
+        // Vertical Ascent Tower: 4 staggered stepped platforms (Z=5, 11, 17, 23m) with 1.0m lip overhangs
+        const float tw_cx = -63.0f;
+        const float tw_cy = 154.0f;
+        m.add_box({tw_cx, tw_cy, 12.0f}, {1.5f, 1.5f, 12.0f}, slate_wall * 1.35f, 1.0f); // Core shaft
+        struct TowerTier { float dx; float dy; float z; float over_dx; float over_dy; };
+        const TowerTier tiers[4] = {
+            { 0.0f, -4.5f,  5.0f,  0.0f, -0.5f}, // Tier 1 South (1.0m south lip overhang)
+            { 4.5f,  0.0f, 11.0f,  0.5f,  0.0f}, // Tier 2 East  (1.0m east lip overhang)
+            { 0.0f,  4.5f, 17.0f,  0.0f,  0.5f}, // Tier 3 North (1.0m north lip overhang)
+            {-4.5f,  0.0f, 23.0f, -0.5f,  0.0f}, // Tier 4 West  (1.0m west lip overhang)
+        };
+        for (int i = 0; i < 4; ++i) {
+            const TowerTier& t = tiers[i];
+            const float px = tw_cx + t.dx;
+            const float py = tw_cy + t.dy;
+            // Top overhang slab (6m x 6m, 0.4m thick, exact top at Z = t.z)
+            add_capped_block(px, py, t.z - 0.4f, 3.0f, 3.0f, 0.4f, block_body, cyan_grapple, 0.10f);
+            // Recessed support bracket inset by 1.0m on the overhang edge so player tests grapple_lift cleanly
+            m.add_box({px - t.over_dx, py - t.over_dy, t.z - 1.0f},
+                      {3.0f - std::fabs(t.over_dx), 3.0f - std::fabs(t.over_dy), 0.6f},
+                      dark_pillar, 1.0f);
+            ap.ascent_tower_decks.push_back({px, py, t.z});
+            ap.grapple_anchor_markers.push_back({px + t.over_dx * 5.6f, py + t.over_dy * 5.6f, t.z - 0.1f});
+        }
+
+        // -------------------------------------------------------------------
+        // Zone 5 — Unified 7-Stage Apex Chaining Obstacle Course (X: +42 .. +100, Y: 106 .. 243)
+        //   1. Downhill slide-jump ramp -> speed entry
+        //   2. 90-deg tap-strafe corner gate around central pillar
+        //   3. 2.2m climbable wall -> mantle -> superglide across 10.5m gap
+        //   4. Ground/pillar Pathfinder grapple slingshot over 4.5m wall onto elevated deck
+        //   5. High-speed landing crouch-slide -> slide-jump -> wall-bounce off angled wall panel
+        //   6. Overhead beam grapple swing across 20m chasm
+        //   7. Final 1.8m mantle -> ledge-boost/superglide through Finish Gate
+        // -------------------------------------------------------------------
+        const float c1_h = 14.0f * std::tan(22.0f * kDegToRad); // 5.656m
+        ap.zone5_course_spawn = {"Zone 5: Apex Course Start", {61.0f, 111.0f, c1_h + 0.05f}, 0.0f, -0.06f};
+
+        // Stage 1: Elevated Start Deck (Z=5.656m) + 22-deg downhill ramp + west recovery ramp
+        add_capped_block(61.0f, 111.0f, 0.0f, 5.0f, 3.0f, c1_h, block_body, lime_pad, 0.14f);
+        m.add_ramp_oriented({61.0f, 128.0f, 0.0f}, 8.0f, 14.0f, c1_h, kPi, ramp_blue, 1.0f);
+        m.add_ramp_oriented({53.0f, 128.0f, 0.0f}, 3.6f, 14.0f, c1_h, kPi, slate_deck * 1.45f, 1.0f);
+        m.add_box({53.6f, 111.0f, c1_h * 0.5f}, {2.4f, 3.0f, c1_h * 0.5f}, slate_deck * 1.45f, 1.0f);
+
+        // Stage 2: 90-deg Tap-Strafe Corner around central pillar (turning +Y -> +X)
+        m.add_box({66.5f, 141.5f, 3.25f}, {0.9f, 0.9f, 3.25f}, dark_pillar, 1.0f);
+        m.add_box({66.5f, 141.5f, 2.40f}, {0.96f, 0.96f, 0.24f}, amber_ledge, 0.0f);
+        // Outer corner guide wall channeling speed around the 90-deg bend
+        m.add_box({63.5f, 148.4f, 2.2f}, {8.5f, 0.4f, 2.2f}, slate_wall * 1.45f, 1.0f);
+        m.add_box({63.5f, 147.96f, 1.8f}, {8.2f, 0.05f, 0.18f}, amber_ledge, 0.0f);
+
+        // Stage 3: Gentle rise ramp (+X) -> Z=2.0m deck -> 2.2m climb wall (Z=4.2m) -> 10.5m superglide gap -> Z=0.2m deck
+        m.add_ramp_oriented({76.0f, 142.0f, 0.0f}, 8.0f, 8.0f, 2.0f, -kPi * 0.5f, ramp_teal * 0.85f, 1.0f);
+        m.add_box({88.5f, 144.75f, 1.0f}, {4.5f, 6.75f, 1.0f}, block_body * 0.95f, 1.0f);
+        // 2.2m climbable wall (Z: 2.0..4.2, Y: 150.6..151.5 — 0.9m thick lip so superglide clears 10.5m gap cleanly!)
+        add_capped_block(88.5f, 151.05f, 2.0f, 4.5f, 0.45f, 2.2f, block_body, amber_ledge, 0.12f);
+        // Landing deck across exact 10.5m gap (Y: 162.0..174.0, top Z=0.2m, dZ=4.0m -> superglide clears easily!)
+        add_capped_block(88.5f, 168.0f, 0.0f, 5.5f, 6.0f, 0.2f, block_body, lime_pad, 0.08f);
+        ap.course_stage3_ledge_lip = {88.5f, 150.6f, 4.2f};
+        ap.course_stage3_landing   = {88.5f, 165.0f, 0.2f};
+
+        // Stage 4: Grapple curb (Y=178) & slingshot pillar (83, 181) -> 4.5m wall (Y=184.5) -> Elevated deck (Z=3.2m)
+        add_capped_block(88.5f, 178.0f, 0.0f, 5.0f, 0.45f, 0.60f, dark_pillar, cyan_grapple, 0.14f);
+        m.add_box({83.0f, 181.0f, 5.0f}, {0.6f, 0.6f, 5.0f}, dark_pillar, 1.0f);
+        m.add_box({83.0f, 181.0f, 6.0f}, {0.66f, 0.66f, 0.24f}, cyan_grapple, 0.0f);
+        // 4.5m tall barrier wall
+        add_capped_block(88.5f, 184.5f, 0.0f, 9.5f, 0.50f, 4.5f, block_body, coral_wall, 0.24f);
+        // Elevated landing runway (Z=3.2m, Y: 185..198)
+        m.add_box({88.5f, 191.5f, 1.6f}, {9.5f, 6.5f, 1.6f}, block_body * 0.94f, 1.0f);
+        ap.course_grapple_curb   = {88.5f, 178.0f, 0.60f};
+        ap.course_grapple_pillar = {83.0f, 181.0f, 6.00f};
+        ap.grapple_anchor_markers.push_back(ap.course_grapple_curb);
+        ap.grapple_anchor_markers.push_back(ap.course_grapple_pillar);
+
+        // Stage 5: Speed-preserving crouch-slide decline (Z=3.2->1.6m) -> angled wall-bounce panel -> Stage 6 launch deck
+        m.add_ramp_oriented({88.5f, 206.0f, 1.6f}, 19.0f, 8.0f, 1.6f, kPi, ramp_blue * 0.90f, 1.0f);
+        m.add_box({88.5f, 202.0f, 0.8f}, {9.5f, 4.0f, 0.8f}, block_body * 0.85f, 1.0f);
+        // Elevated Stage 5/6 deck (X: 72..95, Y: 206..221, Z=1.6m)
+        m.add_box({83.5f, 213.5f, 0.8f}, {11.5f, 7.5f, 0.8f}, block_body * 0.92f, 1.0f);
+        // Angled 6m tall wall-bounce panel (yaw = 25 deg, kicks player smoothly west toward Chasm Launch Deck!)
+        const float wb_yaw = 25.0f * kDegToRad;
+        m.add_box({91.0f, 212.0f, 4.6f}, {0.30f, 6.0f, 3.0f}, dark_pillar, 1.0f, wb_yaw);
+        m.add_box({90.65f, 211.84f, 3.6f}, {0.06f, 5.8f, 0.24f}, coral_wall, 0.0f, wb_yaw);
+        ap.course_wall_bounce_panel = {91.0f, 212.0f, 4.6f};
+
+        // Stage 6: 20.0m Chasm (X: 72 -> 52) with overhead grapple beam at X=62, Z=10.5m
+        // Chasm recovery ramp on south side of launch deck
+        m.add_ramp_oriented({74.5f, 201.0f, 0.0f}, 3.6f, 5.0f, 1.6f, 0.0f, slate_deck * 1.45f, 1.0f);
+        // Overhead swing beam (1.0m x 1.0m, 14m wide across Y: 208..222)
+        m.add_box({62.0f, 215.0f, 10.5f}, {0.5f, 7.0f, 0.5f}, dark_pillar, 1.0f);
+        m.add_box({62.0f, 215.0f,  9.98f}, {0.52f, 6.8f, 0.08f}, cyan_grapple, 0.0f);
+        m.add_box({62.0f, 207.5f, 5.25f}, {0.45f, 0.45f, 5.25f}, slate_wall * 1.35f, 1.0f);
+        m.add_box({62.0f, 222.5f, 5.25f}, {0.45f, 0.45f, 5.25f}, slate_wall * 1.35f, 1.0f);
+        ap.course_chasm_beam = {62.0f, 215.0f, 10.5f};
+        ap.grapple_anchor_markers.push_back({62.0f, 215.0f, 10.0f});
+        // Chasm landing deck (X: 44..52, Y: 209..221, Z=1.6m)
+        m.add_box({48.0f, 215.0f, 0.8f}, {4.0f, 6.0f, 0.8f}, block_body * 0.94f, 1.0f);
+
+        // Stage 7: Final 1.8m climb wall (Z: 1.6..3.4) -> 7.5m gap -> Finish Platform (Z=1.0m)
+        add_capped_block(48.5f, 222.0f, 1.6f, 4.5f, 1.5f, 1.8f, block_body, amber_ledge, 0.12f);
+        ap.course_stage7_ledge_lip = {48.5f, 220.5f, 3.4f};
+        // Finish Platform across exact 7.5m gap (Y: 231.0..241.0, top Z=1.0m, dZ=2.4m)
+        add_capped_block(48.5f, 236.0f, 0.0f, 5.0f, 5.0f, 1.0f, block_body, lime_pad, 0.14f);
+        // Return ramp off west side of Finish Platform (X: 39.5 -> 43.5, Z: 0 -> 1.0)
+        m.add_ramp_oriented({39.5f, 236.0f, 0.0f}, 4.0f, 4.0f, 1.0f, -kPi * 0.5f, slate_deck * 1.45f, 1.0f);
+
+        // Export ordered 7-Stage Course Checkpoints (index 0 = Start Gate .. index 7 = Finish Gate)
+        ap.course_checkpoints = {
+            {"Start: Slide-Jump Ramp",  {61.0f, 114.5f, c1_h}, 0.0f,          2.6f, 3.2f, 7.6f, 4.2f},
+            {"Stage 1: Ramp Exit",      {61.0f, 132.0f, 0.0f}, 0.0f,          4.8f, 3.8f, 8.0f, 4.4f},
+            {"Stage 2: 90 Tap-Strafe",  {74.0f, 142.0f, 0.0f}, -kPi * 0.5f,   4.4f, 3.8f, 7.2f, 4.4f},
+            {"Stage 3: Superglide Gap", {88.5f, 165.0f, 0.2f}, 0.0f,          5.2f, 4.2f, 8.4f, 4.6f},
+            {"Stage 4: Grapple Wall",   {88.5f, 190.0f, 3.2f}, 0.0f,          5.8f, 4.8f, 9.6f, 5.0f},
+            {"Stage 5: Wall-Bounce",    {78.0f, 215.0f, 1.6f},  kPi * 0.5f,   4.6f, 4.2f, 8.0f, 4.6f},
+            {"Stage 6: Chasm Swing",    {48.5f, 215.0f, 1.6f}, 0.0f,          4.8f, 4.5f, 7.8f, 4.6f},
+            {"Finish: Ledge Boost",     {48.5f, 234.0f, 1.0f}, 0.0f,          5.0f, 4.5f, 8.6f, 5.0f},
+        };
+    }
+
     return gym;
 }
 
@@ -478,6 +907,12 @@ TeleportPoint GymMap::get_teleport(TeleportId id) {
         return {"Advanced Trainer", {0.0f, -22.0f, 0.05f}, kPi, 0.0f};
     case TeleportId::DuelArena:
         return {"1v1 Duel Arena", {0.0f, -64.5f, 0.05f}, kPi, -0.02f};
+    case TeleportId::ApexPlayground:
+        return {"Apex Playground", {-48.0f, 110.0f, 0.05f}, 0.0f, -0.02f};
+    case TeleportId::ApexCourseStart: {
+        const float c1_h = 14.0f * std::tan(22.0f * kDegToRad);
+        return {"Apex Course Start", {61.0f, 111.0f, c1_h + 0.05f}, 0.0f, -0.06f};
+    }
     case TeleportId::HubSpawn:
     default:
         return {"Hub Spawn", {0.0f, -6.0f, 0.05f}, 0.0f, -0.04f};

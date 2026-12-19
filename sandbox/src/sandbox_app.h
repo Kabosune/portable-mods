@@ -2,10 +2,13 @@
 
 #include "advanced_trainer.h"
 #include "aim_drills.h"
+#include "apex_course.h"
+#include "apex_traversal.h"
 #include "control_helpers.h"
 #include "duel_arena.h"
 #include "fpv_bridge.h"
 #include "free_aim.h"
+#include "grapple_physics.h"
 #include "gym_map.h"
 #include "input_manager.h"
 #include "math_types.h"
@@ -120,7 +123,7 @@ struct SandboxApp {
 
     // Fixed-timestep physics clock, menu router & edge-input latch
     int             physics_tick_hz  = 120;
-    float           sim_accumulator  = 0.0f;
+    double          sim_accumulator  = 0.0;
     double          sim_time_sec     = 0.0;
     float           fps_smoothed     = 60.0f;
     InputEdgeLatch          edge_latch{};
@@ -132,6 +135,65 @@ struct SandboxApp {
     qm_params_t    qm_params{};
     qm_state_t     qm_state{};
     float          qm_speed_scale = 1.0f;
+
+    // 1b. Pathfinder Grapple, Apex Traversal & Apex Course state
+    bool                grapple_enabled = false;
+    gr_preset_id_t      gr_preset       = GR_PRESET_APEX_PLAYGROUND;
+    gr_params_t         gr_params{};
+    gr_state_t          gr_state{};
+    ApexTraversalConfig apex_traversal_cfg{};
+    ApexTraversal       apex_traversal{};
+    TraversalStepResult last_traversal_result{};
+    ApexCourse          apex_course{};
+
+    // Apex Movement HUD, Practice Mode, Slow-Mo & Rebinding state
+    bool  show_apex_hud              = false;
+    bool  apex_practice_mode         = false;
+    bool  slowmo_active              = false;
+    float slowmo_scale               = 0.5f; // 0.25f, 0.5f, 0.75f, 1.0f
+    bool  show_grapple_debug_vectors = false;
+    int   rebind_action_id           = -1;   // -1 = idle; >=0 = waiting for next keydown in Bindings UI
+
+    // Apex Technique Detection & Timing Feedback telemetry
+    struct TechniqueToast {
+        std::string label;
+        std::string detail;
+        float       time_left  = 0.0f;
+        float       max_time   = 2.2f;
+        uint32_t    color_rgba = 0xFFFFFFFFu;
+    };
+    enum class TimingGradeKind : int {
+        Neutral = 0,
+        Perfect,
+        Good,
+        Early,
+        Late,
+        Warn,
+    };
+    struct TimingToast {
+        std::string     text;
+        float           delta_ms  = 0.0f;
+        TimingGradeKind grade     = TimingGradeKind::Neutral;
+        float           time_left = 0.0f;
+        float           max_time  = 2.2f;
+    };
+    struct TimingLogEntry {
+        std::string     label;
+        float           delta_ms = 0.0f;
+        TimingGradeKind grade    = TimingGradeKind::Neutral;
+    };
+    float                       horiz_accel_mps2          = 0.0f;
+    float                       prev_horiz_speed          = 0.0f;
+    bool                        last_on_ground            = true;
+    float                       air_since_land_sec        = 0.0f;
+    float                       time_since_jump_press_air = -1.0f;
+    bool                        was_airborne_for_bhop     = false;
+    bool                        prev_tr_climbing          = false;
+    bool                        prev_tr_mantling          = false;
+    std::vector<TechniqueToast> technique_toasts;
+    TimingToast                 timing_toast{};
+    std::vector<TimingLogEntry> timing_log;
+    std::vector<OrientedBeam>   grapple_beams;
 
     // Pogo Action: third-person pogo-bounce platformer mode (mods/pogo-action)
     PogoMode pogo;
@@ -233,6 +295,7 @@ struct SandboxApp {
     std::string                  duel_status;
 
     bool init(const std::string& fpv_data_dir);
+    bool init_headless();
     void init_gl();
     void shutdown();
 
@@ -274,6 +337,13 @@ struct SandboxApp {
     void set_fpv_launch_pad(int pad_index);
     void set_drone_spawn_at_player();
     void set_qm_preset(qm_preset_id_t preset);
+    void set_gr_preset(gr_preset_id_t preset);
+    void enter_apex_playground(bool start_course = false);
+    bool is_in_apex_context() const;
+    void perform_apex_quick_reset();
+    void reset_apex_subsystems();
+    void push_technique_toast(const char* label, const char* detail, uint32_t color_rgba);
+    void push_timing_feedback(const char* text, float delta_ms, TimingGradeKind grade);
     void toggle_fpv_mode();
     void toggle_pogo_mode();
     void toggle_csv_logging(bool enable);
@@ -342,12 +412,15 @@ struct SandboxApp {
     void handle_touch_editor_finger_event(uint32_t sdl_type, int64_t finger_id, float nx, float ny, int win_w, int win_h);
 
     void step_frame(float real_dt_sec, bool window_focused);
+    void step_frame(const InputFrame& scripted_in, float real_dt_sec, bool window_focused = true);
     void render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale, float frame_dt);
 
 private:
     static void SDLCALL weapon_audio_callback(void* userdata, SDL_AudioStream* stream, int additional, int total);
+    void step_frame_impl(float real_dt_sec, bool window_focused, const InputFrame* scripted_in);
     void step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay, float touch_look_dx_deg = 0.0f, float touch_look_dy_deg = 0.0f);
-    void step_fps_physics(const InputFrame& in, float dt_sec);
+    void step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec);
+    void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
     void fire_hitscan();
     void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);
     void rebuild_range_render_items(bool drill_was_active);

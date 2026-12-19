@@ -227,6 +227,65 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         oss << k << "_ads_zoom=" << s.weapon_ads_zoom[i] << "\n";
         oss << k << "_ads_time=" << s.weapon_ads_time[i] << "\n";
     }
+    oss << "\n[apex]\n";
+    oss << "apex_hud_enabled=" << (s.apex_hud_enabled ? 1 : 0) << "\n";
+    oss << "apex_practice_mode=" << (s.apex_practice_mode ? 1 : 0) << "\n";
+    oss << "apex_slowmo_scale=" << s.apex_slowmo_scale << "\n";
+    oss << "apex_traversal_enabled=" << (s.apex_traversal_enabled ? 1 : 0) << "\n";
+    oss << "apex_tr_max_rise=" << s.apex_tr_max_rise << "\n";
+    oss << "apex_tr_climb_speed=" << s.apex_tr_climb_speed << "\n";
+    oss << "apex_tr_pull_sec=" << s.apex_tr_pull_sec << "\n";
+    oss << "apex_tr_window_sec=" << s.apex_tr_window_sec << "\n";
+    oss << "apex_tr_boost_speed=" << s.apex_tr_boost_speed << "\n";
+    oss << "apex_tr_glide_speed=" << s.apex_tr_glide_speed << "\n";
+    oss << "apex_tr_launch_z=" << s.apex_tr_launch_z << "\n";
+    oss << "apex_superglide_assist_ms=" << s.apex_superglide_assist_ms << "\n";
+    oss << "apex_mantle_jump_horiz=" << s.apex_mantle_jump_horiz << "\n";
+    oss << "apex_mantle_jump_up=" << s.apex_mantle_jump_up << "\n";
+    oss << "apex_auto_mantle=" << (s.apex_auto_mantle ? 1 : 0) << "\n";
+    oss << "apex_course_best_sec=" << s.apex_course_best_sec << "\n\n";
+
+    oss << "[grapple]\n";
+    oss << "grapple_enabled=" << (s.grapple_enabled ? 1 : 0) << "\n";
+    oss << "grapple_preset=" << s.grapple_preset << "\n";
+    oss << "grapple_max_length_m=" << s.grapple_max_length_m << "\n";
+    oss << "grapple_instant_attach=" << (s.grapple_instant_attach ? 1 : 0) << "\n";
+    oss << "grapple_hold_to_grapple=" << (s.grapple_hold_to_grapple ? 1 : 0) << "\n";
+    oss << "grapple_detach_lurch=" << (s.grapple_detach_lurch ? 1 : 0) << "\n";
+    oss << "grapple_debug_vectors=" << (s.grapple_debug_vectors ? 1 : 0) << "\n";
+    oss << "grapple_cooldown_scale=" << s.grapple_cooldown_scale << "\n";
+    oss << "grapple_pull_accel=" << s.grapple_pull_accel << "\n";
+    oss << "grapple_steer_accel=" << s.grapple_steer_accel << "\n";
+    oss << "grapple_break_angle_deg=" << s.grapple_break_angle_deg << "\n";
+    oss << "grapple_jump_assist_ms=" << s.grapple_jump_assist_ms << "\n\n";
+
+    oss << "[bindings]\n";
+    oss << "bind_move_forward=" << s.bindings.move_forward << "\n";
+    oss << "bind_move_back=" << s.bindings.move_back << "\n";
+    oss << "bind_move_left=" << s.bindings.move_left << "\n";
+    oss << "bind_move_right=" << s.bindings.move_right << "\n";
+    oss << "bind_jump=" << s.bindings.jump << "\n";
+    oss << "bind_crouch=" << s.bindings.crouch << "\n";
+    oss << "bind_crouch_alt=" << s.bindings.crouch_alt << "\n";
+    oss << "bind_sprint=" << s.bindings.sprint << "\n";
+    oss << "bind_grapple=" << s.bindings.grapple << "\n";
+    oss << "bind_grapple_alt=" << s.bindings.grapple_alt << "\n";
+    oss << "bind_ledge_boost=" << s.bindings.ledge_boost << "\n";
+    oss << "bind_quick_reset=" << s.bindings.quick_reset << "\n";
+    oss << "bind_slowmo_toggle=" << s.bindings.slowmo_toggle << "\n";
+    oss << "bind_bookmark_save=" << s.bindings.bookmark_save << "\n";
+    oss << "bind_wheel_up=" << static_cast<int>(s.bindings.wheel_up) << "\n";
+    oss << "bind_wheel_down=" << static_cast<int>(s.bindings.wheel_down) << "\n";
+    oss << "bind_mouse4_grapple=" << (s.bindings.mouse4_grapple ? 1 : 0) << "\n";
+    oss << "bind_pad_jump=" << s.bindings.pad_jump << "\n";
+    oss << "bind_pad_crouch=" << s.bindings.pad_crouch << "\n";
+    oss << "bind_pad_crouch_alt=" << s.bindings.pad_crouch_alt << "\n";
+    oss << "bind_pad_sprint=" << s.bindings.pad_sprint << "\n";
+    oss << "bind_pad_grapple=" << s.bindings.pad_grapple << "\n";
+    oss << "bind_pad_ledge_boost=" << s.bindings.pad_ledge_boost << "\n";
+    oss << "bind_pad_quick_reset=" << s.bindings.pad_quick_reset << "\n";
+    oss << "bind_pad_slowmo=" << s.bindings.pad_slowmo << "\n";
+    oss << "bind_auto_sprint_apex=" << (s.bindings.auto_sprint_apex ? 1 : 0) << "\n";
     return oss.str();
 }
 
@@ -452,6 +511,60 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "drill_seed")                { s.drill_seed = parse_int(val, s.drill_seed, 0, 999999); parsed_keys++; }
         else if (key == "drill_grid_alive")          { s.drill_grid_alive = parse_int(val, s.drill_grid_alive, 1, 5); parsed_keys++; }
         else if (key == "drill_duration_s")          { s.drill_duration_s = parse_float(val, s.drill_duration_s, 5.0f, 120.0f); parsed_keys++; }
+        else if (key == "apex_hud_enabled")          { s.apex_hud_enabled = parse_bool(val, s.apex_hud_enabled); parsed_keys++; }
+        else if (key == "apex_practice_mode")        { s.apex_practice_mode = parse_bool(val, s.apex_practice_mode); parsed_keys++; }
+        else if (key == "apex_slowmo_scale")         { s.apex_slowmo_scale = parse_float(val, s.apex_slowmo_scale, 0.10f, 1.0f); parsed_keys++; }
+        else if (key == "apex_traversal_enabled")    { s.apex_traversal_enabled = parse_bool(val, s.apex_traversal_enabled); parsed_keys++; }
+        else if (key == "apex_tr_max_rise")          { s.apex_tr_max_rise = parse_float(val, s.apex_tr_max_rise, 0.5f, 6.0f); parsed_keys++; }
+        else if (key == "apex_tr_climb_speed")       { s.apex_tr_climb_speed = parse_float(val, s.apex_tr_climb_speed, 1.0f, 12.0f); parsed_keys++; }
+        else if (key == "apex_tr_pull_sec")          { s.apex_tr_pull_sec = parse_float(val, s.apex_tr_pull_sec, 0.05f, 1.0f); parsed_keys++; }
+        else if (key == "apex_tr_window_sec")        { s.apex_tr_window_sec = parse_float(val, s.apex_tr_window_sec, 0.02f, 0.50f); parsed_keys++; }
+        else if (key == "apex_tr_boost_speed")       { s.apex_tr_boost_speed = parse_float(val, s.apex_tr_boost_speed, 4.0f, 25.0f); parsed_keys++; }
+        else if (key == "apex_tr_glide_speed")       { s.apex_tr_glide_speed = parse_float(val, s.apex_tr_glide_speed, 4.0f, 28.0f); parsed_keys++; }
+        else if (key == "apex_tr_launch_z")          { s.apex_tr_launch_z = parse_float(val, s.apex_tr_launch_z, 0.0f, 12.0f); parsed_keys++; }
+        else if (key == "apex_superglide_assist_ms") { s.apex_superglide_assist_ms = parse_float(val, s.apex_superglide_assist_ms, 0.0f, 80.0f); parsed_keys++; }
+        else if (key == "apex_mantle_jump_horiz")    { s.apex_mantle_jump_horiz = parse_float(val, s.apex_mantle_jump_horiz, 4.0f, 25.0f); parsed_keys++; }
+        else if (key == "apex_mantle_jump_up")       { s.apex_mantle_jump_up = parse_float(val, s.apex_mantle_jump_up, 2.0f, 18.0f); parsed_keys++; }
+        else if (key == "apex_auto_mantle")          { s.apex_auto_mantle = parse_bool(val, s.apex_auto_mantle); parsed_keys++; }
+        else if (key == "apex_course_best_sec")      { s.apex_course_best_sec = parse_float(val, s.apex_course_best_sec, 0.0f, 86400.0f); parsed_keys++; }
+        else if (key == "grapple_enabled")           { s.grapple_enabled = parse_bool(val, s.grapple_enabled); parsed_keys++; }
+        else if (key == "grapple_preset")            { s.grapple_preset = parse_int(val, s.grapple_preset, 0, GR_PRESET_COUNT - 1); parsed_keys++; }
+        else if (key == "grapple_max_length_m")      { s.grapple_max_length_m = parse_float(val, s.grapple_max_length_m, 6.0f, 60.0f); parsed_keys++; }
+        else if (key == "grapple_instant_attach")    { s.grapple_instant_attach = parse_bool(val, s.grapple_instant_attach); parsed_keys++; }
+        else if (key == "grapple_hold_to_grapple")   { s.grapple_hold_to_grapple = parse_bool(val, s.grapple_hold_to_grapple); parsed_keys++; }
+        else if (key == "grapple_detach_lurch")      { s.grapple_detach_lurch = parse_bool(val, s.grapple_detach_lurch); parsed_keys++; }
+        else if (key == "grapple_debug_vectors")     { s.grapple_debug_vectors = parse_bool(val, s.grapple_debug_vectors); parsed_keys++; }
+        else if (key == "grapple_cooldown_scale")    { s.grapple_cooldown_scale = parse_float(val, s.grapple_cooldown_scale, 0.0f, 2.0f); parsed_keys++; }
+        else if (key == "grapple_pull_accel")        { s.grapple_pull_accel = parse_float(val, s.grapple_pull_accel, 5.0f, 80.0f); parsed_keys++; }
+        else if (key == "grapple_steer_accel")       { s.grapple_steer_accel = parse_float(val, s.grapple_steer_accel, 0.0f, 60.0f); parsed_keys++; }
+        else if (key == "grapple_break_angle_deg")   { s.grapple_break_angle_deg = parse_float(val, s.grapple_break_angle_deg, 45.0f, 180.0f); parsed_keys++; }
+        else if (key == "grapple_jump_assist_ms")    { s.grapple_jump_assist_ms = parse_float(val, s.grapple_jump_assist_ms, 0.0f, 120.0f); parsed_keys++; }
+        else if (key == "bind_move_forward")         { s.bindings.move_forward = parse_int(val, s.bindings.move_forward, 0, 511); parsed_keys++; }
+        else if (key == "bind_move_back")            { s.bindings.move_back = parse_int(val, s.bindings.move_back, 0, 511); parsed_keys++; }
+        else if (key == "bind_move_left")            { s.bindings.move_left = parse_int(val, s.bindings.move_left, 0, 511); parsed_keys++; }
+        else if (key == "bind_move_right")           { s.bindings.move_right = parse_int(val, s.bindings.move_right, 0, 511); parsed_keys++; }
+        else if (key == "bind_jump")                 { s.bindings.jump = parse_int(val, s.bindings.jump, 0, 511); parsed_keys++; }
+        else if (key == "bind_crouch")               { s.bindings.crouch = parse_int(val, s.bindings.crouch, 0, 511); parsed_keys++; }
+        else if (key == "bind_crouch_alt")           { s.bindings.crouch_alt = parse_int(val, s.bindings.crouch_alt, 0, 511); parsed_keys++; }
+        else if (key == "bind_sprint")               { s.bindings.sprint = parse_int(val, s.bindings.sprint, 0, 511); parsed_keys++; }
+        else if (key == "bind_grapple")              { s.bindings.grapple = parse_int(val, s.bindings.grapple, 0, 511); parsed_keys++; }
+        else if (key == "bind_grapple_alt")          { s.bindings.grapple_alt = parse_int(val, s.bindings.grapple_alt, 0, 511); parsed_keys++; }
+        else if (key == "bind_ledge_boost")          { s.bindings.ledge_boost = parse_int(val, s.bindings.ledge_boost, 0, 511); parsed_keys++; }
+        else if (key == "bind_quick_reset")          { s.bindings.quick_reset = parse_int(val, s.bindings.quick_reset, 0, 511); parsed_keys++; }
+        else if (key == "bind_slowmo_toggle")        { s.bindings.slowmo_toggle = parse_int(val, s.bindings.slowmo_toggle, 0, 511); parsed_keys++; }
+        else if (key == "bind_bookmark_save")        { s.bindings.bookmark_save = parse_int(val, s.bindings.bookmark_save, 0, 511); parsed_keys++; }
+        else if (key == "bind_wheel_up")             { s.bindings.wheel_up = static_cast<WheelAction>(parse_int(val, static_cast<int>(s.bindings.wheel_up), 0, static_cast<int>(WheelAction::Count) - 1)); parsed_keys++; }
+        else if (key == "bind_wheel_down")           { s.bindings.wheel_down = static_cast<WheelAction>(parse_int(val, static_cast<int>(s.bindings.wheel_down), 0, static_cast<int>(WheelAction::Count) - 1)); parsed_keys++; }
+        else if (key == "bind_mouse4_grapple")       { s.bindings.mouse4_grapple = parse_bool(val, s.bindings.mouse4_grapple); parsed_keys++; }
+        else if (key == "bind_pad_jump")             { s.bindings.pad_jump = parse_int(val, s.bindings.pad_jump, 0, 25); parsed_keys++; }
+        else if (key == "bind_pad_crouch")           { s.bindings.pad_crouch = parse_int(val, s.bindings.pad_crouch, 0, 25); parsed_keys++; }
+        else if (key == "bind_pad_crouch_alt")       { s.bindings.pad_crouch_alt = parse_int(val, s.bindings.pad_crouch_alt, 0, 25); parsed_keys++; }
+        else if (key == "bind_pad_sprint")           { s.bindings.pad_sprint = parse_int(val, s.bindings.pad_sprint, 0, 25); parsed_keys++; }
+        else if (key == "bind_pad_grapple")          { s.bindings.pad_grapple = parse_int(val, s.bindings.pad_grapple, 0, 25); parsed_keys++; }
+        else if (key == "bind_pad_ledge_boost")      { s.bindings.pad_ledge_boost = parse_int(val, s.bindings.pad_ledge_boost, 0, 25); parsed_keys++; }
+        else if (key == "bind_pad_quick_reset")      { s.bindings.pad_quick_reset = parse_int(val, s.bindings.pad_quick_reset, 0, 25); parsed_keys++; }
+        else if (key == "bind_pad_slowmo")           { s.bindings.pad_slowmo = parse_int(val, s.bindings.pad_slowmo, 0, 25); parsed_keys++; }
+        else if (key == "bind_auto_sprint_apex")     { s.bindings.auto_sprint_apex = parse_bool(val, s.bindings.auto_sprint_apex); parsed_keys++; }
     }
 
     if (s.wa_outer_deadzone < s.wa_inner_deadzone + 0.05f) {

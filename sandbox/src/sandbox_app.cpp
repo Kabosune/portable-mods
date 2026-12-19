@@ -45,7 +45,13 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     }
     update_range_lane_visibility();
 
-    // Initialize quake-movement
+    // Initialize quake-movement, Pathfinder grapple, Apex traversal & Apex course
+    gr_params_defaults(gr_preset, &gr_params);
+    gr_state_init(&gr_state, &gr_params);
+    apex_traversal_cfg = ApexTraversalConfig{};
+    apex_traversal_cfg.enabled = false;
+    apex_traversal.reset();
+    apex_course.init(gym.apex_playground);
     set_qm_preset(QM_PRESET_QUAKE_VQ3);
 
     // Initialize weighty-aim with sandbox right-stick deadzone defaults (0.03 inner, 0.98 outer)
@@ -93,6 +99,46 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     return true;
 }
 
+bool SandboxApp::init_headless() {
+    gym = GymMap::build();
+    input.gamepads_disabled = true;
+
+    dummies.rebuild();
+    discs.reset();
+    select_weapon(WeaponId::AutoRifle);
+    update_range_lane_visibility();
+
+    // Initialize quake-movement, Pathfinder grapple, Apex traversal & Apex course
+    gr_params_defaults(gr_preset, &gr_params);
+    gr_state_init(&gr_state, &gr_params);
+    apex_traversal_cfg = ApexTraversalConfig{};
+    apex_traversal_cfg.enabled = false;
+    apex_traversal.reset();
+    apex_course.init(gym.apex_playground);
+    set_qm_preset(QM_PRESET_QUAKE_VQ3);
+
+    // Initialize weighty-aim & free-aim
+    wa_player_init(&wa_player);
+    apply_sandbox_wa_defaults(wa_player.stick_cfg);
+    apply_sandbox_gyro_defaults(wa_player.gyro_cfg);
+
+    fa_profile_bank_init(&fa_bank);
+    fa_profile_apply_preset(&fa_bank, FA_PRESET_WEIGHTY);
+    fa_reset_state(&fa_state);
+    fa_out = {};
+    fa_out.show_reticle = fa_bank.cfg.reticle.show_hip;
+    auto_fill_adv_settings_tag();
+    range_disc_items.reserve(kMaxActiveDiscs + kMaxDiscBursts);
+    range_boxes.reserve(256);
+
+    const TeleportPoint spawn = GymMap::get_teleport(TeleportId::HubSpawn);
+    if (!physics.init(gym.static_mesh, spawn.position)) {
+        return false;
+    }
+    teleport(TeleportId::HubSpawn);
+    return true;
+}
+
 void SandboxApp::init_gl() {
     renderer.init(gym.static_mesh);
     pogo.use_model = renderer.has_player_model();
@@ -111,6 +157,56 @@ void SandboxApp::shutdown() {
     input.shutdown();
 }
 
+void SandboxApp::reset_apex_subsystems() {
+    apex_traversal.reset();
+    last_traversal_result = {};
+    gr_state_init(&gr_state, &gr_params);
+    edge_latch.clear();
+    prev_tr_climbing          = false;
+    prev_tr_mantling          = false;
+    horiz_accel_mps2          = 0.0f;
+    prev_horiz_speed          = 0.0f;
+    air_since_land_sec        = 0.0f;
+    time_since_jump_press_air = -1.0f;
+    was_airborne_for_bhop     = false;
+}
+
+void SandboxApp::push_technique_toast(const char* label, const char* detail, uint32_t color_rgba) {
+    if (!label || !label[0]) return;
+    if (!technique_toasts.empty() && technique_toasts.back().label == label &&
+        std::strcmp(label, "TAP STRAFE") == 0) {
+        auto& back = technique_toasts.back();
+        back.detail     = detail ? detail : "";
+        back.time_left  = 2.2f;
+        back.max_time   = 2.2f;
+        back.color_rgba = color_rgba;
+        return;
+    }
+    TechniqueToast t{};
+    t.label      = label;
+    t.detail     = detail ? detail : "";
+    t.time_left  = 2.2f;
+    t.max_time   = 2.2f;
+    t.color_rgba = color_rgba;
+    technique_toasts.push_back(std::move(t));
+    if (technique_toasts.size() > 6) {
+        technique_toasts.erase(technique_toasts.begin());
+    }
+}
+
+void SandboxApp::push_timing_feedback(const char* text, float delta_ms, TimingGradeKind grade) {
+    if (!text || !text[0]) return;
+    timing_toast.text      = text;
+    timing_toast.delta_ms  = delta_ms;
+    timing_toast.grade     = grade;
+    timing_toast.time_left = 2.2f;
+    timing_toast.max_time  = 2.2f;
+    timing_log.push_back({text, delta_ms, grade});
+    if (timing_log.size() > 5) {
+        timing_log.erase(timing_log.begin());
+    }
+}
+
 void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
     qm_preset = preset;
     qm_preset_defaults(preset, &qm_params);
@@ -119,6 +215,72 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
     qm_state.pos[0] = prev_pos[0];
     qm_state.pos[1] = prev_pos[1];
     qm_state.pos[2] = prev_pos[2];
+
+    if (preset == QM_PRESET_APEX_LEGENDS) {
+        apex_traversal_cfg.enabled = true;
+        grapple_enabled            = true;
+        show_apex_hud              = true;
+        if (gr_preset != GR_PRESET_CUSTOM) {
+            gr_params_defaults(gr_preset, &gr_params);
+        }
+    } else {
+        apex_traversal_cfg.enabled = false;
+        grapple_enabled            = false;
+        show_apex_hud              = false;
+    }
+    reset_apex_subsystems();
+}
+
+void SandboxApp::set_gr_preset(gr_preset_id_t preset) {
+    gr_preset = preset;
+    if (preset != GR_PRESET_CUSTOM) {
+        gr_params_defaults(preset, &gr_params);
+    }
+    gr_state_init(&gr_state, &gr_params);
+}
+
+void SandboxApp::enter_apex_playground(bool start_course) {
+    if (pogo.active) toggle_pogo_mode();
+    if (fpv_mode) toggle_fpv_mode();
+    if (drill.active()) stop_drill();
+    if (adv_trainer.active()) stop_adv_trainer();
+    if (duel.active()) stop_duel();
+    set_qm_preset(QM_PRESET_APEX_LEGENDS);
+    apex_course.init(gym.apex_playground);
+    apex_course.reset_run();
+    teleport(start_course ? TeleportId::ApexCourseStart : TeleportId::ApexPlayground);
+}
+
+bool SandboxApp::is_in_apex_context() const {
+    return apex_practice_mode ||
+           gym.apex_playground.contains(player_char.feet_pos) ||
+           last_teleport == TeleportId::ApexPlayground ||
+           last_teleport == TeleportId::ApexCourseStart;
+}
+
+void SandboxApp::perform_apex_quick_reset() {
+    Vec3 pos{};
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+    apex_course.get_reset_transform(pos, yaw, pitch);
+    physics.teleport_player(pos);
+    player_char = physics.query_character_state();
+    qm_state_init(&qm_state, &qm_params);
+    qm_state.pos[0] = player_char.feet_pos.x;
+    qm_state.pos[1] = player_char.feet_pos.y;
+    qm_state.pos[2] = player_char.feet_pos.z;
+    cam_yaw_rad     = yaw;
+    cam_pitch_rad   = pitch;
+    smoothed_eye_h  = player_char.eye_height;
+    fa_reset_state(&fa_state);
+    touch.clear_ads_toggle();
+    fpv.set_pilot_position(player_char.feet_pos);
+    if (!apex_course.has_bookmark() && !apex_course.active) {
+        apex_course.reset_run();
+    }
+    reset_apex_subsystems();
+    sim_accumulator = 0.0;
+    last_on_ground  = player_char.on_ground;
 }
 
 void SandboxApp::teleport(TeleportId id) {
@@ -138,6 +300,12 @@ void SandboxApp::teleport(TeleportId id) {
     fa_reset_state(&fa_state);
     touch.clear_ads_toggle();
     fpv.set_pilot_position(player_char.feet_pos);
+    if (id == TeleportId::ApexPlayground || id == TeleportId::ApexCourseStart) {
+        apex_course.reset_run();
+    }
+    reset_apex_subsystems();
+    sim_accumulator = 0.0;
+    last_on_ground = player_char.on_ground;
 }
 
 void SandboxApp::reset_player() {
@@ -528,7 +696,7 @@ void SandboxApp::set_drone_spawn_at_player() {
 
 void SandboxApp::toggle_pogo_mode() {
     if (fpv_mode) toggle_fpv_mode();
-    edge_latch.clear();
+    reset_apex_subsystems();
     if (!pogo.active) {
         pogo.enter(physics, cam_yaw_rad);
         touch.clear_ads_toggle();
@@ -554,7 +722,7 @@ void SandboxApp::toggle_fpv_mode() {
     if (!fpv.is_ready()) return;
     if (!fpv_mode && pogo.active) toggle_pogo_mode();
     fpv_mode = !fpv_mode;
-    edge_latch.clear();
+    reset_apex_subsystems();
     if (!fpv_mode) {
         fpv.release_all_keys();
     }
@@ -820,6 +988,38 @@ SandboxSettings SandboxApp::capture_settings() const {
         s.weapon_ads_zoom[i] = weapons[i].ads_zoom;
         s.weapon_ads_time[i] = weapons[i].ads_time;
     }
+
+    s.apex_hud_enabled          = show_apex_hud;
+    s.apex_practice_mode        = apex_practice_mode;
+    s.apex_slowmo_scale         = slowmo_scale;
+    s.apex_traversal_enabled    = apex_traversal_cfg.enabled;
+    s.apex_tr_max_rise          = apex_traversal_cfg.qt.max_rise;
+    s.apex_tr_climb_speed       = apex_traversal_cfg.qt.climb_speed;
+    s.apex_tr_pull_sec          = apex_traversal_cfg.qt.pull_sec;
+    s.apex_tr_window_sec        = apex_traversal_cfg.qt.window_sec;
+    s.apex_tr_boost_speed       = apex_traversal_cfg.qt.boost_speed;
+    s.apex_tr_glide_speed       = apex_traversal_cfg.qt.glide_speed;
+    s.apex_tr_launch_z          = apex_traversal_cfg.qt.launch_z;
+    s.apex_superglide_assist_ms = apex_traversal_cfg.superglide_assist_ms;
+    s.apex_mantle_jump_horiz    = apex_traversal_cfg.mantle_jump_horiz_speed;
+    s.apex_mantle_jump_up       = apex_traversal_cfg.mantle_jump_up_speed;
+    s.apex_auto_mantle          = apex_traversal_cfg.auto_mantle_on_forward;
+    s.apex_course_best_sec      = apex_course.best_time_sec;
+
+    s.grapple_enabled           = grapple_enabled;
+    s.grapple_preset            = static_cast<int>(gr_preset);
+    s.grapple_max_length_m      = gr_params.max_length_m;
+    s.grapple_instant_attach    = gr_params.instant_attach != 0;
+    s.grapple_hold_to_grapple   = gr_params.hold_to_grapple != 0;
+    s.grapple_detach_lurch      = gr_params.grapple_detach_grants_lurch != 0;
+    s.grapple_debug_vectors     = show_grapple_debug_vectors;
+    s.grapple_cooldown_scale    = gr_params.cooldown_scale;
+    s.grapple_pull_accel        = gr_params.pull_accel;
+    s.grapple_steer_accel       = gr_params.steer_accel;
+    s.grapple_break_angle_deg   = gr_params.break_angle_deg;
+    s.grapple_jump_assist_ms    = gr_params.grapple_jump_assist_sec * 1000.0f;
+
+    s.bindings                  = input.bindings;
     return s;
 }
 
@@ -1008,6 +1208,41 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     drill_cfg.grid_alive = std::clamp(s.drill_grid_alive, 1, 5);
     drill_cfg.duration_s = std::clamp(s.drill_duration_s, 5.0f, 120.0f);
     update_range_lane_visibility();
+
+    // Restore Apex traversal, Pathfinder grapple, HUD/Practice & Bindings after set_qm_preset()
+    show_apex_hud                             = s.apex_hud_enabled;
+    apex_practice_mode                        = s.apex_practice_mode;
+    slowmo_scale                              = std::clamp(s.apex_slowmo_scale, 0.10f, 1.0f);
+    apex_traversal_cfg.enabled                = s.apex_traversal_enabled;
+    apex_traversal_cfg.qt.max_rise            = std::clamp(s.apex_tr_max_rise, 0.5f, 6.0f);
+    apex_traversal_cfg.qt.climb_speed         = std::clamp(s.apex_tr_climb_speed, 1.0f, 12.0f);
+    apex_traversal_cfg.qt.pull_sec            = std::clamp(s.apex_tr_pull_sec, 0.05f, 1.0f);
+    apex_traversal_cfg.qt.window_sec          = std::clamp(s.apex_tr_window_sec, 0.02f, 0.50f);
+    apex_traversal_cfg.qt.boost_speed         = std::clamp(s.apex_tr_boost_speed, 4.0f, 25.0f);
+    apex_traversal_cfg.qt.glide_speed         = std::clamp(s.apex_tr_glide_speed, 4.0f, 28.0f);
+    apex_traversal_cfg.qt.launch_z            = std::clamp(s.apex_tr_launch_z, 0.0f, 12.0f);
+    apex_traversal_cfg.superglide_assist_ms   = std::clamp(s.apex_superglide_assist_ms, 0.0f, 80.0f);
+    apex_traversal_cfg.mantle_jump_horiz_speed = std::clamp(s.apex_mantle_jump_horiz, 4.0f, 25.0f);
+    apex_traversal_cfg.mantle_jump_up_speed   = std::clamp(s.apex_mantle_jump_up, 2.0f, 18.0f);
+    apex_traversal_cfg.auto_mantle_on_forward = s.apex_auto_mantle;
+    apex_course.best_time_sec                 = std::max(0.0f, s.apex_course_best_sec);
+
+    grapple_enabled = s.grapple_enabled;
+    gr_preset = static_cast<gr_preset_id_t>(std::clamp(s.grapple_preset, 0, GR_PRESET_COUNT - 1));
+    gr_params_defaults(gr_preset == GR_PRESET_CUSTOM ? GR_PRESET_APEX_PLAYGROUND : gr_preset, &gr_params);
+    gr_params.max_length_m                = std::clamp(s.grapple_max_length_m, 6.0f, 60.0f);
+    gr_params.instant_attach              = s.grapple_instant_attach ? 1 : 0;
+    gr_params.hold_to_grapple             = s.grapple_hold_to_grapple ? 1 : 0;
+    gr_params.grapple_detach_grants_lurch = s.grapple_detach_lurch ? 1 : 0;
+    gr_params.cooldown_scale              = std::clamp(s.grapple_cooldown_scale, 0.0f, 2.0f);
+    gr_params.pull_accel                  = std::clamp(s.grapple_pull_accel, 5.0f, 80.0f);
+    gr_params.steer_accel                 = std::clamp(s.grapple_steer_accel, 0.0f, 60.0f);
+    gr_params.break_angle_deg             = std::clamp(s.grapple_break_angle_deg, 45.0f, 180.0f);
+    gr_params.grapple_jump_assist_sec     = std::clamp(s.grapple_jump_assist_ms, 0.0f, 120.0f) * 0.001f;
+    show_grapple_debug_vectors            = s.grapple_debug_vectors;
+    gr_state_init(&gr_state, &gr_params);
+
+    input.bindings = s.bindings;
 }
 
 bool SandboxApp::save_settings() {
@@ -1144,7 +1379,13 @@ void SandboxApp::reset_all_defaults() {
     fa_reset_state(&fa_state);
     qm_speed_scale = 1.0f;
     ads_toggled_on = false;
+    slowmo_active  = false;
+    rebind_action_id = -1;
+    technique_toasts.clear();
+    timing_log.clear();
+    timing_toast = {};
     weapon_fire.reset();
+    input.reset_bindings();
     apply_settings(def, true);
     settings_status = "Reset all settings to defaults";
 }
@@ -1291,43 +1532,385 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     }
 }
 
-void SandboxApp::step_fps_physics(const InputFrame& in, float dt_sec) {
+void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec) {
+    const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
+    const bool sprint_held = in.sprint_held ||
+        (input.bindings.auto_sprint_apex && qm_preset == QM_PRESET_APEX_LEGENDS &&
+         in.move_forward > 0.1f && !in.crouch_held);
+
     // Sync solver position with Jolt CharacterVirtual
     qm_state.pos[0] = player_char.feet_pos.x;
     qm_state.pos[1] = player_char.feet_pos.y;
     qm_state.pos[2] = player_char.feet_pos.z;
 
+    const bool was_on_ground = player_char.on_ground;
+    if (!last_on_ground && was_on_ground) {
+        air_since_land_sec    = 0.0f;
+        was_airborne_for_bhop = true;
+    } else if (was_on_ground) {
+        air_since_land_sec += dt_sec;
+    } else {
+        air_since_land_sec = 0.0f;
+    }
+    if (!was_on_ground && sub.jump_pressed) {
+        time_since_jump_press_air = 0.0f;
+    } else if (!was_on_ground && time_since_jump_press_air >= 0.0f) {
+        time_since_jump_press_air += dt_sec;
+        if (time_since_jump_press_air > 0.35f) time_since_jump_press_air = -1.0f;
+    }
+
+    auto finish_substep_telemetry = [&](bool update_course) {
+        const float cur_spd = qm_state.horiz_speed * sc;
+        const float raw_acc = (cur_spd - prev_horiz_speed) / std::max(1e-5f, dt_sec);
+        horiz_accel_mps2    = horiz_accel_mps2 * 0.75f + raw_acc * 0.25f;
+        prev_horiz_speed    = cur_spd;
+        last_on_ground      = player_char.on_ground;
+
+        const float eye_alpha = 1.0f - std::exp(-dt_sec * 16.0f);
+        smoothed_eye_h += (player_char.eye_height - smoothed_eye_h) * eye_alpha;
+        fpv.set_pilot_position(player_char.feet_pos);
+
+        if (update_course && (gym.apex_playground.contains(player_char.feet_pos) || apex_course.active)) {
+            apex_course.start_or_update(dt_sec, player_char.feet_pos, cur_spd, player_char.on_ground);
+            if (apex_course.just_hit_checkpoint) {
+                weapon_audio.trigger_hit_confirm();
+            }
+            if (apex_course.just_finished) {
+                weapon_audio.trigger_headshot_confirm();
+                char detail[64];
+                std::snprintf(detail, sizeof(detail), "%.2fs", apex_course.run_time_sec);
+                push_technique_toast("COURSE FINISH", detail, 0xFF56F090u);
+            }
+        }
+    };
+
+    // -----------------------------------------------------------------------
+    // Step A: Pathfinder Grapple
+    // -----------------------------------------------------------------------
+    if (grapple_enabled) {
+        struct GrappleRayCtx {
+            const PhysicsWorld* world;
+        };
+        auto gr_raycast_cb = [](const float origin[3], const float dir[3], float max_dist_m,
+                                gr_raycast_hit_t* out_hit, void* user_ctx) -> int {
+            auto* ctx = static_cast<const GrappleRayCtx*>(user_ctx);
+            if (!ctx || !ctx->world || !out_hit) return 0;
+            const Vec3 o{origin[0], origin[1], origin[2]};
+            const Vec3 d{dir[0], dir[1], dir[2]};
+            RaycastHit h = ctx->world->raycast_world(o, d, max_dist_m);
+            if (!h.hit) {
+                // Thin-pole / overhead-beam assist: 4-ray diamond offset +/-0.14 m
+                const Vec3 world_up = (std::fabs(d.z) < 0.95f) ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{1.0f, 0.0f, 0.0f};
+                const Vec3 right = normalize(cross(d, world_up));
+                const Vec3 up    = normalize(cross(right, d));
+                constexpr float kOff = 0.14f;
+                const Vec3 offsets[4] = {right * kOff, right * (-kOff), up * kOff, up * (-kOff)};
+                float best_dist = max_dist_m + 1.0f;
+                for (int i = 0; i < 4; ++i) {
+                    const RaycastHit cand = ctx->world->raycast_world(o + offsets[i], d, max_dist_m);
+                    if (cand.hit && cand.distance < best_dist) {
+                        best_dist = cand.distance;
+                        h = cand;
+                    }
+                }
+            }
+            if (!h.hit) {
+                out_hit->hit = 0;
+                return 0;
+            }
+            out_hit->hit        = 1;
+            out_hit->point[0]   = h.point.x;
+            out_hit->point[1]   = h.point.y;
+            out_hit->point[2]   = h.point.z;
+            out_hit->normal[0]  = h.normal.x;
+            out_hit->normal[1]  = h.normal.y;
+            out_hit->normal[2]  = h.normal.z;
+            out_hit->distance_m = h.distance;
+            return 1;
+        };
+
+        GrappleRayCtx gr_ray_ctx{&physics};
+        gr_input_t gr_in{};
+        gr_in.dt_sec          = dt_sec;
+        gr_in.pos[0]          = player_char.feet_pos.x;
+        gr_in.pos[1]          = player_char.feet_pos.y;
+        gr_in.pos[2]          = player_char.feet_pos.z;
+        gr_in.vel[0]          = qm_state.vel[0];
+        gr_in.vel[1]          = qm_state.vel[1];
+        gr_in.vel[2]          = qm_state.vel[2];
+        gr_in.wish_forward    = in.move_forward;
+        gr_in.wish_right      = in.move_right;
+        gr_in.cam_yaw_rad     = cam_yaw_rad;
+        gr_in.cam_pitch_rad   = cam_pitch_rad;
+        gr_in.eye_height_m    = smoothed_eye_h;
+        gr_in.qm_gravity      = qm_params.gravity;
+        gr_in.qm_jump_speed   = qm_params.jump_speed;
+        gr_in.on_ground       = player_char.on_ground ? 1 : 0;
+        gr_in.grapple_pressed = sub.grapple_pressed ? 1 : 0;
+        gr_in.grapple_held    = in.grapple_held ? 1 : 0;
+        gr_in.jump_pressed    = sub.jump_pressed ? 1 : 0;
+        gr_in.crouch_pressed  = sub.crouch_pressed ? 1 : 0;
+        gr_in.crouch_held     = in.crouch_held ? 1 : 0;
+        gr_in.safety_abort    = 0;
+        gr_in.raycast         = gr_raycast_cb;
+        gr_in.raycast_ctx     = &gr_ray_ctx;
+
+        gr_step(&gr_params, &gr_in, &gr_state, &gr_state);
+
+        if (gr_state.request_lurch_window != 0 && qm_params.tap_strafe_enabled != 0) {
+            qm_state.tap_strafe_timer = qm_params.tap_strafe_window_sec;
+        }
+        if (gr_state.just_fired) {
+            weapon_audio.trigger_bolt_mech(1);
+        }
+        if (gr_state.just_attached) {
+            weapon_audio.trigger_bolt_ready();
+            if (gr_state.last_jump_grade == GR_JUMP_EARLY) {
+                char msg[64];
+                std::snprintf(msg, sizeof(msg), "GRAPPLE JUMP EARLY (%+.0f ms)", gr_state.last_jump_delta_ms);
+                push_timing_feedback(msg, gr_state.last_jump_delta_ms, TimingGradeKind::Early);
+            }
+        }
+        if (gr_state.grapple_jumped) {
+            weapon_audio.trigger_hit_confirm();
+            char det[48];
+            std::snprintf(det, sizeof(det), "%.1f m/s", qm_horiz_speed(gr_state.vel) * sc);
+            push_technique_toast("GRAPPLE JUMP", det, 0xFF60F0B8u);
+
+            TimingGradeKind gk = TimingGradeKind::Good;
+            if (gr_state.last_jump_grade == GR_JUMP_PERFECT)     gk = TimingGradeKind::Perfect;
+            else if (gr_state.last_jump_grade == GR_JUMP_EARLY)  gk = TimingGradeKind::Early;
+            else if (gr_state.last_jump_grade == GR_JUMP_LATE)   gk = TimingGradeKind::Late;
+            char msg[64];
+            std::snprintf(msg, sizeof(msg), "%s GRAPPLE JUMP (%+.0f ms)",
+                          gr_jump_grade_name(gr_state.last_jump_grade), gr_state.last_jump_delta_ms);
+            push_timing_feedback(msg, gr_state.last_jump_delta_ms, gk);
+        }
+        if (gr_state.just_detached) {
+            const float launch_spd = qm_horiz_speed(gr_state.vel) * sc;
+            if (launch_spd >= 12.0f || gr_state.peak_launch_speed_mps >= 13.0f) {
+                char det[48];
+                std::snprintf(det, sizeof(det), "%.1f m/s", std::max(launch_spd, gr_state.peak_launch_speed_mps));
+                push_technique_toast("SLINGSHOT", det, 0xFF42DCFFu);
+            }
+            if (gr_state.vel_modified) {
+                qm_state.vel[0] = gr_state.vel[0];
+                qm_state.vel[1] = gr_state.vel[1];
+                qm_state.vel[2] = gr_state.vel[2];
+                qm_state.sliding           = 0;
+                qm_state.coyote_timer      = 0.0f;
+                qm_state.jump_buffer_timer = 0.0f;
+            }
+        }
+
+        if (gr_is_attached(&gr_state)) {
+            apex_traversal.reset();
+            last_traversal_result = {};
+            prev_tr_climbing = false;
+            prev_tr_mantling = false;
+
+            qm_state.vel[0] = gr_state.vel[0];
+            qm_state.vel[1] = gr_state.vel[1];
+            qm_state.vel[2] = gr_state.vel[2];
+            qm_state.sliding           = 0;
+            qm_state.coyote_timer      = 0.0f;
+            qm_state.jump_buffer_timer = 0.0f;
+            qm_state.slide_cooldown    = std::max(0.0f, qm_state.slide_cooldown - dt_sec);
+            qm_state.wall_bounce_timer = std::max(0.0f, qm_state.wall_bounce_timer - dt_sec);
+            qm_state.tap_strafe_timer  = std::max(0.0f, qm_state.tap_strafe_timer - dt_sec);
+
+            const Vec3 desired_vel = {qm_state.vel[0] * sc, qm_state.vel[1] * sc, qm_state.vel[2]};
+            player_char = physics.step_character(desired_vel, dt_sec, in.crouch_held, true, true);
+
+            qm_state.pos[0] = player_char.feet_pos.x;
+            qm_state.pos[1] = player_char.feet_pos.y;
+            qm_state.pos[2] = player_char.feet_pos.z;
+            qm_state.vel[0] = player_char.velocity.x / sc;
+            qm_state.vel[1] = player_char.velocity.y / sc;
+            qm_state.vel[2] = player_char.velocity.z;
+            qm_state.horiz_speed = qm_horiz_speed(qm_state.vel);
+            if (qm_state.horiz_speed > qm_state.peak_speed) {
+                qm_state.peak_speed = qm_state.horiz_speed;
+            }
+            finish_substep_telemetry(true);
+            return;
+        }
+    } else if (gr_state.phase != GR_IDLE) {
+        gr_state_init(&gr_state, &gr_params);
+    }
+
+    // -----------------------------------------------------------------------
+    // Step B: Apex Traversal (Wall Climb, Mantle, Ledge Boost, Mantle Jump, Superglide)
+    // -----------------------------------------------------------------------
+    if (apex_traversal_cfg.enabled || apex_traversal.is_active()) {
+        TraversalInput tr_in{};
+        tr_in.wish_forward     = in.move_forward;
+        tr_in.wish_right       = in.move_right;
+        tr_in.cam_yaw_rad      = cam_yaw_rad;
+        tr_in.sprint_held      = sprint_held;
+        tr_in.jump_held        = in.jump_held;
+        tr_in.jump_pressed     = sub.jump_pressed;
+        tr_in.crouch_held      = in.crouch_held;
+        tr_in.crouch_pressed   = sub.crouch_pressed;
+        tr_in.boost_pressed    = sub.boost_pressed;
+        tr_in.cancel_pressed   = false;
+        tr_in.on_ground        = player_char.on_ground;
+        tr_in.auto_mantle_hint = grapple_enabled && (gr_state.post_detach_mantle_timer > 0.0f);
+
+        const TraversalStepResult tr_res = apex_traversal.step(
+            dt_sec, apex_traversal_cfg, physics, qm_state, qm_params, tr_in);
+        last_traversal_result = tr_res;
+
+        const bool now_climb  = apex_traversal.is_climbing();
+        const bool now_mantle = apex_traversal.is_mantling();
+        if (now_climb && !prev_tr_climbing) {
+            push_technique_toast("CLIMB", "", 0xFF72C4FFu);
+        }
+        if (now_mantle && !prev_tr_mantling) {
+            push_technique_toast("MANTLE", "", 0xFFA2D8FFu);
+        }
+        prev_tr_climbing = now_climb;
+        prev_tr_mantling = now_mantle;
+
+        if (tr_res.technique == TraversalTechnique::Superglide) {
+            weapon_audio.trigger_headshot_confirm();
+            char det[48];
+            std::snprintf(det, sizeof(det), "%.1f m/s", tr_res.launch_speed_mps * sc);
+            push_technique_toast("SUPERGLIDE", det, 0xFFFFD84Cu);
+        } else if (tr_res.technique == TraversalTechnique::LedgeBoost) {
+            weapon_audio.trigger_hit_confirm();
+            char det[48];
+            std::snprintf(det, sizeof(det), "%.1f m/s", tr_res.launch_speed_mps * sc);
+            push_technique_toast("LEDGE BOOST", det, 0xFF66F08Cu);
+        } else if (tr_res.technique == TraversalTechnique::MantleJump) {
+            weapon_audio.trigger_hit_confirm();
+            char det[48];
+            std::snprintf(det, sizeof(det), "%.1f m/s", tr_res.launch_speed_mps * sc);
+            push_technique_toast("MANTLE JUMP", det, 0xFFD47AFFu);
+        }
+
+        if (tr_res.sg_grade != SuperglideGrade::None) {
+            TimingGradeKind gk = TimingGradeKind::Warn;
+            if (tr_res.sg_grade == SuperglideGrade::HitStrict)        gk = TimingGradeKind::Perfect;
+            else if (tr_res.sg_grade == SuperglideGrade::HitAssisted) gk = TimingGradeKind::Good;
+            else if (tr_res.sg_grade == SuperglideGrade::EarlyCrouch) gk = TimingGradeKind::Early;
+            else if (tr_res.sg_grade == SuperglideGrade::LateCrouch)  gk = TimingGradeKind::Late;
+            char msg[80];
+            if (tr_res.sg_grade == SuperglideGrade::HitStrict) {
+                std::snprintf(msg, sizeof(msg), "SUPERGLIDE! STRICT (+%.1f ms)", tr_res.sg_delta_ms);
+            } else if (tr_res.sg_grade == SuperglideGrade::HitAssisted) {
+                std::snprintf(msg, sizeof(msg), "SUPERGLIDE (ASSIST +%.0f ms)", tr_res.sg_delta_ms);
+            } else if (tr_res.sg_grade == SuperglideGrade::SameTick || tr_res.sg_grade == SuperglideGrade::NoSprint) {
+                std::snprintf(msg, sizeof(msg), "%s", superglide_grade_name(tr_res.sg_grade));
+            } else {
+                std::snprintf(msg, sizeof(msg), "%s (%+.0f ms)", superglide_grade_name(tr_res.sg_grade), tr_res.sg_delta_ms);
+            }
+            push_timing_feedback(msg, tr_res.sg_delta_ms, gk);
+        }
+
+        if (tr_res.active) {
+            player_char = physics.query_character_state();
+            finish_substep_telemetry(true);
+            return;
+        }
+        if (tr_res.handoff_to_qm) {
+            if (tr_res.landed_on_top) {
+                player_char = physics.query_character_state();
+                qm_state.pos[0] = player_char.feet_pos.x;
+                qm_state.pos[1] = player_char.feet_pos.y;
+                qm_state.pos[2] = player_char.feet_pos.z;
+                finish_substep_telemetry(true);
+                return;
+            }
+            // Per AIR_MOVEMENT.md: run qm_step with on_ground=0, jump_pressed=0, crouch_pressed=0, move_press=-1
+            qm_input_t qin{};
+            qin.dt_sec          = dt_sec;
+            qin.wish_forward    = in.move_forward;
+            qin.wish_right      = in.move_right;
+            qin.cam_yaw_rad     = cam_yaw_rad;
+            qin.jump_held       = in.jump_held ? 1 : 0;
+            qin.jump_pressed    = 0;
+            qin.crouch_held     = in.crouch_held ? 1 : 0;
+            qin.crouch_pressed  = 0;
+            qin.dash_pressed    = 0;
+            qin.on_ground       = 0;
+            qin.slope_normal[2] = 1.0f;
+            qin.wall_probe      = &PhysicsWorld::qm_wall_probe_callback;
+            qin.wall_probe_ctx  = &physics;
+            qin.move_press      = -1;
+            qm_step(&qm_params, &qin, &qm_state, &qm_state);
+
+            const Vec3 desired_vel = {qm_state.vel[0] * sc, qm_state.vel[1] * sc, qm_state.vel[2]};
+            player_char = physics.step_character(desired_vel, dt_sec, in.crouch_held, true, true);
+            qm_state.pos[0] = player_char.feet_pos.x;
+            qm_state.pos[1] = player_char.feet_pos.y;
+            qm_state.pos[2] = player_char.feet_pos.z;
+            qm_state.vel[0] = player_char.velocity.x / sc;
+            qm_state.vel[1] = player_char.velocity.y / sc;
+            qm_state.vel[2] = player_char.velocity.z;
+            qm_state.horiz_speed = qm_horiz_speed(qm_state.vel);
+            if (qm_state.horiz_speed > qm_state.peak_speed) {
+                qm_state.peak_speed = qm_state.horiz_speed;
+            }
+            finish_substep_telemetry(true);
+            return;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Step C: Normal qm_step + Jolt CharacterVirtual
+    // -----------------------------------------------------------------------
+    float wish_fwd = in.move_forward;
+    float wish_rgt = in.move_right;
+    int move_press = 0;
+    if (sub.tap_strafe_w_pulse) {
+        wish_fwd   = 1.0f;
+        move_press = +1;
+    } else if (sub.digital_move_press) {
+        if (std::fabs(wish_fwd) < 1e-4f && std::fabs(wish_rgt) < 1e-4f) {
+            wish_fwd = sub.digital_wish_fwd;
+            wish_rgt = sub.digital_wish_rgt;
+        }
+        move_press = +1;
+    } else if (in.analog_move_active) {
+        move_press = -1;
+    } else {
+        move_press = 0;
+    }
+
     qm_input_t qin{};
     qin.dt_sec          = dt_sec;
-    qin.wish_forward    = in.move_forward;
-    qin.wish_right      = in.move_right;
+    qin.wish_forward    = wish_fwd;
+    qin.wish_right      = wish_rgt;
     qin.cam_yaw_rad     = cam_yaw_rad;
     qin.jump_held       = in.jump_held ? 1 : 0;
-    qin.jump_pressed    = in.jump_pressed ? 1 : 0;
+    qin.jump_pressed    = sub.jump_pressed ? 1 : 0;
     // Keep crouch locomotion consistent while physically trapped under a low tunnel ceiling
     qin.crouch_held     = (in.crouch_held || player_char.crouching) ? 1 : 0;
-    qin.crouch_pressed  = in.crouch_pressed ? 1 : 0;
-    qin.dash_pressed    = in.dash_pressed ? 1 : 0;
+    qin.crouch_pressed  = sub.crouch_pressed ? 1 : 0;
+    qin.dash_pressed    = sub.dash_pressed ? 1 : 0;
     qin.on_ground       = player_char.on_ground ? 1 : 0;
     qin.slope_normal[0] = player_char.slope_normal.x;
     qin.slope_normal[1] = player_char.slope_normal.y;
     qin.slope_normal[2] = player_char.slope_normal.z;
     qin.wall_probe      = &PhysicsWorld::qm_wall_probe_callback;
     qin.wall_probe_ctx  = &physics;
+    qin.move_press      = move_press;
 
     qm_step(&qm_params, &qin, &qm_state, &qm_state);
 
     // Apply optional adapter-level speed_scale without mutating qm_params presets
-    const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     const Vec3 desired_vel = {
         qm_state.vel[0] * sc,
         qm_state.vel[1] * sc,
         qm_state.vel[2],
     };
 
-    const bool want_crouch = in.crouch_held || (qm_state.sliding != 0);
-    const bool jumping_up  = (qm_state.jumped != 0) || (qm_state.wall_bounced != 0);
-    player_char = physics.step_character(desired_vel, dt_sec, want_crouch, jumping_up);
+    const bool want_crouch   = in.crouch_held || (qm_state.sliding != 0);
+    const bool jumping_up    = (qm_state.jumped != 0) || (qm_state.wall_bounced != 0) ||
+                               (grapple_enabled && (gr_state.grapple_jumped != 0 || gr_state.release_ground != 0));
+    const bool disable_stick = jumping_up || (qm_state.sliding != 0 && qm_horiz_speed(qm_state.vel) > 6.0f);
+    player_char = physics.step_character(desired_vel, dt_sec, want_crouch, jumping_up, disable_stick);
 
     // Sync clipped velocity back from Jolt (unscaled horizontally) so hitting walls kills into-wall velocity
     qm_state.pos[0] = player_char.feet_pos.x;
@@ -1341,11 +1924,54 @@ void SandboxApp::step_fps_physics(const InputFrame& in, float dt_sec) {
         qm_state.peak_speed = qm_state.horiz_speed;
     }
 
-    // Smooth camera eye height transition during crouch/slide
-    const float eye_alpha = 1.0f - std::exp(-dt_sec * 16.0f);
-    smoothed_eye_h += (player_char.eye_height - smoothed_eye_h) * eye_alpha;
+    // Technique detection & bhop timing feedback
+    if (qm_state.slide_jumped) {
+        char det[48];
+        std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
+        push_technique_toast("SLIDE JUMP", det, 0xFF5CE698u);
+        was_airborne_for_bhop = false;
+        time_since_jump_press_air = -1.0f;
+    } else if (qm_state.jumped && was_airborne_for_bhop && was_on_ground && air_since_land_sec <= 0.14f) {
+        if (qm_state.horiz_speed > qm_params.max_speed * 0.98f) {
+            char det[48];
+            std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
+            push_technique_toast("BHOP", det, 0xFF70E8FFu);
+        }
+        float bhop_delta_ms = air_since_land_sec * 1000.0f;
+        TimingGradeKind gk = TimingGradeKind::Perfect;
+        if (time_since_jump_press_air >= 0.0f && time_since_jump_press_air <= qm_params.jump_buffer_sec + 0.02f) {
+            bhop_delta_ms = -time_since_jump_press_air * 1000.0f;
+            gk = (std::fabs(bhop_delta_ms) <= 25.0f) ? TimingGradeKind::Perfect : TimingGradeKind::Good;
+        } else if (bhop_delta_ms <= 18.0f) {
+            gk = TimingGradeKind::Perfect;
+        } else if (bhop_delta_ms <= 45.0f) {
+            gk = TimingGradeKind::Good;
+        } else {
+            gk = TimingGradeKind::Late;
+        }
+        if (show_apex_hud || apex_practice_mode) {
+            char msg[64];
+            std::snprintf(msg, sizeof(msg), "BHOP (%+.0f ms)", bhop_delta_ms);
+            push_timing_feedback(msg, bhop_delta_ms, gk);
+        }
+        was_airborne_for_bhop = false;
+        time_since_jump_press_air = -1.0f;
+    }
+    if (qm_state.tap_strafed) {
+        char det[48];
+        std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
+        push_technique_toast("TAP STRAFE", det, 0xFF56D8FFu);
+    }
+    if (qm_state.wall_bounced) {
+        char det[48];
+        std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
+        push_technique_toast("WALL BOUNCE", det, 0xFFFF984Cu);
+    }
+    if (!player_char.on_ground) {
+        was_airborne_for_bhop = true;
+    }
 
-    fpv.set_pilot_position(player_char.feet_pos);
+    finish_substep_telemetry(true);
 }
 
 void SandboxApp::fire_hitscan() {
@@ -1795,6 +2421,68 @@ void SandboxApp::rebuild_range_render_items(bool drill_was_active) {
     drill.append_render_boxes(range_boxes);
     adv_trainer.append_render_boxes(range_boxes);
     duel.append_render_boxes(range_boxes);
+    apex_course.append_render_boxes(range_boxes, &player_char.feet_pos);
+}
+
+void SandboxApp::build_grapple_visuals(
+    Vec3 eye,
+    const CameraBasis& basis,
+    std::vector<RenderBox>& extra_boxes,
+    std::vector<OrientedBeam>& out_beams) const {
+    out_beams.clear();
+    if (!grapple_enabled) return;
+
+    if (gr_state.phase != GR_IDLE) {
+        const Vec3 start = eye + basis.right * (-0.25f) - basis.up * 0.20f + basis.forward * 0.28f;
+        const Vec3 hook{gr_state.hook_pos[0], gr_state.hook_pos[1], gr_state.hook_pos[2]};
+        const bool near_break = gr_is_attached(&gr_state) &&
+                                (gr_state.look_angle_deg >= gr_params.break_angle_deg - 12.0f);
+        const float break_t = near_break
+            ? std::clamp((gr_state.look_angle_deg - (gr_params.break_angle_deg - 12.0f)) / 12.0f, 0.0f, 1.0f)
+            : 0.0f;
+        const Vec3 base_col = (gr_state.phase == GR_RETRACTING)
+            ? Vec3{0.72f, 0.80f, 0.90f}
+            : Vec3{0.26f, 0.94f, 1.00f};
+        const Vec3 warn_col{1.00f, 0.26f, 0.12f};
+        const Vec3 rope_col = base_col * (1.0f - break_t) + warn_col * break_t;
+        const float rope_r  = gr_is_attached(&gr_state) ? 0.024f : 0.018f;
+
+        if (gr_is_attached(&gr_state)) {
+            out_beams.push_back({start, hook, rope_r, rope_col, 0.92f});
+            // Glowing anchor diamond marker at anchor_pos
+            const Vec3 anchor{gr_state.anchor_pos[0], gr_state.anchor_pos[1], gr_state.anchor_pos[2]};
+            extra_boxes.push_back({anchor, {0.14f, 0.14f, 0.14f}, 0.785398f, rope_col, 1.0f});
+        } else {
+            // Subtle curved segments while shooting / retracting
+            constexpr int kSegs = 6;
+            const float sag = (gr_state.phase == GR_SHOOTING) ? 0.12f : 0.22f;
+            Vec3 prev = start;
+            for (int i = 1; i <= kSegs; ++i) {
+                const float t = static_cast<float>(i) / static_cast<float>(kSegs);
+                Vec3 p = start * (1.0f - t) + hook * t;
+                p.z -= std::sin(t * kPi) * sag;
+                out_beams.push_back({prev, p, rope_r, rope_col, 0.85f});
+                prev = p;
+            }
+            extra_boxes.push_back({hook, {0.09f, 0.09f, 0.09f}, 0.785398f, {0.95f, 0.98f, 1.0f}, 1.0f});
+        }
+    }
+
+    if (show_grapple_debug_vectors) {
+        const Vec3 chest{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + 1.05f};
+        const Vec3 vel{qm_state.vel[0], qm_state.vel[1], qm_state.vel[2]};
+        if (length(vel) > 0.2f) {
+            out_beams.push_back({chest, chest + vel * 0.22f, 0.022f, {0.25f, 1.0f, 0.45f}, 0.95f});
+        }
+        if (gr_is_attached(&gr_state)) {
+            const Vec3 target{gr_state.pull_target[0], gr_state.pull_target[1], gr_state.pull_target[2]};
+            const Vec3 to_t = target - chest;
+            const float d = length(to_t);
+            if (d > 0.1f) {
+                out_beams.push_back({chest, chest + (to_t / d) * std::min(d, 3.0f), 0.022f, {1.0f, 0.82f, 0.22f}, 0.95f});
+            }
+        }
+    }
 }
 
 void SandboxApp::apply_range_bot(float dt, InputFrame& in) {
@@ -2092,6 +2780,14 @@ void SandboxApp::handle_touch_editor_finger_event(
 }
 
 void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
+    step_frame_impl(real_dt_sec, window_focused, nullptr);
+}
+
+void SandboxApp::step_frame(const InputFrame& scripted_in, float real_dt_sec, bool window_focused) {
+    step_frame_impl(real_dt_sec, window_focused, &scripted_in);
+}
+
+void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const InputFrame* scripted_in) {
     const float dt = std::clamp(real_dt_sec, 0.0001f, 0.1f);
     sim_time_sec += dt;
     if (real_dt_sec > 0.0001f) {
@@ -2228,8 +2924,13 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
     }
     prev_gp_dpad_up = up;
 
-    InputFrame in = input.sample(routing.allow_kbm, routing.allow_gamepad);
-    input.consume_mouse_delta();
+    InputFrame in{};
+    if (scripted_in) {
+        in = *scripted_in;
+    } else {
+        in = input.sample(routing.allow_kbm, routing.allow_gamepad);
+        input.consume_mouse_delta();
+    }
 
     // Controller trackpad aim (mods/trackpad-aim): relative "trackpad as mouse" look in degrees, merged with
     // touch look below. While a finger is on a pad (or a trackball flick is coasting), OS-mouse motion is
@@ -2344,6 +3045,16 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
                                  [](const TracerBeam& b) { return b.time_left <= 0.0f; }),
                   tracers.end());
 
+    // Decay Apex technique pills & timing feedback toast on real frame dt (so slow-mo keeps HUD snappy)
+    for (auto& tt : technique_toasts) tt.time_left -= dt;
+    technique_toasts.erase(
+        std::remove_if(technique_toasts.begin(), technique_toasts.end(),
+                       [](const TechniqueToast& t) { return t.time_left <= 0.0f; }),
+        technique_toasts.end());
+    if (timing_toast.time_left > 0.0f) {
+        timing_toast.time_left = std::max(0.0f, timing_toast.time_left - dt);
+    }
+
     // Update moving Aiming Range targets continuously to Frame N+1 (paused during Touch Layout Editor)
     if (!touch_editor.active) {
         gym.update_targets(static_cast<float>(sim_time_sec), dt);
@@ -2455,31 +3166,74 @@ void SandboxApp::step_frame(float real_dt_sec, bool window_focused) {
             in.move_right = (std::sin(static_cast<float>(sim_time_sec) * 2.4f) >= 0.0f) ? 0.85f : -0.85f;
         }
 
-        // 2. Advance player movement physics to Frame N+1 so eye_position() matches the rendered frame
+        // 2. Apex Practice Mode hotkeys (Quick Reset R, Bookmark G, Slow-Mo T)
+        bool did_quick_reset = false;
+        if (active_fps && is_in_apex_context()) {
+            if (in.slowmo_toggle_pressed) {
+                slowmo_active = !slowmo_active;
+                char msg[64];
+                std::snprintf(msg, sizeof(msg), slowmo_active ? "SLOW-MO ON (%.2fx)" : "SLOW-MO OFF (1.00x)", slowmo_scale);
+                push_timing_feedback(msg, 0.0f, TimingGradeKind::Neutral);
+            }
+            if (in.bookmark_save_pressed) {
+                apex_course.set_bookmark(player_char.feet_pos, cam_yaw_rad, cam_pitch_rad);
+                push_timing_feedback("Practice Bookmark Saved", 0.0f, TimingGradeKind::Good);
+                weapon_audio.trigger_bolt_ready();
+            }
+            if (in.quick_reset_pressed) {
+                perform_apex_quick_reset();
+                did_quick_reset = true;
+            }
+        }
+
+        // 2b. Advance player movement physics to Frame N+1 so eye_position() matches the rendered frame
         // Latch rising-edge presses so 0-substep frames (when render FPS > physics tick Hz) never drop inputs
-        if (active_fps) {
-            edge_latch.accumulate(in.jump_pressed, in.crouch_pressed, in.dash_pressed);
+        if (active_fps && !did_quick_reset) {
+            edge_latch.accumulate_extended(
+                in.jump_pressed,
+                in.crouch_pressed,
+                in.dash_pressed,
+                in.grapple_pressed,
+                in.boost_pressed,
+                false,
+                false,
+                false,
+                in.tap_strafe_w_pulses,
+                in.digital_move_press_count,
+                in.jump_before_crouch_this_frame,
+                in.move_forward,
+                in.move_right);
         } else {
             edge_latch.clear();
         }
 
-        const float fixed_dt = 1.0f / static_cast<float>(std::clamp(physics_tick_hz, 60, 240));
-        sim_accumulator = std::min(sim_accumulator + dt, fixed_dt * 8.0f);
-        while (sim_accumulator >= fixed_dt) {
-            InputFrame sub_in = in;
-            if (active_fps) {
-                sub_in.jump_pressed   = edge_latch.jump_pressed;
-                sub_in.crouch_pressed = edge_latch.crouch_pressed;
-                sub_in.dash_pressed   = edge_latch.dash_pressed;
-                edge_latch.clear();
-            } else {
-                sub_in.move_forward = sub_in.move_right = 0.0f;
-                sub_in.jump_held = sub_in.jump_pressed = false;
-                sub_in.crouch_held = sub_in.crouch_pressed = false;
-                sub_in.dash_pressed = false;
+        if (!did_quick_reset) {
+            const double effective_dt = static_cast<double>(dt) *
+                (slowmo_active ? static_cast<double>(std::clamp(slowmo_scale, 0.10f, 1.0f)) : 1.0);
+            const double fixed_dt_d = 1.0 / static_cast<double>(std::clamp(physics_tick_hz, 60, 240));
+            const float  fixed_dt   = static_cast<float>(fixed_dt_d);
+            sim_accumulator = std::min(sim_accumulator + effective_dt, fixed_dt_d * 8.0);
+            while (sim_accumulator + 1e-7 >= fixed_dt_d) {
+                InputFrame sub_in = in;
+                LatchedSubstepEdges sub{};
+                if (active_fps) {
+                    sub = edge_latch.consume_substep();
+                    sub_in.jump_pressed    = sub.jump_pressed;
+                    sub_in.crouch_pressed  = sub.crouch_pressed;
+                    sub_in.dash_pressed    = sub.dash_pressed;
+                    sub_in.grapple_pressed = sub.grapple_pressed;
+                    sub_in.boost_pressed   = sub.boost_pressed;
+                } else {
+                    sub_in.move_forward = sub_in.move_right = 0.0f;
+                    sub_in.jump_held = sub_in.jump_pressed = false;
+                    sub_in.crouch_held = sub_in.crouch_pressed = false;
+                    sub_in.dash_pressed = false;
+                    sub_in.grapple_held = sub_in.grapple_pressed = false;
+                    sub_in.boost_pressed = false;
+                }
+                step_fps_physics(sub_in, sub, fixed_dt);
+                sim_accumulator = std::max(0.0, sim_accumulator - fixed_dt_d);
             }
-            step_fps_physics(sub_in, fixed_dt);
-            sim_accumulator -= fixed_dt;
         }
 
         // 3. Advance range simulation (discs, dummies, drill, trainer, duel) to Frame N+1 before hitscan firing
@@ -2577,9 +3331,12 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         view = mat4_view_from_basis(eye, basis.right, basis.up, basis.forward);
         proj = mat4_perspective(current_world_fovy, aspect, 0.08f, 450.0f);
 
+        std::vector<RenderBox> fps_boxes = range_boxes;
+        build_grapple_visuals(eye, basis, fps_boxes, grapple_beams);
+
         glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
-        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &range_boxes,
-                              &range_disc_items);
+        renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &fps_boxes,
+                              &range_disc_items, false, &grapple_beams);
 
         // Separate depth-cleared weapon viewmodel pass using independent viewmodel FOV
         // ADS: the weapon follows the free-aim reticle exactly. Its sight line (rear sight -> front post / scope

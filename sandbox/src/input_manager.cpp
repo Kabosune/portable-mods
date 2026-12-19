@@ -12,6 +12,56 @@
 
 namespace sb {
 
+static_assert(ControlBindings{}.move_forward    == SDL_SCANCODE_W,      "ControlBindings::move_forward mismatch");
+static_assert(ControlBindings{}.move_back       == SDL_SCANCODE_S,      "ControlBindings::move_back mismatch");
+static_assert(ControlBindings{}.move_left       == SDL_SCANCODE_A,      "ControlBindings::move_left mismatch");
+static_assert(ControlBindings{}.move_right      == SDL_SCANCODE_D,      "ControlBindings::move_right mismatch");
+static_assert(ControlBindings{}.jump            == SDL_SCANCODE_SPACE,  "ControlBindings::jump mismatch");
+static_assert(ControlBindings{}.crouch          == SDL_SCANCODE_LCTRL,  "ControlBindings::crouch mismatch");
+static_assert(ControlBindings{}.crouch_alt      == SDL_SCANCODE_C,      "ControlBindings::crouch_alt mismatch");
+static_assert(ControlBindings{}.sprint          == SDL_SCANCODE_LSHIFT, "ControlBindings::sprint mismatch");
+static_assert(ControlBindings{}.grapple         == SDL_SCANCODE_Q,      "ControlBindings::grapple mismatch");
+static_assert(ControlBindings{}.grapple_alt     == SDL_SCANCODE_F,      "ControlBindings::grapple_alt mismatch");
+static_assert(ControlBindings{}.ledge_boost     == SDL_SCANCODE_V,      "ControlBindings::ledge_boost mismatch");
+static_assert(ControlBindings{}.quick_reset     == SDL_SCANCODE_R,      "ControlBindings::quick_reset mismatch");
+static_assert(ControlBindings{}.slowmo_toggle   == SDL_SCANCODE_T,      "ControlBindings::slowmo_toggle mismatch");
+static_assert(ControlBindings{}.bookmark_save   == SDL_SCANCODE_G,      "ControlBindings::bookmark_save mismatch");
+static_assert(ControlBindings{}.pad_jump        == SDL_GAMEPAD_BUTTON_SOUTH,          "ControlBindings::pad_jump mismatch");
+static_assert(ControlBindings{}.pad_crouch      == SDL_GAMEPAD_BUTTON_EAST,           "ControlBindings::pad_crouch mismatch");
+static_assert(ControlBindings{}.pad_crouch_alt  == SDL_GAMEPAD_BUTTON_RIGHT_STICK,    "ControlBindings::pad_crouch_alt mismatch");
+static_assert(ControlBindings{}.pad_sprint      == SDL_GAMEPAD_BUTTON_LEFT_STICK,     "ControlBindings::pad_sprint mismatch");
+static_assert(ControlBindings{}.pad_grapple     == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,  "ControlBindings::pad_grapple mismatch");
+static_assert(ControlBindings{}.pad_ledge_boost == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, "ControlBindings::pad_ledge_boost mismatch");
+static_assert(ControlBindings{}.pad_quick_reset == SDL_GAMEPAD_BUTTON_DPAD_UP,        "ControlBindings::pad_quick_reset mismatch");
+static_assert(ControlBindings{}.pad_slowmo      == SDL_GAMEPAD_BUTTON_DPAD_DOWN,      "ControlBindings::pad_slowmo mismatch");
+
+static bool webhid_button_is_set(uint32_t mask, SDL_GamepadButton b) {
+    switch (b) {
+    case SDL_GAMEPAD_BUTTON_SOUTH:          return (mask & kWebHidBtnSouth) != 0;
+    case SDL_GAMEPAD_BUTTON_EAST:           return (mask & kWebHidBtnEast) != 0;
+    case SDL_GAMEPAD_BUTTON_WEST:           return (mask & kWebHidBtnWest) != 0;
+    case SDL_GAMEPAD_BUTTON_NORTH:          return (mask & kWebHidBtnNorth) != 0;
+    case SDL_GAMEPAD_BUTTON_BACK:           return (mask & kWebHidBtnBack) != 0;
+    case SDL_GAMEPAD_BUTTON_GUIDE:          return (mask & kWebHidBtnGuide) != 0;
+    case SDL_GAMEPAD_BUTTON_START:          return (mask & kWebHidBtnStart) != 0;
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK:     return (mask & kWebHidBtnLeftStick) != 0;
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK:    return (mask & kWebHidBtnRightStick) != 0;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  return (mask & kWebHidBtnLeftShoulder) != 0;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return (mask & kWebHidBtnRightShoulder) != 0;
+    case SDL_GAMEPAD_BUTTON_DPAD_UP:        return (mask & kWebHidBtnDpadUp) != 0;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:      return (mask & kWebHidBtnDpadDown) != 0;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:      return (mask & kWebHidBtnDpadLeft) != 0;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:     return (mask & kWebHidBtnDpadRight) != 0;
+    case SDL_GAMEPAD_BUTTON_TOUCHPAD:       return (mask & kWebHidBtnTouchpad) != 0;
+    default:                                return false;
+    }
+}
+
+static bool webhid_button_idx_is_set(uint32_t mask, int btn_idx) {
+    if (btn_idx < 0 || btn_idx >= SDL_GAMEPAD_BUTTON_COUNT) return false;
+    return webhid_button_is_set(mask, static_cast<SDL_GamepadButton>(btn_idx));
+}
+
 InputManager::~InputManager() {
     shutdown();
 }
@@ -137,6 +187,26 @@ void InputManager::push_webhid_gamepad(float lx, float ly, float rx, float ry,
                                        float lt, float rt, uint32_t buttons_mask) {
     auto safe_axis = [](float v) { return std::isfinite(v) ? std::clamp(v, -1.0f, 1.0f) : 0.0f; };
     auto safe_trig = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
+    const uint32_t newly_pressed = buttons_mask & ~prev_webhid_buttons_;
+    if (newly_pressed != 0) {
+        const uint64_t ts    = SDL_GetTicksNS();
+        const double   t_sec = static_cast<double>(ts) * 1e-9;
+        if (webhid_button_idx_is_set(newly_pressed, bindings.pad_jump)) {
+            if (jump_event_ns_accum_ == 0) jump_event_ns_accum_ = ts ? ts : 1;
+            history_.push(t_sec, "JMP");
+        }
+        if (webhid_button_idx_is_set(newly_pressed, bindings.pad_crouch) ||
+            webhid_button_idx_is_set(newly_pressed, bindings.pad_crouch_alt)) {
+            if (crouch_event_ns_accum_ == 0) crouch_event_ns_accum_ = ts ? ts : 1;
+            history_.push(t_sec, "CRH");
+        }
+        if (webhid_button_idx_is_set(newly_pressed, bindings.pad_grapple))     history_.push(t_sec, "GRP");
+        if (webhid_button_idx_is_set(newly_pressed, bindings.pad_ledge_boost)) history_.push(t_sec, "BST");
+        if (webhid_button_idx_is_set(newly_pressed, bindings.pad_quick_reset)) history_.push(t_sec, "RST");
+        if (webhid_button_idx_is_set(newly_pressed, bindings.pad_slowmo))      history_.push(t_sec, "SLO");
+    }
+    prev_webhid_buttons_ = buttons_mask;
+
     has_webhid_gamepad_ = true;
     webhid_gp_.lx       = safe_axis(lx);
     webhid_gp_.ly       = safe_axis(ly);
@@ -162,8 +232,9 @@ void InputManager::set_webhid_connected(bool connected, int num_touchpads) {
             tpa_set_device(&trackpad_, num_touchpads, TPA_ASPECT_DUALSHOCK);
         }
     } else {
-        has_webhid_gamepad_ = false;
-        webhid_gp_          = {};
+        has_webhid_gamepad_  = false;
+        webhid_gp_           = {};
+        prev_webhid_buttons_ = 0;
         if (!has_gyro_ && !has_dev_gyro_) {
             sensor_ = {};
         } else {
@@ -197,17 +268,40 @@ void InputManager::set_display_orientation(
 }
 
 void InputManager::clear_transient_state() {
-    mouse_dx_accum_    = 0.0f;
-    mouse_dy_accum_    = 0.0f;
-    lmb_held_          = false;
-    rmb_held_          = false;
-    rmb_pressed_accum_ = false;
-    prev_jump_         = false;
-    prev_crouch_       = false;
-    prev_dash_         = false;
-    prev_fire_         = false;
-    prev_kbm_ads_      = false;
-    prev_gp_ads_       = false;
+    mouse_dx_accum_                = 0.0f;
+    mouse_dy_accum_                = 0.0f;
+    lmb_held_                      = false;
+    rmb_held_                      = false;
+    rmb_pressed_accum_             = false;
+    mouse4_held_                   = false;
+    wheel_up_ticks_accum_          = 0;
+    wheel_down_ticks_accum_        = 0;
+    tap_strafe_w_pulses_accum_     = 0;
+    digital_move_press_accum_      = 0;
+    key_jump_pressed_accum_        = false;
+    wheel_jump_pressed_accum_      = false;
+    key_crouch_pressed_accum_      = false;
+    key_grapple_pressed_accum_     = false;
+    wheel_grapple_pressed_accum_   = false;
+    mouse4_grapple_pressed_accum_  = false;
+    key_boost_pressed_accum_       = false;
+    key_reset_pressed_accum_       = false;
+    key_slowmo_pressed_accum_      = false;
+    key_bookmark_pressed_accum_    = false;
+    jump_event_ns_accum_           = 0;
+    crouch_event_ns_accum_         = 0;
+    prev_webhid_buttons_           = 0;
+    prev_jump_                     = false;
+    prev_crouch_                   = false;
+    prev_dash_                     = false;
+    prev_fire_                     = false;
+    prev_kbm_ads_                  = false;
+    prev_gp_ads_                   = false;
+    prev_grapple_                  = false;
+    prev_boost_                    = false;
+    prev_quick_reset_              = false;
+    prev_slowmo_                   = false;
+    prev_bookmark_                 = false;
     tpa_reset(&trackpad_);
 }
 
@@ -460,28 +554,6 @@ void InputManager::begin_frame() {
     // Accumulators persist until consumed by simulation step
 }
 
-static bool webhid_button_is_set(uint32_t mask, SDL_GamepadButton b) {
-    switch (b) {
-    case SDL_GAMEPAD_BUTTON_SOUTH:          return (mask & kWebHidBtnSouth) != 0;
-    case SDL_GAMEPAD_BUTTON_EAST:           return (mask & kWebHidBtnEast) != 0;
-    case SDL_GAMEPAD_BUTTON_WEST:           return (mask & kWebHidBtnWest) != 0;
-    case SDL_GAMEPAD_BUTTON_NORTH:          return (mask & kWebHidBtnNorth) != 0;
-    case SDL_GAMEPAD_BUTTON_BACK:           return (mask & kWebHidBtnBack) != 0;
-    case SDL_GAMEPAD_BUTTON_GUIDE:          return (mask & kWebHidBtnGuide) != 0;
-    case SDL_GAMEPAD_BUTTON_START:          return (mask & kWebHidBtnStart) != 0;
-    case SDL_GAMEPAD_BUTTON_LEFT_STICK:     return (mask & kWebHidBtnLeftStick) != 0;
-    case SDL_GAMEPAD_BUTTON_RIGHT_STICK:    return (mask & kWebHidBtnRightStick) != 0;
-    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  return (mask & kWebHidBtnLeftShoulder) != 0;
-    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return (mask & kWebHidBtnRightShoulder) != 0;
-    case SDL_GAMEPAD_BUTTON_DPAD_UP:        return (mask & kWebHidBtnDpadUp) != 0;
-    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:      return (mask & kWebHidBtnDpadDown) != 0;
-    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:      return (mask & kWebHidBtnDpadLeft) != 0;
-    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:     return (mask & kWebHidBtnDpadRight) != 0;
-    case SDL_GAMEPAD_BUTTON_TOUCHPAD:       return (mask & kWebHidBtnTouchpad) != 0;
-    default:                                return false;
-    }
-}
-
 bool InputManager::is_start_held() const {
     if (has_webhid_gamepad_) return (webhid_gp_.buttons & kWebHidBtnStart) != 0;
     if (!gamepad_) return false;
@@ -500,7 +572,8 @@ bool InputManager::is_back_held() const {
     return SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_BACK);
 }
 
-void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
+void InputManager::process_event(const SDL_Event& e, bool mouse_captured, bool menu_open) {
+    const bool active_kbm = mouse_captured && !menu_open;
     switch (e.type) {
     case SDL_EVENT_GAMEPAD_ADDED:
         try_open_gamepad(e.gdevice.which);
@@ -520,6 +593,26 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         if (gamepad_ && e.gbutton.which != gamepad_id_) promote_standby(standby_slot(e.gbutton.which));
+        if (!menu_open && gamepad_ && e.gbutton.which == gamepad_id_) {
+            const int      btn   = static_cast<int>(e.gbutton.button);
+            const uint64_t ts    = e.gbutton.timestamp ? e.gbutton.timestamp : SDL_GetTicksNS();
+            const double   t_sec = static_cast<double>(ts) * 1e-9;
+            if (btn == bindings.pad_jump) {
+                if (jump_event_ns_accum_ == 0) jump_event_ns_accum_ = ts ? ts : 1;
+                history_.push(t_sec, "JMP");
+            } else if (btn == bindings.pad_crouch || btn == bindings.pad_crouch_alt) {
+                if (crouch_event_ns_accum_ == 0) crouch_event_ns_accum_ = ts ? ts : 1;
+                history_.push(t_sec, "CRH");
+            } else if (btn == bindings.pad_grapple) {
+                history_.push(t_sec, "GRP");
+            } else if (btn == bindings.pad_ledge_boost) {
+                history_.push(t_sec, "BST");
+            } else if (btn == bindings.pad_quick_reset) {
+                history_.push(t_sec, "RST");
+            } else if (btn == bindings.pad_slowmo) {
+                history_.push(t_sec, "SLO");
+            }
+        }
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         // Only deliberate stick deflection switches pads (triggers may rest at an extreme on raw layouts)
@@ -528,25 +621,124 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
             promote_standby(standby_slot(e.gaxis.which));
         }
         break;
+    case SDL_EVENT_KEY_DOWN:
+        if (active_kbm && !e.key.repeat) {
+            const int      sc    = static_cast<int>(e.key.scancode);
+            const uint64_t ts    = e.key.timestamp ? e.key.timestamp : SDL_GetTicksNS();
+            const double   t_sec = static_cast<double>(ts) * 1e-9;
+
+            if (sc == bindings.move_forward || sc == SDL_SCANCODE_UP) {
+                digital_move_press_accum_ = std::min(16, digital_move_press_accum_ + 1);
+                history_.push(t_sec, "W");
+            } else if (sc == bindings.move_back || sc == SDL_SCANCODE_DOWN) {
+                digital_move_press_accum_ = std::min(16, digital_move_press_accum_ + 1);
+                history_.push(t_sec, "S");
+            } else if (sc == bindings.move_left || sc == SDL_SCANCODE_LEFT) {
+                digital_move_press_accum_ = std::min(16, digital_move_press_accum_ + 1);
+                history_.push(t_sec, "A");
+            } else if (sc == bindings.move_right || sc == SDL_SCANCODE_RIGHT) {
+                digital_move_press_accum_ = std::min(16, digital_move_press_accum_ + 1);
+                history_.push(t_sec, "D");
+            }
+
+            if (sc == bindings.jump) {
+                key_jump_pressed_accum_ = true;
+                if (jump_event_ns_accum_ == 0) jump_event_ns_accum_ = ts ? ts : 1;
+                history_.push(t_sec, "JMP");
+            }
+            if (sc == bindings.crouch || sc == bindings.crouch_alt) {
+                key_crouch_pressed_accum_ = true;
+                if (crouch_event_ns_accum_ == 0) crouch_event_ns_accum_ = ts ? ts : 1;
+                history_.push(t_sec, "CRH");
+            }
+            if (sc == bindings.grapple || sc == bindings.grapple_alt) {
+                key_grapple_pressed_accum_ = true;
+                history_.push(t_sec, "GRP");
+            }
+            if (sc == bindings.ledge_boost) {
+                key_boost_pressed_accum_ = true;
+                history_.push(t_sec, "BST");
+            }
+            if (sc == bindings.quick_reset) {
+                key_reset_pressed_accum_ = true;
+                history_.push(t_sec, "RST");
+            }
+            if (sc == bindings.slowmo_toggle) {
+                key_slowmo_pressed_accum_ = true;
+                history_.push(t_sec, "SLO");
+            }
+            if (sc == bindings.bookmark_save) {
+                key_bookmark_pressed_accum_ = true;
+                history_.push(t_sec, "BMK");
+            }
+        }
+        break;
     case SDL_EVENT_MOUSE_MOTION:
-        if (mouse_captured && e.motion.which != SDL_TOUCH_MOUSEID) {
+        if (active_kbm && e.motion.which != SDL_TOUCH_MOUSEID) {
             mouse_dx_accum_ += e.motion.xrel * mouse_motion_scale_;
             mouse_dy_accum_ += e.motion.yrel * mouse_motion_scale_;
         }
         break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        if (active_kbm && e.wheel.which != SDL_TOUCH_MOUSEID) {
+            const float    wy    = (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) ? -e.wheel.y : e.wheel.y;
+            const uint64_t ts    = e.wheel.timestamp ? e.wheel.timestamp : SDL_GetTicksNS();
+            const double   t_sec = static_cast<double>(ts) * 1e-9;
+
+            auto apply_wheel_action = [&](WheelAction action, int ticks) {
+                switch (action) {
+                case WheelAction::ForwardTapStrafe:
+                    tap_strafe_w_pulses_accum_ = std::min(16, tap_strafe_w_pulses_accum_ + ticks);
+                    digital_move_press_accum_  = std::min(16, digital_move_press_accum_ + ticks);
+                    break;
+                case WheelAction::Jump:
+                    wheel_jump_pressed_accum_ = true;
+                    if (jump_event_ns_accum_ == 0) jump_event_ns_accum_ = ts ? ts : 1;
+                    break;
+                case WheelAction::Grapple:
+                    wheel_grapple_pressed_accum_ = true;
+                    break;
+                case WheelAction::None:
+                default:
+                    break;
+                }
+            };
+
+            if (wy > 0.0f) {
+                const int ticks = std::clamp(static_cast<int>(std::lround(wy)), 1, 8);
+                wheel_up_ticks_accum_ = std::min(16, wheel_up_ticks_accum_ + ticks);
+                history_.push(t_sec, "MWU");
+                apply_wheel_action(bindings.wheel_up, ticks);
+            } else if (wy < 0.0f) {
+                const int ticks = std::clamp(static_cast<int>(std::lround(-wy)), 1, 8);
+                wheel_down_ticks_accum_ = std::min(16, wheel_down_ticks_accum_ + ticks);
+                history_.push(t_sec, "MWD");
+                apply_wheel_action(bindings.wheel_down, ticks);
+            }
+        }
+        break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (mouse_captured && e.button.which != SDL_TOUCH_MOUSEID) {
+        if (active_kbm && e.button.which != SDL_TOUCH_MOUSEID) {
             if (e.button.button == SDL_BUTTON_LEFT)  lmb_held_ = true;
             if (e.button.button == SDL_BUTTON_RIGHT) {
                 if (!rmb_held_) rmb_pressed_accum_ = true;
                 rmb_held_ = true;
             }
+            if (e.button.button == SDL_BUTTON_X1) {
+                if (!mouse4_held_ && bindings.mouse4_grapple) {
+                    mouse4_grapple_pressed_accum_ = true;
+                    const uint64_t ts = e.button.timestamp ? e.button.timestamp : SDL_GetTicksNS();
+                    history_.push(static_cast<double>(ts) * 1e-9, "GRP");
+                }
+                mouse4_held_ = true;
+            }
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
         if (e.button.which != SDL_TOUCH_MOUSEID) {
-            if (e.button.button == SDL_BUTTON_LEFT)  lmb_held_ = false;
-            if (e.button.button == SDL_BUTTON_RIGHT) rmb_held_ = false;
+            if (e.button.button == SDL_BUTTON_LEFT)  lmb_held_    = false;
+            if (e.button.button == SDL_BUTTON_RIGHT) rmb_held_    = false;
+            if (e.button.button == SDL_BUTTON_X1)    mouse4_held_ = false;
         }
         break;
     case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
@@ -599,35 +791,55 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured) {
 
 InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     InputFrame out{};
-    const bool* keys = SDL_GetKeyboardState(nullptr);
+    int num_keys = 0;
+    const bool* keys = SDL_GetKeyboardState(&num_keys);
 
-    float move_fwd = 0.0f;
-    float move_rgt = 0.0f;
+    auto key_down = [&](int scancode) -> bool {
+        return allow_kbm && keys && scancode > 0 && scancode < num_keys && keys[scancode];
+    };
+
+    float digital_fwd = 0.0f;
+    float digital_rgt = 0.0f;
     if (allow_kbm && keys) {
         // Arrow keys too: Steam Input's Desktop layout (used when the browser has no Gamepad layout) sends them
-        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])    move_fwd += 1.0f;
-        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])  move_fwd -= 1.0f;
-        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) move_rgt += 1.0f;
-        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])  move_rgt -= 1.0f;
-        move_fwd = std::clamp(move_fwd, -1.0f, 1.0f);
-        move_rgt = std::clamp(move_rgt, -1.0f, 1.0f);
+        if (key_down(bindings.move_forward) || key_down(SDL_SCANCODE_UP))    digital_fwd += 1.0f;
+        if (key_down(bindings.move_back)    || key_down(SDL_SCANCODE_DOWN))  digital_fwd -= 1.0f;
+        if (key_down(bindings.move_right)   || key_down(SDL_SCANCODE_RIGHT)) digital_rgt += 1.0f;
+        if (key_down(bindings.move_left)    || key_down(SDL_SCANCODE_LEFT))  digital_rgt -= 1.0f;
+        digital_fwd = std::clamp(digital_fwd, -1.0f, 1.0f);
+        digital_rgt = std::clamp(digital_rgt, -1.0f, 1.0f);
     }
+    float move_fwd = digital_fwd;
+    float move_rgt = digital_rgt;
 
-    bool jump_now   = allow_kbm && keys && keys[SDL_SCANCODE_SPACE];
-    // Left Ctrl and C both crouch everywhere. In a browser Ctrl+W is the close-tab shortcut; the shell's
+    bool jump_now        = key_down(bindings.jump);
+    // Left Ctrl and C both crouch by default. In a browser Ctrl+W is the close-tab shortcut; the shell's
     // "Leave page?" prompt + sb_web_reset_input cover it (C is the safe key there).
-    bool crouch_now = allow_kbm && keys && (keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_C]);
-    bool dash_now   = allow_kbm && keys && keys[SDL_SCANCODE_LSHIFT];
-    bool fire_now   = allow_kbm && lmb_held_;
+    bool crouch_now      = key_down(bindings.crouch) || key_down(bindings.crouch_alt);
+    bool sprint_now      = key_down(bindings.sprint);
+    bool dash_now        = key_down(bindings.sprint);
+    bool grapple_now     = key_down(bindings.grapple) || key_down(bindings.grapple_alt) ||
+                           (allow_kbm && bindings.mouse4_grapple && mouse4_held_);
+    bool boost_now       = key_down(bindings.ledge_boost);
+    bool quick_reset_now = key_down(bindings.quick_reset);
+    bool slowmo_now      = key_down(bindings.slowmo_toggle);
+    bool bookmark_now    = key_down(bindings.bookmark_save);
+    bool fire_now        = allow_kbm && lmb_held_;
 
     const bool raw_kbm_ads     = rmb_held_;
     const bool kbm_ads_now     = allow_kbm && raw_kbm_ads;
     const bool kbm_ads_pressed = allow_kbm && (rmb_pressed_accum_ || (raw_kbm_ads && !prev_kbm_ads_));
     rmb_pressed_accum_ = false;
 
-    bool raw_gp_ads     = false;
-    bool gp_ads_now     = false;
-    bool gp_ads_pressed = false;
+    bool raw_gp_ads          = false;
+    bool gp_ads_now          = false;
+    bool gp_ads_pressed      = false;
+    bool analog_stick_moving = false;
+
+    auto sdl_pad_down = [&](int btn_idx) -> bool {
+        if (!gamepad_ || btn_idx < 0 || btn_idx >= SDL_GAMEPAD_BUTTON_COUNT) return false;
+        return SDL_GetGamepadButton(gamepad_, static_cast<SDL_GamepadButton>(btn_idx));
+    };
 
     if (has_webhid_gamepad_) {
         // Authoritative WebHID gamepad state (avoids Chrome Web Gamepad API lockup in BT report 0x31/0x11
@@ -661,14 +873,21 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
 
             const float ls_mag = std::hypot(out.left_stick_x, out.left_stick_y);
             if (ls_mag > 0.12f) {
-                move_rgt = std::clamp(move_rgt + out.left_stick_x, -1.0f, 1.0f);
-                move_fwd = std::clamp(move_fwd + out.left_stick_y, -1.0f, 1.0f);
+                move_rgt            = std::clamp(move_rgt + out.left_stick_x, -1.0f, 1.0f);
+                move_fwd            = std::clamp(move_fwd + out.left_stick_y, -1.0f, 1.0f);
+                analog_stick_moving = true;
             }
 
-            jump_now   = jump_now   || out.gp_south;
-            crouch_now = crouch_now || out.gp_east || ((webhid_gp_.buttons & kWebHidBtnRightStick) != 0);
-            dash_now   = dash_now   || ((webhid_gp_.buttons & kWebHidBtnLeftStick) != 0);
-            fire_now   = fire_now   || (out.right_trigger > 0.45f);
+            jump_now        = jump_now        || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_jump);
+            crouch_now      = crouch_now      || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_crouch)
+                                              || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_crouch_alt);
+            sprint_now      = sprint_now      || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_sprint);
+            dash_now        = dash_now        || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_sprint);
+            grapple_now     = grapple_now     || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_grapple);
+            boost_now       = boost_now       || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_ledge_boost);
+            quick_reset_now = quick_reset_now || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_quick_reset);
+            slowmo_now      = slowmo_now      || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_slowmo);
+            fire_now        = fire_now        || (out.right_trigger > 0.45f);
         }
     } else if (gamepad_) {
         // Always refresh motion sensors & raw right stick for live UI diagnostics / gyro calibration
@@ -725,15 +944,21 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
             // Apply tiny movement stick deadzone only for locomotion (never for look stick!)
             const float ls_mag = std::hypot(out.left_stick_x, out.left_stick_y);
             if (ls_mag > 0.12f) {
-                move_rgt = std::clamp(move_rgt + out.left_stick_x, -1.0f, 1.0f);
-                move_fwd = std::clamp(move_fwd + out.left_stick_y, -1.0f, 1.0f);
+                move_rgt            = std::clamp(move_rgt + out.left_stick_x, -1.0f, 1.0f);
+                move_fwd            = std::clamp(move_fwd + out.left_stick_y, -1.0f, 1.0f);
+                analog_stick_moving = true;
             }
 
-            jump_now   = jump_now   || out.gp_south;
-            crouch_now = crouch_now || out.gp_east || SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+            jump_now        = jump_now        || sdl_pad_down(bindings.pad_jump);
+            crouch_now      = crouch_now      || sdl_pad_down(bindings.pad_crouch) || sdl_pad_down(bindings.pad_crouch_alt);
+            sprint_now      = sprint_now      || sdl_pad_down(bindings.pad_sprint);
             // Dash on L3 only: L1 toggles free-aim Force Original Aim (SandboxApp)
-            dash_now   = dash_now   || SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_LEFT_STICK);
-            fire_now   = fire_now   || (out.right_trigger > 0.45f);
+            dash_now        = dash_now        || sdl_pad_down(bindings.pad_sprint);
+            grapple_now     = grapple_now     || sdl_pad_down(bindings.pad_grapple);
+            boost_now       = boost_now       || sdl_pad_down(bindings.pad_ledge_boost);
+            quick_reset_now = quick_reset_now || sdl_pad_down(bindings.pad_quick_reset);
+            slowmo_now      = slowmo_now      || sdl_pad_down(bindings.pad_slowmo);
+            fire_now        = fire_now        || (out.right_trigger > 0.45f);
         }
     }
 
@@ -762,31 +987,87 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
         }
     }
 
-    out.move_forward    = move_fwd;
-    out.move_right      = move_rgt;
-    out.jump_held       = jump_now;
-    out.jump_pressed    = jump_now && !prev_jump_;
-    out.crouch_held     = crouch_now;
-    out.crouch_pressed  = crouch_now && !prev_crouch_;
-    out.dash_pressed    = dash_now && !prev_dash_;
-    out.fire_held       = fire_now;
-    out.fire_pressed    = fire_now && !prev_fire_;
-    out.ads_held        = kbm_ads_now || gp_ads_now;
-    out.kbm_ads_pressed = kbm_ads_pressed;
-    out.gp_ads_pressed  = gp_ads_pressed;
-    out.ads_pressed     = kbm_ads_pressed || gp_ads_pressed;
+    // Apex auto-sprint supplies sprint_held when moving forward without crouching (for superglides)
+    if (bindings.auto_sprint_apex && move_fwd > 0.35f && !crouch_now) {
+        sprint_now = true;
+    }
+
+    const bool kbm_jump_ev     = allow_kbm && (key_jump_pressed_accum_ || wheel_jump_pressed_accum_);
+    const bool kbm_crouch_ev   = allow_kbm && key_crouch_pressed_accum_;
+    const bool kbm_grapple_ev  = allow_kbm && (key_grapple_pressed_accum_ || wheel_grapple_pressed_accum_ ||
+                                               mouse4_grapple_pressed_accum_);
+    const bool kbm_boost_ev    = allow_kbm && key_boost_pressed_accum_;
+    const bool kbm_reset_ev    = allow_kbm && key_reset_pressed_accum_;
+    const bool kbm_slowmo_ev   = allow_kbm && key_slowmo_pressed_accum_;
+    const bool kbm_bookmark_ev = allow_kbm && key_bookmark_pressed_accum_;
+
+    out.move_forward          = move_fwd;
+    out.move_right            = move_rgt;
+    out.jump_held             = jump_now;
+    out.jump_pressed          = (jump_now && !prev_jump_) || kbm_jump_ev;
+    out.crouch_held           = crouch_now;
+    out.crouch_pressed        = (crouch_now && !prev_crouch_) || kbm_crouch_ev;
+    out.dash_pressed          = dash_now && !prev_dash_;
+    out.sprint_held           = sprint_now;
+    out.grapple_held          = grapple_now;
+    out.grapple_pressed       = (grapple_now && !prev_grapple_) || kbm_grapple_ev;
+    out.boost_pressed         = (boost_now && !prev_boost_) || kbm_boost_ev;
+    out.quick_reset_pressed   = (quick_reset_now && !prev_quick_reset_) || kbm_reset_ev;
+    out.slowmo_toggle_pressed = (slowmo_now && !prev_slowmo_) || kbm_slowmo_ev;
+    out.bookmark_save_pressed = (bookmark_now && !prev_bookmark_) || kbm_bookmark_ev;
+    out.fire_held             = fire_now;
+    out.fire_pressed          = fire_now && !prev_fire_;
+    out.ads_held              = kbm_ads_now || gp_ads_now;
+    out.kbm_ads_pressed       = kbm_ads_pressed;
+    out.gp_ads_pressed        = gp_ads_pressed;
+    out.ads_pressed           = kbm_ads_pressed || gp_ads_pressed;
+
+    out.wheel_up_ticks                = allow_kbm ? wheel_up_ticks_accum_ : 0;
+    out.wheel_down_ticks              = allow_kbm ? wheel_down_ticks_accum_ : 0;
+    out.tap_strafe_w_pulses           = allow_kbm ? tap_strafe_w_pulses_accum_ : 0;
+    out.digital_move_press_count      = allow_kbm ? digital_move_press_accum_ : 0;
+    out.analog_move_active            = analog_stick_moving && (out.digital_move_press_count == 0) &&
+                                        (std::fabs(digital_fwd) < 0.1f) && (std::fabs(digital_rgt) < 0.1f);
+    out.jump_event_ns                 = (allow_kbm || allow_gamepad) ? jump_event_ns_accum_ : 0;
+    out.crouch_event_ns               = (allow_kbm || allow_gamepad) ? crouch_event_ns_accum_ : 0;
+    out.jump_before_crouch_this_frame = out.jump_pressed && out.crouch_pressed &&
+                                        (out.jump_event_ns > 0) && (out.crouch_event_ns > 0) &&
+                                        (out.jump_event_ns < out.crouch_event_ns);
 
     out.mouse_dx = allow_kbm ? mouse_dx_accum_ : 0.0f;
     out.mouse_dy = allow_kbm ? mouse_dy_accum_ : 0.0f;
     out.sensor   = sensor_;
 
+    // Drain per-frame discrete event accumulators
+    wheel_up_ticks_accum_         = 0;
+    wheel_down_ticks_accum_       = 0;
+    tap_strafe_w_pulses_accum_    = 0;
+    digital_move_press_accum_     = 0;
+    key_jump_pressed_accum_       = false;
+    wheel_jump_pressed_accum_     = false;
+    key_crouch_pressed_accum_     = false;
+    key_grapple_pressed_accum_    = false;
+    wheel_grapple_pressed_accum_  = false;
+    mouse4_grapple_pressed_accum_ = false;
+    key_boost_pressed_accum_      = false;
+    key_reset_pressed_accum_      = false;
+    key_slowmo_pressed_accum_     = false;
+    key_bookmark_pressed_accum_   = false;
+    jump_event_ns_accum_          = 0;
+    crouch_event_ns_accum_        = 0;
+
     // Always track edges even while paused/unlocked to prevent phantom edges on resume
-    prev_jump_    = jump_now;
-    prev_crouch_  = crouch_now;
-    prev_dash_    = dash_now;
-    prev_fire_    = fire_now;
-    prev_kbm_ads_ = raw_kbm_ads;
-    prev_gp_ads_  = raw_gp_ads;
+    prev_jump_        = jump_now;
+    prev_crouch_      = crouch_now;
+    prev_dash_        = dash_now;
+    prev_fire_        = fire_now;
+    prev_kbm_ads_     = raw_kbm_ads;
+    prev_gp_ads_      = raw_gp_ads;
+    prev_grapple_     = grapple_now;
+    prev_boost_       = boost_now;
+    prev_quick_reset_ = quick_reset_now;
+    prev_slowmo_      = slowmo_now;
+    prev_bookmark_    = bookmark_now;
 
     return out;
 }

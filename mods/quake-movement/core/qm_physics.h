@@ -93,6 +93,8 @@ typedef struct qm_params {
     float wall_bounce_push;       /* Outward speed along wall normal (m/s) */
     float wall_bounce_up;         /* Upward Z launch on wall-bounce (m/s) */
     float wall_bounce_cooldown;   /* Cooldown between wall-bounces (s) */
+    float tap_strafe_retention; /* Speed fraction at 90 degrees, full strength */
+    float tap_strafe_full_sec;  /* Then fade linearly to window end */
 } qm_params_t;
 
 typedef struct qm_wall_probe_result {
@@ -125,6 +127,7 @@ typedef struct qm_input {
     /* Optional wall-bounce surface probe hook (NULL = disabled for this tick) */
     qm_wall_probe_fn_t wall_probe;
     void*              wall_probe_ctx;
+    int move_press; /* 0 infer axis edges, +1 fresh combined wish, -1 suppress inference */
 } qm_input_t;
 
 typedef struct qm_state {
@@ -162,6 +165,7 @@ typedef struct qm_state {
     int            dashed;
     int            dash_jumped;
     int            wall_bounced;
+    unsigned move_mask; /* Camera-local directional history */
 } qm_state_t;
 
 /* Preset metadata & helpers */

@@ -33,8 +33,9 @@ struct CliOptions {
     std::string screenshot_path;
     std::string mode          = "fps";      // fps | fpv
     std::string fpv_view      = "fpv";      // fpv | chase | los
-    std::string teleport      = "hub";      // hub | movement | aim | fpv | trainer | duel
-    std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer
+    std::string teleport      = "hub";      // hub | movement | aim | fpv | trainer | duel | apex_playground | apex_course
+    std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
+    std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
     bool        ui_open       = false;
     bool        debug_ellipse = false;
@@ -105,6 +106,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--mode")          o.mode = next();
         else if (a == "--fpv-view")      o.fpv_view = next();
         else if (a == "--teleport")      o.teleport = next();
+        else if (a == "--preset")        o.preset = next();
         else if (a == "--ui-tab")        o.ui_tab = next();
         else if (a == "--fpv-data-dir")  o.fpv_data_dir = next();
         else if (a == "--ui-open")       o.ui_open = true;
@@ -185,6 +187,7 @@ static int parse_ui_tab_index(const std::string& name) {
 #endif
     if (name == "trainer" || name == "adv" || name == "advanced") return 5;
     if (name == "pogo" || name == "pogo-action") return 6;
+    if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     return -1;
 }
 
@@ -850,6 +853,29 @@ struct MainLoopState {
                 app.resume_audio_on_gesture();
                 if (!web_started) continue;
 #endif
+                // Interactive keyboard rebinding in the Tuning Panel (Bindings section)
+                if (app.ui_open && app.rebind_action_id >= 0) {
+                    if (e.key.key != SDLK_ESCAPE) {
+                        const int sc = static_cast<int>(e.key.scancode);
+                        auto& b = app.input.bindings;
+                        switch (app.rebind_action_id) {
+                        case 0: b.jump          = sc; break;
+                        case 1: b.crouch        = sc; break;
+                        case 2: b.crouch_alt    = sc; break;
+                        case 3: b.sprint        = sc; break;
+                        case 4: b.grapple       = sc; break;
+                        case 5: b.grapple_alt   = sc; break;
+                        case 6: b.ledge_boost   = sc; break;
+                        case 7: b.quick_reset   = sc; break;
+                        case 8: b.slowmo_toggle = sc; break;
+                        case 9: b.bookmark_save = sc; break;
+                        default: break;
+                        }
+                    }
+                    app.rebind_action_id = -1;
+                    continue;
+                }
+
                 const SDL_Keycode key = e.key.key;
 
                 // F11 or Alt+Enter toggles borderless desktop fullscreen cleanly (works in any UI/mode state)
@@ -890,7 +916,10 @@ struct MainLoopState {
                         continue;
                     }
 #if SB_WITH_FPV
-                    if (key == SDLK_F) {
+                    const bool f_is_grapple = !app.fpv_mode && app.grapple_enabled &&
+                        (static_cast<int>(e.key.scancode) == app.input.bindings.grapple ||
+                         static_cast<int>(e.key.scancode) == app.input.bindings.grapple_alt);
+                    if (key == SDLK_F && !f_is_grapple) {
                         app.toggle_fpv_mode();
                         sync_mouse_capture();
                         continue;
@@ -920,7 +949,7 @@ struct MainLoopState {
                         else app.pogo.retry();
                         continue;
                     }
-                    if (key == SDLK_R) {
+                    if (key == SDLK_R && (app.fpv_mode || app.pogo.active || !app.is_in_apex_context())) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
@@ -933,7 +962,7 @@ struct MainLoopState {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (key == SDLK_G && !app.fpv_mode) {
+                    if (key == SDLK_G && !app.fpv_mode && !app.pogo.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
                     }
@@ -959,7 +988,7 @@ struct MainLoopState {
             const bool cur_win_focused = (cur_wf & SDL_WINDOW_INPUT_FOCUS) != 0 && (cur_wf & SDL_WINDOW_MINIMIZED) == 0;
             const bool capture_now = cur_win_focused && !is_any_ui_open() && !app.fpv.overlay_wants_input();
 #endif
-            app.input.process_event(e, capture_now);
+            app.input.process_event(e, capture_now, any_imgui_open);
         }
 #if defined(__EMSCRIPTEN__)
         web_swallow_relock_click = false;
@@ -1191,6 +1220,14 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 50: return st.app.pogo.motion.misses;
     case 51: return st.app.pogo.motion.time;
     case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
+    case 60: return st.app.qm_state.horiz_speed * st.app.qm_speed_scale;
+    case 61: return st.app.qm_state.vel[2];
+    case 62: return static_cast<float>(st.app.gr_state.phase);
+    case 63: return st.app.apex_traversal.is_active() ? 1.0f : 0.0f;
+    case 64: return st.app.show_apex_hud ? 1.0f : 0.0f;
+    case 65: return st.app.slowmo_active ? st.app.slowmo_scale : 1.0f;
+    case 66: return static_cast<float>(st.app.qm_preset);
+    case 67: return st.app.grapple_enabled ? 1.0f : 0.0f;
     default: return 0.0f;
     }
 }
@@ -1202,6 +1239,8 @@ EMSCRIPTEN_KEEPALIVE void sb_web_debug_set(int field, float value) {
     auto& app = g_web_state->app;
     if (field == 0) app.mouse_sens_deg_per_px = std::clamp(value, sb::kMouseSensMin, sb::kMouseSensMax);
     if (field == 1) app.input.swap_sticks = value != 0.0f;
+    if (field == 2) app.enter_apex_playground(value > 1.5f);
+    if (field == 3) app.apex_practice_mode = value != 0.0f;
 }
 
 // Same text as Tuning Panel > Sandbox > Controller > Controller diagnostics.
@@ -1479,6 +1518,14 @@ int main(int argc, char** argv) {
     app.fullscreen_persisted = app.fullscreen;
 
     // Apply CLI launch configuration (overrides loaded settings cleanly)
+    if (!cli.preset.empty()) {
+        qm_preset_id_t pid = QM_PRESET_QUAKE_VQ3;
+        if (cli.preset == "apex" || cli.preset == "apex_legends") {
+            app.set_qm_preset(QM_PRESET_APEX_LEGENDS);
+        } else if (qm_preset_from_name(cli.preset.c_str(), &pid)) {
+            app.set_qm_preset(pid);
+        }
+    }
     if (cli.teleport == "movement")      app.teleport(sb::TeleportId::MovementWing);
     else if (cli.teleport == "aim")      app.teleport(sb::TeleportId::AimingRange);
 #if SB_WITH_FPV
@@ -1488,6 +1535,10 @@ int main(int argc, char** argv) {
                                          app.teleport(sb::TeleportId::AdvancedTrainer);
     else if (cli.teleport == "duel" || cli.teleport == "arena")
                                          app.teleport(sb::TeleportId::DuelArena);
+    else if (cli.teleport == "apex_playground" || cli.teleport == "apex")
+                                         app.enter_apex_playground(false);
+    else if (cli.teleport == "apex_course" || cli.teleport == "course")
+                                         app.enter_apex_playground(true);
     else                                 app.teleport(sb::TeleportId::HubSpawn);
 
 #if SB_WITH_FPV

@@ -180,6 +180,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(portable_mod_cores STATIC
   "${MODS_DIR}/quake-movement/core/qm_physics.c"
+  "${MODS_DIR}/grapple/core/grapple_physics.c"
   "${MODS_DIR}/weighty-aim/core/weighty_aim.c"
   "${MODS_DIR}/free-aim/core/free_aim.c"
   "${MODS_DIR}/touch-controls/core/touch_controls.c"
@@ -190,6 +191,7 @@ add_library(portable_mod_cores STATIC
 )
 target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/quake-movement/core"
+  "${MODS_DIR}/grapple/core"
   "${MODS_DIR}/weighty-aim/core"
   "${MODS_DIR}/free-aim/core"
   "${MODS_DIR}/touch-controls/core"
@@ -222,6 +224,8 @@ add_library(sandbox_sim STATIC
   src/duel_arena.cpp
   src/weapons.cpp
   src/physics_world.cpp
+  src/apex_traversal.cpp
+  src/apex_course.cpp
   src/pogo_mode.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
@@ -375,4 +379,45 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
   endif()
 
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
+
+  set(APEX_TEST_SOURCES
+    tests/apex_movement_test.cpp
+    src/sandbox_app.cpp
+    src/input_manager.cpp
+    src/renderer.cpp
+  )
+  if(SANDBOX_WITH_FPV)
+    list(APPEND APEX_TEST_SOURCES src/fpv_bridge.cpp)
+  endif()
+  add_executable(apex_movement_test ${APEX_TEST_SOURCES})
+  target_include_directories(apex_movement_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${MODS_DIR}/touch-controls/core"
+  )
+  if(SANDBOX_WITH_FPV)
+    target_include_directories(apex_movement_test PRIVATE "${LIBFPV_DIR}/docs/renderers")
+  endif()
+  target_link_libraries(apex_movement_test PRIVATE
+    sandbox_sim
+    ${SANDBOX_SDL_TARGET}
+  )
+  if(SANDBOX_WITH_FPV)
+    target_link_libraries(apex_movement_test PRIVATE libfpv::fpv)
+  endif()
+  if(WIN32)
+    target_link_libraries(apex_movement_test PRIVATE opengl32)
+    if(MINGW)
+      target_link_options(apex_movement_test PRIVATE -static-libgcc -static-libstdc++ -static)
+    endif()
+    if(SANDBOX_WITH_FPV)
+      add_custom_command(TARGET apex_movement_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:apex_movement_test>
+        VERBATIM
+      )
+    endif()
+  endif()
+  if(NOT MSVC)
+    target_compile_options(apex_movement_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  endif()
+  add_test(NAME apex_movement_test COMMAND apex_movement_test)
 endif()

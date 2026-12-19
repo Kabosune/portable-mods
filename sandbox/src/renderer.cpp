@@ -448,7 +448,8 @@ void Renderer::render_world(
     int vp_w,
     int vp_h,
     const std::vector<RenderBox>* extra_boxes,
-    const std::vector<RenderDisc>* discs, bool tower) {
+    const std::vector<RenderDisc>* discs, bool tower,
+    const std::vector<OrientedBeam>* beams) {
     glViewport(0, 0, vp_w, vp_h);
     glClearColor(0.56f, 0.70f, 0.84f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -488,13 +489,38 @@ void Renderer::render_world(
         unit_box_mesh_.draw();
     }
 
-    // 2b. Yaw-oriented dynamic boxes: strafe dummy body parts + drill targets
+    // 2b. Yaw-oriented dynamic boxes: strafe dummy body parts + drill targets + course gates
     if (extra_boxes) {
         for (const auto& b : *extra_boxes) {
             const Mat4 m = mat4_mul(mat4_translate(b.center), mat4_mul(mat4_rot_z(b.yaw_rad), mat4_scale(b.half)));
             glUniformMatrix4fv(loc_model, 1, GL_FALSE, m.m);
             glUniform3f(loc_tint, b.color.x, b.color.y, b.color.z);
             glUniform1f(loc_emis, b.emissive);
+            unit_box_mesh_.draw();
+        }
+    }
+
+    // 2b2. Arbitrarily-oriented 3D beams (Pathfinder grapple rope & optional debug vectors)
+    if (beams && !beams->empty()) {
+        for (const auto& bm : *beams) {
+            const Vec3 delta = bm.end - bm.start;
+            const float len = length(delta);
+            if (len < 1e-4f) continue;
+            const Vec3 dir = delta / len;
+            const Vec3 ref = (std::fabs(dir.z) < 0.95f) ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{1.0f, 0.0f, 0.0f};
+            const Vec3 right = normalize(cross(dir, ref));
+            const Vec3 up = cross(right, dir);
+            const Vec3 mid = (bm.start + bm.end) * 0.5f;
+            const float r = std::max(0.004f, bm.radius);
+            const float half_len = len * 0.5f;
+            Mat4 m = mat4_identity();
+            m.m[0]  = right.x * r;        m.m[1]  = right.y * r;        m.m[2]  = right.z * r;        m.m[3]  = 0.0f;
+            m.m[4]  = up.x * r;           m.m[5]  = up.y * r;           m.m[6]  = up.z * r;           m.m[7]  = 0.0f;
+            m.m[8]  = dir.x * half_len;   m.m[9]  = dir.y * half_len;   m.m[10] = dir.z * half_len;   m.m[11] = 0.0f;
+            m.m[12] = mid.x;              m.m[13] = mid.y;              m.m[14] = mid.z;              m.m[15] = 1.0f;
+            glUniformMatrix4fv(loc_model, 1, GL_FALSE, m.m);
+            glUniform3f(loc_tint, bm.color.x, bm.color.y, bm.color.z);
+            glUniform1f(loc_emis, bm.emissive);
             unit_box_mesh_.draw();
         }
     }

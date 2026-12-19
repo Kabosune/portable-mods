@@ -4,6 +4,7 @@
 
 #include "qm_physics.h"
 
+#include "qm_traversal.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -414,12 +415,206 @@ static void test_dt_and_nan_safety(void) {
     CHECK(isfinite(st.vel[0]) && isfinite(st.vel[1]) && isfinite(st.vel[2]), "NaN dt yields finite vel");
 }
 
+static void test_apex_replay(void) {
+    const int rates[] = {30, 60, 120, 240};
+    for (int k = 0; k < 4; ++k) {
+        int hz = rates[k];
+        for (int taps = 0; taps <= 1; ++taps) {
+            qm_params_t p;
+            qm_state_t s;
+            qm_input_t in = {0};
+            qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &p);
+            qm_state_init(&s, &p);
+            s.vel[1] = 10;
+            in.dt_sec = 1.0f / hz;
+            in.jump_pressed = in.on_ground = 1;
+            qm_step(&p, &in, &s, &s);
+            in.jump_pressed = in.on_ground = 0;
+            int events = 0;
+            for (int i = 1; i <= hz * 4 / 10; ++i) {
+                in.wish_right = (!taps || i % (hz / 10) == 0) ? 1.f : 0.f;
+                qm_step(&p, &in, &s, &s);
+                events += s.tap_strafed;
+            }
+            printf("%d Hz %s events=%d xy=(%.4f, %.4f) speed=%.4f\n",
+                   hz, taps ? "taps" : "hold", events, s.vel[0], s.vel[1], qm_horiz_speed(s.vel));
+            CHECK(fabsf(s.vel[0] - (taps ? 9.3683f : 7.3759f)) < .001f &&
+                  fabsf(s.vel[1] - (taps ? 2.1996f : 6.2996f)) < .001f, "rate-independent XY");
+            CHECK(events == (taps ? 3 : 1), "fresh presses only, excluding 400ms");
+        }
+    }
+}
+
+static void test_air_edges(void) {
+    qm_params_t p;
+    qm_state_t s;
+    qm_input_t in = {0};
+    qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &p);
+    qm_state_init(&s, &p);
+    in.dt_sec = .01f;
+    in.wish_forward = 1;
+    in.cam_yaw_rad = 1.57079633f;
+    qm_step(&p, &in, &s, &s);
+    CHECK(fabsf(s.vel[0] + p.air_wish_cap) < .001f && fabsf(s.vel[1]) < .001f,
+          "camera-relative capped air acceleration");
+    s.vel[1] = 10;
+    in.jump_pressed = in.on_ground = 1;
+    qm_step(&p, &in, &s, &s);
+    in.jump_pressed = in.on_ground = 0;
+    in.cam_yaw_rad = -1.57079633f;
+    qm_step(&p, &in, &s, &s);
+    CHECK(!s.tap_strafed, "held through takeoff and camera rotation");
+    in.move_press = 1;
+    qm_step(&p, &in, &s, &s);
+    CHECK(s.tap_strafed, "explicit re-press between samples");
+    in.move_press = -1;
+    in.wish_right = 1;
+    qm_step(&p, &in, &s, &s);
+    CHECK(!s.tap_strafed, "analog suppression");
+    in.move_press = 0;
+    in.wish_right = 0;
+    qm_step(&p, &in, &s, &s);
+    CHECK(!s.tap_strafed, "release alone");
+    in.on_ground = 1;
+    qm_step(&p, &in, &s, &s);
+    CHECK(s.tap_strafe_timer == 0, "landing resets grace");
+    in.on_ground = 0;
+    in.wish_right = -1;
+    qm_step(&p, &in, &s, &s);
+    CHECK(!s.tap_strafed, "walking off edge does not rearm");
+}
+
+static void test_traversal(void) {
+    qt_params_t p = qt_defaults();
+    qt_path_t path = {{0,0,0}, {0,0,1.2f}, {0,1,1.2f}};
+    qt_state_t s = {0};
+    p.max_rise = 1;
+    CHECK(!qt_begin(&s, &p, path), "too tall");
+    p.max_rise = 1.2f;
+    for (int hz = 60; hz <= 240; hz *= 2) {
+        int first = hz * 45 / 100;
+        int end = hz * 6 / 10;
+        for (int trial = 0; trial < 10; ++trial) {
+            CHECK(qt_begin(&s, &p, path), "exact climb limit accepted");
+            qt_event_t ev = QT_IDLE;
+            for (int i = 0; i < end; ++i) {
+                qt_input_t in = {0};
+                in.dt = 1.f / hz;
+                in.sprint = trial != 5;
+                in.jump_pressed = i == first - (trial == 1);
+                in.crouch_pressed = i == first + (trial == 2 ? 0 : trial == 3 ? 2 :
+                                                  trial == 4 ? -1 : trial == 1 ? 0 : 1);
+                if (trial >= 8) {
+                    in.jump_pressed = i == end - (trial == 8 ? 2 : 1);
+                    in.crouch_pressed = i == end - 1 && trial == 8;
+                }
+                in.cancel = trial == 6 && i == first;
+                in.boost_pressed = trial == 7 && i == first;
+                ev = qt_step(&s, &p, in);
+                if (i == 0) CHECK(ev == QT_CLIMB && s.pos[2] > 0, "climb");
+                if (i == first - 1) CHECK(ev == QT_MANTLE && s.pos[1] > 0, "pull");
+                if (!s.active) {
+                    CHECK(qt_step(&s, &p, in) == QT_IDLE, "terminal event one-shot");
+                    break;
+                }
+            }
+            if (trial == 0 || trial == 8) {
+                CHECK(ev == QT_SUPERGLIDE && s.vel[1] == p.glide_speed, "first or last eligible pair");
+                qm_params_t air;
+                qm_state_t st;
+                qm_input_t cmd = {0};
+                qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &air);
+                qm_state_init(&st, &air);
+                memcpy(st.pos, s.pos, sizeof st.pos);
+                memcpy(st.vel, s.vel, sizeof st.vel);
+                st.tap_strafe_timer = air.tap_strafe_window_sec;
+                cmd.dt_sec = 1.f / hz;
+                cmd.wish_right = 1;
+                qm_step(&air, &cmd, &st, &st);
+                CHECK(st.tap_strafed && st.vel[0] > 9 &&
+                      fabsf(qm_horiz_speed(st.vel) - 12.61f) < .001f &&
+                      fabsf(st.vel[2] - (p.launch_z - air.gravity * cmd.dt_sec)) < .001f,
+                      "superglide into air lurch");
+            } else if (trial == 6) CHECK(ev == QT_CANCEL, "cancel clears pending");
+            else if (trial == 7) CHECK(ev == QT_BOOST && s.vel[1] == p.boost_speed, "boost");
+            else CHECK(ev == QT_FINISH && s.pos[1] == 1, "miss falls through to top");
+        }
+    }
+}
+
+static void test_apex_overcap_slide_and_slide_jump(void) {
+    qm_params_t params;
+    qm_state_t st;
+    qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &params);
+    qm_state_init(&st, &params);
+
+    const float dt = 1.0f / 120.0f;
+
+    /* 1. Landing at 24 m/s (above slide_max_speed = 17 m/s) into a crouch-slide
+     *    must NOT snap down to 17 m/s on tick 1; instead slide_friction decays smoothly. */
+    st.vel[0] = 0.0f;
+    st.vel[1] = 24.0f;
+    st.vel[2] = 0.0f;
+
+    qm_input_t in;
+    memset(&in, 0, sizeof(in));
+    in.dt_sec = dt;
+    in.crouch_held = 1;
+    in.crouch_pressed = 1;
+    in.on_ground = 1;
+    qm_step(&params, &in, &st, &st);
+
+    float tick1_spd = qm_horiz_speed(st.vel);
+    CHECK(st.sliding == 1 && st.slide_started == 1, "Over-cap landing enters slide cleanly");
+    CHECK(tick1_spd > 23.5f && tick1_spd < 24.0f,
+          "Over-cap slide landing decays smoothly via slide_friction without snapping to slide_max_speed");
+
+    /* Continue sliding for 0.25s on a downhill slope: speed stays above slide_max_speed
+     * while decaying smoothly (downhill slope accel must not push further above cap). */
+    float prev_spd = tick1_spd;
+    for (int i = 0; i < 30; ++i) {
+        memset(&in, 0, sizeof(in));
+        in.dt_sec = dt;
+        in.crouch_held = 1;
+        in.on_ground = 1;
+        in.slope_normal[0] = 0.0f;
+        in.slope_normal[1] = 0.45f;
+        in.slope_normal[2] = 0.893f;
+        qm_step(&params, &in, &st, &st);
+        float cur_spd = qm_horiz_speed(st.vel);
+        CHECK(cur_spd <= prev_spd + 1e-4f, "Downhill slope does not accelerate already over-cap slide");
+        prev_spd = cur_spd;
+    }
+    CHECK(prev_spd > 20.5f, "Over-cap slide preserves high momentum across 0.25s slide");
+
+    /* 2. Slide-jump from over-cap speed preserves incoming speed (no clamp to 18.8 m/s)
+     *    and opens the tap-strafe / lurch window. */
+    float pre_jump_spd = qm_horiz_speed(st.vel);
+    memset(&in, 0, sizeof(in));
+    in.dt_sec = dt;
+    in.crouch_held = 1;
+    in.jump_pressed = 1;
+    in.jump_held = 1;
+    in.on_ground = 1;
+    qm_step(&params, &in, &st, &st);
+
+    float post_jump_spd = qm_horiz_speed(st.vel);
+    CHECK(st.slide_jumped == 1 && st.jumped == 1, "Over-cap slide-jump triggers slide_jumped");
+    CHECK(fabsf(post_jump_spd - pre_jump_spd) < 0.05f && post_jump_spd > 20.5f,
+          "Over-cap slide-jump preserves incoming speed without clamping down");
+    CHECK(st.tap_strafe_timer > 0.35f, "Over-cap slide-jump opens lurch/tap-strafe window");
+}
+
 int main(void) {
+    test_air_edges();
+    test_traversal();
+    test_apex_replay();
     test_vq3_strafe_jump_speed_gain();
     test_cpma_air_control_turning();
     test_cpma_analog_bleed_and_diagonal();
     test_half_life_low_cap_bhop();
     test_apex_slide_slope_and_tap_strafe();
+    test_apex_overcap_slide_and_slide_jump();
     test_deadlock_dash_and_dash_jump();
     test_dt_and_nan_safety();
 
@@ -427,6 +622,6 @@ int main(void) {
         fprintf(stderr, "qm_physics tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("qm_physics tests: ALL PASSED (7 suites)\n");
+    printf("qm_physics tests: ALL PASSED (11 suites)\n");
     return 0;
 }

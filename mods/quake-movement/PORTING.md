@@ -1,6 +1,6 @@
 # Porting Guide: Quake Movement (`qm_physics`)
 
-You are porting a standalone, toggleable arena/movement-shooter locomotion mod into **[GAME]** (**[ENGINE]** — e.g. C/C++ decomp, Rust recomp, Unity/BepInEx, Unreal/UE4SS, or native DLL mod loader).
+You are porting a standalone, toggleable arena/movement-shooter locomotion mod into **[GAME]** (**[ENGINE]** â€” e.g. C/C++ decomp, Rust recomp, Unity/BepInEx, Unreal/UE4SS, or native DLL mod loader).
 
 ---
 
@@ -39,7 +39,7 @@ Keep the mod strictly split into two layers:
 **Before calling `qm_step()`:**
 1. Convert **[GAME]**'s player velocity, position, and floor `slope_normal` into **Z-up meters** using an explicit axis remap and a single `UNIT_SCALE` constant (for example, if **[ENGINE]** is Y-up, map vertical `Y -> Z` while preserving handedness, and divide positions/velocities by `UNITS_PER_METER`).
 2. Convert `out_state.vel` back into **[GAME]**'s native axes and units before writing it to the player.
-3. Never modify `qm_physics.c` to match a single game's axes or units — keeping the core in Z-up meters ensures all 6 presets remain valid across every port.
+3. Never modify `qm_physics.c` to match a single game's axes or units â€” keeping the core in Z-up meters ensures all 6 presets remain valid across every port.
 
 ---
 
@@ -52,20 +52,20 @@ The solver ships with 6 live-switchable presets:
 | **Quake VQ3** | `quake_vq3` | Classic Q3A `PM_Friction` + `PM_Accelerate` + uncapped `PM_AirAccelerate` strafe-jumping, auto-bhop (`max_speed=9.5`, `ground_accel=10`, `air_accel=1`, `air_wish_cap=9.5`, `friction=6`, `gravity=20`, `jump_speed=7.0`). |
 | **Quake CPMA** | `quake_cpma` | VQ3 strafe-jumping + snappy ground (`ground_accel=15`, `friction=8`) + `CPM_AirControl` (`air_control=6.0`) turning on pure W/S or A/D + pure A/D `cpm_strafe_accel=70` (`cap=1.05`) + `air_stop_accel=2.5` braking. |
 | **Half-Life** | `half_life` | GoldSrc/Source low air-wishspeed cap (`0.95 m/s`), high `air_accel=120`, low `friction=4.0`, auto-bhop, and crouch-jump boost (`+0.55 m/s`). |
-| **Apex Legends** | `apex_legends` | Sprint-to-crouch flat slide boost (`+3.8 m/s`, cooldown `1.2s`), low-friction downhill slope surfing via `slope_normal`, slide-jump boost (`+1.8 m/s`), post-jump tap-strafe air-lurch window (`0.45s`), and wall-bounce hook. |
-| **Deadlock** | `deadlock` | Directional ground/air dash (`13.5 m/s`, 3 stamina pips, `5s` recharge, reduced air gravity during dash), timed dash-jump momentum burst (`+4.2 m/s` horizontal, `+1.0 m/s` vertical in `0.06–0.36s` window), crouch-slide, and wall-bounce. |
+| **Apex Legends** | `apex_legends` | Sprint-to-crouch flat slide boost (`+3.8 m/s`, cooldown `1.2s`), low-friction downhill slope surfing via `slope_normal`, slide-jump boost (`+1.8 m/s`), [fresh-press tap strafing and optional traversal](AIR_MOVEMENT.md) (`0.40s` lurch window), and wall-bounce hook. |
+| **Deadlock** | `deadlock` | Directional ground/air dash (`13.5 m/s`, 3 stamina pips, `5s` recharge, reduced air gravity during dash), timed dash-jump momentum burst (`+4.2 m/s` horizontal, `+1.0 m/s` vertical in `0.06â€“0.36s` window), crouch-slide, and wall-bounce. |
 | **Custom** | `custom` | Hybrid sandbox exposing all mechanics for live tuning via sliders or config file. |
 
 ### Solver Execution Order per Tick (`qm_step`)
 1. Guard against non-finite inputs/state; return early without mutating velocity if `dt <= 0` or `dt` is NaN; clamp `dt` to `(0, 0.1]` s; normalize `slope_normal` (default `(0, 0, 1)`).
 2. Build horizontal `wishdir` and `wishspeed = max_speed * min(1, |wish|)` from `cam_yaw_rad`, `wish_forward` (`-1..+1`), and `wish_right` (`-1..+1`).
    - Feed analog sticks directly into `wish_forward` / `wish_right` when playing on controller so strafe-jumping and air-control feel natural.
-3. Tick cooldowns (`slide_cooldown`, `wall_bounce_timer`, `tap_strafe_timer`, dash timers, stamina recharge), coyote time, and jump buffer.
+3. Tick cooldowns (`slide_cooldown`, `wall_bounce_timer`, dash timers, stamina recharge), coyote time, and jump buffer.
 4. Handle directional dash if `dash_enabled && dash_pressed && dash_timer <= 0 && stamina >= cost`.
 5. Handle ground/coyote jump (with jump buffer or `auto_bhop`), applying crouch-jump, slide-jump, or timed dash-jump bonuses. **Set `on_ground = 0` immediately on jump** so ground friction is skipped on the takeoff frame (essential for bunnyhopping).
 6. If airborne and `jump_pressed`, run the optional `wall_probe` callback for wall-bounce.
 7. **Ground branch:** zero downward `vel[2]`, handle crouch-slide entry/maintenance (low friction + steering + downhill slope tangent acceleration from `slope_normal`), or normal `PM_Friction` + `PM_Accelerate`.
-8. **Air branch:** apply tap-strafe air-lurch redirect (if within post-jump window), then `PM_AirAccelerate` (with CPMA pure-strafe / air-stop overrides), then `CPM_AirControl`, then gravity (25% gravity during active dash).
+8. **Air branch:** apply tap-strafe air-lurch redirect on fresh input during post-jump grace, then `PM_AirAccelerate` (with CPMA pure-strafe / air-stop overrides), then `CPM_AirControl`, then gravity (25% gravity during active dash). Count down lurch grace after movement.
 9. Clamp horizontal and fall speeds (`60 m/s` safety cap), integrate predictive position, and update telemetry (`horiz_speed`, `peak_speed`, `mode`, event flags).
 
 ---

@@ -143,7 +143,9 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* p) {
     p->slide_jump_boost = 1.8f;
 
     p->tap_strafe_enabled = 0;
-    p->tap_strafe_window_sec = 0.45f;
+    p->tap_strafe_retention = 0.97f;
+    p->tap_strafe_full_sec = 0.20f;
+    p->tap_strafe_window_sec = 0.40f;
     p->tap_strafe_strength = 0.50f;
 
     p->dash_enabled = 0;
@@ -238,7 +240,7 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* p) {
         p->slide_jump_boost = 1.8f;
 
         p->tap_strafe_enabled = 1;
-        p->tap_strafe_window_sec = 0.45f;
+        p->tap_strafe_window_sec = 0.40f;
         p->tap_strafe_strength = 0.55f;
 
         p->wall_bounce_enabled = 1;
@@ -606,9 +608,13 @@ void qm_step(
     if (st.wall_bounce_timer > 0.0f) {
         st.wall_bounce_timer = fmaxf(0.0f, st.wall_bounce_timer - dt);
     }
-    if (st.tap_strafe_timer > 0.0f) {
-        st.tap_strafe_timer = fmaxf(0.0f, st.tap_strafe_timer - dt);
-    }
+    unsigned mask = (wf > 0.5f ? 1u : wf < -0.5f ? 2u : 0u) |
+                    (wr > 0.5f ? 4u : wr < -0.5f ? 8u : 0u);
+    int fresh = input->move_press > 0 ||
+                (input->move_press == 0 && (mask & ~st.move_mask) != 0);
+    st.move_mask = mask;
+    if (input->on_ground || !params->tap_strafe_enabled)
+        st.tap_strafe_timer = 0.0f;
     if (params->dash_enabled && params->dash_max_stamina > 0) {
         float max_stam = (float)params->dash_max_stamina;
         if (st.stamina < max_stam && params->dash_recharge_sec > QM_MIN_EPS) {
@@ -683,14 +689,16 @@ void qm_step(
             launch_vz += params->crouch_jump_boost;
         }
 
-        /* Slide-jump momentum burst (Apex / Deadlock) */
+        /* Slide-jump momentum burst (Apex / Deadlock): boosts up to cap while preserving higher incoming speed */
         if (st.sliding) {
             float hspd = hypotf(st.vel[0], st.vel[1]);
             if (hspd > 0.25f && params->slide_jump_boost > 0.0f) {
                 float boost_cap = (params->slide_max_speed > 0.0f) ? (params->slide_max_speed + params->slide_jump_boost) : QM_MAX_HORIZ_SPEED;
-                float next_spd = fminf(hspd + params->slide_jump_boost, boost_cap);
-                st.vel[0] = (st.vel[0] / hspd) * next_spd;
-                st.vel[1] = (st.vel[1] / hspd) * next_spd;
+                float next_spd = fmaxf(hspd, fminf(hspd + params->slide_jump_boost, boost_cap));
+                if (next_spd > hspd) {
+                    st.vel[0] = (st.vel[0] / hspd) * next_spd;
+                    st.vel[1] = (st.vel[1] / hspd) * next_spd;
+                }
             }
             st.sliding = 0;
             st.slide_jumped = 1;
@@ -743,9 +751,14 @@ void qm_step(
                 if (st.slide_cooldown <= 0.0f && params->slide_boost > 0.0f && hspd > QM_MIN_EPS) {
                     float dir_x = st.vel[0] / hspd;
                     float dir_y = st.vel[1] / hspd;
-                    float boosted = fminf(hspd + params->slide_boost, params->slide_max_speed);
-                    st.vel[0] = dir_x * boosted;
-                    st.vel[1] = dir_y * boosted;
+                    float boosted = hspd + params->slide_boost;
+                    if (params->slide_max_speed > 0.0f) {
+                        boosted = fmaxf(hspd, fminf(boosted, params->slide_max_speed));
+                    }
+                    if (boosted > hspd) {
+                        st.vel[0] = dir_x * boosted;
+                        st.vel[1] = dir_y * boosted;
+                    }
                     st.slide_cooldown = params->slide_cooldown_sec;
                 }
             }
@@ -761,23 +774,27 @@ void qm_step(
                 qm_accelerate(st.vel, wishdir, params->max_speed * 0.5f, params->max_speed, params->slide_steer_accel, dt);
             }
 
-            /* Downhill slope tangent acceleration from surface normal */
+            /* Downhill slope tangent acceleration from surface normal (caps at slide_max_speed
+             * without hard-clamping pre-existing over-cap momentum; slide_friction decays excess) */
             float sin_slope = hypotf(slope_n[0], slope_n[1]);
             if (slope_n[2] > 0.25f && slope_n[2] < 0.995f && sin_slope > 0.02f && params->slide_slope_accel > 0.0f) {
-                float down_x = slope_n[0] / sin_slope;
-                float down_y = slope_n[1] / sin_slope;
-                float slope_dv = params->slide_slope_accel * sin_slope * dt;
-                st.vel[0] += down_x * slope_dv;
-                st.vel[1] += down_y * slope_dv;
+                float pre_slope_spd = hypotf(st.vel[0], st.vel[1]);
+                if (params->slide_max_speed <= 0.0f || pre_slope_spd < params->slide_max_speed) {
+                    float down_x = slope_n[0] / sin_slope;
+                    float down_y = slope_n[1] / sin_slope;
+                    float slope_dv = params->slide_slope_accel * sin_slope * dt;
+                    st.vel[0] += down_x * slope_dv;
+                    st.vel[1] += down_y * slope_dv;
+                    float post_slope_spd = hypotf(st.vel[0], st.vel[1]);
+                    if (params->slide_max_speed > 0.0f && post_slope_spd > params->slide_max_speed) {
+                        float s = params->slide_max_speed / post_slope_spd;
+                        st.vel[0] *= s;
+                        st.vel[1] *= s;
+                    }
+                }
             }
 
             float cur_spd = hypotf(st.vel[0], st.vel[1]);
-            if (params->slide_max_speed > 0.0f && cur_spd > params->slide_max_speed) {
-                float s = params->slide_max_speed / cur_spd;
-                st.vel[0] *= s;
-                st.vel[1] *= s;
-                cur_spd = params->slide_max_speed;
-            }
             if (cur_spd < params->slide_exit_speed) {
                 st.sliding = 0;
             }
@@ -799,29 +816,25 @@ void qm_step(
         st.sliding = 0;
 
         if (has_wish) {
-            /* Apex tap-strafe / air-lurch window right after jump */
-            if (params->tap_strafe_enabled && st.tap_strafe_timer > 0.0f && !did_jump) {
-                float hspd = hypotf(st.vel[0], st.vel[1]);
-                if (hspd > 0.5f) {
-                    float vx_n = st.vel[0] / hspd;
-                    float vy_n = st.vel[1] / hspd;
-                    float align = vx_n * wishdir[0] + vy_n * wishdir[1];
-                    if (align < 0.999f) {
-                        float blend = qm_clampf(params->tap_strafe_strength * dt * 16.0f, 0.0f, 0.85f);
-                        float nx = vx_n * (1.0f - blend) + wishdir[0] * blend;
-                        float ny = vy_n * (1.0f - blend) + wishdir[1] * blend;
-                        float nlen = hypotf(nx, ny);
-                        if (nlen > QM_MIN_EPS) {
-                            /* Preserve momentum across sharp lurches (tiny 0.8% decay on extreme >120 deg turns) */
-                            float preserve = (align < -0.5f) ? 0.992f : 1.0f;
-                            st.vel[0] = (nx / nlen) * (hspd * preserve);
-                            st.vel[1] = (ny / nlen) * (hspd * preserve);
-                            st.tap_strafed = 1;
-                        }
-                    }
+            /* One angular impulse per press. Rotate in XY without scaling vertical speed. */
+            if (fresh && st.tap_strafe_timer > 1e-6f && !did_jump && !st.wall_bounced) {
+                float fade = params->tap_strafe_window_sec - params->tap_strafe_full_sec;
+                float weight = fade > 0 ? fminf(1, st.tap_strafe_timer / fade) : 1;
+                float gain = qm_clampf(params->tap_strafe_strength * weight, 0, 1);
+                float x = st.vel[0], y = st.vel[1];
+                float dot = x * wishdir[0] + y * wishdir[1];
+                float cross = x * wishdir[1] - y * wishdir[0];
+                float speed = hypotf(x, y);
+                if (speed > 0.5f && gain > 0 && dot < 0.999999f * speed) {
+                    float turn = atan2f(cross == 0 ? 0.0f : cross, dot) * gain;
+                    float loss = 1 - qm_clampf(params->tap_strafe_retention, 0, 1);
+                    float keep = fmaxf(0, 1 - weight * loss * (1 - dot / speed));
+                    float cs = cosf(turn), sn = sinf(turn);
+                    st.vel[0] = keep * (x * cs - y * sn);
+                    st.vel[1] = keep * (x * sn + y * cs);
+                    st.tap_strafed = 1;
                 }
             }
-
             /* CPMA pure A/D strafe accel vs standard VQ3/Source PM_AirAccelerate.
              * Allow minor-axis bleed up to 22% of the major axis so controller
              * analog sticks still trigger pure-strafe and CPM_AirControl. */
@@ -859,6 +872,8 @@ void qm_step(
             st.vel[2] = -QM_MAX_FALL_SPEED;
         }
     }
+
+    st.tap_strafe_timer = fmaxf(0, st.tap_strafe_timer - dt);
 
     /* Safety velocity clamp */
     float final_hspd = hypotf(st.vel[0], st.vel[1]);
