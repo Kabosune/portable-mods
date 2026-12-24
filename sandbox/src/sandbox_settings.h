@@ -66,6 +66,7 @@ struct SandboxSettings {
     float touch_scale              = 1.0f;   // 0.7 .. 1.5
     float touch_opacity            = 0.75f;  // 0.25 .. 1.0
     bool  touch_left_handed        = false;
+    bool  touch_crouch_toggle      = true;   // Touch Crouch: tap on / tap off (false = hold)
     bool  touch_ads_toggle         = true;   // Touch ADS defaults to Toggle (false = Hold + drag-to-aim)
     bool  touch_fire_drag_aim      = true;   // Dragging primary Fire button also aims
     bool  touch_one_tap_ads_fire   = false;  // Primary Fire also holds ADS while firing
@@ -231,15 +232,16 @@ struct SandboxSettings {
 
     bool  grapple_enabled            = true;  // ini key grapple_switch; the older key grapple_enabled is only read
     bool  grapple_extra              = false; // Pathfinder grapple on movements that have none of their own
-    float pilot_grapple_recharge     = 1.0f;  // Titanfall 2 grapple recharge time scale, 0 = unlimited uses
+    float pilot_grapple_recharge     = 0.0f;  // Titanfall 2 grapple recharge time scale: 0 = unlimited uses, 1 = as in the game
     bool  pilot_grapple_hold         = false;
     int   grapple_preset             = static_cast<int>(GR_PRESET_APEX_PLAYGROUND);
     float grapple_max_length_m       = 21.6f;
     bool  grapple_instant_attach     = false;
     bool  grapple_hold_to_grapple    = false;
     bool  grapple_detach_lurch       = false;
+    bool  grapple_visuals            = true;  // Aiming ring, range, look-angle arc (never the rope)
     bool  grapple_debug_vectors      = false;
-    float grapple_cooldown_scale     = 0.0f;
+    float grapple_cooldown_scale     = 0.0f;  // 0 = no cooldown, 1 = as in the game
     float grapple_pull_accel         = 34.0f;
     float grapple_steer_accel        = 20.0f;
     float grapple_break_angle_deg    = 90.0f;

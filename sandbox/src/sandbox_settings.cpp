@@ -75,6 +75,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "touch_scale=" << s.touch_scale << "\n";
     oss << "touch_opacity=" << s.touch_opacity << "\n";
     oss << "touch_left_handed=" << (s.touch_left_handed ? 1 : 0) << "\n";
+    oss << "touch_crouch_toggle=" << (s.touch_crouch_toggle ? 1 : 0) << "\n";
     oss << "touch_ads_toggle=" << (s.touch_ads_toggle ? 1 : 0) << "\n";
     oss << "touch_fire_drag_aim=" << (s.touch_fire_drag_aim ? 1 : 0) << "\n";
     oss << "touch_one_tap_ads_fire=" << (s.touch_one_tap_ads_fire ? 1 : 0) << "\n";
@@ -259,6 +260,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
 
     oss << "[grapple]\n";
     oss << "grapple_switch=" << (s.grapple_enabled ? 1 : 0) << "\n";
+    oss << "grapple_visuals=" << (s.grapple_visuals ? 1 : 0) << "\n";
     oss << "grapple_extra=" << (s.grapple_extra ? 1 : 0) << "\n";
     oss << "pilot_grapple_recharge=" << s.pilot_grapple_recharge << "\n";
     oss << "pilot_grapple_hold=" << (s.pilot_grapple_hold ? 1 : 0) << "\n";
@@ -405,6 +407,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "touch_scale")               { s.touch_scale = parse_float(val, s.touch_scale, 0.7f, 1.5f); parsed_keys++; }
         else if (key == "touch_opacity")             { s.touch_opacity = parse_float(val, s.touch_opacity, 0.25f, 1.0f); parsed_keys++; }
         else if (key == "touch_left_handed")         { s.touch_left_handed = parse_bool(val, s.touch_left_handed); parsed_keys++; }
+        else if (key == "touch_crouch_toggle")       { s.touch_crouch_toggle = parse_bool(val, s.touch_crouch_toggle); parsed_keys++; }
         else if (key == "touch_ads_toggle")          { s.touch_ads_toggle = parse_bool(val, s.touch_ads_toggle); parsed_keys++; }
         else if (key == "touch_fire_drag_aim")       { s.touch_fire_drag_aim = parse_bool(val, s.touch_fire_drag_aim); parsed_keys++; }
         else if (key == "touch_one_tap_ads_fire")    { s.touch_one_tap_ads_fire = parse_bool(val, s.touch_one_tap_ads_fire); parsed_keys++; }
@@ -569,6 +572,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "apex_course_best_sec")      { s.apex_course_best_sec = parse_float(val, s.apex_course_best_sec, 0.0f, 86400.0f); parsed_keys++; }
         else if (key == "grapple_switch")            { s.grapple_enabled = parse_bool(val, s.grapple_enabled); saw_grapple_switch = true; parsed_keys++; }
         else if (key == "grapple_enabled")           { old_grapple_enabled = parse_bool(val, false) ? 1 : 0; parsed_keys++; }
+        else if (key == "grapple_visuals")           { s.grapple_visuals = parse_bool(val, s.grapple_visuals); parsed_keys++; }
         else if (key == "grapple_extra")             { s.grapple_extra = parse_bool(val, s.grapple_extra); parsed_keys++; }
         else if (key == "pilot_grapple_recharge")    { s.pilot_grapple_recharge = parse_float(val, s.pilot_grapple_recharge, 0.0f, 2.0f); parsed_keys++; }
         else if (key == "pilot_grapple_hold")        { s.pilot_grapple_hold = parse_bool(val, s.pilot_grapple_hold); parsed_keys++; }

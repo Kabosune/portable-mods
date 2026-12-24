@@ -305,6 +305,10 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             b.behavior  = ads_toggle_ ? TC_BEHAVIOR_TOGGLE : TC_BEHAVIOR_MOMENTARY;
             b.drag_look = ads_toggle_ ? 0 : 1;
         }
+        // Pogo uses this button for Dive, which is always a hold
+        if (b.action == TC_ACTION_CROUCH) {
+            b.behavior = (crouch_toggle_ && !pogo_mode_) ? TC_BEHAVIOR_TOGGLE : TC_BEHAVIOR_MOMENTARY;
+        }
         // Fire buttons: Release-to-Fire for Shotgun / Sniper when enabled; primary right Fire supports drag-to-aim
         if (b.action == TC_ACTION_FIRE && !rope) {
             b.behavior = rel_fire ? TC_BEHAVIOR_RELEASE : TC_BEHAVIOR_MOMENTARY;
@@ -505,6 +509,7 @@ void TouchInputAdapter::set_ui_open(bool ui_open) {
     if (ui_open_ != ui_open) {
         ui_open_ = ui_open;
         if (ui_open_) tc_reset_all(&ctx_);
+        clear_crouch_toggle();
         refresh_layout(false); // Menu <-> Close label
     }
 }
@@ -596,6 +601,18 @@ void TouchInputAdapter::set_ads_toggle(bool toggle) {
 
 void TouchInputAdapter::clear_ads_toggle() {
     tc_action_set_toggle(&ctx_, TC_ACTION_ALT_FIRE, 0);
+}
+
+void TouchInputAdapter::set_crouch_toggle(bool toggle) {
+    if (crouch_toggle_ != toggle) {
+        crouch_toggle_ = toggle;
+        clear_crouch_toggle();
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::clear_crouch_toggle() {
+    tc_action_set_toggle(&ctx_, TC_ACTION_CROUCH, 0);
 }
 
 void TouchInputAdapter::set_fire_drag_aim(bool enable) {
@@ -820,6 +837,7 @@ void TouchInputAdapter::on_finger_cancel(int64_t finger_id) {
 
 void TouchInputAdapter::clear_all() {
     tc_reset_all(&ctx_);
+    clear_crouch_toggle();
 }
 
 void TouchInputAdapter::reset_latched() {
@@ -912,7 +930,12 @@ int TouchInputAdapter::build_draw_list(tc_draw_list_t* out) const {
     for (int i = 0; i < all.count; ++i) {
         const tc_draw_item_t& it = all.items[i];
         if (gated && (it.kind != TC_DRAW_BUTTON || !gate_allows_action(it.action))) continue;
-        out->items[out->count++] = it;
+        tc_draw_item_t& added = out->items[out->count++];
+        added = it;
+        if (it.kind == TC_DRAW_BUTTON && it.action == TC_ACTION_CROUCH && !layout_edit_mode_ &&
+            tc_action_get_toggle(&ctx_, TC_ACTION_CROUCH)) {
+            std::snprintf(added.label, sizeof(added.label), "Stand"); // crouch is latched: the next tap stands up
+        }
     }
     return out->count;
 }
