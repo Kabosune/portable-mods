@@ -1231,7 +1231,7 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 57: return st.app.pogo.state.cam_yaw_deg;
     case 58: return st.app.pogo.state.cam_pitch_deg;
     case 59: return st.app.pogo.feet.x;
-    case 60: return st.app.pogo.on_floor;
+    case 68: return st.app.pogo.on_floor;
     case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
     case 60: return st.app.qm_state.horiz_speed * st.app.qm_speed_scale;
     case 61: return st.app.qm_state.vel[2];
