@@ -88,10 +88,12 @@ void RopeMode::respawn(PhysicsWorld& phys) {
     phys.teleport_player(kRopeSpawn);
     const CharacterMoveResult c = phys.query_character_state();
     rs_state_init(&state);
+    rs_motion_init(&motion);
+    fx.reset();
+    wall_lost_ = {};
     feet        = c.feet_pos;
     on_floor    = c.on_ground;
     marker_on_  = false;
-    miss_timer_ = 0.0f;
     bot_hold_   = false;
     bot_wait_   = 0.0f;
     view_speed_ = 0.0f;
@@ -134,6 +136,7 @@ void RopeMode::step(PhysicsWorld& phys, const RopeFrameInput& fin, float dt, flo
         cam_yaw_rad += (home - cam_yaw_rad) * std::min(1.0f, 3.0f * dt);
     }
 
+    events = 0;
     // Split long frames so the character sweep stays short; the core splits further on its own.
     const int   parts = std::max(1, static_cast<int>(std::ceil(dt * 120.0f - 0.01f)));
     const float h     = dt / static_cast<float>(parts);
@@ -149,6 +152,14 @@ void RopeMode::step(PhysicsWorld& phys, const RopeFrameInput& fin, float dt, flo
         in.jump_pressed  = use.jump_pressed && i == 0;
         in.looking       = use.looking;
         in.on_ground     = on_floor ? 1 : 0;
+        // Walls that only the capsule touched still count as walls to the core
+        in.wall_speed    = length(wall_lost_);
+        if (in.wall_speed > 0.3f) {
+            in.wall_normal[0] = wall_lost_.x / in.wall_speed;
+            in.wall_normal[1] = wall_lost_.y / in.wall_speed;
+        } else {
+            in.wall_speed = 0.0f;
+        }
         rs_step(&params, &in, &state, &state);
         cam_yaw_rad += state.camera_yaw_delta_rad;
 
@@ -156,21 +167,28 @@ void RopeMode::step(PhysicsWorld& phys, const RopeFrameInput& fin, float dt, flo
         const Vec3 want     = to_vec(state.move_delta) / h;
         const bool airborne = !state.on_ground;
         const CharacterMoveResult moved = phys.step_character(want, h, false, airborne, airborne);
-        const Vec3 lost = moved.velocity - want;
         feet     = moved.feet_pos;
         on_floor = moved.on_ground && !(airborne && state.vel[2] > 0.5f);
-        state.vel[0] += lost.x;
-        state.vel[1] += lost.y;
-        state.vel[2] += lost.z;
+        // `want` is the average over the step, so the core may already have stopped at this surface:
+        // only take away what still goes into it.
+        const Vec3  blocked = moved.velocity - want;
+        const float size    = length(blocked);
+        wall_lost_ = {};
+        if (size > 0.01f) {
+            const Vec3  out  = blocked / size;
+            const float left = std::clamp(-dot(to_vec(state.vel), out), 0.0f, size);
+            state.vel[0] += out.x * left;
+            state.vel[1] += out.y * left;
+            state.vel[2] += out.z * left;
+            if (airborne) wall_lost_ = Vec3{out.x, out.y, 0.0f} * left;
+        }
 
-        if (state.events & RS_EVENT_ATTACHED) {
-            line_age_ = 0.0f;
-            ++swings;
-        }
-        if (state.events & RS_EVENT_MISSED) {
-            miss_point_ = to_vec(state.miss_point);
-            miss_timer_ = 0.25f;
-        }
+        events |= state.events;
+        rs_motion_update(&params, &state, h, &motion);
+        fx.step(state, motion, h);
+
+        if (state.events & RS_EVENT_ATTACHED) ++swings;
+        if ((state.events & RS_EVENT_JUMPED) && state.jump_kind == RS_JUMP_WALL) say("Wall kick");
         if (state.events & RS_EVENT_LAUNCHED) say(state.launch_quality > 0.9f ? "Great release" : "Good release");
         if ((state.events & RS_EVENT_RELEASED) && state.release_reason != RS_RELEASE_BUTTON &&
             state.release_reason != RS_RELEASE_JUMP) {
@@ -178,8 +196,6 @@ void RopeMode::step(PhysicsWorld& phys, const RopeFrameInput& fin, float dt, flo
         }
     }
 
-    line_age_   += dt;
-    miss_timer_  = std::max(0.0f, miss_timer_ - dt);
     note_timer   = std::max(0.0f, note_timer - dt);
     view_speed_ += (state.speed - view_speed_) * (1.0f - std::exp(-3.0f * dt));
     top_speed_seen = std::max(top_speed_seen, state.speed);
@@ -203,7 +219,6 @@ void RopeMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
     const Vec3 body = feet + Vec3{0.0f, 0.0f, RS_BODY_HEIGHT};
     const Vec3 vel  = to_vec(state.vel);
     const Vec3 anchor = to_vec(state.anchor.point);
-    const Vec3 line_col{0.94f, 0.96f, 1.0f};
 
     // Simple figure: hangs from the line, legs trail behind the movement
     Vec3 up{0.0f, 0.0f, 1.0f};
@@ -228,15 +243,7 @@ void RopeMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
     }
 
     const Vec3 from = first_person ? body + side * 0.3f - up * 0.2f : hand;
-    if (state.line.active) {
-        // The line is already holding; drawing it shoot out over a few frames reads better.
-        const float t = std::min(1.0f, line_age_ / 0.07f);
-        beams.push_back({from, from + (anchor - from) * t, 0.022f, line_col, 0.9f});
-        boxes.push_back({anchor, {0.12f, 0.12f, 0.12f}, 0.785f, accent, 0.9f});
-    } else if (miss_timer_ > 0.0f) {
-        const float t = std::sin(miss_timer_ / 0.25f * kPi); // Out and back
-        beams.push_back({from, from + (miss_point_ - from) * (0.6f * t), 0.016f, line_col * 0.8f, 0.8f});
-    }
+    fx.draw(state, motion, from, boxes, beams);
     if (marker_on_) boxes.push_back({to_vec(marker_.point), {0.28f, 0.28f, 0.28f}, 0.785f, accent, 1.0f});
 }
 
@@ -244,10 +251,10 @@ void RopeMode::camera(const PhysicsWorld& phys, Vec3 forward, Vec3 right, float 
     const float rush = std::clamp(view_speed_ / 60.0f, 0.0f, 1.0f);
     fovy = std::min(110.0f, base_fovy + 16.0f * rush);
     if (first_person) {
-        eye = feet + Vec3{0.0f, 0.0f, PhysicsWorld::kStandEyeHeight};
+        eye = feet + Vec3{0.0f, 0.0f, PhysicsWorld::kStandEyeHeight} + fx.camera_offset() * 0.4f;
         return;
     }
-    const Vec3  pivot = feet + Vec3{0.0f, 0.0f, 1.65f};
+    const Vec3  pivot = feet + Vec3{0.0f, 0.0f, 1.65f} + fx.camera_offset();
     const Vec3  arm   = forward * -(5.0f + 1.8f * rush) + right * 0.35f + Vec3{0.0f, 0.0f, 0.55f};
     const float len   = length(arm);
     const Vec3  dir   = arm / len;

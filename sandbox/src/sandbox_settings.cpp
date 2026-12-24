@@ -158,6 +158,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "pogo_preset=" << s.pogo_preset << "\n";
     oss << "pogo_quirks=" << s.pogo_quirks << "\n";
     oss << "rope_preset=" << s.rope_preset << "\n";
+    oss << "rope_fx_camera=" << s.rope_fx_camera << "\nrope_fx_wind=" << s.rope_fx_wind << "\nrope_fx_volume=" << s.rope_fx_volume << "\n";
     {
         int n = 0;
         const rs_setting_t* all = rs_settings(&n);
@@ -455,6 +456,9 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "tower_best") { s.tower_best = parse_float(val,0,0,86400); parsed_keys++; }
         else if (key == "pogo_preset")               { s.pogo_preset = parse_int(val, s.pogo_preset, 0, 1); parsed_keys++; }
         else if (key == "rope_preset")               { s.rope_preset = parse_int(val, s.rope_preset, 0, RS_PRESET_COUNT - 1); parsed_keys++; }
+        else if (key == "rope_fx_camera")            { s.rope_fx_camera = parse_float(val, s.rope_fx_camera, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "rope_fx_wind")              { s.rope_fx_wind = parse_float(val, s.rope_fx_wind, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "rope_fx_volume")            { s.rope_fx_volume = parse_float(val, s.rope_fx_volume, 0.0f, 1.0f); parsed_keys++; }
         else if (key.rfind("rope_", 0) == 0) {
             int n = 0;
             const rs_setting_t* all = rs_settings(&n);

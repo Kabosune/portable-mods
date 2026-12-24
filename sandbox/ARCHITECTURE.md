@@ -14,7 +14,7 @@ A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`q
    - `mods/zoom-sens/core/zoom_sens.h` (header-only pure C11)
    - `mods/aim-analytics/core/aim_analytics.c`
    - `mods/pogo-action/core/pogo_action.c`
-   - `mods/rope-swing/core/rope_line.c`, `rope_swing.c`
+   - `mods/rope-swing/core/rope_line.c`, `rope_swing.c`, `rope_motion.c`
    - `mods/fpv-drone/vendor/libfpv` (CMake subdirectory target `libfpv::fpv`)
    All cores are compiled and linked directly from `../mods/`. No mod logic is copied into `sandbox/`.
 2. **Single Source of Truth for Geometry:**

@@ -4,7 +4,7 @@ You are porting a standalone, toggleable line-swinging movement mode into **[GAM
 
 ## 1. Two layers
 
-1. **Core** (`core/rope_line.*`, `core/rope_swing.*`): pure C11. Compile it as is; do not edit it to match one game's axes or units.
+1. **Core** (`core/rope_line.*`, `core/rope_swing.*`, optional `core/rope_motion.*`): pure C11. Compile it as is; do not edit it to match one game's axes or units.
 2. **[GAME] adapter** (you write this): converts units, axes and input, answers raycasts, moves the player and draws the line. `sandbox/src/rope_mode.cpp` is a complete small example.
 
 ## 2. Axes and units
@@ -48,6 +48,7 @@ camera_yaw += state.camera_yaw_delta_rad;
 
 - **Turn off native gravity, friction and air control** while the mode is active. Never run it together with `grapple` or `quake-movement`: two solvers fighting over one velocity is not supported.
 - **Collision:** the core stops at anything its movement ray meets, so it cannot fly through a wall. That ray is not a full character shape. Do your own sweep with `move_delta` and keep whatever speed it took away.
+- **Walls only your shape touched:** put the speed your sweep took away into `in.wall_speed` with that wall's normal on the next step, and the core reacts as if it had hit the wall itself. If you do, compare against `state.vel`, not `move_delta / dt`: the core may already have stopped there within the step.
 - **Large steps:** the core splits time to 1/240 s by itself, and treats anything above 0.1 s as 0.1 s. If your character sweep dislikes long moves, call `rs_step` twice with half the time.
 - **Cancel** with `in.safety_abort = 1` for one tick. It drops the line and changes neither position nor velocity.
 - **Rays per tick:** about 65 while searching (12 searches a second), plus up to 3 per anchor candidate that passes the first checks, and a handful per 1/240 s step while on a line. Use a query against static geometry.
@@ -63,11 +64,27 @@ Draw from the hand to `state.anchor.point` while `state.line.active`. `state.lin
 | `RS_EVENT_BOTTOM` | Whoosh, small camera or controller rumble |
 | `RS_EVENT_RELEASED` | `release_reason` says why |
 | `RS_EVENT_LAUNCHED` | Well-timed release, `launch_quality` 0..1 |
-| `RS_EVENT_LANDED`, `RS_EVENT_SLIDING` | `impact_speed` |
-| `RS_EVENT_WALL_HIT` | `impact_speed`, `wall_normal` |
-| `RS_EVENT_JUMPED` | Jump |
+| `RS_EVENT_LANDED`, `RS_EVENT_SLIDING` | `impact_speed`, `land_strength` (light, firm, hard) |
+| `RS_EVENT_WALL_HIT` | `wall_speed`, `wall_strength`, `wall_normal` |
+| `RS_EVENT_JUMPED` | `jump_kind`: ground, line or wall |
 
 Read the bits from `state.events` after the step, or set `event_hook` to be called as they happen. `rs_find_anchor()` gives the anchor the player would get right now, for a marker; call it at about 10 Hz.
+
+If you call `rs_step` several times a frame, collect the events of every call.
+
+### Animation
+
+`rope_motion` turns the movement state into what an animation layer needs. It takes the state as `const`, so it cannot affect movement. Call `rs_motion_update()` after every `rs_step()` and read:
+
+| Need | Fields |
+| :--- | :--- |
+| Which pose family | `action` (stand, run, slide, rise, fall, swing, wall), `last_action`, `action_time` |
+| Where in the swing | `swing_part` (catch, down, bottom, up, hang), `swing_part_time`, `swing_angle_rad` |
+| Arms and line | `line_dir`, `line_length`, `line_slack`, `line_load` (1 = body weight) |
+| Catch, release, jump | `since_catch`, `since_release`, `release_reason`, `release_quality`, `since_jump`, `last_jump` |
+| Wall | `wall_touching`, `wall_side`, `wall_normal`, `since_wall_hit`, `wall_strength`, `wall_speed` |
+| Landing | `since_land`, `land_strength`, `land_speed`, `time_to_land` |
+| Lean and air | `facing_yaw_rad`, `turn_rate`, `climb_rad`, `air_time`, `fall_time`, `fall_speed` |
 
 ## 6. Making it your own
 
@@ -82,6 +99,8 @@ Read the bits from `state.events` after the step, or set `event_hook` to be call
 - [ ] Runs beside a wall, under a bridge and off a roof without entering geometry at the fastest preset
 - [ ] Same swing at 30, 60 and 120 fps
 - [ ] Holding the button in open air changes nothing but the one missed-line effect
+- [ ] Jump works from the line and from walls, with hold and toggle
+- [ ] Pushing into a wall gives one reaction and then a steady slide
 - [ ] Death, menus, vehicles and mode switches drop the line
 - [ ] Toggling the mod off gives native movement back exactly
 - [ ] Settings survive a restart

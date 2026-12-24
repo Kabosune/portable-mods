@@ -61,6 +61,7 @@ typedef struct rs_params {
     float reel_speed;       /* m/s */
     float momentum_kept;    /* 0..1: share of falling speed the line turns into swing speed */
     float street_centering; /* 0..1: 0 = hang under the anchor, 1 = swing straight ahead */
+    float line_jump;        /* m/s upward for jumping off the line */
     float search_width;     /* deg to each side of the look direction */
     int   auto_release;     /* 1 = let go when the player rises over the anchor */
 
@@ -68,6 +69,7 @@ typedef struct rs_params {
     float air_steering;     /* deg/s the flight direction turns toward the move stick */
     float run_speed;        /* m/s */
     float jump_speed;       /* m/s */
+    float wall_kick;        /* m/s away from a wall for jumping off it, 0 = off */
     float slide_friction;   /* m/s^2 lost while sliding after a fast landing */
     float camera_help;      /* 0..1: how strongly the camera drifts toward the travel direction */
 } rs_params_t;
@@ -145,11 +147,20 @@ typedef enum rs_event {
     RS_EVENT_RELEASED = 1 << 2,  /* Line let go: state.release_reason */
     RS_EVENT_LAUNCHED = 1 << 3,  /* Release was well timed: state.launch_quality 0..1 */
     RS_EVENT_BOTTOM   = 1 << 4,  /* Passed the lowest point of a swing */
-    RS_EVENT_JUMPED   = 1 << 5,
-    RS_EVENT_LANDED   = 1 << 6,  /* state.impact_speed */
+    RS_EVENT_JUMPED   = 1 << 5,  /* state.jump_kind */
+    RS_EVENT_LANDED   = 1 << 6,  /* state.impact_speed, state.land_strength */
     RS_EVENT_SLIDING  = 1 << 7,  /* Landed fast enough to slide */
-    RS_EVENT_WALL_HIT = 1 << 8   /* state.impact_speed, state.wall_normal */
+    RS_EVENT_WALL_HIT = 1 << 8   /* state.wall_speed, state.wall_strength, state.wall_normal */
 } rs_event_t;
+
+/* How hard a landing or wall hit was. Only the speed straight into the surface counts. */
+typedef enum rs_strength { RS_STRENGTH_NONE = 0, RS_STRENGTH_LIGHT = 1, RS_STRENGTH_FIRM = 2, RS_STRENGTH_HARD = 3 } rs_strength_t;
+#define RS_WALL_FIRM 6.0f  /* m/s into the wall: brace with arms and legs */
+#define RS_WALL_HARD 15.0f
+#define RS_LAND_FIRM 9.0f  /* m/s downward */
+#define RS_LAND_HARD 20.0f
+
+typedef enum rs_jump_kind { RS_JUMP_NONE = 0, RS_JUMP_GROUND = 1, RS_JUMP_LINE = 2, RS_JUMP_WALL = 3 } rs_jump_kind_t;
 
 /* Optional: called the moment an event happens. The same bits are in state.events afterwards. */
 typedef void (*rs_event_fn_t)(rs_event_t event, const struct rs_state* state, void* user_ctx);
@@ -170,6 +181,8 @@ typedef struct rs_input {
     int   jump_pressed;     /* Rising edge */
     int   looking;          /* Player is moving the camera: camera help waits */
     int   on_ground;        /* 1/0 from the host, or -1 to let the core find the floor by raycast */
+    float wall_speed;       /* Optional: speed the host's own collision took out against a wall since */
+    float wall_normal[3];   /* the last step (m/s), and that wall's normal. 0 = none. vel is without it */
     int   safety_abort;     /* Death, vehicle, cutscene, mode switch: drop the line, change nothing else */
 
     rs_raycast_fn_t raycast;     void* raycast_ctx;
@@ -211,7 +224,11 @@ typedef struct rs_state {
     uint32_t            events;
     rs_release_reason_t release_reason;
     float               launch_quality;
-    float               impact_speed;
+    float               impact_speed;  /* Landing: downward speed */
+    rs_strength_t       land_strength;
+    rs_jump_kind_t      jump_kind;     /* Last jump */
+    float               wall_speed;    /* Last wall hit: speed straight into it */
+    rs_strength_t       wall_strength;
     float               wall_normal[3];
     float               miss_point[3];
 
@@ -239,6 +256,9 @@ typedef struct rs_state {
     float boost_accel[3];
     float look_idle_sec;
     float wall_event_timer;
+    float wall_timer;          /* > 0 while touching a wall (wall_normal), with a little grace */
+    float wall_kick_timer;
+    float jump_charge;         /* 0..1 strength of the next line jump or wall kick; falling refills it */
     float base_length;
     float floor_z;
     float prev_vertical_speed;

@@ -14,13 +14,14 @@
 namespace sb {
 
 void SDLCALL SandboxApp::weapon_audio_callback(void* userdata, SDL_AudioStream* stream, int additional, int) {
-    auto* synth = static_cast<WeaponAudioSynth*>(userdata);
-    if (!synth || !stream) return;
+    auto* app = static_cast<SandboxApp*>(userdata);
+    if (!app || !stream) return;
     static thread_local std::vector<float> pcm;
     const int frames = additional / static_cast<int>(WeaponAudioSynth::kChannels * sizeof(float));
     if (frames <= 0) return;
     pcm.resize(static_cast<size_t>(frames) * WeaponAudioSynth::kChannels);
-    synth->render_stereo(pcm.data(), frames);
+    app->weapon_audio.render_stereo(pcm.data(), frames);
+    app->rope.fx.sound.mix(pcm.data(), frames, WeaponAudioSynth::kSampleRate);
     SDL_PutAudioStreamData(stream, pcm.data(), frames * WeaponAudioSynth::kChannels * static_cast<int>(sizeof(float)));
 }
 
@@ -79,7 +80,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     // Open procedural weapon & hit-confirm SDL3 audio stream (coexists safely with libfpv's stream)
     SDL_AudioSpec weapon_spec{SDL_AUDIO_F32, WeaponAudioSynth::kChannels, WeaponAudioSynth::kSampleRate};
     weapon_audio_stream = SDL_OpenAudioDeviceStream(
-        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &weapon_spec, weapon_audio_callback, &weapon_audio);
+        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &weapon_spec, weapon_audio_callback, this);
     if (weapon_audio_stream) {
         SDL_ResumeAudioStreamDevice(weapon_audio_stream);
     } else {
@@ -975,6 +976,9 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.pogo_quirks     = pogo.quirk_mask();
     s.rope_preset     = static_cast<int>(rope.preset);
     s.rope_params     = rope.params;
+    s.rope_fx_camera  = rope.fx.camera_strength;
+    s.rope_fx_wind    = rope.fx.wind_lines;
+    s.rope_fx_volume  = rope.fx.sound.volume();
     s.physics_tick_hz = physics_tick_hz;
     s.fa_preset       = static_cast<int>(fa_bank.cfg.preset);
     s.fa_force_original_aim = fa_force_original_aim;
@@ -1197,6 +1201,9 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
     pogo.apply_quirk_mask(std::clamp(s.pogo_quirks, 0, 255));
     rope.params = s.rope_params;
+    rope.fx.camera_strength = s.rope_fx_camera;
+    rope.fx.wind_lines      = s.rope_fx_wind;
+    rope.fx.sound.set_volume(s.rope_fx_volume);
     rope.set_preset(static_cast<rs_preset_id_t>(std::clamp(s.rope_preset, 0, RS_PRESET_COUNT - 1)));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
     fa_profile_apply_preset(&fa_bank, static_cast<fa_preset_t>(std::clamp(s.fa_preset, 0, FA_PRESET_COUNT - 1)));

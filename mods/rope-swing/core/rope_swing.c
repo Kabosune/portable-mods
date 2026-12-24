@@ -28,6 +28,9 @@
 #define RS_COYOTE         0.12f
 #define RS_JUMP_BUFFER    0.15f
 #define RS_DIVE_RATE      110.0f  /* Bend into the arc at swing_depth = 1 (deg/s) */
+#define RS_LINE_JUMP_WAIT 0.45f   /* After jumping off with the button still held (s) */
+#define RS_WALL_GRACE     0.15f   /* A wall still counts as touched this long, for late jumps (s) */
+#define RS_WALL_KICK_WAIT 0.25f   /* Between two wall kicks (s) */
 #define RS_SLIDE_FACTOR   1.25f   /* Landing faster than this times run speed slides */
 
 /* ---- Small vector helpers --------------------------------------------------------------- */
@@ -153,6 +156,8 @@ static const rs_setting_t k_settings[] = {
          "Share of falling speed the line turns into swing speed when it pulls tight."),
     RS_F(street_centering, "Straighten swings", "", RS_GROUP_LINE, 0.0f, 1.0f,
          "0 swings right under the anchor, into its wall. 1 keeps you going straight ahead."),
+    RS_F(line_jump, "Jump off the line", "m/s", RS_GROUP_LINE, 0.0f, 20.0f,
+         "Upward kick for pressing jump on the line. Weaker until you have fallen again."),
     RS_F(search_width, "Search width", "deg", RS_GROUP_LINE, 5.0f, 90.0f,
          "How far to each side Automatic looks for anchors."),
     { "auto_release", "Let go over the top", "", "Releases by itself when you rise above the anchor.",
@@ -162,6 +167,8 @@ static const rs_setting_t k_settings[] = {
          "How fast your flight turns toward the direction you hold. Costs no speed."),
     RS_F(run_speed, "Run speed", "m/s", RS_GROUP_BODY, 3.0f, 20.0f, "Top speed on foot."),
     RS_F(jump_speed, "Jump speed", "m/s", RS_GROUP_BODY, 3.0f, 20.0f, "Upward speed of a jump."),
+    RS_F(wall_kick, "Wall kick", "m/s", RS_GROUP_BODY, 0.0f, 20.0f,
+         "Push away from a wall for pressing jump against it. 0 turns wall kicks off."),
     RS_F(slide_friction, "Slide braking", "m/s2", RS_GROUP_BODY, 2.0f, 40.0f,
          "How quickly a slide after a fast landing slows down."),
     RS_F(camera_help, "Camera help", "", RS_GROUP_BODY, 0.0f, 1.0f,
@@ -177,33 +184,33 @@ typedef struct rs_preset {
     rs_params_t params;
 } rs_preset_t;
 
-/* top accel drag grav reach steer depth boost toggle mode | clear shorten reel kept centre width auto |
-   air run jump slide camera */
+/* top accel drag grav reach steer depth boost toggle mode | clear shorten reel kept centre linejump width auto |
+   air run jump wallkick slide camera */
 static const rs_preset_t k_presets[RS_PRESET_COUNT] = {
     { "Relaxed", "relaxed", "Easy, floaty and forgiving. The default.",
       { 27.0f, 9.0f, 0.10f, 16.0f, 45.0f, 80.0f, 0.5f, 4.0f, 0, RS_ANCHOR_AUTO,
-        3.0f, 0.0f, 9.0f, 0.90f, 0.80f, 55.0f, 1,
-        75.0f, 8.0f, 8.0f, 11.0f, 0.35f } },
+        3.0f, 0.0f, 9.0f, 0.90f, 0.80f, 7.0f, 55.0f, 1,
+        75.0f, 8.0f, 8.0f, 7.5f, 11.0f, 0.35f } },
     { "Lively", "lively", "Quicker and springier, still easy to steer.",
       { 36.0f, 13.0f, 0.10f, 20.0f, 52.0f, 100.0f, 0.5f, 6.0f, 0, RS_ANCHOR_AUTO,
-        2.5f, 0.0f, 12.0f, 0.90f, 0.80f, 55.0f, 1,
-        90.0f, 9.0f, 9.5f, 13.0f, 0.40f } },
+        2.5f, 0.0f, 12.0f, 0.90f, 0.80f, 8.5f, 55.0f, 1,
+        90.0f, 9.0f, 9.5f, 9.0f, 13.0f, 0.40f } },
     { "Heavy", "heavy", "Strong gravity and little help. Speed comes from height and timing.",
       { 40.0f, 3.0f, 0.05f, 24.0f, 50.0f, 50.0f, 0.8f, 2.0f, 0, RS_ANCHOR_AUTO,
-        2.0f, 0.0f, 10.0f, 1.0f, 0.65f, 50.0f, 1,
-        35.0f, 7.0f, 8.5f, 9.0f, 0.25f } },
+        2.0f, 0.0f, 10.0f, 1.0f, 0.65f, 6.0f, 50.0f, 1,
+        35.0f, 7.0f, 8.5f, 7.5f, 9.0f, 0.25f } },
     { "Swift", "swift", "Long lines and high speed.",
       { 52.0f, 18.0f, 0.09f, 22.0f, 68.0f, 100.0f, 0.5f, 9.0f, 0, RS_ANCHOR_AUTO,
-        3.0f, 0.05f, 16.0f, 0.95f, 0.85f, 50.0f, 1,
-        90.0f, 10.0f, 11.0f, 14.0f, 0.45f } },
+        3.0f, 0.05f, 16.0f, 0.95f, 0.85f, 10.0f, 50.0f, 1,
+        90.0f, 10.0f, 11.0f, 11.0f, 14.0f, 0.45f } },
     { "Rocket", "rocket", "Very fast. Hold on.",
       { 78.0f, 28.0f, 0.08f, 26.0f, 95.0f, 110.0f, 0.5f, 14.0f, 0, RS_ANCHOR_AUTO,
-        4.0f, 0.05f, 24.0f, 1.0f, 0.90f, 45.0f, 1,
-        100.0f, 12.0f, 14.0f, 18.0f, 0.50f } },
+        4.0f, 0.05f, 24.0f, 1.0f, 0.90f, 13.0f, 45.0f, 1,
+        100.0f, 12.0f, 14.0f, 14.0f, 18.0f, 0.50f } },
     { "Custom", "custom", "Your own settings.",
       { 27.0f, 9.0f, 0.10f, 16.0f, 45.0f, 80.0f, 0.5f, 4.0f, 0, RS_ANCHOR_AUTO,
-        3.0f, 0.0f, 9.0f, 0.90f, 0.80f, 55.0f, 1,
-        75.0f, 8.0f, 8.0f, 11.0f, 0.35f } },
+        3.0f, 0.0f, 9.0f, 0.90f, 0.80f, 7.0f, 55.0f, 1,
+        75.0f, 8.0f, 8.0f, 7.5f, 11.0f, 0.35f } },
 };
 
 static const rs_preset_t* rs_preset_at(rs_preset_id_t preset) {
@@ -542,6 +549,7 @@ static void rs_attach(const rs_input_t* in, rs_state_t* s, const rs_anchor_t* a,
     s->ground_probe_timer = 0.0f;
     s->boost_timer        = 0.0f;
     s->press_open         = 0;
+    s->jump_buffer_timer  = 0.0f; /* A jump pressed before the catch must not undo it */
     if (s->on_ground) {
         /* Step off the ground into the swing instead of being dragged along it. */
         s->vel[2] = fmaxf(s->vel[2], p->jump_speed * 0.6f);
@@ -601,6 +609,7 @@ static void rs_land(const rs_params_t* p, const rs_input_t* in, rs_state_t* s, f
     s->on_ground    = 1;
     s->boost_timer  = 0.0f;
     s->impact_speed = down_speed;
+    s->land_strength = down_speed < RS_LAND_FIRM ? RS_STRENGTH_LIGHT : down_speed < RS_LAND_HARD ? RS_STRENGTH_FIRM : RS_STRENGTH_HARD;
     s->vel[2]       = 0.0f;
     s->phase        = flat > p->run_speed * RS_SLIDE_FACTOR ? RS_SLIDE : RS_GROUND;
     rs_emit(in, s, RS_EVENT_LANDED);
@@ -615,6 +624,57 @@ static void rs_land(const rs_params_t* p, const rs_input_t* in, rs_state_t* s, f
 static float rs_support(const float n[3]) {
     const float half = n[2] > 0.0f ? RS_BODY_HEIGHT : RS_HEAD_ROOM;
     return RS_BODY_RADIUS + (half - RS_BODY_RADIUS) * fabsf(n[2]);
+}
+
+/*
+ * React to a wall. `speed_in` is the speed straight into it, so both speed and angle count, and it
+ * has already been taken out of vel. `speed_before` caps the result: a wall never adds speed.
+ *   light  keeps everything along the wall
+ *   firm   turns part of the hit into a run up the wall, so it never stops you dead
+ *   hard   does the same and also bounces off a little
+ */
+static void rs_hit_wall(const rs_input_t* in, rs_state_t* s, const float normal[3], float speed_in, float speed_before) {
+    if (!s->on_ground && speed_in > 4.0f) {
+        float after;
+        s->vel[2] += 0.35f * speed_in;
+        if (speed_in >= RS_WALL_HARD) {
+            rs_add_scaled(s->vel, normal, fminf(0.12f * speed_in, 3.0f));
+        }
+        after = rs_len(s->vel);
+        if (after > speed_before) {
+            const float k = speed_before / after;
+            s->vel[0] *= k;
+            s->vel[1] *= k;
+            s->vel[2] *= k;
+        }
+    }
+    rs_copy(s->wall_normal, normal);
+    s->wall_timer = RS_WALL_GRACE;
+    if (speed_in > 3.0f && s->wall_event_timer <= 0.0f) {
+        s->wall_event_timer = 0.3f;
+        s->wall_speed = speed_in;
+        s->wall_strength = speed_in < RS_WALL_FIRM ? RS_STRENGTH_LIGHT : speed_in < RS_WALL_HARD ? RS_STRENGTH_FIRM : RS_STRENGTH_HARD;
+        rs_emit(in, s, RS_EVENT_WALL_HIT);
+    }
+}
+
+/* Once a frame: take in walls only the host's shape touched, and notice when the wall ends. */
+static void rs_track_wall(const rs_input_t* in, rs_state_t* s) {
+    if (in->wall_speed > 0.0f) {
+        const float speed = rs_len(s->vel);
+        rs_hit_wall(in, s, in->wall_normal, in->wall_speed, sqrtf(speed * speed + in->wall_speed * in->wall_speed));
+    } else if (s->wall_timer > 0.0f && rs_dot(s->vel, s->wall_normal) < 1.0f) {
+        rs_raycast_hit_t hit;
+        float body[3], dir[3];
+        rs_body_point(s, body);
+        dir[0] = -s->wall_normal[0];
+        dir[1] = -s->wall_normal[1];
+        dir[2] = -s->wall_normal[2];
+        if (rs_ray(in, body, dir, RS_BODY_RADIUS + 0.15f, &hit) && fabsf(hit.normal[2]) < 0.5f) {
+            rs_copy(s->wall_normal, hit.normal);
+            s->wall_timer = RS_WALL_GRACE;
+        }
+    }
 }
 
 /*
@@ -664,24 +724,7 @@ static void rs_move(const rs_params_t* p, const rs_input_t* in, rs_state_t* s, c
                     rs_land(p, in, s, speed_in);
                 }
             } else if (hit.normal[2] > -0.5f) {
-                /* Turn part of a hard hit into a run up the wall so it never stops you dead. */
-                if (!s->on_ground && speed_in > 4.0f) {
-                    float after;
-                    s->vel[2] += 0.35f * speed_in;
-                    after = rs_len(s->vel);
-                    if (after > speed_before) {
-                        const float k = speed_before / after;
-                        s->vel[0] *= k;
-                        s->vel[1] *= k;
-                        s->vel[2] *= k;
-                    }
-                }
-                if (speed_in > 3.0f && s->wall_event_timer <= 0.0f) {
-                    s->wall_event_timer = 0.3f;
-                    s->impact_speed = speed_in;
-                    rs_copy(s->wall_normal, hit.normal);
-                    rs_emit(in, s, RS_EVENT_WALL_HIT);
-                }
+                rs_hit_wall(in, s, hit.normal, speed_in, speed_before);
             }
         }
         rs_add_scaled(left, dir, -allowed);
@@ -1085,17 +1128,83 @@ static void rs_update_buttons(const rs_params_t* p, const rs_input_t* in, rs_sta
     }
 }
 
+/*
+ * Jump off the line. The line's own release throw still applies, and the jump comes on top. Part of
+ * the sinking is turned into forward flight, so the result is never slower than letting go.
+ */
+static void rs_jump_off_line(const rs_params_t* p, const rs_input_t* in, rs_state_t* s) {
+    const float up = p->line_jump * (0.4f + 0.6f * s->jump_charge);
+    const float speed = rs_len(s->vel);
+    const float flat = sqrtf(s->vel[0] * s->vel[0] + s->vel[1] * s->vel[1]);
+    float rise, level;
+    rs_let_go(p, in, s, RS_RELEASE_JUMP);
+    s->wants_line = 0;
+    s->regrab_timer = RS_LINE_JUMP_WAIT;
+    s->jump_kind = RS_JUMP_LINE;
+    if (up <= 0.0f) {
+        return;
+    }
+    rise = fmaxf(s->vel[2] + up, fminf(0.4f * up, s->vel[2] + 2.2f * up));
+    level = fmaxf(flat, sqrtf(fmaxf(speed * speed - rise * rise, 0.0f)));
+    if (flat > 1.0f) {
+        s->vel[0] *= level / flat;
+        s->vel[1] *= level / flat;
+    } else {
+        rs_flat_dir(in->cam_yaw_rad, s->vel);
+        s->vel[0] *= level;
+        s->vel[1] *= level;
+    }
+    s->vel[2] = rise;
+}
+
+/* Kick off a wall: away from it and up, keeping the flight along it. */
+static int rs_jump_off_wall(const rs_params_t* p, const rs_input_t* in, rs_state_t* s) {
+    float out[3], away, want;
+    const float up = p->wall_kick * s->jump_charge;
+    if (p->wall_kick <= 0.0f || s->wall_timer <= 0.0f || s->wall_kick_timer > 0.0f) {
+        return 0;
+    }
+    rs_copy(out, s->wall_normal);
+    out[2] = 0.0f;
+    if (rs_normalize(out) < 0.3f) {
+        return 0;
+    }
+    if (s->line.active) {
+        rs_let_go(p, in, s, RS_RELEASE_JUMP);
+    }
+    s->wants_line = 0;
+    s->regrab_timer = fmaxf(s->regrab_timer, 0.30f);
+    s->boost_timer = 0.0f;
+    away = rs_dot(s->vel, out);
+    want = 0.85f * p->wall_kick;
+    if (s->wall_event_timer > 0.0f) {
+        want += fminf(0.3f * s->wall_speed, p->wall_kick); /* A quick kick gives some of the hit back */
+    }
+    if (want > away) {
+        rs_add_scaled(s->vel, out, want - away);
+    }
+    s->vel[2] = fmaxf(s->vel[2] + 0.35f * up, up);
+    s->wall_timer = 0.0f;
+    s->wall_kick_timer = RS_WALL_KICK_WAIT;
+    s->jump_kind = RS_JUMP_WALL;
+    return 1;
+}
+
 static void rs_try_jump(const rs_params_t* p, const rs_input_t* in, rs_state_t* s) {
     if (s->jump_buffer_timer <= 0.0f) {
         return;
     }
-    if (s->line.active) {
-        rs_let_go(p, in, s, RS_RELEASE_JUMP);
-        s->vel[2] += p->jump_speed * 0.6f;
-        s->wants_line = 0;
-        s->regrab_timer = 0.35f;
-    } else if (s->on_ground || s->coyote_timer > 0.0f) {
+    if (!s->line.active && s->on_ground) {
         s->vel[2] = fmaxf(s->vel[2], 0.0f) + p->jump_speed;
+        s->jump_kind = RS_JUMP_GROUND;
+    } else if (rs_jump_off_wall(p, in, s)) {
+        s->jump_charge = 0.0f;
+    } else if (s->line.active) {
+        rs_jump_off_line(p, in, s);
+        s->jump_charge = 0.0f;
+    } else if (s->coyote_timer > 0.0f) {
+        s->vel[2] = fmaxf(s->vel[2], 0.0f) + p->jump_speed;
+        s->jump_kind = RS_JUMP_GROUND;
     } else {
         return;
     }
@@ -1105,6 +1214,16 @@ static void rs_try_jump(const rs_params_t* p, const rs_input_t* in, rs_state_t* 
     s->jump_buffer_timer = 0.0f;
     s->ground_lock_timer = 0.10f;
     rs_emit(in, s, RS_EVENT_JUMPED);
+}
+
+/* Jumps in the air are paid for by falling, so chaining them cannot climb. */
+static void rs_recharge_jump(const rs_params_t* p, rs_state_t* s, float h) {
+    if (s->on_ground) {
+        s->jump_charge = 1.0f;
+    } else if (s->vel[2] < 0.0f) {
+        const float jump = fmaxf(1.0f, fmaxf(p->line_jump, p->wall_kick));
+        s->jump_charge = fminf(1.0f, s->jump_charge - s->vel[2] * h * p->gravity / (jump * jump));
+    }
 }
 
 static void rs_try_attach(const rs_params_t* p, const rs_input_t* in, rs_state_t* s, float h) {
@@ -1154,6 +1273,7 @@ void rs_state_init(rs_state_t* state) {
         memset(state, 0, sizeof(*state));
         state->phase = RS_AIR;
         state->height_above_ground = 1000.0f;
+        state->jump_charge = 1.0f;
     }
 }
 
@@ -1165,6 +1285,10 @@ static void rs_clean_input(const rs_input_t* in, const rs_state_t* s, rs_input_t
     }
     if (!rs_usable3(out->vel)) {
         rs_copy(out->vel, s->vel);
+    }
+    out->wall_speed = isfinite(in->wall_speed) ? rs_clampf(in->wall_speed, 0.0f, 1000.0f) : 0.0f;
+    if (!rs_usable3(out->wall_normal) || rs_normalize(out->wall_normal) < 0.5f || fabsf(out->wall_normal[2]) > 0.5f) {
+        out->wall_speed = 0.0f;
     }
     out->wish_forward  = isfinite(in->wish_forward) ? rs_clampf(in->wish_forward, -1.0f, 1.0f) : 0.0f;
     out->wish_right    = isfinite(in->wish_right) ? rs_clampf(in->wish_right, -1.0f, 1.0f) : 0.0f;
@@ -1248,6 +1372,19 @@ void rs_step(const rs_params_t* params, const rs_input_t* input, const rs_state_
     }
     h = dt / (float)steps;
 
+    rs_track_wall(&in, &s);
+    if (!s.line.active) {
+        /* Swinging measures this itself; in free flight it is only telemetry */
+        s.ground_probe_timer -= dt;
+        if (s.on_ground) {
+            s.height_above_ground = 0.0f;
+        } else if (s.ground_probe_timer <= 0.0f) {
+            float body[3];
+            s.ground_probe_timer = 0.05f;
+            rs_body_point(&s, body);
+            s.height_above_ground = fmaxf(0.0f, s.pos[2] - rs_floor_below(&in, body, 100.0f, s.pos[2] - 1000.0f));
+        }
+    }
     rs_clear_edges(&p, &in, &s);
     for (i = 0; i < steps; ++i) {
         float forward[3], wish[3];
@@ -1257,6 +1394,10 @@ void rs_step(const rs_params_t* params, const rs_input_t* input, const rs_state_
         wish[0] = forward[0] * in.wish_forward + forward[1] * in.wish_right;
         wish[1] = forward[1] * in.wish_forward - forward[0] * in.wish_right;
         wish[2] = 0.0f;
+        if (s.wall_timer > 0.0f && !s.on_ground && rs_dot(wish, s.wall_normal) < 0.0f) {
+            rs_add_scaled(wish, s.wall_normal, -rs_dot(wish, s.wall_normal)); /* Slide along, do not grind */
+            wish[2] = 0.0f;
+        }
         wish_len = fminf(rs_normalize(wish), 1.0f);
 
         rs_update_ground(&p, &in, &s, i == 0);
@@ -1281,6 +1422,9 @@ void rs_step(const rs_params_t* params, const rs_input_t* input, const rs_state_
         s.jump_buffer_timer = fmaxf(0.0f, s.jump_buffer_timer - h);
         s.ground_lock_timer = fmaxf(0.0f, s.ground_lock_timer - h);
         s.wall_event_timer  = fmaxf(0.0f, s.wall_event_timer - h);
+        s.wall_timer        = fmaxf(0.0f, s.wall_timer - h);
+        s.wall_kick_timer   = fmaxf(0.0f, s.wall_kick_timer - h);
+        rs_recharge_jump(&p, &s, h);
         rs_help_camera(&p, &in, &s, h);
     }
 

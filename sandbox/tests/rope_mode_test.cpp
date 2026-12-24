@@ -110,6 +110,98 @@ void test_controls(SandboxApp& app) {
     app.toggle_rope_mode();
 }
 
+// Jump off the line and off a real wall through the normal input path, on every preset and rate.
+void test_jumps(SandboxApp& app) {
+    app.toggle_rope_mode();
+    for (int p = 0; p < RS_PRESET_CUSTOM; ++p) for (float fps : {30.0f, 60.0f, 120.0f}) {
+        const float dt = 1.0f / fps;
+        app.rope.set_preset(static_cast<rs_preset_id_t>(p));
+        app.reset_player();
+        app.rope.autopilot = true;
+        const InputFrame none{};
+        for (int i = 0; i < 12 * static_cast<int>(fps); ++i) {
+            app.step_frame(none, dt);
+            const rs_state_t& s = app.rope.state;
+            if (i > fps * 2 && s.line.active && s.swing_time_sec > 0.4f && s.vel[2] > 1.0f) break;
+        }
+        app.rope.autopilot = false;
+        const float before = app.rope.state.speed, rise = app.rope.state.vel[2];
+        InputFrame in{};
+        in.fire_held = true;
+        in.jump_held = in.jump_pressed = true;
+        app.step_frame(in, dt);
+        const rs_state_t s = app.rope.state;
+        CHECK(s.jump_kind == RS_JUMP_LINE && !s.line.active && s.vel[2] > rise + 0.3f * app.rope.params.line_jump && s.speed > before - 1.5f,
+              "%s at %.0f fps: jumps off the line at once (%.1f to %.1f m/s, rising %.1f)", rs_preset_name(app.rope.preset), fps, before, s.speed, s.vel[2]);
+        in.jump_held = in.jump_pressed = false;
+        bool caught = false;
+        for (int i = 0; i < static_cast<int>(0.35f * fps); ++i) { app.step_frame(in, dt); caught = caught || app.rope.state.line.active; }
+        CHECK(!caught, "%s at %.0f fps: held button does not catch again at once", rs_preset_name(app.rope.preset), fps);
+
+        // Fly into the first building on the right, keep pushing, then kick off
+        app.reset_player();
+        const Vec3 start{6.0f, -1262.0f, 24.0f};
+        app.physics.teleport_player(start);
+        app.rope.feet = start;
+        app.rope.on_floor = false;
+        app.rope.state.vel[0] = 12.0f;
+        app.rope.state.vel[1] = 8.0f;
+        app.rope.state.vel[2] = 4.0f;
+        InputFrame push{};
+        push.move_right = 0.6f; // Diagonally into the wall
+        push.move_forward = 0.8f;
+        int hits = 0;
+        float x_far = 0.0f;
+        for (int i = 0; i < static_cast<int>(0.7f * fps); ++i) {
+            app.step_frame(push, dt);
+            hits += (app.rope.events & RS_EVENT_WALL_HIT) != 0;
+            x_far = std::max(x_far, app.rope.feet.x);
+        }
+        CHECK(app.rope.motion.wall_touching && x_far < 11.0f && app.rope.state.vel[1] > 5.0f, "%s at %.0f fps: slides along the wall (x %.2f, %.1f m/s, %d hits seen)",
+              rs_preset_name(app.rope.preset), fps, x_far, app.rope.state.vel[1], hits);
+        push.jump_held = push.jump_pressed = true;
+        push.move_right = 0.0f;
+        app.step_frame(push, dt);
+        CHECK(app.rope.state.jump_kind == RS_JUMP_WALL && app.rope.state.vel[0] < -0.7f * app.rope.params.wall_kick, "%s at %.0f fps: jump kicks off the wall (%.1f)",
+              rs_preset_name(app.rope.preset), fps, app.rope.state.vel[0]);
+    }
+    app.toggle_rope_mode();
+}
+
+void test_effects(SandboxApp& app) {
+    // Effects may never change the flight.
+    app.toggle_rope_mode();
+    Vec3 end[2];
+    size_t most = 0;
+    for (int on = 0; on < 2; ++on) {
+        app.rope.fx.camera_strength = app.rope.fx.wind_lines = on ? 1.0f : 0.0f;
+        fly(app, RS_PRESET_SWIFT, 6.0f, 60.0f);
+        end[on] = app.rope.feet;
+        most = std::max(most, app.rope.fx.particle_count());
+        CHECK(length(app.rope.fx.camera_offset()) <= 0.51f * static_cast<float>(on), "camera nudge stays small");
+    }
+    CHECK(near(end[0], end[1], 1e-6f) && most < 140, "effects do not touch the movement (%zu particles)", most);
+    app.toggle_rope_mode();
+
+    RopeSound snd;
+    std::vector<float> pcm(48000 * 2, 0.0f);
+    auto loud = [&](size_t from) { float m = 0; for (size_t i = from; i < pcm.size(); ++i) m = std::isfinite(pcm[i]) ? std::max(m, std::fabs(pcm[i])) : 99.0f; return m; };
+    snd.mix(pcm.data(), 48000, 48000);
+    CHECK(loud(0) == 0.0f, "silent when nothing happens");
+    for (int k = 0; k < 7; ++k) snd.play(static_cast<RopeSound::Kind>(k), 1.0f);
+    snd.set_air(1.0f, 1.0f);
+    snd.mix(pcm.data(), 48000, 48000);
+    CHECK(loud(0) > 0.02f && loud(0) <= 1.0f, "sounds stay in range (%.2f)", loud(0));
+    std::fill(pcm.begin(), pcm.end(), 0.0f);
+    snd.mix(pcm.data(), 48000, 48000);
+    CHECK(loud(48000) < 0.01f, "wind fades out when the mode stops (%.4f)", loud(48000));
+    snd.set_volume(0.0f);
+    std::fill(pcm.begin(), pcm.end(), 0.0f);
+    snd.play(RopeSound::Kind::Land, 1.0f);
+    snd.mix(pcm.data(), 48000, 48000);
+    CHECK(loud(0) == 0.0f, "volume 0 is silent");
+}
+
 void test_isolation(SandboxApp& app) {
     app.enter_apex_playground(false);
     const Vec3 spot = app.player_char.feet_pos;
@@ -151,12 +243,18 @@ void test_settings(SandboxApp& app) {
     app.rope.preset = RS_PRESET_CUSTOM;
     for (int i = 0; i < n; ++i) rs_setting_set(&app.rope.params, &all[i], all[i].min_value + 0.75f * (all[i].max_value - all[i].min_value));
     const rs_params_t want = app.rope.params;
+    app.rope.fx.camera_strength = 0.2f;
+    app.rope.fx.wind_lines = 0.3f;
+    app.rope.fx.sound.set_volume(0.7f);
     app.settings_path = "rope_mode_test_settings.ini";
     CHECK(app.save_settings(), "settings save");
     app.rope.set_preset(RS_PRESET_ROCKET);
+    app.rope.fx.camera_strength = app.rope.fx.wind_lines = 1.0f;
+    app.rope.fx.sound.set_volume(1.0f);
     CHECK(app.load_settings(false), "settings load");
     bool same = app.rope.preset == RS_PRESET_CUSTOM;
     for (int i = 0; i < n; ++i) same = same && std::fabs(rs_setting_get(&want, &all[i]) - rs_setting_get(&app.rope.params, &all[i])) < 0.01f;
+    same = same && app.rope.fx.camera_strength == 0.2f && app.rope.fx.wind_lines == 0.3f && app.rope.fx.sound.volume() == 0.7f;
     CHECK(same, "every custom value survives a restart");
     std::remove("rope_mode_test_settings.ini");
 }
@@ -182,6 +280,8 @@ int main() {
     test_far_from_gym(app);
     test_swinging(app);
     test_controls(app);
+    test_jumps(app);
+    test_effects(app);
     test_isolation(app);
     test_settings(app);
     std::printf("Rope mode: %d passed, %d failed\n", g_pass, g_fail);

@@ -104,6 +104,8 @@ void rl_begin(rl_line_t* line, const rl_params_t* p, const float pos[3], float v
     }
     line->step_length = line->length;
     line->taut = 0;
+    line->pull = 0.0f;
+    line->step_time = h;
     soft = fmaxf(p->catch_time, 1e-2f);
     d = rl_radial(line, pos, n);
     out_speed = rl_dot(vel, n);
@@ -147,6 +149,7 @@ void rl_begin(rl_line_t* line, const rl_params_t* p, const float pos[3], float v
         float tan_v[3];
         float tan_sq = 0.0f;
         float gain = 1.0f;
+        line->pull += (out_speed - allowed) / h;
         for (i = 0; i < 3; ++i) {
             tan_v[i] = vel[i] - n[i] * out_speed;
             tan_sq += tan_v[i] * tan_v[i];
@@ -185,6 +188,7 @@ void rl_solve_position(rl_line_t* line, const float pos[3], float next[3], float
             next[i] -= n0[i] * push;
             vel[i]  -= n0[i] * push / h;
         }
+        line->pull += push / (h * h);
     } else {
         /* Step far larger than the line: fall back to the nearest point on the sphere. */
         const float d = sqrtf(rl_dot(rel, rel));
@@ -193,6 +197,7 @@ void rl_solve_position(rl_line_t* line, const float pos[3], float next[3], float
             vel[i] += (fixed - next[i]) / h;
             next[i] = fixed;
         }
+        line->pull += (d - line->length) / (h * h);
     }
     line->taut = 1;
 }
@@ -213,6 +218,7 @@ void rl_solve_velocity(rl_line_t* line, const float pos[3], float vel[3]) {
         for (i = 0; i < 3; ++i) {
             vel[i] -= n[i] * (out_speed - line->rate);
         }
+        line->pull += (out_speed - line->rate) / fmaxf(line->step_time, 1e-6f);
     }
 }
 

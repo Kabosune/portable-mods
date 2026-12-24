@@ -933,9 +933,9 @@ static void draw_rope_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     std::snprintf(buf, sizeof(buf), "ROPE SWING  %s", rs_preset_name(rope.preset));
     centered(buf, y, IM_COL32(255, 214, 137, 255));
     if (app.hud_expanded && !app.touch_controls_enabled) {
-        centered("Hold LMB / RMB / Q to swing, let go on the way up  |  WASD steer  |  Space jump  |  V view  |  R restart  |  O exit",
+        centered("Hold LMB / RMB / Q to swing, let go on the way up  |  WASD steer  |  Space jump, also off the line or a wall  |  V view  |  R restart  |  O exit",
                  y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
-        centered("Pad: hold RT / LT / LB to swing  |  A jump  |  D-pad Up exit", y + 2.0f * lh + 6.0f, IM_COL32(170, 190, 212, 225));
+        centered("Pad: hold RT / LT / LB to swing  |  A jump, also off the line or a wall  |  D-pad Up exit", y + 2.0f * lh + 6.0f, IM_COL32(170, 190, 212, 225));
     }
     // Speed bar: full at the top speed setting
     const float w = std::min(260.0f, static_cast<float>(win_w) * 0.4f);
@@ -3840,7 +3840,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 if (ImGui::Button("Restart (R)")) app.reset_player();
             }
-            ImGui::TextWrapped("Hold LMB, RMB or Q (RT, LT or LB) to swing from a building ahead. Fall into the swing, let go on the way up.");
+            ImGui::TextWrapped("Hold LMB, RMB or Q (RT, LT or LB) to swing from a building ahead. Fall into the swing, let go on the way up. Jump works on the line and against walls too.");
             if (ImGui::BeginCombo("Preset##rope", rs_preset_name(rope.preset))) {
                 for (int i = 0; i < RS_PRESET_COUNT; ++i) {
                     const auto id = static_cast<rs_preset_id_t>(i);
@@ -3854,6 +3854,17 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             draw_rope_settings(rope, RS_GROUP_MAIN);
             if (ImGui::CollapsingHeader("Advanced: line and anchors")) draw_rope_settings(rope, RS_GROUP_LINE);
             if (ImGui::CollapsingHeader("Advanced: air, ground and camera")) draw_rope_settings(rope, RS_GROUP_BODY);
+            ImGui::SeparatorText("Effects");
+            ImGui::SliderFloat("Camera reactions##rope", &rope.fx.camera_strength, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SameLine();
+            draw_help_marker("Small camera nudges when you catch, jump, land or hit a wall. 0 is off.");
+            ImGui::SliderFloat("Wind lines##rope", &rope.fx.wind_lines, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SameLine();
+            draw_help_marker("Thin streaks near top speed. 0 is off.");
+            float rope_volume = rope.fx.sound.volume();
+            if (ImGui::SliderFloat("Swing sounds##rope", &rope_volume, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp)) rope.fx.sound.set_volume(rope_volume);
+            ImGui::SameLine();
+            draw_help_marker("Volume of the line, wind, jump, wall and landing sounds. 0 is off.");
             ImGui::Checkbox("Show where the line will catch##rope", &rope.show_marker);
             ImGui::Checkbox("First person view (V)##rope", &rope.first_person);
             ImGui::EndTabItem();

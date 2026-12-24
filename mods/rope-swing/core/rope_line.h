@@ -33,7 +33,9 @@ typedef struct rl_line {
     float target_length;  /* Reel goal; set it to `length` for a fixed line (m) */
     float rate;           /* Length change (m/s, negative while reeling in) */
     int   taut;           /* 1 when the line carried the body in the last step */
+    float pull;           /* Output: how hard the line pulled in the last step (m/s^2 along the line) */
     float step_length;    /* Length at the start of the current step (m) */
+    float step_time;
 } rl_line_t;
 
 void rl_params_defaults(rl_params_t* out);

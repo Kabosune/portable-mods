@@ -190,6 +190,7 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/pogo-action/core/pogo_action.c"
   "${MODS_DIR}/rope-swing/core/rope_line.c"
   "${MODS_DIR}/rope-swing/core/rope_swing.c"
+  "${MODS_DIR}/rope-swing/core/rope_motion.c"
 )
 target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/quake-movement/core"
@@ -230,6 +231,7 @@ add_library(sandbox_sim STATIC
   src/apex_traversal.cpp
   src/apex_course.cpp
   src/pogo_mode.cpp
+  src/rope_fx.cpp
   src/rope_mode.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp

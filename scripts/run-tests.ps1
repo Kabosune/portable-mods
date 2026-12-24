@@ -82,6 +82,7 @@ $tests = @(
         Sources = @(
             (Join-Path $RepoRoot 'mods\rope-swing\core\rope_line.c'),
             (Join-Path $RepoRoot 'mods\rope-swing\core\rope_swing.c'),
+            (Join-Path $RepoRoot 'mods\rope-swing\core\rope_motion.c'),
             (Join-Path $RepoRoot 'mods\rope-swing\core\test_rope_swing.c')
         )
         Include = (Join-Path $RepoRoot 'mods\rope-swing\core')

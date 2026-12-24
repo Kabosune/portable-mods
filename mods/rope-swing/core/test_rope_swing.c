@@ -4,6 +4,7 @@
  * Run with --report to print the measured speeds quoted in README.md.
  */
 
+#include "rope_motion.h"
 #include "rope_swing.h"
 
 #include <math.h>
@@ -883,7 +884,7 @@ static void test_settings_table(void) {
     int n = 0, i, e, preset;
     const rs_setting_t* all = rs_settings(&n);
     make_city(&w);
-    CHECK(n == 22, "every field is in the table (%d)", n);
+    CHECK(n == 24, "every field is in the table (%d)", n);
     for (preset = 0; preset < RS_PRESET_COUNT; ++preset) {
         rs_params_t p, q;
         rs_preset_id_t found = RS_PRESET_COUNT;
@@ -914,7 +915,8 @@ static void test_settings_table(void) {
             mixed_run(&w, &p, 45.0f, path[e] + 72, 24);
         }
         for (k = 0; k < 144; ++k) diff = fmaxf(diff, fabsf(path[0][k] - path[1][k]));
-        if (strcmp(all[i].key, "auto_release") == 0) continue; /* Has its own test above */
+        if (strcmp(all[i].key, "auto_release") == 0 || strcmp(all[i].key, "line_jump") == 0 ||
+            strcmp(all[i].key, "wall_kick") == 0) continue; /* Have their own tests */
         CHECK(diff > 1.5f, "%s makes a real difference (%.2f m)", all[i].key, (double)diff);
     }
 }
@@ -1138,6 +1140,286 @@ static void test_clears_low_edges(void) {
     }
 }
 
+/* ---- Jumps, walls and motion ----------------------------------------------------------------- */
+
+static const float k_rates[3] = { 30.0f, 60.0f, 120.0f };
+
+/* Swing in the city until `climb` degrees at the given rate, then jump or let go, and coast. */
+static void leave_line(const rs_params_t* p, float fps, float climb, int jump, int toggle, rs_state_t* s, float* speed, float* top) {
+    static world_t w;
+    rs_params_t q = *p;
+    rs_input_t in;
+    int i, wait = 0;
+    make_city(&w);
+    q.toggle_swing = toggle;
+    rs_state_init(s);
+    make_input(&in, &w, 1.0f / fps);
+    in.pos[2] = 34.0f; in.vel[1] = 0.6f * p->top_speed; in.wish_forward = 1.0f;
+    in.swing_held = in.swing_pressed = 1;
+    for (i = 0; i < (int)(6.0f * fps); ++i) {
+        rs_step(&q, &in, s, s); feed_back(&in, s);
+        if (toggle) in.swing_held = 0;
+        if (s->line.active && s->swing_time_sec > 0.35f && atan2f(s->vel[2], flat2(s->vel)) * 180.0f / PI_F >= climb) break;
+    }
+    *speed = len3(s->vel);
+    in.jump_pressed = jump;
+    if (!jump) { in.swing_held = toggle; in.swing_pressed = toggle; }
+    rs_step(&q, &in, s, s); feed_back(&in, s);
+    if (jump) {
+        CHECK((s->events & RS_EVENT_JUMPED) && s->jump_kind == RS_JUMP_LINE && !s->line.active,
+              "jump leaves the line in the same frame (%.0f fps, toggle %d)", (double)fps, toggle);
+        CHECK(len3(s->vel) > *speed - 1.0f, "jump keeps the speed (%.1f -> %.1f)", (double)*speed, (double)len3(s->vel));
+    }
+    if (!jump || toggle) in.swing_held = 0;
+    *top = s->pos[2];
+    for (i = 1; i < (int)(0.4f * fps); ++i) {
+        rs_step(&q, &in, s, s); feed_back(&in, s);
+        *top = fmaxf(*top, s->pos[2]);
+        if (s->line.active) wait++;
+    }
+    CHECK(wait == 0, "no new line for 0.4 s after jumping, button held (%.0f fps, toggle %d)", (double)fps, toggle);
+    if (jump) {
+        for (i = 0; i < (int)(3.0f * fps) && !s->line.active; ++i) { rs_step(&q, &in, s, s); feed_back(&in, s); }
+        CHECK(s->line.active == !toggle, "held button catches again later, press mode waits (toggle %d)", toggle);
+    }
+}
+
+static void test_line_jump(void) {
+    static const float climbs[4] = { -35.0f, -10.0f, 10.0f, 30.0f };
+    int preset, r, c;
+    for (preset = 0; preset < RS_PRESET_CUSTOM; ++preset) for (r = 0; r < 3; ++r) for (c = 0; c < 4; ++c) {
+        rs_params_t p;
+        rs_state_t s;
+        float speed, top[2];
+        rs_params_defaults((rs_preset_id_t)preset, &p);
+        leave_line(&p, k_rates[r], climbs[c], 0, c & 1, &s, &speed, &top[0]);
+        leave_line(&p, k_rates[r], climbs[c], 1, c & 1, &s, &speed, &top[1]);
+        CHECK(top[1] > top[0] + (climbs[c] > 0.0f ? 0.8f : -0.01f), "%s at %.0f deg, %.0f fps: jumping goes higher than letting go (%.1f, %.1f)",
+              rs_preset_name((rs_preset_id_t)preset), (double)climbs[c], (double)k_rates[r], (double)top[1], (double)top[0]);
+    }
+    {
+        /* Strength setting, and a jump pressed just before the catch does not undo it. */
+        static world_t w;
+        rs_params_t p;
+        rs_input_t in;
+        rs_state_t s;
+        float speed, lo, hi;
+        rs_params_defaults(RS_PRESET_RELAXED, &p);
+        p.line_jump = 2.0f;  leave_line(&p, 60.0f, 10.0f, 1, 0, &s, &speed, &lo);
+        p.line_jump = 15.0f; leave_line(&p, 60.0f, 10.0f, 1, 0, &s, &speed, &hi);
+        CHECK(hi > lo + 2.0f, "jump strength is felt (%.1f, %.1f)", (double)lo, (double)hi);
+        make_city(&w);
+        rs_state_init(&s);
+        make_input(&in, &w, 1.0f / 60.0f);
+        in.pos[2] = 34.0f; in.vel[1] = 16.0f; in.jump_pressed = 1;
+        rs_step(&p, &in, &s, &s); feed_back(&in, &s);
+        in.swing_held = 1;
+        rs_step(&p, &in, &s, &s); feed_back(&in, &s);
+        rs_step(&p, &in, &s, &s);
+        CHECK(s.line.active, "an early jump press does not throw the new line away");
+    }
+}
+
+/* Mash jump with the swing button held and no push: chaining jumps must not climb. */
+static void test_jump_cannot_climb(void) {
+    int preset, r;
+    for (preset = 0; preset < RS_PRESET_CUSTOM; ++preset) for (r = 0; r < 3; ++r) {
+        static world_t w;
+        rs_params_t p;
+        rs_input_t in;
+        rs_state_t s;
+        float early = 0.0f, late = 0.0f, first = 0.0f;
+        int i, jumps = 0;
+        const int n = (int)(30.0f * k_rates[r]);
+        memset(&w, 0, sizeof(w));
+        w.has_floor = 1;
+        add_box(&w, -30, -400, 0, -8, 3000, 900); /* Endless walls: there is always an anchor higher up */
+        add_box(&w, 8, -400, 0, 30, 3000, 900);
+        rs_params_defaults((rs_preset_id_t)preset, &p);
+        p.acceleration = 0.0f;
+        rs_state_init(&s);
+        make_input(&in, &w, 1.0f / k_rates[r]);
+        in.pos[2] = 300.0f; in.vel[1] = 0.6f * p.top_speed; in.swing_held = 1;
+        for (i = 0; i < n; ++i) {
+            float energy;
+            in.jump_pressed = s.line.active && s.swing_time_sec > 0.02f;
+            rs_step(&p, &in, &s, &s);
+            jumps += (s.events & RS_EVENT_JUMPED) != 0;
+            feed_back(&in, &s);
+            energy = s.pos[2] + 0.5f * len3(s.vel) * len3(s.vel) / p.gravity;
+            if (i == 0) first = energy;
+            if (i < n / 2) early = fmaxf(early, energy); else late = fmaxf(late, energy);
+        }
+        CHECK(jumps > 8, "%s: jumps were made (%d)", rs_preset_name((rs_preset_id_t)preset), jumps);
+        CHECK(late < early && early < first + 30.0f, "%s at %.0f fps: %d mashed jumps do not climb (%.0f, %.0f, %.0f m)",
+              rs_preset_name((rs_preset_id_t)preset), (double)k_rates[r], jumps, (double)first, (double)early, (double)late);
+    }
+}
+
+static void test_wall_contact(void) {
+    static const float into[3] = { 4.5f, 10.0f, 22.0f };
+    int preset, r, k;
+    for (preset = 0; preset < RS_PRESET_CUSTOM; ++preset) for (r = 0; r < 3; ++r) for (k = 0; k < 3; ++k) {
+        static world_t w;
+        rs_params_t p;
+        rs_input_t in;
+        rs_state_t s;
+        const char* name = rs_preset_name((rs_preset_id_t)preset);
+        float along = 0.0f, worst = 0.0f, was[3];
+        int i, hits = 0, touching = 0, flips = 0, prev = 0;
+        memset(&w, 0, sizeof(w));
+        add_box(&w, 10, -500, -500, 20, 5000, 900);
+        rs_params_defaults((rs_preset_id_t)preset, &p);
+        rs_state_init(&s);
+        make_input(&in, &w, 1.0f / k_rates[r]);
+        in.on_ground = 0;
+        in.pos[0] = 9.5f; in.pos[2] = 300.0f;
+        in.vel[0] = into[k]; in.vel[1] = 18.0f;
+        in.wish_right = 0.7f; in.wish_forward = 0.7f; /* Keep pushing into it */
+        for (i = 0; i < (int)(1.2f * k_rates[r]); ++i) {
+            float dv[3]; int a;
+            memcpy(was, in.vel, sizeof(was));
+            rs_step(&p, &in, &s, &s); feed_back(&in, &s);
+            if (s.events & RS_EVENT_WALL_HIT) {
+                hits++;
+                along = s.vel[1];
+                if (hits == 1) CHECK((int)s.wall_strength == k + 1, "%.1f m/s into the wall is strength %d (%d)", (double)into[k], k + 1, (int)s.wall_strength);
+                CHECK(len3(s.vel) <= len3(was) + 0.5f, "a wall never adds speed");
+            } else if (hits && k == 0) {
+                for (a = 0; a < 3; ++a) dv[a] = s.vel[a] - was[a];
+                worst = fmaxf(worst, len3(dv) * k_rates[r] / 60.0f);
+            }
+            touching += s.wall_timer > 0.0f;
+            flips += (s.wall_timer > 0.0f) != prev;
+            prev = s.wall_timer > 0.0f;
+        }
+        CHECK(hits == 1 || (k == 2 && hits == 2 && s.wall_strength == RS_STRENGTH_LIGHT), "%s, %.1f m/s at %.0f fps: one hit, at most a soft second tap (%d)", name, (double)into[k], (double)k_rates[r], hits);
+        CHECK(along > 13.0f && s.vel[1] > 10.0f, "%s: flight along the wall goes on (%.1f, %.1f)", name, (double)along, (double)s.vel[1]);
+        CHECK(flips <= 3 && worst < 2.5f, "%s: steady contact (%d changes, %.2f m/s)", name, flips, (double)worst);
+        CHECK(k == 2 || touching > (int)(0.8f * k_rates[r]), "%s: contact is held while pushing (%d)", name, touching);
+        CHECK(s.pos[0] < 10.0f, "stays outside");
+    }
+}
+
+static void test_wall_kick(void) {
+    int preset, r;
+    for (preset = 0; preset < RS_PRESET_CUSTOM; ++preset) for (r = 0; r < 3; ++r) {
+        static world_t w;
+        rs_params_t p;
+        rs_input_t in;
+        rs_state_t s;
+        const char* name = rs_preset_name((rs_preset_id_t)preset);
+        float energy, first = 0.0f, best = -1e9f, late = -1e9f;
+        int i, kicks = 0, out = 0;
+        const int n = (int)(20.0f * k_rates[r]);
+        /* One kick */
+        memset(&w, 0, sizeof(w));
+        add_box(&w, 10, -5000, -20000, 10.05f, 5000, 20000);
+        add_box(&w, 6.95f, -5000, -20000, 7, 5000, 20000);
+        rs_params_defaults((rs_preset_id_t)preset, &p);
+        rs_state_init(&s);
+        make_input(&in, &w, 1.0f / k_rates[r]);
+        in.on_ground = 0;
+        in.pos[0] = 8.5f; in.vel[0] = 9.0f; in.vel[1] = 12.0f; in.vel[2] = -3.0f;
+        in.jump_pressed = 1; /* A little early: the press waits for the wall */
+        for (i = 0; i < (int)(0.2f * k_rates[r]) && !(s.events & RS_EVENT_JUMPED); ++i) { rs_step(&p, &in, &s, &s); feed_back(&in, &s); }
+        CHECK(s.jump_kind == RS_JUMP_WALL && s.vel[0] < -0.8f * p.wall_kick && s.vel[2] > 0.6f * p.wall_kick && s.vel[1] > 11.0f,
+              "%s at %.0f fps: kicks away and up, keeps going along (%.1f %.1f %.1f)", name, (double)k_rates[r], (double)s.vel[0], (double)s.vel[1], (double)s.vel[2]);
+        /* Mash jump between two walls 3 m apart. The height may only go down in the long run. */
+        for (i = 0; i < n; ++i) {
+            in.jump_pressed = 1;
+            rs_step(&p, &in, &s, &s); feed_back(&in, &s);
+            kicks += (s.events & RS_EVENT_JUMPED) != 0;
+            energy = s.pos[2] + 0.5f * s.vel[2] * s.vel[2] / p.gravity;
+            if (i == 0) first = energy;
+            if (i < n / 4) best = fmaxf(best, energy);
+            if (i > n * 3 / 4) late = fmaxf(late, energy);
+            if (s.pos[0] > 10.0f || s.pos[0] < 7.0f) out++;
+            CHECK(len3(s.vel) < 3.0f * p.top_speed + 60.0f, "speed stays bounded");
+        }
+        CHECK(out == 0, "%s: never through a 5 cm wall (%d)", name, out);
+        CHECK(kicks > 10 && late < best - 1.0f && best < first + 1.5f * p.wall_kick * p.wall_kick / p.gravity, "%s at %.0f fps: %d kicks do not climb (%.1f, %.1f, %.1f)", name,
+              (double)k_rates[r], kicks, (double)first, (double)best, (double)late);
+    }
+    {
+        /* On the line against a wall, a light touch keeps the line and jump kicks off. Host-reported contact works too. */
+        static world_t w;
+        float hook[3] = { 8.0f, 20.0f, 60.0f };
+        rs_params_t p;
+        rs_input_t in;
+        rs_state_t s;
+        int i, touched = 0;
+        memset(&w, 0, sizeof(w));
+        add_box(&w, 10, -500, -500, 20, 500, 500);
+        rs_params_defaults(RS_PRESET_RELAXED, &p);
+        rs_state_init(&s);
+        make_input(&in, &w, 1.0f / 60.0f);
+        in.anchor_hook = fixed_anchor; in.anchor_ctx = hook;
+        in.on_ground = 0; in.pos[0] = 9.0f; in.pos[2] = 40.0f; in.vel[0] = 5.0f; in.vel[1] = 15.0f; in.swing_held = 1;
+        for (i = 0; i < 20; ++i) { rs_step(&p, &in, &s, &s); feed_back(&in, &s); touched |= s.wall_timer > 0.0f; }
+        CHECK(touched && s.line.active && s.speed > 10.0f, "a light touch does not end the swing");
+        in.wall_speed = 5.0f; in.wall_normal[0] = -1.0f; in.jump_pressed = 1;
+        rs_step(&p, &in, &s, &s);
+        CHECK(s.jump_kind == RS_JUMP_WALL && !s.line.active && s.vel[0] < -5.0f, "jump kicks off the wall from the line");
+        in.wall_speed = NAN; in.wall_normal[0] = NAN;
+        rs_step(&p, &in, &s, &s);
+        CHECK(finite3(s.vel) && finite3(s.pos), "bad wall input is ignored");
+    }
+}
+
+static void test_motion(void) {
+    int preset, r;
+    for (preset = 0; preset < RS_PRESET_CUSTOM; ++preset) for (r = 0; r < 3; ++r) {
+        static world_t w;
+        rs_params_t p;
+        rs_input_t in;
+        rs_state_t s, plain;
+        rs_motion_t m;
+        const char* name = rs_preset_name((rs_preset_id_t)preset);
+        int i, parts = 0, actions = 0, changes = 0, same = 1, swings = 0;
+        float load = 0.0f, hanging = 0.0f;
+        make_city(&w);
+        rs_params_defaults((rs_preset_id_t)preset, &p);
+        rs_state_init(&s); rs_state_init(&plain); rs_motion_init(&m);
+        make_input(&in, &w, 1.0f / k_rates[r]);
+        in.pos[2] = 34.0f; in.vel[1] = 12.0f; in.wish_forward = 1.0f;
+        for (i = 0; i < (int)(16.0f * k_rates[r]); ++i) {
+            const rs_action_t was = m.action;
+            rs_state_t copy;
+            in.swing_held = i < (int)(12.0f * k_rates[r]) && (s.line.active ? s.vel[2] < 0.45f * s.speed || s.swing_time_sec < 0.3f : s.vel[2] < 0.0f);
+            rs_step(&p, &in, &plain, &plain);
+            rs_step(&p, &in, &s, &s);
+            copy = s;
+            rs_motion_update(&p, &s, in.dt_sec, &m);
+            if (memcmp(&copy, &s, sizeof(s)) || memcmp(plain.pos, s.pos, sizeof(s.pos))) same = 0;
+            feed_back(&in, &s);
+            parts |= 1 << m.swing_part; actions |= 1 << m.action;
+            changes += was != m.action;
+            swings += (s.events & RS_EVENT_ATTACHED) != 0;
+            load = fmaxf(load, m.line_load);
+            if (!isfinite(m.line_load + m.facing_yaw_rad + m.turn_rate + m.swing_angle_rad + m.time_to_land + m.climb_rad)) same = 0;
+        }
+        CHECK(same, "%s: reading the motion changes nothing", name);
+        CHECK((parts & 0x1e) == 0x1e, "%s at %.0f fps: catch, down, bottom and up all appear (%x)", name, (double)k_rates[r], parts);
+        CHECK((actions & (1 << RS_ACTION_FALL)) && (actions & (1 << RS_ACTION_RISE)) && (actions & (1 << RS_ACTION_SWING)), "%s: swing, rise and fall", name);
+        CHECK(changes < 5 * swings + 14, "%s: actions do not flicker (%d in %d swings)", name, changes, swings);
+        CHECK(load > 1.3f && load < 60.0f, "%s: the line pulls hardest at the bottom (%.1f times body weight)", name, (double)load);
+        CHECK(m.since_land < 10.0f && m.land_strength != RS_STRENGTH_NONE, "%s: landing is reported", name);
+        /* Hanging still is exactly one body weight. */
+        {
+            float hook[3] = { 0, 0, 100 };
+            no_help(&p);
+            rs_state_init(&s); rs_motion_init(&m);
+            make_input(&in, &w, 1.0f / k_rates[r]);
+            in.raycast = NULL; in.anchor_hook = fixed_anchor; in.anchor_ctx = hook;
+            in.pos[2] = 80.0f; in.swing_held = 1;
+            for (i = 0; i < (int)(3.0f * k_rates[r]); ++i) { rs_step(&p, &in, &s, &s); feed_back(&in, &s); rs_motion_update(&p, &s, in.dt_sec, &m); }
+            hanging = m.line_load;
+        }
+        CHECK(fabsf(hanging - 1.0f) < 0.1f && m.swing_part == RS_SWING_HANG && m.line_dir[2] > 0.99f, "hanging still carries one body weight (%.2f)", (double)hanging);
+    }
+}
+
 typedef struct named_test { const char* name; void (*run)(void); } named_test_t;
 
 static const named_test_t k_tests[] = {
@@ -1162,6 +1444,11 @@ static const named_test_t k_tests[] = {
     { "no_runaway_energy", test_no_runaway_energy },
     { "odd_combinations", test_odd_combinations },
     { "camera_help", test_camera_help },
+    { "line_jump", test_line_jump },
+    { "jump_cannot_climb", test_jump_cannot_climb },
+    { "wall_contact", test_wall_contact },
+    { "wall_kick", test_wall_kick },
+    { "motion", test_motion },
     { "clears_low_edges", test_clears_low_edges },
 };
 

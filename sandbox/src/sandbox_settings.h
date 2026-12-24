@@ -136,6 +136,9 @@ struct SandboxSettings {
     int   pogo_quirks     = 255; // quirk toggles as bits (Prototype = all on)
     int   rope_preset     = 0;   // mods/rope-swing preset (rs_preset_id_t)
     rs_params_t rope_params = [] { rs_params_t p; rs_params_defaults(RS_PRESET_RELAXED, &p); return p; }();
+    float rope_fx_camera = 0.5f;
+    float rope_fx_wind   = 0.5f;
+    float rope_fx_volume = 0.5f;
     int   physics_tick_hz = 120;
     int   fa_preset       = static_cast<int>(FA_PRESET_WEIGHTY);
     bool  fa_force_original_aim = true; // free-aim Force Original Aim (bypass free-aim; L1 toggles in play)

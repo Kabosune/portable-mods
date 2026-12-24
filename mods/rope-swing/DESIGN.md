@@ -33,6 +33,19 @@ Short notes on what was tried, what was kept and where the numbers came from.
 - **Release.** The boost depends on climb angle: nothing on the way down, full from about 14 to 60 degrees, fading toward straight up. It is spread over 0.12 s so it reads as a throw and not a jump cut.
 - **Walls and edges.** A hard wall hit turns part of the speed into a run up the wall. A ledge or beam that would only catch the feet or head bends the flight over or under it. That one came from the sandbox: a footbridge at ankle height stopped a 46 m/s flight dead.
 
+- **Jumping off the line.** The line's own release throw stays, and the jump comes on top. Part of any sinking turns into forward flight, so jumping is never slower than letting go. A held button waits 0.45 s before it catches again, long enough to feel the jump.
+- **No free climbing.** Jumps off the line and off walls share one charge that only falling or landing refills. Mashing jump between two walls, or on every new line, loses height over time. A tired line jump still gives 40%, so the button always answers.
+- **Wall contact.** Only the speed straight into the wall counts, so angle and speed both matter: under 6 m/s is a light touch, under 15 a brace, above that a hard hit with a small bounce. Speed along the wall stays. Pushing into a wall is turned into pushing along it, which stopped the grinding and repeated hits. A wall kick within 0.3 s of the hit gives some of it back.
+- **Contact remembers.** Wall contact has 0.15 s of grace, so a slightly late kick still works, and a slightly early press waits for the wall.
+
+## Motion for animation
+
+Kept in its own file with a `const` input: the easiest way to promise that animation never changes movement. Line load is measured from what the line really did to the body, soft catch included, so hanging still reads exactly one body weight.
+
+## Sandbox effects
+
+Line sag follows from the spare length, and the line thins and brightens under load. Dust, wind lines and sounds scale with the measured speed into the surface or through the air. Sounds are synthesised from filtered noise and short tones; there are no audio files. Camera nudges never exceed half a metre. All of it can be turned off.
+
 ## How values were found
 
 A scripted player ran a 40 s avenue for every preset, holding forward and letting go at a chosen climb angle. Each run reported average and peak speed, the biggest single-frame change, wall hits, landings, floor scrapes and missed lines. Values were changed one at a time until:
@@ -48,4 +61,5 @@ The other presets started from Relaxed and moved a few values each. The same scr
 - A scripted player judged the feel numbers. Human playtesting has not shaped them yet.
 - The movement ray is thin. The host's own character collision must do the rest.
 - Rocket still changes direction sharply when it has to dodge a bridge, and misses more often than the others.
+- Wall contact is found with a single ray and the host's report, so a corner can end contact a moment early.
 - Moving anchors work only through the host's anchor hook, and the line does not follow them by itself.

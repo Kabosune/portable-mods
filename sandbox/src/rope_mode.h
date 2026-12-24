@@ -6,14 +6,14 @@
 
 #include "physics_world.h"
 #include "range_common.h"
+#include "rope_fx.h"
+#include "rope_motion.h"
 #include "rope_swing.h"
 
 #include <string>
 #include <vector>
 
 namespace sb {
-
-struct OrientedBeam;
 
 // Streets and buildings to swing through. Placed far enough south of the gym (beyond full fog) that
 // the other modes neither see nor reach it.
@@ -35,6 +35,8 @@ public:
     rs_preset_id_t preset = RS_PRESET_RELAXED;
     rs_params_t    params{};
     rs_state_t     state{};
+    rs_motion_t    motion{}; // What an animation layer reads; never fed back
+    RopeFx         fx;
     bool           show_marker  = true;  // where the line would catch
     bool           first_person = false;
     bool           autopilot    = false; // --rope-bot: swings by itself for captures and tests
@@ -50,6 +52,7 @@ public:
     // Telemetry
     float       top_speed_seen = 0.0f;
     int         swings         = 0;
+    uint32_t    events         = 0; // Everything since the last frame; state.events is only the last part of it
     std::string note;
     float       note_timer     = 0.0f;
 
@@ -67,9 +70,7 @@ private:
     rs_anchor_t marker_{};
     bool        marker_on_      = false;
     float       marker_timer_   = 0.0f;
-    float       line_age_       = 0.0f;
-    float       miss_timer_     = 0.0f;
-    Vec3        miss_point_{};
+    Vec3        wall_lost_{};             // Speed the character shape lost on a wall in the last step
     float       view_speed_     = 0.0f; // Smoothed, for camera distance and field of view
     float       bot_wait_       = 0.0f;
     bool        bot_hold_       = false;
