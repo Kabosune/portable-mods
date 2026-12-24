@@ -182,8 +182,9 @@ void GearFx::draw(const mg_state_t& s, const Vec3 hip[2], std::vector<RenderBox>
         } else if (h.phase == MG_HOOK_ATTACHED) {
             const Vec3  tip   = to_vec(h.tip);
             const float spare = std::max(0.0f, h.length - length(tip - hip[k]));
-            const float pull  = h.taut ? smooth(2.0f, 30.0f, h.tension) : 0.0f;
-            cable(hip[k], tip, h.taut ? 0.0f : std::min(3.0f, std::sqrt(0.375f * std::max(0.0f, h.length) * spare)), 0.15f * std::exp(-8.0f * c.age), c.age * 75.0f,
+            const bool  load  = h.taut || h.reeling; // Reeling keeps it straight too, although nothing stops the player at its end
+            const float pull  = load ? smooth(2.0f, 30.0f, h.tension) : 0.0f;
+            cable(hip[k], tip, load ? 0.0f : std::min(3.0f, std::sqrt(0.375f * std::max(0.0f, h.length) * spare)), 0.15f * std::exp(-8.0f * c.age), c.age * 75.0f,
                   0.023f - 0.006f * pull, rest + (tight - rest) * pull, 0.65f + 0.3f * pull);
         } else if (c.back < kRetractTime) {
             const float t = c.back / kRetractTime, left = (1.0f - t) * (1.0f - t);

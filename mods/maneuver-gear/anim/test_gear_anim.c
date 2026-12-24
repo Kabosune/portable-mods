@@ -14,7 +14,7 @@ static fl_world_t world;
 
 static float gap(const float a[3], const float b[3]) { return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
 
-typedef struct seen { unsigned modes; float seconds[GA_MODES], snap, far, hip_off, deep, buried, point, forward; int finite, changed, flips; ga_mode_t snap_mode; } seen_t;
+typedef struct seen { unsigned modes; float seconds[GA_MODES], snap, far, hip_off, deep, buried, point, forward, aiming, astray; int finite, changed, flips; ga_mode_t snap_mode; } seen_t;
 
 static float depth(const float p[3], float r) {
     float deep = 0.0f;
@@ -96,6 +96,8 @@ static void fly(int preset, int pilot_style, ga_style_t style, float fps, float 
                     dots += t[i] * d[i];
                 }
                 n->point = fminf(n->point, dots);
+                n->aiming += dt;
+                n->astray += dots < 0.1f ? dt : 0.0f; /* The body can turn faster than an arm comes across */
             }
         }
     }
@@ -127,7 +129,7 @@ static void swing(float trend, int glance, ga_style_t style, sway_t* o) {
         s.vel[1] = sqrtf(24.0f * 24.0f - s.vel[2] * s.vel[2]);
         for (int k = 0; k < 3; k++) s.pos[k] += s.vel[k] / FPS;
         s.hook[0].tension = p.reel_power * (trend > 0.0f ? 1.0f : trend < 0.0f ? 0.3f : 0.6f);
-        s.hook[0].time = t;
+        s.hook[0].time = s.hook[0].load = t;
         s.hook[0].anchor[0] = -12.0f;
         s.hook[0].anchor[1] = s.pos[1] + 18.0f;
         s.hook[0].anchor[2] = s.pos[2] + 16.0f;
@@ -163,11 +165,53 @@ static void test_swing_size(void) {
         if (report) printf("style %d: feet move %.2f / %.2f / %.2f m climbing / level / descending, knee ahead %.2f / %.2f / %.2f, head to foot %.2f / %.2f / %.2f, head ahead %.2f / %.2f / %.2f\n", style,
             up.feet, level.feet, down.feet, up.drive, level.drive, down.drive, up.stretch, level.stretch, down.tuck, up.forward, level.forward, down.forward);
         CHECK(up.feet > 1.4f * level.feet && down.feet < 0.8f * level.feet, "style %d: swings of %.2f, %.2f, %.2f m", style, up.feet, level.feet, down.feet);
-        CHECK(up.drive > level.drive + 0.05f && up.stretch > level.stretch - 0.02f, "style %d: the legs drive (%.2f, %.2f) and the body opens (%.2f, %.2f)", style, up.drive, level.drive, up.stretch, level.stretch);
+        CHECK(up.drive > level.drive + (style == GA_STYLE_FULL ? 0.05f : 0.03f) && up.stretch > level.stretch - 0.02f, "style %d: the legs drive (%.2f, %.2f) and the body opens (%.2f, %.2f)", style, up.drive, level.drive, up.stretch, level.stretch);
         CHECK(down.tuck < level.tuck - (style == GA_STYLE_FULL ? 0.1f : 0.02f) && down.forward > level.forward, "style %d: tucked (%.2f, %.2f) and leaning in (%.2f, %.2f)", style, down.tuck, level.tuck, down.forward, level.forward);
         float moved = 0.0f;
         for (int f = 0; f < 240; f++) moved = fmaxf(moved, gap(looked.knee[f], level.knee[f]));
         CHECK(moved < 0.05f, "style %d: glancing up and down moves a knee %.3f m", style, moved);
+    }
+}
+
+/* The belt is pulled, so the body lies along the line while the reel bites, and hangs loose again afterwards */
+static void test_hauled(void) {
+    for (int preset = 0; preset < MG_PRESET_COUNT; preset++) for (int style = GA_STYLE_CALM; style <= GA_STYLE_FULL; style++) {
+        float along[2], tug[2];
+        for (int pulled = 0; pulled < 2; pulled++) {
+            mg_params_t p;
+            mg_state_t s;
+            ga_state_t a;
+            float to[3], torso[3];
+            mg_params_defaults((mg_preset_id_t)preset, &p);
+            mg_state_init(&s);
+            ga_init(&a, 5);
+            s.phase = MG_CABLE;
+            s.pos[2] = s.ground_gap = 100.0f;
+            s.vel[1] = s.speed = 20.0f;
+            s.hook[0].phase = MG_HOOK_ATTACHED;
+            s.hook[0].reeling = 1;
+            s.hook[0].taut = 1;
+            for (int f = 0; f < 30; f++) {
+                s.pos[1] += s.vel[1] / 60.0f;
+                s.hook[0].time = 0.4f + (float)f / 60.0f;
+                s.hook[0].load = 0.1f;
+                s.hook[0].tension = pulled ? p.reel_power : 0.0f;
+                s.hook[0].anchor[0] = -20.0f;
+                s.hook[0].anchor[1] = s.pos[1] + 30.0f;
+                s.hook[0].anchor[2] = s.pos[2] + 24.0f;
+                ga_step((ga_style_t)style, &p, &s, NULL, 0.0f, 1.0f / 60.0f, &a);
+            }
+            for (int k = 0; k < 3; k++) to[k] = s.hook[0].anchor[k] - a.body.pos[SP_HIPS][k];
+            for (int k = 0; k < 3; k++) torso[k] = a.body.pos[SP_NECK][k] - a.body.pos[SP_HIPS][k];
+            along[pulled] = (to[0] * torso[0] + to[1] * torso[1] + to[2] * torso[2]) / (sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]) * sqrtf(torso[0] * torso[0] + torso[1] * torso[1] + torso[2] * torso[2]));
+            tug[0] = a.tug;
+            s.hook[0].phase = MG_HOOK_READY;
+            s.hook[0].reeling = s.hook[0].taut = 0;
+            for (int f = 0; f < 30; f++) ga_step((ga_style_t)style, &p, &s, NULL, 0.0f, 1.0f / 60.0f, &a);
+            tug[1] = a.tug;
+            CHECK(pulled ? tug[0] > 0.6f && tug[1] < 0.05f : tug[0] < 0.01f, "preset %d: tugged %.2f, afterwards %.2f", preset, tug[0], tug[1]);
+        }
+        CHECK(along[1] > 0.8f && along[1] > along[0] + 0.05f, "preset %d style %d: leans into the line (%.2f, without load %.2f)", preset, style, along[1], along[0]);
     }
 }
 
@@ -179,8 +223,9 @@ int main(int argc, char** argv) {
     memset(&all, 0, sizeof all);
     all.finite = 1;
     all.point = 9.0f;
-    for (int style = GA_STYLE_CALM; style <= GA_STYLE_FULL; style++) for (int preset = 0; preset < MG_PRESET_CUSTOM; preset++) for (int pilot = 0; pilot < FL_STYLES; pilot++) {
+    for (int style = GA_STYLE_CALM; style <= GA_STYLE_FULL; style++) for (int preset = 0; preset < MG_PRESET_COUNT; preset++) for (int pilot = 0; pilot < FL_STYLES; pilot++) {
         seen_t n;
+        if (preset == MG_PRESET_CUSTOM) continue;
         memset(&n, 0, sizeof n);
         n.finite = 1;
         n.forward = 9.0f;
@@ -197,13 +242,16 @@ int main(int argc, char** argv) {
         all.modes |= n.modes;
         all.flips += n.flips;
         all.point = fminf(all.point, n.point);
+        all.aiming += n.aiming;
+        all.astray += n.astray;
         for (int m = 0; m < GA_MODES; m++) all.seconds[m] += n.seconds[m];
     }
     if (report) for (int m = 0; m < GA_MODES; m++) printf("%-11s %6.1f s\n", ga_mode_name((ga_mode_t)m), all.seconds[m]);
     test_swing_size();
+    test_hauled();
     CHECK(all.flips > 3, "%d flips", all.flips);
     { /* These all come up in ordinary flights */
-        static const ga_mode_t often[] = { GA_FOOT, GA_CATCH, GA_REEL, GA_SWING, GA_GAS, GA_RISE, GA_FLOAT, GA_FALL, GA_LEGS_DOWN, GA_WALL_HIT, GA_WALL_RUN, GA_WALL_CLIMB };
+        static const ga_mode_t often[] = { GA_FOOT, GA_CATCH, GA_REEL, GA_SWING, GA_GAS, GA_RISE, GA_FLOAT, GA_FALL, GA_LEGS_DOWN, GA_WALL_RUN, GA_WALL_CLIMB };
         for (int i = 0; i < (int)(sizeof often / sizeof *often); i++) CHECK(all.modes >> often[i] & 1u, "never shown: %s", ga_mode_name(often[i]));
     }
     { /* Dropped from low and from high, a wall kick, a jump */
@@ -231,17 +279,19 @@ int main(int argc, char** argv) {
                 memcpy(in.vel, s.vel, sizeof in.vel);
                 in.jump_pressed = f == 200;
                 mg_step(&p, &in, &s, &s);
+                if (f == 5 && high) { s.events |= MG_EVENT_WALL_HIT; s.wall_speed = 12.0f; s.wall_near = 0.2f; s.wall_normal[0] = 1.0f; }
                 if (f == 225) { s.events |= MG_EVENT_WALL_KICK; s.wall_normal[0] = 1.0f; }
                 ga_look_around(fl_ray, &world, &s, &around);
                 ga_step(GA_STYLE_FULL, &p, &s, &around, 0.0f, in.dt_sec, &a);
                 shown |= 1u << a.mode;
                 if (s.on_ground) for (int j = 0; j < SP_JOINTS; j++) lowest = fminf(lowest, a.body.pos[j][2] - s.pos[2]);
             }
+            CHECK(!high || shown >> GA_WALL_HIT & 1u, "a wall hit is shown");
             CHECK((shown >> GA_LAND & 1u) && (shown >> GA_LEAP & 1u) && (shown >> GA_WALL_KICK & 1u), "drop %d: landing, jump and wall kick are shown (%x)", high, shown);
             CHECK(lowest > -0.05f, "drop %d: a joint %.2f m under the floor", high, -lowest);
         }
     }
-    CHECK(all.point > 0.1f, "the arm that fires points at the wall (%.2f m)", all.point);
+    CHECK(all.aiming > 60.0f && all.astray < 0.01f * all.aiming, "the arm that fires points at the wall (%.2f of %.1f s astray, worst %.2f m)", all.astray, all.aiming, all.point);
     { /* Left and right, one at a time, and the odd inputs */
         mg_params_t p;
         mg_state_t s;

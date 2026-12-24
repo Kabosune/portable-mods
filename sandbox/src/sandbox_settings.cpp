@@ -512,6 +512,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key.rfind("gear_", 0) == 0) {
             int n = 0;
             const mg_setting_t* all = mg_settings(&n);
+            if (key == "gear_top_speed") mg_params_defaults(MG_PRESET_GLIDE, &s.gear_params); // The first one: what an older file leaves out stays as it was then
             for (int i = 0; i < n; ++i) {
                 if (key.compare(5, std::string::npos, all[i].key) != 0) continue;
                 mg_setting_set(&s.gear_params, &all[i], parse_float(val, mg_setting_get(&s.gear_params, &all[i]),

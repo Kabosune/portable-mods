@@ -27,11 +27,12 @@ extern "C" {
 /* ---- Settings -------------------------------------------------------------------------- */
 
 typedef enum mg_preset_id {
-    MG_PRESET_FLOW   = 0, /* Default: quick, forgiving, keeps going */
+    MG_PRESET_FLOW   = 0, /* Default: strong pulls to the hook and free flight between them */
     MG_PRESET_HEAVY  = 1, /* Physical: cables hold until you let go, gas runs out, walls hurt */
     MG_PRESET_STORM  = 2, /* Very fast */
     MG_PRESET_CUSTOM = 3, /* Starts from Flow; the host keeps the player's values */
-    MG_PRESET_COUNT  = 4
+    MG_PRESET_GLIDE  = 4, /* The first Flow: light, even and steered by the stick. Last, so saved numbers keep their meaning */
+    MG_PRESET_COUNT  = 5
 } mg_preset_id_t;
 
 typedef enum mg_hook_mode {
@@ -64,6 +65,10 @@ typedef struct mg_params {
     float pass_width;      /* m: reeling flies past the hook at this distance instead of into it */
     float search_width;    /* deg to the side each hook looks at full aim_assist */
     int   auto_release;    /* 1 = a cable that is being reeled lets go once you have flown past it */
+    float reel_bite;       /* 0..2: extra pull when the reel takes the load, gone after about half a second */
+    float reel_grip;       /* 0..1: how much the reel still pulls you round to the hook at full speed */
+    float cable_steering;  /* 0..1: share of air steering and air push left on a cable */
+    float long_pulls;      /* 0..1: hooks prefer places further ahead; automatic hooks stay with one, then fly free */
     int   rehook;          /* 0 = one press, one hook. 1 = a held or latched button hooks again after the cable ended by itself */
 
     /* Body */
@@ -183,7 +188,7 @@ typedef struct mg_hook {
 
     /* Internal */
     int   wants, was_held, latched, missed, ahead, passed;
-    float held_time, wait, blocked, check, search, rate;
+    float held_time, wait, blocked, check, search, rate, load; /* load: s the winch has been pulling */
 } mg_hook_t;
 
 typedef enum mg_event {
@@ -222,8 +227,8 @@ typedef struct mg_state {
     float    auto_climb;        /* look_climb times auto_look: the height asked of auto_hooks */
 
     /* Internal */
-    int   ready, on_ground, both_was, both_on, auto_was, auto_side, auto_started;
-    float auto_idle, auto_wait, auto_air, auto_pull, auto_probe, auto_turn, auto_detour, auto_lost, auto_yaw;
+    int   ready, on_ground, both_was, both_on, auto_was, auto_side, auto_started, auto_glide, auto_hooked;
+    float auto_idle, auto_wait, auto_air, auto_pull, auto_probe, auto_turn, auto_detour, auto_lost, auto_yaw, auto_free, auto_wall;
     float steer_dir[3], steer_left, steer_rate, steer_used; /* hook_steer: goal, turn still to come (rad), its speed (rad/s), allowance spent (rad) */
     float gas_idle, gas_wait, coyote, jump_buffer, ground_lock, kick_wait, look_idle, wall_event_wait, fall_speed;
 } mg_state_t;
