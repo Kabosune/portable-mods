@@ -27,7 +27,7 @@ typedef struct pt_box {
 enum { PT_MAX_BOXES = 520 };
 
 /* Repeatable 0..1 value per block. */
-static float pt_pick(int a, int b, int salt) {
+static inline float pt_pick(int a, int b, int salt) {
     unsigned h = (unsigned)(a + 40) * 73856093u ^ (unsigned)(b + 40) * 19349663u ^ (unsigned)(salt + 1) * 83492791u;
     h ^= h >> 13;
     h *= 0x5bd1e995u;
@@ -35,7 +35,7 @@ static float pt_pick(int a, int b, int salt) {
     return (float)(h & 0xFFFFu) / 65535.0f;
 }
 
-static void pt_put(pt_box_t* out, int* n, pt_kind_t kind, int shade, float x, float y, float z0, float hx, float hy, float height) {
+static inline void pt_put(pt_box_t* out, int* n, pt_kind_t kind, int shade, float x, float y, float z0, float hx, float hy, float height) {
     pt_box_t* b;
     if (*n >= PT_MAX_BOXES) return;
     b = &out[(*n)++];
@@ -50,7 +50,7 @@ static void pt_put(pt_box_t* out, int* n, pt_kind_t kind, int shade, float x, fl
 }
 
 /* Fills `out` (room for PT_MAX_BOXES) and returns how many there are. */
-static int pt_build(pt_box_t* out) {
+static inline int pt_build(pt_box_t* out) {
     const float pitch = 56.0f; /* Blocks about 22 m wide, 34 m of air between them */
     int n = 0, row, col;
     pt_put(out, &n, PT_GROUND, 0, 0.0f, 0.0f, -2.0f, PT_HALF_X, PT_HALF_Y, 2.0f);

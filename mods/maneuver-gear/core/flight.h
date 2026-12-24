@@ -178,7 +178,7 @@ typedef struct fl_result {
     int   ended[6];   /* cables by mg_release_t */
 } fl_result_t;
 
-static fl_result_t fl_fly_with(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps, float pitch_deg, float steer) {
+static inline fl_result_t fl_fly_with(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps, float pitch_deg, float steer) {
     fl_result_t r;
     fl_pilot_t pilot;
     mg_state_t s;
@@ -241,11 +241,11 @@ static fl_result_t fl_fly_with(const fl_world_t* w, const mg_params_t* p, fl_sty
     return r;
 }
 
-static fl_result_t fl_fly_look(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps, float pitch_deg) {
+static inline fl_result_t fl_fly_look(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps, float pitch_deg) {
     return fl_fly_with(w, p, style, seconds, fps, pitch_deg, 0.0f);
 }
 
-static fl_result_t fl_fly(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps) {
+static inline fl_result_t fl_fly(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps) {
     return fl_fly_look(w, p, style, seconds, fps, 0.0f);
 }
 
