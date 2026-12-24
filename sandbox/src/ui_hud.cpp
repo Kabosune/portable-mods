@@ -1,6 +1,7 @@
 #include "ui_hud.h"
 
 #include "imgui.h"
+#include "imgui_touch.h"
 #include "trainer_ui.h"
 
 #include <algorithm>
@@ -3165,7 +3166,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     if (!app.ui_open) return;
 
     const float s = std::max(1.0f, app.ui_layout_scale);
-    const bool compact_mobile = app.mobile_ui_mode || win_w < static_cast<int>(760.0f * s);
+    const bool touch_ui = app.touch_ui_active();
+    const bool compact_mobile = touch_ui || win_w < static_cast<int>(760.0f * s);
     float panel_w = 492.0f;
     if (compact_mobile) {
         const float top_y  = app.touch_controls_enabled ? (app.touch.top_pills_bottom_y() + 12.0f * s) : (76.0f * s);
@@ -3194,7 +3196,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             : (app.controller_bypasses_menu
                    ? "Select/View: Controller -> Game  (live-test while panel open; press Select/View for UI)"
                    : "Select/View: Controller paused in UI  (press Select/View to navigate UI)");
-        ImGui::TextColored(badge_col, "%s", badge_txt);
+        ImGui::PushStyleColor(ImGuiCol_Text, badge_col);
+        ImGui::TextWrapped("%s", badge_txt);
+        ImGui::PopStyleColor();
         ImGui::Separator();
     }
 
@@ -3209,15 +3213,47 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
     ImGui::PushItemWidth(compact_mobile ? -std::min(190.0f * s, panel_w * 0.36f) : -185.0f);
 
-    auto tab_flags = [&](int idx) -> ImGuiTabItemFlags {
-        return (app.requested_ui_tab == idx) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+    static constexpr UiTabItem kSandboxTabs[] = {
+        {0, "Sandbox"},
+        {1, "Quake Move"},
+        {2, "Weighty Aim"},
+        {3, "Free-Aim"},
+#if SB_WITH_FPV
+        {4, "FPV Drone"},
+#endif
+        {5, "Trainer"},
+        {6, "Pogo Action"},
+        {8, "Rope Swing"},
+        {7, "Apex & Grapple"},
+    };
+    static constexpr int kSandboxTabCount = static_cast<int>(sizeof(kSandboxTabs) / sizeof(kSandboxTabs[0]));
+
+    auto is_valid_tab = [&](int id) -> bool {
+        for (int i = 0; i < kSandboxTabCount; ++i) {
+            if (kSandboxTabs[i].id == id) return true;
+        }
+        return false;
+    };
+    if (app.requested_ui_tab >= 0 && is_valid_tab(app.requested_ui_tab)) {
+        app.active_ui_tab = app.requested_ui_tab;
+    }
+    if (!is_valid_tab(app.active_ui_tab)) {
+        app.active_ui_tab = kSandboxTabs[0].id;
+    }
+
+    // Wrapping multi-row tab strip: full labels with zero truncation and no < > arrows colliding with the scrollbar.
+    app.active_ui_tab = draw_wrapping_tab_bar("SandboxTabs", kSandboxTabs, kSandboxTabCount, app.active_ui_tab, touch_ui, s);
+
+    auto auto_btn_w = [&](const char* label, float desktop_w) -> float {
+        const float min_txt_w = ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f + 4.0f;
+        return touch_ui ? std::max(min_txt_w, desktop_w * s) : std::max(min_txt_w, desktop_w);
     };
 
-    if (ImGui::BeginTabBar("SandboxTabs")) {
+    {
         // ===================================================================
         // TAB 1: Dedicated Sandbox Options Tab
         // ===================================================================
-        if (ImGui::BeginTabItem("Sandbox", nullptr, tab_flags(0))) {
+        if (app.active_ui_tab == 0) {
             // --- Weapon ---
             draw_weapon_section(app);
             draw_mouse_section(app);
@@ -3244,22 +3280,24 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 ImGui::BeginGroup();
                 ImGui::TextDisabled("High-Contrast Presets:");
-                auto color_preset_btn = [&](const char* id, const char* tip, float r, float g, float b) {
+                const ImVec2 swatch_btn_sz = touch_ui ? ImVec2(32.0f * s, 30.0f * s) : ImVec2(24.0f, 22.0f);
+                auto color_preset_btn = [&](const char* id, const char* tip, float r, float g, float b, bool first) {
+                    if (!first) touch_same_line_or_wrap(swatch_btn_sz.x);
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(r, g, b, 1.0f));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(std::min(1.0f, r + 0.12f), std::min(1.0f, g + 0.12f), std::min(1.0f, b + 0.12f), 1.0f));
-                    if (ImGui::Button(id, ImVec2(24.0f, 22.0f))) {
+                    if (ImGui::Button(id, swatch_btn_sz)) {
                         rc.color[0] = r; rc.color[1] = g; rc.color[2] = b;
                     }
                     ImGui::PopStyleColor(2);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
                 };
-                color_preset_btn("##rc_green",  "Neon Green",    0.16f, 1.00f, 0.37f); ImGui::SameLine();
-                color_preset_btn("##rc_cyan",   "Bright Cyan",   0.08f, 0.96f, 1.00f); ImGui::SameLine();
-                color_preset_btn("##rc_yellow", "Bright Yellow", 1.00f, 0.94f, 0.12f); ImGui::SameLine();
-                color_preset_btn("##rc_pink",   "Hot Pink",      1.00f, 0.18f, 0.72f); ImGui::SameLine();
-                color_preset_btn("##rc_red",    "Bright Red",    1.00f, 0.20f, 0.18f); ImGui::SameLine();
-                color_preset_btn("##rc_white",  "Crisp White",   1.00f, 1.00f, 1.00f);
-                if (ImGui::SmallButton("Reset Reticle")) {
+                color_preset_btn("##rc_green",  "Neon Green",    0.16f, 1.00f, 0.37f, true);
+                color_preset_btn("##rc_cyan",   "Bright Cyan",   0.08f, 0.96f, 1.00f, false);
+                color_preset_btn("##rc_yellow", "Bright Yellow", 1.00f, 0.94f, 0.12f, false);
+                color_preset_btn("##rc_pink",   "Hot Pink",      1.00f, 0.18f, 0.72f, false);
+                color_preset_btn("##rc_red",    "Bright Red",    1.00f, 0.20f, 0.18f, false);
+                color_preset_btn("##rc_white",  "Crisp White",   1.00f, 1.00f, 1.00f, false);
+                if (touch_small_button("Reset Reticle", touch_ui)) {
                     rc = ReticleConfig{};
                 }
                 ImGui::EndGroup();
@@ -3441,45 +3479,46 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             // --- Gym & Reset ---
             ImGui::SeparatorText("Gym & Reset");
-            if (ImGui::Button("Hub Spawn", ImVec2(106, 0)))      app.teleport(TeleportId::HubSpawn);
-            ImGui::SameLine();
-            if (ImGui::Button("Movement Wing", ImVec2(114, 0)))  app.teleport(TeleportId::MovementWing);
-            ImGui::SameLine();
-            if (ImGui::Button("Aiming Range", ImVec2(108, 0)))   app.teleport(TeleportId::AimingRange);
+            if (ImGui::Button("Hub Spawn", ImVec2(auto_btn_w("Hub Spawn", 106.0f), 0))) app.teleport(TeleportId::HubSpawn);
+            touch_same_line_or_wrap(auto_btn_w("Movement Wing", 114.0f));
+            if (ImGui::Button("Movement Wing", ImVec2(auto_btn_w("Movement Wing", 114.0f), 0))) app.teleport(TeleportId::MovementWing);
+            touch_same_line_or_wrap(auto_btn_w("Aiming Range", 108.0f));
+            if (ImGui::Button("Aiming Range", ImVec2(auto_btn_w("Aiming Range", 108.0f), 0))) app.teleport(TeleportId::AimingRange);
 #if SB_WITH_FPV
-            ImGui::SameLine();
-            if (ImGui::Button("FPV Yard", ImVec2(92, 0)))        app.teleport(TeleportId::FpvYard);
+            touch_same_line_or_wrap(auto_btn_w("FPV Yard", 92.0f));
+            if (ImGui::Button("FPV Yard", ImVec2(auto_btn_w("FPV Yard", 92.0f), 0))) app.teleport(TeleportId::FpvYard);
 #endif
-            if (ImGui::Button("Advanced Trainer", ImVec2(142, 0))) app.teleport(TeleportId::AdvancedTrainer);
-            ImGui::SameLine();
-            if (ImGui::Button("1v1 Duel Arena", ImVec2(126, 0))) app.teleport(TeleportId::DuelArena);
+            if (ImGui::Button("Advanced Trainer", ImVec2(auto_btn_w("Advanced Trainer", 142.0f), 0))) app.teleport(TeleportId::AdvancedTrainer);
+            touch_same_line_or_wrap(auto_btn_w("1v1 Duel Arena", 126.0f));
+            if (ImGui::Button("1v1 Duel Arena", ImVec2(auto_btn_w("1v1 Duel Arena", 126.0f), 0))) app.teleport(TeleportId::DuelArena);
 
             // Prominent one-click Apex Legends Playground & Course entry buttons
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.50f, 0.64f, 0.94f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.60f, 0.76f, 1.00f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.11f, 0.42f, 0.54f, 1.00f));
-            if (ImGui::Button("Apex Playground", ImVec2(142, 0))) app.enter_apex_playground(false);
-            ImGui::SameLine();
-            if (ImGui::Button("Apex Course", ImVec2(126, 0)))     app.enter_apex_playground(true);
+            if (ImGui::Button("Apex Playground", ImVec2(auto_btn_w("Apex Playground", 142.0f), 0))) app.enter_apex_playground(false);
+            touch_same_line_or_wrap(auto_btn_w("Apex Course", 126.0f));
+            if (ImGui::Button("Apex Course", ImVec2(auto_btn_w("Apex Course", 126.0f), 0))) app.enter_apex_playground(true);
             ImGui::PopStyleColor(3);
-            ImGui::SameLine();
+            touch_same_line_or_wrap(120.0f * s);
             ImGui::Checkbox(app.pilot_preset_active() ? "Pilot HUD###apex_hud" : "Apex HUD###apex_hud", &app.show_apex_hud);
-            ImGui::SameLine();
+            touch_same_line_or_wrap(150.0f * s);
             draw_grapple_switch(app);
             // Titanfall 2 wall-run course (switches to the Titanfall 2 preset)
-            if (ImGui::Button("Pilot Course", ImVec2(142, 0))) app.enter_pilot_course(false);
-            ImGui::SameLine();
-            if (ImGui::Button("Pilot Yard", ImVec2(126, 0)))   app.enter_pilot_course(true);
+            if (ImGui::Button("Pilot Course", ImVec2(auto_btn_w("Pilot Course", 142.0f), 0))) app.enter_pilot_course(false);
+            touch_same_line_or_wrap(auto_btn_w("Pilot Yard", 126.0f));
+            if (ImGui::Button("Pilot Yard", ImVec2(auto_btn_w("Pilot Yard", 126.0f), 0))) app.enter_pilot_course(true);
 
             if (ImGui::Button("Reset Player (R)"))          app.reset_player();
 #if SB_WITH_FPV
-            ImGui::SameLine();
+            touch_same_line_or_wrap(auto_btn_w("Reset Drone Position (R in FPV)", 160.0f));
             if (ImGui::Button("Reset Drone Position (R in FPV)")) app.fpv.reset_drone();
-            if (ImGui::Button(app.fpv_mode ? "Switch to FPS Mode (F)" : app.grapple_active() ? "Switch to FPV Drone" : "Switch to FPV Drone (F)")) {
+            const char* fpv_sw_lbl = app.fpv_mode ? "Switch to FPS Mode (F)" : app.grapple_active() ? "Switch to FPV Drone" : "Switch to FPV Drone (F)";
+            if (ImGui::Button(fpv_sw_lbl)) {
                 app.toggle_fpv_mode();
             }
 #endif
-            ImGui::SameLine();
+            touch_same_line_or_wrap(auto_btn_w("Reset Aiming Stats", 130.0f));
             if (ImGui::Button("Reset Aiming Stats")) app.reset_aim_stats();
 
             ImGui::Text("Aim Stats: %d/%d hits (%.1f%%) | Streak: %d (Best %d)",
@@ -3496,10 +3535,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             draw_drill_section(app);
 
             ImGui::SeparatorText("Local Settings (sandbox_settings.ini)");
-            if (ImGui::Button("Save Settings"))      app.save_settings();
-            ImGui::SameLine();
-            if (ImGui::Button("Load Settings"))      app.load_settings(true);
-            ImGui::SameLine();
+            if (ImGui::Button("Save Settings")) app.save_settings();
+            touch_same_line_or_wrap(auto_btn_w("Load Settings", 100.0f));
+            if (ImGui::Button("Load Settings")) app.load_settings(true);
+            touch_same_line_or_wrap(auto_btn_w("Reset All Defaults", 130.0f));
             if (ImGui::Button("Reset All Defaults")) app.reset_all_defaults();
             if (!app.settings_status.empty()) {
                 ImGui::TextDisabled("%s", app.settings_status.c_str());
@@ -3514,14 +3553,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Checkbox("edges", &app.ascii_edges);
             }
             ImGui::PopStyleVar();
-
-            ImGui::EndTabItem();
         }
 
         // ===================================================================
         // TAB 2: quake-movement
         // ===================================================================
-        if (ImGui::BeginTabItem("Quake Move", nullptr, tab_flags(1))) {
+        if (app.active_ui_tab == 1) {
             // The original port's values are an option of Apex Legends (Apex & Grapple tab), not a preset of their own
             static constexpr qm_preset_id_t kPresetOrder[] = {
                 QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS, QM_PRESET_QUAKE_VQ3, QM_PRESET_QUAKE_CPMA,
@@ -3668,13 +3705,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 qm_preset_defaults(app.qm_preset, &app.qm_params);
                 app.pilot_mantle_cfg = pilot_mantle_defaults();
             }
-            ImGui::EndTabItem();
         }
 
         // ===================================================================
         // TAB 3: weighty-aim
         // ===================================================================
-        if (ImGui::BeginTabItem("Weighty Aim", nullptr, tab_flags(2))) {
+        if (app.active_ui_tab == 2) {
             auto& sc = app.wa_player.stick_cfg;
 
             ImGui::Checkbox("Force Original Aim (1:1 Bypass)", &app.wa_force_original_aim);
@@ -3822,13 +3858,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             // Controller Trackpad Aim: last item in Weighty Aim, collapsed by default
             draw_trackpad_settings(app);
-            ImGui::EndTabItem();
         }
 
         // ===================================================================
         // TAB 4: free-aim
         // ===================================================================
-        if (ImGui::BeginTabItem("Free-Aim", nullptr, tab_flags(3))) {
+        if (app.active_ui_tab == 3) {
             auto& fc = app.fa_bank.cfg;
             ImGui::Checkbox("Force Original Aim (Free-Aim Off)", &app.fa_force_original_aim);
             if (ImGui::IsItemHovered()) {
@@ -3888,31 +3923,30 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
             }
             if (chg) fa_profile_settings_changed(&app.fa_bank);
-            ImGui::EndTabItem();
         }
 
 #if SB_WITH_FPV
         // ===================================================================
         // TAB 5: fpv-drone (libfpv)
         // ===================================================================
-        if (ImGui::BeginTabItem("FPV Drone", nullptr, tab_flags(4))) {
+        if (app.active_ui_tab == 4) {
             if (!app.fpv.is_ready()) {
                 ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "libfpv failed to initialize.");
             } else {
                 if (ImGui::Button(app.fpv_mode ? "Return to FPS Mode (F)" : app.grapple_active() ? "Enter FPV Drone Mode" : "Enter FPV Drone Mode (F)")) {
                     app.toggle_fpv_mode();
                 }
-                ImGui::SameLine();
+                touch_same_line_or_wrap(auto_btn_w("Reset Drone Position (R)", 160.0f));
                 if (ImGui::Button("Reset Drone Position (R)")) app.fpv.reset_drone();
 
                 ImGui::SeparatorText("Launch Pads");
-                if (ImGui::Button("FPV Yard Pad", ImVec2(105, 0)))   app.set_fpv_launch_pad(0);
-                ImGui::SameLine();
-                if (ImGui::Button("Hub Plaza", ImVec2(95, 0)))       app.set_fpv_launch_pad(1);
-                ImGui::SameLine();
-                if (ImGui::Button("Movement Wing", ImVec2(114, 0)))  app.set_fpv_launch_pad(2);
-                ImGui::SameLine();
-                if (ImGui::Button("Aiming Range", ImVec2(104, 0)))   app.set_fpv_launch_pad(3);
+                if (ImGui::Button("FPV Yard Pad", ImVec2(auto_btn_w("FPV Yard Pad", 105.0f), 0))) app.set_fpv_launch_pad(0);
+                touch_same_line_or_wrap(auto_btn_w("Hub Plaza", 95.0f));
+                if (ImGui::Button("Hub Plaza", ImVec2(auto_btn_w("Hub Plaza", 95.0f), 0))) app.set_fpv_launch_pad(1);
+                touch_same_line_or_wrap(auto_btn_w("Movement Wing", 114.0f));
+                if (ImGui::Button("Movement Wing", ImVec2(auto_btn_w("Movement Wing", 114.0f), 0))) app.set_fpv_launch_pad(2);
+                touch_same_line_or_wrap(auto_btn_w("Aiming Range", 104.0f));
+                if (ImGui::Button("Aiming Range", ImVec2(auto_btn_w("Aiming Range", 104.0f), 0))) app.set_fpv_launch_pad(3);
                 if (ImGui::Button("Set Drone Spawn Here (In Front of Player)")) {
                     app.set_drone_spawn_at_player();
                 }
@@ -3996,22 +4030,20 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Text("Motors RPM: M1=%.0f  M2=%.0f  M3=%.0f  M4=%.0f",
                             fr.motors[0].rpm, fr.motors[1].rpm, fr.motors[2].rpm, fr.motors[3].rpm);
             }
-            ImGui::EndTabItem();
         }
 #endif // SB_WITH_FPV
 
         // ===================================================================
         // TAB 6: Advanced Aim Trainer (Phase 3)
         // ===================================================================
-        if (ImGui::BeginTabItem("Trainer", nullptr, tab_flags(5))) {
+        if (app.active_ui_tab == 5) {
             draw_trainer_tab(app);
-            ImGui::EndTabItem();
         }
 
         // ===================================================================
         // TAB 7: pogo-action (third-person pogo-bounce platformer core)
         // ===================================================================
-        if (ImGui::BeginTabItem("Pogo Action", nullptr, tab_flags(6))) {
+        if (app.active_ui_tab == 6) {
             PogoMode& pg = app.pogo;
             if (ImGui::Button(pg.active ? "Return to FPS Mode (P)" : "Enter Pogo Action Mode (P)")) {
                 app.toggle_pogo_mode();
@@ -4150,13 +4182,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             ImGui::TextDisabled("Physics tick: %d Hz (prototype rate)   Pogos %d   Hits %d", pg.tick_hz, pg.pogo_total,
                                 pg.hit_total);
-            ImGui::EndTabItem();
         }
 
         // ===================================================================
         // Rope Swing (mods/rope-swing)
         // ===================================================================
-        if (ImGui::BeginTabItem("Rope Swing", nullptr, tab_flags(8))) {
+        if (app.active_ui_tab == 8) {
             RopeMode& rope = app.rope;
             if (ImGui::Button(rope.active ? "Return to FPS Mode (O)" : "Enter Rope Swing Mode (O)")) {
                 app.toggle_rope_mode();
@@ -4199,19 +4230,18 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SameLine();
             draw_help_marker("Volume of the line, wind, jump, wall and landing sounds. 0 is off.");
             ImGui::Checkbox("First person view (V)##rope", &rope.first_person);
-            ImGui::EndTabItem();
         }
 
         // ===================================================================
         // TAB 8: Apex & Grapple (Traversal, Pathfinder Grapple, Practice & Bindings)
         // ===================================================================
-        if (ImGui::BeginTabItem("Apex & Grapple", nullptr, tab_flags(7))) {
+        if (app.active_ui_tab == 7) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.50f, 0.64f, 0.94f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.60f, 0.76f, 1.00f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.11f, 0.42f, 0.54f, 1.00f));
-            if (ImGui::Button("Enter Apex Playground", ImVec2(175, 0))) app.enter_apex_playground(false);
-            ImGui::SameLine();
-            if (ImGui::Button("Start 7-Stage Course", ImVec2(175, 0))) app.enter_apex_playground(true);
+            if (ImGui::Button("Enter Apex Playground", ImVec2(auto_btn_w("Enter Apex Playground", 175.0f), 0))) app.enter_apex_playground(false);
+            touch_same_line_or_wrap(auto_btn_w("Start 7-Stage Course", 175.0f));
+            if (ImGui::Button("Start 7-Stage Course", ImVec2(auto_btn_w("Start 7-Stage Course", 175.0f), 0))) app.enter_apex_playground(true);
             ImGui::PopStyleColor(3);
 
             // Quick Zone Teleports inside the Apex Playground
@@ -4234,34 +4264,38 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     app.reset_apex_subsystems();
                 };
                 const auto& ap = app.gym.apex_playground;
-                if (ImGui::SmallButton("Z1 Climb"))         tp_zone(ap.zone1_climb_spawn);      ImGui::SameLine();
-                if (ImGui::SmallButton("Z2 Superglide"))    tp_zone(ap.zone2_superglide_spawn); ImGui::SameLine();
-                if (ImGui::SmallButton("Z2 Mantle Jump"))   tp_zone(ap.zone2_mantle_jump_spawn);
-                if (ImGui::SmallButton("Z3 Slide/Strafe"))  tp_zone(ap.zone3_slide_strafe_spawn); ImGui::SameLine();
-                if (ImGui::SmallButton("Z4a Grapple Jump")) tp_zone(ap.zone4a_grapple_jump_spawn);
-                if (ImGui::SmallButton("Z4b Slingshot"))    tp_zone(ap.zone4b_slingshot_spawn); ImGui::SameLine();
-                if (ImGui::SmallButton("Z4c Beams"))        tp_zone(ap.zone4c_pendulum_spawn);  ImGui::SameLine();
-                if (ImGui::SmallButton("Z4d Tower"))        tp_zone(ap.zone4d_tower_spawn);
+                auto zone_btn = [&](const char* lbl, const TeleportPoint& tp, bool first) {
+                    if (!first) touch_same_line_or_wrap(auto_btn_w(lbl, 86.0f));
+                    if (touch_small_button(lbl, touch_ui)) tp_zone(tp);
+                };
+                zone_btn("Z1 Climb",         ap.zone1_climb_spawn,        true);
+                zone_btn("Z2 Superglide",    ap.zone2_superglide_spawn,   false);
+                zone_btn("Z2 Mantle Jump",   ap.zone2_mantle_jump_spawn,  false);
+                zone_btn("Z3 Slide/Strafe",  ap.zone3_slide_strafe_spawn, false);
+                zone_btn("Z4a Grapple Jump", ap.zone4a_grapple_jump_spawn,false);
+                zone_btn("Z4b Slingshot",    ap.zone4b_slingshot_spawn,   false);
+                zone_btn("Z4c Beams",        ap.zone4c_pendulum_spawn,    false);
+                zone_btn("Z4d Tower",        ap.zone4d_tower_spawn,       false);
                 ImGui::TreePop();
             }
 
             // --- Practice & Assist ---
             if (ImGui::CollapsingHeader("Practice & Assist", ImGuiTreeNodeFlags_DefaultOpen)) {
                 ImGui::Checkbox("Apex Movement HUD", &app.show_apex_hud);
-                ImGui::SameLine();
+                touch_same_line_or_wrap(200.0f * s);
                 ImGui::Checkbox("Practice Mode (History/Log/Hotkeys)", &app.apex_practice_mode);
 
                 ImGui::Checkbox("Slow-Mo Active (T)", &app.slowmo_active);
-                ImGui::SameLine();
                 auto slow_btn = [&](const char* lbl, float sc_val) {
+                    touch_same_line_or_wrap(auto_btn_w(lbl, 46.0f));
                     const bool cur = std::fabs(app.slowmo_scale - sc_val) < 0.01f;
                     if (cur) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.56f, 0.72f, 0.95f));
-                    if (ImGui::SmallButton(lbl)) app.slowmo_scale = sc_val;
+                    if (touch_small_button(lbl, touch_ui)) app.slowmo_scale = sc_val;
                     if (cur) ImGui::PopStyleColor();
                 };
-                slow_btn("0.25x", 0.25f); ImGui::SameLine();
-                slow_btn("0.50x", 0.50f); ImGui::SameLine();
-                slow_btn("0.75x", 0.75f); ImGui::SameLine();
+                slow_btn("0.25x", 0.25f);
+                slow_btn("0.50x", 0.50f);
+                slow_btn("0.75x", 0.75f);
                 slow_btn("1.00x", 1.00f);
 
                 ImGui::SliderFloat("Superglide Timing Assist", &app.apex_traversal_cfg.superglide_assist_ms,
@@ -4277,17 +4311,17 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     app.apex_course.set_bookmark(app.player_char.feet_pos, app.cam_yaw_rad, app.cam_pitch_rad);
                     app.push_timing_feedback("Practice Bookmark Saved", 0.0f, SandboxApp::TimingGradeKind::Good);
                 }
-                ImGui::SameLine();
+                touch_same_line_or_wrap(auto_btn_w("Clear Bookmark", 110.0f));
                 ImGui::BeginDisabled(!app.apex_course.has_bookmark());
                 if (ImGui::Button("Clear Bookmark")) app.apex_course.clear_bookmark();
                 ImGui::EndDisabled();
-                ImGui::SameLine();
+                touch_same_line_or_wrap(auto_btn_w("Quick Reset (R)", 110.0f));
                 if (ImGui::Button("Quick Reset (R)")) app.perform_apex_quick_reset();
 
                 if (app.apex_course.best_time_sec > 0.0f) {
                     ImGui::Text("Course PB: %.2f s", app.apex_course.best_time_sec);
                     ImGui::SameLine();
-                    if (ImGui::SmallButton("Reset PB")) {
+                    if (touch_small_button("Reset PB", touch_ui)) {
                         app.apex_course.best_time_sec = 0.0f;
                         app.apex_course.best_split_times_sec.clear();
                     }
@@ -4457,11 +4491,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     app.rebind_action_id = -1;
                 }
             }
-
-            ImGui::EndTabItem();
         }
-
-        ImGui::EndTabBar();
     }
 
     app.requested_ui_tab = -1;

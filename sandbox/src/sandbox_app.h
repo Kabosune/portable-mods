@@ -64,9 +64,12 @@ struct SandboxApp {
     bool       mobile_ui_mode           = false;
     bool       hud_expanded             = true;  // Corner HUD panels on desktop; H key collapses/expands
 #endif
+    bool       imgui_touch_detected     = false; // Auto-detected via touchscreen input on menus (desktop/web/Android)
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
+    int        active_ui_tab            = 0;     // Currently selected Tuning Panel tab
     int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing
+    bool       touch_ui_active() const { return mobile_ui_mode || touch_controls_enabled || imgui_touch_detected; }
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
     bool       fullscreen_persisted     = true;  // last fullscreen choice written to the ini (F11 persistence)
