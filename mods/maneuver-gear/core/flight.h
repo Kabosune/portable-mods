@@ -63,6 +63,7 @@ typedef enum fl_style {
     FL_SWING,     /* Hooks without the reel: height and timing only */
     FL_AGAIN,     /* Holds both and the reel, and presses again a moment after a cable has ended */
     FL_GOOD,      /* Plays well: one side after the other, lets go while climbing, gas between the cables */
+    FL_HAUL,      /* Rides every pull in to the hook, lets go, and flies until it falls */
     FL_AUTO,      /* Automatic hooks: only steers, and jumps off the ground */
     FL_AUTO_GAS,  /* The same with gas between the cables */
     FL_STYLES
@@ -79,6 +80,8 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
     static const float course[8][2] = {{0, 200}, {-90, 270}, {-196, 180}, {-196, -160}, {-90, -270}, {90, -270}, {190, -120}, {60, 0}};
     float dx, dy, yaw;
     int k;
+    const int hangs = s->hook[b->side].phase == MG_HOOK_ATTACHED && s->hook[b->side].time > 1.0f && s->speed < 7.0f; /* Nobody waits there */
+    const int nothing = s->hook[b->side].missed && b->timer > 1.0f && s->speed < 12.0f; /* Or keeps trying the side that finds nothing */
     const float climb = atan2f(s->vel[2], hypotf(s->vel[0], s->vel[1]));
     b->timer += dt;
     dx = course[(int)b->gas % 8][0] - s->pos[0];
@@ -114,12 +117,22 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
         break;
     case FL_GOOD: {
         const mg_hook_t* h = &s->hook[b->side];
-        if (h->was_held && (!h->wants || (h->phase == MG_HOOK_ATTACHED && h->time > 0.35f && climb > 0.45f && s->speed > 0.4f * p->top_speed))) {
+        if (h->was_held && (!h->wants || hangs || nothing || (h->phase == MG_HOOK_ATTACHED && h->time > 0.35f && climb > 0.45f && s->speed > 0.4f * p->top_speed))) {
             b->side = !b->side;
             b->timer = 0.0f;
         }
         in->hook_held[b->side] = b->timer > (climb > 0.0f ? FL_REACTION : 0.5f * FL_REACTION) || s->hook[b->side].wants;
         in->gas_held = s->hook[0].phase != MG_HOOK_ATTACHED && s->hook[1].phase != MG_HOOK_ATTACHED && s->gas > 0.3f;
+        break;
+    }
+    case FL_HAUL: {
+        const mg_hook_t* h = &s->hook[b->side];
+        const float d = sqrtf((h->anchor[0] - s->pos[0]) * (h->anchor[0] - s->pos[0]) + (h->anchor[1] - s->pos[1]) * (h->anchor[1] - s->pos[1]) + (h->anchor[2] - s->pos[2]) * (h->anchor[2] - s->pos[2]));
+        if (h->was_held && (!h->wants || hangs || nothing || (h->phase == MG_HOOK_ATTACHED && h->time > 0.25f && d < fmaxf(9.0f, 0.35f * s->speed)))) {
+            b->side = !b->side;
+            b->timer = 0.0f;
+        }
+        in->hook_held[b->side] = s->hook[b->side].wants || (b->timer > FL_REACTION && (b->timer > 0.7f || s->vel[2] < -5.0f || s->pos[2] < 12.0f || s->speed < 0.5f * p->top_speed));
         break;
     }
     case FL_ONE:
