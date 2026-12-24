@@ -6,6 +6,7 @@
 
 #include "gear_fx.h"
 #include "maneuver_gear.h"
+#include "practice_course.h"
 #include "physics_world.h"
 
 #include <string>
@@ -21,6 +22,10 @@ struct OrientedBeam;
 void add_gear_town(MeshData& mesh);
 inline constexpr Vec3 kGearTown{0.0f, 1500.0f, 0.0f};
 inline constexpr Vec3 kGearSpawn{0.0f, 1182.0f, 40.05f}; // On the start roof, facing the avenue
+
+// Its obstacle course for tight flying, just as far from the town
+void add_gear_course(MeshData& mesh);
+inline constexpr Vec3 kGearCourse{800.0f, 1500.0f, 20.0f};
 
 struct GearFrameInput {
     float move_x       = 0.0f; // right +
@@ -51,6 +56,11 @@ public:
     bool           trigger[2]   = {};    // LT, RT count as pressed: pressed a little deeper than let go, or a resting finger fires again
     bool           autopilot    = false; // --gear-bot: flies by itself for captures and tests
 
+    bool           course       = false; // Plays on the obstacle course instead of in the town
+    pc_run_t       run{};                // The run on it
+    float          course_best[2] = {};  // s: by hand, with automatic hooks
+    bool           run_auto     = false; // Automatic hooks were on at some time in this run
+
     ga_style_t     style        = GA_STYLE_FULL; // mods/maneuver-gear/anim; Off: a simple figure
     ga_state_t     anim{};
     GearFx         fx;
@@ -76,7 +86,7 @@ public:
     void set_preset(mg_preset_id_t p); // Custom keeps the current values
     void toggle_auto();
     void enter(PhysicsWorld& phys);
-    void respawn(PhysicsWorld& phys);
+    void respawn(PhysicsWorld& phys); // To the start of the town or the course
     // Advances one rendered frame and adds camera help to cam_yaw_rad.
     void step(PhysicsWorld& phys, const GearFrameInput& in, float dt, float& cam_yaw_rad, float cam_pitch_rad);
     void append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, MeshData& character, float cam_yaw_rad) const;
@@ -90,6 +100,8 @@ private:
     float arm_        = 1.0f;   // Share of the camera arm that is free of walls: in at once, out slowly
     int   bot_goal_   = 0;
 
+    void put_at(PhysicsWorld& phys, Vec3 where);
+    void step_course(PhysicsWorld& phys, float dt, float& cam_yaw_rad);
     void bot(GearFrameInput& in, float dt, float& cam_yaw_rad, float& cam_pitch_rad);
     void outlets(float cam_yaw_rad, Vec3 hip[2], Vec3& back) const; // Where the cables and the gas come from
     void say(const char* text);

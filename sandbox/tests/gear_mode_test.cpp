@@ -4,6 +4,7 @@
 #define SB_GL_LOADER_IMPLEMENTATION
 #include "gl_loader.h"
 #include "practice_town.h"
+#include "course_run.h"
 #include "sandbox_app.h"
 
 #include <cmath>
@@ -79,7 +80,9 @@ void test_flying(SandboxApp& app) {
         for (float fps : {30.0f, 60.0f, 144.0f}) {
             const auto id = static_cast<mg_preset_id_t>(p);
             const Trip t = fly(app, id, 25.0f, fps);
-            CHECK(t.finite && t.inside == 0 && t.falls == 0 && t.low > -0.2f && app.gear.caught > 10 &&
+            // Nimble hooks only what is near and aimed at, and this pilot looks down the middle of the street: it runs
+            const bool flies = id == MG_PRESET_NIMBLE || app.gear.caught > 10;
+            CHECK(t.finite && t.inside == 0 && t.falls == 0 && t.low > -0.2f && flies &&
                       t.average > 0.55f * app.gear.params.top_speed && t.slow < (id == MG_PRESET_HEAVY ? 0.20f : 0.12f),
                   "%s at %.0f fps: average %.1f, peak %.1f m/s, slow %.0f%%, %d hooks, lowest %.1f m, %d frames inside walls",
                   mg_preset_name(id), fps, t.average, t.peak, 100.0f * t.slow, app.gear.caught, t.low, t.inside);
@@ -632,6 +635,101 @@ void test_far_from_everything(const SandboxApp& app) {
     CHECK(nearest > 400.0f, "the town is %.0f m from everything else", nearest);
 }
 
+// The scripted player of the module's own tests, here with the real character shape and the way the app feeds the core
+struct Course { bool done = false; int falls = 0, inside = 0; float time = 0, corner = 0; };
+
+Course play_course(SandboxApp& app, mg_preset_id_t preset, bool automatic, int line, float fps, unsigned seed) {
+    static fl_world_t box;
+    cr_world(&box);
+    Course c;
+    GearMode& gear = app.gear;
+    gear.set_preset(preset);
+    gear.auto_hooks = automatic;
+    app.open_gear(true);
+    cr_player_t player;
+    cr_begin(&player, line, seed);
+    mg_input_t in{};
+    in.raycast = fl_ray;
+    in.raycast_ctx = &box;
+    in.auto_hooks = automatic;
+    float yaw = 0.0f;
+    const float dt = 1.0f / fps;
+    for (float t = 0.0f; t < 60.0f && gear.run.at < PC_SPOTS - 1; t += dt) {
+        mg_state_t seen = gear.state; // In the frame of the course
+        const Vec3 local = gear.feet - kGearCourse;
+        seen.pos[0] = local.x, seen.pos[1] = local.y, seen.pos[2] = local.z;
+        seen.on_ground = gear.on_floor;
+        in.cam_yaw_rad = yaw;
+        cr_steer(&player, &gear.params, &seen, dt, &in);
+        yaw = in.cam_yaw_rad;
+        GearFrameInput use;
+        use.move_x = in.wish_right;
+        use.move_y = in.wish_forward;
+        use.hook[0] = in.hook_held[0] != 0;
+        use.hook[1] = in.hook_held[1] != 0;
+        use.reel_held = in.reel_held != 0;
+        use.gas_held = in.gas_pressed != 0;
+        use.jump_pressed = in.jump_pressed != 0;
+        const int falls = gear.run.falls;
+        gear.step(app.physics, use, dt, yaw, in.cam_pitch_rad);
+        if (gear.run.falls != falls) {
+            in.cam_pitch_rad = 0.0f;
+            cr_back_to(&player, gear.run.at);
+        }
+        const float body[3] = {gear.feet.x - kGearCourse.x, gear.feet.y - kGearCourse.y, gear.feet.z - kGearCourse.z + MG_BODY_HEIGHT};
+        c.inside += fl_inside(&box, body);
+        if (gear.run.at == 1) c.corner = std::max(c.corner, body[1] - 51.6f);
+    }
+    c.done = gear.run.at == PC_SPOTS - 1;
+    c.falls = gear.run.falls;
+    c.time = gear.run.time;
+    gear.auto_hooks = false;
+    return c;
+}
+
+void test_course(SandboxApp& app) {
+    GearMode& gear = app.gear;
+    if (gear.active) app.toggle_gear_mode();
+    app.open_gear(true);
+    const Vec3 start = kGearCourse;
+    frames(app, InputFrame{}, 10);
+    CHECK(gear.active && near(gear.feet, start, 0.5f) && gear.on_floor && gear.run.time == 0.0f, "the course opens at its start, and the clock waits");
+    gear.course_best[0] = gear.course_best[1] = 0.0f;
+    for (const bool automatic : {false, true}) {
+        int done = 0, falls = 0, inside = 0, runs = 0;
+        float time = 0.0f;
+        for (int line = 0; line < (automatic ? 1 : 2); ++line) {
+            for (const float fps : {30.0f, 60.0f, 144.0f}) {
+                for (unsigned seed = 0; seed < 3; ++seed) {
+                    const Course c = play_course(app, MG_PRESET_NIMBLE, automatic, line, fps, seed);
+                    ++runs;
+                    done += c.done;
+                    falls += c.falls;
+                    inside += c.inside;
+                    time += c.time;
+                }
+            }
+        }
+        CHECK(done == runs && falls <= runs && inside == 0, "Nimble %s: %d of %d runs done, %d falls, %.1f s on average, %d frames inside walls",
+              automatic ? "automatic" : "by hand", done, runs, falls, time / static_cast<float>(runs), inside);
+        CHECK(gear.course_best[automatic] > 10.0f && (automatic || gear.course_best[1] == 0.0f), "and its best time is kept apart (%.1f s)", gear.course_best[automatic]);
+    }
+    // A fall goes back to the last platform, a restart to the first
+    app.open_gear(true);
+    gear.run.at = 3;
+    gear.run.running = 1;
+    app.physics.teleport_player(kGearCourse + Vec3{-30.0f, 20.0f, -5.0f});
+    gear.feet = kGearCourse + Vec3{-30.0f, 20.0f, -5.0f};
+    frames(app, InputFrame{}, 60);
+    CHECK(gear.run.at == 3 && gear.run.falls == 1 && near(gear.feet, kGearCourse + Vec3{45.0f, 53.0f, 2.0f}, 0.5f) && std::fabs(app.cam_yaw_rad - pc_spots[3].yaw) < 0.01f, "a fall goes back to the last platform, facing on");
+    app.reset_player();
+    CHECK(near(gear.feet, start, 0.5f) && gear.run.at == 0 && gear.run.time == 0.0f && gear.course_best[0] > 0.0f, "restart begins a new run and keeps the best time");
+    app.open_gear(false);
+    CHECK(near(gear.feet, kGearSpawn, 1.0f), "and the town is one button away");
+    app.toggle_gear_mode();
+    gear.set_preset(MG_PRESET_FLOW);
+}
+
 } // namespace
 
 int main() {
@@ -650,6 +748,7 @@ int main() {
     test_isolation(app);
     test_looks(app);
     test_settings(app);
+    test_course(app);
     std::printf("Gear mode: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

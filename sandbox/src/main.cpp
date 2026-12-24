@@ -1639,8 +1639,8 @@ int main(int argc, char** argv) {
         rs_preset_id_t id = app.rope.preset;
         if (rs_preset_from_name(cli.rope_preset.c_str(), &id)) app.rope.set_preset(id);
     }
-    if (cli.mode == "gear") {
-        app.toggle_gear_mode();
+    if (cli.mode == "gear" || cli.mode == "gear-course") {
+        app.open_gear(cli.mode == "gear-course");
         app.gear.autopilot = cli.gear_bot;
         mg_preset_id_t id = app.gear.preset;
         if (mg_preset_from_name(cli.gear_preset.c_str(), &id)) app.gear.set_preset(id);

@@ -49,8 +49,8 @@ public:
     PhysicsWorld(const PhysicsWorld&) = delete;
     PhysicsWorld& operator=(const PhysicsWorld&) = delete;
 
-    // Triangles from second_body_index on become a second static body
-    bool init(const MeshData& gym_mesh, Vec3 spawn_feet_pos, size_t second_body_index = SIZE_MAX);
+    // Triangles from second_body_index on become a second static body, those from third_body_index on a third
+    bool init(const MeshData& gym_mesh, Vec3 spawn_feet_pos, size_t second_body_index = SIZE_MAX, size_t third_body_index = SIZE_MAX);
     void shutdown();
 
     void teleport_player(Vec3 feet_pos);

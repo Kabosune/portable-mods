@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace sb {
 
@@ -26,9 +27,7 @@ int raycast(const float origin[3], const float dir[3], float max_dist, mg_ray_hi
 
 } // namespace
 
-void add_gear_town(MeshData& m) {
-    std::vector<pt_box_t> box(PT_MAX_BOXES);
-    const int n = pt_build(box.data());
+static void add_boxes(MeshData& m, const std::vector<pt_box_t>& box, int n, Vec3 origin) {
     const Vec3 walls[5] = {{0.62f, 0.55f, 0.46f}, {0.50f, 0.54f, 0.58f}, {0.66f, 0.60f, 0.52f}, {0.46f, 0.50f, 0.48f}, {0.58f, 0.48f, 0.42f}};
     const Vec3 roof{0.48f, 0.24f, 0.20f}, stone{0.70f, 0.68f, 0.62f}, ground{0.34f, 0.38f, 0.32f}, start{0.30f, 0.36f, 0.44f};
     for (int i = 0; i < n; ++i) {
@@ -40,8 +39,20 @@ void add_gear_town(MeshData& m) {
         if (b.kind == PT_TRIM) color = roof;
         if (b.kind == PT_BRIDGE || b.kind == PT_FRAME) color = stone;
         if (b.kind == PT_MAST) color = wall * 0.75f;
-        m.add_box(kGearTown + to_vec(b.center), to_vec(b.half), color, b.kind == PT_TRIM ? 0.0f : 0.25f);
+        m.add_box(origin + to_vec(b.center), to_vec(b.half), color, b.kind == PT_TRIM ? 0.0f : 0.25f);
     }
+}
+
+void add_gear_town(MeshData& m) {
+    std::vector<pt_box_t> box(PT_MAX_BOXES);
+    const int n = pt_build(box.data());
+    add_boxes(m, box, n, kGearTown);
+}
+
+void add_gear_course(MeshData& m) {
+    std::vector<pt_box_t> box(PC_MAX_BOXES);
+    const int n = pc_build(box.data());
+    add_boxes(m, box, n, kGearCourse);
 }
 
 void GearMode::set_preset(mg_preset_id_t p) {
@@ -63,7 +74,13 @@ void GearMode::enter(PhysicsWorld& phys) {
 }
 
 void GearMode::respawn(PhysicsWorld& phys) {
-    phys.teleport_player(kGearSpawn);
+    pc_restart(&run);
+    run_auto = false;
+    put_at(phys, course ? kGearCourse + to_vec(pc_spots[0].pos) + Vec3{0.0f, 0.0f, 0.05f} : kGearSpawn);
+}
+
+void GearMode::put_at(PhysicsWorld& phys, Vec3 where) {
+    phys.teleport_player(where);
     const CharacterMoveResult c = phys.query_character_state();
     mg_state_init(&state);
     feet     = c.feet_pos;
@@ -84,6 +101,27 @@ void GearMode::respawn(PhysicsWorld& phys) {
 void GearMode::say(const char* text) {
     note       = text;
     note_timer = 1.2f;
+}
+
+void GearMode::step_course(PhysicsWorld& phys, float dt, float& cam_yaw_rad) {
+    run_auto = run_auto || auto_hooks;
+    run.best = course_best[run_auto];
+    const Vec3  local = feet - kGearCourse;
+    const float at[3] = {local.x, local.y, local.z};
+    const int   what  = pc_update(&run, at, on_floor, dt);
+    if (what & PC_FELL) {
+        const pc_spot_t& spot = pc_spots[run.at];
+        put_at(phys, kGearCourse + to_vec(spot.pos) + Vec3{0.0f, 0.0f, 0.05f});
+        cam_yaw_rad = spot.yaw;
+    } else if (what & PC_FINISHED) {
+        if (what & PC_BEST) course_best[run_auto] = run.best;
+        char text[64];
+        std::snprintf(text, sizeof(text), what & PC_BEST ? "Finished in %.1f s, your best" : "Finished in %.1f s", run.time);
+        say(text);
+        note_timer = 4.0f;
+    } else if (what & PC_REACHED) {
+        say(pc_spots[run.at].name);
+    }
 }
 
 // Around the town, with both hooks held and pressed again when a cable has ended: as simple as a player can be
@@ -241,7 +279,9 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     outlets(cam_yaw_rad, hip, back);
     fx.step(seen, back, p.top_speed, dt);
 
-    if (feet.z < -25.0f) { // Fell off the edge of the town
+    if (course) {
+        step_course(phys, dt, cam_yaw_rad);
+    } else if (feet.z < -25.0f) { // Fell off the edge of the town
         respawn(phys);
         cam_yaw_rad = 0.0f;
     }
@@ -293,6 +333,10 @@ void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
         }
     }
     fx.draw(state, hip, boxes, beams);
+    if (course && run.at < PC_SPOTS - 1) { // Over the next platform
+        const pc_spot_t& next = pc_spots[run.at + 1];
+        boxes.push_back({kGearCourse + to_vec(next.pos) + Vec3{0.0f, 0.0f, 2.6f}, {0.3f, 0.3f, 0.3f}, 0.785f, {1.0f, 0.85f, 0.35f}, 1.0f});
+    }
     for (int k = 0; k < 2; ++k) {
         const mg_hook_t& h = state.hook[k];
         if (h.phase != MG_HOOK_READY || !show_markers || !h.aim_valid) continue;
