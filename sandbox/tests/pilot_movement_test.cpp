@@ -159,6 +159,115 @@ void test_mantle(SandboxApp& a) {
     CHECK_F(std::fabs(a.player_char.feet_pos.z - 2.0f) < 0.1f, "jump and mantle onto the 2 m deck (z %.2f)", a.player_char.feet_pos.z);
 }
 
+// ---- Wall run or mantle? --------------------------------------------------------------------
+
+struct WallTry {
+    bool  mantled = false;   // a mantle started
+    bool  ran = false;       // a wall run started
+    int   switches = 0;      // times a wall run began: more than one means flicker
+    bool  on_top = false;
+    float along = 0.0f;      // speed along the wall at the end
+};
+
+// Fly at a wall that rises to lip_z. angle_deg is the view direction: 0 = along the wall, 90 = straight at it.
+// side: +1 wall on +X, -1 on -X. strafe adds sideways stick toward the wall.
+WallTry try_wall(SandboxApp& a, float face_x, float y, float lip_z, int side, float angle_deg, float rise, float speed,
+                 float strafe = 0.0f, float sec = 0.5f, float gap = 0.25f) {
+    const float s = static_cast<float>(side);
+    const float ang = angle_deg * kDegToRad;
+    float dx = std::sin(ang), dy = std::cos(ang);
+    if (strafe > 0.0f) { // stick at 45 degrees while looking along the wall
+        dx = dy = std::sqrt(0.5f);
+    }
+    place(a, {face_x - s * (0.35f + gap), y, lip_z - rise}, -s * ang, {s * dx * speed, dy * speed, 0.5f});
+    WallTry r{};
+    const float dt = 1.0f / 240.0f;
+    for (int i = 0; i < static_cast<int>(sec / dt); ++i) {
+        a.step_frame(drive(1.0f, strafe * s), dt);
+        const bool m = a.apex_traversal.is_active();
+        r.mantled = r.mantled || m;
+        r.ran = r.ran || a.qm_state.wall_running;
+        r.switches = std::max(r.switches, a.qm_state.wall_run_count);
+    }
+    r.on_top = a.player_char.on_ground && std::fabs(a.player_char.feet_pos.z - lip_z) < 0.15f;
+    r.along = std::fabs(a.qm_state.vel[1]);
+    return r;
+}
+
+void test_wall_run_beats_mantle(SandboxApp& a, bool verbose) {
+    a.enter_pilot_course(true);
+    const float yard = a.gym.pilot_course.yard_x;
+    const float lane = a.gym.pilot_course.lane_x;
+    const int normal_hz = a.physics_tick_hz;
+    for (int hz : {30, 60, 120, 240}) {
+        a.physics_tick_hz = hz;
+        int stolen = 0, no_run = 0, flicker = 0, missed = 0, cases = 0, square = 0;
+        for (int side : {-1, 1}) {
+            const float face = yard + 2.2f * static_cast<float>(side); // tall wall, lip at 12 m
+            for (float rise : {0.6f, 1.0f, 1.5f, 1.8f, 2.0f}) {
+                for (float speed : {3.0f, 6.6f, 11.0f}) {
+                    for (float angle : {5.0f, 15.0f, 30.0f, 45.0f}) {
+                        const WallTry t = try_wall(a, face, 125.0f, 12.0f, side, angle, rise, speed);
+                        ++cases;
+                        stolen += t.mantled;
+                        no_run += rise > 1.45f && !t.ran && speed * std::sin(angle * kDegToRad) > 0.8f;
+                        flicker += t.switches > 1;
+                        if (verbose && t.mantled) std::printf("    %d Hz side %d rise %.1f speed %.1f angle %.0f: mantle\n", hz, side, rise, speed, angle);
+                    }
+                    const WallTry t = try_wall(a, face, 125.0f, 12.0f, side, 0.0f, rise, speed, 1.0f);
+                    ++cases;
+                    stolen += t.mantled;
+                    if (verbose && t.mantled) std::printf("    %d Hz side %d rise %.1f speed %.1f looking along, strafing in: mantle\n", hz, side, rise, speed);
+                    for (float angle : {75.0f, 90.0f}) {
+                        const WallTry q = try_wall(a, face, 125.0f, 12.0f, side, angle, rise, speed, 0.0f, 1.0f);
+                        ++square;
+                        missed += !q.mantled;
+                        if (verbose && !q.mantled) std::printf("    %d Hz side %d rise %.1f speed %.1f angle %.0f: no mantle\n", hz, side, rise, speed, angle);
+                    }
+                }
+            }
+        }
+        CHECK_F(stolen == 0, "%d Hz: %d of %d approaches along a wall were taken by a mantle", hz, stolen, cases);
+        CHECK_F(no_run == 0, "%d Hz: %d approaches with room to wall run did not start one", hz, no_run);
+        CHECK_F(flicker == 0, "%d Hz: %d approaches restarted the wall run", hz, flicker);
+        CHECK_F(missed == 0, "%d Hz: %d of %d square approaches failed to mantle", hz, missed, square);
+
+        // Running just under the top, both sides: forward held must not end the run
+        for (int side : {-1, 1}) {
+            const float face = yard + 2.2f * static_cast<float>(side);
+            const WallTry t = try_wall(a, face, 118.0f, 12.0f, side, 20.0f, 1.9f, 8.0f, 0.0f, 1.2f);
+            CHECK_F(t.ran && !t.mantled && t.along > 8.0f, "%d Hz: %s run under the lip continues at %.1f m/s", hz,
+                    side < 0 ? "left" : "right", t.along);
+        }
+
+        // Low deck (lip at 2 m), both faces
+        for (int side : {-1, 1}) {
+            const float face = side > 0 ? lane - 6.0f : lane + 6.0f;
+            const WallTry glance = try_wall(a, face, 197.0f, 2.0f, side, 25.0f, 1.2f, 6.6f);
+            const WallTry square_on = try_wall(a, face, 204.0f, 2.0f, side, 85.0f, 1.2f, 6.6f, 0.0f, 0.8f);
+            CHECK_F(!glance.mantled && square_on.on_top, "%d Hz: low deck, glancing past stays off, facing it mantles", hz);
+        }
+
+        // A lip above the 80 unit reach is not grabbed from below; the player climbs the wall first
+        const WallTry high = try_wall(a, yard + 2.2f, 125.0f, 12.0f, 1, 90.0f, 2.6f, 5.0f, 0.0f, 0.03f);
+        CHECK_F(!high.mantled, "%d Hz: no grab at a lip 2.6 m up", hz);
+        const WallTry over = try_wall(a, yard + 2.2f, 125.0f, 12.0f, 1, 90.0f, 2.6f, 5.0f, 0.0f, 1.2f);
+        CHECK_F(over.ran && over.mantled, "%d Hz: climbing squarely goes from wall run to mantle", hz);
+
+        // Turning into the wall during a run asks for the mantle
+        try_wall(a, yard + 2.2f, 125.0f, 12.0f, 1, 15.0f, 1.9f, 6.6f);
+        const bool running = a.qm_state.wall_running != 0;
+        a.cam_yaw_rad = -kPi * 0.5f;
+        bool grabbed = false;
+        for (int i = 0; i < 192; ++i) {
+            a.step_frame(drive(1.0f), 1.0f / 240.0f);
+            grabbed = grabbed || a.apex_traversal.is_active();
+        }
+        CHECK_F(running && grabbed, "%d Hz: turning to face the wall mid-run mantles", hz);
+    }
+    a.physics_tick_hz = normal_hz;
+}
+
 // ---- Scripted course run -------------------------------------------------------------------
 
 struct CourseResult {
@@ -274,6 +383,7 @@ int main(int argc, char** argv) {
     test_wall_run_in_world(app);
     test_slides_in_world(app);
     test_mantle(app);
+    test_wall_run_beats_mantle(app, verbose);
     test_course(app, verbose);
     app.shutdown();
     std::printf("\n=== Pilot Movement: %d passed, %d failed ===\n", g_pass, g_fail);

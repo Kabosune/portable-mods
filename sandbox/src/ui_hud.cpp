@@ -3346,6 +3346,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     ImGui::SliderFloat("Slide Speed Kept per s",  &q.slide_keep_per_sec, 0.1f, 1.0f);
                     ImGui::SliderFloat("Slide Boost Cooldown (s)", &q.slide_cooldown_sec, 0.0f, 5.0f);
                     ImGui::Checkbox("Auto Mantle##pilot",         &app.pilot_mantle_cfg.enabled);
+                    ImGui::SliderFloat("Mantle Facing Angle##pilot", &app.pilot_mantle_cfg.max_push_angle_deg, 10.0f, 80.0f, "%.0f deg");
                     ImGui::SliderFloat("Mantle Reach (m)##pilot", &app.pilot_mantle_cfg.qt.max_rise, 0.5f, 4.0f);
                     ImGui::SliderFloat("Mantle Climb (m/s)##pilot", &app.pilot_mantle_cfg.qt.climb_speed, 1.0f, 12.0f);
                 }

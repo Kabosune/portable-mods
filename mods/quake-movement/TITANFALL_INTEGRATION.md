@@ -65,7 +65,8 @@ included in this repo; the behaviour is reimplemented.
 | Wall repel after a jump | 0.2 s | G (the game then fades it to 0.4 s) |
 | Camera lean: angle, rate, lead time | 15°, 6 /s, 0.25 s | G |
 | Slide camera lean | 15° at 400 u/s | G value; direction and rate T |
-| Mantle: height, push angle | 80 u, 50° | G |
+| Mantle: height | 80 u | G |
+| Mantle: facing and push angle, speed along the wall | 35°, 3 m/s | T (the game allows 50°) |
 | Mantle: climb speed, pull time | 5 m/s, 0.25 s | T |
 
 ## How it behaves
@@ -85,6 +86,10 @@ facing another way is free, which is what makes chaining work.
 
 **Speed.** Each wall jump adds 80 u/s toward the input. Short contacts keep more of it: jumping between walls 3.6 m apart
 after 0.2 s settles at about 12.1 m/s along the wall, against 9.5 m/s for one long run.
+
+**Wall run or mantle.** Moving along a wall always gives a wall run. A mantle needs all of: looking and pushing within
+35° of straight into the wall, moving no faster than 3 m/s along it, and a lip at most 80 u above the feet. Turning to face
+the wall during a run therefore mantles once the sideways speed has dropped. The game's 50° took every 45° approach here.
 
 **Slides.** A sprint slide gets the boost. Below 200 u/s a crouch slide starts without one and leaves it ready. Landing
 with crouch held slides at landing speed. Slide jumps keep their speed.

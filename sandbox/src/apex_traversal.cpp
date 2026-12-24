@@ -9,7 +9,8 @@ namespace sb {
 ApexTraversalConfig pilot_mantle_defaults() {
     ApexTraversalConfig c{};
     c.qt.max_rise            = 80.0f * 0.0254f; // game data: automantle height
-    c.max_push_angle_deg     = 50.0f;           // game data: automantle push angle
+    c.max_push_angle_deg     = 35.0f;           // tuned: the game allows 50, which took 45 degree wall runs
+    c.max_side_speed         = 3.0f;            // tuned: faster than this along the wall is a wall run
     c.qt.climb_speed         = 5.0f;            // tuned
     c.qt.pull_sec            = 0.25f;           // tuned
     c.airborne_only          = true;
@@ -194,9 +195,15 @@ TraversalStepResult ApexTraversal::step(
             return res;
         }
 
-        if (cfg.max_push_angle_deg > 0.0f &&
-            -dot(probe_dir, probe.wall_normal) < std::cos(cfg.max_push_angle_deg * kDegToRad)) {
-            return res;
+        if (cfg.max_push_angle_deg > 0.0f) {
+            // Titanfall 2: wall running wins unless the player clearly faces and pushes into the wall
+            const Vec3& n = probe.wall_normal;
+            const float min_facing = std::cos(cfg.max_push_angle_deg * kDegToRad);
+            const float side_speed = std::fabs(qm_state.vel[1] * n.x - qm_state.vel[0] * n.y);
+            if (wish_len <= 0.1f || -dot(probe_dir, n) < min_facing || -(fwd[0] * n.x + fwd[1] * n.y) < min_facing ||
+                (cfg.max_side_speed > 0.0f && side_speed > cfg.max_side_speed)) {
+                return res;
+            }
         }
 
         qt_path_t path{};
