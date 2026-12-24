@@ -588,6 +588,8 @@ struct MainLoopState {
 
     // Release every held key / button. Browsers drop keyup events while focus is elsewhere (beforeunload
     // prompt, Alt+Tab, pointer-lock exit), so anything held then would otherwise stay down in SDL.
+    float web_safe[4] = {}; // Notch and rounded-corner insets in CSS pixels: left, top, right, bottom
+
     void reset_web_input() {
         SDL_ResetKeyboard();
         app.input.clear_transient_state();
@@ -651,6 +653,13 @@ struct MainLoopState {
             app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open);
             app.touch.set_layout_edit_mode(app.touch_editor.active);
             app.touch.set_overlay_open(app.fpv.overlay_is_open());
+#if defined(__EMSCRIPTEN__)
+            // SDL does not know the insets in a browser; the page reads them from CSS
+            if (cur_win_w > 0 && cur_win_h > 0) {
+                const float fw = static_cast<float>(cur_win_w), fh = static_cast<float>(cur_win_h);
+                app.touch.set_safe_area(web_safe[0] / fw, web_safe[2] / fw, web_safe[1] / fh, web_safe[3] / fh);
+            }
+#else
             // Display cutout / rounded-corner safe area -> tc_settings_t safe_* fractions
             SDL_Rect safe{};
             if (cur_win_w > 0 && cur_win_h > 0 && SDL_GetWindowSafeArea(window, &safe) && safe.w > 0 && safe.h > 0) {
@@ -661,6 +670,7 @@ struct MainLoopState {
                                         static_cast<float>(safe.y) / fh,
                                         static_cast<float>(cur_win_h - safe.y - safe.h) / fh);
             }
+#endif
             app.input.set_display_orientation(
                 SDL_GetNaturalDisplayOrientation(disp_id),
                 SDL_GetCurrentDisplayOrientation(disp_id));
@@ -1168,6 +1178,12 @@ EMSCRIPTEN_KEEPALIVE void sb_web_set_canvas_size(int css_w, int css_h) {
     g_web_state->app.touch.set_viewport(static_cast<float>(w), static_cast<float>(h));
 }
 
+EMSCRIPTEN_KEEPALIVE void sb_web_set_safe_area(float left, float top, float right, float bottom) {
+    if (!g_web_state) return;
+    const float v[4] = {left, top, right, bottom};
+    for (int i = 0; i < 4; ++i) g_web_state->web_safe[i] = std::isfinite(v[i]) ? std::max(0.0f, v[i]) : 0.0f;
+}
+
 EMSCRIPTEN_KEEPALIVE void sb_web_on_visibility_change(int hidden) {
     if (!g_web_state) return;
     const bool is_hidden = (hidden != 0);
@@ -1189,6 +1205,7 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_window_focus_change(int focused) {
     if (!g_web_state) return;
     g_web_state->web_window_focused = (focused != 0);
     g_web_state->reset_web_input();
+    if (!focused) g_web_state->app.touch.clear_all(); // The lift may never reach the page
     g_web_state->sync_mouse_capture(false);
     g_web_state->notify_web_ui_state();
 }
@@ -1246,6 +1263,9 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 72: return st.app.rope.state.speed;
     case 73: return static_cast<float>(st.app.rope.swings);
     case 74: return st.app.rope.top_speed_seen;
+    case 75: return st.app.rope.first_person ? 1.0f : 0.0f;
+    case 76: return static_cast<float>(st.app.touch.active_finger_count());
+    case 77: return st.app.rope.state.vel[2];
     default: return 0.0f;
     }
 }

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 
 namespace {
 
@@ -310,6 +311,155 @@ void test_settings(SandboxApp& app) {
     std::remove("rope_mode_test_settings.ini");
 }
 
+// Every pair of rope buttons, and the resting stick, must stay apart and on screen.
+void test_touch_layout() {
+    const float screens[][2] = {{844, 390}, {390, 844}, {667, 375}, {375, 667}, {915, 412}, {412, 915}, {1024, 768}, {768, 1024}};
+    int bad = 0, layouts = 0;
+    float smallest = 1e9f;
+    for (const auto& wh : screens) for (float scale : {0.7f, 1.0f, 1.25f, 1.5f}) for (int left = 0; left < 2; ++left) for (int notch = 0; notch < 2; ++notch) {
+        TouchInputAdapter t;
+        const bool wide = wh[0] > wh[1];
+        t.set_viewport(wh[0], wh[1]);
+        t.set_controls_scale(scale);
+        t.set_left_handed(left != 0);
+        if (notch) wide ? t.set_safe_area(47.0f / wh[0], 47.0f / wh[0], 0, 21.0f / wh[1]) : t.set_safe_area(0, 0, 47.0f / wh[1], 34.0f / wh[1]);
+        t.set_rope_mode(true);
+        tc_draw_list_t list{};
+        t.build_draw_list(&list);
+        ++layouts;
+        for (int i = 0; i < list.count; ++i) {
+            const tc_draw_item_t& a = list.items[i];
+            if (a.kind != TC_DRAW_BUTTON && a.kind != TC_DRAW_STICK_BASE) continue;
+            if (a.kind == TC_DRAW_BUTTON) smallest = std::min(smallest, 2.0f * std::min(a.prx, a.pry));
+            bool ok = a.px - a.prx > -0.5f && a.px + a.prx < wh[0] + 0.5f && a.py - a.pry > -0.5f && a.py + a.pry < wh[1] + 0.5f;
+            for (int j = 0; j < i; ++j) {
+                const tc_draw_item_t& b = list.items[j];
+                if (b.kind != TC_DRAW_BUTTON && b.kind != TC_DRAW_STICK_BASE) continue;
+                const float dx = std::fabs(a.px - b.px), dy = std::fabs(a.py - b.py);
+                const bool round = a.shape == TC_SHAPE_CIRCLE && b.shape == TC_SHAPE_CIRCLE;
+                ok = ok && (round ? std::hypot(dx, dy) > a.prx + b.prx : (dx > a.prx + b.prx - 0.5f || dy > a.pry + b.pry - 0.5f));
+            }
+            if (!ok) {
+                ++bad;
+                std::printf("  %.0fx%.0f size %.2f left %d notch %d: %s at %.0f,%.0f\n", wh[0], wh[1], scale, left, notch, a.label, a.px, a.py);
+            }
+        }
+    }
+    CHECK(bad == 0, "%d touch layouts: nothing overlaps or leaves the screen", layouts);
+    CHECK(smallest >= 47.9f, "smallest button is %.0f dp", smallest);
+}
+
+void test_touch(SandboxApp& app) {
+    const InputFrame none{};
+    if (app.rope.active) app.toggle_rope_mode();
+    app.rope.autopilot = false;
+    app.rope.set_preset(RS_PRESET_RELAXED);
+    app.touch_controls_enabled = true;
+    app.ui_open = false;
+    app.touch.set_viewport(844, 390);
+    app.touch.set_safe_area(0, 0, 0, 0);
+    app.select_weapon(WeaponId::Sniper); // Fires on release in the normal layout; Swing must not
+    frames(app, none, 2);
+    tc_draw_list_t before{};
+    app.touch.build_draw_list(&before);
+    const Vec3 home = app.player_char.feet_pos;
+
+    float x = 0, y = 0;
+    auto put = [&](TouchControlSlot s, int64_t id) { const bool ok = app.touch.slot_screen_center(s, x, y); return ok && app.touch.on_finger_down(id, x, y); };
+    auto lift = [&](int64_t id) { app.touch.on_finger_up(id); };
+    auto start = [&] {
+        if (!app.rope.active) app.toggle_rope_mode();
+        app.reset_player();
+        app.ui_open = false;
+        frames(app, none, 2);
+        app.touch.on_finger_down(1, 0.15f, 0.7f);
+        app.touch.on_finger_motion(1, 0.15f, 0.4f);
+        frames(app, none, 6);
+        put(TouchControlSlot::SwingJumpLeft, 5);
+        frames(app, none, 10);
+        lift(5);
+        frames(app, none, 40);
+        put(TouchControlSlot::Swing, 2);
+        for (int i = 0; i < 120 && app.rope.state.phase != RS_SWING; ++i) frames(app, none, 1);
+        return app.rope.state.phase == RS_SWING;
+    };
+    CHECK(start(), "stick, Jump and Swing by touch: hanging on the line");
+    bool gone = true;
+    for (TouchControlSlot s : {TouchControlSlot::Fire, TouchControlSlot::Ads, TouchControlSlot::Crouch, TouchControlSlot::Dash, TouchControlSlot::Weapon,
+                               TouchControlSlot::Grapple, TouchControlSlot::Hud, TouchControlSlot::Reload}) gone = gone && !app.touch.slot_screen_center(s, x, y);
+    CHECK(gone, "no weapon, aim, crouch, dash, grapple or reload button");
+
+    app.touch.slot_screen_center(TouchControlSlot::Swing, x, y);
+    float yaw = app.cam_yaw_rad;
+    app.touch.on_finger_motion(2, x - 0.10f, y);
+    frames(app, none, 1);
+    CHECK(app.cam_yaw_rad - yaw > 0.2f && app.rope.state.phase == RS_SWING, "dragging from Swing looks around and keeps the line");
+    yaw = app.cam_yaw_rad;
+    app.touch.on_finger_down(3, 0.6f, 0.4f);
+    app.touch.on_finger_motion(3, 0.7f, 0.4f);
+    frames(app, none, 1);
+    CHECK(yaw - app.cam_yaw_rad > 0.2f && app.rope.state.phase == RS_SWING && app.touch.active_finger_count() == 3, "a third finger looks around too");
+    lift(3);
+    lift(2);
+    frames(app, none, 1);
+    CHECK(app.rope.state.phase != RS_SWING, "lifting Swing lets go");
+
+    for (TouchControlSlot j : {TouchControlSlot::SwingJump, TouchControlSlot::SwingJumpLeft}) {
+        app.touch.clear_all();
+        bool ok = start();
+        frames(app, none, 12);
+        uint32_t ev = 0;
+        put(j, 6);
+        for (int i = 0; i < 6; ++i) { frames(app, none, 1); ev |= app.rope.events; }
+        ok = ok && (ev & RS_EVENT_JUMPED) && app.rope.state.jump_kind == RS_JUMP_LINE;
+        CHECK(ok, "%s jumps off the line", touch_control_slot_name(j));
+    }
+
+    // Everything that takes the screen away must drop the line
+    const struct { const char* name; std::function<void()> act, undo; } cuts[] = {
+        {"touch cancel", [&] { app.touch.on_finger_cancel(2); }, [] {}},
+        {"rotation", [&] { app.touch.set_viewport(390, 844); }, [&] { app.touch.set_viewport(844, 390); }},
+        {"tab switch", [&] { app.on_enter_background(); }, [&] { app.on_enter_foreground(); }},
+        {"menu", [&] { app.ui_open = true; frames(app, none, 3); app.ui_open = false; }, [] {}},
+    };
+    for (const auto& c : cuts) {
+        app.touch.clear_all();
+        const bool on = start();
+        c.act();
+        frames(app, none, 2);
+        CHECK(on && app.rope.state.phase != RS_SWING, "%s lets go of the line", c.name);
+        c.undo();
+        frames(app, none, 1);
+    }
+
+    app.touch.clear_all();
+    const bool first = app.rope.first_person;
+    put(TouchControlSlot::View, 7);
+    frames(app, none, 2);
+    lift(7);
+    CHECK(app.rope.first_person != first, "View switches the camera once");
+    app.rope.first_person = first;
+    put(TouchControlSlot::Reset, 7);
+    frames(app, none, 2);
+    lift(7);
+    CHECK(app.rope.active && near(app.rope.feet, kRopeSpawn, 1.0f), "Restart goes back to the terrace");
+
+    start();
+    put(TouchControlSlot::Mode, 7);
+    const int shots = app.aim_stats.shots_fired;
+    frames(app, none, 3);
+    tc_draw_list_t after{};
+    app.touch.build_draw_list(&after);
+    bool same = after.count == before.count;
+    for (int i = 0; same && i < after.count; ++i)
+        same = after.items[i].px == before.items[i].px && after.items[i].py == before.items[i].py && after.items[i].active == before.items[i].active &&
+               std::strcmp(after.items[i].label, before.items[i].label) == 0;
+    CHECK(!app.rope.active && !app.pogo.active && app.touch.active_finger_count() == 0 && same, "Exit brings the normal layout back with nothing held");
+    CHECK(near(app.player_char.feet_pos, home, 0.3f) && app.aim_stats.shots_fired == shots, "and the player stands where they left, without a shot");
+    app.select_weapon(WeaponId::AutoRifle);
+    app.touch_controls_enabled = false;
+}
+
 void test_far_from_gym(const SandboxApp& app) {
     // Beyond 340 m the scene is fully fogged, so the district must stay farther than that from the gym.
     float nearest = 1e9f, south = -110.5f;
@@ -329,11 +479,13 @@ int main() {
         return 1;
     }
     test_far_from_gym(app);
+    test_touch_layout();
     test_swinging(app);
     test_controls(app);
     test_jumps(app);
     test_effects(app);
     test_character(app);
+    test_touch(app);
     test_isolation(app);
     test_settings(app);
     std::printf("Rope mode: %d passed, %d failed\n", g_pass, g_fail);

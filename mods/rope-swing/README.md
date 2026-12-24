@@ -14,16 +14,17 @@ It is separate from `mods/grapple`, which pulls you to a point. This one swings.
 
 ## Try it
 
-Run the [sandbox](../../sandbox/README.md) and press `O`, or start it with `--mode rope`.
+Run the [sandbox](../../sandbox/README.md) and press `O`, or start it with `--mode rope`. In the browser add `?mode=rope` to the address, or tap Menu, then Play Rope Swing.
 
-| Action | Keyboard / mouse | Controller |
-| :--- | :--- | :--- |
-| Swing (hold), let go to fly | `LMB`, `RMB` or `Q` | `RT`, `LT` or `LB` |
-| Steer | `WASD` | Left stick |
-| Jump, also off the line or a wall | `Space` | `A` |
-| First person | `V` | — |
-| Restart | `R` | — |
-| Enter / leave | `O` | `L3` + D-pad Up / D-pad Up |
+| Action | Keyboard / mouse | Controller | Touch |
+| :--- | :--- | :--- | :--- |
+| Swing (hold), let go to fly | `LMB`, `RMB` or `Q` | `RT`, `LT` or `LB` | Swing |
+| Steer | `WASD` | Left stick | Left stick |
+| Look | Mouse | Right stick | Drag anywhere, also from Swing |
+| Jump, also off the line or a wall | `Space` | `A` | Either Jump |
+| First person | `V` | — | View |
+| Restart | `R` | — | Restart |
+| Enter / leave | `O` | `L3` + D-pad Up / D-pad Up | Menu, Play Rope Swing / Exit |
 
 **Tip:** drop, catch on the way down, let go as you start to climb.
 

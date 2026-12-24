@@ -1068,6 +1068,9 @@ static void draw_rope_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.0f : 14.0f;
     std::snprintf(buf, sizeof(buf), "ROPE SWING  %s", rs_preset_name(rope.preset));
     centered(buf, y, IM_COL32(255, 214, 137, 255));
+    if (app.touch_controls_enabled && rope.swings == 0) {
+        centered("Hold Swing while you fall, let go as you climb", y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
+    }
     if (app.hud_expanded && !app.touch_controls_enabled) {
         centered("Hold LMB / RMB / Q to swing, let go on the way up  |  WASD steer  |  Space jump, also off the line or a wall  |  V view  |  R restart  |  O exit",
                  y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
@@ -1075,7 +1078,8 @@ static void draw_rope_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     }
     // Speed bar: full at the top speed setting
     const float w = std::min(260.0f, static_cast<float>(win_w) * 0.4f);
-    const float by = static_cast<float>(win_h) - 34.0f;
+    const float safe_b = app.touch_controls_enabled ? app.touch.ctx().settings.safe_bottom * static_cast<float>(win_h) : 0.0f;
+    const float by = static_cast<float>(win_h) - safe_b - 34.0f;
     const float share = std::clamp(st.speed / std::max(1.0f, rope.params.top_speed), 0.0f, 1.25f) / 1.25f;
     dl->AddRectFilled(ImVec2(cx - w * 0.5f, by), ImVec2(cx + w * 0.5f, by + 6.0f), IM_COL32(14, 18, 24, 190), 3.0f);
     dl->AddRectFilled(ImVec2(cx - w * 0.5f, by), ImVec2(cx - w * 0.5f + w * share, by + 6.0f), IM_COL32(86, 246, 214, 235), 3.0f);
@@ -3132,6 +3136,15 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         ImGui::Separator();
     }
 
+    if (app.touch_controls_enabled) {
+        // The mode tabs are a long scroll away on a phone
+        if (ImGui::Button(app.rope.active ? "Leave Rope Swing" : "Play Rope Swing", ImVec2(-1.0f, 0.0f))) {
+            app.toggle_rope_mode();
+            app.ui_open = false;
+        }
+        ImGui::Separator();
+    }
+
     ImGui::PushItemWidth(compact_mobile ? -std::min(190.0f * s, panel_w * 0.36f) : -185.0f);
 
     auto tab_flags = [&](int idx) -> ImGuiTabItemFlags {
@@ -4069,7 +4082,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // ===================================================================
         if (ImGui::BeginTabItem("Rope Swing", nullptr, tab_flags(8))) {
             RopeMode& rope = app.rope;
-            if (ImGui::Button(rope.active ? "Return to FPS Mode (O)" : "Enter Rope Swing Mode (O)")) app.toggle_rope_mode();
+            if (ImGui::Button(rope.active ? "Return to FPS Mode (O)" : "Enter Rope Swing Mode (O)")) {
+                app.toggle_rope_mode();
+                if (app.touch_controls_enabled) app.ui_open = false; // Straight into the game
+            }
             if (rope.active) {
                 ImGui::SameLine();
                 if (ImGui::Button("Restart (R)")) app.reset_player();

@@ -2983,6 +2983,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         controller_ui_focus = false;
     }
     touch.set_pogo_mode(pogo.active, fpv.is_ready(),pogo.tower.active && pogo.tower.hard);
+    touch.set_rope_mode(rope.active);
     touch.set_fpv_mode(fpv_mode);
     touch.set_layout_edit_mode(touch_editor.active);
     touch.set_ui_open(ui_open || adv_report_open || adv_trends_open || duel_summary_open);
@@ -3032,8 +3033,10 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             touch.set_overlay_open(fpv.overlay_is_open());
         }
         if (touch_out.toggle_mode_pressed) {
-            if (fpv_mode || (pogo.active && fpv.is_ready())) toggle_fpv_mode();
+            if (rope.active) toggle_rope_mode();
+            else if (fpv_mode || (pogo.active && fpv.is_ready())) toggle_fpv_mode();
             else toggle_pogo_mode();
+            touch.set_rope_mode(rope.active);
             touch.set_pogo_mode(pogo.active, fpv.is_ready());
             touch.set_fpv_mode(fpv_mode);
             touch_out = {}; // Discard actions from the old layout.
@@ -3052,6 +3055,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                 reset_player();
             }
         }
+        if (touch_out.view_pressed && rope.active) rope.first_person = !rope.first_person;
         if (touch_out.fpv_cam_pressed && fpv_mode) {
             const int next_v = (static_cast<int>(fpv_cam_view) + 1) % 3;
             fpv_cam_view = static_cast<FpvCamView>(next_v);
