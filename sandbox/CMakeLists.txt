@@ -432,4 +432,7 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     add_test(NAME ${MOVE_TEST} COMMAND ${MOVE_TEST})
   endforeach()
   add_test(NAME apex_movement_test_game COMMAND apex_movement_test game)
+  # The controller test walks the real menu
+  target_sources(parkour_mode_test PRIVATE src/parkour_ui.cpp)
+  target_link_libraries(parkour_mode_test PRIVATE sandbox_imgui)
 endif()

@@ -127,6 +127,7 @@ bool choice_row(const char* label, float label_w, const char* const* names, int 
     const float bw  = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(count - 1)) / static_cast<float>(count);
     bool changed = false;
     ImGui::PushID(label);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(1.0f, ImGui::GetStyle().FramePadding.y)); // narrow phones
     for (int i = 0; i < count; ++i) {
         if (i > 0) ImGui::SameLine(0.0f, gap);
         const bool on = value == i;
@@ -137,6 +138,7 @@ bool choice_row(const char* label, float label_w, const char* const* names, int 
         }
         ImGui::PopStyleColor();
     }
+    ImGui::PopStyleVar();
     ImGui::PopID();
     return changed;
 }
@@ -225,7 +227,10 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
     if (ImGui::IsWindowAppearing()) ImGui::SetNextWindowFocus();
     ImGui::Begin("Parkour##menu", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                                                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
-    if (ImGui::IsWindowAppearing()) ImGui::SetWindowFocus();
+    if (ImGui::IsWindowAppearing()) {
+        ImGui::SetWindowFocus();
+        if (app.controller_ui_focus) ImGui::SetNavCursorVisible(true); // or the first D-pad press only shows it
+    }
 
     const bool paused  = pk.phase != ParkourPhase::Menu;
     const bool changed = paused && !o.same_run_settings(pk.run);
@@ -273,7 +278,7 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
                                  pkg_difficulty_name(PKG_HARD)};
     edited |= choice_row("Difficulty", label_w, diffs, 4, o.difficulty);
 
-    const char* const modes[] = {"Endless", "Course with a finish"};
+    const char* const modes[] = {"Endless", "With a finish"};
     int mode = o.course ? 1 : 0;
     edited |= choice_row("Mode", label_w, modes, 2, mode);
     o.course = mode == 1;

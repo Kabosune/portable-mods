@@ -192,8 +192,12 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
         }
     }
     if (parkour_mode_) { // Always last, so the other buttons keep their place when a run ends
-        add_rrect(l, TC_ACTION_USE, 0.30f, 0.84f, 0.17f, 0.085f, "New course");
-        add_rrect(l, TC_ACTION_JUMP, 0.70f, 0.84f, 0.17f, 0.085f, "Again");
+        // Clear of the move thumb, which is usually still down when a run ends; upright they go below the stick
+        const float short_px = std::max(1.0f, std::min(vp_w_, vp_h_));
+        const bool  upright  = vp_h_ > vp_w_;
+        const float half_w   = (upright ? 0.21f : 0.125f) * vp_w_ / short_px / std::max(0.1f, scale_);
+        add_rrect(l, TC_ACTION_USE, upright ? 0.27f : 0.52f, upright ? 0.88f : 0.84f, half_w, 0.085f, "New course");
+        add_rrect(l, TC_ACTION_JUMP, upright ? 0.73f : 0.80f, upright ? 0.88f : 0.84f, half_w, 0.085f, "Again");
     }
     // Compact HUD expand/collapse toggle pill on the top utility bar
     add_rrect(l, TC_ACTION_HUD_TOGGLE, 0.553f, 0.052f, 0.060f, 0.032f, hud_expanded_ ? "HUD -" : "HUD +");
@@ -283,10 +287,15 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             const bool pill = b.action == TC_ACTION_MENU || b.action == TC_ACTION_RESET;
             if (result_button) {
                 b.enabled = parkour_result_ ? 1 : 0;
-                b.half_w *= sx;
                 continue;
             }
             if (b.action == TC_ACTION_RESET) set_label(b, "Restart");
+            // The browser's own buttons fill the top left corner
+            if (vp_h_ > vp_w_) {
+                if (pill) b.pos[1] = safe_[2] + 0.21f * short_px / vp_h_;
+            } else if (b.action == TC_ACTION_RESET) {
+                b.pos[0] = 0.447f;
+            }
             if (b.action == TC_ACTION_FIRE) { // the thumb's own button, and dragging it still aims
                 set_label(b, "Grapple");
                 b.behavior = TC_BEHAVIOR_MOMENTARY;
@@ -420,7 +429,10 @@ void TouchInputAdapter::set_safe_area(float l, float r, float t, float b) {
             changed  = true;
         }
     }
-    if (changed) apply_settings();
+    if (changed) {
+        apply_settings();
+        if (parkour_mode_) refresh_layout(false);
+    }
 }
 
 void TouchInputAdapter::set_pogo_mode(bool active, bool fpv_available, bool crown) {

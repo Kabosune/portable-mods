@@ -195,6 +195,7 @@ void SandboxApp::step_parkour(InputFrame in, float dt, bool window_focused, bool
         parkour_restart(true);
     } else if (result_ready && touch_controls_enabled && in.grapple_pressed && !input.has_gamepad()) {
         parkour_restart(true);
+        in.grapple_pressed = in.grapple_held = false; // the button, not a grapple: the clock must wait
     } else if (retry_edge || (result_ready && in.jump_pressed)) {
         parkour_restart(false);
     }
