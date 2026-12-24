@@ -52,6 +52,12 @@ typedef enum sp_clip {
     SP_LINE_HAUL_UP,
     SP_SLIDE_LOW,
     SP_RUN_BRAKE,
+    SP_QUICK_BACK_TUCK,
+    SP_QUICK_BACK_SPLIT,
+    SP_QUICK_BACK_TWIST,
+    SP_QUICK_FRONT_PIKE,
+    SP_QUICK_SIDE_TUCK,
+    SP_QUICK_SCREW,
     SP_CLIPS
 } sp_clip_t;
 

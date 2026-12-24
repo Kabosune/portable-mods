@@ -4,6 +4,7 @@
   hang_   on one straight arm (the right) or both, over a whole arc: 0 = the back end, .5 = the lowest point, 1 = the front end
   reach_  an arm shoots up; push_ does it off the ground
   flip_ spin_ and so on: free in the air, once, from a pulled-in start to READY
+  quick_ the same with the turn done after half a second, from arms that just pulled
   air_ fall_ dive_: free in the air, going on for as long as it takes
   land_ slide_ run_   the lowest point of the body is on the ground
   wall_   facing it, beside it or with the back to it"""
@@ -334,6 +335,51 @@ CLIPS["run_brake"] = once(.5,                            # heels in, leaning bac
     (.13, P(root=(-10, 6, 0), spine=(16, 6, 0), head=(-6, 0, 0), aL=(64, 84, 30, 0), aR=(60, 98, 34, 0), lL=(40, 8, 18, -10, 6), lR=(26, 8, 56, -2, 6))),
     (.3, P(root=(-6, 2, 0), spine=(12, 2, 0), aL=(36, 84, 26, 0), aR=(34, 90, 28, 0), lL=(28, 6, 26, -8, 6), lR=(18, 6, 34, -6, 6))), (.5, P()), rate=18, floor=True)
 
+# ---- free in the air, once, and quick about it ----
+YANK = P(spine=(-22, 0, 0), head=(-14, 0, 0), aL=(158, 30, 16, 0), aR=(164, 34, 10, 0), gL=(.6,), gR=(.8,), lL=(-22, 7, 44, 54, 5), lR=(-28, 7, 34, 56, 5))
+PIKE = P(spine=(52, 0, 0), head=(20, 0, 0), aL=(78, 24, 8, 0), aR=(78, 24, 8, 0), gL=(.2,), gR=(.2,), lL=(116, 5, 8, 60, 2), lR=(112, 5, 12, 60, 2))
+
+
+def Q(seconds, *keys, **whole):
+    assert all(v % 360 == 0 for v in whole.values())
+    return once(seconds, (0, YANK), *keys, (seconds, turned(READY, **whole)), rate=24)
+
+
+CLIPS["quick_back_tuck"] = Q(.82,
+    (.09, turned(P(WIDE, spine=(-8, 0, 0), head=(-20, 0, 0), aL=(140, 36, 20, 0), aR=(146, 36, 16, 0), lL=(48, 9, 84, 30, 6), lR=(40, 9, 90, 30, 6)), -34)),
+    (.2, turned(BALL, -126)), (.33, turned(P(BALL, spine=(42, 0, 0)), -240)),
+    (.45, turned(P(WIDE, spine=(14, 0, 0), aL=(88, 58, 24, 0), aR=(88, 58, 24, 0), lL=(76, 14, 72, 26, 7), lR=(58, 14, 62, 32, 7), **SPOT), -324)),
+    (.58, turned(P(WIDE, spine=(-14, 0, 0), aL=(122, 92, 8, 0), aR=(112, 98, 12, 0), lL=(30, 14, 56, 42, 7), lR=(-14, 13, 34, 54, 6)), -356)), pitch=-360)
+CLIPS["quick_back_split"] = Q(.86,                       # laid out, one leg thrown over after the other
+    (.09, turned(P(WIDE, spine=(-30, 0, 0), head=(-26, 0, 0), aL=(156, 56, 6, 0), aR=(156, 56, 6, 0), lL=(28, 7, 22, 58, 4), lR=(-34, 7, 22, 60, 5)), -28)),
+    (.22, turned(P(WIDE, spine=(-28, 0, 0), head=(-26, 0, 0), aL=(120, 90, 4, 0), aR=(120, 90, 4, 0), lL=(82, 8, 6, 62, 5), lR=(-42, 8, 8, 62, 5)), -122)),
+    (.35, turned(P(WIDE, spine=(-20, 0, 0), head=(-20, 0, 0), aL=(96, 96, 4, 0), aR=(96, 96, 4, 0), lL=(44, 9, 8, 62, 5), lR=(-36, 9, 14, 62, 5)), -234)),
+    (.48, turned(P(WIDE, spine=(-6, 0, 0), aL=(88, 92, 12, 0), aR=(88, 92, 12, 0), lL=(6, 10, 30, 56, 5), lR=(18, 10, 40, 50, 5), **SPOT), -320)),
+    (.62, turned(P(WIDE, spine=(-12, 8, 0), aL=(128, 80, 10, 0), aR=(94, 106, 16, 0), lL=(-16, 11, 32, 54, 5), lR=(48, 12, 72, 32, 5)), -356)), pitch=-360)
+CLIPS["quick_back_twist"] = Q(.9,                        # one flip with one twist, tight and long
+    (.1, turned(P(WIDE, spine=(-24, 22, 0), head=(-14, 20, 0), aL=(128, 84, 16, 0), aR=(148, 10, 24, 0), lL=(-18, 7, 26, 58, 4), lR=(14, 7, 34, 52, 4)), -30, 22)),
+    (.24, turned(P(WIDE, spine=(-8, 10, 0), head=(-6, 14, 0), **FOLDED, **LINE), -128, 130)),
+    (.38, turned(P(WIDE, spine=(-4, 8, 0), head=(-4, 10, 0), **FOLDED, **LINE), -228, 268)),
+    (.52, turned(P(WIDE, spine=(8, 0, 0), aL=(92, 100, 12, 0), aR=(92, 100, 12, 0), lL=(40, 18, 58, 36, 6), lR=(28, 18, 50, 40, 6), **SPOT), -320, 346)),
+    (.66, turned(P(WIDE, spine=(-10, 6, 0), aL=(134, 74, 8, 0), aR=(84, 116, 18, 0), lL=(50, 12, 78, 30, 5), lR=(-16, 12, 32, 54, 5)), -356, 359)), pitch=-360, yaw=360)
+CLIPS["quick_front_pike"] = Q(.84,                       # folds at the hips over straight legs, then opens
+    (.09, turned(P(WIDE, spine=(20, 0, 0), head=(16, 0, 0), aL=(152, 40, 14, 0), aR=(152, 40, 14, 0), lL=(6, 6, 28, 58, 4), lR=(0, 6, 28, 58, 4)), 28)),
+    (.21, turned(P(PIKE, aL=(116, 30, 14, 0), aR=(116, 30, 14, 0)), 116)), (.34, turned(P(PIKE, spine=(50, 0, 0)), 230)),
+    (.47, turned(P(WIDE, spine=(12, 0, 0), aL=(108, 80, 14, 0), aR=(108, 80, 14, 0), lL=(48, 12, 50, 44, 6), lR=(36, 12, 44, 48, 6)), 322)),
+    (.6, turned(P(WIDE, spine=(-16, 0, 0), aL=(118, 96, 8, 0), aR=(126, 88, 8, 0), lL=(-10, 13, 40, 54, 6), lR=(34, 13, 66, 38, 6)), 356)), pitch=360)
+CLIPS["quick_side_tuck"] = Q(.82,                        # over the right shoulder, one knee held, the other leg out
+    (.09, turned(P(WIDE, spine=(4, 0, 24), head=(0, 0, 14), aL=(162, 42, 12, 0), aR=(112, 54, 44, 0), lL=(-4, 20, 34, 56, 8), lR=(36, 11, 72, 36, 7)), roll=28)),
+    (.21, turned(P(WIDE, spine=(24, 0, 16), head=(4, 0, 10), aL=(140, 70, 8, 0), aR=(70, 18, 56, 0), gR=(.8,), lL=(26, 40, 10, 62, 12), lR=(100, 12, 126, 10, 10)), roll=118)),
+    (.34, turned(P(WIDE, spine=(24, 0, 10), head=(4, 0, 6), aL=(106, 96, 6, 0), aR=(62, 12, 56, 0), gR=(.8,), lL=(40, 38, 14, 60, 12), lR=(106, 12, 130, 8, 10)), roll=234)),
+    (.46, turned(P(WIDE, spine=(6, 0, -8), aL=(96, 96, 10, 0), aR=(92, 72, 26, 0), lL=(26, 22, 34, 50, 8), lR=(62, 14, 78, 28, 7), **SPOT), roll=324)),
+    (.58, turned(P(WIDE, spine=(-12, 6, 0), aL=(108, 104, 10, 0), aR=(130, 76, 10, 0), lL=(-14, 14, 32, 54, 6), lR=(36, 13, 62, 38, 6)), roll=356)), roll=360)
+CLIPS["quick_screw"] = Q(.88,                            # thrown out flat ahead, once around like a screw, feet down again
+    (.1, turned(P(WIDE, spine=(-16, -12, 0), head=(-24, 0, 0), aL=(150, 44, 8, 0), aR=(168, 32, 4, 0), **LINE), 50, 0, 16)),
+    (.24, turned(P(WIDE, spine=(-14, 6, 0), head=(-26, 0, 0), aL=(48, 22, 92, 0), aR=(164, 34, 8, 0), gL=(.7,), **LINE), 78, 0, 128)),
+    (.38, turned(P(WIDE, spine=(-14, 6, 0), head=(-26, 0, 0), aL=(48, 24, 90, 0), aR=(156, 40, 14, 0), gL=(.7,), lL=(-10, 6, 20, 60, 2), lR=(-4, 6, 30, 58, 2)), 72, 0, 252)),
+    (.52, turned(P(WIDE, spine=(-8, 0, 0), head=(-12, 0, 0), aL=(98, 88, 12, 0), aR=(118, 78, 14, 0), lL=(20, 15, 50, 46, 6), lR=(-8, 15, 36, 52, 6)), 34, 0, 336)),
+    (.66, turned(P(WIDE, spine=(-10, 6, 0), aL=(112, 92, 12, 0), aR=(96, 100, 18, 0), lL=(42, 13, 70, 34, 6), lR=(-12, 12, 34, 54, 5)), 8, 0, 358)), roll=360)
+
 for name, look in dict(
     hang_arch_kick="chest out, one long line at the bottom, then both legs kick up in front",
     hang_air_run="long running strides through the air, the free arm against the leg",
@@ -381,7 +427,13 @@ for name, look in dict(
     wall_kick_off="wound up with the back to a wall, one long push, and open",
     line_haul_up="both hands haul down on the line and the knees shoot up",
     slide_low="on one hip, a leg ahead, the other folded, a hand trailing",
-    run_brake="heels in, leaning back, and upright again").items():
+    run_brake="heels in, leaning back, and upright again",
+    quick_back_tuck="a pull on the arms, one tight back flip, and open",
+    quick_back_split="a back flip laid out long, one leg thrown over after the other",
+    quick_back_twist="one back flip with one twist, arms crossed over the chest",
+    quick_front_pike="one front flip folded over straight legs",
+    quick_side_tuck="a sideways turn over the right shoulder, one knee held, one leg out",
+    quick_screw="thrown out flat, once around the long axis, feet down again").items():
     CLIPS[name].look = look
     if name.startswith(("reach", "push")) or CLIPS[name].kind == "sweep":
         CLIPS[name].holds = 2 if name.endswith("_both") else 1

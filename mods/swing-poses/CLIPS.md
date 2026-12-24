@@ -61,6 +61,12 @@ and `sp_layer_t.mirrored` change left and right over, so every one-handed clip a
 | `line_haul_up` | 0.75 s | one-shot | - | both hands haul down on the line and the knees shoot up |
 | `slide_low` | 1.3 s | loop | - | on one hip, a leg ahead, the other folded, a hand trailing |
 | `run_brake` | 0.5 s | one-shot | - | heels in, leaning back, and upright again |
+| `quick_back_tuck` | 0.82 s | one-shot | - | a pull on the arms, one tight back flip, and open |
+| `quick_back_split` | 0.86 s | one-shot | - | a back flip laid out long, one leg thrown over after the other |
+| `quick_back_twist` | 0.9 s | one-shot | - | one back flip with one twist, arms crossed over the chest |
+| `quick_front_pike` | 0.84 s | one-shot | - | one front flip folded over straight legs |
+| `quick_side_tuck` | 0.82 s | one-shot | - | a sideways turn over the right shoulder, one knee held, one leg out |
+| `quick_screw` | 0.88 s | one-shot | - | thrown out flat, once around the long axis, feet down again |
 <!-- table -->
 
 The three landings carry their own height: with the hips' rest place given as usual, the lowest point of the body is on the ground.
@@ -79,6 +85,12 @@ In `land_roll` that is the back; something worn on the back dips a few centimete
 
 ![tricks 1](sheets/tricks_1.png)
 ![tricks 2](sheets/tricks_2.png)
+
+## Free in the air, once, and quick
+
+The turn is over after about half a second, so they fit between two short swings.
+
+![quick tricks](sheets/tricks_quick.png)
 
 ## Free in the air, for as long as it takes
 

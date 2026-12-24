@@ -70,6 +70,10 @@ typedef struct ra_state {
     uint32_t   seed;
     float      dangle, pace;
     int        far_end;        /* This arc has been to its front end */
+    int        flip, last_way; /* The flip being shown, -1 = none, and which way the last one went */
+    int        soon;           /* A flip follows this push off the ground or a wall */
+    int        upending;       /* Caught a line in the middle of a flip: it is finished first */
+    int        wanted;         /* The line button at the last frame */
     ra_step_limb_t limb[4];    /* Left and right hand, left and right foot */
     float      wall_n[3], wall_d, flat_n;
     int        skid;
