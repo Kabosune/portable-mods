@@ -58,6 +58,7 @@ void GearMode::enter(PhysicsWorld& phys) {
     active = true;
     top_speed_seen = 0.0f;
     caught = 0;
+    both_was_ = hook_was_[0] = hook_was_[1] = true; // Whatever was held before is not a press here
     respawn(phys);
 }
 
@@ -67,7 +68,11 @@ void GearMode::respawn(PhysicsWorld& phys) {
     mg_state_init(&state);
     feet     = c.feet_pos;
     on_floor = c.on_ground;
-    reel_was_ = gas_was_ = both_was_ = hook_was_[0] = hook_was_[1] = false;
+    reel_was_ = gas_was_ = false;
+    if (params.rehook) both_was_ = hook_was_[0] = hook_was_[1] = false;
+    state.both_was         = both_was_; // Otherwise a button held through this has to be pressed anew
+    state.hook[0].was_held = hook_was_[0];
+    state.hook[1].was_held = hook_was_[1];
     wall_lost_ = trail_ = {};
     view_speed_ = 0.0f;
     arm_ = 1.0f;
@@ -81,7 +86,7 @@ void GearMode::say(const char* text) {
     note_timer = 1.2f;
 }
 
-// Around the town, with both hooks held: as simple as a player can be
+// Around the town, with both hooks held and pressed again when a cable has ended: as simple as a player can be
 void GearMode::bot(GearFrameInput& in, float dt, float& cam_yaw_rad, float& cam_pitch_rad) {
     static constexpr float kCourse[8][2] = {{0, 200}, {-90, 270}, {-196, 180}, {-196, -160}, {-90, -270}, {90, -270}, {190, -120}, {60, 0}};
     const float dx = kGearTown.x + kCourse[bot_goal_][0] - feet.x, dy = kGearTown.y + kCourse[bot_goal_][1] - feet.y;
@@ -92,7 +97,8 @@ void GearMode::bot(GearFrameInput& in, float dt, float& cam_yaw_rad, float& cam_
     cam_pitch_rad += (pitch - cam_pitch_rad) * std::min(1.0f, 3.0f * dt);
     in = {};
     in.move_y = 1.0f;
-    in.hook[0] = in.hook[1] = in.reel_held = true;
+    in.reel_held = true;
+    for (int k = 0; k < 2; ++k) in.hook[k] = state.hook[k].wants || !hook_was_[k];
     in.gas_held = state.hook[0].phase != MG_HOOK_ATTACHED && state.hook[1].phase != MG_HOOK_ATTACHED;
     in.jump_pressed = on_floor;
 }
@@ -144,6 +150,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         in.both_pressed = use.both && !both_was_ && i == 0;
         in.auto_hooks   = auto_hooks;
         in.auto_look    = auto_look;
+        in.hook_steer   = hook_steer;
         in.reel_held    = use.reel_held;
         in.gas_held     = use.gas_held;
         in.gas_pressed  = use.gas_held && !gas_was_ && i == 0;

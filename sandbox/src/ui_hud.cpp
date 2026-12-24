@@ -4337,7 +4337,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 if (ImGui::Button("Restart (R)##gear")) app.reset_player();
             }
-            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, F or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. Let go to fly on with the speed you have.");
+            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, F or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. Let go to fly on with the speed you have, and press again for the next hook.");
             ImGui::Checkbox("Automatic hooks (G, D-pad Right)##gear", &gear.auto_hooks);
             ImGui::SameLine();
             draw_help_marker("The hooks fire, reel and let go by themselves, with any preset. You steer, jump and use gas. Jump while moving to start; let go of the stick to stop.");
@@ -4346,6 +4346,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 draw_help_marker("Look up to climb and down to come lower. Small looks change nothing. 0 is off.");
             }
+            ImGui::SliderFloat("Hook steers momentum##gear", &gear.hook_steer, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SameLine();
+            draw_help_marker("Each hook that catches bends your flight toward where you look and steer. It turns your speed and never adds any. Works with every preset. 0 is off.");
             if (ImGui::BeginCombo("Preset##gear", mg_preset_name(gear.preset))) {
                 for (int i = 0; i < MG_PRESET_COUNT; ++i) {
                     const auto id = static_cast<mg_preset_id_t>(i);

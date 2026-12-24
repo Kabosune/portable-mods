@@ -1089,6 +1089,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gear_touch_easy = gear.touch_easy;
     s.gear_auto       = gear.auto_hooks;
     s.gear_auto_look  = gear.auto_look;
+    s.gear_hook_steer = gear.hook_steer;
     s.gear_anim       = static_cast<int>(gear.style);
     s.gear_fx_camera  = gear.fx.camera_strength;
     s.gear_fx_wind    = gear.fx.wind_lines;
@@ -1337,6 +1338,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gear.touch_easy   = s.gear_touch_easy;
     gear.auto_hooks   = s.gear_auto;
     gear.auto_look    = s.gear_auto_look;
+    gear.hook_steer   = s.gear_hook_steer;
     gear.style              = static_cast<ga_style_t>(std::clamp(s.gear_anim, 0, 2));
     gear.fx.camera_strength = s.gear_fx_camera;
     gear.fx.wind_lines      = s.gear_fx_wind;
@@ -3524,9 +3526,11 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         gin.move_y       = in.move_forward;
         gin.hook[0]      = in.fire_held || key(SDL_SCANCODE_Q);
         gin.hook[1]      = in.ads_held || in.touch_ads_held || key(SDL_SCANCODE_E);
-        if (in.left_trigger > 0.35f || in.right_trigger > 0.45f) { // On a pad left is left: LT also counts as ads, RT as fire
-            gin.hook[0] = in.left_trigger > 0.35f;
-            gin.hook[1] = in.right_trigger > 0.45f;
+        gear.trigger[0] = in.left_trigger > (gear.trigger[0] ? 0.28f : 0.35f);
+        gear.trigger[1] = in.right_trigger > (gear.trigger[1] ? 0.36f : 0.45f);
+        if (gear.trigger[0] || gear.trigger[1]) { // On a pad left is left: LT also counts as ads, RT as fire
+            gin.hook[0] = gear.trigger[0];
+            gin.hook[1] = gear.trigger[1];
         }
         gin.both         = key(SDL_SCANCODE_F) || in.gp_north || (allow_touch_gameplay && touch_out.hooks_both_held) ||
                            (routing.allow_kbm && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MMASK) != 0);
