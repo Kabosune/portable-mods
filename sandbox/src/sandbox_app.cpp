@@ -23,6 +23,7 @@ void SDLCALL SandboxApp::weapon_audio_callback(void* userdata, SDL_AudioStream* 
     pcm.resize(static_cast<size_t>(frames) * WeaponAudioSynth::kChannels);
     app->weapon_audio.render_stereo(pcm.data(), frames);
     app->rope.fx.sound.mix(pcm.data(), frames, WeaponAudioSynth::kSampleRate);
+    app->movement.audio.mix(pcm.data(), frames, WeaponAudioSynth::kSampleRate);
     SDL_PutAudioStreamData(stream, pcm.data(), frames * WeaponAudioSynth::kChannels * static_cast<int>(sizeof(float)));
 }
 
@@ -159,7 +160,13 @@ void SandboxApp::shutdown() {
     input.shutdown();
 }
 
+void SandboxApp::set_movement_muted(bool muted) {
+    movement.audio.set_muted(muted);
+    rope.fx.sound.set_muted(muted);
+}
+
 void SandboxApp::reset_apex_subsystems() {
+    movement.reset();
     apex_traversal.reset();
     last_traversal_result = {};
     gr_state_init(&gr_state, &active_gr_params());
@@ -861,6 +868,7 @@ void SandboxApp::set_audio_paused(bool paused) {
     if (weapon_audio_stream) {
         if (paused) {
             SDL_PauseAudioStreamDevice(weapon_audio_stream);
+            movement.audio.silence(); // Nothing left over plays on return
         } else {
             SDL_ResumeAudioStreamDevice(weapon_audio_stream);
         }
@@ -930,6 +938,8 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gun_audio_volume         = weapon_audio.volume();
     s.gun_audio_muted          = weapon_audio.muted();
     s.hit_confirm_sound        = weapon_audio.hit_confirm_enabled();
+    s.movement_volume          = movement.audio.volume();
+    s.movement_muted           = movement.audio.muted();
     s.hip_fire_spread          = hip_fire_spread;
     s.weapon_recoil_enabled    = weapon_recoil_enabled;
     s.fullscreen               = fullscreen;
@@ -1151,6 +1161,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     weapon_audio.set_volume(s.gun_audio_volume);
     weapon_audio.set_muted(s.gun_audio_muted);
     weapon_audio.set_hit_confirm_enabled(s.hit_confirm_sound);
+    movement.audio.set_volume(s.movement_volume);
+    set_movement_muted(s.movement_muted);
     hip_fire_spread       = s.hip_fire_spread;
     weapon_recoil_enabled = s.weapon_recoil_enabled;
     if (!weapon_recoil_enabled) {
@@ -1717,7 +1729,49 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
 // Grapple direction away from a wall (cosine) that ends a wall run. Tuned.
 constexpr float kReelLeaveWallDot = 0.15f;
 
+void SandboxApp::step_movement_sounds(float dt_sec, bool audible) {
+    const qm_state_t& q = qm_state;
+    const bool ran = qm_stepped_; // Otherwise a grapple swing or a climb moved the player
+    MoveSoundInput m{};
+    m.dt        = dt_sec;
+    m.on_ground = player_char.on_ground;
+    m.speed     = q.horiz_speed * std::clamp(qm_speed_scale, 0.25f, 3.0f);
+    m.vel_z     = q.vel[2];
+    if (ran) {
+        m.jumped           = q.jumped != 0;
+        m.air_jumped       = q.air_jumped != 0;
+        m.slide_jumped     = q.slide_jumped != 0;
+        m.wall_jumped      = q.wall_jumped != 0 || q.wall_bounced != 0;
+        m.boosted          = q.dash_jumped != 0;
+        m.dashed           = q.dashed != 0;
+        m.tap_strafed      = q.tap_strafed != 0;
+        m.wall_run_started = q.wall_run_started != 0;
+        m.wall_running     = q.wall_running != 0;
+        m.sliding          = q.sliding != 0;
+        // The wall is opposite its normal; camera right is (cos, sin) of the yaw
+        if (q.wall_running) m.wall_pan = -(q.wall_normal[0] * std::cos(cam_yaw_rad) + q.wall_normal[1] * std::sin(cam_yaw_rad));
+    }
+    m.climbing = apex_traversal.is_climbing();
+    m.mantling = apex_traversal.is_mantling();
+    const TraversalTechnique technique = last_traversal_result.technique;
+    if (active_traversal_cfg().enabled || apex_traversal.is_active()) {
+        m.boosted |= technique == TraversalTechnique::Superglide || technique == TraversalTechnique::LedgeBoost ||
+                     technique == TraversalTechnique::MantleJump;
+    }
+    if (grapple_active()) {
+        m.grapple_fired    = gr_state.just_fired != 0;
+        m.grapple_attached = gr_state.just_attached != 0;
+        m.grapple_released = gr_state.just_detached != 0;
+        m.grapple_shooting = gr_state.phase == GR_SHOOTING;
+        m.grapple_pulling  = gr_is_attached(&gr_state) != 0;
+        m.rope_length      = gr_state.live_rope_len_m;
+        m.boosted         |= gr_state.grapple_jumped != 0;
+    }
+    movement.step(m, audible);
+}
+
 void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec) {
+    qm_stepped_ = false;
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     const bool sprint_held = in.sprint_held ||
         (input.bindings.auto_sprint_apex && (apex_preset_active() || pilot_preset_active()) &&
@@ -1855,11 +1909,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         if (gr_state.request_lurch_window != 0 && qm_params.tap_strafe_enabled != 0) {
             qm_state.tap_strafe_timer = qm_params.tap_strafe_window_sec;
         }
-        if (gr_state.just_fired) {
-            weapon_audio.trigger_bolt_mech(1);
-        }
         if (gr_state.just_attached) {
-            weapon_audio.trigger_bolt_ready();
             if (gr_state.last_jump_grade == GR_JUMP_EARLY) {
                 char msg[64];
                 std::snprintf(msg, sizeof(msg), "GRAPPLE JUMP EARLY (%+.0f ms)", gr_state.last_jump_delta_ms);
@@ -1867,7 +1917,6 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             }
         }
         if (gr_state.grapple_jumped) {
-            weapon_audio.trigger_hit_confirm();
             char det[48];
             std::snprintf(det, sizeof(det), "%.1f m/s", qm_horiz_speed(gr_state.vel) * sc);
             push_technique_toast("GRAPPLE JUMP", det, 0xFF60F0B8u);
@@ -1972,17 +2021,14 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         prev_tr_mantling = now_mantle;
 
         if (tr_res.technique == TraversalTechnique::Superglide) {
-            weapon_audio.trigger_headshot_confirm();
             char det[48];
             std::snprintf(det, sizeof(det), "%.1f m/s", tr_res.launch_speed_mps * sc);
             push_technique_toast("SUPERGLIDE", det, 0xFFFFD84Cu);
         } else if (tr_res.technique == TraversalTechnique::LedgeBoost) {
-            weapon_audio.trigger_hit_confirm();
             char det[48];
             std::snprintf(det, sizeof(det), "%.1f m/s", tr_res.launch_speed_mps * sc);
             push_technique_toast("LEDGE BOOST", det, 0xFF66F08Cu);
         } else if (tr_res.technique == TraversalTechnique::MantleJump) {
-            weapon_audio.trigger_hit_confirm();
             char det[48];
             std::snprintf(det, sizeof(det), "%.1f m/s", tr_res.launch_speed_mps * sc);
             push_technique_toast("MANTLE JUMP", det, 0xFFD47AFFu);
@@ -2038,6 +2084,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             qin.wall_probe_ctx  = &physics;
             qin.move_press      = -1;
             qm_step(&qm_params, &qin, &qm_state, &qm_state);
+            qm_stepped_ = true;
 
             const Vec3 desired_vel = {qm_state.vel[0] * sc, qm_state.vel[1] * sc, qm_state.vel[2]};
             player_char = physics.step_character(desired_vel, dt_sec, in.crouch_held, true, true);
@@ -2126,6 +2173,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         qin.leave_wall = 1; // or the wall run would eat the hop that carries the player over the edge
     }
     qm_step(reeling ? &reel_params : &qm_params, &qin, &qm_state, &qm_state);
+    qm_stepped_ = true;
 
     // Apply optional adapter-level speed_scale without mutating qm_params presets
     const Vec3 desired_vel = {
@@ -2608,6 +2656,7 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                           player_char.on_ground, dev);
                 if (dev.respawn_player) {
                     physics.teleport_player(dev.respawn_pos);
+                    movement.reset();
                     touch.clear_crouch_toggle();
                     player_char = physics.query_character_state();
                     qm_state_init(&qm_state, &qm_params);
@@ -3394,6 +3443,9 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         pogo.retry_down = retry;
         int previous = pogo.pogo_total;
         pogo.step(physics, pin, dt);
+        movement.pogo(pogo.sound_events, pogo.sound_land, (kbm || gp || allow_touch_gameplay) && window_focused);
+        pogo.sound_events = 0;
+        pogo.sound_land   = 0.0f;
         if (pogo.tower.active && previous != pogo.pogo_total) {
             constexpr float notes[] = {.25f,.281f,.315f,.375f,.42f,.5f,.562f,.63f};
             weapon_audio.trigger_headshot_confirm(notes[std::clamp(pogo.tower.streak-1,0,7)]);
@@ -3516,6 +3568,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                     sub_in.boost_pressed = false;
                 }
                 step_fps_physics(sub_in, sub, fixed_dt);
+                step_movement_sounds(fixed_dt, active_fps && window_focused);
                 sim_accumulator = std::max(0.0, sim_accumulator - fixed_dt_d);
             }
             if (stepped && (touch_crouch_release || apex_traversal.is_active())) {
@@ -3561,6 +3614,10 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         edge_latch.clear();
         step_range_sim(dt, in, touch_look_dx, touch_look_dy, false);
     }
+
+    // Movement loops run only while the player is really playing the normal mode
+    movement.frame(dt, !pogo.active && !rope.active && !fpv_mode && window_focused &&
+                           (routing.allow_kbm || routing.allow_gamepad));
 
     // 5. Rebuild range render geometry from post-shot Frame N+1 state (broken discs disappear & shards spawn same frame)
     rebuild_range_render_items(drill_was_active);

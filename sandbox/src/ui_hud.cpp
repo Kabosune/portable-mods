@@ -3273,6 +3273,14 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 app.weapon_audio.set_hit_confirm_enabled(hit_snd);
             }
 
+            ImGui::SeparatorText("Movement Sounds");
+            float move_vol = app.movement.audio.volume();
+            if (ImGui::SliderFloat("Movement Volume", &move_vol, 0.0f, 1.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
+                app.movement.audio.set_volume(move_vol);
+            }
+            bool move_muted = app.movement.audio.muted();
+            if (ImGui::Checkbox("Mute Movement Sounds", &move_muted)) app.set_movement_muted(move_muted);
+
             // --- Reticle Settings ---
             if (ImGui::CollapsingHeader("Reticle Settings", ImGuiTreeNodeFlags_DefaultOpen)) {
                 auto& rc = app.reticle;

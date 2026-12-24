@@ -41,6 +41,11 @@ float RopeSound::volume() const {
     return volume_;
 }
 
+void RopeSound::set_muted(bool m) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    muted_ = m;
+}
+
 void RopeSound::set_air(float wind, float scrape) {
     std::lock_guard<std::mutex> lock(mutex_);
     wind_goal_   = std::isfinite(wind) ? std::clamp(wind, 0.0f, 1.0f) : 0.0f;
@@ -75,6 +80,7 @@ void RopeSound::mix(float* out, int frames, int rate) {
     if (!out || frames <= 0 || rate <= 0) return;
     std::lock_guard<std::mutex> lock(mutex_);
     const float dt = 1.0f / static_cast<float>(rate);
+    const float gain = muted_ ? 0.0f : volume_;
     auto lowpass = [dt](float hz) { return 1.0f - std::exp(-2.0f * kPi * hz * dt); };
     for (int i = 0; i < frames; ++i) {
         fresh_ -= dt;
@@ -105,8 +111,8 @@ void RopeSound::mix(float* out, int frames, int rate) {
             scrape_slow_ += (scrape_low_ - scrape_slow_) * lowpass(300.0f);
             mono += (scrape_low_ - scrape_slow_) * scrape_ * 0.35f;
         }
-        out[2 * i]     = std::clamp(out[2 * i] + (mono + left) * volume_, -1.0f, 1.0f);
-        out[2 * i + 1] = std::clamp(out[2 * i + 1] + (mono + right) * volume_, -1.0f, 1.0f);
+        out[2 * i]     = std::clamp(out[2 * i] + (mono + left) * gain, -1.0f, 1.0f);
+        out[2 * i + 1] = std::clamp(out[2 * i + 1] + (mono + right) * gain, -1.0f, 1.0f);
     }
 }
 

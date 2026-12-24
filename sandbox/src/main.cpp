@@ -1447,9 +1447,13 @@ int main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR)) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR)) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
+    }
+    // On its own: a machine or browser without audio still plays, only silently
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        SDL_Log("[sandbox] No audio (continuing silently): %s", SDL_GetError());
     }
 
 #if defined(__ANDROID__) || defined(SB_USE_GLES3)

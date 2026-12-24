@@ -315,6 +315,12 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ---
 
+## Movement Sounds
+
+Jumps, double jumps, wall runs, slides, landings, the grapple, mantles, boosts, dashes and Pogo Action moves have synthesized sounds (no audio files). `src/movement_audio.cpp` holds the recipes and the rules that read the solvers' state; the `mods/` cores know nothing about audio. **Movement Volume** and **Mute Movement Sounds** are in the `Sandbox` tab under *Movement Sounds* and are saved with the other settings. The mute also covers Rope Swing, which keeps its own volume slider in its tab. `movement_audio_test --report` prints peak, loudness, length and brightness of every sound for tuning.
+
+---
+
 ## Local Settings Persistence
 
 Click **Save Settings** in the `Sandbox` tab to write your local preferences (fullscreen, RPM, fire mode, gun audio volume/mute, hit-confirm sound, FOV, controller menu bypass, `weighty-aim` deadzones/curve, and active presets, and Aiming Range dummy/drill/weapon options) to `sandbox_settings.ini` beside the executable. With no saved settings, or after **Reset All Defaults**, the movement preset is Titanfall 2; a saved preset is always kept. The file is listed in `.gitignore` and auto-loads on interactive launch. The desktop sandbox launches in borderless desktop fullscreen by default (fresh install or no `fullscreen` key); toggling with `F11` / `Alt+Enter` / the checkbox immediately writes just `fullscreen=0|1` to the ini (other saved values untouched), so a player who switches to windowed stays windowed. **Gyro Mode** (`wa_gyro_mode`: Off / Always On / While Aiming; default **Always On**, so a controller with a gyro aims with it out of the box) and **Flick Stick** on/off (`wa_flick_enabled`) are remembered the same way: the moment the player changes them, just those keys (plus the last fullscreen choice) are rewritten. One-run CLI overrides such as `--windowed` or `--flick-stick` are never saved. Reset Gyro Tuning keeps the mode. The ini carries `settings_rev` (now 5): when an older file still holds a value that was a previous default it loads as the new default (rev 2: sniper damage 60 -> 75, Disc HP 50 -> 75; rev 3: disc size 0.30 -> 0.32 m, launch interval 1.2 -> 3.5 s per launcher, discs in flight 1 -> Auto; rev 4: disc size 0.32 -> 0.33 m; rev 5: shotgun 12 -> 16.8 per pellet); values the player changed, and anything saved at the current revision, are kept. The old `range_disc_alternate` key is ignored.

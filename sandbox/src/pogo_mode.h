@@ -88,6 +88,10 @@ public:
     std::string last_event;
     float       last_event_timer = 0.0f;
 
+    // Sounds: everything since the host last read and cleared it
+    uint32_t sound_events = 0;    // PA_EV_*; a held dive counts once
+    float    sound_land   = 0.0f; // Fastest landing (m/s)
+
     std::vector<PogoPost> posts;
 
     PogoMode() { set_preset(PA_PRESET_PROTOTYPE); }
@@ -132,6 +136,7 @@ private:
     uint32_t latch_released_  = 0;
     float    accum_           = 0.0f;
     bool     world_hit_window_ = false;
+    uint32_t prev_events_     = 0;
     bool     window_open_prev_ = false;
 
     void physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& in);
