@@ -12,7 +12,7 @@ Add only the layers you want. Each needs the core, and none needs another:
 
 | For | Compile |
 |---|---|
-| Poses | `anim/web_swing_anim.c`, `anim/wsa_clips_data.c` (166 KB of data) |
+| Poses | `anim/web_swing_anim.c`, `anim/wsa_motion.c`, `anim/wsa_clips_data.c` (166 KB of data), `anim/wsa_moves_data.c` (102 KB) |
 | Webs, dust, marker, sound volumes | `fx/web_swing_fx.c` |
 | Sounds | `fx/web_swing_sound.c` |
 
@@ -123,6 +123,9 @@ wsf_step(NULL, &in, &swing, &out, body.web_hand, &fx, &scene);
 - A rig with one spine bone takes Chest, one with three can put the middle one halfway between Spine and Chest. A rig without a Pelvis bone hangs its legs on the Hips and still uses the thighs' world rotations.
 - Fill `wsa_skeleton_t.offset` with your character's own bone lengths, or hands miss the web and feet the floor. Check `heel` and `toe` against the shoes, and `head_radius` against hair and hats.
 - `grip` goes from an open hand (0) to a fist (1). Roll your finger bones in with it.
+- Rigs with fingers can use `finger` instead of `grip`: for each finger, thumb first, how far it bends at the knuckle and in the joints after it, in radians. `spread` fans them out. Nothing breaks if you ignore both.
+- `load` is what the body feels, for a camera or a rope sound. `move_name` is what Full really plays; `clip_name` stays the clip of Web Shooters.
+- `style`: `WSA_FULL` is the default, `WSA_CLASSIC` shows only Web Shooters' own clips, `WSA_MINIMAL` is one calm pose, `WSA_OFF` leaves the player to the game. It may change at any time.
 - For `host`, do the same backwards: `rot` is each joint relative to its parent, starting from the T pose. With `NULL` the layer blends to a plain standing pose.
 - `upper` and `lower` say how much of the pose is the layer's. While both are 0 (`active` is 0), leave the game's pose alone.
 

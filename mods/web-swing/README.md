@@ -26,7 +26,7 @@ The rest is in layers you can leave out. They read the swing after each step and
 | Layer | Files | What it gives the host |
 |---|---|---|
 | Movement | `core/web_swing` | Everything above |
-| Animation | `anim/web_swing_anim`, `anim/wsa_clips_data.c` | A pose on a generic 20-joint humanoid: swings, tricks, landings, skids, hands on the web. Full, Minimal or Off |
+| Animation | `anim/web_swing_anim`, `anim/wsa_motion`, `anim/wsa_clips_data.c`, `anim/wsa_moves_data.c` | A pose on a generic 20-joint humanoid: swings, tricks, landings, skids, hands on the web, fingers. Full, Minimal, Classic or Off |
 | Effects | `fx/web_swing_fx` | Webs, threads on the wall, the web that was let go, dust, aim marker, cuffs, how loud each sound loop is |
 | Sound | `fx/web_swing_sound` | The sounds, worked out from noise and sines |
 
@@ -41,7 +41,7 @@ Every feature of Web Shooters, and where it is now.
 | Size of the world, range, strength, gravity, wait between webs | Core, `ws_params_t` |
 | Top speed, acceleration, air resistance, kept speed | Core, `ws_params_t`. New here, off by default |
 | Animations: 71 clips for one and two hands, throws, putting them on, 9 release tricks, falls, wall hits, skids; the calm pose | Animation layer |
-| Animations Full / Minimal / Off, softer releases, looks at the camera, hands on the web, feet on the floor | Animation layer |
+| Animations Full (now the new moves below; the original's is called Classic) / Minimal / Off, softer releases, looks at the camera, hands on the web, feet on the floor | Animation layer |
 | Wound web, slack, the loose web after a release, threads that stay on the wall for 4 s | Effects layer |
 | Aim marker, dust, cuffs on the wrists (off by default) | Effects layer; the host draws them |
 | Own sounds: shot, release, landing, hit, on / off, wind, rope, skid; volume | Sound layer |
@@ -98,13 +98,26 @@ The test page has three presets. Measured by `core/test_web_swing_speed.c`, with
 - With any speed setting on, webs reach farther the faster you are (up to twice as far), the launch over an edge keeps 70 % of your speed, and the swing camera widens a little more.
 - "No limit" still stops at 120 m/s. With everything at its most, the player gets there in seconds and stays there.
 
+## The moves of Full
+
+Classic shows the clips of Web Shooters as they are. Full puts 37 moves of its own above them, typed in as angles in `anim/tools/moves.py`, and works out the rest from the swing's state in `anim/wsa_motion.c`:
+
+- **Swings:** six ways to swing, never the same twice in a row, two more close to the ground, and hanging. The place on the arc drives them: caught, stretched, loaded at the bottom, kicked up, floating at the top.
+- **Throws:** five, with the whole body behind the arm.
+- **Tricks:** eleven, plus the original's. The choice depends on the arc and on the time until the ground, and none of the last three comes again.
+- **In the air:** rising, floating, falling, diving, and reaching for the ground just before it.
+- **Landings:** soft, hard, or a roll, by the speed.
+- **On top of all of them:** every joint follows on its own spring, the outer ones later. Limbs give way to load, wind and turning. The head looks at the anchor, then where the swing goes. Fingers point, open and close. Hands, knees and feet stay on the outside of a wall that was hit.
+
+Speeds go through curves that flatten out, so the poses also hold at the fast presets.
+
 ## What differs in the layers
 
 - **The body.** The poses are typed in as angles, and none of them came out of a game. They are baked on a skeleton made from common body proportions, not on Link's. So hands and feet end up in slightly other places, and in 13 clips on the ground the hips are up to 5 % of the hip height higher or lower.
-- **Turns** use exact sines instead of a quick approximation. Next to the original's player, on the same skeleton, joints are a few thousandths of a millimeter apart on average over 584,000 poses. The largest gap was 12 cm for 8 frames, once, after switching to Minimal.
+- **Turns** use exact sines instead of a quick approximation. Next to the original's player, on the same skeleton, joints are a few thousandths of a millimeter apart on average over 584,000 poses. This holds for Classic and Minimal. The largest gap is 2.4 cm, in the first five frames of putting the shooters on. An earlier gap of 12 cm, once after a switch to Minimal, came from rounding: 0.00000004 of a pose was left over and counted as a pose to fade from. Now less than 0.0001 counts as none.
 - **The shaking of a web** follows real time. The original counts 1/30 s per frame.
 - **Animation Off** shows the host's own animation. The web then starts beside the body, as in the original.
-- On the frame of a landing the knees can fold by up to 60 degrees at once, because the floor stops the feet. The original does the same.
+- On the frame of a landing the knees can fold by up to 60 degrees at once, because the floor stops the feet. The original does the same. Full spreads it over a few frames.
 
 ## Tests
 
@@ -122,11 +135,13 @@ The flights are scripted ones at 30, 60 and 120 fps, plus random ones through fi
 
 **Parity with the layers on.** `anim/test_parity_with_layers.c` is the same test with the animation and effects layers running after every step. The movement must stay bit for bit the same. So must the chosen clip with its place and fade, the loose web, the loop volumes, and the rays asked for on a release.
 
-**Layers and controller.** `anim/test_web_swing_anim.c`: usable numbers, no jumps at 30, 60 and 120 fps, bad delta times, hands towards the web, feet on the floor, changing the style in mid-air, bodies of 0.9 to 2.4 m. `fx/test_web_swing_fx.c`: webs, wall threads, dust, sounds. `web/test_pad.c`: dead zones, trigger, look speed at every frame rate, three button layouts, and a controller unplugged on a web.
+**Layers and controller.** `anim/test_web_swing_anim.c`: usable numbers, no jumps at 30, 60 and 120 fps, bad delta times, hands towards the web, feet on the floor, changing the style in mid-air, bodies of 0.9 to 2.4 m, and flights at up to 129 m/s in which nearly every move of Full comes up. `fx/test_web_swing_fx.c`: webs, wall threads, dust, sounds. `web/test_pad.c`: dead zones, trigger, look speed at every frame rate, three button layouts, and a controller unplugged on a web.
 
 **Connecting.** `python web/test_pads.py <built page>` runs the page in Edge or Firefox with simulated controllers: USB and Bluetooth reports of the four PlayStation pads, the same pad through WebHID and the Gamepad API at once, refused permission, unplugging on a web, coming back. It needs Playwright and is not part of `run-tests.ps1`.
 
-**By hand, when re-syncing.** `anim/tools/bake.py --check` compares the clips with the original's, and `anim/tools/compare_player.py` runs the original's animation code next to this one.
+**By hand, when re-syncing.** `anim/tools/bake.py --check` compares the clips with the original's, and `anim/tools/compare_player.py` runs the original's animation code next to this one, as Classic and Minimal.
+
+**By eye.** `python anim/tools/film.py <folder> [scene ...]` draws contact sheets of the test page's player without a browser: every swing, trick, landing and skid from several sides, and runs at the three speed presets. It needs gcc and Pillow.
 
 `test_web_swing 300 600` compares random flights 600 to 899, so a longer run can be split over several processes.
 

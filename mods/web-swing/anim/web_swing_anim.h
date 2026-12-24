@@ -36,8 +36,9 @@ typedef enum wsa_joint {
 
 typedef enum wsa_style {
     WSA_OFF     = 0, /* the host's own pose, untouched */
-    WSA_FULL    = 1, /* tricks and all */
-    WSA_MINIMAL = 2  /* one calm pose, one hand on the web */
+    WSA_FULL    = 1, /* everything: Web Shooters' clips, more moves, and weight (wsa_motion.c) */
+    WSA_MINIMAL = 2, /* one calm pose, one hand on the web */
+    WSA_CLASSIC = 3  /* Web Shooters' own animations, without what this module adds to them */
 } wsa_style_t;
 
 /* The proportions the poses are fitted to: lengths, so hands reach the web and feet the floor. */
@@ -60,7 +61,7 @@ typedef struct wsa_host_pose {
 
 typedef struct wsa_params {
     wsa_style_t style;           /* may change at any time */
-    int         look_at_camera;  /* now and then a look at whoever is watching (Full only) */
+    int         look_at_camera;  /* now and then a look at whoever is watching (Full and Classic) */
 } wsa_params_t;
 
 typedef struct wsa_input {
@@ -85,6 +86,11 @@ typedef struct wsa_output {
     float web_hand[2][3];            /* right, left: where a web leaves the hand */
     float eye_yaw, eye_up;           /* radians, left > 0: the eyes in the head, for models that have them */
     float upper, lower;              /* 0..1: how much of the pose is this layer's, above and below the waist */
+    float finger[2][5][2];           /* right, left; thumb to little finger: bend at the knuckle, and of the joints after it, radians. */
+    float spread[2];                 /* 0 fingers together, 1 splayed. For rigs with fingers; `grip` says the same in one number */
+    float load;                      /* what the body feels: 0 = standing, -1 = weightless, 1 = twice its weight. 0 but in Full */
+    const char* move_name;           /* what Full plays instead of the clip, "" = the clip itself */
+    /* the clip Web Shooters would play now, in every style */
     int         clip;                /* -1 = none */
     const char* clip_name;           /* "" = none */
     float clip_time, clip_phase, clip_blend;
@@ -120,11 +126,24 @@ typedef struct wsa_state {
         float upper, lower, tilt, reach[2], both, rest, dt;
         ws_vec3_t fwd, up, anchor, sway;
         wsa_quat_t lean;
-        float look[4], look_yaw, look_pitch, look_free, dip, floor, twist;
+        float look[4], look_yaw, look_pitch, look_free, dip, floor, twist, stretch;
         int calm;
         uint32_t number;
     } f;
     struct { wsa_quat_t was[6], now[6]; uint32_t number; int set; } arm;
+    /* Full's own (wsa_motion.c) */
+    struct {
+        int      on, set, known, held, ported, move, playing, last[3], swing, low, air;
+        uint32_t seed;
+        float    age, rate, blend, time, u, clock, rise, wind, load, load_v, side, side_v, brace, spin, wall, wall_v, wall_to, seen, seen_v, dip;
+        ws_vec3_t vel, felt, gaze;
+        wsa_quat_t root, q[WSA_JOINTS];
+        ws_vec3_t  w[WSA_JOINTS];
+        float    finger[2][5], finger_v[2][5], spread[2];
+        ws_vec3_t brick, brick_n; /* the wall it is at: a place on it and its normal */
+        float    at_wall;
+        struct { wsa_quat_t was[8], now[8]; uint32_t number; int set; } shown; /* neck, head and legs as they were shown */
+    } m;
 } wsa_state_t;
 
 void wsa_params_defaults(wsa_params_t* out_params); /* Full, with the looks at the camera */
