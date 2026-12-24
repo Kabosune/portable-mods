@@ -188,6 +188,7 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/trackpad-aim/core/trackpad_aim.c"
   "${MODS_DIR}/aim-analytics/core/aim_analytics.c"
   "${MODS_DIR}/pogo-action/core/pogo_action.c"
+  "${MODS_DIR}/parkour-gen/core/parkour_gen.c"
 )
 target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/quake-movement/core"
@@ -199,6 +200,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/zoom-sens/core"
   "${MODS_DIR}/aim-analytics/core"
   "${MODS_DIR}/pogo-action/core"
+  "${MODS_DIR}/parkour-gen/core"
 )
 if(NOT MSVC)
   target_compile_options(portable_mod_cores PRIVATE -Wall -Wextra)

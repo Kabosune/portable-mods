@@ -154,6 +154,20 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\pogo-action\core')
     },
     @{
+        Name    = 'test_parkour_gen' # two to three minutes: a bot plays the courses
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\parkour-gen\core\parkour_gen.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\grapple\core\grapple_physics.c'),
+            (Join-Path $RepoRoot 'mods\parkour-gen\core\test_parkour_gen.c')
+        )
+        Include = @(
+            (Join-Path $RepoRoot 'mods\parkour-gen\core'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core'),
+            (Join-Path $RepoRoot 'mods\grapple\core')
+        )
+    },
+    @{
         Name    = 'test_brush_stroke'
         Sources = @(
             (Join-Path $RepoRoot 'sandbox\src\brush_stroke.c'),

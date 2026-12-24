@@ -161,6 +161,7 @@ typedef struct Phrase {
     double recharge, need, charge, refill_wait, since_grapple;
     double run;              /* metres of ground before that take-off */
     int slid;                /* leaves the ground out of a slide */
+    double carry;            /* the most speed a player could still have from the pieces before */
 
     /* Flight between the last route piece and the next one, for the clearance check */
     V3 path[PATH_MAX_POINTS];
@@ -244,7 +245,13 @@ static void path_add(Phrase* p, V3 feet) {
 }
 
 /* Route bookkeeping when the planned point reaches a piece and later leaves it */
+/* Sliding on keeps most of the speed; after a hook let go early it can be anything up to the pull */
+static double carry_on(double carry, PkgMove move, double speed) {
+    return dmax(0.7 * carry, move == PKG_MOVE_GRAPPLE ? 16.0 : speed + 1.5);
+}
+
 static void arrive(Phrase* p, Draft* d, V3 in, V3 out) {
+    p->carry = carry_on(p->carry, d->move, d->speed);
     d->in = v3(quant(in.x), quant(in.y), quant(in.z));
     d->out = v3(quant(out.x), quant(out.y), quant(out.z));
     p->distance += flat_len(sub(d->in, p->pos));
@@ -547,7 +554,7 @@ static void ledge(Phrase* p, double gap, double rise, double len, double width) 
 
 static const double k_need[PKG_DIFFICULTY_COUNT] = { 2.0, 2.0, 1.5, 1.1 };   /* uses in hand before one is asked for */
 static const double k_rest_sec[PKG_DIFFICULTY_COUNT] = { 17.0, 15.0, 9.0, 7.0 }; /* and time since the last one */
-static const double k_reach[PKG_DIFFICULTY_COUNT] = { 0.66, 0.70, 0.78, 0.82 }; /* share of the hook's range */
+static const double k_reach[PKG_DIFFICULTY_COUNT] = { 0.86, 0.88, 0.90, 0.92 }; /* share of the hook's range */
 static const double k_target[PKG_DIFFICULTY_COUNT][2] = { { 2.0, 1.00 }, { 1.9, 1.00 }, { 0.9, 0.55 }, { 0.6, 0.40 } };
 
 static double need_now(const PkgConfig* c) { return dmin(k_need[c->difficulty], (double)c->grapple.uses); }
@@ -566,20 +573,38 @@ static int target(Phrase* p, V3 at, double yaw) {
     return i;
 }
 
+/* The shortest gap nobody can jump: slide speed at least, the best double jump, a mantle at the end, and a take-off
+ * from the corner nearest to a landing that lies round a bend. 0 when the rise alone is too much. */
+static double beyond_jump(const Phrase* p, double turn, double rise) {
+    const double most = longest(p->m, p->m->jump_speed, rise - p->m->mantle_height, 1, NULL);
+    if (most < 0.0) return 0.0;
+    const double corner = 0.5 * p->t.width * sin_det(turn < 0.0 ? -turn : turn);
+    return dmax(p->carry, p->m->slide_speed + 0.8) * most + p->m->hull_radius + corner + 0.8;
+}
+
 /* Hook a target that hangs over the front of the landing. Holding on drops the player onto it; letting go early
- * keeps the speed. `vel` and `vz` are the velocity the player leaves with. */
-static void grapple_to(Phrase* p, V3 vel, double vz, double turn, double gap, double rise, double len, double width, double need) {
-    const double lead = 0.35, over = dmin(3.0, 0.5 * len), high = 4.6;
+ * keeps the speed. `extra` is the gap beyond what can be jumped, `least` the smallest gap. */
+static void grapple_gap(Phrase* p, double turn, double least, double extra, double rise, double len, double width, double need) {
+    const double lead = 0.35, over = dmin(3.0, 0.5 * len);
     const double yaw = p->heading + turn;
-    const V3 f = fwd_of(yaw), from = p->pos;
+    const V3 f = fwd_of(yaw), from = p->pos, vel = scale(fwd_of(p->heading), p->speed);
+    const double vz = p->m->jump_speed;
+    const double reach = k_reach[p->diff] * p->g->range;
+    double gap = dmax(least, beyond_jump(p, turn, rise) + extra);
+    if ((gap + over) * (gap + over) + (rise + 3.0) * (rise + 3.0) > reach * reach) {
+        /* Too fast for any gap the hook could span: go up instead, higher than a double jump and a mantle */
+        rise = p->m->mantle_height + (p->m->jump_speed * p->m->jump_speed + p->m->air_jump_speed * p->m->air_jump_speed) /
+                                     (2.0 * p->m->gravity) + 0.4 + 0.3 * extra;
+        gap = 11.0 + extra;
+    }
     if (!spend(p, need)) p->ok = 0;
     V3 edge = add(from, scale(f, gap + EDGE_INSET));
     edge.z += rise;
     V3 hook = add(edge, scale(f, over));
-    hook.z += high;
+    hook.z += rise > 5.0 ? 5.6 : 4.6; /* the pull must clear the lip of a high landing */
     /* In range from the take-off itself, with room to spare */
     const V3 span = sub(hook, v3(from.x, from.y, from.z + 1.6));
-    if (dot(span, span) > k_reach[p->diff] * k_reach[p->diff] * (double)p->g->range * (double)p->g->range) p->ok = 0;
+    if (dot(span, span) > reach * reach) p->ok = 0;
 
     const int anchor = target(p, hook, yaw);
     const double hook_time = lead + sqrt(dot(span, span)) / p->g->hook_speed + p->g->pull_delay;
@@ -599,9 +624,6 @@ static void grapple_to(Phrase* p, V3 vel, double vz, double turn, double gap, do
     arrive(p, d, add(edge, scale(f, over)), add(edge, scale(f, dmax(len - EDGE_INSET, over))));
     p->d[anchor].in = p->d[anchor].out = d->in;
     p->d[anchor].dist = d->dist;
-}
-static void grapple_gap(Phrase* p, double turn, double gap, double rise, double len, double width, double need) {
-    grapple_to(p, scale(fwd_of(p->heading), p->speed), launch_of(p), turn, gap, rise, len, width, need);
 }
 
 /* A wall beside the last gap: never needed, just there to be tried */
@@ -641,7 +663,9 @@ static int inward(Phrase* p) { /* wall side that bends the route back towards +Y
 static double turn_some(Phrase* p) { return pick_turn(p, rrange(&p->rng, 0.35, 1.0) * p->t.turn); }
 
 static void runway(Phrase* p, double len) { /* a platform long enough to start a slide */
-    hop(p, PKG_PLATFORM, 0.9 * p->t.jump, pick_step(p, 0.8, 0.4), 0, turn_some(p),
+    const double dz = pick_step(p, 0.8, 0.4);
+    const double turn = turn_some(p);
+    hop(p, PKG_PLATFORM, 0.9 * p->t.jump, dz, 0, turn,
         p->speed * 0.55 + len, 1.15 * p->t.width);
 }
 
@@ -649,9 +673,14 @@ static void draft_phrase(Phrase* p, PhraseId id, PkgDifficulty diff) {
     Rng* r = &p->rng;
     const Tune* t = &p->t;
     const int hard = p->hard, expert = diff == PKG_HARD;
+    /* One random draw per statement: C leaves the order of draws inside a call to the compiler */
+    double a, b, c, dz, turn;
+    int side;
     switch (id) {
     case PH_REST:
-        hop(p, PKG_PLATFORM, 0.75 * t->jump, pick_step(p, 0.7, 0.3), 0, 0.6 * turn_some(p), t->rest_len, t->rest_width);
+        dz = pick_step(p, 0.7, 0.3);
+        turn = turn_some(p);
+        hop(p, PKG_PLATFORM, 0.75 * t->jump, dz, 0, 0.6 * turn, t->rest_len, t->rest_width);
         ground(p, 0);
         break;
     case PH_HOPS: { /* level jumps that wind gently; sometimes with a wall to try */
@@ -660,7 +689,10 @@ static void draft_phrase(Phrase* p, PhraseId id, PkgDifficulty diff) {
         for (int i = 0; i < k; ++i) {
             const V3 from = p->pos;
             const double yaw = p->heading;
-            hop(p, PKG_PLATFORM, t->jump * rrange(r, 0.85, 1.0), pick_step(p, 0.6, 0.35), 0, turn_some(p), t->len, t->width);
+            a = rrange(r, 0.85, 1.0);
+            dz = pick_step(p, 0.6, 0.35);
+            turn = turn_some(p);
+            hop(p, PKG_PLATFORM, t->jump * a, dz, 0, turn, t->len, t->width);
             ground(p, 0);
             if (i == extra) extra_wall(p, from, yaw, dmax(t->width, 6.0) + 1.4);
         }
@@ -668,8 +700,8 @@ static void draft_phrase(Phrase* p, PhraseId id, PkgDifficulty diff) {
     }
     case PH_STEPS: { /* a staircase, up or down */
         const int k = rint_in(r, 3, 4);
-        const double dz = pick_step(p, 1.0, 1.0) > 0.0 ? rrange(r, 0.4, 0.75) : -rrange(r, 0.6, 1.1);
-        const double turn = 0.5 * turn_some(p);
+        dz = pick_step(p, 1.0, 1.0) > 0.0 ? rrange(r, 0.4, 0.75) : -rrange(r, 0.6, 1.1);
+        turn = 0.5 * turn_some(p);
         for (int i = 0; i < k; ++i) {
             hop(p, PKG_PLATFORM, t->jump * 0.9, dz, 0, turn, 0.85 * t->len, t->width);
             ground(p, 0);
@@ -677,107 +709,164 @@ static void draft_phrase(Phrase* p, PhraseId id, PkgDifficulty diff) {
         break;
     }
     case PH_DOUBLE:
-        hop(p, PKG_PLATFORM, t->dbl, pick_step(p, 0.8, 0.8), 1, turn_some(p), t->len, t->width);
+        dz = pick_step(p, 0.8, 0.8);
+        turn = turn_some(p);
+        hop(p, PKG_PLATFORM, t->dbl, dz, 1, turn, t->len, t->width);
         ground(p, 0);
         if (hard) {
-            hop(p, PKG_PLATFORM, t->dbl, rrange(r, 1.0, 1.8), 1, turn_some(p), t->len, t->width);
+            a = rrange(r, 1.0, 1.8);
+            turn = turn_some(p);
+            hop(p, PKG_PLATFORM, t->dbl, a, 1, turn, t->len, t->width);
             ground(p, 0);
         }
         break;
     case PH_SLIDE:
         runway(p, 5.4);
         ground(p, 1);
-        hop(p, PKG_PLATFORM, hard ? t->slide : t->jump, pick_step(p, 1.0, 0.5), hard, 0.5 * turn_some(p),
+        dz = pick_step(p, 1.0, 0.5);
+        turn = turn_some(p);
+        hop(p, PKG_PLATFORM, hard ? t->slide : t->jump, dz, hard, 0.5 * turn,
             t->len, t->width);
         ground(p, 0);
         break;
     case PH_RAMP:
-        ramp(p, 0.55 * t->jump, rrange(r, 10.0, 13.0), 1.2 * t->width, rrange(r, 17.0, 24.0) * PKG_DEG);
-        hop(p, PKG_PLATFORM, hard ? t->slide : t->jump * 0.95, diff == PKG_VERY_EASY ? -0.8 : pick_step(p, 0.8, 0.8), hard,
-            0.5 * turn_some(p), t->len + 1.0, t->width);
+        a = rrange(r, 10.0, 13.0);
+        b = rrange(r, 17.0, 24.0);
+        ramp(p, 0.55 * t->jump, a, 1.2 * t->width, b * PKG_DEG);
+        dz = pick_step(p, 0.8, 0.8);
+        turn = turn_some(p);
+        hop(p, PKG_PLATFORM, hard ? t->slide : t->jump * 0.95, diff == PKG_VERY_EASY ? -0.8 : dz, hard,
+            0.5 * turn, t->len + 1.0, t->width);
         ground(p, 0);
         break;
     case PH_WALL: {
-        const WallRun w = wall_entry(p, inward(p), rrange(r, 9.0, 15.0) * PKG_DEG, rrange(r, 0.65, 1.0));
+        side = inward(p);
+        a = rrange(r, 9.0, 15.0);
+        b = rrange(r, 0.65, 1.0);
+        const WallRun w = wall_entry(p, side, a * PKG_DEG, b);
         kick_off(p, w, -rrange(r, 0.8, 1.6), hard, t->len + (hard ? 0.0 : 1.5), t->width + (hard ? 0.0 : 1.0));
         ground(p, 0);
         break;
     }
     case PH_LEDGE:
-        ledge(p, rrange(r, 2.0, 2.8), rrange(r, 2.3, 2.9), t->len + 1.0, t->width + 0.8);
+        a = rrange(r, 2.0, 2.8);
+        b = rrange(r, 2.3, 2.9);
+        ledge(p, a, b, t->len + 1.0, t->width + 0.8);
         ground(p, 0);
-        hop(p, PKG_PLATFORM, 0.9 * t->jump, -rrange(r, 0.8, 1.6), 0, turn_some(p), t->len, t->width);
+        a = rrange(r, 0.8, 1.6);
+        turn = turn_some(p);
+        hop(p, PKG_PLATFORM, 0.9 * t->jump, -a, 0, turn, t->len, t->width);
         ground(p, 0);
         break;
     case PH_CHAIN: { /* the core of the harder tiers: wall to wall without touching ground */
         const int k = expert ? rint_in(r, 3, 4 + (int)(3.0 * level_at(p->distance) + 0.5)) : rint_in(r, 2, 3);
-        WallRun w = wall_entry(p, inward(p), rrange(r, 10.0, 17.0) * PKG_DEG, rrange(r, 0.5, 0.85));
+        side = inward(p);
+        a = rrange(r, 10.0, 17.0);
+        b = rrange(r, 0.5, 0.85);
+        WallRun w = wall_entry(p, side, a * PKG_DEG, b);
         for (int i = 1; i < k; ++i) {
-            w = wall_kick(p, w, t->kick_gap * rrange(r, 0.88, 1.0), rrange(r, 0.42, expert ? 0.7 : 0.8));
+            a = rrange(r, 0.88, 1.0);
+            b = rrange(r, 0.42, expert ? 0.7 : 0.8);
+            w = wall_kick(p, w, t->kick_gap * a, b);
         }
         kick_off(p, w, -rrange(r, 0.6, 1.8), 1, t->len + 0.6, t->width + 0.3);
         ground(p, 0);
         break;
     }
     case PH_WALL_SLIDE: { /* land from a wall at speed, slide through the landing, jump on */
-        const WallRun w = wall_entry(p, inward(p), rrange(r, 9.0, 15.0) * PKG_DEG, rrange(r, 0.55, 0.9));
+        side = inward(p);
+        a = rrange(r, 9.0, 15.0);
+        b = rrange(r, 0.55, 0.9);
+        const WallRun w = wall_entry(p, side, a * PKG_DEG, b);
         kick_off(p, w, -rrange(r, 0.8, 1.6), 0, t->len, t->width + 0.4);
         ground(p, 1);
-        hop(p, PKG_PLATFORM, t->slide, pick_step(p, 0.9, 0.5), 1, 0.4 * turn_some(p), t->len, t->width);
+        dz = pick_step(p, 0.9, 0.5);
+        turn = turn_some(p);
+        hop(p, PKG_PLATFORM, t->slide, dz, 1, 0.4 * turn, t->len, t->width);
         ground(p, 0);
         break;
     }
     case PH_RUSH: { /* slide off a runway straight into a wall, over to the next, and out */
         runway(p, 5.0);
         ground(p, 1);
-        WallRun w = wall_entry(p, inward(p), rrange(r, 10.0, 15.0) * PKG_DEG, rrange(r, 0.45, 0.7));
-        w = wall_kick(p, w, t->kick_gap * rrange(r, 0.88, 1.0), rrange(r, 0.45, 0.75));
+        side = inward(p);
+        a = rrange(r, 10.0, 15.0);
+        b = rrange(r, 0.45, 0.7);
+        WallRun w = wall_entry(p, side, a * PKG_DEG, b);
+        a = rrange(r, 0.88, 1.0);
+        b = rrange(r, 0.45, 0.75);
+        w = wall_kick(p, w, t->kick_gap * a, b);
         kick_off(p, w, -rrange(r, 0.6, 1.6), 1, t->len + 0.4, t->width + 0.3);
         ground(p, 0);
         break;
     }
     case PH_SPLIT: { /* wall, small pad, wall on the other side */
-        const int side = inward(p);
-        WallRun w = wall_entry(p, side, rrange(r, 8.0, 13.0) * PKG_DEG, rrange(r, 0.5, 0.8));
+        side = inward(p);
+        a = rrange(r, 8.0, 13.0);
+        b = rrange(r, 0.5, 0.8);
+        WallRun w = wall_entry(p, side, a * PKG_DEG, b);
         kick_off(p, w, -rrange(r, 0.6, 1.4), 0, 0.9 * t->len, t->width);
         ground(p, 0);
-        w = wall_entry(p, -side, rrange(r, 9.0, 15.0) * PKG_DEG, rrange(r, 0.55, 0.85));
+        a = rrange(r, 9.0, 15.0);
+        b = rrange(r, 0.55, 0.85);
+        w = wall_entry(p, -side, a * PKG_DEG, b);
         kick_off(p, w, -rrange(r, 0.6, 1.6), 1, t->len, t->width + 0.3);
         ground(p, 0);
         break;
     }
-    /* The gaps below are longer, or the landings higher, than any jump on this tier reaches */
+    /* The gaps below are longer, or the landings higher, than any jump reaches: see beyond_jump */
     case PH_G_GAP:
-        grapple_gap(p, 0.5 * turn_some(p), 14.5 + 1.6 * diff + rrange(r, 0.0, 1.2), rrange(r, -0.5, 1.0) + 0.5 * diff,
+        turn = turn_some(p);
+        a = rrange(r, 0.0, 1.0);
+        b = rrange(r, 2.8, 4.0);
+        grapple_gap(p, 0.5 * turn, 14.0, a, b,
                     dmax(t->len + 1.5, 5.0), 1.3 * t->width, p->need);
         ground(p, 0);
         break;
     case PH_G_CLIMB: /* up to a high platform, then down again at speed */
-        grapple_gap(p, 0.5 * turn_some(p), rrange(r, 9.5, 11.5) + diff, rrange(r, 4.4, 5.5) + 0.15 * diff,
+        turn = turn_some(p);
+        a = rrange(r, 9.0, 11.0);
+        b = rrange(r, 6.2, 6.6);
+        grapple_gap(p, 0.5 * turn, a + diff, 0.0, b,
                     dmax(t->len + 1.0, 5.0), 1.3 * t->width, p->need);
         ground(p, 0);
-        hop(p, PKG_PLATFORM, t->jump, -rrange(r, 1.5, 2.5), 0, turn_some(p), t->len, 1.1 * t->width);
+        a = rrange(r, 1.5, 2.5);
+        turn = turn_some(p);
+        hop(p, PKG_PLATFORM, t->jump, -a, 0, turn, t->len, 1.1 * t->width);
         ground(p, 0);
         break;
     case PH_G_BEND: /* the hook turns the route further than a jump could */
-        grapple_gap(p, inward(p) * rrange(r, 22.0, 38.0) * PKG_DEG, 13.5 + 1.6 * diff + rrange(r, 0.0, 1.2),
-                    rrange(r, 0.5, 2.0), dmax(t->len + 1.2, 5.0), 1.4 * t->width, p->need);
+        side = inward(p);
+        a = rrange(r, 22.0, 38.0);
+        b = rrange(r, 0.0, 0.8);
+        c = rrange(r, 2.8, 4.0);
+        grapple_gap(p, side * a * PKG_DEG, 14.0, b, c, dmax(t->len + 1.2, 5.0), 1.4 * t->width, p->need);
         ground(p, 0);
         break;
-    case PH_G_KICK: { /* off a wall straight into the hook */
-        const WallRun w = wall_entry(p, inward(p), rrange(r, 9.0, 15.0) * PKG_DEG, rrange(r, 0.5, 0.8));
-        const V3 vel = add(scale(fwd_of(w.yaw), w.speed + p->m->wall_jump_forward),
-                           scale(right_of(w.yaw), -w.side * p->m->wall_jump_out));
-        grapple_to(p, vel, p->m->wall_jump_up, w.side * rrange(r, 14.0, 22.0) * PKG_DEG, 13.0 + 1.4 * diff + rrange(r, 0.0, 1.5),
-                   rrange(r, 0.5, 2.5), dmax(t->len + 1.0, 4.4), 1.4 * t->width, p->need);
+    case PH_G_KICK: { /* off a wall onto a pad, and up from there with all that speed */
+        side = inward(p);
+        a = rrange(r, 9.0, 15.0);
+        b = rrange(r, 0.5, 0.8);
+        const WallRun w = wall_entry(p, side, a * PKG_DEG, b);
+        dz = -rrange(r, 0.4, 1.2);
+        kick_off(p, w, dz, 0, t->len, t->width);
+        ground(p, 0);
+        a = rrange(r, 10.0, 20.0);
+        b = rrange(r, 0.0, 0.8);
+        c = rrange(r, 2.8, 4.0);
+        grapple_gap(p, side * a * PKG_DEG, 14.0, b, c, dmax(t->len + 1.0, 4.4), 1.4 * t->width, p->need);
         ground(p, 0);
         break;
     }
     case PH_G_PAIR: { /* both uses, one after the other, over a small pad */
-        const double turn = 0.8 * turn_some(p);
-        grapple_gap(p, turn, 17.0 + rrange(r, 0.0, 1.5), rrange(r, 1.0, 2.5), 5.0, 1.5 * t->width, dmin(1.9, p->need + 0.8));
+        turn = 0.8 * turn_some(p);
+        a = rrange(r, 0.0, 1.0);
+        b = rrange(r, 2.6, 3.8);
+        grapple_gap(p, turn, 14.0, a, b, 5.0, 1.5 * t->width, dmin(1.9, p->need + 0.8));
         ground(p, 0);
-        grapple_gap(p, -turn, 17.0 + rrange(r, 0.0, 1.5), rrange(r, 0.0, 2.0), 5.0, 1.5 * t->width, 1.0);
+        a = rrange(r, 0.0, 1.0);
+        b = rrange(r, 2.6, 3.8);
+        grapple_gap(p, -turn, 14.0, a, b, 5.0, 1.5 * t->width, 1.0);
         ground(p, 0);
         break;
     }
@@ -934,6 +1023,10 @@ static void begin_phrase(const PkgCourse* c, Phrase* p, int attempt) {
     p->charge = c->charge;
     p->refill_wait = c->refill_wait;
     p->since_grapple = c->since_grapple;
+    for (int i = c->count < 6 ? c->count : 6; i > 0; --i) {
+        const PkgPiece* q = &c->pieces[slot_of(c->next_id - (uint32_t)i)];
+        if (!q->optional && q->kind != PKG_ANCHOR) p->carry = carry_on(p->carry, q->move, (double)q->speed);
+    }
 }
 
 static PhraseId pick_phrase(const PkgCourse* c, Rng* r) {

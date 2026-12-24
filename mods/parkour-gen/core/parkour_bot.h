@@ -314,11 +314,15 @@ typedef struct BotRun {
     qm_params_t prm;
     gr_params_t gr_prm;
     const gr_params_t* gp;  /* NULL = no grapple */
+    float     rebase_at;    /* > 0: move the origin whenever the player is this far from it */
+    int       rebases;
     int       grapples, min_charges, dry; /* hooks needed; fewest charges in hand then; hooks asked for with none */
     BotWorld  world;
     BotBody   body;
     uint32_t  target;      /* id of the next route piece */
     int       only_jump;   /* newcomer: no slide, no double jump */
+    int       hold_on;     /* never lets go of the hook early */
+    int       no_hook;     /* looks for a way over grapple gaps without the hook */
     uint64_t  rng;
     float     distance;
     int       pieces;
@@ -441,7 +445,7 @@ static BotInput bot_swing(const BotRun* b, const BotBody* s, const PkgPiece* fro
     BotInput in = bot_drive(s, from, to, plan, aim);
     const PkgPiece* a = bot_by_id(b->course, to->anchor_id);
     in.jump = air == 0;
-    if (a && s->gr.phase == GR_IDLE && air >= plan->hook && air < plan->hook + 50 && (air - plan->hook) % 12 == 0) {
+    if (a && s->gr.phase == GR_IDLE && air >= plan->hook && air < plan->hook + 50 && s->gr.since_pull_sec > (float)air * BOT_DT && (air - plan->hook) % 12 == 0) {
         const float dx = a->center[0] - s->q.pos[0], dy = a->center[1] - s->q.pos[1], dz = a->center[2] - s->q.pos[2] - BOT_EYE;
         in.yaw = atan2f(-dx, dy) + aim;
         in.pitch = atan2f(dz, hypotf(dx, dy)) + off;
@@ -477,7 +481,7 @@ static int bot_search_grapple(BotRun* b, const BotBody* start, int from_box, int
         bot_tick(&b->world, &b->prm, b->gp, &s, bot_drive(&s, from, to, &plan, 0.0f));
     }
     for (int h = 0; h < 3; ++h) {
-        for (int l = 0; l < 7; ++l) {
+        for (int l = 0; l < (b->hold_on ? 1 : 7); ++l) {
             for (int d = 0; d < (l ? 3 : 1) && best_score < 7.5f; ++d) { /* 7.5: roomy enough, stop looking */
                 plan.hook = hooks[h];
                 plan.hold = holds[l];
@@ -486,13 +490,19 @@ static int bot_search_grapple(BotRun* b, const BotBody* start, int from_box, int
                 for (int r = 0; r <= rows; ++r) {
                     int good = 0;
                     if (r < rows && (!any || r % 3 == 0)) {
-                        BotBody f = at[r];
-                        BotEnd end = BOT_FLYING;
-                        for (int air = 0; air < 260 && end == BOT_FLYING; ++air) {
-                            bot_tick(&b->world, &b->prm, b->gp, &f, bot_swing(b, &f, from, to, &plan, air, 0.0f, 0.0f));
-                            end = bot_check(b, &f, from_box, to_box, to, air);
+                        good = 1;
+                        /* A timed release must also work when it comes early or late */
+                        for (int slip = l && !any ? -9 : 0; slip <= (l && !any ? 9 : 0) && good; slip += 9) {
+                            BotPlan late = plan;
+                            late.hold += slip;
+                            BotBody f = at[r];
+                            BotEnd end = BOT_FLYING;
+                            for (int air = 0; air < 260 && end == BOT_FLYING; ++air) {
+                                bot_tick(&b->world, &b->prm, b->gp, &f, bot_swing(b, &f, from, to, &late, air, 0.0f, 0.0f));
+                                end = bot_check(b, &f, from_box, to_box, to, air);
+                            }
+                            good = end == BOT_REACHED;
                         }
-                        good = end == BOT_REACHED;
                     }
                     if (good) {
                         if (any) return 1;
@@ -501,7 +511,7 @@ static int bot_search_grapple(BotRun* b, const BotBody* start, int from_box, int
                         continue;
                     }
                     if (run > 0) {
-                        const float score = fminf((float)run, 8.0f) + 0.02f * (float)run - 0.004f * (float)plan.hold - (l == 0 ? 0.5f : 0.0f);
+                        const float score = fminf((float)run, 8.0f) + 0.02f * (float)run - 0.004f * (float)plan.hold;
                         if (score > best_score) {
                             best_score = score;
                             *best = plan;
@@ -521,12 +531,13 @@ static int bot_search_grapple(BotRun* b, const BotBody* start, int from_box, int
 /* Tries every take-off and a grid of double jumps. Returns 1 and the most forgiving plan. */
 static int bot_search(BotRun* b, const BotBody* start, int from_box, int to_box, const BotPlan* skip, int skips, int any, BotPlan* best) {
     const PkgPiece *from = b->world.b[from_box].p, *to = b->world.b[to_box].p;
-    if (to->move == PKG_MOVE_GRAPPLE) return skips == 0 && bot_search_grapple(b, start, from_box, to_box, any, best);
+    if (to->move == PKG_MOVE_GRAPPLE && !b->no_hook) return skips == 0 && bot_search_grapple(b, start, from_box, to_box, any, best);
     static unsigned char ok[BOT_JUMPS][BOT_DOUBLES];
     static const float biases[3] = { 0.0f, 0.7f, -0.7f };
     float best_score = -100.0f;
     int total = 0;
-    const int modes = b->only_jump || to->move != PKG_MOVE_SLIDE_JUMP ? 1 : 3;
+    const int modes = b->only_jump || (to->move != PKG_MOVE_SLIDE_JUMP && to->move != PKG_MOVE_GRAPPLE) ? 1 : 3;
+    for (int pass = 0; pass < 2 && best_score < 11.0f; ++pass) /* without a double jump first: enough when that is roomy */
     for (int mode = 0; mode < modes; ++mode) {
         const int crouch = from->kind == PKG_SLIDE_RAMP && !b->only_jump ? 1 : mode;
         if (from->kind == PKG_SLIDE_RAMP && mode > 0) break;
@@ -568,7 +579,7 @@ static int bot_search(BotRun* b, const BotBody* start, int from_box, int to_box,
                 int air = 1;
                 for (int d = 0; d < BOT_DOUBLES; ++d) {
                     /* column 0 = no double jump, else at d * BOT_DSTEP ticks */
-                    if (d > 0 && b->only_jump) break;
+                    if (d > 0 && (b->only_jump || pass == 0)) break;
                     plan.dbl = d * BOT_DSTEP;
                     BotBody f = a;
                     if (d == 0) {
@@ -690,6 +701,14 @@ static int bot_run(BotRun* b, float goal, BotError err, BotStat stat, void* ctx)
     int again = 0;
     for (;;) {
         pkg_advance(b->course, b->distance);
+        if (b->rebase_at > 0.0f && hypotf(b->body.q.pos[0], b->body.q.pos[1]) > b->rebase_at) {
+            float shift[3];
+            pkg_rebase(b->course, b->body.q.pos, shift);
+            for (int k = 0; k < 3; ++k) b->body.q.pos[k] -= shift[k];
+            b->body.q.last_wall_z -= shift[2];
+            b->body.gr.phase = GR_IDLE;
+            ++b->rebases;
+        }
         const PkgPiece* from = bot_by_id(b->course, here);
         if (b->distance >= goal || from->kind == PKG_FINISH) return 1;
         const uint32_t next = bot_next_route(b->course, here), after = bot_next_route(b->course, next);
