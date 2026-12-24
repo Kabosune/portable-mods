@@ -387,7 +387,7 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
   # Headless SandboxApp integration suites (Apex Legends and Titanfall 2 movement)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test parkour_mode_test)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test parkour_mode_test parkour_play_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp

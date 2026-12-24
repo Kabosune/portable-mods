@@ -64,6 +64,19 @@ static int bot_top_at(const BotBox* b, float x, float y, float* z) {
     return 1;
 }
 
+/* Where the round foot of the capsule rests: it stays on, a little lower, until its middle is well past an edge */
+#define BOT_FOOT 0.26f
+static int bot_floor_at(const BotBox* b, float x, float y, float* z) {
+    if (bot_top_at(b, x, y, z)) return 1;
+    if (b->p->pitch != 0.0f || fabsf(x - b->c[0]) > b->rad + 1.0f || fabsf(y - b->c[1]) > b->rad + 1.0f) return 0;
+    const float dx = x - b->c[0], dy = y - b->c[1];
+    const float r = dx * b->r[0] + dy * b->r[1], f = dx * b->f[0] + dy * b->f[1];
+    const float d = hypotf(r - bot_clamp(r, -b->h[0], b->h[0]), f - bot_clamp(f, -b->h[1], b->h[1]));
+    if (d > BOT_FOOT) return 0;
+    *z = b->c[2] + b->h[2] - (BOT_R - sqrtf(BOT_R * BOT_R - d * d));
+    return 1;
+}
+
 static int bot_probe(const float pos[3], const float dir[3], float reach, qm_wall_probe_result_t* out, void* ctx) {
     BotWorld* w = (BotWorld*)ctx;
     const float from[3] = { pos[0], pos[1], pos[2] + 0.95f };
@@ -101,34 +114,42 @@ static int bot_probe(const float pos[3], const float dir[3], float reach, qm_wal
 }
 
 /* Sides of the boxes push the hull out and stop the velocity into them */
+/* Upright capsule against the boxes. Sides push away, an underside pushes down (a rope can pull you under a platform),
+ * and in the air the round foot slips off top edges it only grazes. */
 static void bot_push_out(const BotWorld* w, BotBody* s) {
     for (int i = 0; i < w->n; ++i) {
         const BotBox* b = &w->b[i];
         if (fabsf(s->q.pos[0] - b->c[0]) > b->rad + 1.0f || fabsf(s->q.pos[1] - b->c[1]) > b->rad + 1.0f) continue;
         const float reach = b->h[2] * b->u[2] + b->h[1] * fabsf(b->f[2]);
-        if (s->q.pos[2] + BOT_H < b->c[2] - reach || s->q.pos[2] + 0.35f > b->c[2] + reach) continue;
+        float lo = b->c[2] - reach, hi = b->c[2] + reach;
         if (b->p->pitch != 0.0f) {
-            float z;
-            if (!bot_top_at(b, s->q.pos[0], s->q.pos[1], &z) || s->q.pos[2] + 0.35f > z || s->q.pos[2] + BOT_H < z - 0.8f) continue;
+            if (!bot_top_at(b, s->q.pos[0], s->q.pos[1], &hi)) continue;
+            lo = hi - 2.0f * b->h[2] / b->u[2];
         }
+        const float shin = s->q.pos[2] + BOT_R, neck = s->q.pos[2] + BOT_H - BOT_R; /* middles of the round ends */
+        const int graze = !s->grounded && b->p->pitch == 0.0f;
+        if (neck + BOT_R < lo || (graze ? s->q.pos[2] : shin) > hi) continue;
         const float fl = hypotf(b->f[0], b->f[1]), f[2] = { b->f[0] / fl, b->f[1] / fl };
         const float dx = s->q.pos[0] - b->c[0], dy = s->q.pos[1] - b->c[1];
         const float x = dx * b->r[0] + dy * b->r[1], y = dx * f[0] + dy * f[1];
         const float qx = bot_clamp(x, -b->h[0], b->h[0]), qy = bot_clamp(y, -b->h[1], b->h[1]);
-        float nx = x - qx, ny = y - qy, d = hypotf(nx, ny), push;
-        if (d >= BOT_R) continue;
+        const float below = neck < lo ? lo - neck : shin > hi ? hi - shin : 0.0f; /* < 0: above it */
+        float nx = x - qx, ny = y - qy, nz = 0.0f, push;
+        const float d = sqrtf(nx * nx + ny * ny + below * below);
+        if (d >= BOT_R || (below < 0.0f && hypotf(nx, ny) <= BOT_FOOT)) continue; /* standing is the floor's job */
         if (d > 1e-5f) {
-            nx /= d; ny /= d; push = BOT_R - d;
+            nx /= d; ny /= d; nz = -below / d; push = BOT_R - d;
         } else if (b->h[0] - fabsf(x) < b->h[1] - fabsf(y)) {
             nx = x < 0 ? -1.0f : 1.0f; ny = 0; push = b->h[0] - fabsf(x) + BOT_R;
         } else {
             nx = 0; ny = y < 0 ? -1.0f : 1.0f; push = b->h[1] - fabsf(y) + BOT_R;
         }
-        const float wx = nx * b->r[0] + ny * f[0], wy = nx * b->r[1] + ny * f[1];
-        s->q.pos[0] += wx * push;
-        s->q.pos[1] += wy * push;
-        const float vn = s->q.vel[0] * wx + s->q.vel[1] * wy;
-        if (vn < 0) { s->q.vel[0] -= vn * wx; s->q.vel[1] -= vn * wy; }
+        const float n[3] = { nx * b->r[0] + ny * f[0], nx * b->r[1] + ny * f[1], nz };
+        const float vn = bot_dot(s->q.vel, n);
+        for (int k = 0; k < 3; ++k) {
+            s->q.pos[k] += n[k] * push;
+            if (vn < 0) s->q.vel[k] -= vn * n[k];
+        }
     }
 }
 
@@ -285,7 +306,7 @@ static void bot_tick(BotWorld* w, const qm_params_t* prm, const gr_params_t* gp,
     if (s->q.vel[2] > 0.01f || s->q.wall_running) return;
     for (int i = 0; i < w->n; ++i) {
         float z;
-        if (!bot_top_at(&w->b[i], s->q.pos[0], s->q.pos[1], &z)) continue;
+        if (!bot_floor_at(&w->b[i], s->q.pos[0], s->q.pos[1], &z)) continue;
         const float over = s->q.pos[2] - z;
         if (over > (held ? 0.35f : 0.0f) || over < -0.6f) continue;
         s->q.pos[2] = z;

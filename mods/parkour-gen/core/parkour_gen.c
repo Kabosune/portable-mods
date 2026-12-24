@@ -585,13 +585,13 @@ static double beyond_jump(const Phrase* p, double turn, double rise) {
 /* Hook a target that hangs over the front of the landing. Holding on drops the player onto it; letting go early
  * keeps the speed. `extra` is the gap beyond what can be jumped, `least` the smallest gap. */
 static void grapple_gap(Phrase* p, double turn, double least, double extra, double rise, double len, double width, double need) {
-    const double lead = 0.35, over = dmin(3.0, 0.5 * len);
+    const double lead = 0.35, over = dmin(3.0, 0.5 * len), hang = dmin(1.5, over);
     const double yaw = p->heading + turn;
     const V3 f = fwd_of(yaw), from = p->pos, vel = scale(fwd_of(p->heading), p->speed);
     const double vz = p->m->jump_speed;
     const double reach = k_reach[p->diff] * p->g->range;
     double gap = dmax(least, beyond_jump(p, turn, rise) + extra);
-    if ((gap + over) * (gap + over) + (rise + 3.0) * (rise + 3.0) > reach * reach) {
+    if ((gap + hang) * (gap + hang) + (rise + 5.9) * (rise + 5.9) > reach * reach) {
         /* Too fast for any gap the hook could span: go up instead, higher than a double jump and a mantle */
         rise = p->m->mantle_height + (p->m->jump_speed * p->m->jump_speed + p->m->air_jump_speed * p->m->air_jump_speed) /
                                      (2.0 * p->m->gravity) + 0.4 + 0.3 * extra;
@@ -600,8 +600,8 @@ static void grapple_gap(Phrase* p, double turn, double least, double extra, doub
     if (!spend(p, need)) p->ok = 0;
     V3 edge = add(from, scale(f, gap + EDGE_INSET));
     edge.z += rise;
-    V3 hook = add(edge, scale(f, over));
-    hook.z += rise > 5.0 ? 5.6 : 4.6; /* the pull must clear the lip of a high landing */
+    V3 hook = add(edge, scale(f, hang));
+    hook.z += 7.5; /* the pull sags by some metres first: any lower and it drags the player under the landing */
     /* In range from the take-off itself, with room to spare */
     const V3 span = sub(hook, v3(from.x, from.y, from.z + 1.6));
     if (dot(span, span) > reach * reach) p->ok = 0;
@@ -818,7 +818,7 @@ static void draft_phrase(Phrase* p, PhraseId id, PkgDifficulty diff) {
     case PH_G_GAP:
         turn = turn_some(p);
         a = rrange(r, 0.0, 1.0);
-        b = rrange(r, 2.8, 4.0);
+        b = rrange(r, 1.8, 3.0);
         grapple_gap(p, 0.5 * turn, 14.0, a, b,
                     dmax(t->len + 1.5, 5.0), 1.3 * t->width, p->need);
         ground(p, 0);
@@ -826,7 +826,7 @@ static void draft_phrase(Phrase* p, PhraseId id, PkgDifficulty diff) {
     case PH_G_CLIMB: /* up to a high platform, then down again at speed */
         turn = turn_some(p);
         a = rrange(r, 9.0, 11.0);
-        b = rrange(r, 6.2, 6.6);
+        b = rrange(r, 5.2, 5.6);
         grapple_gap(p, 0.5 * turn, a + diff, 0.0, b,
                     dmax(t->len + 1.0, 5.0), 1.3 * t->width, p->need);
         ground(p, 0);
@@ -839,7 +839,7 @@ static void draft_phrase(Phrase* p, PhraseId id, PkgDifficulty diff) {
         side = inward(p);
         a = rrange(r, 22.0, 38.0);
         b = rrange(r, 0.0, 0.8);
-        c = rrange(r, 2.8, 4.0);
+        c = rrange(r, 1.8, 3.0);
         grapple_gap(p, side * a * PKG_DEG, 14.0, b, c, dmax(t->len + 1.2, 5.0), 1.4 * t->width, p->need);
         ground(p, 0);
         break;
@@ -853,7 +853,7 @@ static void draft_phrase(Phrase* p, PhraseId id, PkgDifficulty diff) {
         ground(p, 0);
         a = rrange(r, 10.0, 20.0);
         b = rrange(r, 0.0, 0.8);
-        c = rrange(r, 2.8, 4.0);
+        c = rrange(r, 1.8, 3.0);
         grapple_gap(p, side * a * PKG_DEG, 14.0, b, c, dmax(t->len + 1.0, 4.4), 1.4 * t->width, p->need);
         ground(p, 0);
         break;
@@ -861,11 +861,11 @@ static void draft_phrase(Phrase* p, PhraseId id, PkgDifficulty diff) {
     case PH_G_PAIR: { /* both uses, one after the other, over a small pad */
         turn = 0.8 * turn_some(p);
         a = rrange(r, 0.0, 1.0);
-        b = rrange(r, 2.6, 3.8);
+        b = rrange(r, 1.6, 2.8);
         grapple_gap(p, turn, 14.0, a, b, 5.0, 1.5 * t->width, dmin(1.9, p->need + 0.8));
         ground(p, 0);
         a = rrange(r, 0.0, 1.0);
-        b = rrange(r, 2.6, 3.8);
+        b = rrange(r, 1.6, 2.8);
         grapple_gap(p, -turn, 14.0, a, b, 5.0, 1.5 * t->width, 1.0);
         ground(p, 0);
         break;

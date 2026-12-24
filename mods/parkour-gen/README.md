@@ -32,7 +32,8 @@ if (pkg_finished(&course, feet)) { /* fixed length only */ }
 **Grapple-free** has no targets and never needs the grapple.
 
 **Grapple** has gaps and climbs beyond any jump (slide speed, double jump and mantle counted), each with a target hanging
-over the front of the landing. Holding on drops the player onto the platform. Letting go early keeps the speed. Charges
+7.5 m over the front of the landing: the pull sags first, and a lower target would drag the player under the platform.
+Holding on drops the player onto it. Letting go early keeps the speed. Charges
 are counted for a player 20 % faster than planned, because slower players have recharged more. Before a grapple is asked
 for, a full pair of uses is in hand on Very easy and Easy, one and a half on Medium, and barely more than one on Hard,
 where two can follow each other.
@@ -71,16 +72,16 @@ pins a hash per tier and type. Changing it changes every shared seed and best ti
 `scripts/run-tests.ps1` runs them in two to three minutes. `test_parkour_gen --no-bot` skips the playing and takes a second.
 
 The bot tries take-off, double-jump and hook moments in the real solver at 60 Hz with simple box collision and a mantle like
-the sandbox's. It then plays the most forgiving choice, optionally with mistimed presses and wandering aim. Mean distance out
+the sandbox's. `sandbox/tests/parkour_play_test.cpp` plays the same plans through the real sandbox and Jolt. The bot then plays the most forgiving choice, optionally with mistimed presses and wandering aim. Mean distance out
 of 500 m over 24 seeds, presses up to 120 ms off and aim up to 8° off:
 
 | | Very easy | Easy | Medium | Hard |
 | --- | --- | --- | --- | --- |
-| Grapple-free | 506 m, 24 finish | 507 m, 24 | 414 m, 16 | 373 m, 12 |
-| Grapple | 506 m, 24 | 506 m, 24 | 350 m, 9 | 180 m, 0 |
+| Grapple-free | 506 m, 24 finish | 489 m, 23 | 502 m, 23 | 372 m, 11 |
+| Grapple | 480 m, 22 | 460 m, 19 | 267 m, 5 | 208 m, 4 |
 
 Without mistakes it clears every tested course, also when it never lets go of the hook early, and always has a charge. At
 every grapple landing of those runs it also looks for a way across without the hook and must find none.
 
 The bot is steadier than a person: it plans each move exactly and only its hands are unreliable. The table compares tiers;
-it does not predict how far people get.
+it does not predict how far people get. It hardly notices Medium without the grapple, so judge that tier by playing it.

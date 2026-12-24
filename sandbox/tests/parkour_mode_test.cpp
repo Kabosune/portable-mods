@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -142,6 +143,12 @@ void test_finish_and_bests(SandboxApp& a, const std::string& file) {
         CHECK(pk.time_sec == times[lap] && pk.phase == ParkourPhase::Finished, "the finish time stays");
         a.leave_parkour();
     }
+    CHECK(std::fabs(pk.course_time(o, "5") - times[1]) < 1e-4f && pk.course_time(o, "6") == 0.0f, "the course keeps its own time");
+    ParkourOptions other = o;
+    other.grapple = ParkourGrapple::Original;
+    CHECK(pk.course_time(other, "5") == 0.0f, "a slower grapple makes another course");
+    other.grapple = ParkourGrapple::Unlimited;
+    CHECK(pk.course_time(other, "5") == 0.0f, "a faster grapple does not share its time");
     CHECK_F(times[1] < times[0] && pk.best_time[PKG_EASY][0] == times[1], "the faster lap is the best (%.2f, %.2f)", times[0], times[1]);
 
     // Each board on its own
@@ -184,9 +191,49 @@ void test_finish_and_bests(SandboxApp& a, const std::string& file) {
         for (int b = 0; b < kParkourBoardCount; ++b)
             same = same && std::fabs(again.best_distance[d][b] - pk.best_distance[d][b]) < 0.01f && std::fabs(again.best_time[d][b] - pk.best_time[d][b]) < 0.01f;
     CHECK(same, "bests come back");
+    CHECK(std::fabs(again.course_time(o, "5") - times[1]) < 0.001f && again.course_times.size() == pk.course_times.size(), "course times come back");
+
+    // The list stays bounded, and the oldest go
+    for (int i = 0; i < 150; ++i) pk.course_times.push_back({ParkourMode::config(o, std::to_string(1000 + i)), 0, 40.0f});
+    pk.course_times.erase(pk.course_times.begin(), pk.course_times.end() - kParkourMaxCourseTimes);
+    pk.save();
+    ParkourMode full;
+    full.load(file);
+    CHECK(full.course_times.size() == kParkourMaxCourseTimes && full.course_time(o, "1149") == 40.0f, "a full list saves and loads");
+
+    // A file from the draft generator: the choices stay, the bests start afresh
+    std::ofstream(file, std::ios::trunc) << "difficulty=2\ncourse=1\ngrapple=3\nbest_distance_2_0=900\nbest_time_2_0=12\n";
+    ParkourMode draft;
+    draft.load(file);
+    CHECK(draft.options.difficulty == PKG_MEDIUM && draft.options.course && draft.options.grapple == ParkourGrapple::Custom &&
+          draft.best_distance[2][0] == 0.0f && draft.best_time[2][0] == 0.0f, "bests on draft courses are dropped once, choices are kept");
+    draft.best_distance[2][0] = 100.0f;
+    draft.save();
+    ParkourMode later;
+    later.load(file);
+    CHECK(later.best_distance[2][0] == 100.0f, "and only once");
     pk.options = with_grapple();
     pk.save_path.clear();
     std::filesystem::remove(file);
+}
+
+void test_grapple_numbers() {
+    ParkourOptions o = with_grapple();
+    gr_params_t gp{};
+    gr_params_defaults(GR_PRESET_TITANFALL2, &gp);
+    const PkgConfig half = ParkourMode::config(o, "1");
+    CHECK_F(std::fabs(half.grapple.recharge_sec - gp.power_cost / gp.power_regen * 0.5f) < 1e-4f && half.grapple.recharge_delay == gp.power_regen_delay_sec &&
+            half.grapple.uses == 2 && pkg_layout_recharge(&half) == half.grapple.recharge_sec,
+            "the course is planned for the parkour grapple (%.2f s after %.1f s)", half.grapple.recharge_sec, half.grapple.recharge_delay);
+    o.grapple = ParkourGrapple::Unlimited;
+    const PkgConfig unlimited = ParkourMode::config(o, "1");
+    static PkgCourse a, b;
+    const bool built = pkg_init(&a, &half) && pkg_init(&b, &unlimited);
+    bool same = built && pkg_piece_count(&a) == pkg_piece_count(&b);
+    for (int i = 0; same && i < pkg_piece_count(&a); ++i) same = std::memcmp(pkg_piece_at(&a, i), pkg_piece_at(&b, i), sizeof(PkgPiece)) == 0;
+    CHECK(unlimited.grapple.recharge_sec == 0.0f && same, "unlimited uses play the default course");
+    ParkourOptions fresh;
+    CHECK(!fresh.grapple_free, "Grapple is the starting choice");
 }
 
 void test_seed_replay(SandboxApp& a) {
@@ -555,11 +602,7 @@ void test_grapple_targets(SandboxApp& a) {
     }
     a.parkour.options = with_grapple();
     CHECK(strays == 0, "grapple-free courses have none");
-    if (wanted == 0) { // the first generator draft plans none; the finished one must
-        std::printf("[SKIP] grapple targets: this generator builds no grapple moves yet\n");
-        return;
-    }
-    CHECK_F(found == wanted, "every grapple move has its target (%d of %d)", found, wanted);
+    CHECK_F(wanted > 0 && found == wanted, "every grapple move has its target (%d of %d)", found, wanted);
     CHECK_F(caught == wanted, "the grapple catches the targets from the take-off (%d of %d)", caught, wanted);
 }
 
@@ -617,6 +660,7 @@ int main() {
     app.adv_persist_to_disk = false;
     test_loss_and_restart(app);
     test_finish_and_bests(app, (std::filesystem::temp_directory_path() / "parkour_mode_test.txt").string());
+    test_grapple_numbers();
     test_seed_replay(app);
     test_pause(app);
     test_settings(app);
