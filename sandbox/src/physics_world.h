@@ -73,6 +73,13 @@ public:
     // Returns false if obstructed by overhead ceiling or obstacle (`out_actual_feet_pos` holds last safe pose).
     bool step_traversal_move(Vec3 target_feet_pos, bool want_crouch, Vec3& out_actual_feet_pos);
 
+    // Static boxes streamed in and out by a mode (parkour course). Ids are never 0. Call commit_boxes() after a batch.
+    uint32_t add_box(Vec3 center, Vec3 half, Vec3 right, Vec3 forward, Vec3 up);
+    void     remove_box(uint32_t id);
+    void     commit_boxes();
+    void     set_gym_solid(bool solid);          // take the gym out of the world while a mode has its own
+    void     shift_player(Vec3 delta);           // move without touching stance
+
     // Static world raycast (Z-up meters)
     RaycastHit raycast_world(Vec3 origin, Vec3 dir_unit, float max_dist) const;
 

@@ -35,6 +35,8 @@ struct CliOptions {
     std::string fpv_view      = "fpv";      // fpv | chase | los
     std::string teleport      = "hub";      // hub | movement | aim | fpv | trainer | duel | apex_playground | apex_course
     std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
+    float       parkour_at = -1.0f;         // --parkour-at <m>: stand this far along the first stretch (captures)
+    std::string parkour_seed;               // --parkour-seed <text>: with --mode parkour, run this seed at once
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
     bool        ui_open       = false;
@@ -108,6 +110,8 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--teleport")      o.teleport = next();
         else if (a == "--preset")        o.preset = next();
         else if (a == "--ui-tab")        o.ui_tab = next();
+        else if (a == "--parkour-seed")  o.parkour_seed = next();
+        else if (a == "--parkour-at")    o.parkour_at = static_cast<float>(std::atof(next().c_str()));
         else if (a == "--fpv-data-dir")  o.fpv_data_dir = next();
         else if (a == "--ui-open")       o.ui_open = true;
         else if (a == "--debug-ellipse") o.debug_ellipse = true;
@@ -188,6 +192,7 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "trainer" || name == "adv" || name == "advanced") return 5;
     if (name == "pogo" || name == "pogo-action") return 6;
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
+    if (name == "parkour") return 9;
     return -1;
 }
 
@@ -930,6 +935,16 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
+                    if (!app.pogo.active && key == SDLK_K) {
+                        if (app.parkour.active) app.leave_parkour();
+                        else app.enter_parkour();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.parkour.active && !e.key.repeat && key == SDLK_N) {
+                        app.parkour_restart(true);
+                        continue;
+                    }
                     if (app.pogo.active && key == SDLK_K) {
                         app.pogo.start_spar();
                         continue;
@@ -958,11 +973,11 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active) {
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.parkour.active) {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (key == SDLK_G && !app.fpv_mode && !app.pogo.active && !app.is_in_apex_context()) {
+                    if (key == SDLK_G && !app.fpv_mode && !app.pogo.active && !app.parkour.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
                     }
@@ -1228,6 +1243,10 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 65: return st.app.slowmo_active ? st.app.slowmo_scale : 1.0f;
     case 66: return static_cast<float>(st.app.qm_preset);
     case 67: return st.app.grapple_active() ? 1.0f : 0.0f;
+    case 80: return st.app.parkour.active ? 1.0f + static_cast<float>(st.app.parkour.phase) : 0.0f;
+    case 81: return st.app.parkour.distance;
+    case 82: return st.app.parkour.time_sec;
+    case 83: return static_cast<float>(st.app.parkour.pieces.size());
     default: return 0.0f;
     }
 }
@@ -1508,6 +1527,7 @@ int main(int argc, char** argv) {
     // Interactive desktop launches default to borderless fullscreen (fresh install / missing key);
     // a saved fullscreen=0 keeps players who chose windowed in a window. Smoke runs & web stay windowed.
     if (cli.smoke_frames == 0) {
+        app.parkour.load(app.data_dir + "parkour.txt");
 #if defined(__EMSCRIPTEN__)
         app.fullscreen = false;
         app.load_settings(false);
@@ -1563,6 +1583,20 @@ int main(int argc, char** argv) {
     if (cli.mode == "prism") app.pogo.start_spar();
     if (cli.mode == "tower") app.pogo.start_tower(false);
     app.ui_open          = cli.ui_open;
+    if (cli.mode == "parkour") {
+        app.enter_parkour();
+        if (!cli.parkour_seed.empty()) {
+            app.parkour.seed_text = cli.parkour_seed;
+            app.parkour_restart(false);
+            app.parkour_play();
+            for (const auto& item : app.parkour.pieces) {
+                const PkgPiece& p = item.piece;
+                if (cli.parkour_at < 0.0f || p.distance < cli.parkour_at || p.kind == PKG_WALL || p.kind == PKG_ANCHOR) continue;
+                app.place_player({p.entry[0], p.entry[1], p.entry[2] + 0.05f}, p.yaw, 0.0f);
+                break;
+            }
+        }
+    }
     app.fa_debug_ellipse = cli.debug_ellipse;
     if (cli.ascii_mode > 0) {
         app.ascii_mode  = true;

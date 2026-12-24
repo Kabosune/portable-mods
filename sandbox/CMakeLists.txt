@@ -188,6 +188,7 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/trackpad-aim/core/trackpad_aim.c"
   "${MODS_DIR}/aim-analytics/core/aim_analytics.c"
   "${MODS_DIR}/pogo-action/core/pogo_action.c"
+  "${MODS_DIR}/parkour-gen/core/parkour_gen.c"
 )
 target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/quake-movement/core"
@@ -199,6 +200,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/zoom-sens/core"
   "${MODS_DIR}/aim-analytics/core"
   "${MODS_DIR}/pogo-action/core"
+  "${MODS_DIR}/parkour-gen/core"
 )
 if(NOT MSVC)
   target_compile_options(portable_mod_cores PRIVATE -Wall -Wextra)
@@ -227,6 +229,7 @@ add_library(sandbox_sim STATIC
   src/apex_traversal.cpp
   src/apex_course.cpp
   src/pogo_mode.cpp
+  src/parkour_mode.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
   src/touch_input_adapter.cpp
@@ -257,6 +260,9 @@ set(SANDBOX_APP_SOURCES
   src/input_manager.cpp
   src/renderer.cpp
   src/sandbox_app.cpp
+  src/parkour_app.cpp
+  src/parkour_view.cpp
+  src/parkour_ui.cpp
   src/ui_hud.cpp
   src/trainer_ui.cpp
 )
@@ -381,10 +387,12 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
   # Headless SandboxApp integration suites (Apex Legends and Titanfall 2 movement)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test parkour_mode_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp
+      src/parkour_app.cpp
+      src/parkour_view.cpp
       src/input_manager.cpp
       src/renderer.cpp
     )

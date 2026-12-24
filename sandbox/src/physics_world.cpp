@@ -12,6 +12,7 @@
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
@@ -221,7 +222,7 @@ void PhysicsWorld::shutdown() {
         impl_->crouch_shape = nullptr;
         if (impl_->physics_system && !impl_->gym_body_id.IsInvalid()) {
             JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
-            body_if.RemoveBody(impl_->gym_body_id);
+            if (body_if.IsAdded(impl_->gym_body_id)) body_if.RemoveBody(impl_->gym_body_id);
             body_if.DestroyBody(impl_->gym_body_id);
             impl_->gym_body_id = JPH::BodyID();
         }
@@ -602,6 +603,47 @@ bool PhysicsWorld::step_traversal_move(Vec3 target_feet_pos, bool want_crouch, V
     const Vec3 actual_vel = (out_actual_feet_pos - start_pos) / step_dt;
     impl_->character->SetLinearVelocity(to_jph(actual_vel));
     return true;
+}
+
+uint32_t PhysicsWorld::add_box(Vec3 center, Vec3 half, Vec3 right, Vec3 forward, Vec3 up) {
+    if (!impl_->initialized) return 0;
+    // Box axes in Jolt space: x = right, y = up, z = -forward (world_to_jolt, det = +1)
+    const JPH::Mat44 rot(JPH::Vec4(to_jph(right), 0.0f), JPH::Vec4(to_jph(up), 0.0f), JPH::Vec4(-to_jph(forward), 0.0f),
+                         JPH::Vec4(0.0f, 0.0f, 0.0f, 1.0f));
+    // No convex radius: edges stay as sharp as the gym's triangles
+    const JPH::BodyCreationSettings body(new JPH::BoxShape(JPH::Vec3(half.x, half.z, half.y), 0.0f), to_jph_r(center),
+                                         rot.GetQuaternion().Normalized(), JPH::EMotionType::Static, Layers::NON_MOVING);
+    const JPH::BodyID id = impl_->physics_system->GetBodyInterface().CreateAndAddBody(body, JPH::EActivation::DontActivate);
+    return id.IsInvalid() ? 0u : id.GetIndexAndSequenceNumber() + 1u;
+}
+
+void PhysicsWorld::remove_box(uint32_t id) {
+    if (!impl_->initialized || id == 0u) return;
+    JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
+    body_if.RemoveBody(JPH::BodyID(id - 1u));
+    body_if.DestroyBody(JPH::BodyID(id - 1u));
+}
+
+void PhysicsWorld::commit_boxes() {
+    // The world is never stepped with Update(), so this is also what frees the broad phase's old nodes
+    if (impl_->initialized) impl_->physics_system->OptimizeBroadPhase();
+}
+
+void PhysicsWorld::set_gym_solid(bool solid) {
+    if (!impl_->initialized) return;
+    JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
+    if (body_if.IsAdded(impl_->gym_body_id) == solid) return;
+    if (solid) body_if.AddBody(impl_->gym_body_id, JPH::EActivation::DontActivate);
+    else       body_if.RemoveBody(impl_->gym_body_id);
+    commit_boxes();
+}
+
+void PhysicsWorld::shift_player(Vec3 delta) {
+    if (!impl_->initialized) return;
+    impl_->character->SetPosition(impl_->character->GetPosition() + to_jph(delta));
+    JPH::DefaultBroadPhaseLayerFilter bp_filter(impl_->obj_vs_bp_filter, Layers::MOVING);
+    JPH::DefaultObjectLayerFilter     obj_filter(impl_->obj_pair_filter, Layers::MOVING);
+    impl_->character->RefreshContacts(bp_filter, obj_filter, {}, {}, *impl_->temp_alloc);
 }
 
 RaycastHit PhysicsWorld::raycast_world(Vec3 origin, Vec3 dir_unit, float max_dist) const {

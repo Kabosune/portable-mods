@@ -174,6 +174,7 @@ public:
 
     // Mode / UI / contextual gating
     void set_pogo_mode(bool active, bool fpv_available, bool crown=false);
+    void set_parkour_mode(bool active, bool result); // No weapons: Fire is the grapple; two big buttons on the result
     void set_fpv_mode(bool fpv_mode);
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
     void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
@@ -290,6 +291,8 @@ private:
 
     bool crown_=false;
     bool pogo_mode_ = false;
+    bool parkour_mode_ = false;
+    bool parkour_result_ = false;
     bool fpv_available_ = false;
     bool fpv_mode_               = false;
     bool ui_open_                = false;

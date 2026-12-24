@@ -12,6 +12,8 @@
 #include "gym_map.h"
 #include "input_manager.h"
 #include "math_types.h"
+#include "parkour_mode.h"
+#include "parkour_view.h"
 #include "physics_world.h"
 #include "pogo_mode.h"
 #include "qm_physics.h"
@@ -206,6 +208,29 @@ struct SandboxApp {
     // Pogo Action: third-person pogo-bounce platformer mode (mods/pogo-action)
     PogoMode pogo;
 
+    // Parkour: Titanfall 2 movement on generated courses (mods/parkour-gen, parkour_app.cpp)
+    ParkourMode parkour;
+    ParkourView parkour_view;
+    struct PlayerMovement {
+        qm_preset_id_t      preset = kSandboxDefaultQmPreset;
+        qm_params_t         params{};
+        float               speed_scale     = 1.0f;
+        bool                grapple_enabled = true;
+        bool                grapple_extra   = false;
+        gr_params_t         pilot_grapple{};
+        ApexTraversalConfig pilot_mantle{};
+        ApexTraversalConfig apex_traversal{};
+        bool                practice     = false;
+        bool                slowmo       = false;
+        bool                original_aim = true;
+    };
+    PlayerMovement parkour_saved;                  // the player's own movement while parkour runs
+    Vec3  parkour_return_feet{};
+    float parkour_return_look[2] = {0.0f, 0.0f};
+    bool  parkour_wait_release   = false;          // ignore jump until it is let go
+    bool  parkour_menu_was_open  = false;
+    bool  parkour_pad_back = false, parkour_pad_retry = false, parkour_pad_new = false;
+
     // 2. weighty-aim state
     wa_player_t wa_player{};
     bool        wa_force_original_aim  = false;
@@ -378,6 +403,15 @@ struct SandboxApp {
     void push_timing_feedback(const char* text, float delta_ms, TimingGradeKind grade);
     void toggle_fpv_mode();
     void toggle_pogo_mode();
+    void enter_parkour();
+    void leave_parkour();
+    void parkour_restart(bool new_seed);
+    void parkour_play();
+    void stash_player_movement();
+    void restore_player_movement();
+    void keep_player_movement(SandboxSettings& s) const;
+    void force_parkour_movement();
+    void place_player(Vec3 feet, float yaw, float pitch);
     void toggle_csv_logging(bool enable);
     void set_audio_paused(bool paused);
     void resume_audio_on_gesture();
@@ -453,6 +487,8 @@ private:
     void step_frame_impl(float real_dt_sec, bool window_focused, const InputFrame* scripted_in);
     void step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay, float touch_look_dx_deg = 0.0f, float touch_look_dy_deg = 0.0f);
     void step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec);
+    void step_parkour(InputFrame in, float dt, bool window_focused, bool gameplay_active, float touch_look_dx, float touch_look_dy);
+    void render_parkour(Vec3& eye, Mat4& view, Mat4& proj, float aspect, unsigned framebuffer, int fb_w, int fb_h);
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
     void fire_hitscan();
     void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);

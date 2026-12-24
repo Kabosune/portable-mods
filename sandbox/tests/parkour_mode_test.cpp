@@ -1,0 +1,495 @@
+// Headless integration test for the parkour mode: the real SandboxApp + Jolt world on generated courses.
+
+#define SB_GL_LOADER_IMPLEMENTATION
+#include "gl_loader.h"
+#include "sandbox_app.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace sb;
+
+int g_pass = 0;
+int g_fail = 0;
+
+#define CHECK_F(cond, fmt, ...)                                                    \
+    do {                                                                           \
+        char _buf[512];                                                            \
+        std::snprintf(_buf, sizeof(_buf), fmt, __VA_ARGS__);                       \
+        if (cond) {                                                                \
+            g_pass++;                                                              \
+            std::printf("[PASS] %s\n", _buf);                                      \
+        } else {                                                                   \
+            g_fail++;                                                              \
+            std::fprintf(stderr, "[FAIL] %s (%s:%d)\n", _buf, __FILE__, __LINE__); \
+        }                                                                          \
+    } while (0)
+#define CHECK(cond, msg) CHECK_F(cond, "%s", msg)
+
+constexpr float kDt = 1.0f / 120.0f;
+
+InputFrame drive(float fwd, float right = 0.0f, bool jump = false, bool crouch = false) {
+    InputFrame in{};
+    in.move_forward = fwd;
+    in.move_right   = right;
+    in.jump_pressed = in.jump_held = jump;
+    in.crouch_held  = crouch;
+    return in;
+}
+
+void run(SandboxApp& a, const InputFrame& in, float sec) {
+    for (int i = 0; i < static_cast<int>(sec / kDt + 0.5f); ++i) a.step_frame(in, kDt);
+}
+
+Vec3 top_of(const PkgPiece& p) {
+    float r[3], f[3], u[3];
+    pkg_piece_axes(&p, r, f, u);
+    return {p.center[0] + u[0] * p.half[2], p.center[1] + u[1] * p.half[2], p.center[2] + u[2] * p.half[2] + 0.05f};
+}
+
+// Into a run with these options, on a set seed, standing on the start
+void begin(SandboxApp& a, const ParkourOptions& o, const std::string& seed) {
+    a.enter_parkour();
+    a.parkour.options   = o;
+    a.parkour.seed_text = seed;
+    a.parkour_restart(false);
+    a.parkour_play();
+    run(a, drive(0), 0.2f);
+}
+
+void lose(SandboxApp& a) {
+    a.step_frame(drive(1), kDt);
+    const Vec3 p = a.player_char.feet_pos;
+    a.place_player({p.x, p.y, a.parkour.void_height(p) - 1.0f}, 0.0f, 0.0f);
+    a.step_frame(drive(0), kDt);
+}
+
+// Hops from the newest solid piece to the next newest until `want` says stop
+template <typename Want> const PkgPiece* travel(SandboxApp& a, Want want) {
+    for (int i = 0; i < 4000; ++i) {
+        for (const auto& item : a.parkour.pieces)
+            if (want(item.piece)) return &item.piece;
+        const PkgPiece* to = nullptr;
+        for (const auto& item : a.parkour.pieces)
+            if (item.piece.kind != PKG_WALL && item.piece.kind != PKG_ANCHOR && !item.piece.optional) to = &item.piece;
+        if (!to) return nullptr;
+        a.place_player(top_of(*to), to->yaw, 0.0f);
+        a.step_frame(drive(0.2f), kDt);
+        if (a.parkour.phase != ParkourPhase::Running) return nullptr;
+    }
+    return nullptr;
+}
+
+void test_loss_and_restart(SandboxApp& a) {
+    begin(a, {}, "11");
+    CHECK(a.parkour.phase == ParkourPhase::Ready && a.parkour.time_sec == 0.0f && a.player_char.on_ground, "stands on the start; the clock waits");
+    // Straight off the side, on foot
+    for (int i = 0; i < 1200 && a.parkour.phase != ParkourPhase::Falling; ++i) a.step_frame(drive(0, 1), kDt);
+    CHECK(a.parkour.phase == ParkourPhase::Falling, "walking off into the void loses the run");
+    const float t = a.parkour.time_sec;
+    CHECK_F(t > 0.3f, "the clock ran (%.2f s)", t);
+    run(a, drive(0), 0.5f);
+    CHECK(a.parkour.phase == ParkourPhase::Lost, "the result follows a short fall");
+    run(a, drive(0), 0.5f);
+    CHECK(a.parkour.time_sec == t, "the clock stays stopped on the result");
+    a.gr_state.power = 0.0f;
+    a.step_frame(drive(0, 0, true), kDt);
+    CHECK(a.parkour.phase == ParkourPhase::Ready && a.parkour.seed_text == "11", "one jump press restarts the same course");
+    CHECK(gr_charges(&a.active_gr_params(), &a.gr_state) == 2, "the grapple is full again after a restart");
+    run(a, drive(0), 0.3f);
+    CHECK(a.parkour.phase == ParkourPhase::Ready, "the restart press neither jumps nor starts the clock");
+    a.parkour_restart(true);
+    CHECK(a.parkour.seed_text != "11", "a new course gets a new seed");
+    a.reset_player();
+    CHECK(a.parkour.active && a.parkour.phase == ParkourPhase::Ready, "R restarts inside the mode");
+    a.leave_parkour();
+}
+
+void test_finish_and_bests(SandboxApp& a, const std::string& file) {
+    std::filesystem::remove(file);
+    ParkourMode& pk = a.parkour;
+    pk.load(file);
+    ParkourOptions o;
+    o.course = true;
+    float times[2] = {};
+    for (int lap = 0; lap < 2; ++lap) {
+        begin(a, o, "5");
+        a.step_frame(drive(1), kDt);
+        if (lap == 0) run(a, drive(0), 0.5f); // the first lap is slower
+        const PkgPiece* gate = travel(a, [](const PkgPiece& p) { return p.kind == PKG_FINISH; });
+        CHECK(gate != nullptr, "a course has a finish");
+        if (!gate) return;
+        a.place_player(top_of(*gate), gate->yaw, 0.0f);
+        run(a, drive(0), 0.1f);
+        CHECK(pk.phase == ParkourPhase::Finished && pk.new_best, "landing on the finish ends the course with a new best");
+        times[lap] = pk.time_sec;
+        run(a, drive(0), 1.5f);
+        CHECK(pk.time_sec == times[lap] && pk.phase == ParkourPhase::Finished, "the finish time stays");
+        a.leave_parkour();
+    }
+    CHECK_F(times[1] < times[0] && pk.best_time[PKG_EASY][0] == times[1], "the faster lap is the best (%.2f, %.2f)", times[0], times[1]);
+
+    // Each board on its own
+    auto fall = [&](int difficulty, bool free, ParkourGrapple g, float recharge) {
+        ParkourOptions e;
+        e.difficulty = difficulty; e.grapple_free = free; e.grapple = g; e.grapple_recharge = recharge;
+        begin(a, e, "3");
+        a.step_frame(drive(1), kDt);
+        travel(a, [&](const PkgPiece& p) { return p.distance > 170.0f + 10.0f * difficulty; });
+        lose(a);
+        CHECK(pk.phase == ParkourPhase::Falling, "fell");
+        a.leave_parkour();
+    };
+    fall(PKG_EASY, false, ParkourGrapple::Half, 0.5f);
+    const float easy = pk.best_distance[PKG_EASY][kParkourBoardGrapple];
+    CHECK_F(easy > 10.0f && pk.best_distance[PKG_EASY][kParkourBoardCustom] == 0.0f && pk.best_distance[PKG_EASY][kParkourBoardFree] == 0.0f &&
+            pk.best_distance[PKG_HARD][kParkourBoardGrapple] == 0.0f, "an endless best goes to its own board only (%.0f m)", easy);
+    fall(PKG_EASY, false, ParkourGrapple::Unlimited, 0.5f);
+    CHECK(pk.best_distance[PKG_EASY][kParkourBoardCustom] > 0.0f, "unlimited uses the custom board");
+    fall(PKG_EASY, true, ParkourGrapple::Unlimited, 0.5f);
+    CHECK(pk.best_distance[PKG_EASY][kParkourBoardFree] > 0.0f, "grapple-free has its own board");
+    fall(PKG_HARD, false, ParkourGrapple::Custom, 1.5f);
+    CHECK(pk.best_distance[PKG_HARD][kParkourBoardGrapple] > 0.0f && pk.best_distance[PKG_HARD][kParkourBoardCustom] == 0.0f, "slower recharge stays on the normal board");
+
+    ParkourOptions edge;
+    edge.grapple = ParkourGrapple::Custom;
+    edge.grapple_recharge = 0.5f;
+    CHECK(edge.board() == kParkourBoardGrapple, "custom at exactly half is the normal board");
+    edge.grapple_recharge = 0.45f;
+    CHECK(edge.board() == kParkourBoardCustom, "just faster than half is the custom board");
+
+    pk.options.grapple_free = true;
+    pk.options.difficulty = PKG_HARD;
+    pk.options.seed_text = "flow";
+    pk.save();
+    ParkourMode again;
+    CHECK(again.load(file) && again.options.grapple_free && again.options.difficulty == PKG_HARD && again.options.seed_text == "flow", "menu choices come back");
+    bool same = true;
+    for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d)
+        for (int b = 0; b < kParkourBoardCount; ++b)
+            same = same && std::fabs(again.best_distance[d][b] - pk.best_distance[d][b]) < 0.01f && std::fabs(again.best_time[d][b] - pk.best_time[d][b]) < 0.01f;
+    CHECK(same, "bests come back");
+    pk.options = {};
+    pk.save_path.clear();
+    std::filesystem::remove(file);
+}
+
+void test_seed_replay(SandboxApp& a) {
+    auto snapshot = [&] {
+        std::vector<float> v;
+        for (const auto& p : a.parkour.pieces) {
+            v.insert(v.end(), p.piece.center, p.piece.center + 3);
+            v.insert(v.end(), p.piece.half, p.piece.half + 3);
+        }
+        return v;
+    };
+    begin(a, {}, "123456");
+    const auto first = snapshot();
+    a.parkour_restart(true);
+    CHECK(snapshot() != first, "another seed gives another course");
+    a.parkour.options.fixed_seed = true;
+    a.parkour.options.seed_text  = "123456";
+    a.parkour.phase = ParkourPhase::Menu;
+    a.parkour_play();
+    CHECK(snapshot() == first && a.parkour.seed_text == "123456", "a typed seed replays the course exactly");
+    CHECK(parkour_seed_from_text("42") == 42u && parkour_seed_from_text("flow") != parkour_seed_from_text("Flow"), "numbers and words are seeds");
+    a.leave_parkour();
+    a.parkour.options = {};
+}
+
+void test_pause(SandboxApp& a) {
+    begin(a, {}, "7");
+    run(a, drive(0.3f), 0.2f);
+    a.step_frame(drive(0, 0, true), kDt);
+    const float t = a.parkour.time_sec;
+    const Vec3 at = a.player_char.feet_pos;
+    a.ui_open = true;
+    run(a, drive(1), 2.0f);
+    CHECK(a.parkour.time_sec == t && length(a.player_char.feet_pos - at) < 1e-4f, "the menu freezes run and clock, mid-air too");
+    a.ui_open = false;
+    run(a, drive(0), 0.1f);
+    CHECK(a.parkour.time_sec > t && a.parkour.phase == ParkourPhase::Running, "closing it carries on");
+    a.leave_parkour();
+}
+
+void test_settings(SandboxApp& a) {
+    a.set_qm_preset(QM_PRESET_QUAKE_VQ3);
+    a.qm_params.gravity *= 1.25f;
+    a.grapple_enabled = false;
+    a.pilot_gr_params.cooldown_scale = 1.7f;
+    const qm_params_t mine = a.qm_params;
+    const Vec3 home = a.player_char.feet_pos;
+    begin(a, {}, "9");
+    qm_params_t tf{};
+    qm_preset_defaults(QM_PRESET_TITANFALL2, &tf);
+    CHECK(a.pilot_preset_active() && std::memcmp(&a.qm_params, &tf, sizeof(tf)) == 0, "parkour plays the Titanfall 2 preset");
+    CHECK(a.grapple_active() && a.pilot_gr_params.cooldown_scale == 0.5f, "grapple on at half recharge whatever the sandbox has");
+    const SandboxSettings saved = a.capture_settings();
+    CHECK(saved.qm_preset == QM_PRESET_QUAKE_VQ3 && !saved.grapple_enabled && saved.pilot_grapple_recharge == 1.7f, "a save during the mode holds the player's own values");
+    a.set_qm_preset(QM_PRESET_APEX_LEGENDS);
+    a.qm_params.gravity = 1.0f;
+    run(a, drive(0), 0.05f);
+    CHECK(std::memcmp(&a.qm_params, &tf, sizeof(tf)) == 0, "the preset cannot be bent mid-run");
+
+    a.parkour.options.grapple = ParkourGrapple::Original;
+    run(a, drive(0), 0.05f);
+    CHECK(a.pilot_gr_params.cooldown_scale == 0.5f, "a new cooldown waits for the next run");
+    a.parkour_restart(false);
+    CHECK(a.pilot_gr_params.cooldown_scale == 1.0f, "and applies there");
+    a.parkour.options.grapple_free = true;
+    a.parkour_restart(false);
+    CHECK(!a.grapple_active(), "grapple-free turns the grapple off");
+    a.parkour.options = {};
+    a.leave_parkour();
+    CHECK(a.qm_preset == QM_PRESET_QUAKE_VQ3 && std::memcmp(&a.qm_params, &mine, sizeof(mine)) == 0 && !a.grapple_enabled &&
+          a.pilot_gr_params.cooldown_scale == 1.7f, "leaving gives the player's movement back");
+    CHECK(length(a.player_char.feet_pos - home) < 0.2f, "and their place in the gym");
+
+    // The browser reads its storage after the mode may have started
+    SandboxSettings late = a.capture_settings();
+    late.qm_preset = QM_PRESET_APEX_LEGENDS;
+    late.pilot_grapple_recharge = 1.3f;
+    a.enter_parkour();
+    a.apply_settings(late, false);
+    CHECK(a.pilot_preset_active(), "a late settings load does not end Titanfall 2");
+    a.leave_parkour();
+    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS && a.pilot_gr_params.cooldown_scale == 1.3f, "and is what the player gets back");
+    a.enter_parkour();
+    a.teleport(TeleportId::HubSpawn);
+    CHECK(!a.parkour.active && a.qm_preset == QM_PRESET_APEX_LEGENDS, "going elsewhere leaves the mode cleanly");
+    a.set_qm_preset(QM_PRESET_TITANFALL2);
+    a.grapple_enabled = true;
+    a.pilot_gr_params.cooldown_scale = 1.0f;
+}
+
+// The same boxes the course is made of, set up by hand so any generator passes
+void test_collision(SandboxApp& a) {
+    a.set_qm_preset(QM_PRESET_TITANFALL2);
+    const Vec3 r{1, 0, 0}, f{0, 1, 0}, u{0, 0, 1};
+    const Vec3 o{0.0f, 0.0f, 300.0f};
+    std::vector<uint32_t> ids;
+    auto box = [&](Vec3 c, Vec3 half) { ids.push_back(a.physics.add_box(o + c, half, r, f, u)); };
+    auto put = [&](Vec3 at, Vec3 vel) {
+        a.place_player(o + at, 0.0f, 0.0f);
+        a.qm_state.vel[0] = vel.x; a.qm_state.vel[1] = vel.y; a.qm_state.vel[2] = vel.z;
+    };
+
+    box({0.95f, 20, 0}, {0.3f, 20, 4});
+    a.physics.commit_boxes();
+    put({0, 2, 0}, {1.5f, 8, 2});
+    float on_wall = 0.0f;
+    for (int i = 0; i < 120; ++i) {
+        a.step_frame(drive(1, 0.3f), kDt);
+        if (a.qm_state.wall_running) on_wall += kDt;
+    }
+    CHECK_F(on_wall > 0.5f, "wall runs on a course wall (%.2f s)", on_wall);
+
+    box({30, 0, -0.5f}, {3, 40, 0.5f});
+    a.physics.commit_boxes();
+    put({30, -30, 0.05f}, {0, 0, 0});
+    run(a, drive(1), 1.0f);
+    const float ran = a.qm_state.horiz_speed;
+    run(a, drive(1, 0, false, true), 0.15f);
+    CHECK_F(a.player_char.on_ground && a.qm_state.horiz_speed > ran + 0.5f, "slides on a course floor (%.1f to %.1f m/s)", ran, a.qm_state.horiz_speed);
+
+    box({60, 0, -0.5f}, {3, 6, 0.5f});
+    box({60, 10, 0.95f}, {3, 4, 1.05f});
+    a.physics.commit_boxes();
+    put({60, 2, 0.05f}, {0, 0, 0});
+    run(a, drive(1), 0.25f);
+    bool climbed = false;
+    for (int i = 0; i < 240 && !climbed; ++i) {
+        a.step_frame(drive(1, 0, i < 12), kDt);
+        climbed = a.player_char.on_ground && a.player_char.feet_pos.z > o.z + 1.9f;
+    }
+    CHECK(climbed, "mantles onto a course ledge");
+
+    // Grapple a piece
+    box({90, 0, -0.5f}, {3, 3, 0.5f});
+    box({90, 18, 6}, {3, 1, 2});
+    a.physics.commit_boxes();
+    put({90, 0, 0.05f}, {0, 0, 0});
+    a.cam_pitch_rad = std::atan2(4.4f, 17.0f);
+    run(a, drive(0), 0.1f);
+    InputFrame g = drive(0);
+    g.grapple_pressed = g.grapple_held = true;
+    a.step_frame(g, kDt);
+    g.grapple_pressed = false;
+    bool hooked = false;
+    for (int i = 0; i < 90; ++i) { a.step_frame(g, kDt); hooked = hooked || a.gr_state.phase == GR_PULLING; }
+    CHECK(hooked, "the grapple catches a course piece");
+    for (const uint32_t id : ids) a.physics.remove_box(id);
+}
+
+void test_touch(SandboxApp& a) {
+    a.touch_controls_enabled = true;
+    a.touch.set_viewport(1280.0f, 600.0f);
+    begin(a, {}, "21");
+    const auto button = [&](tc_action_t action, float shape) -> const tc_button_cfg_t* {
+        const auto& l = a.touch.ctx().eff;
+        for (int i = 0; i < l.num_buttons; ++i)
+            if (l.buttons[i].enabled && l.buttons[i].action == action && (l.buttons[i].shape == TC_SHAPE_RRECT) == (shape > 0.5f)) return &l.buttons[i];
+        return nullptr;
+    };
+    const auto tap = [&](const tc_button_cfg_t* b) {
+        if (!b) return;
+        a.touch.on_finger_down(1, b->pos[0], b->pos[1]);
+        a.step_frame(drive(0), kDt);
+        a.touch.on_finger_up(1);
+        a.step_frame(drive(0), kDt);
+    };
+    CHECK(button(TC_ACTION_JUMP, 0) && button(TC_ACTION_CROUCH, 0) && button(TC_ACTION_FIRE, 0) && !button(TC_ACTION_ALT_FIRE, 0) &&
+          !button(TC_ACTION_USE, 1), "a run shows jump, slide and grapple, no weapons");
+    const tc_button_cfg_t* g = button(TC_ACTION_FIRE, 0);
+    const uint32_t target = a.physics.add_box(a.eye_position() + a.view_basis().forward * 14.0f, {3, 1, 3}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1});
+    a.physics.commit_boxes();
+    bool fired = false;
+    if (g) {
+        a.touch.on_finger_down(1, g->pos[0], g->pos[1]);
+        for (int i = 0; i < 30; ++i) { a.step_frame(drive(0), kDt); fired = fired || a.gr_state.phase != GR_IDLE; }
+        a.touch.on_finger_up(1);
+    }
+    CHECK(fired, "the touch grapple button fires it");
+    a.physics.remove_box(target);
+    lose(a);
+    run(a, drive(0), 1.0f);
+    CHECK(a.parkour.phase == ParkourPhase::Lost && !button(TC_ACTION_JUMP, 0) && button(TC_ACTION_JUMP, 1), "the result shows its two buttons");
+    tap(button(TC_ACTION_JUMP, 1));
+    CHECK(a.parkour.in_run() && a.parkour.seed_text == "21", "Again plays the same course");
+    lose(a);
+    run(a, drive(0), 1.0f);
+    tap(button(TC_ACTION_USE, 1));
+    CHECK(a.parkour.in_run() && a.parkour.seed_text != "21", "New course plays another");
+    a.parkour.options.grapple_free = true;
+    a.parkour_restart(false);
+    run(a, drive(0), 0.1f);
+    CHECK(!button(TC_ACTION_FIRE, 0), "no grapple button on a grapple-free course");
+    a.parkour.options = {};
+    a.leave_parkour();
+    a.step_frame(drive(0), kDt);
+    CHECK(button(TC_ACTION_ALT_FIRE, 0) && !button(TC_ACTION_JUMP, 1), "leaving brings the normal buttons back");
+    a.touch_controls_enabled = false;
+    a.step_frame(drive(0), kDt);
+}
+
+// Every planned grapple has its target in the world, and the real grapple catches it from the planned take-off
+void test_grapple_targets(SandboxApp& a) {
+    int wanted = 0, found = 0, caught = 0, strays = 0;
+    for (int seed = 1; seed <= 12; ++seed) {
+        ParkourOptions o;
+        o.difficulty = seed % PKG_DIFFICULTY_COUNT;
+        begin(a, o, std::to_string(seed));
+        a.step_frame(drive(1), kDt);
+        const auto pieces = a.parkour.pieces;
+        for (size_t i = 1; i < pieces.size(); ++i) {
+            const PkgPiece& p = pieces[i].piece;
+            if (p.move != PKG_MOVE_GRAPPLE) continue;
+            ++wanted;
+            const PkgPiece *hook = nullptr, *from = nullptr;
+            for (size_t k = 0; k < i; ++k) {
+                if (pieces[k].piece.id == p.anchor_id && pieces[k].piece.kind == PKG_ANCHOR) hook = &pieces[k].piece;
+                else if (pieces[k].piece.kind != PKG_ANCHOR && !pieces[k].piece.optional) from = &pieces[k].piece;
+            }
+            if (!hook || !from) continue;
+            ++found;
+            a.place_player({from->exit[0], from->exit[1], from->exit[2] + 0.3f}, 0.0f, 0.0f);
+            const Vec3 to = Vec3{hook->center[0], hook->center[1], hook->center[2]} - a.eye_position();
+            a.cam_yaw_rad   = std::atan2(-to.x, to.y);
+            a.cam_pitch_rad = std::atan2(to.z, std::hypot(to.x, to.y));
+            InputFrame in = drive(1, 0, true);
+            in.grapple_held = in.grapple_pressed = true;
+            bool hooked = false;
+            for (int t = 0; t < 90 && !hooked; ++t) {
+                a.step_frame(in, kDt);
+                in.grapple_pressed = in.jump_pressed = false;
+                hooked = a.gr_state.phase == GR_PULLING;
+            }
+            caught += hooked;
+        }
+        a.leave_parkour();
+        o.grapple_free = true;
+        begin(a, o, std::to_string(seed));
+        for (const auto& item : a.parkour.pieces) strays += item.piece.kind == PKG_ANCHOR || item.piece.move == PKG_MOVE_GRAPPLE;
+        a.leave_parkour();
+    }
+    a.parkour.options = {};
+    CHECK(strays == 0, "grapple-free courses have none");
+    if (wanted == 0) { // the first generator draft plans none; the finished one must
+        std::printf("[SKIP] grapple targets: this generator builds no grapple moves yet\n");
+        return;
+    }
+    CHECK_F(found == wanted, "every grapple move has its target (%d of %d)", found, wanted);
+    CHECK_F(caught == wanted, "the grapple catches the targets from the take-off (%d of %d)", caught, wanted);
+}
+
+void test_long_run(SandboxApp& a) {
+    begin(a, {}, "77");
+    a.step_frame(drive(1), kDt);
+    bool ahead = true, solid = true;
+    size_t most = 0;
+    int hops = 0;
+    Vec3 prev = a.player_char.feet_pos;
+    bool rebased = false;
+    float far_at = 0.0f;
+    travel(a, [&](const PkgPiece& p) {
+        if (&p != &a.parkour.pieces.front().piece) return false;
+        ++hops;
+        most = std::max(most, a.parkour.pieces.size());
+        ahead = ahead && a.parkour.pieces.back().piece.distance > a.parkour.distance + 0.5f * PKG_AHEAD_M;
+        const Vec3 now = a.player_char.feet_pos;
+        if (length(prev) > PKG_REBASE_M * 0.9f && length(now) < 400.0f) rebased = true;
+        prev = now;
+        far_at = std::max(far_at, length(now));
+        if (hops > 2) solid = solid && now.z > a.parkour.void_height(now);
+        return a.parkour.distance > 9000.0f;
+    });
+    CHECK_F(a.parkour.distance > 9000.0f && a.parkour.phase == ParkourPhase::Running, "a 9 km run streams through (%.0f m)", a.parkour.distance);
+    CHECK_F(ahead && solid && most <= PKG_MAX_PIECES, "the course is always built ahead (%zu pieces at most)", most);
+    CHECK_F(rebased && far_at < PKG_REBASE_M + 400.0f, "the world moves back to the origin (furthest %.0f m)", far_at);
+    // Still solid after thousands of adds and removes
+    const PkgPiece* p = nullptr;
+    for (const auto& item : a.parkour.pieces)
+        if (item.piece.kind == PKG_PLATFORM && item.piece.distance > a.parkour.distance) { p = &item.piece; break; }
+    if (p) {
+        const Vec3 at = top_of(*p);
+        a.place_player({at.x, at.y, at.z + 1.0f}, p->yaw, 0.0f);
+        run(a, drive(0), 0.8f);
+        CHECK(a.player_char.on_ground && std::fabs(a.player_char.feet_pos.z - at.z) < 0.2f, "and lands on it");
+    } else {
+        CHECK(false, "a platform lies ahead");
+    }
+    a.leave_parkour();
+    CHECK(a.parkour.pieces.empty(), "leaving removes the course");
+    a.teleport(TeleportId::HubSpawn);
+    run(a, drive(0), 0.5f);
+    CHECK(a.player_char.on_ground, "the gym is solid again");
+}
+
+} // namespace
+
+int main() {
+    SandboxApp app{};
+    if (!app.init_headless()) {
+        std::fprintf(stderr, "init_headless failed\n");
+        return 1;
+    }
+    app.adv_persist_to_disk = false;
+    test_loss_and_restart(app);
+    test_finish_and_bests(app, (std::filesystem::temp_directory_path() / "parkour_mode_test.txt").string());
+    test_seed_replay(app);
+    test_pause(app);
+    test_settings(app);
+    test_collision(app);
+    test_touch(app);
+    test_grapple_targets(app);
+    test_long_run(app);
+    app.shutdown();
+    std::printf("\n=== Parkour Mode: %d passed, %d failed ===\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

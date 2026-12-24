@@ -104,10 +104,11 @@ Capture headless/automated visual verification screenshots:
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
-- `--mode fps|fpv|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown or Prism mode
+- `--parkour-seed <text>` / `--parkour-at <m>` — With `--mode parkour`: start a run on this seed at once / stand this far along it (captures)
+- `--mode fps|fpv|parkour|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown or Prism mode, or in Parkour. The browser build takes `?mode=parkour` (or `pogo`, `tower`, `crown`, `prism`)
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
-- `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo` — Select a specific Tuning Panel tab on startup
+- `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo|parkour` — Select a specific Tuning Panel tab on startup
 - `--debug-ellipse` — Enable the `free-aim` debug ellipse overlay at startup
 - `--ascii-mode [edges]` — Start in ASCII mode :3 (optionally with edge strokes) for this run
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
@@ -133,6 +134,25 @@ Capture headless/automated visual verification screenshots:
 - `--duel-start` — Auto-start a 1v1 Duel Arena match (with `--duel-difficulty easy|medium|hard|pro`, `--duel-rounds <N>`, `--duel-bot-weapon auto|battle|sniper|shotgun`, `--duel-countdown <s>`, `--duel-seed <N>`, `--duel-player-bot`, `--duel-show-summary`)
 
 ---
+
+## Parkour
+
+Titanfall 2 movement on generated courses over a void (`mods/parkour-gen`). Enter and leave with **K**, from the Parkour tab, or with **Play Parkour** at the top of the touch menu. Falling into the void is the only way to lose.
+
+| In Parkour | Keyboard | Controller | Touch |
+|---|---|---|---|
+| Same course again | R; Jump on the result | D-pad Down; Jump on the result | Restart pill; Again |
+| New course | N | Y on the result | New course |
+| Pause and menu | Esc / Tab | Start | Menu pill |
+| Grapple | Grapple key or LMB | Grapple button or RT | Grapple |
+
+The menu sets the course type (Grapple or Grapple-free), difficulty, Endless or a 600 m course with a finish, and a random or fixed seed (a number or a word). Grapple cooldown is half the original by default; original, unlimited and custom are there too, and a change counts from the next run. Bests are kept per course type, difficulty and Endless or Course. A cooldown faster than half has its own "custom grapple" bests.
+
+White floors, orange walls to run on, teal slides, yellow ledges to climb, pink grapple targets, green finish. The arcs around the aim dot are the grapple uses. The clock starts on your first move and stops in the menu.
+
+The mode always plays the Titanfall 2 preset and its own grapple setting. Your movement settings are put aside, never overwritten, and come back when you leave. Choices and bests are saved in `parkour.txt` next to the settings.
+
+Code: `src/parkour_mode` (run, bests), `parkour_app.cpp` (input, stepping, settings), `parkour_view` (drawing), `parkour_ui` (menu, HUD). Test: build `parkour_mode_test` and run `ctest -R parkour_mode_test`.
 
 ## Pogo Tower
 

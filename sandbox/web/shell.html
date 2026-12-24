@@ -363,8 +363,8 @@
       </div>
 
       <div class="controls-summary" id="controls-summary">
-        <div><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
-        <div><b>Mobile:</b> Landscape &bull; Tap Pogo for platforming &bull; FPS Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
+        <div><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; K for Parkour &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
+        <div><b>Mobile:</b> Landscape &bull; Tap Pogo for platforming &bull; Menu for Parkour &bull; FPS Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
         <div><b>Controller:</b> D-pad Up for Pogo / FPS &bull; Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
         <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead, so a stick bound to the mouse turns the camera). Sticks the wrong way round? Tab &rarr; Sandbox &rarr; <b>Controller</b>: <b>Swap sticks</b>, and <b>Controller diagnostics</b> &rarr; Copy report shows exactly what the browser sends.</div>
         <div class="help" id="mouse-input-status"><b>Mouse:</b> Raw input: on</div>
@@ -1149,8 +1149,12 @@
       };
 
       let totalDeps = 0;
+      // ?mode=parkour (or pogo, tower, crown, prism) starts in that mode
+      const linkMode = (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase();
+
       window.Module = {
         canvas: canvas,
+        arguments: /^(parkour|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode] : [],
         print: function (text) { console.log(text); },
         printErr: function (text) {
           if (typeof text === 'string' && /^\[(sandbox|input)\]/.test(text) && !/error|fail|abort/i.test(text)) {

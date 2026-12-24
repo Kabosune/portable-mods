@@ -1,6 +1,7 @@
 #include "ui_hud.h"
 
 #include "imgui.h"
+#include "parkour_ui.h"
 #include "trainer_ui.h"
 
 #include <algorithm>
@@ -1060,6 +1061,10 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
 }
 
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
+    if (app.parkour.active && !app.fpv_mode) {
+        draw_parkour_hud(app, win_w, win_h);
+        return;
+    }
     if (!app.show_hud) return;
 
     // Draw HUD behind ImGui windows while the Tuning Panel or Trainer Analytics popups are open so reticle/speedometer never obscure controls
@@ -3078,6 +3083,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     draw_trainer_overlays_and_windows(app, win_w, win_h);
 
     if (!app.ui_open) return;
+    if (app.parkour.active && !app.parkour.tuning) {
+        draw_parkour_menu(app, win_w, win_h);
+        return;
+    }
 
     const float s = std::max(1.0f, app.ui_layout_scale);
     const bool compact_mobile = app.mobile_ui_mode || win_w < static_cast<int>(760.0f * s);
@@ -3110,6 +3119,16 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                    ? "Select/View: Controller -> Game  (live-test while panel open; press Select/View for UI)"
                    : "Select/View: Controller paused in UI  (press Select/View to navigate UI)");
         ImGui::TextColored(badge_col, "%s", badge_txt);
+        ImGui::Separator();
+    }
+
+    if (app.parkour.active) {
+        if (ImGui::Button("Back to the Parkour menu", ImVec2(-1.0f, 0.0f))) app.parkour.tuning = false;
+        ImGui::TextWrapped("Parkour always uses Titanfall 2 movement and its own grapple setting. Your movement settings come back unchanged when you leave.");
+        ImGui::Separator();
+    } else if (app.touch_controls_enabled) {
+        // The mode tabs are a long scroll away on a phone
+        if (ImGui::Button("Play Parkour", ImVec2(-1.0f, 0.0f))) app.enter_parkour();
         ImGui::Separator();
     }
 
@@ -3910,6 +3929,17 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // ===================================================================
         if (ImGui::BeginTabItem("Trainer", nullptr, tab_flags(5))) {
             draw_trainer_tab(app);
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Parkour", nullptr, tab_flags(9))) {
+            if (app.parkour.active) {
+                if (ImGui::Button("Leave Parkour (K)")) app.leave_parkour();
+            } else if (ImGui::Button("Play Parkour (K)")) {
+                app.enter_parkour();
+            }
+            ImGui::TextWrapped("Endless or timed courses for Titanfall 2 movement, new every run. Wall run, slide, double jump and mantle; "
+                               "fall into the void and the run is over. Difficulty, seed and grapple are in the Parkour menu.");
             ImGui::EndTabItem();
         }
 
