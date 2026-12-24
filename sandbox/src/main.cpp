@@ -1286,7 +1286,10 @@ EMSCRIPTEN_KEEPALIVE int sb_web_steam_desktop_hint(int op) {
 
 EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
     if (!g_web_state) return;
-    if (g_web_state->cli.smoke_frames == 0) g_web_state->app.migrate_default_movement();
+    if (g_web_state->cli.smoke_frames == 0) {
+        g_web_state->app.migrate_default_movement();
+        g_web_state->app.migrate_grapple_cooldown();
+    }
     const bool loaded = g_web_state->app.reload_persistent_data();
     if (loaded) {
         g_web_state->web_settings_loaded = true;
@@ -1533,7 +1536,10 @@ int main(int argc, char** argv) {
         app.load_settings(false);
 #else
         app.fullscreen = sb::SandboxSettings{}.fullscreen;
-        if (cli.screenshot_path.empty()) app.migrate_default_movement();
+        if (cli.screenshot_path.empty()) {
+            app.migrate_default_movement();
+            app.migrate_grapple_cooldown();
+        }
         app.load_settings(true);
 #endif
     }

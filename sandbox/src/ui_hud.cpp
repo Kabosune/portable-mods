@@ -52,7 +52,7 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
     const gr_params_t& gp = app.active_gr_params();
     const ImVec2 c(rx, ry);
 
-    const bool on_cd   = (gs.phase == GR_IDLE && gs.cooldown_remaining_sec > 0.01f);
+    const bool on_cd   = (gp.cooldown_scale > 0.0f && gs.phase == GR_IDLE && gs.cooldown_remaining_sec > 0.01f);
     const bool attached = gr_is_attached(&gs) != 0;
 
     ImU32 ring_col = IM_COL32(150, 162, 178, 120);
@@ -103,9 +103,9 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
         dl->AddText(ImVec2(rx - ts.x * 0.5f, ry + ring_r + 5.0f), IM_COL32(255, 196, 86, 245), cd_txt);
     }
 
-    // One dot per use, filled while it is ready
+    // One dot per use, filled while it is ready; none when uses are unlimited
     const int max_charges = gr_max_charges(&gp);
-    if (max_charges > 1 && !on_cd) {
+    if (max_charges > 1 && !on_cd && gp.cooldown_scale > 0.0f) {
         const int left = gr_charges(&gp, &gs);
         for (int i = 0; i < max_charges; ++i) {
             const ImVec2 dot(rx + (static_cast<float>(i) - 0.5f * static_cast<float>(max_charges - 1)) * 10.0f, ry + ring_r + 9.0f);
@@ -212,7 +212,7 @@ static void draw_movement_touch_card(const SandboxApp& app, ImDrawList* dl, floa
     } else {
         char grapple[24] = "ready";
         if (!app.grapple_active()) std::snprintf(grapple, sizeof(grapple), "off");
-        else if (app.gr_state.cooldown_remaining_sec > 0.0f) std::snprintf(grapple, sizeof(grapple), "%.1fs", app.gr_state.cooldown_remaining_sec);
+        else if (app.active_gr_params().cooldown_scale > 0.0f && app.gr_state.cooldown_remaining_sec > 0.0f) std::snprintf(grapple, sizeof(grapple), "%.1fs", app.gr_state.cooldown_remaining_sec);
         else if (app.gr_state.phase != GR_IDLE) std::snprintf(grapple, sizeof(grapple), "in use");
         std::snprintf(line, sizeof(line), "Grapple %s | Slide %s", grapple, slide);
     }
@@ -391,8 +391,12 @@ static void draw_apex_movement_hud(
         // Grapple compact telemetry line
         if (show_gr_line) {
             char gl[96];
-            if (pilot) {
-                const gr_params_t& gp = app.active_gr_params();
+            const gr_params_t& gp = app.active_gr_params();
+            if (gp.cooldown_scale <= 0.0f) {
+                if (pilot) std::snprintf(gl, sizeof(gl), "Grapple: unlimited uses");
+                else std::snprintf(gl, sizeof(gl), "Grapple: 2D %.1fm | no cooldown | %s", app.gr_state.travel_2d_m,
+                                   gr_detach_reason_name(app.gr_state.last_detach_reason));
+            } else if (pilot) {
                 const int left = gr_charges(&gp, &app.gr_state), full = gr_max_charges(&gp);
                 if (left < full) {
                     const float next = (gp.power_cost * static_cast<float>(left + 1) - app.gr_state.power) /
@@ -3521,6 +3525,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 if (ImGui::Checkbox("Hold to Grapple (off = press again to let go)", &hold)) gp.hold_to_grapple = hold ? 1 : 0;
                 ImGui::SliderFloat("Recharge Time##pilot_gr", &gp.cooldown_scale, 0.0f, 2.0f,
                                    gp.cooldown_scale > 0.0f ? "%.2fx" : "unlimited uses");
+                ImGui::TextDisabled("0 = unlimited uses (default), 1 = the real game's cooldown");
             }
             if (ImGui::CollapsingHeader("Wall Run & Wall Jump (Titanfall 2)", pilot_open)) {
                 auto& q = app.qm_params;
@@ -4227,7 +4232,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 gr_edited |= ImGui::SliderFloat("Swing Pull Scale",   &gp.swing_pull_scale, 0.1f, 1.5f, "%.2f");
                 gr_edited |= ImGui::SliderFloat("Steer Accel",        &gp.steer_accel, 0.0f, 60.0f, "%.1f m/s^2");
                 gr_edited |= ImGui::SliderFloat("Break Angle (deg)",  &gp.break_angle_deg, 45.0f, 180.0f, "%.0f deg");
-                gr_edited |= ImGui::SliderFloat("Cooldown Scale",     &gp.cooldown_scale, 0.0f, 2.0f, "%.2fx");
+                gr_edited |= ImGui::SliderFloat("Cooldown Scale",     &gp.cooldown_scale, 0.0f, 2.0f,
+                                                gp.cooldown_scale > 0.0f ? "%.2fx" : "no cooldown");
+                ImGui::TextDisabled("0 = no cooldown (default), 1 = the real game's cooldown");
                 if (gr_edited && app.gr_preset != GR_PRESET_CUSTOM) {
                     app.gr_preset = GR_PRESET_CUSTOM;
                 }
@@ -4235,7 +4242,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     const gr_preset_id_t base = (app.gr_preset == GR_PRESET_CUSTOM) ? GR_PRESET_APEX_PLAYGROUND : app.gr_preset;
                     app.set_gr_preset(base);
                 }
-                ImGui::TextDisabled("Phase: %s | Rope: %.1fm | Angle: %.0f deg | 2D: %.1fm | EqCD: %.1fs",
+                ImGui::TextDisabled("Phase: %s | Rope: %.1fm | Angle: %.0f deg | 2D: %.1fm | Real game CD: %.1fs",
                                     gr_phase_name(app.gr_state.phase), app.gr_state.live_rope_len_m,
                                     app.gr_state.look_angle_deg, app.gr_state.travel_2d_m, app.gr_state.apex_cd_equiv_sec);
             }
