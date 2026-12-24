@@ -40,7 +40,7 @@ enum { kParkourBoardGrapple = 0, kParkourBoardCustom, kParkourBoardFree, kParkou
 inline constexpr bool kParkourGrappleSpotsReady = true;
 
 struct ParkourOptions {
-    int            difficulty       = PKG_EASY;
+    int            difficulty       = PKG_MEDIUM;
     bool           grapple_free     = !kParkourGrappleSpotsReady; // course type: grapple moves on the main line, or none at all
     bool           course           = false; // false = endless
     bool           fixed_seed       = false;
