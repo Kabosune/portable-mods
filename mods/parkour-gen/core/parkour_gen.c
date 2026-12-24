@@ -582,16 +582,18 @@ static double beyond_jump(const Phrase* p, double turn, double rise) {
     return dmax(p->carry, p->m->slide_speed + 0.8) * most + p->m->hull_radius + corner + 0.8;
 }
 
-/* Hook a target that hangs over the front of the landing. Holding on drops the player onto it; letting go early
- * keeps the speed. `extra` is the gap beyond what can be jumped, `least` the smallest gap. */
+/* Hook a target high over the far part of the gap. It has to lift the player early: falling is left to gravity, so a
+ * target over the landing itself drags anyone who hooks late or looks down under it. The landing is long because the
+ * player comes in fast. `extra` is the gap beyond what can be jumped, `least` the smallest gap. */
 static void grapple_gap(Phrase* p, double turn, double least, double extra, double rise, double len, double width, double need) {
-    const double lead = 0.35, over = dmin(3.0, 0.5 * len), hang = dmin(1.5, over);
+    len += 6.0;
+    const double lead = 0.35, over = dmin(3.0, 0.5 * len), up = 10.0;
     const double yaw = p->heading + turn;
     const V3 f = fwd_of(yaw), from = p->pos, vel = scale(fwd_of(p->heading), p->speed);
     const double vz = p->m->jump_speed;
     const double reach = k_reach[p->diff] * p->g->range;
     double gap = dmax(least, beyond_jump(p, turn, rise) + extra);
-    if ((gap + hang) * (gap + hang) + (rise + 5.9) * (rise + 5.9) > reach * reach) {
+    if (0.36 * gap * gap + (rise + up - 1.6) * (rise + up - 1.6) > reach * reach) {
         /* Too fast for any gap the hook could span: go up instead, higher than a double jump and a mantle */
         rise = p->m->mantle_height + (p->m->jump_speed * p->m->jump_speed + p->m->air_jump_speed * p->m->air_jump_speed) /
                                      (2.0 * p->m->gravity) + 0.4 + 0.3 * extra;
@@ -600,8 +602,8 @@ static void grapple_gap(Phrase* p, double turn, double least, double extra, doub
     if (!spend(p, need)) p->ok = 0;
     V3 edge = add(from, scale(f, gap + EDGE_INSET));
     edge.z += rise;
-    V3 hook = add(edge, scale(f, hang));
-    hook.z += 7.5; /* the pull sags by some metres first: any lower and it drags the player under the landing */
+    V3 hook = add(edge, scale(f, -0.4 * gap));
+    hook.z += up;
     /* In range from the take-off itself, with room to spare */
     const V3 span = sub(hook, v3(from.x, from.y, from.z + 1.6));
     if (dot(span, span) > reach * reach) p->ok = 0;
@@ -612,6 +614,8 @@ static void grapple_gap(Phrase* p, double turn, double least, double extra, doub
     const V3 a = v3(from.x + vel.x * hook_time, from.y + vel.y * hook_time, from.z + height_at(p->m->gravity, vz, hook_time));
     const V3 b = add(hook, v3(-1.6 * f.x, -1.6 * f.y, -1.5));
     for (int i = 0; i <= 12; ++i) path_add(p, add(a, scale(sub(b, a), i / 12.0)));
+    const V3 down = add(edge, scale(f, over));
+    for (int i = 1; i <= 8; ++i) path_add(p, add(b, scale(sub(down, b), i / 8.0)));
     pass(p, hook_time + flat_len(sub(b, a)) / 9.0 + 0.5);
 
     p->speed = 1.1 * p->m->run_speed;

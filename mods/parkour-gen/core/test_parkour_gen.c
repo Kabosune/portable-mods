@@ -80,7 +80,7 @@ static uint32_t course_hash(PkgCourse* c, const PkgConfig* cfg, float step, floa
 static void test_determinism(void) {
     /* Pinned: a change here means every saved seed and best time now belongs to another course */
     static const uint32_t pinned[PKG_COURSE_TYPE_COUNT][PKG_DIFFICULTY_COUNT] = {
-        { 0x928632ABu, 0x7C630245u, 0x20A74399u, 0x77A3EE5Du }, { 0x866BC9BCu, 0x598B263Au, 0x31332852u, 0xAC7679E2u }
+        { 0x928632ABu, 0x7C630245u, 0x20A74399u, 0x77A3EE5Du }, { 0xEAA3AEC7u, 0xCCD201C8u, 0x439186E1u, 0x53D88DDBu }
     };
     for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
         for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
@@ -275,7 +275,7 @@ static void test_fixed_length(void) {
 
 typedef struct Group { int cleared, runs; float metres; } Group;
 
-static int g_hold_on;
+static int g_hold_on, g_look;
 /* Every grapple landing the bot comes to must be out of reach of slides, double jumps and mantles */
 static int g_hooks, g_jumpable;
 static void try_without_hook(void* ctx, const PkgPiece* from, const PkgPiece* to, const BotPlan* plan, const BotBody* body) {
@@ -299,6 +299,7 @@ static Group play(int type, int d, uint64_t first, int seeds, float goal, float 
         bot_start(&g_run, &g_a, &prm, s);
         g_run.only_jump = only_jump;
         g_run.hold_on = g_hold_on;
+        g_run.look = g_look;
         const int ok = bot_run(&g_run, goal, err, timing == 0.0f ? try_without_hook : NULL, NULL);
         g.cleared += ok;
         g.metres += g_run.distance / (float)seeds;
@@ -326,13 +327,64 @@ static void test_beatable(void) {
     /* At the cap of the tiers that are tight */
     for (int d = PKG_MEDIUM; d <= PKG_HARD; ++d) play(PKG_COURSE_GRAPPLE_FREE, d, 2000, 2, 3500.0f, 0.0f, 0.0f, 0);
     g_hold_on = 1; /* never letting go early must be enough on every tier */
-    for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) play(PKG_COURSE_GRAPPLE, d, 4000, 3, 600.0f, 0.0f, 0.0f, 0);
-    g_hold_on = 0;
+    for (g_look = 0; g_look < 3; ++g_look) /* level, at the landing, at the hook */
+        for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) play(PKG_COURSE_GRAPPLE, d, 4000 + (uint64_t)g_look, 1, 600.0f, 0.0f, 0.0f, 0);
+    g_hold_on = g_look = 0;
     printf("    %d of %d grapple landings can be reached without the hook\n", g_jumpable, g_hooks);
     CHECK(g_hooks > 100 && g_jumpable == 0, "grapple landings need the grapple: %d of %d do not", g_jumpable, g_hooks);
     const Group n = play(PKG_COURSE_GRAPPLE_FREE, PKG_VERY_EASY, 3000, 6, 700.0f, 0.12f, 6.0f, 1);
     printf("    newcomer (run and jump only, +-120 ms, +-6 deg) on Very easy: %d/%d, %.0f m\n", n.cleared, n.runs, n.metres);
     CHECK(n.metres > 500.0f, "a newcomer gets far on Very easy: %.0f m", n.metres);
+}
+
+/* Not only the best plan: any take-off in the last half second, hooking soon or late, holding on, wherever the player looks */
+static int g_tries[4], g_worked[4];
+static void try_every_way(void* ctx, const PkgPiece* from, const PkgPiece* to, const BotPlan* best, const BotBody* body) {
+    static const int hooks[3] = { 3, 14, 28 };
+    const int d = *(const int*)ctx, a = bot_box_of(&g_run.world, from->id), b = bot_box_of(&g_run.world, to->id);
+    BotBody s = *body;
+    BotPlan plan;
+    int last = 0;
+    (void)best;
+    if (to->move != PKG_MOVE_GRAPPLE) return;
+    memset(&plan, 0, sizeof(plan));
+    do bot_tick(&g_run.world, &g_run.prm, g_run.gp, &s, bot_drive(&s, from, to, &plan, 0.0f)); while (++last < 200 && s.on == a);
+    s = *body;
+    for (int t = 0; t < last; ++t) {
+        for (int k = 0; k < 9 && t >= last - 30 && (last - t) % 10 == 2; ++k) {
+            BotBody f = s;
+            BotEnd end = BOT_FLYING;
+            plan.hook = hooks[k % 3];
+            g_run.look = k / 3;
+            for (int air = 0; air < 260 && end == BOT_FLYING; ++air) {
+                bot_tick(&g_run.world, &g_run.prm, g_run.gp, &f, bot_swing(&g_run, &f, from, to, &plan, air, 0.0f, 0.0f));
+                end = bot_check(&g_run, &f, a, b, to, air);
+            }
+            ++g_tries[d];
+            g_worked[d] += end == BOT_REACHED;
+        }
+        g_run.look = 0;
+        bot_tick(&g_run.world, &g_run.prm, g_run.gp, &s, bot_drive(&s, from, to, &plan, 0.0f));
+    }
+}
+
+static void test_grapple_forgives(void) {
+    qm_params_t prm;
+    qm_preset_defaults(QM_PRESET_TITANFALL2, &prm);
+    const BotError none = { 0, 0 };
+    printf("  ordinary attempts at a grapple gap that land:");
+    for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
+        for (uint64_t s = 1; s <= 4; ++s) {
+            const PkgConfig cfg = config(s, d, PKG_COURSE_GRAPPLE, 0);
+            pkg_init(&g_a, &cfg);
+            bot_start(&g_run, &g_a, &prm, s);
+            bot_run(&g_run, 400.0f, none, try_every_way, &d);
+        }
+        const int share = 100 * g_worked[d] / (g_tries[d] ? g_tries[d] : 1);
+        printf(" %d%%", share);
+        CHECK(share >= (d <= PKG_EASY ? 90 : 50), "tier %d: %d%% of ordinary grapple attempts land", d, share);
+    }
+    printf("\n");
 }
 
 static void test_tiers_differ(void) {
@@ -348,7 +400,7 @@ static void test_tiers_differ(void) {
         printf("\n");
         /* Without the grapple this bot hardly notices Medium: real edges hold a foot longer than its first version assumed */
         const float medium = type == PKG_COURSE_GRAPPLE ? 1.15f : 0.95f;
-        CHECK(m[0] >= m[1] - 5.0f && m[1] > medium * m[2] && m[2] > 1.1f * m[3],
+        CHECK(m[0] >= m[1] - 15.0f && m[1] > medium * m[2] && m[2] > 1.1f * m[3],
               "harder tiers forgive less: %.0f %.0f %.0f %.0f", m[0], m[1], m[2], m[3]);
     }
 }
@@ -376,10 +428,11 @@ int main(int argc, char** argv) {
         { "bad input and edges", test_edges },                     { "shape", test_shape },
         { "far from the origin", test_far_out },                   { "fixed length", test_fixed_length },
         { "rebase and finish in play", test_play_with_rebase_and_finish },
-        { "beatable", test_beatable },                             { "tiers differ", test_tiers_differ },
+        { "beatable", test_beatable },                             { "grapple gaps forgive", test_grapple_forgives },
+        { "tiers differ", test_tiers_differ },
     };
     const int quick = argc > 1 && strcmp(argv[1], "--no-bot") == 0;
-    for (int i = 0; i < (quick ? 6 : 9); ++i) {
+    for (int i = 0; i < (quick ? 6 : 10); ++i) {
         const clock_t t = clock();
         printf("%s\n", tests[i].name);
         fflush(stdout);

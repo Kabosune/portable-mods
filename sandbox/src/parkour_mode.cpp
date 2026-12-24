@@ -232,7 +232,7 @@ float ParkourMode::current_best() const {
 
 // A small file of its own: the settings file is shared by builds that drop keys they do not know.
 // Raise when the generator changes what a seed builds: bests start afresh, choices stay.
-static constexpr int kBoards = 2;
+static constexpr int kBoards = 3;
 
 bool ParkourMode::load(const std::string& path) {
     save_path = path;
