@@ -20,6 +20,18 @@ The first Flow felt as if the cables carried the player around. Measured on a ca
 
 More gravity and air resistance than before make the pull and the flight after it something you can feel, and keep the average speed where it was.
 
+## Cables pass through buildings
+
+Cutting a cable at every corner is realistic and feels like a fault, because you cannot see it coming. So by default only the surface the hook sits in counts: a short ray looks for it from close by. Aiming is separate and still needs a free line, so nothing hooks a place you cannot see.
+
+A cut used to hide some cases, which now need an answer of their own:
+
+- **Pressed against a wall.** The winch would hold you there. After 0.15 s it works along the surface instead: up a wall, out from under a roof, then past the edge. The cable gets a little slack meanwhile, and the stick chooses the side. Automatic hooks let go.
+- **Whirling round a hook.** Swinging past at the right speed, you never pass it. Once all the way round counts as having passed.
+- **Two short cables pulling apart** could fling you. The cables may no longer add more speed than a strong winch would.
+
+With the setting off none of this runs, and flights are identical to the version before it.
+
 ## Keeping it flowing
 
 Reeling straight at a hook ends on the wall next to it. What makes the default preset flow:

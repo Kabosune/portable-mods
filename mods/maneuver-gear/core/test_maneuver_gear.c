@@ -962,6 +962,7 @@ static void end_cable(rig_t* r, end_how_t how, int side, int fired[2]) { /* By t
     const int boxes = r->w.count;
     int i, k;
     h->time = r->s.hook[!side].time = 0.5f;
+    r->in.cable_blocking = how == END_BLOCKED;
     if (how == END_BLOCKED) add_box(r, 0.5f * h->anchor[0], 0.5f * h->anchor[1], 0.5f * (h->anchor[2] + 31.0f), 1.0f, 1.0f, 1.0f);
     if (how == END_GONE) h->anchor[0] *= 0.5f; /* Its wall went away */
     r->in.reel_held = how == END_PASSED || how == END_OPPOSED;
@@ -984,7 +985,7 @@ static void end_cable(rig_t* r, end_how_t how, int side, int fired[2]) { /* By t
         tick(r, 1.0f / 60.0f);
         for (k = 0; k < 2; ++k) fired[k] += (r->s.hook[k].events & MG_HOOK_FIRED) != 0;
     }
-    r->in.safety_abort = r->in.reel_held = 0;
+    r->in.safety_abort = r->in.reel_held = r->in.cable_blocking = 0;
     r->w.count = boxes;
 }
 
@@ -1232,6 +1233,152 @@ static void test_pull(void) {
         r->s.hook[0].load = 1.0f;
         reel_force(r, b);
         CHECK(fabsf(len3(a) - len3(b)) < 0.1f, "Glide pulls evenly (%.1f, %.1f)", len3(a), len3(b));
+    }
+}
+
+/* ---- Cables pass through buildings ---- */
+
+typedef enum shape { SHAPE_WALL, SHAPE_CORNER, SHAPE_POCKET, SHAPE_LEDGE, SHAPE_ROOF, SHAPES } shape_t;
+
+static rig_t* behind(int preset, shape_t shape, int hooks, float x) { /* Flying at a building, hooked to the one behind it */
+    rig_t* r = rig((mg_preset_id_t)preset, x, shape == SHAPE_ROOF ? 10.0f : 4.0f, shape == SHAPE_ROOF ? 10.0f : 12.0f);
+    int k;
+    add_box(r, 0, 0, -1, 300, 300, 1);
+    if (shape == SHAPE_LEDGE) { /* A wall with a slab sticking out over the player */
+        add_box(r, 0, 35, 30, 15, 5, 30);
+        add_box(r, 0, 22, 24, 15, 12, 2);
+    } else if (shape == SHAPE_ROOF) {
+        add_box(r, 0, 20, 30, 25, 25, 2);
+    } else {
+        add_box(r, 0, 30, 20, 15, 5, 20);
+        if (shape != SHAPE_WALL) add_box(r, 20, 20, 20, 5, 15, 20);
+        if (shape == SHAPE_POCKET) add_box(r, -20, 20, 20, 5, 15, 20);
+    }
+    add_box(r, 0, 70, 40, 40, 10, 40);
+    r->s.vel[1] = 20.0f;
+    r->in.reel_held = 1;
+    for (k = 0; k < hooks; ++k) {
+        hang(r, k, hooks == 1 ? 0.0f : k ? 12.0f : -12.0f, 60.0f, shape == SHAPE_ROOF ? 60.0f : 30.0f);
+        r->s.hook[k].normal[1] = -1.0f;
+    }
+    return r;
+}
+
+static void test_through(void) {
+    static const char* const shapes[SHAPES] = {"a wall", "a corner", "a pocket", "a ledge", "a roof"};
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    int preset, shape, hooks, i, k, start;
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) {
+        const char* name = mg_preset_name((mg_preset_id_t)preset);
+        for (i = 0; i < 3; ++i) for (k = 0; k < 2; ++k) { /* Something in between, for two seconds: on and off, both sides, let it hang */
+            rig_t* r = rig((mg_preset_id_t)preset, 0, 0, 30);
+            float length;
+            int n;
+            add_box(r, 0, 70, 40, 40, 10, 40);
+            hang(r, 0, -8.0f, 60.0f, 50.0f);
+            hang(r, 1, 8.0f, 60.0f, 50.0f);
+            r->s.hook[0].normal[1] = r->s.hook[1].normal[1] = -1.0f;
+            length = r->s.hook[0].length;
+            add_box(r, 0, 30, 40, 30, 1, 40);
+            r->in.cable_blocking = k;
+            for (n = 0; n < (int)(2.0f * rates[i]); ++n) {
+                r->s.pos[0] = r->s.pos[1] = r->s.vel[0] = r->s.vel[1] = r->s.vel[2] = 0.0f;
+                r->s.pos[2] = 30.0f;
+                tick(r, 1.0f / rates[i]);
+            }
+            if (k) CHECK(r->s.hook[0].release == MG_RELEASE_BLOCKED && r->s.hook[1].release == MG_RELEASE_BLOCKED && !hooks_out(r), "%s at %.0f fps, off: a building ends both cables", name, rates[i]);
+            else CHECK(r->s.hook[0].phase == MG_HOOK_ATTACHED && r->s.hook[1].phase == MG_HOOK_ATTACHED && r->s.hook[0].through && fabsf(r->s.hook[0].length - length) < 0.2f && r->s.hook[0].anchor[1] == 60.0f,
+                       "%s at %.0f fps, on: both cables stay as they are", name, rates[i]);
+            if (!k) { /* The surface itself goes away behind the building */
+                r->w.box[0].center[1] += 100.0f;
+                run(r, 1.0f, rates[i]);
+                CHECK(!hooks_out(r) && r->s.hook[0].release == MG_RELEASE_GONE, "%s: but not without their wall", name);
+            }
+        }
+        for (shape = 0; shape < SHAPES; ++shape) for (hooks = 1; hooks < 3; ++hooks) {
+            float still = 0.0f, slowest = 0.0f, shake = 0.0f;
+            int inside = 0, stuck = 0;
+            for (i = 0; i < 3; ++i) for (start = -1; start < 2; ++start) {
+                rig_t* r = behind(preset, (shape_t)shape, hooks, 8.0f * (float)start);
+                const float dt = 1.0f / rates[i];
+                float t = 0.0f, rest = 0.0f, was = 0.0f, turns = 0.0f;
+                while (t < 11.0f) {
+                    const float before = r->s.pos[1];
+                    float body[3];
+                    tick(r, dt);
+                    t += dt;
+                    memcpy(body, r->s.pos, sizeof(body));
+                    body[2] += MG_BODY_HEIGHT;
+                    inside += fl_inside(&r->w, body);
+                    if (r->s.speed < 1.5f) rest += dt;
+                    if ((r->s.pos[1] - before) * was < 0.0f && fabsf(r->s.pos[1] - before) > 0.05f && fabsf(was) > 0.05f) turns += 1.0f; /* Thrown to and fro */
+                    was = r->s.pos[1] - before;
+                    if (!hooks_out(r) || (t > 0.4f && !r->s.hook[0].through && !r->s.hook[1].through)) break;
+                }
+                stuck += t >= 11.0f;
+                still = fmaxf(still, rest);
+                slowest = fmaxf(slowest, t);
+                shake = fmaxf(shake, turns);
+            }
+            CHECK(!inside && !stuck && still < 0.6f && shake < 8.0f, "%s pulled into %s by %d: %d steps inside, %d stuck, %.1f s at rest, %.0f times to and fro, %.1f s to get past it", name, shapes[shape],
+                  hooks, inside, stuck, still, shake, slowest);
+        }
+        for (hooks = 1; hooks < 3; ++hooks) { /* Pressed against it: letting go and jumping off works */
+            rig_t* r = behind(preset, SHAPE_LEDGE, hooks, 0.0f);
+            for (i = 0; i < 180 && r->s.wall_near <= 0.0f; ++i) tick(r, 1.0f / 60.0f);
+            r->in.hook_held[0] = r->in.hook_held[1] = r->in.reel_held = 0;
+            tick(r, 1.0f / 60.0f);
+            CHECK(!hooks_out(r), "%s: lets go at the wall", name);
+            r->in.jump_pressed = 1;
+            tick(r, 1.0f / 60.0f);
+            CHECK((r->s.events & MG_EVENT_WALL_KICK) && r->s.vel[1] < -3.0f, "%s: and jumps off it (%.1f m/s)", name, r->s.vel[1]);
+        }
+        for (shape = 0; shape < SHAPES; ++shape) for (i = 0; i < 3; ++i) { /* Automatic: notices it and takes another way */
+            rig_t* r = behind(preset, (shape_t)shape, 1, 0.0f);
+            float held = 0.0f, t, moved = 0.0f, rest = 0.0f;
+            int first = 1, inside = 0;
+            const float x = r->s.pos[0], y = r->s.pos[1];
+            r->in.hook_held[0] = r->in.reel_held = 0;
+            r->in.auto_hooks = r->s.auto_was = r->s.auto_started = r->s.ready = 1;
+            r->s.auto_air = r->s.auto_pull = 1.0f;
+            r->in.auto_look = MG_AUTO_LOOK;
+            r->in.wish_forward = 1.0f;
+            for (t = 0.0f; t < 8.0f; t += 1.0f / rates[i]) {
+                float body[3];
+                r->in.jump_pressed = r->s.on_ground;
+                tick(r, 1.0f / rates[i]);
+                first &= r->s.hook[0].phase == MG_HOOK_ATTACHED;
+                held += first ? 1.0f / rates[i] : 0.0f;
+                memcpy(body, r->s.pos, sizeof(body));
+                body[2] += MG_BODY_HEIGHT;
+                inside += fl_inside(&r->w, body);
+                rest = r->s.speed < 3.0f ? rest + 1.0f / rates[i] : 0.0f;
+                moved = fmaxf(moved, hypotf(r->s.pos[0] - x, r->s.pos[1] - y));
+                if (rest > 1.5f) break;
+            }
+            CHECK(!inside && held < 3.0f && rest <= 1.5f && moved > 30.0f, "%s automatic, pulled into %s at %.0f fps: held on for %.1f s, %.1f s at rest, %.0f m away", name, shapes[shape], rates[i], held, rest, moved);
+        }
+    }
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) for (k = 0; k < 2; ++k) for (start = 0; start < 2; ++start) { /* Nothing cuts it any more, but no cable whirls you round its hook for good */
+        const char* name = mg_preset_name((mg_preset_id_t)preset);
+        for (i = 0; i < 3; ++i) {
+            rig_t* r = rig((mg_preset_id_t)preset, 0, 0, 60);
+            float t = 0.0f;
+            const float d = start ? 30.0f : 8.0f;
+            r->p.auto_release = 1.0f;
+            r->p.gravity = 0.0f;
+            add_box(r, 0, d + 1.0f, 60, 1, 1, 1);
+            r->w.box[r->w.count - 1].center[0] = 0.0f;
+            hang(r, k, 0.0f, d, 60.0f + MG_BODY_HEIGHT);
+            r->s.hook[k].normal[1] = -1.0f;
+            r->in.reel_held = 1;
+            r->s.vel[0] = 0.8f * r->p.top_speed;
+            while (t < 12.0f && hooks_out(r)) {
+                tick(r, 1.0f / rates[i]);
+                t += 1.0f / rates[i];
+            }
+            CHECK(t < 8.0f && r->s.hook[k].release == MG_RELEASE_PASSED, "%s at %.0f fps: whirling round a hook %.0f m away ends (%.1f s, %d)", name, rates[i], d, t, r->s.hook[k].release);
+        }
     }
 }
 
@@ -1551,6 +1698,7 @@ int main(int argc, char** argv) {
     test_auto_off();
     test_hook_steer();
     test_pull();
+    test_through();
     test_commitment();
     test_auto_flights();
     test_look();

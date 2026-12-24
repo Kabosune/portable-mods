@@ -52,6 +52,7 @@ camera_yaw += state.camera_yaw_delta_rad;
 - **One button for both hooks** (optional): set `both_held`. It follows `hook_mode` and mixes with the two single buttons, so do not OR it into them yourself.
 - **Automatic hooks** (optional): set `auto_hooks`, and `auto_look` from 0 to 1 (`MG_AUTO_LOOK` is a good value) for how much the camera pitch steers the height. Both are inputs, not settings, so they work with every preset; store them yourself. The hook and reel buttons are ignored while it is on, and `jump_pressed` lets go with a hop. `state.auto_flying` tells when it is at work.
 - **Presets are stored by number.** `MG_PRESET_GLIDE` comes last so that older numbers keep their meaning. If you load settings saved before `reel_bite`, `reel_grip`, `cable_steering` and `long_pulls` existed, start from the Glide values so that they stay neutral.
+- **Cables and buildings:** by default nothing between the player and a hook ends a cable. Set `cable_blocking = 1` to have buildings cut it. It is an input, so store it yourself and keep it apart from the presets. `state.hook[i].through` tells that something is in between. Draw the cable as a straight line and let the depth buffer hide it. Do not add a line-of-sight check of your own.
 - **Hooks that steer momentum** (optional): set `hook_steer` from 0 to 1, 0.5 to start with. It is an input too, so store it yourself.
 - **One press, one hook:** feed the real button state. After a cable has ended by itself, the hook waits for a new press unless `rehook` is set. Give analog triggers a lower threshold for letting go than for pressing, or a resting finger counts as many presses.
 - **Gas** goes where the stick points, tilted by `cam_pitch_rad` once that is more than about 8 degrees from the usual view.
@@ -103,6 +104,7 @@ ga_step(GA_STYLE_FULL, &params, &state, &around, camera_yaw, dt, &anim);
 - [ ] Automatic hooks: standing still and looking around fire nothing, and letting go of the stick stops the pull.
 - [ ] Letting go keeps the speed; reeling adds to it.
 - [ ] The same flight at 30, 60 and 144 fps feels the same.
+- [ ] Get hauled at a wall with the hook behind it, also into a corner and under a ledge: you slide along it and can always let go.
 - [ ] Flying at a wall at full speed never goes through it, also in a corner.
 - [ ] Death, menus and mode switches drop the cables.
 - [ ] Without the mod, native movement is exactly as before.
