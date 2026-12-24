@@ -343,6 +343,7 @@ typedef struct BotRun {
     uint32_t  target;      /* id of the next route piece */
     int       only_jump;   /* newcomer: no slide, no double jump */
     int       hold_on;     /* never lets go of the hook early */
+    int       look;        /* while pulled: 0 = level, 1 = down at the landing (pulls lower, as in the game), 2 = at the hook, 3 = 6 degrees down */
     int       no_hook;     /* looks for a way over grapple gaps without the hook */
     uint64_t  rng;
     float     distance;
@@ -474,6 +475,11 @@ static BotInput bot_swing(const BotRun* b, const BotBody* s, const PkgPiece* fro
     }
     if (gr_is_attached(&s->gr)) {
         in.strafe = in.let_go = 0.0f;
+        if (b->look) {
+            const float* p = b->look == 2 && a ? a->center : to->entry;
+            in.pitch = atan2f(p[2] - s->q.pos[2] - BOT_EYE, fmaxf(hypotf(p[0] - s->q.pos[0], p[1] - s->q.pos[1]), 1.0f));
+            if (b->look == 3) in.pitch = -0.1f;
+        }
         in.unhook = plan->hold > 0 && air == plan->hook + plan->hold;
     } else if (plan->hold > 0 && plan->dbl > 0 && air == plan->hook + plan->hold + plan->dbl) {
         in.jump = 1;

@@ -31,9 +31,10 @@ if (pkg_finished(&course, feet)) { /* fixed length only */ }
 
 **Grapple-free** has no targets and never needs the grapple.
 
-**Grapple** has gaps and climbs beyond any jump (slide speed, double jump and mantle counted), each with a target hanging
-7.5 m over the front of the landing: the pull sags first, and a lower target would drag the player under the platform.
-Holding on drops the player onto it. Letting go early keeps the speed. Charges
+**Grapple** has gaps and climbs beyond any jump (slide speed, double jump and mantle counted), each with a target high
+over the far part of the gap. It lifts the player early on purpose: the pull leaves falling to gravity, so a target over the
+landing drags anyone who hooks late, or looks down at the landing, under it. Holding on throws the player onto a long landing.
+Letting go early keeps the speed. Charges
 are counted for a player 20 % faster than planned, because slower players have recharged more. Before a grapple is asked
 for, a full pair of uses is in hand on Very easy and Easy, one and a half on Medium, and barely more than one on Hard,
 where two can follow each other.
@@ -78,7 +79,7 @@ of 500 m over 24 seeds, presses up to 120 ms off and aim up to 8° off:
 | | Very easy | Easy | Medium | Hard |
 | --- | --- | --- | --- | --- |
 | Grapple-free | 506 m, 24 finish | 489 m, 23 | 502 m, 23 | 372 m, 11 |
-| Grapple | 480 m, 22 | 460 m, 19 | 267 m, 5 | 208 m, 4 |
+| Grapple | 495 m, 22 | 501 m, 23 | 391 m, 15 | 300 m, 6 |
 
 Without mistakes it clears every tested course, also when it never lets go of the hook early, and always has a charge. At
 every grapple landing of those runs it also looks for a way across without the hook and must find none.
