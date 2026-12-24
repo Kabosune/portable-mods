@@ -243,6 +243,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "apex_superglide_assist_ms=" << s.apex_superglide_assist_ms << "\n";
     oss << "apex_mantle_jump_horiz=" << s.apex_mantle_jump_horiz << "\n";
     oss << "apex_mantle_jump_up=" << s.apex_mantle_jump_up << "\n";
+    oss << "apex_original_values=" << (s.apex_original_values ? 1 : 0) << "\n";
     oss << "apex_auto_mantle=" << (s.apex_auto_mantle ? 1 : 0) << "\n";
     oss << "apex_course_best_sec=" << s.apex_course_best_sec << "\n\n";
 
@@ -529,6 +530,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "apex_superglide_assist_ms") { s.apex_superglide_assist_ms = parse_float(val, s.apex_superglide_assist_ms, 0.0f, 80.0f); parsed_keys++; }
         else if (key == "apex_mantle_jump_horiz")    { s.apex_mantle_jump_horiz = parse_float(val, s.apex_mantle_jump_horiz, 4.0f, 25.0f); parsed_keys++; }
         else if (key == "apex_mantle_jump_up")       { s.apex_mantle_jump_up = parse_float(val, s.apex_mantle_jump_up, 2.0f, 18.0f); parsed_keys++; }
+        else if (key == "apex_original_values")      { s.apex_original_values = parse_bool(val, s.apex_original_values); parsed_keys++; }
         else if (key == "apex_auto_mantle")          { s.apex_auto_mantle = parse_bool(val, s.apex_auto_mantle); parsed_keys++; }
         else if (key == "apex_course_best_sec")      { s.apex_course_best_sec = parse_float(val, s.apex_course_best_sec, 0.0f, 86400.0f); parsed_keys++; }
         else if (key == "grapple_enabled")           { s.grapple_enabled = parse_bool(val, s.grapple_enabled); parsed_keys++; }

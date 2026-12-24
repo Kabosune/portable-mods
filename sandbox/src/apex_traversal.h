@@ -113,7 +113,7 @@ public:
 
     void reset();
 
-    bool  is_active() const { return qt_.active != 0; }
+    bool  is_active() const { return qt_.active != 0 || wall_climb_; }
     bool  is_climbing() const;
     bool  is_mantling() const;
     float mantle_progress_01() const;
@@ -127,6 +127,7 @@ public:
     Vec3  position() const { return {qt_.pos[0], qt_.pos[1], qt_.pos[2]}; }
     Vec3  velocity() const { return {qt_.vel[0], qt_.vel[1], qt_.vel[2]}; }
     Vec3  wall_normal() const { return wall_normal_; }
+    bool  is_wall_climbing() const { return wall_climb_; } // climbing with no ledge in reach yet
 
     const qt_state_t& qt_state() const { return qt_; }
 
@@ -139,7 +140,16 @@ public:
         const TraversalInput&      in);
 
 private:
-    void clear_climb_tracking();
+    void  clear_climb_tracking();
+    float climb_base(float feet_z) const;
+    bool  probe_climb_wall(const PhysicsWorld& world, Vec3 feet_pos, Vec3 dir, float max_gap,
+                           Vec3& out_normal, float& out_gap) const;
+    bool  try_start_wall_climb(const PhysicsWorld& world, const qm_state_t& qm_state,
+                               const float fwd[2], const float wish[2], float wish_len);
+    TraversalStepResult step_wall_climb(float dt, const ApexTraversalConfig& cfg, PhysicsWorld& world,
+                                        qm_state_t& qm_state, const qm_params_t& qm_params,
+                                        const TraversalInput& in, const float fwd[2], const float wish[2]);
+    void  sync_ongoing(float dt, qm_state_t& qm_state) const;
     void apply_handoff_to_qm(
         float                dt,
         qt_event_t           ev,
@@ -162,8 +172,14 @@ private:
     Vec3  last_cancel_lip_{};
     Vec3  last_wall_normal_{};
     float regrab_cooldown_   = 0.0f;
-    float ground_z_          = 0.0f;  // floor height at the last take-off
+    float ground_z_          = 0.0f;  // floor that climbs are measured from; lowered by falling and by each climb
     bool  has_ground_        = false;
+
+    // Climb up a wall with no ledge in reach (Apex preset only)
+    bool  wall_climb_        = false;
+    float climb_base_z_      = 0.0f;  // height the climb is measured from
+    float climb_time_        = 0.0f;
+    float push_away_time_    = 0.0f;
 };
 
 } // namespace sb

@@ -2,7 +2,7 @@
 
 Use `core/qm_physics.c` with its header for air movement. Rebuild consumers because the public structs grew. Zero inputs and initialize parameters and state with the preset functions. The optional header-only `core/qm_traversal.h` has no dependency on the solver. A ledge changes where and how a player launches. Tap strafing changes an airborne velocity after a jump.
 
-The numbers below describe the `apex_classic` preset. The `apex` preset now uses values from the game's data: see section 2 of [APEX_INTEGRATION.md](APEX_INTEGRATION.md).
+The numbers below describe the `apex_classic` preset, our original port with estimated values. The `apex` preset now uses values from the game's data: see section 2 of [APEX_INTEGRATION.md](APEX_INTEGRATION.md).
 
 ## Evidence and scope
 

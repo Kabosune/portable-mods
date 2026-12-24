@@ -98,7 +98,7 @@ struct ApexClimbWallSpec {
     Vec3  approach_pos{};             // Recommended approach feet position facing +Y
     Vec3  lip_center{};               // Front-top lip center (climb target)
     Vec3  top_center{};               // Walkable flat top center
-    bool  within_climb_limit = true;  // True if height_m <= 3.0m (qt_defaults().max_rise)
+    bool  within_climb_limit = true;  // True if the original port values reach it (<= 3.0m)
 };
 
 struct ApexSuperglideLaneSpec {
@@ -132,6 +132,7 @@ struct ApexPlaygroundLayout {
 
     // Zone 1: 4 climbable walls (1.0, 1.6, 2.2, 2.8m) + 1 over-limit boundary wall (3.6m)
     std::vector<ApexClimbWallSpec> climb_walls;
+    std::vector<ApexClimbWallSpec> tall_climb_walls; // 5.2m and 7.5m
 
     // Zone 2: 3 superglide/ledge-boost lanes (7.5m, 10.5m, 13.5m) + Mantle Jump Shaft
     std::vector<ApexSuperglideLaneSpec> superglide_lanes;

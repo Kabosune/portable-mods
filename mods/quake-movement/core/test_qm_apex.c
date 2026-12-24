@@ -1,6 +1,6 @@
 /*
  * test_qm_apex.c - Unit tests for the Apex Legends preset (values from the game's data, see
- * APEX_INTEGRATION.md), its climb and mantle timing, and the unchanged "Apex (classic)" preset.
+ * APEX_INTEGRATION.md), its climb and mantle timing, and the unchanged values of the original port ("apex_classic").
  */
 
 #include "qm_physics.h"

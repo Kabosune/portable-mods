@@ -141,6 +141,7 @@ struct SandboxApp {
     gr_preset_id_t      gr_preset       = GR_PRESET_APEX_PLAYGROUND;
     gr_params_t         gr_params{};
     gr_state_t          gr_state{};
+    bool                apex_original_values = false; // Apex option: first port's estimated values instead of game data
     ApexTraversalConfig apex_traversal_cfg{};
     ApexTraversal       apex_traversal{};
     ApexTraversalConfig pilot_mantle_cfg = pilot_mantle_defaults(); // used instead of apex_traversal_cfg by the Titanfall 2 preset
@@ -345,6 +346,8 @@ struct SandboxApp {
     void enter_pilot_course(bool yard = false);
     bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2; }
     bool apex_preset_active() const { return qm_preset == QM_PRESET_APEX_LEGENDS || qm_preset == QM_PRESET_APEX_CLASSIC; }
+    // The Apex preset with the chosen movement values
+    qm_preset_id_t apex_preset() const { return apex_original_values ? QM_PRESET_APEX_CLASSIC : QM_PRESET_APEX_LEGENDS; }
     // Touch: these presets use a small HUD card in the free top corner, away from the move stick
     bool movement_touch_card() const { return touch_controls_enabled && (pilot_preset_active() || apex_preset_active()); }
     bool detailed_slide_active() const { return pilot_preset_active() || qm_preset == QM_PRESET_APEX_LEGENDS; }

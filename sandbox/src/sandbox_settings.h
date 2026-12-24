@@ -216,6 +216,7 @@ struct SandboxSettings {
     float apex_mantle_jump_horiz     = 11.5f;
     float apex_mantle_jump_up        = 9.2f;
     bool  apex_auto_mantle           = true;
+    bool  apex_original_values       = false; // first port's estimated values instead of game data
 
     bool  grapple_enabled            = false;
     int   grapple_preset             = static_cast<int>(GR_PRESET_APEX_PLAYGROUND);

@@ -218,6 +218,7 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
 
     apex_traversal_cfg.game_climb = (preset == QM_PRESET_APEX_LEGENDS);
     if (apex_preset_active()) {
+        apex_original_values       = (preset == QM_PRESET_APEX_CLASSIC);
         apex_traversal_cfg.enabled = true;
         grapple_enabled            = true;
         show_apex_hud              = true;
@@ -246,7 +247,7 @@ void SandboxApp::enter_apex_playground(bool start_course) {
     if (drill.active()) stop_drill();
     if (adv_trainer.active()) stop_adv_trainer();
     if (duel.active()) stop_duel();
-    set_qm_preset(qm_preset == QM_PRESET_APEX_CLASSIC ? QM_PRESET_APEX_CLASSIC : QM_PRESET_APEX_LEGENDS);
+    set_qm_preset(apex_preset());
     apex_course.init(gym.apex_playground);
     apex_course.reset_run();
     teleport(start_course ? TeleportId::ApexCourseStart : TeleportId::ApexPlayground);
@@ -941,6 +942,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.wa_flick_snap             = static_cast<int>(wa_player.flick_cfg.snap);
 
     s.qm_preset       = static_cast<int>(qm_preset);
+    s.apex_original_values = apex_original_values;
     s.tower_best = pogo.tower.best;
     s.pogo_preset     = static_cast<int>(pogo.preset);
     s.pogo_quirks     = pogo.quirk_mask();
@@ -1162,6 +1164,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_player.flick_cfg.snap          = static_cast<wa_flick_snap_t>(std::clamp(s.wa_flick_snap, 0, WA_FLICK_SNAP_COUNT - 1));
     wa_flick_state_init(&wa_player.flick_state);
 
+    apex_original_values = s.apex_original_values;
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
     pogo.tower.best = s.tower_best;
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));

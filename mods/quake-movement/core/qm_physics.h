@@ -30,7 +30,7 @@ typedef enum qm_preset_id {
     QM_PRESET_DEADLOCK     = 4,
     QM_PRESET_CUSTOM       = 5,
     QM_PRESET_TITANFALL2   = 6, /* after CUSTOM so saved preset numbers keep their meaning */
-    QM_PRESET_APEX_CLASSIC = 7, /* the Apex preset as it was before it used game data */
+    QM_PRESET_APEX_CLASSIC = 7, /* our first Apex port: estimated values, not an older Apex */
     QM_PRESET_COUNT        = 8
 } qm_preset_id_t;
 

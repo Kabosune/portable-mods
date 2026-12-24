@@ -190,14 +190,44 @@ void test_preset_and_settings(SandboxApp& a) {
     a.set_qm_preset(QM_PRESET_APEX_CLASSIC);
     CHECK(a.grapple_enabled && a.apex_traversal_cfg.enabled && a.show_apex_hud && !a.apex_traversal_cfg.game_climb &&
               !a.detailed_slide_active() && a.apex_traversal_cfg.qt.max_rise == apex_rise,
-          "Apex (classic) keeps grapple, HUD and its own climb");
+          "the original port values keep grapple, HUD and their own climb");
     CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), out) &&
-              out.qm_preset == 7, "Apex (classic) survives a settings round trip");
+              out.qm_preset == 7 && out.apex_original_values, "the original port choice survives a settings round trip");
     a.enter_apex_playground(false);
-    CHECK(a.qm_preset == QM_PRESET_APEX_CLASSIC, "the playground keeps Apex (classic) when it is chosen");
+    CHECK(a.qm_preset == QM_PRESET_APEX_CLASSIC, "the playground keeps the original port values when they are chosen");
+    // The choice belongs to Apex, so it outlasts a visit to another preset and a restart there
+    a.set_qm_preset(QM_PRESET_QUAKE_VQ3);
+    const SandboxSettings other = a.capture_settings();
+    a.apex_original_values = false;
+    a.apply_settings(other);
+    CHECK(a.qm_preset == QM_PRESET_QUAKE_VQ3 && a.apex_preset() == QM_PRESET_APEX_CLASSIC, "the choice is saved while another preset is on");
+    a.enter_apex_playground(false);
+    CHECK(a.qm_preset == QM_PRESET_APEX_CLASSIC, "and comes back with Apex");
+    a.set_qm_preset(QM_PRESET_APEX_LEGENDS);
     a.set_qm_preset(QM_PRESET_QUAKE_VQ3);
     a.enter_apex_playground(false);
-    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS, "and picks Apex Legends otherwise");
+    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS, "the playground uses game data otherwise");
+    // Files from before the choice had its own setting
+    SandboxSettings old{};
+    CHECK(deserialize_sandbox_settings_ini("settings_rev=14\nqm_preset=7\n", old), "an older file with preset 7 loads");
+    a.apply_settings(old);
+    CHECK(a.qm_preset == QM_PRESET_APEX_CLASSIC && a.apex_original_values, "and opens Apex with the original port values");
+    a.reset_all_defaults();
+    CHECK(!a.apex_original_values && a.apex_preset() == QM_PRESET_APEX_LEGENDS, "defaults go back to game data");
+
+    // Climbing a wall with no ledge in reach belongs to the game-data preset only
+    for (qm_preset_id_t id : {QM_PRESET_APEX_LEGENDS, QM_PRESET_APEX_CLASSIC, QM_PRESET_TITANFALL2, QM_PRESET_QUAKE_CPMA}) {
+        a.set_qm_preset(id);
+        place(a, a.gym.apex_playground.tall_climb_walls[1].approach_pos + Vec3{0.0f, 1.0f, 0.0f}, 0.0f, {0.0f, 4.0f, 0.0f});
+        bool climbed = false;
+        for (int i = 0; i < 240; ++i) {
+            InputFrame in = drive(1.0f);
+            in.jump_pressed = in.jump_held = (i == 10);
+            a.step_frame(in, 1.0f / 120.0f);
+            climbed |= a.apex_traversal.is_climbing();
+        }
+        CHECK_F(climbed == (id == QM_PRESET_APEX_LEGENDS), "%s: tall wall %s", qm_preset_name(id), climbed ? "is climbed" : "is not climbed");
+    }
 }
 
 void test_wall_run_in_world(SandboxApp& a) {
