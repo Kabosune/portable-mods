@@ -5,6 +5,7 @@ Two hooks on cables, one from each hip, a winch and a bottle of gas. Fire left a
 - **Two real cables:** each side fires, holds, reels and lets go on its own. A cable can only pull.
 - **Speed you keep:** reeling and gas add speed, and letting go keeps all of it.
 - **Easy by default:** hold both hooks and the reel, and the gear picks good spots, lets go once you are past them and hooks the next ones.
+- **Automatic hooks, if you want them:** you steer, jump and use gas, and the gear fires, reels and lets go.
 - **Clear aim:** a mark per side shows where that hook would land. No mark means nothing is in reach on that side.
 - **Walls and ground are soft:** flight bends along them, and a jump kicks off a wall.
 - **Optional animation:** a ready-made character layer that cannot change how you move.
@@ -20,15 +21,21 @@ Run the [sandbox](../../sandbox/README.md) and press `M`, or start it with `--mo
 | :--- | :--- | :--- | :--- |
 | Left hook | `LMB` or `Q` | `LT` | Hook L |
 | Right hook | `RMB` or `E` | `RT` | Hook R |
+| Both hooks | `F` or middle mouse | `Y` | Both |
+| Automatic hooks on / off | `G` | D-pad Right | Auto |
 | Reel in | `Space` | `RB` or `A` | By itself |
 | Jump, wall kick (no hook out) | `Space` | `A` | Jump |
 | Gas | `Shift` | `LB` or `X` | Gas |
 | Let cable out, dive, slide | `Ctrl` or `C` | `B` | — |
 | Steer | `WASD` | Left stick | Left stick |
-| Look | Mouse | Right stick | Drag anywhere, also from Hook R, Gas and Jump |
+| Look | Mouse | Right stick | Drag anywhere, also from the buttons |
 | First person | `V` | — | View |
 | Restart | `R` | — | Restart |
 | Enter / leave | `M` | `L3` + D-pad Down / D-pad Up | Menu, Play Maneuver Gear / Exit |
+
+The hook buttons mix freely: a hook stays out while its own button or the one for both holds it. If only one side has something in reach, Both fires that one.
+
+Gas pushes where you steer. Looking far up or down tilts it; around the usual view it pushes level.
 
 On touch, a tap on a hook stays hooked until the next tap, and a longer press lets go with the thumb. Turn off **Easy touch controls** in the menu to use the settings below instead.
 
@@ -52,16 +59,70 @@ Scripted players flying the practice town for 60 s at 60 fps:
 | Flow | One hook | 0.6 s | 46 m/s | 58 m/s | 0% | 0% | 0 |
 | Flow | Both and gas | 0.6 s | 48 m/s | 61 m/s | 0% | 0% | 0 |
 | Flow | No reel, no gas | 1.7 s | 27 m/s | 50 m/s | 10% | 1% | 0 |
+| Flow | Automatic | 0.9 s | 43 m/s | 59 m/s | 2% | 0% | 0 |
+| Flow | Automatic and gas | 0.8 s | 49 m/s | 58 m/s | 0% | 0% | 0 |
 | Heavy | Holds both, reels | 1.0 s | 30 m/s | 53 m/s | 14% | 3% | 0 |
 | Heavy | Left, right, left | 1.0 s | 29 m/s | 51 m/s | 16% | 4% | 0 |
 | Heavy | One hook | 1.0 s | 27 m/s | 52 m/s | 14% | 4% | 0 |
-| Heavy | Both and gas | 1.0 s | 25 m/s | 52 m/s | 25% | 2% | 0 |
+| Heavy | Both and gas | 1.0 s | 18 m/s | 53 m/s | 57% | 3% | 0 |
 | Heavy | No reel, no gas | 1.5 s | 12 m/s | 44 m/s | 73% | 77% | 0 |
+| Heavy | Automatic | 0.9 s | 43 m/s | 55 m/s | 0% | 2% | 0 |
+| Heavy | Automatic and gas | 1.0 s | 44 m/s | 56 m/s | 0% | 3% | 0 |
 | Storm | Holds both, reels | 0.4 s | 79 m/s | 102 m/s | 0% | 0% | 0 |
 | Storm | Left, right, left | 0.4 s | 75 m/s | 99 m/s | 0% | 0% | 0 |
 | Storm | One hook | 0.4 s | 76 m/s | 101 m/s | 0% | 0% | 0 |
-| Storm | Both and gas | 0.4 s | 82 m/s | 99 m/s | 0% | 0% | 0 |
+| Storm | Both and gas | 0.4 s | 79 m/s | 97 m/s | 0% | 0% | 0 |
 | Storm | No reel, no gas | 1.3 s | 43 m/s | 78 m/s | 5% | 3% | 0 |
+| Storm | Automatic | 0.7 s | 78 m/s | 100 m/s | 0% | 0% | 0 |
+| Storm | Automatic and gas | 0.6 s | 79 m/s | 98 m/s | 0% | 0% | 0 |
+
+## Automatic hooks
+
+Off by default. Switch it on with `G`, D-pad Right, the **Auto** button or the menu; it works with every preset, and the screen shows **AUTO HOOKS ON**.
+
+- **Start:** jump while moving, run off a roof, or use gas. Standing, walking and looking around never fire a hook.
+- **Turn:** push the stick where you want to go. The next hooks come from that side.
+- **Stop:** let go of the stick. Both hooks let go and you slow down. Pulling back turns you round. `Ctrl` also lets go.
+- **Jump on a cable:** lets go with a hop, and the hooks wait for about half a second.
+- **Look up** to climb: harder reeling at the bottom of each swing and a later release. **Look down** to come lower on flat arcs. Small looks change nothing. **Camera steers height** sets how strong this is, 0 turns it off.
+- **Nothing in reach:** you fall and run on as usual, until there is something to hook.
+
+The same course with the camera held up or down:
+
+| Preset | Looking | Average height | Average speed | Under 12 m/s |
+| :--- | :--- | ---: | ---: | ---: |
+| Flow | 35 degrees down | 17 m | 45 m/s | 1% |
+| Flow | 20 degrees down | 29 m | 42 m/s | 2% |
+| Flow | level | 54 m | 43 m/s | 2% |
+| Flow | 20 degrees up | 54 m | 45 m/s | 0% |
+| Flow | 35 degrees up | 65 m | 42 m/s | 0% |
+| Heavy | 35 degrees down | 8 m | 42 m/s | 1% |
+| Heavy | 20 degrees down | 8 m | 42 m/s | 1% |
+| Heavy | level | 15 m | 43 m/s | 0% |
+| Heavy | 20 degrees up | 36 m | 44 m/s | 0% |
+| Heavy | 35 degrees up | 59 m | 42 m/s | 1% |
+| Storm | 35 degrees down | 45 m | 68 m/s | 0% |
+| Storm | 20 degrees down | 67 m | 66 m/s | 0% |
+| Storm | level | 64 m | 78 m/s | 0% |
+| Storm | 20 degrees up | 79 m | 77 m/s | 0% |
+| Storm | 35 degrees up | 87 m | 71 m/s | 0% |
+
+Height is paid for with speed. The same moments of level flight, 3 s later:
+
+| Preset | Looking | Height | Forward speed | Speed |
+| :--- | :--- | ---: | ---: | ---: |
+| Flow | 35 degrees down | 39 m | 38.6 m/s | 43.2 m/s |
+| Flow | level | 51 m | 40.7 m/s | 43.6 m/s |
+| Flow | 35 degrees up | 61 m | 38.5 m/s | 42.3 m/s |
+| Flow | 3 s up, then 5 s down | 35 m | 39.7 m/s | 45.0 m/s |
+| Heavy | 35 degrees down | 6 m | 40.5 m/s | 42.6 m/s |
+| Heavy | level | 12 m | 43.0 m/s | 44.3 m/s |
+| Heavy | 35 degrees up | 35 m | 40.6 m/s | 43.2 m/s |
+| Heavy | 3 s up, then 5 s down | 7 m | 46.3 m/s | 48.1 m/s |
+| Storm | 35 degrees down | 71 m | 51.6 m/s | 63.6 m/s |
+| Storm | level | 74 m | 64.1 m/s | 71.3 m/s |
+| Storm | 35 degrees up | 91 m | 54.6 m/s | 65.5 m/s |
+| Storm | 3 s up, then 5 s down | 58 m | 58.3 m/s | 70.2 m/s |
 
 ## Settings
 
@@ -111,7 +172,7 @@ Scripted players flying the practice town for 60 s at 60 fps:
 | `anim/gear_anim.h/.c` | Optional character animation, using the clips of [`swing-poses`](../swing-poses/README.md) |
 | `core/practice_town.h` | The town of the sandbox as a list of boxes, also used by the tests |
 | `core/flight.h` | Scripted players for the tests |
-| `core/test_maneuver_gear.c` | Tests. `--report` prints the flight table above |
+| `core/test_maneuver_gear.c` | Tests. `--report` prints the flight tables above |
 | `anim/test_gear_anim.c` | Tests of the animation. `--report` prints what was measured |
 | [`PORTING.md`](PORTING.md) | Putting it in a game |
 | [`DESIGN.md`](DESIGN.md) | Why it works the way it does |

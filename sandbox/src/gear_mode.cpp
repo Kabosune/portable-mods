@@ -49,6 +49,11 @@ void GearMode::set_preset(mg_preset_id_t p) {
     if (preset != MG_PRESET_CUSTOM) mg_params_defaults(preset, &params);
 }
 
+void GearMode::toggle_auto() {
+    auto_hooks = !auto_hooks;
+    say(auto_hooks ? "Automatic hooks on" : "Automatic hooks off");
+}
+
 void GearMode::enter(PhysicsWorld& phys) {
     active = true;
     top_speed_seen = 0.0f;
@@ -62,7 +67,7 @@ void GearMode::respawn(PhysicsWorld& phys) {
     mg_state_init(&state);
     feet     = c.feet_pos;
     on_floor = c.on_ground;
-    reel_was_ = gas_was_ = hook_was_[0] = hook_was_[1] = false;
+    reel_was_ = gas_was_ = both_was_ = hook_was_[0] = hook_was_[1] = false;
     wall_lost_ = trail_ = {};
     view_speed_ = 0.0f;
     arm_ = 1.0f;
@@ -105,7 +110,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
 
     // With little aim help the hooks must land where the crosshair points, not beside it
     float aim_yaw = cam_yaw_rad, aim_pitch = cam_pitch_rad;
-    if (p.aim_assist < 0.3f && !first_person) {
+    if (p.aim_assist < 0.3f && !first_person && !auto_hooks) {
         const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
         Vec3 eye{};
         float fovy = 0.0f;
@@ -135,6 +140,10 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
             in.hook_held[k]    = use.hook[k];
             in.hook_pressed[k] = use.hook[k] && !hook_was_[k] && i == 0;
         }
+        in.both_held    = use.both;
+        in.both_pressed = use.both && !both_was_ && i == 0;
+        in.auto_hooks   = auto_hooks;
+        in.auto_look    = auto_look;
         in.reel_held    = use.reel_held;
         in.gas_held     = use.gas_held;
         in.gas_pressed  = use.gas_held && !gas_was_ && i == 0;
@@ -183,6 +192,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     }
     hook_was_[0] = use.hook[0];
     hook_was_[1] = use.hook[1];
+    both_was_    = use.both;
     gas_was_     = use.gas_held;
     if (events & MG_EVENT_WALL_KICK) say("Wall kick");
     if (events & MG_EVENT_GAS_EMPTY) say("Out of gas");

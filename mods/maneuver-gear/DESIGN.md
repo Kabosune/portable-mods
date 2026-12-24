@@ -30,10 +30,28 @@ A few rays look ahead along the flight. **Wall and ground help** turns the speed
 
 Each hook searches its own side of the view. Surfaces are scored by angle, distance and height, and by whether the line to them is free. With **Aim assist** at 0 only the crosshair counts. Hooks fly to a real surface and the mark on screen comes from the same search, so it does not promise something else than the button does.
 
+## Automatic hooks
+
+The stick is the whole intent. While it is held in flight, the hooks search where it points; released, they let go. Everything else follows from that:
+
+- **One side at a time**, left and right in turns, or the inner side of a turn. The second hook comes when the first is nearly passed, or while there is speed to gain.
+- **Letting go early.** A hook that can only pull back, up more steeply than asked, or away from the stick is dropped at once.
+- **Round walls.** A few rays along the stick find a wall across the way, and the search turns to the smallest way round it. Looking over a roof goes over it. With nothing in reach for a moment, it looks further round, but never behind.
+- **The camera asks for height.** Its pitch, smoothed and with a neutral band, shifts which hooks are liked, how steep a climb is allowed and when to let go. Looking up moves the work of the winch to the bottom of the swing. Looking down turns the pull forward and waits for the drop.
+- **No free energy.** The camera only changes what the hooks and the winch do. Without a hook, looking up and down changes nothing; the tests compare the paths bit by bit.
+
+It raises some settings of the preset while it is on (at least 2.3 times gravity of reel power, for example), because a player who cannot time the reel needs a winch that climbs.
+
+## Gas and the camera
+
+Gas once followed the exact view, so the usual slightly lowered camera pushed you down. Now the direction comes from the stick and is tilted by the view outside a small band, which also makes backward and sideways gas rise when you look up.
+
 ## Frame rate
 
 Everything runs in steps of at most 1/240 s. The tests fly the same input at 30, 60, 144 fps and with uneven frames, and compare where it ends.
 
 ## Animation and effects
+
+The size of the body's swing comes from the flight: height gained under a pulling cable makes it bigger, with the legs driving through the bottom and a stretched body on the way up, and height given up makes it small and tucked. The camera adds a small, smoothed hint, so glancing around does not move the body.
 
 `anim/` and the sandbox effects read the state as `const`. The sandbox test flies the same 15 s with everything on and everything off and requires the exact same end point.

@@ -942,7 +942,7 @@ struct MainLoopState {
                     const bool f_is_grapple = !app.fpv_mode && app.grapple_active() &&
                         (static_cast<int>(e.key.scancode) == app.input.bindings.grapple ||
                          static_cast<int>(e.key.scancode) == app.input.bindings.grapple_alt);
-                    if (key == SDLK_F && !f_is_grapple) {
+                    if (key == SDLK_F && !f_is_grapple && !app.gear.active) { // There F fires both hooks
                         app.toggle_fpv_mode();
                         sync_mouse_capture();
                         continue;
@@ -975,6 +975,10 @@ struct MainLoopState {
                     if (key == SDLK_M) {
                         app.toggle_gear_mode();
                         sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.gear.active && key == SDLK_G) {
+                        app.gear.toggle_auto();
                         continue;
                     }
                     if (app.gear.active && key == SDLK_V) {
@@ -1319,6 +1323,8 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 95: return static_cast<float>(st.app.gear.state.hook[0].phase * 10 + st.app.gear.state.hook[1].phase);
     case 96: return st.app.gear.state.gas;
     case 97: return st.app.gear.first_person ? 1.0f : 0.0f;
+    case 98: return st.app.gear.auto_hooks ? 1.0f : 0.0f;
+    case 99: return st.app.gear.state.pos[2];
     default: return 0.0f;
     }
 }

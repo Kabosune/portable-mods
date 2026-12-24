@@ -100,6 +100,76 @@ static void fly(int preset, int pilot_style, ga_style_t style, float fps, float 
     }
 }
 
+/* A made-up flight on a cable: 24 m/s, up and down in arcs, and as a whole rising, level or sinking. */
+typedef struct sway { float feet, drive, stretch, tuck, forward, effort; float knee[240][3]; } sway_t;
+
+static void swing(float trend, int glance, ga_style_t style, sway_t* o) {
+    enum { FPS = 60, WARM = 240, FRAMES = 240 };
+    mg_params_t p;
+    mg_state_t s;
+    ga_state_t a;
+    float y[2][FRAMES], z[2][FRAMES], mean[4] = { 0 };
+    mg_params_defaults(MG_PRESET_FLOW, &p);
+    mg_state_init(&s);
+    ga_init(&a, 5);
+    memset(o, 0, sizeof *o);
+    o->drive = -9.0f;
+    s.phase = MG_CABLE;
+    s.pos[2] = 300.0f;
+    s.ground_gap = 300.0f;
+    s.speed = 24.0f;
+    s.hook[0].phase = MG_HOOK_ATTACHED;
+    s.hook[0].reeling = 1;
+    for (int f = 0; f < WARM + FRAMES; f++) {
+        const float t = (float)f / FPS, turn = 6.2831853f * t / 1.6f;
+        s.vel[2] = trend + 7.0f * sinf(turn);
+        s.vel[1] = sqrtf(24.0f * 24.0f - s.vel[2] * s.vel[2]);
+        for (int k = 0; k < 3; k++) s.pos[k] += s.vel[k] / FPS;
+        s.hook[0].tension = p.reel_power * (trend > 0.0f ? 1.0f : trend < 0.0f ? 0.3f : 0.6f);
+        s.hook[0].time = t;
+        s.hook[0].anchor[0] = -12.0f;
+        s.hook[0].anchor[1] = s.pos[1] + 18.0f;
+        s.hook[0].anchor[2] = s.pos[2] + 16.0f;
+        s.look_climb = glance ? sinf(6.0f * t) : 0.0f;
+        ga_step(style, &p, &s, NULL, 0.0f, 1.0f / FPS, &a);
+        if (f < WARM) continue;
+        for (int k = 0; k < 2; k++) {
+            y[k][f - WARM] = a.body.pos[SP_FOOT_L + k][1] - a.body.pos[SP_HIPS][1];
+            z[k][f - WARM] = a.body.pos[SP_FOOT_L + k][2] - a.body.pos[SP_HIPS][2];
+            mean[k] += y[k][f - WARM] / FRAMES;
+            mean[2 + k] += z[k][f - WARM] / FRAMES;
+        }
+        for (int k = 0; k < 3; k++) o->knee[f - WARM][k] = a.body.pos[SP_SHIN_L][k] - a.body.pos[SP_HIPS][k];
+        const float long_ = gap(a.body.pos[SP_HEAD], a.body.pos[SP_FOOT_L]);
+        o->stretch = fmaxf(o->stretch, long_);
+        o->tuck += long_ / FRAMES;
+        o->forward += (a.body.pos[SP_HEAD][1] - a.body.pos[SP_HIPS][1]) / FRAMES;
+        o->effort += a.effort / FRAMES;
+        if (fabsf(s.vel[2] - trend) < 2.0f && cosf(turn) > 0.0f) /* Through the bottom */
+            o->drive = fmaxf(o->drive, fmaxf(a.body.pos[SP_SHIN_L][1], a.body.pos[SP_SHIN_R][1]) - a.body.pos[SP_HIPS][1]);
+    }
+    for (int k = 0; k < 2; k++) for (int f = 0; f < FRAMES; f++) o->feet += (powf(y[k][f] - mean[k], 2.0f) + powf(z[k][f] - mean[2 + k], 2.0f)) / (2 * FRAMES);
+    o->feet = sqrtf(o->feet);
+}
+
+static void test_swing_size(void) {
+    for (int style = GA_STYLE_CALM; style <= GA_STYLE_FULL; style++) {
+        static sway_t up, level, down, looked;
+        swing(8.0f, 0, (ga_style_t)style, &up);
+        swing(0.0f, 0, (ga_style_t)style, &level);
+        swing(-8.0f, 0, (ga_style_t)style, &down);
+        swing(0.0f, 1, (ga_style_t)style, &looked);
+        if (report) printf("style %d: feet move %.2f / %.2f / %.2f m climbing / level / descending, knee ahead %.2f / %.2f / %.2f, head to foot %.2f / %.2f / %.2f, head ahead %.2f / %.2f / %.2f\n", style,
+            up.feet, level.feet, down.feet, up.drive, level.drive, down.drive, up.stretch, level.stretch, down.tuck, up.forward, level.forward, down.forward);
+        CHECK(up.feet > 1.4f * level.feet && down.feet < 0.8f * level.feet, "style %d: swings of %.2f, %.2f, %.2f m", style, up.feet, level.feet, down.feet);
+        CHECK(up.drive > level.drive + 0.05f && up.stretch > level.stretch - 0.02f, "style %d: the legs drive (%.2f, %.2f) and the body opens (%.2f, %.2f)", style, up.drive, level.drive, up.stretch, level.stretch);
+        CHECK(down.tuck < level.tuck - (style == GA_STYLE_FULL ? 0.1f : 0.02f) && down.forward > level.forward, "style %d: tucked (%.2f, %.2f) and leaning in (%.2f, %.2f)", style, down.tuck, level.tuck, down.forward, level.forward);
+        float moved = 0.0f;
+        for (int f = 0; f < 240; f++) moved = fmaxf(moved, gap(looked.knee[f], level.knee[f]));
+        CHECK(moved < 0.05f, "style %d: glancing up and down moves a knee %.3f m", style, moved);
+    }
+}
+
 int main(int argc, char** argv) {
     static const float rates[] = { 30.0f, 60.0f, 144.0f };
     seen_t all;
@@ -129,6 +199,7 @@ int main(int argc, char** argv) {
         for (int m = 0; m < GA_MODES; m++) all.seconds[m] += n.seconds[m];
     }
     if (report) for (int m = 0; m < GA_MODES; m++) printf("%-11s %6.1f s\n", ga_mode_name((ga_mode_t)m), all.seconds[m]);
+    test_swing_size();
     CHECK(all.flips > 3, "%d flips", all.flips);
     { /* These all come up in ordinary flights */
         static const ga_mode_t often[] = { GA_FOOT, GA_CATCH, GA_REEL, GA_SWING, GA_GAS, GA_RISE, GA_FLOAT, GA_FALL, GA_LEGS_DOWN, GA_WALL_HIT, GA_WALL_RUN, GA_WALL_CLIMB };

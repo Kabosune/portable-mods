@@ -154,6 +154,8 @@ struct SandboxSettings {
     mg_params_t gear_params = [] { mg_params_t p; mg_params_defaults(MG_PRESET_FLOW, &p); return p; }();
     bool  gear_markers    = true;
     bool  gear_touch_easy = true;
+    bool  gear_auto       = false; // automatic hooks, with any preset
+    float gear_auto_look  = MG_AUTO_LOOK;
     int   gear_anim       = 2;    // ga_style_t: 0 off, 1 calm, 2 full
     bool  gear_fx_smoke   = true;
     float gear_fx_camera  = 0.5f;

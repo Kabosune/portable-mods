@@ -49,6 +49,9 @@ camera_yaw += state.camera_yaw_delta_rad;
 - **Turn off native gravity, friction and air control** while the mode is active, and never run it together with another movement mod.
 - **Collision:** the core stops at anything its movement ray meets, but that ray is not a full character shape. Sweep your own shape by `move_delta` and keep whatever speed it took away. Pass that speed and the wall's normal in `wall_speed` and `wall_normal` on the next step, so that the core can bend the flight along the wall. Compare against `state.vel`, not `move_delta / dt`.
 - **One button for reel and jump** is fine: with a hook out, `jump_pressed` never jumps.
+- **One button for both hooks** (optional): set `both_held`. It follows `hook_mode` and mixes with the two single buttons, so do not OR it into them yourself.
+- **Automatic hooks** (optional): set `auto_hooks`, and `auto_look` from 0 to 1 (`MG_AUTO_LOOK` is a good value) for how much the camera pitch steers the height. Both are inputs, not settings, so they work with every preset; store them yourself. The hook and reel buttons are ignored while it is on, and `jump_pressed` lets go with a hop. `state.auto_flying` tells when it is at work.
+- **Gas** goes where the stick points, tilted by `cam_pitch_rad` once that is more than about 8 degrees from the usual view.
 - **Large steps:** the core splits time to 1/240 s by itself, and treats anything above 0.1 s as 0.1 s.
 - **Cancel** with `in.safety_abort = 1` for one tick. It drops both cables and changes neither position nor velocity.
 - **Moving geometry:** hooks stay where they landed. Release them yourself when the thing they hold moves away.
@@ -80,6 +83,7 @@ ga_step(GA_STYLE_FULL, &params, &state, &around, camera_yaw, dt, &anim);
 /* anim.body: joints. anim.hip[2]: draw the cables from here. anim.back: the gas comes out here. */
 ```
 
+- `anim.effort` runs from -1 (on the way down: small and tucked) to 1 (climbing: big swings). It follows the flight, with a small hint from `state.look_climb`.
 - `GA_STYLE_CALM` leaves out the flips. For Off, do not call `ga_step` and draw your own figure.
 - Every movement argument is `const`. Call `ga_init()` once, and `ga_cut()` after a teleport.
 - `ga_gear_parts()` gives the shape of the gear, to draw with `courier_parts()`.
@@ -91,6 +95,8 @@ ga_step(GA_STYLE_FULL, &params, &state, &around, camera_yaw, dt, &anim);
 ## 7. Check it
 
 - [ ] Each hook button fires, holds and lets go only its own side.
+- [ ] The button for both hooks leaves nothing hooked when it and the single buttons are up.
+- [ ] Automatic hooks: standing still and looking around fire nothing, and letting go of the stick stops the pull.
 - [ ] Letting go keeps the speed; reeling adds to it.
 - [ ] The same flight at 30, 60 and 144 fps feels the same.
 - [ ] Flying at a wall at full speed never goes through it, also in a corner.

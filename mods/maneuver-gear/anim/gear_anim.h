@@ -47,12 +47,14 @@ typedef struct ga_state {
     ga_mode_t   mode;
     float       mode_time;
     int         clip;        /* Newest clip, -1 = the walk */
+    float       effort;      /* 1 = working its way up, big swings .. 0 = the usual .. -1 = on the way down, small and tucked */
 
     /* Internal */
     int        ready;
     sp_track_t track;
     sp_state_t pose;
     float      yaw, last_yaw, turn, up[3], offset[3], lean, place, loose, pos[3];
+    float      climb, arc, drive, lead; /* The slow trend of the height, the place in the swing, how much of the pose is ours, the leg in front (1 = right) */
     float      hold[2], point[2], hand[2][3], dir[2][3]; /* Hands: weight, 1 = pointing .. 0 = at the hip, place from the hips */
     float      wall_n[3], since_flip;
     ga_near_t  seen;            /* Surfaces of the last frame, */
