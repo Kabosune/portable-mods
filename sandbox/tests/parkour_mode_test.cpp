@@ -762,6 +762,82 @@ void test_styles(SandboxApp& a, const std::string& file) {
     std::remove(file.c_str());
 }
 
+// Climbs: height counts, the void comes along, a finish at a set height, and kilometres up nothing shakes loose
+void test_climb(SandboxApp& a) {
+    ParkourMode& pk = a.parkour;
+    ParkourOptions o = with_grapple();
+    o.style  = PKG_STYLE_CLIMB;
+    o.course = true;
+    begin(a, o, "5");
+    a.step_frame(drive(1), kDt);
+    const PkgPiece* gate = travel(a, [](const PkgPiece& p) { return p.kind == PKG_FINISH; });
+    CHECK(gate != nullptr && pk.finish_distance() == kParkourClimbHeight, "a climb has a finish");
+    if (!gate) return;
+    CHECK_F(std::fabs(gate->climbed - kParkourClimbHeight) < 3.0f, "at the set height (%.1f m)", gate->climbed);
+    a.place_player(top_of(*gate), gate->yaw, 0.0f);
+    run(a, drive(0), 0.1f);
+    CHECK_F(pk.phase == ParkourPhase::Finished && pk.course_time(o, "5") > 0.0f && std::fabs(pk.distance - gate->climbed) < 3.0f,
+            "landing there finishes it (%.1f m up)", pk.distance);
+    a.leave_parkour();
+
+    o.course = false;
+    begin(a, o, "8");
+    a.step_frame(drive(1), kDt);
+    PkgPiece old{};
+    travel(a, [&](const PkgPiece& p) {
+        if (p.kind == PKG_PLATFORM && p.distance > 20.0f && old.half[0] == 0.0f) old = p;
+        return pk.distance > 30.0f;
+    });
+    CHECK_F(pk.distance > 30.0f && pk.route > 2.5f * pk.distance, "the score is height, not way (%.0f of %.0f m)", pk.distance, pk.route);
+    const PkgPiece* here = nullptr;
+    for (const auto& item : pk.pieces) {
+        if (item.piece.kind != PKG_PLATFORM || item.piece.optional || item.piece.distance > pk.route) continue;
+        here = &item.piece;
+    }
+    const float up = pk.distance;
+    if (here) {
+        a.place_player({here->exit[0], here->exit[1], here->exit[2] - 3.0f}, 0.0f, 0.0f);
+        a.step_frame(drive(0), kDt);
+        CHECK(pk.phase == ParkourPhase::Running && pk.distance >= up, "a small slip is no loss yet and costs no height");
+    }
+    a.place_player(top_of(old), old.yaw, 0.0f);
+    a.step_frame(drive(0), kDt);
+    CHECK(pk.phase == ParkourPhase::Falling, "falling back to an old piece is a loss");
+    CHECK(pk.best_distance[o.difficulty][o.board()] == pk.distance, "the best is the height gained");
+    a.leave_parkour();
+
+    begin(a, o, "77");
+    a.step_frame(drive(1), kDt);
+    size_t most = 0;
+    int    shifts = 0;
+    float  far_at = 0.0f;
+    bool   safe = true;
+    Vec3   prev = a.player_char.feet_pos;
+    travel(a, [&](const PkgPiece&) {
+        const Vec3 now = a.player_char.feet_pos;
+        shifts += length(prev) > PKG_REBASE_M * 0.9f && length(now) < 400.0f;
+        prev   = now;
+        most   = std::max(most, pk.pieces.size());
+        far_at = std::max(far_at, length(now));
+        safe   = safe && now.z > pk.void_height(now);
+        return pk.distance > 9000.0f;
+    });
+    CHECK_F(pk.distance > 9000.0f && pk.phase == ParkourPhase::Running && safe, "climbs 9 km (%.0f m)", pk.distance);
+    CHECK_F(shifts >= 2 && far_at < PKG_REBASE_M + 400.0f && most <= PKG_MAX_PIECES, "the tower moves back down to the origin (%d times, furthest %.0f m, %zu pieces)",
+            shifts, far_at, most);
+    const PkgPiece* p = nullptr;
+    for (const auto& item : pk.pieces)
+        if (item.piece.kind == PKG_PLATFORM && item.piece.distance > pk.route) { p = &item.piece; break; }
+    CHECK(p != nullptr, "a platform lies ahead");
+    if (p) {
+        const Vec3 at = top_of(*p);
+        a.place_player({at.x, at.y, at.z + 1.0f}, p->yaw, 0.0f);
+        run(a, drive(0), 0.8f);
+        CHECK(a.player_char.on_ground && std::fabs(a.player_char.feet_pos.z - at.z) < 0.2f, "up there it is still solid");
+    }
+    a.leave_parkour();
+}
+
 } // namespace
 
 int main() {
@@ -774,6 +850,7 @@ int main() {
     test_loss_and_restart(app);
     test_finish_and_bests(app, (std::filesystem::temp_directory_path() / "parkour_mode_test.txt").string());
     test_styles(app, (std::filesystem::temp_directory_path() / "parkour_style_test.txt").string());
+    test_climb(app);
     test_grapple_numbers();
     test_seed_replay(app);
     test_pause(app);

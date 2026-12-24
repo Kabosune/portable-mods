@@ -22,7 +22,7 @@ if (pkg_finished(&course, feet)) { /* fixed length only */ }
 ```
 
 - World: Z up, metres, yaw 0 faces +Y, as in the sandbox. `void_y` is a Z height.
-- `length` 0 is endless. Otherwise a `PKG_FINISH` platform ends the course within about 60 m after that length.
+- `length` 0 is endless. Otherwise a `PKG_FINISH` platform ends the course within about 60 m after that length (a Climb: at that height).
 - `entry` and `exit` of each piece are the planned feet positions. Joining them draws the route. `move` says how to get there.
 - `PKG_ANCHOR` pieces are grapple targets. They come before the landing they serve, whose `anchor_id` names them.
 - Call `pkg_rebase` when the player is more than `PKG_REBASE_M` from the origin and subtract the shift from everything else.
@@ -44,6 +44,19 @@ pad between two walls. More than half of all pieces are walls on every tier (a l
   are one run on one grip time. Each piece's leading edge is buried in the one before it, because an edge level with the
   surface catches the player's capsule and costs a third of the speed.
 - Very easy and Easy have floors that reach back towards the wall, so a slow kick still lands.
+
+**Climb** goes up around a tower, about 20 m up for every 100 m of route from Medium on. Its phrases: stairs of double jumps, a ledge, a
+wall run up, kicks up a shaft, a curve around the outside, wide kicks with a double jump each, a vault onto a high block, and
+grapple pulls onto a floor or into walls.
+
+- `length` is height here, and so is `pkg_score()`, which turns the furthest distance reached into what a run is worth.
+- The route follows a circle of 24 m, left or right by seed. Every piece leaves 7 m above any part of the tower it passes over,
+  and the next spot is never more than 45° up from the last.
+- `pkg_void_y()` follows the largest distance passed to `pkg_advance()`: one piece down is still safe, an old part of the tower is
+  a loss. Pass the furthest distance reached, not the height.
+- `pkg_progress()` looks near that distance first, because other turns pass above and below.
+- A late double jump arrives low and gives less height for the next one. So the second high wall in a row reaches further
+  down, and the way out of the walls asks for less.
 
 ## Course types
 
@@ -71,7 +84,7 @@ chain of walls ends on a small platform to slide through, so the speed goes on o
 is long enough for someone who still has all of it.
 
 A phrase is kept only if nothing overlaps, the planned flight is clear, and the next spot is in view on arriving at the one
-before it. Headings stay within 58° of +Y, so the course cannot cross itself.
+before it. Headings stay within 58° of +Y, so the course cannot cross itself (a Climb turns freely and is checked against the tower below).
 
 | | Very easy | Easy | Medium | Hard |
 | --- | --- | --- | --- | --- |

@@ -155,7 +155,7 @@ $tests = @(
     },
     @{
         Name    = 'test_parkour_gen' # a bot plays the courses: two to three minutes, with the slow parts side by side
-        Parts   = @('--no-bot', 'rebase', 'beatable without', 'beatable with the', 'forgive', 'differ without', 'differ with the', 'walls without', 'walls with the', 'walls: tiers without', 'walls: tiers with the')
+        Parts   = @('--no-bot', 'rebase', 'beatable without', 'beatable with the', 'forgive', 'differ without', 'differ with the', 'walls without', 'walls with the', 'walls: tiers without', 'walls: tiers with the', 'climb without', 'climb with the', 'climb: tiers without', 'climb: tiers with the')
         Sources = @(
             (Join-Path $RepoRoot 'mods\parkour-gen\core\parkour_gen.c'),
             (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),

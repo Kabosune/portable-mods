@@ -38,10 +38,13 @@ void format_time(char* buf, size_t n, float sec) {
     else             std::snprintf(buf, n, "%.2f s", sec);
 }
 
-void format_best(char* buf, size_t n, bool course, float best) {
+// Climbs count height, everything else the way along the course
+const char* unit(const ParkourOptions& o) { return o.style == PKG_STYLE_CLIMB ? "m up" : "m"; }
+
+void format_best(char* buf, size_t n, const ParkourOptions& o, float best) {
     if (best <= 0.0f) std::snprintf(buf, n, "none yet");
-    else if (course)  format_time(buf, n, best);
-    else              std::snprintf(buf, n, "%.0f m", best);
+    else if (o.course)  format_time(buf, n, best);
+    else              std::snprintf(buf, n, "%.0f %s", best, unit(o));
 }
 
 // A dot to aim with, and one arc per grapple use around it: bright = ready, filling = coming back.
@@ -89,7 +92,7 @@ void draw_result(const SandboxApp& app, const Pen& pen, float w, float h) {
     char big[48], line[160], best[32], time[32];
     format_time(time, sizeof(time), pk.time_sec);
     if (gate) std::snprintf(big, sizeof(big), "%s", time);
-    else      std::snprintf(big, sizeof(big), "%.0f m", pk.distance);
+    else      std::snprintf(big, sizeof(big), "%.0f %s", pk.distance, unit(pk.run));
 
     float y = std::max(h * 0.20f, app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 8.0f : 0.0f);
     y = pen.centered(gate ? "FINISHED" : "INTO THE VOID", cx, y, 1.3f, gate ? IM_COL32(130, 245, 165, 255) : kSoft) + pen.unit * 0.3f;
@@ -114,20 +117,20 @@ void draw_result(const SandboxApp& app, const Pen& pen, float w, float h) {
         }
     } else if (pk.new_best) {
         if (pk.best_before > 0.0f) {
-            format_best(best, sizeof(best), pk.run.course, pk.best_before);
+            format_best(best, sizeof(best), pk.run, pk.best_before);
             std::snprintf(line, sizeof(line), "New best, was %s", best);
         } else {
             std::snprintf(line, sizeof(line), "First best");
         }
         y = pen.centered(line, cx, y, 1.3f, kGold);
     } else {
-        format_best(best, sizeof(best), pk.run.course, pk.current_best());
+        format_best(best, sizeof(best), pk.run, pk.current_best());
         std::snprintf(line, sizeof(line), "Best %s", best);
         y = pen.centered(line, cx, y, 1.3f, kSoft);
     }
     y += pen.unit * 0.7f;
     if (gate) std::snprintf(line, sizeof(line), "Top speed %.1f m/s", pk.top_speed);
-    else if (pk.run.course) std::snprintf(line, sizeof(line), "of %.0f m     Time %s     Top speed %.1f m/s", pk.finish_distance(), time, pk.top_speed);
+    else if (pk.run.course) std::snprintf(line, sizeof(line), "of %.0f %s     Time %s     Top speed %.1f m/s", pk.finish_distance(), unit(pk.run), time, pk.top_speed);
     else      std::snprintf(line, sizeof(line), "Time %s     Top speed %.1f m/s", time, pk.top_speed);
     y = pen.centered(line, cx, y, 1.15f, kInk) + pen.unit * 0.35f;
     std::snprintf(line, sizeof(line), "%s     %s %s     %s     Seed %s", style_name(pk.run), pkg_difficulty_name(static_cast<PkgDifficulty>(pk.run.difficulty)),
@@ -217,15 +220,15 @@ void draw_parkour_hud(const SandboxApp& app, int win_w, int win_h) {
     if (pk.run.course) {
         format_time(buf, sizeof(buf), pk.time_sec);
         y = pen.centered(buf, cx, y, 2.2f, kInk);
-        std::snprintf(buf, sizeof(buf), "%.0f / %.0f m", pk.distance, pk.finish_distance());
+        std::snprintf(buf, sizeof(buf), "%.0f / %.0f %s", pk.distance, pk.finish_distance(), unit(pk.run));
         y = pen.centered(buf, cx, y, 1.1f, kSoft);
     } else {
         const bool ahead = record > 0.0f && pk.distance > record;
-        std::snprintf(buf, sizeof(buf), "%.0f m", pk.distance);
+        std::snprintf(buf, sizeof(buf), "%.0f %s", pk.distance, unit(pk.run));
         y = pen.centered(buf, cx, y, 2.2f, ahead ? kGold : kInk);
     }
     if (record > 0.0f) {
-        format_best(best, sizeof(best), pk.run.course, record);
+        format_best(best, sizeof(best), pk.run, record);
         std::snprintf(buf, sizeof(buf), "best %s", best);
         y = pen.centered(buf, cx, y, 1.0f, IM_COL32(222, 232, 244, 165));
     }
@@ -266,7 +269,7 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
     const float full = ImGui::GetContentRegionAvail().x;
     const ImVec4 go(0.12f, 0.58f, 0.34f, 1.0f);
 
-    if (paused) ImGui::Text("Paused at %.0f m     Seed %s", pk.distance, pk.seed_text.c_str());
+    if (paused) ImGui::Text("Paused at %.0f %s     Seed %s", pk.distance, unit(pk.run), pk.seed_text.c_str());
     else        ImGui::TextUnformatted("PARKOUR     Fall into the void and the run is over.");
 
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * s, 8.0f * s));
@@ -345,7 +348,7 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
     }
 
     char best[32];
-    format_best(best, sizeof(best), o.course, o.course ? pk.best_time[o.difficulty][o.board()] : pk.best_distance[o.difficulty][o.board()]);
+    format_best(best, sizeof(best), o, o.course ? pk.best_time[o.difficulty][o.board()] : pk.best_distance[o.difficulty][o.board()]);
     const char* note = o.grapple_free                           ? "Legs only."
                        : o.grapple_board() == kParkourBoardCustom ? "Faster than half has its own bests."
                        : o.grapple == ParkourGrapple::Half      ? "Two uses, back in half the original time."

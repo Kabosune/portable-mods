@@ -162,7 +162,11 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
             in.crouch = t <= press ? at->kind != PKG_WALL && bot_crouches(&plan, &s, t, press) : target.kind == PKG_SLIDE_RAMP;
             send(a, in);
             const float was = s.q.wall_running && s.on >= 0 ? qm_horiz_speed(s.q.vel) : 0.0f;
-            read_body(a, g_run, s.q.wall_running ? to : -1);
+            // Running off the end of a wall, the player still holds on for a moment: that is the old wall, not the next one
+            const int holding = s.q.wall_running && s.on >= 0 && target.move != PKG_MOVE_WALL_ON ? s.on : to;
+            const float n0 = s.q.wall_normal[0], n1 = s.q.wall_normal[1];
+            read_body(a, g_run, holding);
+            if (g_run.body.on == holding && holding != to && n0 * a.qm_state.wall_normal[0] + n1 * a.qm_state.wall_normal[1] < 0.5f) read_body(a, g_run, to);
             res.trips += target.move == PKG_MOVE_WALL_ON && s.q.wall_running && qm_horiz_speed(s.q.vel) < was - 0.8f;
             pulled = pulled || a.gr_state.phase == GR_PULLING;
             if (a.apex_traversal.is_active()) continue;
@@ -247,7 +251,7 @@ bool check_tiers(SandboxApp& app, int seeds, float goal, int only_type = -1, int
     return ok;
 }
 
-// First argument mixed or walls picks the course style (default mixed); then:
+// First argument mixed, walls or climb picks the course style (default mixed); then:
 // parkour_play_test [seeds] [metres] [type] [first seed] [tier], parkour_play_test tiers [seeds] [type] [tier], or parkour_play_test one <type> <difficulty> <seed> [metres]
 int main(int argc, char** argv) {
     SandboxApp app{};
@@ -263,18 +267,20 @@ int main(int argc, char** argv) {
         ++argv;
         break;
     }
+    // A climb counts metres up: about a fifth of its way
+    const float usual = g_style == PKG_STYLE_CLIMB ? 80.0f : 400.0f, long_run = g_style == PKG_STYLE_CLIMB ? 150.0f : 500.0f;
     if (argc > 4 && std::string(argv[1]) == "one") {
-        const Result r = play(app, std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), argc > 5 ? static_cast<float>(std::atof(argv[5])) : 400.0f, true);
+        const Result r = play(app, std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), argc > 5 ? static_cast<float>(std::atof(argv[5])) : usual, true);
         std::printf("%.0f m, %d pieces: %s\n", r.distance, r.pieces, r.why.c_str());
         return r.ok ? 0 : 1;
     }
     if (argc > 1 && std::string(argv[1]) == "tiers") {
-        const bool ok = check_tiers(app, argc > 2 ? std::atoi(argv[2]) : 48, 500.0f, argc > 3 ? std::atoi(argv[3]) : -1, argc > 4 ? std::atoi(argv[4]) : -1);
+        const bool ok = check_tiers(app, argc > 2 ? std::atoi(argv[2]) : 48, long_run, argc > 3 ? std::atoi(argv[3]) : -1, argc > 4 ? std::atoi(argv[4]) : -1);
         app.shutdown();
         return ok ? 0 : 1;
     }
     const int   seeds = argc > 1 ? std::atoi(argv[1]) : 8;
-    const float goal  = argc > 2 ? static_cast<float>(std::atof(argv[2])) : 400.0f;
+    const float goal  = argc > 2 ? static_cast<float>(std::atof(argv[2])) : usual;
     const int   only  = argc > 3 ? std::atoi(argv[3]) : -1;
     const int   first = argc > 4 ? std::atoi(argv[4]) : 1;
     const int   tier  = argc > 5 ? std::atoi(argv[5]) : -1;
@@ -303,7 +309,7 @@ int main(int argc, char** argv) {
             std::fflush(stdout);
         }
     }
-    if (only < 0) failed += !check_tiers(app, 48, 500.0f);
+    if (only < 0) failed += !check_tiers(app, 48, long_run);
     app.shutdown();
     return failed == 0 ? 0 : 1;
 }
