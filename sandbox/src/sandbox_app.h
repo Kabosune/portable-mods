@@ -372,6 +372,7 @@ struct SandboxApp {
     void set_qm_preset(qm_preset_id_t preset);
     void set_gr_preset(gr_preset_id_t preset);
     void enter_apex_playground(bool start_course = false);
+    void enter_apex_zone(const TeleportPoint& tp); // Tuning Panel zone buttons
     bool is_in_apex_context() const;
     void enter_pilot_course(bool yard = false);
     bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2; }
