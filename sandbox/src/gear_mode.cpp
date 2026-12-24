@@ -94,6 +94,7 @@ void GearMode::put_at(PhysicsWorld& phys, Vec3 where) {
     view_speed_ = 0.0f;
     arm_ = 1.0f;
     bot_goal_ = 0;
+    for (Mark& m : marks) m = {};
     ga_cut(&anim);
     fx.reset();
 }
@@ -234,6 +235,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
             hook_events[k] |= state.hook[k].events;
             if (state.hook[k].events & MG_HOOK_CAUGHT) ++caught;
             if ((state.hook[k].events & MG_HOOK_RELEASED) && state.hook[k].release == MG_RELEASE_BLOCKED) say("Cable blocked");
+            if ((state.hook[k].events & MG_HOOK_MISSED) && state.hook[!k].phase != MG_HOOK_READY && params.hook_spread > 0.0f && !auto_hooks) say("No second spot here");
         }
     }
     hook_was_[0] = use.hook[0];
@@ -243,6 +245,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     if (events & MG_EVENT_WALL_KICK) say("Wall kick");
     if (events & MG_EVENT_GAS_EMPTY) say("Out of gas");
 
+    step_marks(dt);
     note_timer     = std::max(0.0f, note_timer - dt);
     top_speed_seen = std::max(top_speed_seen, state.speed);
     view_speed_   += (state.speed - view_speed_) * (1.0f - std::exp(-3.0f * dt));
@@ -337,11 +340,30 @@ void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
         const pc_spot_t& next = pc_spots[run.at + 1];
         boxes.push_back({kGearCourse + to_vec(next.pos) + Vec3{0.0f, 0.0f, 2.6f}, {0.3f, 0.3f, 0.3f}, 0.785f, {1.0f, 0.85f, 0.35f}, 1.0f});
     }
+    for (int k = 0; k < 4 && show_markers; ++k) {
+        if (!marks[k].on) continue;
+        const float size = (0.12f + 0.006f * length(marks[k].at - body)) * (k < 2 ? 1.0f : 0.7f); // About the same size on screen
+        boxes.push_back({marks[k].at, {size, size, size}, 0.785f, k < 2 ? kGearHookColor[k] : Vec3{0.95f, 0.95f, 0.95f}, 1.0f});
+    }
+}
+
+void GearMode::step_marks(float dt) {
+    const mg_hook_t* h = state.hook;
+    Mark want[4];
+    const bool one = h[0].aim_shared || h[1].aim_shared; // One place for the two
     for (int k = 0; k < 2; ++k) {
-        const mg_hook_t& h = state.hook[k];
-        if (h.phase != MG_HOOK_READY || !show_markers || !h.aim_valid) continue;
-        const float size = 0.12f + 0.006f * length(to_vec(h.aim_point) - body); // About the same size on screen
-        boxes.push_back({to_vec(h.aim_point), {size, size, size}, 0.785f, kGearHookColor[k], 1.0f});
+        if (h[k].phase != MG_HOOK_READY) continue;
+        if (h[k].aim_valid && !one) want[k] = {to_vec(h[k].aim_point), true};
+        if (h[k].aim_valid && one && !h[k].aim_shared) want[2] = {to_vec(h[k].aim_point), true};
+    }
+    if (h[0].phase == MG_HOOK_READY && h[1].phase == MG_HOOK_READY && (h[0].solo_valid || h[1].solo_valid)) {
+        want[2] = {to_vec(h[h[0].solo_valid ? 0 : 1].solo_point), true};
+        want[3] = {to_vec(h[1].solo_point), h[0].solo_valid && h[1].solo_valid && length(to_vec(h[1].solo_point) - want[2].at) > 0.5f};
+    }
+    const float ease = params.hook_spread > 0.0f ? 1.0f - std::exp(-dt / 0.05f) : 1.0f;
+    for (int k = 0; k < 4; ++k) {
+        if (want[k].on && marks[k].on) want[k].at = marks[k].at + (want[k].at - marks[k].at) * ease; // Slides over to a new place
+        marks[k] = want[k];
     }
 }
 
