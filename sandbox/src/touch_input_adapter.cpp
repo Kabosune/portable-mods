@@ -68,6 +68,10 @@ const char* touch_control_slot_name(TouchControlSlot slot) {
     case TouchControlSlot::SwingJump:  return "Swing Jump";
     case TouchControlSlot::SwingJumpLeft: return "Left Swing Jump";
     case TouchControlSlot::View:       return "View Pill";
+    case TouchControlSlot::HookLeft:   return "Left Hook";
+    case TouchControlSlot::HookRight:  return "Right Hook";
+    case TouchControlSlot::Gas:        return "Gas";
+    case TouchControlSlot::GearJump:   return "Jump (Gear)";
     default:                           return "Control";
     }
 }
@@ -94,6 +98,10 @@ const char* touch_control_slot_key(TouchControlSlot slot) {
     case TouchControlSlot::SwingJump:  return "swing_jump";
     case TouchControlSlot::SwingJumpLeft: return "swing_jump_left";
     case TouchControlSlot::View:       return "view";
+    case TouchControlSlot::HookLeft:   return "hook_left";
+    case TouchControlSlot::HookRight:  return "hook_right";
+    case TouchControlSlot::Gas:        return "gas";
+    case TouchControlSlot::GearJump:   return "gear_jump";
     default:                           return "";
     }
 }
@@ -169,7 +177,7 @@ TouchInputAdapter::TouchInputAdapter() {
 
 tc_preset_t TouchInputAdapter::wanted_preset() const {
     if (fpv_mode_) return TC_PRESET_FPV_MODE_2;
-    if (rope_mode_) return TC_PRESET_CUSTOM;
+    if (rope_mode_ || gear_mode_) return TC_PRESET_CUSTOM;
     return fps_preset_ == TouchFpsPreset::Claw ? TC_PRESET_FPS_CLAW : TC_PRESET_FPS_TWO_THUMB;
 }
 
@@ -184,7 +192,7 @@ void TouchInputAdapter::build_rope_layout(tc_layout_t& l) const {
     // The layout is mirrored after this, so for left-handed players the insets swap sides here
     const float in_l = (left_handed_ ? safe_[1] : safe_[0]) * W;
     const float in_r = (left_handed_ ? safe_[0] : safe_[1]) * W;
-    const float in_t = safe_[2] * H, in_b = safe_[3] * H;
+    const float in_b = safe_[3] * H;
     const float edge = 0.04f, gap = 0.05f;
     // Thumbs do not grow with the screen, and upright the stick and Swing must fit side by side
     float fit = std::min(1.0f, 560.0f * display_scale_ / short_px);
@@ -223,7 +231,15 @@ void TouchInputAdapter::build_rope_layout(tc_layout_t& l) const {
     // Anything that is not a control looks around
     l.look.enabled = 1;
     l.look.region  = {0.0f, 0.0f, 1.0f, 1.0f};
+    add_mode_pills(l);
+}
 
+// Restart, Exit, View and Menu for the modes with a layout of their own.
+void TouchInputAdapter::add_mode_pills(tc_layout_t& l) const {
+    const float short_px = std::max(1.0f, std::min(vp_w_, vp_h_));
+    const float H = vp_h_ / short_px;
+    const bool  portrait = vp_h_ > vp_w_;
+    const float in_t = safe_[2] * H;
     // Top pills. Portrait spreads them out below the browser's own corner buttons.
     const float pill_y = portrait ? (in_t + 0.21f) / H : 0.052f;
     const struct { tc_action_t action; float wide, tall; const char* label; } pills[] = {
@@ -235,6 +251,67 @@ void TouchInputAdapter::build_rope_layout(tc_layout_t& l) const {
     for (const auto& p : pills) add_rrect(l, p.action, portrait ? p.tall : p.wide, pill_y, 0.060f, 0.032f, p.label);
 }
 
+// Maneuver Gear. The same placing rules as Rope Swing: a hook beside each thumb, gas next to the right one.
+void TouchInputAdapter::build_gear_layout(tc_layout_t& l) const {
+    const float short_px = std::max(1.0f, std::min(vp_w_, vp_h_));
+    const float W = vp_w_ / short_px, H = vp_h_ / short_px;
+    const bool  portrait = H > W;
+    const float k      = std::max(0.1f, scale_);
+    const float need_r = kMinTargetDp * 0.5f * display_scale_ / short_px / k;
+    // The layout is mirrored after this, so for left-handed players the insets swap sides here
+    const float in_l = (left_handed_ ? safe_[1] : safe_[0]) * W;
+    const float in_r = (left_handed_ ? safe_[0] : safe_[1]) * W;
+    const float in_b = safe_[3] * H;
+    const float edge = 0.04f, gap = 0.04f;
+    float fit = std::min(1.0f, 560.0f * display_scale_ / short_px); // Thumbs do not grow with the screen
+    if (portrait) fit = std::min(fit, (W - in_l - in_r - 2.0f * edge - gap) / (0.62f * k));
+
+    const float hook_r  = std::max(0.125f * fit, need_r);
+    const float gas_r   = std::max(0.105f * fit, need_r);
+    const float jump_r  = std::max(0.075f * fit, need_r);
+    const float stick_r = 0.150f * fit;
+    // Mirrored with the rest of the layout, the hooks still belong to the side they are on
+    const tc_action_t near_stick = left_handed_ ? TC_ACTION_ALT_FIRE : TC_ACTION_FIRE;
+    const tc_action_t near_look  = left_handed_ ? TC_ACTION_FIRE : TC_ACTION_ALT_FIRE;
+    auto hook_label = [&](tc_action_t a) {
+        const int side = a == TC_ACTION_FIRE ? 0 : 1;
+        return hook_on_[side] ? "Let go" : (side ? "Hook R" : "Hook L");
+    };
+
+    // Right thumb: hook, gas below and inward of it, jump above
+    const float hook_x = W - in_r - edge - hook_r * k;
+    const float hook_y = H - in_b - edge - hook_r * k - (portrait ? 0.35f : 0.14f) * fit;
+    const float reach  = (hook_r + gas_r) * k + gap;
+    const float drop   = std::min(reach * (portrait ? 0.94f : 0.70f), H - in_b - edge - gas_r * k - hook_y);
+    const float side   = std::sqrt(std::max(0.0f, reach * reach - drop * drop));
+    add_circle(l, near_look, hook_x / W, hook_y / H, hook_r, hook_label(near_look));
+    add_circle(l, TC_ACTION_SPRINT, (hook_x - side) / W, (hook_y + drop) / H, gas_r, "Gas");
+    add_circle(l, TC_ACTION_JUMP, (W - in_r - edge - jump_r * k) / W, (hook_y - (hook_r + jump_r) * k - gap) / H, jump_r, "Jump");
+
+    tc_stick_cfg_t& s = l.sticks[0];
+    tc_stick_cfg_defaults(&s);
+    s.enabled   = 1;
+    s.region    = portrait ? tc_rect_t{0.0f, 0.5f, 0.5f, 1.0f} : tc_rect_t{0.0f, 0.25f, 0.45f, 1.0f};
+    s.radius    = stick_r;
+    s.deadzone  = 0.08f;
+    const float stick_x = in_l + edge + stick_r * k + (portrait ? 0.0f : 0.06f * fit);
+    const float stick_y = H - in_b - edge - stick_r * k - (portrait ? 0.35f : 0.04f) * fit;
+    s.center[0] = stick_x / W;
+    s.center[1] = stick_y / H;
+    // Up and inward of the stick, further round it when large controls would reach the top pills
+    const float up    = (stick_r + hook_r) * k + gap;
+    const float pills = 0.052f + (std::max(0.032f, need_r) + hook_r) * k + 0.02f;
+    const float rise  = portrait ? up : std::min(up * 0.80f, stick_y - pills);
+    const float along = std::sqrt(std::max(0.0f, up * up - rise * rise));
+    add_circle(l, near_stick, (stick_x + along) / W, (stick_y - rise) / H, hook_r, hook_label(near_stick));
+    for (int i = 0; i < 4; ++i) l.buttons[i].drag_look = 1;
+
+    // Anything that is not a control looks around
+    l.look.enabled = 1;
+    l.look.region  = {0.0f, 0.0f, 1.0f, 1.0f};
+    add_mode_pills(l);
+}
+
 void TouchInputAdapter::build_layout(tc_layout_t& l) const {
     const tc_preset_t preset = wanted_preset();
     tc_layout_preset(preset, &l);
@@ -242,6 +319,8 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
     // Sandbox-specific extra controls & mobile FPS QoL options
     if (rope_mode_ && !fpv_mode_) {
         build_rope_layout(l);
+    } else if (gear_mode_ && !fpv_mode_) {
+        build_gear_layout(l);
     } else if (preset == TC_PRESET_FPS_TWO_THUMB) {
         add_circle(l, kTouchActionDash, 0.675f, 0.86f, 0.065f,
                    (layout_edit_mode_ && !dash_available_) ? "Dash (auto)" : "Dash");
@@ -265,7 +344,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
         }
     }
     // Compact HUD expand/collapse toggle pill on the top utility bar
-    const bool rope = rope_mode_ && !fpv_mode_;
+    const bool rope = (rope_mode_ || gear_mode_) && !fpv_mode_; // A layout of its own
     if (!rope) add_rrect(l, TC_ACTION_HUD_TOGGLE, 0.553f, 0.052f, 0.060f, 0.032f, hud_expanded_ ? "HUD -" : "HUD +");
 
     // Look sensitivity: tc output per ss unit of travel -> radians (converted to degrees on output)
@@ -301,7 +380,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
         }
 
         // Touch ADS mode (owned by mods/touch-controls): Toggle by default; Hold enables drag-to-aim
-        if (b.action == TC_ACTION_ALT_FIRE) {
+        if (b.action == TC_ACTION_ALT_FIRE && !rope) {
             b.behavior  = ads_toggle_ ? TC_BEHAVIOR_TOGGLE : TC_BEHAVIOR_MOMENTARY;
             b.drag_look = ads_toggle_ ? 0 : 1;
         }
@@ -319,7 +398,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
         }
 
         if (rope) {
-            // Placed and labelled by build_rope_layout
+            // Placed and labelled by build_rope_layout or build_gear_layout
         } else if (b.action == TC_ACTION_RESET) {
             b.pos[0] = 0.340f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
             set_label(b, pogo_mode_ ? (crown_ ? "Spar" : "Crown") : "Reset");
@@ -377,6 +456,13 @@ TouchControlSlot TouchInputAdapter::button_slot_for_index(int index) const {
         // Own slots, so a customised FPS Fire or Jump does not move these
         if (b.action == TC_ACTION_FIRE) return TouchControlSlot::Swing;
         if (b.action == TC_ACTION_JUMP) return index < 2 ? TouchControlSlot::SwingJump : TouchControlSlot::SwingJumpLeft;
+        if (b.action == kTouchActionFpvCam) return TouchControlSlot::View;
+    }
+    if (gear_mode_ && !fpv_mode_) {
+        if (b.action == TC_ACTION_FIRE) return TouchControlSlot::HookLeft;
+        if (b.action == TC_ACTION_ALT_FIRE) return TouchControlSlot::HookRight;
+        if (b.action == TC_ACTION_SPRINT) return TouchControlSlot::Gas;
+        if (b.action == TC_ACTION_JUMP) return TouchControlSlot::GearJump;
         if (b.action == kTouchActionFpvCam) return TouchControlSlot::View;
     }
     switch (b.action) {
@@ -479,7 +565,7 @@ void TouchInputAdapter::set_safe_area(float l, float r, float t, float b) {
     }
     if (changed) {
         apply_settings();
-        if (rope_mode_) refresh_layout(false);
+        if (rope_mode_ || gear_mode_) refresh_layout(false);
     }
 }
 
@@ -503,6 +589,15 @@ void TouchInputAdapter::set_rope_mode(bool active) {
         rope_mode_ = active;
         refresh_layout(true);
     }
+}
+
+void TouchInputAdapter::set_gear_mode(bool active, bool left_on, bool right_on) {
+    const bool changed = gear_mode_ != active;
+    if (!changed && hook_on_[0] == left_on && hook_on_[1] == right_on) return;
+    gear_mode_  = active;
+    hook_on_[0] = left_on;
+    hook_on_[1] = right_on;
+    if (active || changed) refresh_layout(changed);
 }
 
 void TouchInputAdapter::set_ui_open(bool ui_open) {
@@ -694,7 +789,7 @@ void TouchInputAdapter::set_left_handed(bool mirror) {
     if (mirror != left_handed_) {
         left_handed_ = mirror;
         apply_settings();
-        if (rope_mode_) refresh_layout(false);
+        if (rope_mode_ || gear_mode_) refresh_layout(false);
     }
 }
 
@@ -903,7 +998,7 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
             out.weapon_next_pressed = o->just_pressed[TC_ACTION_WEAPON_NEXT] != 0;
         }
         out.weapon_prev_pressed = o->just_pressed[TC_ACTION_WEAPON_PREV] != 0;
-        out.view_pressed        = rope_mode_ && o->just_pressed[kTouchActionFpvCam] != 0;
+        out.view_pressed        = (rope_mode_ || gear_mode_) && o->just_pressed[kTouchActionFpvCam] != 0;
     } else {
         out.fpv_throttle = o->stick[0].y;
         out.fpv_yaw      = o->stick[0].x;

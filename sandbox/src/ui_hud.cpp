@@ -1063,6 +1063,108 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     }
 }
 
+// Maneuver Gear HUD: what each hook does, gas, speed.
+static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int win_h) {
+    const GearMode& gear = app.gear;
+    const mg_state_t& st = gear.state;
+    const float lh = ImGui::GetTextLineHeight();
+    const float cx = static_cast<float>(win_w) * 0.5f, cy = static_cast<float>(win_h) * 0.5f;
+    const float s  = std::max(1.0f, app.ui_layout_scale);
+    char buf[160];
+    auto centered = [&](const char* text, float y, ImU32 col) {
+        const float x = cx - ImGui::CalcTextSize(text).x * 0.5f;
+        dl->AddText(ImVec2(x + 1.0f, y + 1.0f), IM_COL32(0, 0, 0, 190), text);
+        dl->AddText(ImVec2(x, y), col, text);
+    };
+    float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.0f : 14.0f;
+    std::snprintf(buf, sizeof(buf), "MANEUVER GEAR  %s", mg_preset_name(gear.preset));
+    centered(buf, y, IM_COL32(255, 214, 137, 255));
+    if (app.touch_controls_enabled && gear.caught < 4) {
+        centered(gear.touch_easy ? "Tap a hook to hold on, tap again to let go. Drag to look, hold Gas to boost."
+                                 : "Hold a hook, hold Jump to reel, hold Gas to boost.",
+                 y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
+    }
+    if (app.hud_expanded && !app.touch_controls_enabled) {
+        centered("LMB / Q left hook  |  RMB / E right hook  |  Space reel, jump  |  Shift gas  |  WASD steer  |  Ctrl / C let cable out, dive, slide  |  V view  |  R restart  |  M exit",
+                 y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
+        centered("Pad: LT / RT hooks  |  RB or A reel  |  LB or X gas  |  B let cable out  |  D-pad Up exit", y + 2.0f * lh + 6.0f, IM_COL32(170, 190, 212, 225));
+    }
+
+    // One bracket per hook around the crosshair: dim = nothing in reach, outline = can hook, thick = hooked
+    for (int k = 0; k < 2; ++k) {
+        const mg_hook_t& h = st.hook[k];
+        const float mid = k ? 0.0f : sb::kPi, r = 17.0f * s;
+        const ImU32 col = k ? IM_COL32(255, 158, 51, 255) : IM_COL32(64, 217, 255, 255);
+        const bool out = h.phase != MG_HOOK_READY;
+        dl->PathArcTo(ImVec2(cx, cy), r, mid - 0.75f, mid + 0.75f, 14);
+        dl->PathStroke(out || h.aim_valid ? col : IM_COL32(150, 156, 164, 110), 0, (h.phase == MG_HOOK_ATTACHED ? 5.0f : (out || h.aim_valid ? 2.2f : 1.4f)) * s);
+        if (!out && !h.aim_valid) { // A small cross: out of reach
+            const ImVec2 c(cx + (k ? r + 9.0f * s : -r - 9.0f * s), cy);
+            const float d = 2.6f * s;
+            dl->AddLine(ImVec2(c.x - d, c.y - d), ImVec2(c.x + d, c.y + d), IM_COL32(190, 196, 204, 150), 1.4f * s);
+            dl->AddLine(ImVec2(c.x - d, c.y + d), ImVec2(c.x + d, c.y - d), IM_COL32(190, 196, 204, 150), 1.4f * s);
+        }
+    }
+    dl->AddCircleFilled(ImVec2(cx, cy), 1.8f * s, IM_COL32(255, 255, 255, 190));
+
+    // Gas above speed
+    const float w = std::min(260.0f * s, static_cast<float>(win_w) * 0.4f);
+    const float safe_b = app.touch_controls_enabled ? app.touch.ctx().settings.safe_bottom * static_cast<float>(win_h) : 0.0f;
+    const float by = static_cast<float>(win_h) - safe_b - 34.0f;
+    auto bar = [&](float top, float share, ImU32 col) {
+        share = std::clamp(share, 0.0f, 1.0f);
+        dl->AddRectFilled(ImVec2(cx - w * 0.5f, top), ImVec2(cx + w * 0.5f, top + 6.0f), IM_COL32(14, 18, 24, 190), 3.0f);
+        if (share > 0.01f) dl->AddRectFilled(ImVec2(cx - w * 0.5f, top), ImVec2(cx - w * 0.5f + w * share, top + 6.0f), col, 3.0f);
+    };
+    const float gas = st.gas / std::max(0.1f, gear.params.gas_tank);
+    bar(by, st.speed / std::max(1.0f, 1.25f * gear.params.top_speed), IM_COL32(86, 246, 214, 235));
+    bar(by + 10.0f, gas, gas < 0.2f ? IM_COL32(255, 96, 80, 235) : (st.gas_on ? IM_COL32(255, 255, 255, 245) : IM_COL32(196, 208, 226, 225)));
+    std::snprintf(buf, sizeof(buf), gear.params.gas_unlimited ? "%.0f m/s   %s   best %.0f" : "%.0f m/s   %s   best %.0f   gas %.0f%%",
+                  st.speed, mg_phase_name(st.phase), gear.top_speed_seen, 100.0f * std::clamp(gas, 0.0f, 1.0f));
+    centered(buf, by - lh - 6.0f, IM_COL32_WHITE);
+    if (gear.note_timer > 0.0f) {
+        const int a = static_cast<int>(255.0f * std::clamp(gear.note_timer / 0.4f, 0.0f, 1.0f));
+        centered(gear.note.c_str(), static_cast<float>(win_h) * 0.30f, IM_COL32(255, 236, 160, a));
+    }
+}
+
+static void draw_help_marker(const char* text);
+
+static void draw_gear_settings(GearMode& gear, mg_setting_group_t group) {
+    int n = 0;
+    const mg_setting_t* all = mg_settings(&n);
+    for (int i = 0; i < n; ++i) {
+        const mg_setting_t& s = all[i];
+        if (s.group != group) continue;
+        float v = mg_setting_get(&gear.params, &s);
+        bool changed = false;
+        char label[96];
+        std::snprintf(label, sizeof(label), "%s##gear_%s", s.label, s.key);
+        if (s.kind == MG_SETTING_FLOAT) {
+            char fmt[32];
+            std::snprintf(fmt, sizeof(fmt), "%s %s", s.max_value <= 1.0f ? "%.2f" : "%.1f", s.unit);
+            changed = ImGui::SliderFloat(label, &v, s.min_value, s.max_value, fmt, ImGuiSliderFlags_AlwaysClamp);
+        } else if (s.kind == MG_SETTING_TOGGLE) {
+            bool on = v > 0.5f;
+            changed = ImGui::Checkbox(label, &on);
+            v = on ? 1.0f : 0.0f;
+        } else {
+            int pick = static_cast<int>(v);
+            std::string items(s.choices);
+            std::replace(items.begin(), items.end(), '|', '\0');
+            items.push_back('\0');
+            changed = ImGui::Combo(label, &pick, items.c_str());
+            v = static_cast<float>(pick);
+        }
+        ImGui::SameLine();
+        draw_help_marker(s.help);
+        if (changed) {
+            mg_setting_set(&gear.params, &s, v);
+            gear.preset = MG_PRESET_CUSTOM;
+        }
+    }
+}
+
 // Rope Swing HUD: controls, speed and short release notes.
 static void draw_rope_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int win_h) {
     const RopeMode& rope = app.rope;
@@ -1101,8 +1203,6 @@ static void draw_rope_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     }
     dl->AddCircle(ImVec2(cx, static_cast<float>(win_h) * 0.5f), 3.0f, IM_COL32(255, 255, 255, 150));
 }
-
-static void draw_help_marker(const char* text);
 
 // One menu row per entry in the module's settings table.
 static void draw_rope_settings(RopeMode& rope, rs_setting_group_t group) {
@@ -1152,6 +1252,10 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     }
     if (app.rope.active && !app.fpv_mode) {
         draw_rope_hud(app, dl, win_w, win_h);
+        return;
+    }
+    if (app.gear.active && !app.fpv_mode) {
+        draw_gear_hud(app, dl, win_w, win_h);
         return;
     }
     const float w = static_cast<float>(win_w);
@@ -3204,6 +3308,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             app.toggle_rope_mode();
             app.ui_open = false;
         }
+        if (ImGui::Button(app.gear.active ? "Leave Maneuver Gear" : "Play Maneuver Gear", ImVec2(-1.0f, 0.0f))) {
+            app.toggle_gear_mode();
+            app.ui_open = false;
+        }
         ImGui::Separator();
     }
 
@@ -4199,6 +4307,42 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SameLine();
             draw_help_marker("Volume of the line, wind, jump, wall and landing sounds. 0 is off.");
             ImGui::Checkbox("First person view (V)##rope", &rope.first_person);
+            ImGui::EndTabItem();
+        }
+
+        // ===================================================================
+        // Maneuver Gear (mods/maneuver-gear)
+        // ===================================================================
+        if (ImGui::BeginTabItem("Maneuver Gear", nullptr, tab_flags(9))) {
+            GearMode& gear = app.gear;
+            if (ImGui::Button(gear.active ? "Return to FPS Mode (M)" : "Enter Maneuver Gear Mode (M)")) {
+                app.toggle_gear_mode();
+                if (app.touch_controls_enabled) app.ui_open = false; // Straight into the game
+            }
+            if (gear.active) {
+                ImGui::SameLine();
+                if (ImGui::Button("Restart (R)##gear")) app.reset_player();
+            }
+            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side. Hold Space (RB) to reel in, Shift (LB) for gas. Let go to fly on with the speed you have.");
+            if (ImGui::BeginCombo("Preset##gear", mg_preset_name(gear.preset))) {
+                for (int i = 0; i < MG_PRESET_COUNT; ++i) {
+                    const auto id = static_cast<mg_preset_id_t>(i);
+                    if (ImGui::Selectable(mg_preset_name(id), gear.preset == id)) gear.set_preset(id);
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::TextDisabled("%s", mg_preset_help(gear.preset));
+            if (ImGui::Button("Reset to Flow##gear")) gear.set_preset(MG_PRESET_FLOW);
+            ImGui::SeparatorText("Main##gear");
+            draw_gear_settings(gear, MG_GROUP_MAIN);
+            if (ImGui::CollapsingHeader("Advanced: cables and hooks##gear")) draw_gear_settings(gear, MG_GROUP_CABLE);
+            if (ImGui::CollapsingHeader("Advanced: air, ground and camera##gear")) draw_gear_settings(gear, MG_GROUP_BODY);
+            ImGui::SeparatorText("Display##gear");
+            ImGui::Checkbox("Show where each hook would land##gear", &gear.show_markers);
+            ImGui::Checkbox("First person view (V)##gear", &gear.first_person);
+            ImGui::Checkbox("Easy touch controls##gear", &gear.touch_easy);
+            ImGui::SameLine();
+            draw_help_marker("On a touch screen a tap keeps a hook out until the next tap, and cables reel by themselves.");
             ImGui::EndTabItem();
         }
 

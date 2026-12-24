@@ -1,0 +1,999 @@
+// SPDX-License-Identifier: MIT
+/*
+ * maneuver_gear.c - Two hooks on cables, a winch and gas.
+ *
+ * Reasoning behind the shape of this file and the numbers in it: ../DESIGN.md
+ */
+
+#include "maneuver_gear.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <string.h>
+
+#define MG_PI          3.14159265358979323846f
+#define MG_DEG         (MG_PI / 180.0f)
+#define MG_SUB_DT      (1.0f / 240.0f)
+#define MG_COORD_LIMIT 1.0e6f
+#define MG_FAR         1000.0f
+#define MG_FLOOR_NZ    0.65f   /* Surfaces steeper than this are walls */
+#define MG_HEAD_ROOM   0.8f    /* Body point to top of head (m) */
+
+#define MG_MIN_CABLE   3.0f
+#define MG_MIN_ANCHOR  6.0f    /* Nothing closer is worth hooking (m) */
+#define MG_SLOP        0.01f
+#define MG_AIM_PERIOD  (1.0f / 15.0f)
+#define MG_CHECK_TIME  (1.0f / 60.0f)
+#define MG_GRACE       0.35f   /* Blocked cables are forgiven this long (s) */
+#define MG_REHOOK      0.10f   /* Before a held button hooks again (s) */
+#define MG_LATCH_WAIT  1.5f    /* A latched hook gives up after this long with nothing in range (s) */
+#define MG_TAP_TIME    0.28f   /* MG_HOOKS_EITHER: shorter presses latch (s) */
+#define MG_PAY_OUT     16.0f   /* Crouch lets cable out (m/s) */
+#define MG_TAKE_IN     14.0f   /* Shortens a swing that would touch the ground (m/s) */
+#define MG_BURST_COST  0.35f   /* s of gas */
+#define MG_BURST_WAIT  0.30f
+#define MG_CATCH_GAS   0.25f   /* s of gas given back by every caught hook */
+#define MG_COYOTE      0.12f
+#define MG_JUMP_BUFFER 0.12f
+#define MG_WALL_GRACE  0.18f
+
+/* ---- Small helpers ----------------------------------------------------------------------- */
+
+static float mg_clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+static float mg_smooth(float a, float b, float x) {
+    const float t = mg_clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+static float mg_dot(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static float mg_len(const float v[3]) { return sqrtf(mg_dot(v, v)); }
+static void  mg_set(float v[3], float x, float y, float z) { v[0] = x; v[1] = y; v[2] = z; }
+static void  mg_copy(float d[3], const float s[3]) { mg_set(d, s[0], s[1], s[2]); }
+static void  mg_add(float v[3], const float d[3], float s) { v[0] += d[0] * s; v[1] += d[1] * s; v[2] += d[2] * s; }
+
+static float mg_unit(float v[3]) {
+    const float len = mg_len(v);
+    if (len < 1e-6f) {
+        mg_set(v, 0.0f, 0.0f, 0.0f);
+        return 0.0f;
+    }
+    mg_set(v, v[0] / len, v[1] / len, v[2] / len);
+    return len;
+}
+
+/* Unit vector from a to b; returns the distance. */
+static float mg_toward(const float a[3], const float b[3], float out[3]) {
+    mg_set(out, b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    return mg_unit(out);
+}
+
+static int mg_usable(const float v[3]) {
+    int i;
+    for (i = 0; i < 3; ++i) {
+        if (!isfinite(v[i]) || fabsf(v[i]) > MG_COORD_LIMIT) return 0;
+    }
+    return 1;
+}
+
+static void mg_look(float yaw, float pitch, float out[3]) {
+    mg_set(out, -sinf(yaw) * cosf(pitch), cosf(yaw) * cosf(pitch), sinf(pitch));
+}
+
+/* Turn v toward unit vector `to` by at most `angle`, length unchanged. */
+static void mg_turn(float v[3], const float to[3], float angle) {
+    float d[3], side[3], now;
+    const float len = mg_len(v);
+    if (len < 0.1f || angle <= 0.0f) return;
+    mg_copy(d, v);
+    mg_unit(d);
+    now = acosf(mg_clamp(mg_dot(d, to), -1.0f, 1.0f));
+    if (now < 1e-4f) return;
+    angle = fminf(angle, now);
+    mg_copy(side, to);
+    mg_add(side, d, -mg_dot(d, to));
+    if (mg_unit(side) <= 0.0f) return; /* Straight behind: no way round is better */
+    mg_set(v, 0.0f, 0.0f, 0.0f);
+    mg_add(v, d, len * cosf(angle));
+    mg_add(v, side, len * sinf(angle));
+}
+
+static void mg_wish(const mg_input_t* in, float out[3], float* amount) {
+    const float c = cosf(in->cam_yaw_rad), n = sinf(in->cam_yaw_rad);
+    mg_set(out, c * in->wish_right - n * in->wish_forward, n * in->wish_right + c * in->wish_forward, 0.0f);
+    *amount = fminf(1.0f, mg_unit(out));
+}
+
+/* ---- Settings ---------------------------------------------------------------------------- */
+
+#define MG_F(field, label, unit, group, lo, hi, help) \
+    { #field, label, unit, help, MG_SETTING_FLOAT, group, offsetof(mg_params_t, field), lo, hi, NULL }
+#define MG_T(field, label, group, help) \
+    { #field, label, "", help, MG_SETTING_TOGGLE, group, offsetof(mg_params_t, field), 0.0f, 1.0f, NULL }
+
+static const mg_setting_t k_settings[] = {
+    MG_F(top_speed, "Top speed", "m/s", MG_GROUP_MAIN, 15.0f, 120.0f, "Speed that gas can reach. Dives and good reeling may pass it and ease back."),
+    MG_F(reel_power, "Reel power", "m/s2", MG_GROUP_MAIN, 0.0f, 120.0f, "How hard the winch pulls you toward your hooks."),
+    MG_F(reel_speed, "Reel speed", "m/s", MG_GROUP_MAIN, 5.0f, 110.0f, "Speed the winch can pull you to. Faster than that it only holds on."),
+    MG_F(gas_power, "Gas power", "m/s2", MG_GROUP_MAIN, 0.0f, 120.0f, "Push while you hold gas, toward your move direction or where you look."),
+    MG_F(gas_burst, "Gas burst", "m/s", MG_GROUP_MAIN, 0.0f, 30.0f, "Speed added at once each time you press gas."),
+    MG_F(gas_tank, "Gas tank", "s", MG_GROUP_MAIN, 0.5f, 20.0f, "How long a full tank lasts."),
+    MG_F(gas_refill, "Gas refill", "x", MG_GROUP_MAIN, 0.0f, 5.0f, "Seconds of gas regained per second in the air. Four times that on the ground."),
+    MG_T(gas_unlimited, "Unlimited gas", MG_GROUP_MAIN, "The tank never empties."),
+    MG_F(gravity, "Gravity", "m/s2", MG_GROUP_MAIN, 4.0f, 40.0f, "Higher feels heavier, lower gives more hang time."),
+    MG_F(cable_reach, "Cable reach", "m", MG_GROUP_MAIN, 20.0f, 160.0f, "Farthest surface a hook can catch."),
+    MG_F(aim_assist, "Aim assist", "", MG_GROUP_MAIN, 0.0f, 1.0f, "0 hooks exactly where you point. Higher searches more of each side for a good spot."),
+    {"hook_mode", "Hook buttons", "", "Hold: hooked while pressed. Press: again to let go. Tap or hold: a tap stays hooked, a longer press lets go with the button.",
+     MG_SETTING_CHOICE, MG_GROUP_MAIN, offsetof(mg_params_t, hook_mode), 0.0f, 2.0f, "Hold|Press|Tap or hold"},
+    MG_T(auto_reel, "Reel by itself", MG_GROUP_MAIN, "Cables reel in as soon as they catch, without the reel button."),
+
+    MG_F(hook_speed, "Hook speed", "m/s", MG_GROUP_CABLE, 60.0f, 1000.0f, "How fast a hook flies out."),
+    MG_F(catch_time, "Catch softness", "s", MG_GROUP_CABLE, 0.02f, 0.5f, "How gently a cable pulls tight."),
+    MG_F(momentum_kept, "Momentum kept", "", MG_GROUP_CABLE, 0.0f, 1.0f, "Share of your speed that survives when a cable pulls tight."),
+    MG_F(pass_width, "Passing distance", "m", MG_GROUP_CABLE, 0.0f, 12.0f, "Reeling flies past a hook this far from its wall. 0 pulls straight at it."),
+    MG_F(search_width, "Search width", "deg", MG_GROUP_CABLE, 10.0f, 85.0f, "How far to its own side each hook looks at full aim assist."),
+    MG_T(auto_release, "Let go when past", MG_GROUP_CABLE, "A cable you are reeling lets go once you have flown past its hook."),
+    MG_T(keep_hooking, "Hook again while held", MG_GROUP_CABLE, "A held button finds the next spot after the cable let go by itself."),
+
+    MG_F(air_steering, "Air steering", "deg/s", MG_GROUP_BODY, 0.0f, 240.0f, "How fast flight turns toward the direction you hold. Costs no speed."),
+    MG_F(air_push, "Air push", "m/s2", MG_GROUP_BODY, 0.0f, 40.0f, "How hard holding a direction pushes you in the air."),
+    MG_F(air_resistance, "Air resistance", "/s", MG_GROUP_BODY, 0.0f, 0.6f, "Share of your speed lost every second at top speed."),
+    MG_F(run_speed, "Run speed", "m/s", MG_GROUP_BODY, 3.0f, 20.0f, "Speed on foot."),
+    MG_F(jump_speed, "Jump speed", "m/s", MG_GROUP_BODY, 3.0f, 20.0f, "Upward speed of a jump."),
+    MG_F(wall_kick, "Wall kick", "m/s", MG_GROUP_BODY, 0.0f, 20.0f, "Push off a wall when you jump against it. 0 turns it off."),
+    MG_F(wall_help, "Wall and ground help", "", MG_GROUP_BODY, 0.0f, 1.0f, "How much flight bends along walls and the ground instead of crashing."),
+    MG_F(slide_friction, "Slide braking", "m/s2", MG_GROUP_BODY, 1.0f, 40.0f, "How quickly you slow down after a fast landing."),
+    MG_F(camera_help, "Camera help", "", MG_GROUP_BODY, 0.0f, 1.0f, "How strongly the view drifts toward your travel direction."),
+};
+
+typedef struct mg_preset { const char* name; const char* help; mg_params_t p; } mg_preset_t;
+
+#define MG_FLOW_VALUES \
+    46.0f, 44.0f, 42.0f, 34.0f, 7.0f, 5.0f, 0.9f, 0, 17.0f, 80.0f, 0.75f, MG_HOOKS_HOLD, 0, \
+    340.0f, 0.14f, 0.95f, 5.0f, 60.0f, 1, 1, \
+    80.0f, 11.0f, 0.05f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f
+
+static const mg_preset_t k_presets[MG_PRESET_COUNT] = {
+    {"Flow", "Quick and forgiving. Cables let go once you are past them, and flight bends around walls.", {MG_FLOW_VALUES}},
+    {"Heavy", "Physical. Cables hold until you let go, gas is short, and swings and timing make the speed.",
+     {44.0f, 27.0f, 30.0f, 22.0f, 5.0f, 2.6f, 0.4f, 0, 25.0f, 70.0f, 0.45f, MG_HOOKS_HOLD, 0,
+      200.0f, 0.10f, 0.80f, 1.5f, 50.0f, 0, 0,
+      40.0f, 7.0f, 0.07f, 8.0f, 8.5f, 8.0f, 0.35f, 9.0f, 0.2f}},
+    {"Storm", "Long cables, a violent winch and plenty of gas.",
+     {78.0f, 78.0f, 70.0f, 60.0f, 12.0f, 7.0f, 1.5f, 0, 20.0f, 120.0f, 0.85f, MG_HOOKS_HOLD, 0,
+      600.0f, 0.12f, 0.97f, 6.5f, 60.0f, 1, 1,
+      110.0f, 16.0f, 0.04f, 11.0f, 11.0f, 14.0f, 0.95f, 6.0f, 0.3f}},
+    {"Custom", "Your own values.", {MG_FLOW_VALUES}},
+};
+
+const mg_setting_t* mg_settings(int* out_count) {
+    if (out_count) *out_count = (int)(sizeof(k_settings) / sizeof(k_settings[0]));
+    return k_settings;
+}
+
+float mg_setting_get(const mg_params_t* params, const mg_setting_t* s) {
+    if (!params || !s) return 0.0f;
+    if (s->kind == MG_SETTING_FLOAT) return *(const float*)((const char*)params + s->offset);
+    return (float)*(const int*)((const char*)params + s->offset);
+}
+
+void mg_setting_set(mg_params_t* params, const mg_setting_t* s, float value) {
+    if (!params || !s || !isfinite(value)) return;
+    value = mg_clamp(value, s->min_value, s->max_value);
+    if (s->kind == MG_SETTING_FLOAT) *(float*)((char*)params + s->offset) = value;
+    else *(int*)((char*)params + s->offset) = (int)(value + 0.5f);
+}
+
+void mg_params_defaults(mg_preset_id_t preset, mg_params_t* out) {
+    if (out) *out = k_presets[preset >= 0 && preset < MG_PRESET_COUNT ? preset : MG_PRESET_FLOW].p;
+}
+
+void mg_params_sanitize(mg_params_t* params) {
+    int i, n;
+    const mg_setting_t* all = mg_settings(&n);
+    if (!params) return;
+    for (i = 0; i < n; ++i) {
+        const float v = mg_setting_get(params, &all[i]);
+        mg_setting_set(params, &all[i], isfinite(v) ? v : mg_setting_get(&k_presets[0].p, &all[i]));
+    }
+}
+
+const char* mg_preset_name(mg_preset_id_t p) { return p >= 0 && p < MG_PRESET_COUNT ? k_presets[p].name : "?"; }
+const char* mg_preset_help(mg_preset_id_t p) { return p >= 0 && p < MG_PRESET_COUNT ? k_presets[p].help : ""; }
+
+int mg_preset_from_name(const char* name, mg_preset_id_t* out) {
+    int i, k;
+    if (!name || !out) return 0;
+    for (i = 0; i < MG_PRESET_COUNT; ++i) {
+        const char* n = k_presets[i].name;
+        for (k = 0; n[k] && tolower((unsigned char)name[k]) == tolower((unsigned char)n[k]); ++k) {}
+        if (!n[k] && !name[k]) {
+            *out = (mg_preset_id_t)i;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+const char* mg_phase_name(mg_phase_t phase) {
+    static const char* const names[] = {"On foot", "Sliding", "Flying", "Hooked"};
+    return phase >= MG_GROUND && phase <= MG_CABLE ? names[phase] : "?";
+}
+
+const char* mg_release_name(mg_release_t r) {
+    static const char* const names[] = {"", "Let go", "Past the hook", "Cable blocked", "Hook lost", "Stopped"};
+    return r >= MG_RELEASE_NONE && r <= MG_RELEASE_ABORT ? names[r] : "?";
+}
+
+/* ---- World ------------------------------------------------------------------------------- */
+
+static int mg_ray(const mg_input_t* in, const float from[3], const float dir[3], float dist, mg_ray_hit_t* hit) {
+    memset(hit, 0, sizeof(*hit));
+    if (!in->raycast || !(dist > 0.0f) || !in->raycast(from, dir, dist, hit, in->raycast_ctx)) return 0;
+    if (!mg_usable(hit->point) || !mg_usable(hit->normal) || !isfinite(hit->distance_m)) return 0;
+    if (mg_unit(hit->normal) < 0.1f) mg_set(hit->normal, -dir[0], -dir[1], -dir[2]);
+    if (mg_dot(hit->normal, dir) > 0.0f) mg_set(hit->normal, -hit->normal[0], -hit->normal[1], -hit->normal[2]);
+    return 1;
+}
+
+static void mg_body(const mg_state_t* s, float out[3]) { mg_set(out, s->pos[0], s->pos[1], s->pos[2] + MG_BODY_HEIGHT); }
+
+/* Rate a surface for one hook, or return 0 for "never". off_yaw and off_pitch are degrees from the look
+   direction, off_yaw positive toward the hook's own side. */
+static int mg_rate(const mg_params_t* p, const mg_state_t* s, const float body[3], const mg_ray_hit_t* hit,
+                   float off_yaw, float off_pitch, float width, float* out) {
+    const float dist = hit->distance_m;
+    const float rise = hit->point[2] - body[2];
+    const float want = mg_clamp(20.0f + 0.7f * s->speed, 22.0f, 0.7f * p->cable_reach); /* Room to fly toward */
+    const float ideal = 0.3f * width;
+    float score = 0.0f, k;
+    if (dist < MG_MIN_ANCHOR) return 0;
+    if (p->aim_assist > 0.05f && hit->normal[2] > MG_FLOOR_NZ && rise < 2.0f) return 0; /* The floor is no help */
+    k = (off_yaw - ideal) / width;
+    score -= 1.1f * k * k;
+    k = (off_pitch - 12.0f * p->aim_assist) / 32.0f;
+    score -= 0.8f * k * k;
+    score += 1.0f * mg_smooth(-4.0f, 14.0f, rise);
+    k = dist < want ? (want - dist) / want : 0.7f * (dist - want) / fmaxf(1.0f, p->cable_reach - want);
+    score -= 1.3f * k * k;
+    *out = score;
+    return 1;
+}
+
+/* Close to a wall every ray of the fan ends right in front of the face. Look up the wall instead. */
+static int mg_search_up(const mg_params_t* p, const mg_input_t* in, const float body[3], float way, float point[3], float normal[3]) {
+    static const float heights[4] = {26.0f, 18.0f, 12.0f, 7.0f};
+    float ahead[3], side[3], back[3];
+    mg_ray_hit_t wall, hit;
+    int i;
+    mg_look(in->cam_yaw_rad, 0.0f, ahead);
+    mg_set(side, -ahead[1] * way, ahead[0] * way, 0.0f);
+    if (p->aim_assist < 0.2f || !mg_ray(in, body, ahead, 12.0f, &wall) || fabsf(wall.normal[2]) > 0.5f) return 0;
+    mg_set(back, -wall.normal[0], -wall.normal[1], 0.0f);
+    if (mg_unit(back) < 0.1f) return 0;
+    for (i = 0; i < 4; ++i) {
+        float from[3], see[3], dir[3], d;
+        if (heights[i] > 0.9f * p->cable_reach) continue;
+        mg_copy(from, wall.point);
+        mg_add(from, back, -1.0f);
+        mg_add(from, side, 3.0f);
+        from[2] += heights[i];
+        if (!mg_ray(in, from, back, 2.5f, &hit) || fabsf(hit.normal[2]) > 0.5f) continue;
+        mg_copy(see, hit.point);
+        mg_add(see, back, -0.3f);
+        d = mg_toward(body, see, dir);
+        {
+            mg_ray_hit_t block;
+            if (mg_ray(in, body, dir, d, &block)) continue;
+        }
+        mg_copy(point, hit.point);
+        mg_copy(normal, hit.normal);
+        return 1;
+    }
+    return 0;
+}
+
+/* The best surface on one side: a fan of rays, the spot under the crosshair, and the last answer again. */
+static int mg_search(const mg_params_t* p, const mg_input_t* in, const mg_state_t* s, int side, float point[3], float normal[3]) {
+    enum { YAWS = 8, PITCHES = 7 };
+    const mg_hook_t* h = &s->hook[side];
+    const float way = side ? -1.0f : 1.0f; /* Positive yaw is left */
+    const float width = 4.0f + (p->search_width - 4.0f) * p->aim_assist;
+    const float down = 14.0f * p->aim_assist, up = 3.0f + 52.0f * p->aim_assist;
+    float body[3], best = -1e9f, score;
+    int i, k, found = 0;
+    mg_ray_hit_t hit;
+    mg_body(s, body);
+    for (i = 0; i < YAWS; ++i) {
+        const float a = (float)i / (float)(YAWS - 1);
+        const float off_yaw = width * a * (0.35f + 0.65f * a);
+        for (k = 0; k < PITCHES; ++k) {
+            const float off_pitch = -down + (up + down) * (float)k / (float)(PITCHES - 1);
+            float dir[3];
+            mg_look(in->cam_yaw_rad + way * off_yaw * MG_DEG, mg_clamp(in->cam_pitch_rad + off_pitch * MG_DEG, -1.5f, 1.5f), dir);
+            if (!mg_ray(in, body, dir, p->cable_reach, &hit) || !mg_rate(p, s, body, &hit, off_yaw, off_pitch, width, &score)) continue;
+            if (score > best) {
+                best = score;
+                found = 1;
+                mg_copy(point, hit.point);
+                mg_copy(normal, hit.normal);
+            }
+        }
+    }
+    if (h->aim_valid) { /* Stay on the spot already shown unless something is clearly better */
+        float dir[3];
+        const float d = mg_toward(body, h->aim_point, dir);
+        const float yaw = atan2f(-dir[0], dir[1]) - in->cam_yaw_rad;
+        const float off_yaw = way * atan2f(sinf(yaw), cosf(yaw)) / MG_DEG;
+        const float off_pitch = (asinf(mg_clamp(dir[2], -1.0f, 1.0f)) - in->cam_pitch_rad) / MG_DEG;
+        if (off_yaw > -3.0f && off_yaw < width + 3.0f && off_pitch > -down - 3.0f && off_pitch < up + 3.0f && d < p->cable_reach &&
+            mg_ray(in, body, dir, d + 1.0f, &hit) && fabsf(hit.distance_m - d) < 0.5f &&
+            mg_rate(p, s, body, &hit, off_yaw, off_pitch, width, &score) && score + 0.25f * p->aim_assist > best) {
+            found = 1;
+            mg_copy(point, hit.point);
+            mg_copy(normal, hit.normal);
+        }
+    }
+    return found || mg_search_up(p, in, body, way, point, normal);
+}
+
+/* ---- Hooks ------------------------------------------------------------------------------- */
+
+static void mg_let_go(mg_hook_t* h, mg_release_t why, float wait) {
+    if (h->phase == MG_HOOK_READY) return;
+    h->phase = MG_HOOK_READY;
+    h->events |= MG_HOOK_RELEASED;
+    h->release = why;
+    h->time = 0.0f;
+    h->wait = wait;
+    h->taut = h->reeling = 0;
+    h->rate = 0.0f;
+    h->search = 0.0f;
+    h->aim_valid = 0;
+}
+
+static void mg_hook_buttons(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float dt) {
+    int i;
+    for (i = 0; i < 2; ++i) {
+        mg_hook_t* h = &s->hook[i];
+        const int held = in->hook_held[i] != 0;
+        const int pressed = (held && !h->was_held) || in->hook_pressed[i];
+        if (pressed) h->missed = 0;
+        if (p->hook_mode == MG_HOOKS_HOLD) {
+            if (pressed) h->wants = 1;
+            else if (!held) h->wants = 0;
+        } else if (pressed) {
+            h->wants = !h->wants;
+            h->latched = 0;
+            h->held_time = 0.0f;
+        } else if (p->hook_mode == MG_HOOKS_EITHER && h->wants && !h->latched) {
+            if (held) h->held_time += dt;
+            else if (h->held_time > MG_TAP_TIME) h->wants = 0;
+            else h->latched = 1;
+        }
+        if (pressed && h->wants) h->wait = 0.0f;
+        h->was_held = held;
+    }
+}
+
+static void mg_fire(const mg_input_t* in, const mg_params_t* p, mg_state_t* s, int side) {
+    mg_hook_t* h = &s->hook[side];
+    float point[3], normal[3];
+    if (mg_search(p, in, s, side, point, normal)) {
+        h->phase = MG_HOOK_FLYING;
+        h->events |= MG_HOOK_FIRED;
+        h->time = 0.0f;
+        h->missed = 0;
+        h->aim_valid = 0;
+        mg_copy(h->anchor, point);
+        mg_copy(h->normal, normal);
+        mg_body(s, h->tip);
+        h->ahead = h->passed = 0;
+        h->blocked = h->check = h->rate = h->tension = 0.0f;
+    } else {
+        if (!h->missed) h->events |= MG_HOOK_MISSED;
+        h->missed = 1;
+        h->wait = MG_AIM_PERIOD;
+        /* A tap into nothing is over; a latched hook between two anchors may look for the next a little longer */
+        if (p->hook_mode != MG_HOOKS_HOLD && h->latched && (!p->keep_hooking || h->time > MG_LATCH_WAIT)) h->wants = 0;
+    }
+}
+
+/* Is the cable still free, and is the hook still in something? */
+static void mg_check_cable(const mg_input_t* in, mg_state_t* s, mg_hook_t* h, const float body[3], float h_sec) {
+    float dir[3], d;
+    mg_ray_hit_t hit;
+    (void)s;
+    h->check -= h_sec;
+    if (h->check > 0.0f) return;
+    h->check += MG_CHECK_TIME;
+    d = mg_toward(body, h->anchor, dir);
+    if (d < 0.8f) return;
+    if (!mg_ray(in, body, dir, d + 0.7f, &hit)) {
+        h->blocked += MG_CHECK_TIME;
+        if (h->blocked > MG_GRACE) mg_let_go(h, MG_RELEASE_GONE, MG_REHOOK);
+    } else if (hit.distance_m < d - 0.7f) {
+        h->blocked += MG_CHECK_TIME;
+        if (h->blocked > MG_GRACE) mg_let_go(h, MG_RELEASE_BLOCKED, MG_REHOOK);
+    } else {
+        h->blocked = 0.0f;
+    }
+}
+
+static void mg_step_hooks(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float h_sec) {
+    float body[3];
+    int i;
+    mg_body(s, body);
+    for (i = 0; i < 2; ++i) {
+        mg_hook_t* h = &s->hook[i];
+        h->time += h_sec;
+        h->wait = fmaxf(0.0f, h->wait - h_sec);
+        if (h->phase != MG_HOOK_READY && !h->wants) mg_let_go(h, MG_RELEASE_BUTTON, 0.0f);
+        if (h->phase == MG_HOOK_READY) {
+            h->tension = 0.0f;
+            if (h->wants && h->wait <= 0.0f) mg_fire(in, p, s, i);
+            if (h->phase == MG_HOOK_READY) {
+                h->search -= h_sec;
+                if (h->search <= 0.0f) {
+                    float point[3], normal[3];
+                    h->search += MG_AIM_PERIOD + (h->search < -MG_AIM_PERIOD ? -h->search : 0.0f);
+                    h->aim_valid = mg_search(p, in, s, i, point, normal);
+                    if (h->aim_valid) {
+                        mg_copy(h->aim_point, point);
+                        mg_copy(h->aim_normal, normal);
+                    }
+                }
+            }
+        }
+        if (h->phase == MG_HOOK_FLYING) {
+            float dir[3];
+            const float left = mg_toward(h->tip, h->anchor, dir);
+            if (left > p->hook_speed * h_sec) {
+                mg_add(h->tip, dir, p->hook_speed * h_sec);
+            } else {
+                float n[3];
+                h->phase = MG_HOOK_ATTACHED;
+                h->events |= MG_HOOK_CAUGHT;
+                h->time = 0.0f;
+                mg_copy(h->tip, h->anchor);
+                h->length = fmaxf(mg_toward(h->anchor, body, n), MG_MIN_CABLE); /* At the distance it has: never a snap */
+                s->gas = fminf(p->gas_tank, s->gas + MG_CATCH_GAS);
+            }
+        }
+        if (h->phase == MG_HOOK_ATTACHED) mg_check_cable(in, s, h, body, h_sec);
+    }
+}
+
+/* ---- Cables and speed -------------------------------------------------------------------- */
+
+/* v has lost some speed to a cable or a wall; s0 is what it had. Give `keep` of that energy back along
+   what is left of v, but only as far as v still goes somewhere: a dead stop is not turned into a launch. */
+static void mg_give_back(float v[3], float s0, float keep) {
+    const float s1 = mg_len(v);
+    float want;
+    if (s1 < 0.1f || s1 >= s0) return;
+    keep *= mg_smooth(0.05f, 0.6f, s1 / s0);
+    want = sqrtf(s1 * s1 + keep * (s0 * s0 - s1 * s1));
+    mg_set(v, v[0] * want / s1, v[1] * want / s1, v[2] * want / s1);
+}
+
+static int mg_reel_on(const mg_params_t* p, const mg_input_t* in) { return (in->reel_held || p->auto_reel) && !in->crouch_held; }
+
+/* Reeling with one hook ahead and one behind is a tug of war: the one you are not heading for lets go. */
+static void mg_drop_opposed(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3]) {
+    float to[2][3], heading[3], amount, a, b;
+    if (s->hook[0].phase != MG_HOOK_ATTACHED || s->hook[1].phase != MG_HOOK_ATTACHED) return;
+    if (fminf(s->hook[0].time, s->hook[1].time) < 0.15f) return;
+    mg_toward(body, s->hook[0].anchor, to[0]);
+    mg_toward(body, s->hook[1].anchor, to[1]);
+    if (mg_dot(to[0], to[1]) > -0.25f) return;
+    mg_wish(in, heading, &amount);
+    if (amount < 0.2f) mg_look(in->cam_yaw_rad, 0.0f, heading);
+    a = mg_dot(to[0], heading);
+    b = mg_dot(to[1], heading);
+    if (fminf(a, b) < -0.2f) mg_let_go(&s->hook[a < b ? 0 : 1], MG_RELEASE_PASSED, p->keep_hooking ? MG_REHOOK : MG_FAR);
+}
+
+/* Winch: one push toward both hooks together, so two cables pull along the line between them and
+   cancel smoothly instead of fighting. A push cannot demand the impossible, a shrinking length can. */
+static void mg_winch(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3], float acc[3]) {
+    float sum[3] = {0.0f, 0.0f, 0.0f};
+    float dir[3], mag;
+    int i, pulling = 0;
+    if (p->auto_release && mg_reel_on(p, in)) mg_drop_opposed(p, in, s, body);
+    for (i = 0; i < 2; ++i) {
+        mg_hook_t* h = &s->hook[i];
+        float to[3], goal[3], u[3], d, along, weight;
+        h->reeling = 0;
+        if (h->phase != MG_HOOK_ATTACHED) continue;
+        d = mg_toward(body, h->anchor, to);
+        along = s->speed > 5.0f ? mg_dot(to, s->vel) / s->speed : 1.0f;
+        if (along > 0.35f) h->ahead = 1;
+        if (!mg_reel_on(p, in)) {
+            h->passed = 0;
+            continue;
+        }
+        if (p->auto_release && h->ahead && along < 0.0f) h->passed = 1;
+        if (h->passed) {
+            if (along > 0.2f) h->passed = 0;
+            else if (along < -0.3f) mg_let_go(h, MG_RELEASE_PASSED, p->keep_hooking ? MG_REHOOK : MG_FAR);
+            continue; /* The winch slips: flying past a hook never brakes */
+        }
+        mg_copy(goal, h->anchor);
+        goal[0] += h->normal[0] * p->pass_width;
+        goal[1] += h->normal[1] * p->pass_width;
+        if (h->normal[2] < -MG_FLOOR_NZ) goal[2] -= p->pass_width;
+        mg_toward(body, goal, u);
+        weight = mg_smooth(MG_MIN_CABLE - 0.5f, MG_MIN_CABLE + 5.0f, d);
+        mg_add(sum, u, weight);
+        h->reeling = 1;
+        pulling = 1;
+    }
+    mag = mg_len(sum);
+    if (pulling && mag > 1e-3f) {
+        float fade, push;
+        mg_copy(dir, sum);
+        mg_unit(dir);
+        fade = mg_clamp((p->reel_speed - mg_dot(s->vel, dir)) / (0.3f * p->reel_speed), 0.0f, 1.0f);
+        push = p->reel_power * fminf(mag, 1.0f) * fade;
+        mg_add(acc, dir, push);
+        for (i = 0; i < 2; ++i) {
+            if (s->hook[i].reeling) s->hook[i].tension += (push - s->hook[i].tension) * 0.08f;
+        }
+    }
+}
+
+/* Lengths before the move: take in what the winch won, let out what crouch asks for, pay out while catching. */
+static void mg_cable_lengths(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3], float h_sec) {
+    int i;
+    for (i = 0; i < 2; ++i) {
+        mg_hook_t* h = &s->hook[i];
+        float n[3], d, out;
+        if (h->phase != MG_HOOK_ATTACHED) continue;
+        d = mg_toward(h->anchor, body, n);
+        out = mg_dot(s->vel, n);
+        if (h->passed || s->on_ground) {
+            h->length = fmaxf(h->length, d);
+            h->rate = 0.0f;
+        } else if (h->reeling) {
+            h->length = fmaxf(MG_MIN_CABLE, fminf(h->length, d));
+        }
+        if (in->crouch_held && !s->on_ground) h->length = fminf(p->cable_reach, h->length + MG_PAY_OUT * h_sec);
+        if (!h->reeling && !in->crouch_held && !s->on_ground && s->ground_gap < 25.0f && p->wall_help > 0.0f) {
+            /* Take in enough to swing over the ground instead of into it */
+            const float fit = fmaxf(MG_MIN_CABLE, h->anchor[2] - (s->pos[2] - s->ground_gap) - MG_BODY_HEIGHT - 1.5f);
+            if (h->length > fit + 0.1f && h->anchor[2] > body[2]) {
+                h->rate = -MG_TAKE_IN * p->wall_help * mg_clamp((h->length - fit) / 3.0f, 0.1f, 1.0f);
+                h->length += h->rate * h_sec;
+                if (d < h->length - MG_SLOP) h->rate = 0.0f;
+                continue;
+            }
+        }
+        if (d < h->length - MG_SLOP) {
+            h->rate = 0.0f;
+        } else {
+            if (h->rate <= 0.0f && out > 0.5f) h->rate = out; /* Pulls tight: brake over catch_time */
+            if (h->rate > 0.0f) {
+                h->rate *= expf(-h_sec / p->catch_time);
+                if (h->rate < 0.05f) h->rate = 0.0f;
+                h->length += h->rate * h_sec;
+            }
+        }
+    }
+}
+
+static void mg_cable_position(mg_state_t* s, float body[3]) {
+    int i, k;
+    for (i = 0; i < 2; ++i) s->hook[i].taut = 0;
+    for (k = 0; k < 6; ++k) {
+        for (i = 0; i < 2; ++i) {
+            mg_hook_t* h = &s->hook[i];
+            float n[3], d;
+            if (h->phase != MG_HOOK_ATTACHED) continue;
+            d = mg_toward(h->anchor, body, n);
+            if (d <= h->length) continue;
+            if (h->passed) { /* Runs out freely until it lets go */
+                h->length = d;
+                continue;
+            }
+            h->taut = 1;
+            mg_add(body, n, h->length - d);
+        }
+    }
+}
+
+/* No speed away from a tight cable. The energy goes into the swing. */
+static void mg_cable_velocity(const mg_params_t* p, mg_state_t* s, const float body[3], float h_sec) {
+    const float s0 = mg_len(s->vel);
+    float n[2][3] = {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    int i, k, any = 0;
+    for (i = 0; i < 2; ++i) {
+        mg_hook_t* h = &s->hook[i];
+        if (h->phase != MG_HOOK_ATTACHED) continue;
+        if (mg_toward(h->anchor, body, n[i]) > h->length) h->length = fminf(h->length + 0.5f, mg_toward(h->anchor, body, n[i]));
+        any |= h->taut;
+    }
+    if (!any) return;
+    for (k = 0; k < 6; ++k) {
+        for (i = 0; i < 2; ++i) {
+            mg_hook_t* h = &s->hook[i];
+            float out;
+            if (h->phase != MG_HOOK_ATTACHED || !h->taut) continue;
+            out = mg_dot(s->vel, n[i]) - h->rate;
+            if (out <= 0.0f) continue;
+            mg_add(s->vel, n[i], -out);
+            if (k == 0) h->tension += (fminf(out / h_sec, 400.0f) - h->tension) * 0.08f;
+        }
+    }
+    mg_give_back(s->vel, s0, p->momentum_kept);
+}
+
+/* ---- Walls and ground -------------------------------------------------------------------- */
+
+/* v has just lost speed into the surface n; s0 is what it had. Put most of that energy into speed along
+   the surface: around a wall that is met at an angle, up a wall that is met head on, never down one. */
+static void mg_bend(const mg_params_t* p, float v[3], const float n[3], float s0) {
+    float dir[3], size, energy, head_on, b;
+    if (p->wall_help <= 0.0f || s0 < 1.0f) return;
+    energy = s0 * s0 - mg_dot(v, v);
+    if (energy <= 0.0f) return;
+    mg_copy(dir, v);
+    if (fabsf(n[2]) < MG_FLOOR_NZ) dir[2] = fmaxf(0.0f, dir[2]);
+    mg_add(dir, n, -mg_dot(dir, n));
+    size = mg_len(dir);
+    head_on = 1.0f - mg_smooth(0.25f, 0.8f, size / s0);
+    if (fabsf(n[2]) < MG_FLOOR_NZ) {
+        const float up[3] = {-n[0] * n[2], -n[1] * n[2], 1.0f - n[2] * n[2]};
+        mg_add(dir, up, 0.3f * head_on * s0);
+    }
+    if (mg_unit(dir) <= 0.0f) return;
+    energy *= p->wall_help * (0.96f - 0.5f * head_on);
+    b = mg_dot(v, dir);
+    mg_add(v, dir, energy / (fabsf(b) + sqrtf(b * b + energy))); /* Adds exactly this much energy when v goes that way */
+}
+
+static void mg_touch_wall(const mg_params_t* p, mg_state_t* s, const float n[3], float into, float s0) {
+    mg_copy(s->wall_normal, n);
+    s->wall_near = MG_WALL_GRACE;
+    if (into > 3.0f && s->wall_event_wait <= 0.0f) {
+        s->events |= MG_EVENT_WALL_HIT;
+        s->wall_speed = into;
+        s->wall_event_wait = 0.25f;
+    }
+    if (!s->on_ground) mg_bend(p, s->vel, n, s0);
+}
+
+/* Look ahead and ease off the speed into a surface in time, turning it into speed along it. */
+static void mg_foresee(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3]) {
+    float dir[3];
+    mg_ray_hit_t hit;
+    const float s0 = mg_len(s->vel);
+    int hooked = s->hook[0].phase == MG_HOOK_ATTACHED || s->hook[1].phase == MG_HOOK_ATTACHED;
+    if (p->wall_help <= 0.0f || s0 < 7.0f) return;
+    mg_copy(dir, s->vel);
+    mg_unit(dir);
+    if (mg_ray(in, body, dir, s0 * 0.55f + 1.0f, &hit)) {
+        const float into = -mg_dot(s->vel, hit.normal);
+        const int floor = hit.normal[2] > MG_FLOOR_NZ;
+        const float room = floor ? MG_BODY_HEIGHT + 0.5f : MG_BODY_RADIUS + 0.6f;
+        const float gap = hit.distance_m * -mg_dot(dir, hit.normal) - room;
+        const float allowed = fmaxf(floor ? 0.0f : 1.0f, gap / (0.22f * p->wall_help + 0.02f));
+        /* The ground only gives way to someone who is flying, not to someone who is landing */
+        if (floor && (!(hooked || s->gas_on) || in->crouch_held || hypotf(s->vel[0], s->vel[1]) < 12.0f)) return;
+        if (into > allowed) {
+            mg_add(s->vel, hit.normal, into - allowed);
+            mg_bend(p, s->vel, hit.normal, s0);
+        }
+    }
+}
+
+static void mg_land(mg_state_t* s) {
+    s->on_ground = 1;
+    s->events |= MG_EVENT_LANDED;
+    s->impact_speed = fmaxf(0.0f, fmaxf(s->fall_speed, -s->vel[2]));
+    s->vel[2] = 0.0f;
+}
+
+/* Move the body point, stopping at anything a ray along the way meets. */
+static void mg_move(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float next_body[3]) {
+    float body[3], next[3], dir[3], dist;
+    mg_ray_hit_t hit;
+    int k;
+    mg_body(s, body);
+    mg_copy(next, next_body);
+    for (k = 0; k < 3; ++k) {
+        dist = mg_toward(body, next, dir);
+        if (dist < 1e-5f || !mg_ray(in, body, dir, dist + MG_BODY_RADIUS, &hit)) break;
+        {
+            float rel[3];
+            const int floor = hit.normal[2] > MG_FLOOR_NZ;
+            const float room = floor ? 0.2f : MG_BODY_RADIUS; /* The floor itself is handled below */
+            const float s0 = mg_len(s->vel), into = -mg_dot(s->vel, hit.normal);
+            float push;
+            mg_set(rel, next[0] - hit.point[0], next[1] - hit.point[1], next[2] - hit.point[2]);
+            push = room - mg_dot(rel, hit.normal);
+            if (push <= 0.0f) break;
+            mg_add(next, hit.normal, push);
+            if (into > 0.0f && !floor) {
+                mg_add(s->vel, hit.normal, into);
+                mg_touch_wall(p, s, hit.normal, into, s0);
+            }
+            if (k == 2) mg_copy(next, body); /* Wedged in a corner: stay */
+        }
+    }
+    /* Floor and ceiling */
+    mg_set(dir, 0.0f, 0.0f, -1.0f);
+    s->ground_gap = MG_FAR;
+    if (mg_ray(in, next, dir, MG_BODY_HEIGHT + 30.0f, &hit)) {
+        s->ground_gap = hit.distance_m - MG_BODY_HEIGHT;
+        if (hit.normal[2] > MG_FLOOR_NZ && s->ground_gap < 0.0f && s->ground_lock <= 0.0f) {
+            next[2] -= s->ground_gap;
+            s->ground_gap = 0.0f;
+            if (!s->on_ground && s->vel[2] <= 0.5f) mg_land(s);
+        }
+    }
+    if (s->vel[2] > 0.0f) {
+        mg_set(dir, 0.0f, 0.0f, 1.0f);
+        if (mg_ray(in, next, dir, MG_HEAD_ROOM, &hit) && hit.normal[2] < -0.5f) {
+            next[2] -= MG_HEAD_ROOM - hit.distance_m;
+            s->vel[2] = 0.0f;
+        }
+    }
+    mg_set(s->pos, next[0], next[1], next[2] - MG_BODY_HEIGHT);
+}
+
+/* ---- Movement ---------------------------------------------------------------------------- */
+
+static void mg_gas(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float acc[3], float h_sec, int first) {
+    float fade;
+    s->gas_wait = fmaxf(0.0f, s->gas_wait - h_sec);
+    s->gas_idle += h_sec;
+    if (p->gas_unlimited) s->gas = p->gas_tank;
+    if (in->gas_held || (first && in->gas_pressed)) { /* Where you move, up and down where you look */
+        float look[3], right[3];
+        mg_look(in->cam_yaw_rad, in->cam_pitch_rad, look);
+        mg_set(right, cosf(in->cam_yaw_rad), sinf(in->cam_yaw_rad), 0.0f);
+        if (hypotf(in->wish_forward, in->wish_right) > 0.15f) {
+            mg_set(s->gas_dir, 0.0f, 0.0f, 0.0f);
+            mg_add(s->gas_dir, look, in->wish_forward);
+            mg_add(s->gas_dir, right, in->wish_right);
+        } else {
+            mg_copy(s->gas_dir, look);
+        }
+        if (s->on_ground) s->gas_dir[2] = fmaxf(s->gas_dir[2], 0.45f); /* Off the ground, not into it */
+        mg_unit(s->gas_dir);
+    }
+    if (first && in->gas_pressed && s->gas_wait <= 0.0f && s->gas >= MG_BURST_COST) {
+        const float room = p->top_speed - mg_dot(s->vel, s->gas_dir);
+        mg_add(s->vel, s->gas_dir, mg_clamp(room, 0.0f, p->gas_burst));
+        s->gas -= MG_BURST_COST;
+        s->gas_wait = MG_BURST_WAIT;
+        s->gas_idle = 0.0f;
+        s->events |= MG_EVENT_GAS_BURST;
+        s->on_ground = 0;
+        s->ground_lock = 0.12f;
+    }
+    s->gas_on = in->gas_held && s->gas > 0.0f;
+    if (s->gas_on) {
+        fade = mg_clamp((p->top_speed - mg_dot(s->vel, s->gas_dir)) / (0.25f * p->top_speed), 0.0f, 1.0f);
+        mg_add(acc, s->gas_dir, p->gas_power * fade);
+        mg_turn(s->vel, s->gas_dir, 0.8f * p->air_steering * MG_DEG * h_sec);
+        s->gas -= h_sec;
+        s->gas_idle = 0.0f;
+        if (s->on_ground) {
+            s->on_ground = 0;
+            s->ground_lock = 0.12f;
+        }
+        if (s->gas <= 0.0f) {
+            s->gas = 0.0f;
+            s->events |= MG_EVENT_GAS_EMPTY;
+        }
+    } else if (s->gas_idle > 0.35f && !in->gas_held) {
+        s->gas = fminf(p->gas_tank, s->gas + p->gas_refill * (s->on_ground ? 4.0f : 1.0f) * h_sec);
+    }
+}
+
+static void mg_try_jump(const mg_params_t* p, mg_state_t* s) {
+    if (s->jump_buffer <= 0.0f) return;
+    if (s->hook[0].phase != MG_HOOK_READY || s->hook[1].phase != MG_HOOK_READY) {
+        s->jump_buffer = 0.0f; /* The button reels now */
+        return;
+    }
+    if (s->on_ground || s->coyote > 0.0f) {
+        s->vel[2] = fmaxf(s->vel[2], 0.0f) + p->jump_speed;
+        s->events |= MG_EVENT_JUMPED;
+    } else if (p->wall_kick > 0.0f && s->wall_near > 0.0f && s->kick_wait <= 0.0f) {
+        const float out = mg_dot(s->vel, s->wall_normal);
+        mg_add(s->vel, s->wall_normal, fmaxf(0.0f, p->wall_kick - out));
+        s->vel[2] = fmaxf(s->vel[2], 0.9f * p->wall_kick);
+        s->events |= MG_EVENT_WALL_KICK;
+        s->kick_wait = 0.3f;
+    } else {
+        return;
+    }
+    s->on_ground = 0;
+    s->coyote = s->jump_buffer = s->wall_near = 0.0f;
+    s->ground_lock = 0.12f;
+}
+
+static void mg_step_ground(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float h_sec) {
+    float wish[3], amount, body[3], flat[3], speed;
+    mg_wish(in, wish, &amount);
+    mg_set(flat, s->vel[0], s->vel[1], 0.0f);
+    speed = mg_len(flat);
+    if (speed > 1.2f * p->run_speed || (in->crouch_held && speed > 3.0f)) {
+        const float slower = fmaxf(0.0f, speed - p->slide_friction * h_sec);
+        s->phase = MG_SLIDE;
+        if (amount > 0.1f) mg_turn(flat, wish, 90.0f * MG_DEG * amount * h_sec);
+        mg_set(s->vel, flat[0] * slower / speed, flat[1] * slower / speed, 0.0f);
+    } else {
+        const float goal = amount * (in->crouch_held ? 0.45f : 1.0f) * p->run_speed;
+        float change[3], size;
+        s->phase = MG_GROUND;
+        mg_set(change, wish[0] * goal - flat[0], wish[1] * goal - flat[1], 0.0f);
+        size = mg_unit(change);
+        mg_add(flat, change, fminf(size, 75.0f * h_sec));
+        mg_set(s->vel, flat[0], flat[1], 0.0f);
+    }
+    mg_body(s, body);
+    mg_cable_lengths(p, in, s, body, h_sec);
+    mg_add(body, s->vel, h_sec);
+    mg_move(p, in, s, body);
+}
+
+static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float acc[3], float h_sec) {
+    float wish[3], amount, body[3], flat[3], speed;
+    const int hooked = s->hook[0].phase == MG_HOOK_ATTACHED || s->hook[1].phase == MG_HOOK_ATTACHED;
+    s->phase = hooked ? MG_CABLE : MG_AIR;
+    acc[2] -= p->gravity * (in->crouch_held && !hooked ? 1.8f : 1.0f);
+
+    /* Steering turns the flight and keeps its speed; pushing only helps slow flight along */
+    mg_wish(in, wish, &amount);
+    if (amount > 0.05f) {
+        const float limit = hooked ? 0.6f * p->top_speed : fmaxf(14.0f, 1.3f * p->run_speed);
+        const float along = mg_dot(s->vel, wish);
+        mg_set(flat, s->vel[0], s->vel[1], 0.0f);
+        speed = mg_len(flat);
+        if (along > -0.6f * speed) {
+            mg_turn(flat, wish, p->air_steering * MG_DEG * amount * h_sec);
+            s->vel[0] = flat[0];
+            s->vel[1] = flat[1];
+        }
+        mg_add(acc, wish, p->air_push * amount * mg_clamp((limit - along) / 4.0f, 0.0f, 1.0f));
+    }
+
+    mg_body(s, body);
+    mg_cable_lengths(p, in, s, body, h_sec);
+    mg_add(s->vel, acc, h_sec);
+    speed = mg_len(s->vel);
+    if (speed > 0.01f) {
+        const float share = speed / p->top_speed;
+        float slower = speed * expf(-p->air_resistance * share * h_sec);
+        if (slower > p->top_speed) slower = p->top_speed + (slower - p->top_speed) * expf(-1.2f * h_sec);
+        mg_set(s->vel, s->vel[0] * slower / speed, s->vel[1] * slower / speed, s->vel[2] * slower / speed);
+    }
+    mg_foresee(p, in, s, body);
+    s->fall_speed = fmaxf(0.0f, -s->vel[2]);
+    mg_add(body, s->vel, h_sec);
+    mg_cable_position(s, body);
+    mg_move(p, in, s, body);
+    mg_body(s, body);
+    if (!s->on_ground) mg_cable_velocity(p, s, body, h_sec);
+}
+
+static void mg_help_camera(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float h_sec) {
+    const float fast = hypotf(s->vel[0], s->vel[1]);
+    float off;
+    s->look_idle = in->looking ? 0.0f : s->look_idle + h_sec;
+    if (p->camera_help <= 0.0f || s->look_idle < 0.5f || s->on_ground || in->wish_forward < -0.2f) return;
+    off = atan2f(-s->vel[0], s->vel[1]) - in->cam_yaw_rad - s->camera_yaw_delta_rad;
+    off = atan2f(sinf(off), cosf(off));
+    if (fabsf(off) > 2.2f) return; /* Flying backward on purpose */
+    s->camera_yaw_delta_rad += off * (1.0f - expf(-3.0f * p->camera_help * h_sec)) * mg_smooth(6.0f, 20.0f, fast) * mg_smooth(0.5f, 1.2f, s->look_idle);
+}
+
+void mg_state_init(mg_state_t* s) {
+    if (!s) return;
+    memset(s, 0, sizeof(*s));
+    s->phase = MG_AIR;
+    s->gas = 1000.0f; /* Full, whatever the tank holds */
+    s->ground_gap = MG_FAR;
+}
+
+void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_t* in_state, mg_state_t* out) {
+    mg_params_t p;
+    mg_input_t in;
+    mg_state_t s;
+    float from[3], dt, h_sec;
+    int i, k, steps;
+    if (!out) return;
+    if (in_state) s = *in_state;
+    else mg_state_init(&s);
+    s.events = s.hook[0].events = s.hook[1].events = 0;
+    s.camera_yaw_delta_rad = 0.0f;
+    mg_set(s.move_delta, 0.0f, 0.0f, 0.0f);
+    if (!params || !input || !isfinite(input->dt_sec) || input->dt_sec <= 0.0f) {
+        *out = s;
+        return;
+    }
+    p = *params;
+    mg_params_sanitize(&p);
+    in = *input;
+    if (mg_usable(in.pos)) mg_copy(s.pos, in.pos);
+    if (mg_usable(in.vel)) mg_copy(s.vel, in.vel);
+    if (!mg_usable(s.pos)) mg_set(s.pos, 0.0f, 0.0f, 0.0f);
+    if (!mg_usable(s.vel)) mg_set(s.vel, 0.0f, 0.0f, 0.0f);
+    in.wish_forward = isfinite(in.wish_forward) ? mg_clamp(in.wish_forward, -1.0f, 1.0f) : 0.0f;
+    in.wish_right = isfinite(in.wish_right) ? mg_clamp(in.wish_right, -1.0f, 1.0f) : 0.0f;
+    if (!isfinite(in.cam_yaw_rad)) in.cam_yaw_rad = 0.0f;
+    in.cam_pitch_rad = isfinite(in.cam_pitch_rad) ? mg_clamp(in.cam_pitch_rad, -1.55f, 1.55f) : 0.0f;
+    mg_copy(from, s.pos);
+    s.gas = isfinite(s.gas) ? mg_clamp(s.gas, 0.0f, p.gas_tank) : p.gas_tank;
+    s.speed = mg_len(s.vel);
+    dt = fminf(in.dt_sec, 0.1f);
+
+    if (in.safety_abort) {
+        for (i = 0; i < 2; ++i) {
+            mg_let_go(&s.hook[i], MG_RELEASE_ABORT, 0.0f);
+            s.hook[i].wants = s.hook[i].latched = s.hook[i].aim_valid = 0;
+            s.hook[i].was_held = in.hook_held[i] != 0;
+        }
+        s.gas_on = 0;
+        *out = s;
+        return;
+    }
+
+    if (in.on_ground >= 0) {
+        const int down = in.on_ground && s.ground_lock <= 0.0f;
+        if (down && !s.on_ground && s.ready) mg_land(&s);
+        if (!down && s.on_ground && s.ground_lock <= 0.0f) s.coyote = MG_COYOTE;
+        s.on_ground = down;
+    }
+    s.ready = 1;
+    if (in.wall_speed > 0.0f && isfinite(in.wall_speed) && mg_usable(in.wall_normal)) {
+        float n[3];
+        mg_copy(n, in.wall_normal);
+        if (mg_unit(n) > 0.1f) mg_touch_wall(&p, &s, n, in.wall_speed, sqrtf(s.speed * s.speed + in.wall_speed * in.wall_speed));
+    }
+    mg_hook_buttons(&p, &in, &s, dt);
+    if (in.jump_pressed) s.jump_buffer = MG_JUMP_BUFFER;
+
+    steps = (int)ceilf(dt / MG_SUB_DT - 0.01f);
+    if (steps < 1) steps = 1;
+    h_sec = dt / (float)steps;
+    for (k = 0; k < steps; ++k) {
+        float acc[3] = {0.0f, 0.0f, 0.0f};
+        float body[3];
+        s.speed = mg_len(s.vel);
+        mg_step_hooks(&p, &in, &s, h_sec);
+        mg_try_jump(&p, &s);
+        mg_gas(&p, &in, &s, acc, h_sec, k == 0);
+        mg_body(&s, body);
+        mg_winch(&p, &in, &s, body, acc);
+        if (s.on_ground && (s.hook[0].reeling || s.hook[1].reeling) && acc[2] > 0.0f) {
+            s.on_ground = 0; /* The winch lifts off with a small hop, so feet never drag */
+            s.vel[2] = fmaxf(s.vel[2], 5.0f);
+            s.ground_lock = 0.15f;
+        }
+        if (s.on_ground) mg_step_ground(&p, &in, &s, h_sec);
+        else mg_step_air(&p, &in, &s, acc, h_sec);
+        if (in.on_ground < 0 && s.on_ground && s.ground_gap > 0.15f) {
+            s.on_ground = 0;
+            s.coyote = MG_COYOTE;
+        }
+        s.coyote = fmaxf(0.0f, s.coyote - h_sec);
+        s.jump_buffer = fmaxf(0.0f, s.jump_buffer - h_sec);
+        s.ground_lock = fmaxf(0.0f, s.ground_lock - h_sec);
+        s.kick_wait = fmaxf(0.0f, s.kick_wait - h_sec);
+        s.wall_near = fmaxf(0.0f, s.wall_near - h_sec);
+        s.wall_event_wait = fmaxf(0.0f, s.wall_event_wait - h_sec);
+        mg_help_camera(&p, &in, &s, h_sec);
+        if (!mg_usable(s.vel) || !mg_usable(s.pos)) { /* A host ray gone wrong must not spread */
+            mg_copy(s.pos, from);
+            mg_set(s.vel, 0.0f, 0.0f, 0.0f);
+        }
+    }
+    s.speed = mg_len(s.vel);
+    for (i = 0; i < 3; ++i) s.move_delta[i] = s.pos[i] - from[i];
+    *out = s;
+}

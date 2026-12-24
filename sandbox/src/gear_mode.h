@@ -1,0 +1,85 @@
+#pragma once
+
+// Maneuver Gear mode: host adapter for mods/maneuver-gear. Both sides use Z-up meters, so nothing is
+// converted. While active it is the only thing moving the player: quake-movement, grapple, traversal
+// and Rope Swing are not stepped.
+
+#include "maneuver_gear.h"
+#include "physics_world.h"
+
+#include <string>
+#include <vector>
+
+namespace sb {
+
+struct RenderBox;
+struct OrientedBeam;
+
+// The practice town of the module, far enough from the gym and the rope district (beyond full fog)
+// that the other modes neither see nor reach it.
+void add_gear_town(MeshData& mesh);
+inline constexpr Vec3 kGearTown{0.0f, 1500.0f, 0.0f};
+inline constexpr Vec3 kGearSpawn{0.0f, 1182.0f, 40.05f}; // On the start roof, facing the avenue
+
+struct GearFrameInput {
+    float move_x       = 0.0f; // right +
+    float move_y       = 0.0f; // forward +
+    bool  hook[2]      = {};   // left, right
+    bool  reel_held    = false;
+    bool  gas_held     = false;
+    bool  jump_pressed = false;
+    bool  crouch_held  = false;
+    bool  looking      = false; // the player is turning the camera
+    bool  touch        = false; // played on the touch screen: taps stay hooked, cables reel by themselves
+};
+
+class GearMode {
+public:
+    bool           active = false;
+    mg_preset_id_t preset = MG_PRESET_FLOW;
+    mg_params_t    params{};
+    mg_state_t     state{};
+    bool           touch_easy   = true;  // the touch help above
+    bool           show_markers = true;  // where each hook would land
+    bool           first_person = false;
+    bool           autopilot    = false; // --gear-bot: flies by itself for captures and tests
+
+    Vec3 feet{};
+    bool on_floor = false;
+
+    // Where to put the player back when the mode ends
+    Vec3  return_feet{};
+    float return_yaw   = 0.0f;
+    float return_pitch = 0.0f;
+
+    // Telemetry
+    float       top_speed_seen = 0.0f;
+    int         caught         = 0;
+    uint32_t    events         = 0; // Everything since the last frame; state.events is only the last part of it
+    uint32_t    hook_events[2] = {};
+    std::string note;
+    float       note_timer     = 0.0f;
+
+    GearMode() { set_preset(MG_PRESET_FLOW); }
+
+    void set_preset(mg_preset_id_t p); // Custom keeps the current values
+    void enter(PhysicsWorld& phys);
+    void respawn(PhysicsWorld& phys);
+    // Advances one rendered frame and adds camera help to cam_yaw_rad.
+    void step(PhysicsWorld& phys, const GearFrameInput& in, float dt, float& cam_yaw_rad, float cam_pitch_rad);
+    void append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, MeshData& character, float cam_yaw_rad) const;
+    void camera(Vec3 forward, float base_fovy, Vec3& eye, float& fovy) const;
+
+private:
+    bool  reel_was_ = false, gas_was_ = false, hook_was_[2] = {};
+    Vec3  wall_lost_{};         // Speed the character shape lost on a wall in the last step
+    Vec3  trail_{};             // The camera follows a little behind changes of speed
+    float view_speed_ = 0.0f;   // Smoothed, for camera distance and field of view
+    float arm_        = 1.0f;   // Share of the camera arm that is free of walls: in at once, out slowly
+    int   bot_goal_   = 0;
+
+    void bot(GearFrameInput& in, float dt, float& cam_yaw_rad, float& cam_pitch_rad);
+    void say(const char* text);
+};
+
+} // namespace sb

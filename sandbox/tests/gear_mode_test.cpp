@@ -1,0 +1,355 @@
+// Maneuver Gear mode in the real sandbox: SandboxApp + Jolt + the practice town.
+// Checks that it flies, never runs together with the other movers, and leaves them untouched.
+
+#define SB_GL_LOADER_IMPLEMENTATION
+#include "gl_loader.h"
+#include "practice_town.h"
+#include "sandbox_app.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace {
+
+using namespace sb;
+
+int g_pass = 0;
+int g_fail = 0;
+
+#define CHECK(cond, ...)                                          \
+    do {                                                          \
+        const bool ok_ = (cond);                                  \
+        ok_ ? ++g_pass : ++g_fail;                                \
+        std::printf(ok_ ? "[PASS] " : "[FAIL] ");                 \
+        std::printf(__VA_ARGS__);                                 \
+        std::printf("\n");                                        \
+    } while (0)
+
+bool near(Vec3 a, Vec3 b, float d) { return length(a - b) < d; }
+
+void frames(SandboxApp& app, const InputFrame& in, int n, float dt = 1.0f / 60.0f) {
+    for (int i = 0; i < n; ++i) app.step_frame(in, dt);
+}
+
+bool hooked(const SandboxApp& app, int side) { return app.gear.state.hook[side].phase == MG_HOOK_ATTACHED; }
+
+struct Trip { float average = 0, peak = 0, slow = 0, low = 1e9f; int inside = 0, falls = 0; bool finite = true; };
+
+Trip fly(SandboxApp& app, mg_preset_id_t preset, float seconds, float fps) {
+    static pt_box_t box[PT_MAX_BOXES];
+    static const int boxes = pt_build(box);
+    Trip t;
+    app.gear.set_preset(preset);
+    if (preset == MG_PRESET_HEAVY) app.gear.params.auto_release = app.gear.params.keep_hooking = 1; // The bot never lets go
+    app.reset_player();
+    app.gear.autopilot = true;
+    app.gear.caught = 0;
+    const InputFrame none{};
+    const int n = static_cast<int>(seconds * fps);
+    for (int i = 0; i < n; ++i) {
+        const float before = app.gear.feet.z;
+        app.step_frame(none, 1.0f / fps);
+        const mg_state_t& s = app.gear.state;
+        t.finite = t.finite && std::isfinite(length(app.gear.feet)) && std::isfinite(s.speed);
+        t.average += s.speed / static_cast<float>(n);
+        t.peak = std::max(t.peak, s.speed);
+        if (i > fps && s.speed < 12.0f) t.slow += 1.0f / static_cast<float>(n);
+        t.low = std::min(t.low, app.gear.feet.z);
+        if (before < -20.0f && app.gear.feet.z > 20.0f) ++t.falls;
+        const Vec3 p = app.gear.feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT} - kGearTown;
+        for (int k = 0; k < boxes; ++k) {
+            const pt_box_t& b = box[k];
+            t.inside += std::fabs(p.x - b.center[0]) < b.half[0] - 0.05f && std::fabs(p.y - b.center[1]) < b.half[1] - 0.05f &&
+                        std::fabs(p.z - b.center[2]) < b.half[2] - 0.05f;
+        }
+    }
+    app.gear.autopilot = false;
+    return t;
+}
+
+void test_flying(SandboxApp& app) {
+    app.toggle_gear_mode();
+    CHECK(app.gear.active && near(app.player_char.feet_pos, kGearSpawn, 1.0f), "mode starts on the roof");
+    for (int p = 0; p < MG_PRESET_CUSTOM; ++p) {
+        for (float fps : {30.0f, 60.0f, 144.0f}) {
+            const auto id = static_cast<mg_preset_id_t>(p);
+            const Trip t = fly(app, id, 25.0f, fps);
+            CHECK(t.finite && t.inside == 0 && t.falls == 0 && t.low > -0.2f && app.gear.caught > 10 &&
+                      t.average > 0.55f * app.gear.params.top_speed && t.slow < (id == MG_PRESET_HEAVY ? 0.20f : 0.12f),
+                  "%s at %.0f fps: average %.1f, peak %.1f m/s, slow %.0f%%, %d hooks, lowest %.1f m, %d frames inside walls",
+                  mg_preset_name(id), fps, t.average, t.peak, 100.0f * t.slow, app.gear.caught, t.low, t.inside);
+        }
+    }
+    app.toggle_gear_mode();
+}
+
+void test_controls(SandboxApp& app) {
+    app.gear.set_preset(MG_PRESET_FLOW);
+    app.toggle_gear_mode();
+    InputFrame in{};
+    in.move_forward = 1.0f;
+    frames(app, in, 25);
+    CHECK(app.gear.on_floor && app.gear.feet.y > kGearSpawn.y + 1.0f, "runs on the roof");
+    CHECK(app.gear.state.hook[0].aim_valid && app.gear.state.hook[1].aim_valid, "both markers show from the start");
+    in.jump_held = in.jump_pressed = true;
+    frames(app, in, 1);
+    in.jump_held = in.jump_pressed = false;
+    frames(app, in, 6);
+    CHECK(!app.gear.on_floor, "jumps");
+
+    app.reset_player();
+    InputFrame none{};
+    in = none;
+    in.fire_held = true;
+    frames(app, in, 20);
+    CHECK(hooked(app, 0) && !hooked(app, 1), "left mouse is the left hook");
+    in.ads_held = true;
+    frames(app, in, 20);
+    CHECK(hooked(app, 0) && hooked(app, 1) && app.ads_amount == 0.0f, "right mouse adds the right hook and does not zoom");
+    const float before = app.gear.state.speed;
+    in.jump_held = in.jump_pressed = true;
+    frames(app, in, 1);
+    in.jump_pressed = false;
+    frames(app, in, 50);
+    CHECK(app.gear.state.speed > before + 20.0f, "holding jump reels both in (%.0f m/s)", app.gear.state.speed);
+    in.fire_held = false;
+    in.jump_held = false;
+    frames(app, in, 1);
+    CHECK(app.gear.state.hook[0].phase == MG_HOOK_READY && app.gear.state.hook[1].phase != MG_HOOK_READY, "one lets go alone");
+    in.ads_held = false;
+    frames(app, in, 2);
+    CHECK(app.gear.state.hook[1].phase == MG_HOOK_READY && app.gear.state.speed > 15.0f, "letting go keeps the speed (%.0f m/s)", app.gear.state.speed);
+
+    // Controller: triggers are the hooks on their own side, bumpers reel and gas
+    app.reset_player();
+    in = none;
+    in.left_trigger = 1.0f;
+    in.ads_held = true; // What the sandbox makes of LT
+    frames(app, in, 20);
+    CHECK(hooked(app, 0) && !hooked(app, 1), "LT is the left hook");
+    in = none;
+    in.right_trigger = 1.0f;
+    in.fire_held = true;
+    frames(app, in, 20);
+    CHECK(!hooked(app, 0) && hooked(app, 1), "RT is the right hook");
+    in.gp_rb = true;
+    frames(app, in, 30);
+    CHECK(app.gear.state.speed > 15.0f, "RB reels (%.0f m/s)", app.gear.state.speed);
+    app.reset_player();
+    in = none;
+    in.gp_lb = true;
+    frames(app, in, 45);
+    CHECK(app.gear.state.gas < app.gear.params.gas_tank - 0.5f && app.gear.state.speed > 20.0f, "LB burns gas (%.0f m/s, %.1f s left)",
+          app.gear.state.speed, app.gear.state.gas);
+    CHECK(app.aim_stats.shots_fired == 0, "no shots fired");
+
+    app.ui_open = true;
+    const Vec3 paused = app.gear.feet;
+    frames(app, in, 20);
+    CHECK(near(app.gear.feet, paused, 0.001f), "an open menu pauses the flight");
+    app.ui_open = false;
+    app.reset_player();
+    CHECK(app.gear.active && near(app.gear.feet, kGearSpawn, 1.0f), "restart returns to the roof");
+
+    // Little aim help: the hook lands under the crosshair
+    app.gear.params.aim_assist = 0.0f;
+    app.gear.preset = MG_PRESET_CUSTOM;
+    app.cam_yaw_rad = 0.3f;
+    app.cam_pitch_rad = 0.15f;
+    frames(app, none, 12);
+    {
+        const mg_hook_t& h = app.gear.state.hook[0];
+        const CameraBasis b = camera_basis_from_yaw_pitch(app.cam_yaw_rad, app.cam_pitch_rad);
+        Vec3 eye{};
+        float fovy = 0.0f;
+        app.gear.camera(b.forward, 90.0f, eye, fovy);
+        const float off = std::acos(std::clamp(dot(normalize(Vec3{h.aim_point[0], h.aim_point[1], h.aim_point[2]} - eye), b.forward), -1.0f, 1.0f)) * kRadToDeg;
+        CHECK(h.aim_valid && off < 5.0f, "without aim help the hook lands where the crosshair points (%.1f deg off)", off);
+    }
+    app.gear.set_preset(MG_PRESET_FLOW);
+    app.toggle_gear_mode();
+}
+
+void test_isolation(SandboxApp& app) {
+    app.teleport(TeleportId::HubSpawn);
+    frames(app, InputFrame{}, 5);
+    const Vec3 spot = app.player_char.feet_pos;
+    app.toggle_gear_mode();
+    const rs_state_t rope = app.rope.state;
+    InputFrame in{};
+    in.move_forward = 1.0f;
+    in.fire_held = in.grapple_held = in.jump_held = true;
+    frames(app, in, 60);
+    CHECK(std::memcmp(&rope, &app.rope.state, sizeof(rope)) == 0 && !gr_is_attached(&app.gr_state), "Rope Swing and grapple stay idle");
+    app.toggle_gear_mode();
+    CHECK(!app.gear.active && near(app.player_char.feet_pos, spot, 0.2f), "leaving puts the player back");
+    const mg_state_t before = app.gear.state;
+    frames(app, in, 30);
+    CHECK(std::memcmp(&before, &app.gear.state, sizeof(before)) == 0, "Maneuver Gear stays idle in the other modes");
+    app.toggle_gear_mode();
+    app.toggle_rope_mode();
+    CHECK(app.rope.active && !app.gear.active && near(app.player_char.feet_pos, kRopeSpawn, 1.0f), "Rope Swing replaces it");
+    app.toggle_gear_mode();
+    CHECK(app.gear.active && !app.rope.active, "and the other way round");
+    app.toggle_pogo_mode();
+    CHECK(app.pogo.active && !app.gear.active, "Pogo replaces it");
+    app.toggle_pogo_mode();
+    app.toggle_gear_mode();
+    app.teleport(TeleportId::HubSpawn);
+    CHECK(!app.gear.active && near(app.player_char.feet_pos, {0.0f, -6.0f, 0.05f}, 0.3f), "a teleport leaves the mode");
+}
+
+void test_settings(SandboxApp& app) {
+    int n = 0;
+    const mg_setting_t* all = mg_settings(&n);
+    app.gear.set_preset(MG_PRESET_CUSTOM);
+    for (int i = 0; i < n; ++i) mg_setting_set(&app.gear.params, &all[i], all[i].min_value + 0.5f * (all[i].max_value - all[i].min_value));
+    const mg_params_t want = app.gear.params;
+    app.gear.show_markers = false;
+    app.gear.touch_easy = false;
+    app.settings_path = "gear_mode_test_settings.ini";
+    CHECK(app.save_settings(), "settings save");
+    app.gear.set_preset(MG_PRESET_STORM);
+    app.gear.show_markers = app.gear.touch_easy = true;
+    CHECK(app.load_settings(false), "settings load");
+    bool same = app.gear.preset == MG_PRESET_CUSTOM && !app.gear.show_markers && !app.gear.touch_easy;
+    for (int i = 0; i < n; ++i) same = same && std::fabs(mg_setting_get(&want, &all[i]) - mg_setting_get(&app.gear.params, &all[i])) < 0.01f;
+    CHECK(same, "every custom value survives a restart");
+    app.gear.set_preset(MG_PRESET_FLOW);
+    app.gear.show_markers = app.gear.touch_easy = true;
+}
+
+// Every pair of buttons, and the resting stick, must stay apart and on screen.
+void test_touch_layout() {
+    const float screens[][2] = {{844, 390}, {390, 844}, {667, 375}, {375, 667}, {915, 412}, {412, 915}, {1024, 768}, {768, 1024}};
+    int bad = 0, layouts = 0, wrong_side = 0;
+    float smallest = 1e9f;
+    for (const auto& wh : screens) for (float scale : {0.7f, 1.0f, 1.25f, 1.5f}) for (int left = 0; left < 2; ++left) for (int notch = 0; notch < 2; ++notch) {
+        TouchInputAdapter t;
+        const bool wide = wh[0] > wh[1];
+        t.set_viewport(wh[0], wh[1]);
+        t.set_controls_scale(scale);
+        t.set_left_handed(left != 0);
+        if (notch) wide ? t.set_safe_area(47.0f / wh[0], 47.0f / wh[0], 0, 21.0f / wh[1]) : t.set_safe_area(0, 0, 47.0f / wh[1], 34.0f / wh[1]);
+        t.set_gear_mode(true, false, false);
+        tc_draw_list_t list{};
+        t.build_draw_list(&list);
+        ++layouts;
+        float lx = 0, rx = 0, y = 0;
+        t.slot_screen_center(TouchControlSlot::HookLeft, lx, y);
+        t.slot_screen_center(TouchControlSlot::HookRight, rx, y);
+        wrong_side += lx >= rx;
+        for (int i = 0; i < list.count; ++i) {
+            const tc_draw_item_t& a = list.items[i];
+            if (a.kind != TC_DRAW_BUTTON && a.kind != TC_DRAW_STICK_BASE) continue;
+            if (a.kind == TC_DRAW_BUTTON) smallest = std::min(smallest, 2.0f * std::min(a.prx, a.pry));
+            bool ok = a.px - a.prx > -0.5f && a.px + a.prx < wh[0] + 0.5f && a.py - a.pry > -0.5f && a.py + a.pry < wh[1] + 0.5f;
+            for (int j = 0; j < i; ++j) {
+                const tc_draw_item_t& b = list.items[j];
+                if (b.kind != TC_DRAW_BUTTON && b.kind != TC_DRAW_STICK_BASE) continue;
+                const float dx = std::fabs(a.px - b.px), dy = std::fabs(a.py - b.py);
+                const bool round = a.shape == TC_SHAPE_CIRCLE && b.shape == TC_SHAPE_CIRCLE;
+                ok = ok && (round ? std::hypot(dx, dy) > a.prx + b.prx : (dx > a.prx + b.prx - 0.5f || dy > a.pry + b.pry - 0.5f));
+            }
+            if (!ok) {
+                ++bad;
+                std::printf("  %.0fx%.0f size %.2f left %d notch %d: %s at %.0f,%.0f\n", wh[0], wh[1], scale, left, notch, a.label, a.px, a.py);
+            }
+        }
+    }
+    CHECK(bad == 0, "%d touch layouts: nothing overlaps or leaves the screen", layouts);
+    CHECK(wrong_side == 0, "the left hook is always on the left");
+    CHECK(smallest >= 47.9f, "smallest button is %.0f dp", smallest);
+}
+
+void test_touch(SandboxApp& app) {
+    const InputFrame none{};
+    if (app.gear.active) app.toggle_gear_mode();
+    app.gear.autopilot = false;
+    app.touch_controls_enabled = true;
+    app.ui_open = false;
+    app.touch.set_viewport(844, 390);
+    app.select_weapon(WeaponId::Sniper); // Fires on release in the normal layout; hooks must not
+    frames(app, none, 2);
+    const int shots = app.aim_stats.shots_fired;
+    float x = 0, y = 0;
+    auto put = [&](TouchControlSlot s, int64_t id) { const bool ok = app.touch.slot_screen_center(s, x, y); return ok && app.touch.on_finger_down(id, x, y); };
+    auto lift = [&](int64_t id) { app.touch.on_finger_up(id); };
+    auto tap = [&](TouchControlSlot s, int64_t id) { const bool ok = put(s, id); frames(app, none, 4); lift(id); frames(app, none, 1); return ok; };
+
+    app.toggle_gear_mode();
+    frames(app, none, 12);
+    CHECK(tap(TouchControlSlot::HookLeft, 1) && tap(TouchControlSlot::HookRight, 2), "both hook buttons are there");
+    frames(app, none, 25);
+    CHECK(app.gear.state.hook[0].wants && app.gear.state.hook[1].wants && app.gear.state.speed > 8.0f && app.touch.active_finger_count() == 0,
+          "two taps: hooked and reeling with free thumbs (%.0f m/s)", app.gear.state.speed);
+    app.touch.on_finger_down(3, 0.15f, 0.75f); // Left thumb steers, right thumb looks from the gas button
+    app.touch.on_finger_motion(3, 0.15f, 0.45f);
+    put(TouchControlSlot::Gas, 4);
+    const float yaw = app.cam_yaw_rad;
+    frames(app, none, 20);
+    app.touch.on_finger_motion(4, x - 0.10f, y);
+    frames(app, none, 2);
+    CHECK(app.gear.state.gas < app.gear.params.gas_tank - 0.3f, "gas by touch");
+    CHECK(app.cam_yaw_rad - yaw > 0.15f, "dragging from Gas looks around");
+    float sum = 0.0f;
+    lift(4);
+    for (int i = 0; i < 300; ++i) { // Longer flies out of town, as nobody turns
+        frames(app, none, 1);
+        sum += app.gear.state.speed / 300.0f;
+    }
+    CHECK(sum > 25.0f && app.gear.caught >= 4, "and flies on by itself (%.0f m/s, %d hooks)", sum, app.gear.caught);
+    if (app.gear.state.hook[0].wants) tap(TouchControlSlot::HookLeft, 5); // One may have run out of things to hook
+    if (app.gear.state.hook[1].wants) tap(TouchControlSlot::HookRight, 5);
+    CHECK(!app.gear.state.hook[0].wants && !app.gear.state.hook[1].wants, "tapping again lets go");
+    put(TouchControlSlot::HookLeft, 6);
+    frames(app, none, 40);
+    const bool held = app.gear.state.hook[0].wants != 0;
+    lift(6);
+    frames(app, none, 2);
+    CHECK(held && !app.gear.state.hook[0].wants, "a long press lets go with the thumb");
+    const bool first = app.gear.first_person;
+    tap(TouchControlSlot::View, 7);
+    CHECK(app.gear.first_person != first, "View switches the camera");
+    app.gear.first_person = first;
+    tap(TouchControlSlot::Reset, 7);
+    CHECK(near(app.gear.feet, kGearSpawn, 2.0f), "Restart goes back to the roof");
+    app.touch.clear_all();
+    put(TouchControlSlot::Mode, 7);
+    frames(app, none, 3);
+    CHECK(!app.gear.active && !app.pogo.active && app.aim_stats.shots_fired == shots, "Exit leaves the mode without a shot");
+    app.touch.clear_all();
+    app.select_weapon(WeaponId::AutoRifle);
+    app.touch_controls_enabled = false;
+}
+
+void test_far_from_everything(const SandboxApp& app) {
+    // Beyond 340 m the scene is fully fogged
+    float nearest = 1e9f;
+    for (const GymVertex& v : app.gym.static_mesh.vertices) {
+        const float dx = std::max(0.0f, std::fabs(v.pos[0] - kGearTown.x) - PT_HALF_X), dy = std::max(0.0f, std::fabs(v.pos[1] - kGearTown.y) - PT_HALF_Y);
+        const float d = std::hypot(dx, dy);
+        if (d > 1.0f) nearest = std::min(nearest, d);
+    }
+    CHECK(nearest > 400.0f, "the town is %.0f m from everything else", nearest);
+}
+
+} // namespace
+
+int main() {
+    SandboxApp app;
+    if (!app.init_headless()) {
+        std::fprintf(stderr, "headless init failed\n");
+        return 1;
+    }
+    test_far_from_everything(app);
+    test_touch_layout();
+    test_flying(app);
+    test_controls(app);
+    test_touch(app);
+    test_isolation(app);
+    test_settings(app);
+    std::printf("Gear mode: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}

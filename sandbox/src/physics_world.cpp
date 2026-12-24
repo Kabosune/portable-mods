@@ -109,6 +109,7 @@ struct PhysicsWorld::Impl {
     std::unique_ptr<JPH::JobSystem>             job_system;
     std::unique_ptr<JPH::PhysicsSystem>         physics_system;
     JPH::BodyID                                 gym_body_id;
+    JPH::BodyID                                 second_body_id;
 
     JPH::RefConst<JPH::Shape>                   stand_shape;
     JPH::RefConst<JPH::Shape>                   crouch_shape;
@@ -120,7 +121,7 @@ struct PhysicsWorld::Impl {
 PhysicsWorld::PhysicsWorld() : impl_(std::make_unique<Impl>()) {}
 PhysicsWorld::~PhysicsWorld() { shutdown(); }
 
-bool PhysicsWorld::init(const MeshData& gym_mesh, Vec3 spawn_feet_pos) {
+bool PhysicsWorld::init(const MeshData& gym_mesh, Vec3 spawn_feet_pos, size_t second_body_index) {
     shutdown();
     ensure_jolt_initialized();
 
@@ -140,34 +141,48 @@ bool PhysicsWorld::init(const MeshData& gym_mesh, Vec3 spawn_feet_pos) {
     impl_->physics_system->SetGravity(JPH::Vec3(0.0f, -20.0f, 0.0f));
 
     // Build Jolt static MeshShape from exact Testing Gym triangles (Z-up -> Jolt Y-up, det = +1)
-    JPH::VertexList jolt_verts;
-    jolt_verts.reserve(gym_mesh.vertices.size());
-    for (const auto& v : gym_mesh.vertices) {
-        const Vec3 j = world_to_jolt({v.pos[0], v.pos[1], v.pos[2]});
-        jolt_verts.emplace_back(j.x, j.y, j.z);
-    }
+    // Everything from second_body_index on is a body of its own: a mesh rounds its vertices to its own bounds, so a far
+    // map added to the first one would shift every ray and contact in it.
+    const size_t split = std::min(second_body_index, gym_mesh.indices.size());
+    auto add_static_mesh = [&](size_t first, size_t last, JPH::BodyID& out_id) {
+        uint32_t lo = UINT32_MAX, hi = 0;
+        for (size_t i = first; i < last; ++i) {
+            lo = std::min<uint32_t>(lo, gym_mesh.indices[i]);
+            hi = std::max<uint32_t>(hi, gym_mesh.indices[i]);
+        }
+        JPH::VertexList jolt_verts;
+        jolt_verts.reserve(hi - lo + 1);
+        for (uint32_t i = lo; i <= hi; ++i) {
+            const auto& v = gym_mesh.vertices[i];
+            const Vec3 j = world_to_jolt({v.pos[0], v.pos[1], v.pos[2]});
+            jolt_verts.emplace_back(j.x, j.y, j.z);
+        }
 
-    JPH::IndexedTriangleList jolt_tris;
-    jolt_tris.reserve(gym_mesh.indices.size() / 3);
-    for (size_t i = 0; i + 2 < gym_mesh.indices.size(); i += 3) {
-        jolt_tris.emplace_back(gym_mesh.indices[i], gym_mesh.indices[i + 1], gym_mesh.indices[i + 2]);
-    }
+        JPH::IndexedTriangleList jolt_tris;
+        jolt_tris.reserve((last - first) / 3);
+        for (size_t i = first; i + 2 < last; i += 3) {
+            jolt_tris.emplace_back(gym_mesh.indices[i] - lo, gym_mesh.indices[i + 1] - lo, gym_mesh.indices[i + 2] - lo);
+        }
 
-    JPH::MeshShapeSettings mesh_settings(jolt_verts, jolt_tris);
-    JPH::ShapeSettings::ShapeResult mesh_result = mesh_settings.Create();
-    if (mesh_result.HasError()) {
-        std::fprintf(stderr, "[physics] MeshShape creation failed: %s\n", mesh_result.GetError().c_str());
-        return false;
-    }
+        JPH::MeshShapeSettings mesh_settings(jolt_verts, jolt_tris);
+        JPH::ShapeSettings::ShapeResult mesh_result = mesh_settings.Create();
+        if (mesh_result.HasError()) {
+            std::fprintf(stderr, "[physics] MeshShape creation failed: %s\n", mesh_result.GetError().c_str());
+            return false;
+        }
 
-    JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
-    JPH::BodyCreationSettings gym_body_settings(
-        mesh_result.Get(),
-        JPH::RVec3::sZero(),
-        JPH::Quat::sIdentity(),
-        JPH::EMotionType::Static,
-        Layers::NON_MOVING);
-    impl_->gym_body_id = body_if.CreateAndAddBody(gym_body_settings, JPH::EActivation::DontActivate);
+        JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
+        JPH::BodyCreationSettings body_settings(
+            mesh_result.Get(),
+            JPH::RVec3::sZero(),
+            JPH::Quat::sIdentity(),
+            JPH::EMotionType::Static,
+            Layers::NON_MOVING);
+        out_id = body_if.CreateAndAddBody(body_settings, JPH::EActivation::DontActivate);
+        return true;
+    };
+    if (!add_static_mesh(0, split, impl_->gym_body_id)) return false;
+    if (split < gym_mesh.indices.size() && !add_static_mesh(split, gym_mesh.indices.size(), impl_->second_body_id)) return false;
     impl_->physics_system->OptimizeBroadPhase();
 
     // Standing and crouching capsules whose local origin is at the player's feet (y = 0)
@@ -219,11 +234,12 @@ void PhysicsWorld::shutdown() {
         impl_->character = nullptr;
         impl_->stand_shape = nullptr;
         impl_->crouch_shape = nullptr;
-        if (impl_->physics_system && !impl_->gym_body_id.IsInvalid()) {
+        for (JPH::BodyID* id : {&impl_->gym_body_id, &impl_->second_body_id}) {
+            if (!impl_->physics_system || id->IsInvalid()) continue;
             JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
-            body_if.RemoveBody(impl_->gym_body_id);
-            body_if.DestroyBody(impl_->gym_body_id);
-            impl_->gym_body_id = JPH::BodyID();
+            body_if.RemoveBody(*id);
+            body_if.DestroyBody(*id);
+            *id = JPH::BodyID();
         }
         impl_->physics_system.reset();
         impl_->job_system.reset();
