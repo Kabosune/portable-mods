@@ -24,6 +24,7 @@
 #include "rope_mode.h"
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
+#include "movement_audio.h"
 #include "weapon_audio.h"
 #include "weapons.h"
 #include "weighty_aim.h"
@@ -44,7 +45,9 @@ struct SandboxApp {
     Renderer          renderer;
     FpvBridge         fpv;
     WeaponAudioSynth  weapon_audio;
-    SDL_AudioStream*  weapon_audio_stream = nullptr;
+    SDL_AudioStream*  weapon_audio_stream = nullptr; // Carries weapon, rope and movement sounds
+    MovementSounds    movement;
+    void              set_movement_muted(bool muted);    // Includes the Rope Swing sounds
 
     // Mode & UI state
     bool       fpv_mode                 = false;
@@ -511,6 +514,8 @@ private:
     void step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec);
     void step_parkour(InputFrame in, float dt, bool window_focused, bool gameplay_active, float touch_look_dx, float touch_look_dy);
     void render_parkour(Vec3& eye, Mat4& view, Mat4& proj, float aspect, unsigned framebuffer, int fb_w, int fb_h);
+    void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
+    bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
     void fire_hitscan();
     void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);

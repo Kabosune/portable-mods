@@ -232,6 +232,7 @@ add_custom_command(
   VERBATIM)
 add_library(sandbox_sim STATIC
   src/gym_map.cpp
+  src/movement_audio.cpp
   src/range_dummy.cpp
   src/range_discs.cpp
   src/aim_drills.cpp
@@ -375,6 +376,12 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     target_link_options(pogo_tower_test PRIVATE -static-libgcc -static-libstdc++ -static)
   endif()
   add_test(NAME pogo_tower COMMAND pogo_tower_test)
+  add_executable(movement_audio_test tests/movement_audio_test.cpp)
+  target_link_libraries(movement_audio_test PRIVATE sandbox_sim)
+  if(MINGW)
+    target_link_options(movement_audio_test PRIVATE -static-libgcc -static-libstdc++ -static)
+  endif()
+  add_test(NAME movement_audio_test COMMAND movement_audio_test)
   add_executable(sandbox_smoke_tests
     tests/smoke_tests.cpp
   )

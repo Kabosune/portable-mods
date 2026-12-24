@@ -518,6 +518,9 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
             trail_delay_=.13f;
         }
     }
+    sound_events |= ev & ~(prev_events_ & PA_EV_DIVE);
+    prev_events_ = ev;
+    if (on_floor && !pin.on_floor) sound_land = std::max(sound_land, -last_out.move_vel[1]);
     // Consume one confirmed contact per physics tick, even under the double-pogo quirk.
     // Anticipate the apex by a few frames so Dive reaches its strike pose on descent.
     bool request=(ev & PA_EV_DIVE) || (down && state.attack_timer>0);

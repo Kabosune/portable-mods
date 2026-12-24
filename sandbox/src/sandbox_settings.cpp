@@ -51,6 +51,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "weapon_recoil_enabled=" << (s.weapon_recoil_enabled ? 1 : 0) << "\n";
     oss << "gun_audio_volume=" << s.gun_audio_volume << "\n";
     oss << "gun_audio_muted=" << (s.gun_audio_muted ? 1 : 0) << "\n";
+    oss << "movement_volume=" << s.movement_volume << "\nmovement_muted=" << (s.movement_muted ? 1 : 0) << "\n";
     oss << "hit_confirm_sound=" << (s.hit_confirm_sound ? 1 : 0) << "\n\n";
 
     oss << "[display]\n";
@@ -399,6 +400,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "hip_fire_spread")           { s.hip_fire_spread = parse_bool(val, s.hip_fire_spread); parsed_keys++; }
         else if (key == "weapon_recoil_enabled")     { s.weapon_recoil_enabled = parse_bool(val, s.weapon_recoil_enabled); parsed_keys++; }
         else if (key == "gun_audio_volume")          { s.gun_audio_volume = parse_float(val, s.gun_audio_volume, 0.0f, 1.5f); parsed_keys++; }
+        else if (key == "movement_volume")           { s.movement_volume = parse_float(val, s.movement_volume, 0.0f, 1.5f); parsed_keys++; }
+        else if (key == "movement_muted")            { s.movement_muted = parse_bool(val, s.movement_muted); parsed_keys++; }
         else if (key == "gun_audio_muted")           { s.gun_audio_muted = parse_bool(val, s.gun_audio_muted); parsed_keys++; }
         else if (key == "hit_confirm_sound")         { s.hit_confirm_sound = parse_bool(val, s.hit_confirm_sound); parsed_keys++; }
         else if (key == "fullscreen")                { s.fullscreen = parse_bool(val, s.fullscreen); parsed_keys++; }

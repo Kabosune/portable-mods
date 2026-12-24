@@ -238,6 +238,7 @@ void SandboxApp::step_parkour(InputFrame in, float dt, bool window_focused, bool
         in.grapple_pressed = sub.grapple_pressed;
         in.boost_pressed   = sub.boost_pressed;
         step_fps_physics(in, sub, static_cast<float>(fixed_dt));
+        step_movement_sounds(static_cast<float>(fixed_dt), window_focused);
         sim_accumulator = std::max(0.0, sim_accumulator - fixed_dt);
         const bool moved = std::fabs(in.move_forward) + std::fabs(in.move_right) > 0.05f || sub.jump_pressed || sub.grapple_pressed;
         if (parkour.after_tick(physics, static_cast<float>(fixed_dt), player_char.feet_pos, qm_state.horiz_speed, moved)) {

@@ -20,6 +20,7 @@ public:
 
     void  set_volume(float v);
     float volume() const;
+    void  set_muted(bool m);
     void  play(Kind kind, float strength);           // strength 0..1
     void  set_air(float wind, float scrape);         // 0..1 levels; fade out by themselves when not refreshed
     void  mix(float* stereo, int frames, int rate);  // Adds to the buffer and keeps it within -1..1
@@ -34,6 +35,7 @@ private:
     Voice    voices_[8]{};
     int      next_ = 0;
     float    volume_ = 0.5f;
+    bool     muted_  = false;
     float    wind_goal_ = 0, scrape_goal_ = 0, wind_ = 0, scrape_ = 0;
     float    fresh_ = 0; // Seconds the levels stay valid
     float    wind_low_[2]{}, scrape_low_ = 0, scrape_slow_ = 0;
