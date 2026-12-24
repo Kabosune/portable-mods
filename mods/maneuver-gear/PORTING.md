@@ -51,7 +51,7 @@ camera_yaw += state.camera_yaw_delta_rad;
 - **One button for reel and jump** is fine: with a hook out, `jump_pressed` never jumps.
 - **One button for both hooks** (optional): set `both_held`. It follows `hook_mode` and mixes with the two single buttons, so do not OR it into them yourself.
 - **Automatic hooks** (optional): set `auto_hooks`, and `auto_look` from 0 to 1 (`MG_AUTO_LOOK` is a good value) for how much the camera pitch steers the height. Both are inputs, not settings, so they work with every preset; store them yourself. The hook and reel buttons are ignored while it is on, and `jump_pressed` lets go with a hop. `state.auto_flying` tells when it is at work.
-- **Presets are stored by number.** `MG_PRESET_GLIDE` comes last so that older numbers keep their meaning. If you load settings saved before `reel_bite`, `reel_grip`, `cable_steering` and `long_pulls` existed, start from the Glide values so that they stay neutral.
+- **Presets are stored by number.** `MG_PRESET_GLIDE` and `MG_PRESET_NIMBLE` come last so that older numbers keep their meaning. `precision` is 0 in all but Nimble; settings saved before it existed should get 0. If you load settings saved before `reel_bite`, `reel_grip`, `cable_steering` and `long_pulls` existed, start from the Glide values so that they stay neutral.
 - **Cables and buildings:** by default nothing between the player and a hook ends a cable. Set `cable_blocking = 1` to have buildings cut it. It is an input, so store it yourself and keep it apart from the presets. `state.hook[i].through` tells that something is in between. Draw the cable as a straight line and let the depth buffer hide it. Do not add a line-of-sight check of your own.
 - **Hooks that steer momentum** (optional): set `hook_steer` from 0 to 1, 0.5 to start with. It is an input too, so store it yourself.
 - **One press, one hook:** feed the real button state. After a cable has ended by itself, the hook waits for a new press unless `rehook` is set. Give analog triggers a lower threshold for letting go than for pressing, or a resting finger counts as many presses.
@@ -106,5 +106,6 @@ ga_step(GA_STYLE_FULL, &params, &state, &around, camera_yaw, dt, &anim);
 - [ ] The same flight at 30, 60 and 144 fps feels the same.
 - [ ] Get hauled at a wall with the hook behind it, also into a corner and under a ledge: you slide along it and can always let go.
 - [ ] Flying at a wall at full speed never goes through it, also in a corner.
+- [ ] Nimble: let go of the stick over a small platform and you stay on it, and a ledge just out of reach is hopped onto.
 - [ ] Death, menus and mode switches drop the cables.
 - [ ] Without the mod, native movement is exactly as before.

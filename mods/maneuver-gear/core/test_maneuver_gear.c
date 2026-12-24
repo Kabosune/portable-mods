@@ -2,7 +2,7 @@
 /*
  * test_maneuver_gear.c - Tests for maneuver_gear.c. `--report` prints the flight table of the README.
  */
-#include "flight.h"
+#include "course_run.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -676,6 +676,10 @@ static void test_auto(void) {
         tick(r, 1.0f / 60.0f);
         r->in.jump_pressed = 0;
         for (i = 0; i < 60 && !hooks_out(r); ++i) tick(r, 1.0f / 60.0f);
+        if (r->p.precision > 0.5f) { /* Legs first: this jump lands where it should */
+            CHECK(i > 40, "%s: a jump that lands needs no hook", name);
+            continue;
+        }
         CHECK(i < 40 && r->s.auto_flying, "%s: a jump while running starts the flight (%d frames)", name, i);
         run(r, 3.0f, 60);
         CHECK(!r->s.on_ground && r->s.speed > 0.5f * r->p.top_speed, "%s: and it is flying (%.0f m/s)", name, r->s.speed);
@@ -1356,7 +1360,7 @@ static void test_through(void) {
                 moved = fmaxf(moved, hypotf(r->s.pos[0] - x, r->s.pos[1] - y));
                 if (rest > 1.5f) break;
             }
-            CHECK(!inside && held < 3.0f && rest <= 1.5f && moved > 30.0f, "%s automatic, pulled into %s at %.0f fps: held on for %.1f s, %.1f s at rest, %.0f m away", name, shapes[shape], rates[i], held, rest, moved);
+            CHECK(!inside && held < 3.0f && rest <= 1.5f && moved > fminf(30.0f, 0.8f * r->p.top_speed), "%s automatic, pulled into %s at %.0f fps: held on for %.1f s, %.1f s at rest, %.0f m away", name, shapes[shape], rates[i], held, rest, moved);
         }
     }
     for (preset = 0; preset < MG_PRESET_COUNT; ++preset) for (k = 0; k < 2; ++k) for (start = 0; start < 2; ++start) { /* Nothing cuts it any more, but no cable whirls you round its hook for good */
@@ -1676,9 +1680,156 @@ static void report(void) {
     }
 }
 
+/* ---- The obstacle course ---- */
+
+typedef struct course_sum { int done, runs, falls, inside, hooks; float time, off, slid, corner, still, split[PC_SPOTS], fell[PC_SPOTS]; } course_sum_t;
+
+static course_sum_t course(mg_preset_id_t preset, int line, int automatic, int blocking, int seeds, float limit) {
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    static fl_world_t w;
+    course_sum_t c;
+    mg_params_t p;
+    int i, k;
+    cr_world(&w);
+    memset(&c, 0, sizeof(c));
+    mg_params_defaults(preset, &p);
+    c.runs = 3 * seeds;
+    for (i = 0; i < c.runs; ++i) {
+        const cr_result_t r = cr_run(&w, &p, line, automatic, blocking, rates[i % 3], (unsigned)i, limit);
+        c.done += r.finished;
+        c.falls += r.falls;
+        c.inside += r.inside;
+        c.hooks += r.hooks;
+        c.time += r.time / (float)c.runs;
+        c.off += r.off / (float)c.runs;
+        c.slid += r.slid / (float)c.runs;
+        c.corner += r.corner / (float)c.runs;
+        c.still += r.still / (float)c.runs;
+        for (k = 0; k < PC_SPOTS; ++k) {
+            c.split[k] += r.split[k] / (float)c.runs;
+            c.fell[k] += r.fell[k] / (float)c.runs;
+        }
+    }
+    return c;
+}
+
+static void test_course(void) {
+    static const char* ways[3] = {"by hand", "by hand, the other line", "automatic"};
+    static fl_world_t w;
+    int k, i;
+    cr_world(&w);
+    CHECK(w.count < PC_MAX_BOXES, "the course fits its room (%d)", w.count);
+    for (k = 0; k < 3; ++k) {
+        const course_sum_t n = course(MG_PRESET_NIMBLE, k == 1, k == 2, 0, 4, 90.0f), f = course(MG_PRESET_FLOW, k == 1, k == 2, 0, 2, 60.0f);
+        CHECK(n.done == n.runs && n.falls <= 2 * n.runs && n.inside == 0 && n.time < 35.0f, "Nimble %s: %d of %d, %d falls, %.1f s", ways[k], n.done, n.runs, n.falls, n.time);
+        CHECK(n.off < 0.9f && n.slid < 0.9f && n.corner < 2.5f && n.still < 1.0f, "Nimble %s: lands %.2f m off, slides %.2f m, %.1f m past the corner, stalls %.1f s", ways[k], n.off, n.slid, n.corner, n.still);
+        CHECK(f.done * 2 < f.runs && f.falls > 5 * f.runs && f.inside == 0, "and Flow is no match for it %s: %d of %d, %d falls", ways[k], f.done, f.runs, f.falls);
+    }
+    { /* A slower and wilder player gets there too */
+        course_sum_t n;
+        cr_late = 0.22f;
+        cr_sloppy = 0.06f;
+        n = course(MG_PRESET_NIMBLE, 0, 0, 0, 4, 120.0f);
+        CHECK(n.done >= n.runs - 1 && n.falls <= 3 * n.runs, "Nimble with a slow hand: %d of %d, %d falls", n.done, n.runs, n.falls);
+        cr_late = 0.12f;
+        cr_sloppy = 0.03f;
+    }
+    { /* Cables through walls are no way round anything */
+        const course_sum_t pass = course(MG_PRESET_NIMBLE, 1, 0, 0, 3, 90.0f), cut = course(MG_PRESET_NIMBLE, 1, 0, 1, 3, 90.0f);
+        CHECK(cut.done == cut.runs && pass.time > 0.75f * cut.time, "passing cables save little: %.1f s against %.1f s", pass.time, cut.time);
+    }
+    { /* One long hook does not skip it, whichever way it points */
+        int best = 0, yaw, pitch, blocking;
+        for (blocking = 0; blocking < 2; ++blocking) for (yaw = 0; yaw < 48; ++yaw) for (pitch = 0; pitch < 6; ++pitch) {
+            rig_t* r = rig(MG_PRESET_NIMBLE, 0.0f, 0.0f, 0.02f);
+            pc_run_t run;
+            memset(&run, 0, sizeof(run));
+            r->w = w;
+            r->in.raycast = fl_ray;
+            r->in.raycast_ctx = &r->w;
+            r->in.cable_blocking = blocking;
+            r->in.cam_yaw_rad = 0.1309f * (float)yaw;
+            r->in.cam_pitch_rad = 0.2f * (float)pitch;
+            r->in.wish_forward = 1.0f;
+            r->in.hook_held[0] = r->in.reel_held = 1;
+            for (i = 0; i < 360; ++i) {
+                r->in.jump_pressed = i == 1;
+                tick(r, 1.0f / 60.0f);
+                if (pc_update(&run, r->s.pos, r->s.on_ground, 1.0f / 60.0f) & PC_FELL) break;
+            }
+            best = run.at > best ? run.at : best;
+        }
+        CHECK(best < 2, "one hook from the start reaches platform %d", best);
+    }
+    { /* The rings need hooks: legs and gas fall short */
+        rig_t* r = rig(MG_PRESET_NIMBLE, 19.0f, 64.5f, 16.02f);
+        float far = 99.0f;
+        r->w = w;
+        r->in.raycast = fl_ray;
+        r->in.raycast_ctx = &r->w;
+        r->in.cam_yaw_rad = PC_WEST;
+        r->in.cam_pitch_rad = 0.3f;
+        r->in.wish_forward = 1.0f;
+        for (i = 0; i < 240 && r->s.pos[2] > 14.0f; ++i) {
+            r->in.jump_pressed = r->s.pos[0] < 16.4f && r->s.on_ground;
+            r->in.gas_held = !r->s.on_ground && r->s.pos[0] < 16.4f;
+            tick(r, 1.0f / 60.0f);
+            far = fminf(far, r->s.pos[0]);
+        }
+        CHECK(far > -11.0f, "no hook, no way over the rings: it ends at x %.1f, the platform begins at -12", far);
+    }
+    { /* The rules: in order, standing on it, and back to the last one after a fall */
+        const float start[3] = {0.0f, 0.0f, 0.0f}, off[3] = {0.0f, 5.0f, 1.0f}, deep[3] = {0.0f, 10.0f, -12.0f};
+        pc_run_t run;
+        memset(&run, 0, sizeof(run));
+        pc_update(&run, start, 1, 0.1f);
+        CHECK(!run.running && run.time == 0.0f, "the clock waits on the start");
+        CHECK(!pc_update(&run, pc_spots[PC_SPOTS - 1].pos, 1, 0.1f) && run.at == 0, "the finish counts only after the others");
+        pc_update(&run, off, 0, 0.1f);
+        CHECK(run.running, "it runs once you leave");
+        CHECK(!(pc_update(&run, pc_spots[1].pos, 0, 0.1f) & PC_REACHED), "flying over a platform is not reaching it");
+        CHECK((pc_update(&run, pc_spots[1].pos, 1, 0.1f) & PC_REACHED) && run.at == 1, "standing on it is");
+        CHECK((pc_update(&run, deep, 0, 0.1f) & PC_FELL) && run.at == 1 && run.falls == 1, "a fall costs a try, not the way so far");
+        for (i = 2; i < PC_SPOTS; ++i) k = pc_update(&run, pc_spots[i].pos, 1, 1.0f);
+        CHECK((k & PC_FINISHED) && (k & PC_BEST) && run.best > 5.0f && run.best == run.time, "finished, and the best so far (%.1f s)", run.best);
+        k = (int)(run.time * 100.0f);
+        pc_update(&run, pc_spots[PC_SPOTS - 1].pos, 1, 1.0f);
+        CHECK(k == (int)(run.time * 100.0f), "the clock stops at the finish");
+        pc_restart(&run);
+        CHECK(run.at == 0 && run.falls == 0 && run.time == 0.0f && run.best > 5.0f, "a restart keeps the best time");
+    }
+    for (k = 0; k < 2; ++k) { /* A ledge the legs alone miss: the hands do the rest, but not up a real wall */
+        rig_t* r = rig(MG_PRESET_NIMBLE, 0.0f, 0.0f, 0.02f);
+        const float high = k ? 5.0f : 3.2f;
+        add_box(r, 0.0f, 0.0f, -1.0f, 60.0f, 60.0f, 1.0f);
+        add_box(r, 0.0f, 9.0f, 0.5f * high, 5.0f, 5.0f, 0.5f * high);
+        r->in.wish_forward = 1.0f;
+        for (i = 0; i < 90; ++i) {
+            r->in.jump_pressed = i == 12;
+            tick(r, 1.0f / 60.0f);
+        }
+        CHECK((r->s.pos[2] > high - 0.1f) == !k, "Nimble and a ledge %.1f m high: ends at %.1f m", high, r->s.pos[2]);
+    }
+}
+
+static void report_course(void) {
+    static const char* names[3] = {"By hand", "By hand, other line", "Automatic"};
+    int k, i, j;
+    printf("\n| Obstacle course, 30 runs each | Preset | Finished within 90 s | Time | Falls per run | Off the middle | Slides on | Past the corner |\n|---|---|---|---|---|---|---|---|\n");
+    for (k = 0; k < 3; ++k) for (i = 0; i < 2; ++i) {
+        const course_sum_t c = course(i ? MG_PRESET_FLOW : MG_PRESET_NIMBLE, k == 1, k == 2, 0, 10, 90.0f);
+        printf("| %s | %s | %d of %d | %.1f s | %.1f | %.2f m | %.2f m | %.1f m |\n", names[k], i ? "Flow" : "Nimble", c.done, c.runs, c.time, (float)c.falls / (float)c.runs, c.off, c.slid, c.corner);
+        if (i) continue;
+        fprintf(stderr, "%s, s per section (falls):", names[k]);
+        for (j = 1; j < PC_SPOTS; ++j) fprintf(stderr, " %s %.1f (%.1f)", pc_spots[j].name, c.split[j], c.fell[j]);
+        fprintf(stderr, "; still %.1f s, %d hooks\n", c.still, c.hooks / c.runs);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc > 1 && strcmp(argv[1], "--report") == 0) {
         report();
+        report_course();
         return 0;
     }
     test_settings();
@@ -1703,6 +1854,7 @@ int main(int argc, char** argv) {
     test_auto_flights();
     test_look();
     test_look_trade();
+    test_course();
     printf("maneuver_gear: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

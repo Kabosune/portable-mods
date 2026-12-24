@@ -25,6 +25,7 @@
 #define MG_AIM_PERIOD  (1.0f / 15.0f)
 #define MG_CHECK_TIME  (1.0f / 60.0f)
 #define MG_GRACE       0.35f   /* Blocked cables are forgiven this long (s) */
+#define MG_LEDGE 1.9f /* m above the feet: as high as a ledge may be to hop onto it */
 enum { MG_SLIP_NONE = 0, MG_SLIP_UP, MG_SLIP_OUT, MG_SLIP_OVER }; /* Up a wall, out from under a roof, up past its edge */
 #define MG_PRESSED     0.15f   /* Held against a wall by a cable through it for this long, the winch pulls along the wall (s) */
 #define MG_AROUND      6.28f   /* Once all the way round a hook is having passed it (rad) */
@@ -161,6 +162,7 @@ static const mg_setting_t k_settings[] = {
     MG_F(wall_help, "Wall and ground help", "", MG_GROUP_BODY, 0.0f, 1.0f, "How much flight bends along walls and the ground instead of crashing."),
     MG_F(slide_friction, "Slide braking", "m/s2", MG_GROUP_BODY, 1.0f, 40.0f, "How quickly you slow down after a fast landing."),
     MG_F(camera_help, "Camera help", "", MG_GROUP_BODY, 0.0f, 1.0f, "How strongly the view drifts toward your travel direction."),
+    MG_F(precision, "Precision", "", MG_GROUP_BODY, 0.0f, 1.0f, "For tight courses: hooks take near spots right where you aim, cables get shorter, and you stop quickly when you let go of the stick."),
 };
 
 typedef struct mg_preset { const char* name; const char* help; mg_params_t p; } mg_preset_t;
@@ -168,23 +170,27 @@ typedef struct mg_preset { const char* name; const char* help; mg_params_t p; } 
 #define MG_FLOW_VALUES \
     46.0f, 56.0f, 48.0f, 34.0f, 7.0f, 5.0f, 0.9f, 0, 20.0f, 95.0f, 0.75f, MG_HOOKS_HOLD, 0, \
     340.0f, 0.12f, 0.95f, 4.0f, 55.0f, 1, 1.2f, 0.8f, 0.35f, 1.0f, 0, \
-    65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f
+    65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f
 
 static const mg_preset_t k_presets[MG_PRESET_COUNT] = {
     {"Flow", "Hooks bite and haul you to them, then you fly on your own speed. Bends around walls.", {MG_FLOW_VALUES}},
     {"Heavy", "Physical. Cables hold until you let go, gas is short, and swings and timing make the speed.",
      {44.0f, 34.0f, 31.0f, 22.0f, 5.0f, 2.6f, 0.4f, 0, 25.0f, 70.0f, 0.45f, MG_HOOKS_HOLD, 0,
       200.0f, 0.10f, 0.80f, 1.5f, 50.0f, 0, 1.2f, 0.8f, 0.3f, 1.0f, 0,
-      40.0f, 7.0f, 0.07f, 8.0f, 8.5f, 8.0f, 0.35f, 9.0f, 0.2f}},
+      40.0f, 7.0f, 0.07f, 8.0f, 8.5f, 8.0f, 0.35f, 9.0f, 0.2f, 0.0f}},
     {"Storm", "Long cables, a violent winch and plenty of gas.",
      {78.0f, 84.0f, 76.0f, 60.0f, 12.0f, 7.0f, 1.5f, 0, 20.0f, 120.0f, 0.85f, MG_HOOKS_HOLD, 0,
       600.0f, 0.10f, 0.97f, 5.5f, 55.0f, 1, 1.2f, 0.8f, 0.35f, 1.0f, 0,
-      95.0f, 14.0f, 0.09f, 11.0f, 11.0f, 14.0f, 0.95f, 6.0f, 0.3f}},
+      95.0f, 14.0f, 0.09f, 11.0f, 11.0f, 14.0f, 0.95f, 6.0f, 0.3f, 0.0f}},
     {"Custom", "Your own values.", {MG_FLOW_VALUES}},
     {"Glide", "Light and even, steered mostly by the stick, with many short hooks. The Flow of earlier versions.",
      {46.0f, 44.0f, 42.0f, 34.0f, 7.0f, 5.0f, 0.9f, 0, 17.0f, 80.0f, 0.75f, MG_HOOKS_HOLD, 0,
       340.0f, 0.14f, 0.95f, 5.0f, 60.0f, 1, 0.0f, 0.0f, 1.0f, 0.0f, 0,
-      80.0f, 11.0f, 0.05f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f}},
+      80.0f, 11.0f, 0.05f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f}},
+    {"Nimble", "For tight courses: short, exact hooks, quick tugs, strong brakes, and good legs.",
+     {26.0f, 62.0f, 22.0f, 8.0f, 4.0f, 0.5f, 0.15f, 0, 22.0f, 34.0f, 0.25f, MG_HOOKS_HOLD, 0,
+      400.0f, 0.06f, 0.90f, 1.2f, 35.0f, 1, 1.0f, 0.8f, 0.7f, 0.0f, 0,
+      170.0f, 26.0f, 0.15f, 10.0f, 10.0f, 10.0f, 0.25f, 22.0f, 0.1f, 1.0f}},
 };
 
 const mg_setting_t* mg_settings(int* out_count) {
@@ -269,7 +275,7 @@ static int mg_rate(const mg_params_t* p, const mg_state_t* s, const float body[3
     const float want = near_ + (0.78f * p->cable_reach - near_) * p->long_pulls;
     const float ideal = (0.3f - 0.14f * p->long_pulls) * width; /* A long pull goes ahead, not to the side */
     float score = 0.0f, k;
-    if (dist < MG_MIN_ANCHOR) return 0;
+    if (dist < MG_MIN_ANCHOR - (s->auto_flying ? 1.5f : 3.5f) * p->precision) return 0;
     if (p->aim_assist > 0.05f && hit->normal[2] > MG_FLOOR_NZ && rise < 2.0f) return 0; /* The floor is no help */
     k = (off_yaw - ideal) / width;
     score -= (1.1f + 2.0f * p->long_pulls) * k * k;
@@ -281,6 +287,14 @@ static int mg_rate(const mg_params_t* p, const mg_state_t* s, const float body[3
     if (p->long_pulls > 0.0f && fabsf(hit->normal[2]) < MG_FLOOR_NZ) { /* Rather a wall to fly past than one to fly into */
         const float into = -((hit->point[0] - body[0]) * hit->normal[0] + (hit->point[1] - body[1]) * hit->normal[1]) / dist;
         score -= 0.6f * p->long_pulls * mg_smooth(0.35f, 0.95f, into) * (1.0f - mg_smooth(10.0f, 30.0f, rise));
+    }
+    if (p->precision > 0.0f) { /* The spot aimed at, and of two alike the nearer one */
+        float exact;
+        k = off_yaw / width;
+        exact = -2.5f * k * k;
+        k = off_pitch / 15.0f;
+        exact -= 1.2f * k * k + 1.0f * dist / p->cable_reach;
+        score += (exact - score) * p->precision;
     }
     *out = score;
     return 1;
@@ -299,7 +313,7 @@ static int mg_search_up(const mg_params_t* p, const mg_input_t* in, const float 
     if (mg_unit(back) < 0.1f) return 0;
     for (i = 0; i < 4; ++i) {
         float from[3], see[3], dir[3], d;
-        if (heights[i] > 0.9f * p->cable_reach) continue;
+        if (heights[i] > (0.9f - 0.45f * p->precision) * p->cable_reach) continue;
         mg_copy(from, wall.point);
         mg_add(from, back, -1.0f);
         mg_add(from, side, 3.0f);
@@ -520,6 +534,12 @@ static int mg_auto_likes(const mg_state_t* s, int side, const float body[3]) {
 static void mg_auto_params(mg_params_t* p) {
     p->hook_mode = MG_HOOKS_HOLD;
     p->auto_reel = p->auto_release = p->rehook = 1;
+    if (p->precision > 0.5f) { /* The rest is for travelling */
+        p->aim_assist = fmaxf(p->aim_assist, 0.75f);
+        p->search_width = fmaxf(p->search_width, 40.0f);
+        p->reel_power = fmaxf(p->reel_power, MG_AUTO_REEL * p->gravity);
+        return;
+    }
     p->aim_assist = fmaxf(p->aim_assist, 0.75f);
     p->search_width = fmaxf(p->search_width, 55.0f);
     p->pass_width = fmaxf(p->pass_width, 4.0f);
@@ -547,12 +567,153 @@ static float mg_auto_detour(const mg_input_t* in, const mg_state_t* s, const flo
     return 0.0f;
 }
 
+/* Where this flight comes down if no hook helps it: 1 and the height, or 0 for a wall or nothing within about a second */
+static int mg_auto_lands(const mg_params_t* p, const mg_input_t* in, const mg_state_t* s, const float body[3], const float wish[3], float amount, float* height) {
+    static const float down[3] = {0.0f, 0.0f, -1.0f};
+    const float t = 0.06f;
+    float at[3], v[3], next[3], dir[3], d;
+    mg_ray_hit_t hit;
+    int i;
+    mg_copy(at, body);
+    mg_copy(v, s->vel);
+    for (i = 0; i < 19; ++i) {
+        const float along = mg_dot(v, wish);
+        mg_add(v, wish, mg_clamp(p->run_speed - along, 0.0f, 0.6f * p->air_push * amount * t));
+        v[0] *= 0.98f; /* The air */
+        v[1] *= 0.98f;
+        v[2] -= p->gravity * t;
+        mg_copy(next, at);
+        mg_add(next, v, t);
+        next[2] += 0.5f * p->gravity * t * t;
+        d = mg_toward(at, next, dir);
+        if (mg_ray(in, at, dir, d + 0.2f, &hit)) return 0;
+        if (v[2] < 0.0f && mg_ray(in, next, down, MG_BODY_HEIGHT + 0.2f, &hit) && hit.normal[2] > MG_FLOOR_NZ) {
+            const float level = fmaxf(hypotf(v[0], v[1]), 1.0f);
+            const float edge[3] = {next[0] - 0.5f * v[0] / level, next[1] - 0.5f * v[1] / level, next[2]};
+            *height = hit.point[2];
+            return mg_ray(in, edge, down, MG_BODY_HEIGHT + 0.4f, &hit); /* Not on the last few centimetres of it */
+        }
+        mg_copy(at, next);
+    }
+    return 0;
+}
+
+/* Automatic hooks with `precision`: legs first. A jump that lands where it should gets no hook at all; one that falls short
+   or has to get higher gets a short pull the way the stick points, which ends as soon as the flight would land. */
+static void mg_auto_close(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, mg_input_t* aim, float h_sec) {
+    float wish[3], amount, body[3], off, up;
+    int i, out = 0;
+    mg_wish(in, wish, &amount);
+    mg_body(s, body);
+    *aim = *in;
+    up = s->auto_climb = s->look_climb * in->auto_look;
+    s->auto_wait = fmaxf(0.0f, s->auto_wait - h_sec);
+    s->close_wait = fmaxf(0.0f, s->close_wait - h_sec);
+    s->auto_idle = amount > 0.25f ? 0.0f : s->auto_idle + h_sec;
+    s->auto_pull = 1.0f;
+    s->auto_glide = 0;
+    if (s->on_ground) {
+        s->auto_started = 0;
+        s->auto_air = s->close_probe = 0.0f;
+        s->foot_z = s->pos[2];
+        s->close_tries = 0;
+        mg_copy(s->close_best, s->pos);
+    } else {
+        s->auto_air += h_sec;
+        if (s->gas_on || s->ground_gap > 1.5f) s->auto_started = 1;
+    }
+    s->auto_flying = s->auto_started && s->auto_idle < 0.12f && s->auto_air > 0.15f && !in->crouch_held;
+    if (!s->auto_flying) {
+        for (i = 0; i < 2; ++i) {
+            s->hook[i].wants = s->hook[i].aim_valid = 0;
+            s->hook[i].search = MG_AIM_PERIOD;
+        }
+        return;
+    }
+    if (amount <= 0.25f) mg_look(s->auto_yaw, 0.0f, wish);
+    s->auto_yaw = atan2f(-wish[0], wish[1]);
+    off = atan2f(sinf(in->cam_yaw_rad - s->auto_yaw), cosf(in->cam_yaw_rad - s->auto_yaw));
+    aim->cam_yaw_rad = s->auto_yaw + 0.5f * off * (1.0f - mg_smooth(0.7f, 1.2f, fabsf(off)));
+    aim->cam_pitch_rad = mg_clamp(in->cam_pitch_rad + 0.4f, 0.3f, 1.3f);
+    if (s->close_tries > 1) { /* Under a ledge or in a corner: out of it first, backward and to a side in turns */
+        static const float round[3] = {180.0f, 100.0f, -100.0f};
+        aim->cam_yaw_rad = s->auto_yaw + round[s->close_tries % 3] * MG_DEG;
+        aim->cam_pitch_rad = 0.7f;
+    }
+
+    s->close_probe -= h_sec;
+    if (s->close_probe <= 0.0f) {
+        const float flat = fmaxf(hypotf(s->vel[0], s->vel[1]), 0.1f);
+        const float back[3] = {-s->vel[0] / flat, -s->vel[1] / flat, 0.0f};
+        float height = 0.0f;
+        s->close_probe = 1.0f / 30.0f;
+        s->close_lands = 0;
+        for (i = 0; i < 3 && !s->close_lands; ++i) /* With the stick as it is, let go, or braking */
+            s->close_lands = mg_auto_lands(p, in, s, body, i == 2 ? back : wish, i == 1 ? 0.0f : i ? 1.0f : amount, &height) &&
+                             height > s->foot_z + (up > 0.15f ? 1.0f : -4.5f + 12.0f * fminf(up, 0.0f));
+        s->close_short = s->close_lands ? 0 : s->close_short + 1; /* One look alone can miss the edge of a small place */
+    }
+    for (i = 0; i < 2; ++i) {
+        mg_hook_t* h = &s->hook[i];
+        float to[3], d, level, wait = -1.0f;
+        if (h->phase == MG_HOOK_READY) continue;
+        ++out;
+        if (h->phase != MG_HOOK_ATTACHED) {
+            if (s->close_lands && h->phase == MG_HOOK_FLYING) { /* Not needed after all */
+                mg_let_go(h, MG_RELEASE_PASSED, 0.0f);
+                --out;
+            }
+            continue;
+        }
+        d = mg_toward(body, h->anchor, to);
+        level = hypotf(to[0], to[1]);
+        if (s->close_lands && h->time > 0.08f) wait = 0.12f;                              /* It lands: enough */
+        else if (d < 2.4f || (h->time > 0.1f && h->anchor[2] < body[2] + 0.3f)) wait = 0.1f; /* Arrived */
+        else if (h->time > 0.1f && level > 0.4f && s->close_tries < 2 && mg_dot(to, wish) < -0.1f * level) wait = 0.1f; /* Past it, or turned away */
+        else if (h->time > 0.25f && s->wall_near > 0.0f && s->speed < 6.0f) wait = 0.35f;  /* Against a wall: once is enough */
+        else if (h->time > 0.3f && h->through && s->pressed > MG_PRESSED) wait = 0.35f;
+        else if (h->time > 2.0f || (h->time > 0.6f && s->speed < 4.0f)) wait = 0.35f;             /* Short pulls only */
+        if (wait >= 0.0f) {
+            mg_let_go(h, MG_RELEASE_PASSED, 0.0f);
+            s->close_wait = wait;
+            --out;
+        }
+    }
+    for (i = 0; i < 2; ++i) {
+        mg_hook_t* h = &s->hook[i];
+        const int side = i != s->auto_side || !s->hook[!i].aim_valid; /* In turns, or the one that has something */
+        if (h->phase != MG_HOOK_READY) {
+            h->wants = 1;
+            continue;
+        }
+        h->missed = 1;
+        h->wants = !out && side && s->auto_wait <= 0.0f && s->close_wait <= 0.0f && s->close_short > 2 && s->vel[2] < 0.55f * p->jump_speed &&
+                   (mg_dot(s->vel, wish) > -1.0f || s->close_tries > 1) && /* Against the flight the stick is a brake */
+                   h->aim_valid && h->aim_point[2] > body[2] + (up < -0.1f ? -1.0f : 1.0f);
+        if (h->wants) {
+            const float gone = hypotf(s->pos[0] - s->close_best[0], s->pos[1] - s->close_best[1]);
+            s->auto_side = i;
+            out = 1;
+            if (gone > 3.0f || s->pos[2] > s->close_best[2] + 1.5f) {
+                s->close_tries = 0;
+                mg_copy(s->close_best, s->pos);
+            } else {
+                ++s->close_tries;
+            }
+        }
+    }
+}
+
 /* Decides for the player who only steers. The stick is the whole intent: held, it picks the side of the city to hook
    (also against the flight, which brakes and turns back); released, both hooks let go and nothing pulls any more.
    Fills `aim` with the view the hooks search in. */
 static void mg_auto(mg_params_t* p, const mg_input_t* in, mg_state_t* s, mg_input_t* aim, float h_sec) {
     float wish[3], amount, body[3], flat, turn = 0.0f, climb, steep, up, off, low, passed, bottom = 0.0f;
     int i, out = 0, nearly = 0, first, sink;
+    if (p->precision > 0.5f) {
+        mg_auto_close(p, in, s, aim, h_sec);
+        return;
+    }
     mg_wish(in, wish, &amount);
     mg_body(s, body);
     *aim = *in;
@@ -773,6 +934,8 @@ static void mg_give_back(float v[3], float s0, float keep) {
     mg_set(v, v[0] * want / s1, v[1] * want / s1, v[2] * want / s1);
 }
 
+static float mg_min_cable(const mg_params_t* p) { return MG_MIN_CABLE - 1.8f * p->precision; }
+
 static int mg_reel_on(const mg_params_t* p, const mg_input_t* in) { return (in->reel_held || p->auto_reel) && !in->crouch_held; }
 
 /* Reeling with one hook ahead and one behind is a tug of war: the one you are not heading for lets go. */
@@ -810,7 +973,7 @@ static void mg_winch(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, 
             h->load = 0.0f;
             continue;
         }
-        if (p->auto_release && h->ahead && along < 0.0f) h->passed = 1;
+        if (p->auto_release && h->ahead && along < 0.0f && !(p->precision > 0.5f && s->slipping != MG_SLIP_NONE)) h->passed = 1; /* Climbing over a wall is not passing */
         if (!in->cable_blocking && p->auto_release) { /* Whirling round a hook never passes it, and no building cuts that short */
             h->around += s->speed * sqrtf(fmaxf(1.0f - along * along, 0.0f)) * h_sec / fmaxf(d, 1.0f);
             if (h->around > MG_AROUND) {
@@ -828,7 +991,7 @@ static void mg_winch(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, 
         goal[1] += h->normal[1] * p->pass_width;
         if (h->normal[2] < -MG_FLOOR_NZ) goal[2] -= p->pass_width;
         mg_toward(body, goal, u);
-        weight = mg_smooth(MG_MIN_CABLE - 0.5f, MG_MIN_CABLE + 5.0f, d);
+        weight = mg_smooth(mg_min_cable(p) - 0.5f, mg_min_cable(p) + 5.0f - 3.0f * p->precision, d);
         mg_add(sum, u, weight);
         h->reeling = 1;
         pulling = 1;
@@ -957,7 +1120,7 @@ static void mg_cable_lengths(const mg_params_t* p, const mg_input_t* in, mg_stat
             h->length = fmaxf(h->length, d);
             h->rate = 0.0f;
         } else if (h->reeling) {
-            h->length = fmaxf(MG_MIN_CABLE, fminf(h->length, d));
+            h->length = fmaxf(mg_min_cable(p), fminf(h->length, d));
         }
         if (in->crouch_held && !s->on_ground) h->length = fminf(p->cable_reach, h->length + MG_PAY_OUT * h_sec);
         if (!h->reeling && !in->crouch_held && !s->on_ground && s->ground_gap < 25.0f && p->wall_help > 0.0f) {
@@ -1086,6 +1249,7 @@ static void mg_foresee(const mg_params_t* p, const mg_input_t* in, mg_state_t* s
         const float gap = hit.distance_m * -mg_dot(dir, hit.normal) - room;
         const float allowed = fmaxf(floor ? 0.0f : 1.0f, gap / (0.22f * p->wall_help + 0.02f));
         /* The ground only gives way to someone who is flying, not to someone who is landing */
+        if (!floor && !hooked && p->precision > 0.5f) return; /* Then a wall is something to kick off */
         if (floor && (!(hooked || s->gas_on) || in->crouch_held || hypotf(s->vel[0], s->vel[1]) < 12.0f)) return;
         if (into > allowed) {
             mg_add(s->vel, hit.normal, into - allowed);
@@ -1231,6 +1395,35 @@ static void mg_try_jump(const mg_params_t* p, const mg_input_t* in, mg_state_t* 
     s->ground_lock = 0.12f;
 }
 
+/* With `precision`: against a wall whose top is within reach of the hands, a hop carries the player onto it */
+static void mg_ledge(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float h_sec) {
+    static const float down[3] = {0.0f, 0.0f, -1.0f}, up[3] = {0.0f, 0.0f, 1.0f};
+    float wish[3], amount, body[3], from[3], height;
+    mg_ray_hit_t top, hit;
+    int i;
+    s->ledge_wait = fmaxf(0.0f, s->ledge_wait - h_sec);
+    if (p->precision < 0.5f || s->ledge_wait > 0.0f || s->kick_wait > 0.0f || in->crouch_held || s->vel[2] < -14.0f) return;
+    if (s->on_ground && s->ground_gap < 0.4f) return;
+    mg_wish(in, wish, &amount);
+    if (amount < 0.4f) return;
+    mg_body(s, body);
+    mg_copy(from, body);
+    from[2] = s->pos[2] + MG_LEDGE;
+    mg_add(from, wish, MG_BODY_RADIUS + 0.45f);
+    if (!mg_ray(in, from, down, MG_LEDGE - 0.15f, &top) || top.normal[2] < MG_FLOOR_NZ || top.distance_m < 0.1f) return;
+    height = top.point[2] - s->pos[2];
+    mg_copy(from, s->pos);
+    from[2] = top.point[2] - 0.1f;
+    if (!mg_ray(in, from, wish, MG_BODY_RADIUS + 0.4f, &hit) || fabsf(hit.normal[2]) > 0.5f) return; /* It is not a wall yet */
+    if (mg_ray(in, body, up, height + 0.9f, &hit)) return;
+    for (i = 0; i < 2; ++i)
+        if (s->hook[i].phase == MG_HOOK_ATTACHED && s->hook[i].anchor[2] < top.point[2] + 1.5f) mg_let_go(&s->hook[i], MG_RELEASE_PASSED, 0.0f);
+    s->vel[2] = fmaxf(s->vel[2], sqrtf(2.0f * p->gravity * (height + 0.25f)));
+    s->on_ground = 0;
+    s->ground_lock = 0.1f;
+    s->ledge_wait = 0.4f;
+}
+
 static void mg_step_ground(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float h_sec) {
     float wish[3], amount, body[3], flat[3], speed;
     mg_wish(in, wish, &amount);
@@ -1239,7 +1432,8 @@ static void mg_step_ground(const mg_params_t* p, const mg_input_t* in, mg_state_
     if (speed > 1.2f * p->run_speed || (in->crouch_held && speed > 3.0f)) {
         /* Without hooks to brake with, automatic flight stops on its feet: stick released or pulled back */
         const int stop = in->auto_hooks && (amount < 0.25f || mg_dot(wish, flat) < -0.3f * speed);
-        const float slower = fmaxf(0.0f, speed - p->slide_friction * (stop ? 3.5f : 1.0f) * h_sec);
+        const float hard = amount < 0.25f || mg_dot(wish, flat) < 0.3f * speed ? 1.0f + 1.5f * p->precision : 1.0f;
+        const float slower = fmaxf(0.0f, speed - p->slide_friction * (stop ? 3.5f : hard) * h_sec);
         s->phase = MG_SLIDE;
         if (amount > 0.1f) mg_turn(flat, wish, 90.0f * MG_DEG * amount * h_sec);
         mg_set(s->vel, flat[0] * slower / speed, flat[1] * slower / speed, 0.0f);
@@ -1285,6 +1479,13 @@ static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* 
         mg_add(acc, wish, hands * p->air_push * amount * mg_clamp((limit - along) / 4.0f, 0.0f, 1.0f));
     }
 
+    if (p->precision > 0.0f && !hooked && !s->gas_on && !in->crouch_held) { /* The stick places you: released it stops you, across it takes the rest of the old way out */
+        float brake[3];
+        mg_set(brake, s->vel[0], s->vel[1], 0.0f);
+        mg_add(brake, wish, -fmaxf(0.0f, mg_dot(brake, wish)) * mg_smooth(0.05f, 0.4f, amount));
+        speed = mg_unit(brake);
+        mg_add(acc, brake, -p->precision * 0.7f * p->air_push * mg_smooth(0.0f, 3.0f, speed));
+    }
     if (in->auto_hooks && !hooked) { /* Without hooks to let go of, the stick is the brake: released or pulled back */
         mg_set(flat, s->vel[0], s->vel[1], 0.0f);
         speed = mg_unit(flat);
@@ -1427,6 +1628,7 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
         }
         mg_steer_momentum(&in, &s, h_sec);
         mg_try_jump(&now, &in, &s);
+        mg_ledge(&now, &in, &s, h_sec);
         mg_gas(&now, &in, &s, acc, h_sec, k == 0);
         mg_body(&s, body);
         if (in.cable_blocking) {

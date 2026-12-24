@@ -53,6 +53,24 @@ A held button once hooked again a tenth of a second after its cable had ended, a
 
 The catch sets a goal and an angle; the turn then eases in and out like a damped spring. Turning a velocity cannot change its size, so chaining hooks cannot gain speed from it. The allowance is shared by both hooks and refills slowly: otherwise two hooks at once, or mashing, would turn on the spot. The goal is flattened along any wall ahead and never points away from the new cable, because either would only turn the speed into a hard pull. The cables and walls are solved after it, as always.
 
+## Precision
+
+Everything that makes Flow travel well gets in the way in a tight place: it looks for hooks far ahead, flies past them, and bends round walls you wanted to land on. **Precision** switches those habits. At 0, as in every preset but Nimble, none of it runs, and recorded flights are identical to the version before it.
+
+- **Aim** scores the spot under the crosshair, and of two alike the nearer. Hooks catch from 2.5 m away instead of 6.
+- **Stopping.** With no cable, letting go of the stick brakes in the air, and pushing across takes out the old direction. Fast landings stop sooner.
+- **Walls** in free flight are not bent around, so they can be kicked.
+- **Ledges.** Pressed toward a wall whose top is less than 1.9 m above the feet, a hop carries you up. Cables tend to end just under an edge, and without this you hang there.
+- **Climbing on a cable** past an edge does not count as having passed the hook.
+
+Automatic hooks work the other way round here. They predict where the flight would land, with the stick as it is, let go, or braking. If it lands, no hook fires and a flying one comes back. Only after three misses in a row does one fire, because a single look can miss the edge of a small platform. Two hooks in a row that get nowhere make it back out of the corner first.
+
+## The obstacle course
+
+The rules live in the core, next to the boxes, so the tests and the sandbox share them. In the sandbox the course is a third physics body. A mesh rounds its corners to its own size, so adding boxes to the town would have moved the town a little and changed every recorded flight there.
+
+The scripted player also runs in the sandbox, against the real character shape. That found faults the simple test world did not, such as hanging under a ledge and beams in the line of flight.
+
 ## Walls and ground
 
 A few rays look ahead along the flight. **Wall and ground help** turns the speed along a surface before it is reached, or up a wall that is met head on, without changing the speed. It never turns it downward.

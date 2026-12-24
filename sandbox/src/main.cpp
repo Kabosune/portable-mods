@@ -1325,6 +1325,16 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 97: return st.app.gear.first_person ? 1.0f : 0.0f;
     case 98: return st.app.gear.auto_hooks ? 1.0f : 0.0f;
     case 99: return st.app.gear.state.pos[2];
+    case 100: return st.app.gear.course ? 1.0f : 0.0f;
+    case 101: return static_cast<float>(st.app.gear.run.at);
+    case 102: return static_cast<float>(st.app.gear.run.falls);
+    case 103: return st.app.gear.run.time;
+    case 104: return static_cast<float>(st.app.gear.preset);
+    case 105: return st.app.gear.state.vel[0];
+    case 106: return st.app.gear.state.vel[1];
+    case 107: return st.app.gear.state.vel[2];
+    case 108: return st.app.gear.state.wall_near > 0.0f ? std::atan2(st.app.gear.state.wall_normal[1], st.app.gear.state.wall_normal[0]) : -10.0f;
+    case 109: return st.app.gear.on_floor ? 1.0f : 0.0f;
     default: return 0.0f;
     }
 }
@@ -1672,8 +1682,8 @@ int main(int argc, char** argv) {
         rs_preset_id_t id = app.rope.preset;
         if (rs_preset_from_name(cli.rope_preset.c_str(), &id)) app.rope.set_preset(id);
     }
-    if (cli.mode == "gear") {
-        app.toggle_gear_mode();
+    if (cli.mode == "gear" || cli.mode == "gear-course") {
+        app.open_gear(cli.mode == "gear-course");
         app.gear.autopilot = cli.gear_bot;
         mg_preset_id_t id = app.gear.preset;
         if (mg_preset_from_name(cli.gear_preset.c_str(), &id)) app.gear.set_preset(id);

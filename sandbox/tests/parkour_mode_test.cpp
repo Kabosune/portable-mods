@@ -739,6 +739,29 @@ void test_long_run(SandboxApp& a) {
     CHECK(a.player_char.on_ground, "the gym is solid again");
 }
 
+// The gear town and its obstacle course are bodies of their own, inside the 4 km a run can use: all must go and come back
+void test_beside_gear(SandboxApp& a) {
+    const auto floor_at = [&](Vec3 p) { return a.physics.raycast_world(p + Vec3{0.0f, 0.0f, 0.5f}, {0.0f, 0.0f, -1.0f}, 2.0f).hit; };
+    const Vec3 hub = GymMap::get_teleport(TeleportId::HubSpawn).position;
+    const auto solid = [&] { return floor_at(hub) + 10 * floor_at(kGearSpawn) + 100 * floor_at(kGearCourse); };
+    a.teleport(TeleportId::HubSpawn);
+    CHECK(solid() == 111, "gym, gear town and gear course are solid");
+    a.open_gear(true);
+    run(a, InputFrame{}, 0.3f);
+    a.enter_parkour();
+    CHECK(a.parkour.active && !a.gear.active && !floor_at(kGearSpawn) && !floor_at(kGearCourse), "parkour takes the gear town and course out of the world");
+    a.ui_open = false; // The parkour menu, which pauses the gear too
+    a.open_gear(true);
+    run(a, InputFrame{}, 0.3f);
+    CHECK(!a.parkour.active && a.gear.active && solid() == 111 && a.parkour.pieces.empty(), "back on the gear course everything is solid again");
+    CHECK(length(a.gear.feet - kGearCourse) < 0.5f && a.gear.on_floor, "standing on its start");
+    a.enter_parkour();
+    a.leave_parkour();
+    CHECK(solid() == 111, "and after leaving parkour too");
+    a.gear.course = false;
+    a.teleport(TeleportId::HubSpawn);
+}
+
 } // namespace
 
 int main() {
@@ -761,6 +784,7 @@ int main() {
     test_beside_rope_swing(app);
     test_grapple_targets(app);
     test_long_run(app);
+    test_beside_gear(app);
     app.shutdown();
     std::printf("\n=== Parkour Mode: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

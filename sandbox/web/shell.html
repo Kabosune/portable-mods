@@ -1170,12 +1170,12 @@
       };
 
       let totalDeps = 0;
-      // ?mode=parkour (or rope, gear, pogo, tower, crown, prism) starts in that mode
+      // ?mode=parkour (or rope, gear, gear-course, pogo, tower, crown, prism) starts in that mode
       const linkMode = (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase();
 
       window.Module = {
         canvas: canvas,
-        arguments: /^(parkour|rope|gear|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode] : [],
+        arguments: /^(parkour|rope|gear|gear-course|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode] : [],
         print: function (text) { console.log(text); },
         printErr: function (text) {
           if (typeof text === 'string' && /^\[(sandbox|input)\]/.test(text) && !/error|fail|abort/i.test(text)) {

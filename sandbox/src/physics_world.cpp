@@ -110,7 +110,7 @@ struct PhysicsWorld::Impl {
     std::unique_ptr<JPH::JobSystem>             job_system;
     std::unique_ptr<JPH::PhysicsSystem>         physics_system;
     JPH::BodyID                                 gym_body_id;
-    JPH::BodyID                                 second_body_id;
+    JPH::BodyID                                 second_body_id, third_body_id;
 
     JPH::RefConst<JPH::Shape>                   stand_shape;
     JPH::RefConst<JPH::Shape>                   crouch_shape;
@@ -122,7 +122,7 @@ struct PhysicsWorld::Impl {
 PhysicsWorld::PhysicsWorld() : impl_(std::make_unique<Impl>()) {}
 PhysicsWorld::~PhysicsWorld() { shutdown(); }
 
-bool PhysicsWorld::init(const MeshData& gym_mesh, Vec3 spawn_feet_pos, size_t second_body_index) {
+bool PhysicsWorld::init(const MeshData& gym_mesh, Vec3 spawn_feet_pos, size_t second_body_index, size_t third_body_index) {
     shutdown();
     ensure_jolt_initialized();
 
@@ -144,7 +144,7 @@ bool PhysicsWorld::init(const MeshData& gym_mesh, Vec3 spawn_feet_pos, size_t se
     // Build Jolt static MeshShape from exact Testing Gym triangles (Z-up -> Jolt Y-up, det = +1)
     // Everything from second_body_index on is a body of its own: a mesh rounds its vertices to its own bounds, so a far
     // map added to the first one would shift every ray and contact in it.
-    const size_t split = std::min(second_body_index, gym_mesh.indices.size());
+    const size_t split = std::min(second_body_index, gym_mesh.indices.size()), split2 = std::min(third_body_index, gym_mesh.indices.size());
     auto add_static_mesh = [&](size_t first, size_t last, JPH::BodyID& out_id) {
         uint32_t lo = UINT32_MAX, hi = 0;
         for (size_t i = first; i < last; ++i) {
@@ -183,7 +183,8 @@ bool PhysicsWorld::init(const MeshData& gym_mesh, Vec3 spawn_feet_pos, size_t se
         return true;
     };
     if (!add_static_mesh(0, split, impl_->gym_body_id)) return false;
-    if (split < gym_mesh.indices.size() && !add_static_mesh(split, gym_mesh.indices.size(), impl_->second_body_id)) return false;
+    if (split < split2 && !add_static_mesh(split, split2, impl_->second_body_id)) return false;
+    if (split2 < gym_mesh.indices.size() && !add_static_mesh(split2, gym_mesh.indices.size(), impl_->third_body_id)) return false;
     impl_->physics_system->OptimizeBroadPhase();
 
     // Standing and crouching capsules whose local origin is at the player's feet (y = 0)
@@ -235,7 +236,7 @@ void PhysicsWorld::shutdown() {
         impl_->character = nullptr;
         impl_->stand_shape = nullptr;
         impl_->crouch_shape = nullptr;
-        for (JPH::BodyID* id : {&impl_->gym_body_id, &impl_->second_body_id}) {
+        for (JPH::BodyID* id : {&impl_->gym_body_id, &impl_->second_body_id, &impl_->third_body_id}) {
             if (!impl_->physics_system || id->IsInvalid()) continue;
             JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
             if (body_if.IsAdded(*id)) body_if.RemoveBody(*id);
@@ -649,7 +650,7 @@ void PhysicsWorld::set_gym_solid(bool solid) {
     if (!impl_->initialized) return;
     JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
     bool changed = false;
-    for (const JPH::BodyID& id : {impl_->gym_body_id, impl_->second_body_id}) {
+    for (const JPH::BodyID& id : {impl_->gym_body_id, impl_->second_body_id, impl_->third_body_id}) {
         if (id.IsInvalid() || body_if.IsAdded(id) == solid) continue;
         if (solid) body_if.AddBody(id, JPH::EActivation::DontActivate);
         else       body_if.RemoveBody(id);

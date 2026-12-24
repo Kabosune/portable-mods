@@ -74,7 +74,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
 
     // Initialize Jolt Physics world from unified gym mesh
     const TeleportPoint spawn = GymMap::get_teleport(TeleportId::HubSpawn);
-    if (!physics.init(gym.static_mesh, spawn.position, gym.gear_town_index)) {
+    if (!physics.init(gym.static_mesh, spawn.position, gym.gear_town_index, gym.gear_course_index)) {
         return false;
     }
     teleport(TeleportId::HubSpawn);
@@ -135,7 +135,7 @@ bool SandboxApp::init_headless() {
     range_boxes.reserve(256);
 
     const TeleportPoint spawn = GymMap::get_teleport(TeleportId::HubSpawn);
-    if (!physics.init(gym.static_mesh, spawn.position, gym.gear_town_index)) {
+    if (!physics.init(gym.static_mesh, spawn.position, gym.gear_town_index, gym.gear_course_index)) {
         return false;
     }
     teleport(TeleportId::HubSpawn);
@@ -773,6 +773,12 @@ void SandboxApp::set_drone_spawn_at_player() {
     fpv.reset_drone();
 }
 
+void SandboxApp::open_gear(bool course) {
+    gear.course = course;
+    if (gear.active) reset_player();
+    else toggle_gear_mode();
+}
+
 void SandboxApp::toggle_gear_mode() {
     if (!gear.active) {
         leave_parkour();
@@ -1107,6 +1113,8 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gear_auto_look  = gear.auto_look;
     s.gear_hook_steer = gear.hook_steer;
     s.gear_cables_pass = gear.cables_pass;
+    s.gear_course_best[0] = gear.course_best[0];
+    s.gear_course_best[1] = gear.course_best[1];
     s.gear_anim       = static_cast<int>(gear.style);
     s.gear_fx_camera  = gear.fx.camera_strength;
     s.gear_fx_wind    = gear.fx.wind_lines;
@@ -1364,6 +1372,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gear.auto_look    = s.gear_auto_look;
     gear.hook_steer   = s.gear_hook_steer;
     gear.cables_pass  = s.gear_cables_pass;
+    gear.course_best[0] = s.gear_course_best[0];
+    gear.course_best[1] = s.gear_course_best[1];
     gear.style              = static_cast<ga_style_t>(std::clamp(s.gear_anim, 0, 2));
     gear.fx.camera_strength = s.gear_fx_camera;
     gear.fx.wind_lines      = s.gear_fx_wind;

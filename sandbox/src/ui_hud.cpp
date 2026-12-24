@@ -1097,6 +1097,16 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         dl->AddRectFilled(ImVec2(x - 6.0f, y - 2.0f), ImVec2(x + size.x + 6.0f, y + size.y + 2.0f), IM_COL32(28, 120, 92, 235), 4.0f);
         dl->AddText(ImVec2(x, y), IM_COL32_WHITE, tag);
     }
+    if (gear.course) {
+        const pc_run_t& run = gear.run;
+        const int n = run.at == PC_SPOTS - 1
+                          ? std::snprintf(buf, sizeof(buf), "Finished  %.1f s   falls %d", run.time, run.falls)
+                          : std::snprintf(buf, sizeof(buf), "%d/%d  Next: %s   %.1f s   falls %d", run.at + 1, PC_SPOTS - 1, pc_spots[run.at + 1].name, run.time, run.falls);
+        const float best = gear.course_best[gear.run_auto || gear.auto_hooks];
+        if (best > 0.0f) std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), gear.auto_hooks || gear.run_auto ? "   best with auto %.1f s" : "   best %.1f s", best); // The rest of buf is large enough
+        y += lh + 4.0f;
+        centered(buf, y, IM_COL32(255, 236, 160, 255));
+    }
     if (app.touch_controls_enabled && gear.caught < 4) {
         centered(gear.auto_hooks ? "Steer and tap Jump: the hooks do the rest. Look up to climb, hold Gas to boost."
                  : gear.touch_easy ? "Tap a hook to hold on, tap again to let go. Drag to look, hold Gas to boost."
@@ -4390,6 +4400,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 if (ImGui::Button("Restart (R)##gear")) app.reset_player();
             }
+            if (ImGui::Button(gear.course ? "Go to the town##gear" : "Go to the obstacle course##gear")) {
+                app.open_gear(!gear.course);
+                app.ui_open = false;
+            }
+            ImGui::SameLine();
+            draw_help_marker("A small course for tight flying: eight platforms in order, with a clock. After a fall you go on from the last one you stood on. The Nimble preset is made for it.");
             ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, F or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. Let go to fly on with the speed you have, and press again for the next hook.");
             ImGui::Checkbox("Automatic hooks (G, D-pad Right)##gear", &gear.auto_hooks);
             ImGui::SameLine();
@@ -4406,7 +4422,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SameLine();
             draw_help_marker("Each hook that catches bends your flight toward where you look and steer. It turns your speed and never adds any. Works with every preset. 0 is off.");
             if (ImGui::BeginCombo("Preset##gear", mg_preset_name(gear.preset))) {
-                for (const mg_preset_id_t id : {MG_PRESET_FLOW, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM, MG_PRESET_CUSTOM}) {
+                for (const mg_preset_id_t id : {MG_PRESET_FLOW, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM, MG_PRESET_CUSTOM}) {
                     if (ImGui::Selectable(mg_preset_name(id), gear.preset == id)) gear.set_preset(id);
                 }
                 ImGui::EndCombo();

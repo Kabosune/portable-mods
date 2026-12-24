@@ -428,6 +428,7 @@ struct SandboxApp {
     void place_player(Vec3 feet, float yaw, float pitch);
     void toggle_rope_mode();
     void toggle_gear_mode();
+    void open_gear(bool course); // Into the mode, in the town or at the start of its obstacle course
     void toggle_csv_logging(bool enable);
     void set_audio_paused(bool paused);
     void resume_audio_on_gesture();

@@ -31,8 +31,9 @@ typedef enum mg_preset_id {
     MG_PRESET_HEAVY  = 1, /* Physical: cables hold until you let go, gas runs out, walls hurt */
     MG_PRESET_STORM  = 2, /* Very fast */
     MG_PRESET_CUSTOM = 3, /* Starts from Flow; the host keeps the player's values */
-    MG_PRESET_GLIDE  = 4, /* The first Flow: light, even and steered by the stick. Last, so saved numbers keep their meaning */
-    MG_PRESET_COUNT  = 5
+    MG_PRESET_GLIDE  = 4, /* The first Flow: light, even and steered by the stick. The later ones come last, so saved numbers keep their meaning */
+    MG_PRESET_NIMBLE = 5, /* Short, exact hooks and strong brakes, for tight courses on foot and in the air */
+    MG_PRESET_COUNT  = 6
 } mg_preset_id_t;
 
 typedef enum mg_hook_mode {
@@ -81,6 +82,7 @@ typedef struct mg_params {
     float wall_help;       /* 0..1: how much flight bends along a wall or the ground instead of hitting it */
     float slide_friction;  /* m/s^2 lost while sliding after a fast landing */
     float camera_help;     /* 0..1: how strongly the camera drifts toward the travel direction */
+    float precision;       /* 0..1: near anchors and the spot aimed at, shorter cables, brakes in the air and after landing. Automatic hooks place instead of travel */
 } mg_params_t;
 
 typedef enum mg_setting_kind  { MG_SETTING_FLOAT = 0, MG_SETTING_TOGGLE = 1, MG_SETTING_CHOICE = 2 } mg_setting_kind_t;
@@ -232,6 +234,9 @@ typedef struct mg_state {
     int   ready, on_ground, both_was, both_on, auto_was, auto_side, auto_started, auto_glide, auto_hooked;
     float auto_idle, auto_wait, auto_air, auto_pull, auto_probe, auto_turn, auto_detour, auto_lost, auto_yaw, auto_free, auto_wall;
     float steer_dir[3], steer_left, steer_rate, steer_used; /* hook_steer: goal, turn still to come (rad), its speed (rad/s), allowance spent (rad) */
+    float foot_z, close_wait, close_probe, ledge_wait; /* Automatic hooks with precision: height last stood on, s until the next hook may come */
+    int   close_lands, close_short, close_tries; /* Hooks in a row that got it nowhere */
+    float close_best[3];             /* Where it was at the last one that did */
     float pressed; /* s held against a building by a cable that goes through it */
     int   slipping;
     float slip[3], slip_wall[3], slip_time; /* The way along it, the wall, s in this part of the way */
