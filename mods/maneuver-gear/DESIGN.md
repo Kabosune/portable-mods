@@ -53,6 +53,20 @@ A held button once hooked again a tenth of a second after its cable had ended, a
 
 The catch sets a goal and an angle; the turn then eases in and out like a damped spring. Turning a velocity cannot change its size, so chaining hooks cannot gain speed from it. The allowance is shared by both hooks and refills slowly: otherwise two hooks at once, or mashing, would turn on the spot. The goal is flattened along any wall ahead and never points away from the new cable, because either would only turn the speed into a hard pull. The cables and walls are solved after it, as always.
 
+## Two hooks, two places
+
+Each side used to search from the crosshair outward and prefer a spot only a few degrees to its side, without knowing about the other. On one wall both often took nearly the same place, and with Nimble's exact aim they always did.
+
+- **The two are chosen together.** Every place both searches find is kept, and the best pair wins that is at least **Hook spread** apart and has the left one on the left. If there is none, 60% of the angle will do. Height counts half, because two hooks above each other look and pull like one.
+- **Hooks already out are left alone.** The other hook looks for the best place far enough from that anchor, first on its own side.
+- **No second place, no second hook.** Doubling up would only add pull. A button that is held waits instead, so the press is not lost.
+- **Steady marks.** Places already shown are favoured and may come a little closer than new ones, so turning the camera does not make them flicker.
+- **Leaning.** On two cables the stick shifts the pull from one to the other without making it stronger.
+- **No extra speed.** Hooks far apart waste less of the pull, so two cables reel to 97.5% of the reel speed.
+- **Crossed cables.** When a flight carries the left hook over to the right while both are ahead, the nearer one lets go; it was nearly used up.
+
+At 0 none of this runs, and recorded flights are bit-identical to the version before it.
+
 ## Precision
 
 Everything that makes Flow travel well gets in the way in a tight place: it looks for hooks far ahead, flies past them, and bends round walls you wanted to land on. **Precision** switches those habits. At 0, as in every preset but Nimble, none of it runs, and recorded flights are identical to the version before it.

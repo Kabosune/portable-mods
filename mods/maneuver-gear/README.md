@@ -36,7 +36,17 @@ Run the [sandbox](../../sandbox/README.md) and press `M`, or start it with `--mo
 
 **One press, one hook.** After a cable has ended, for whatever reason, that hook stays in until you press again. A button held with nothing in reach waits for the first spot; a tap into nothing is over. **Re-hook while held**, off by default, makes a held button hook the next spot by itself.
 
-The hook buttons mix freely: a hook stays out while its own button or the one for both holds it. If only one side has something in reach, Both fires that one.
+The hook buttons mix freely: a hook stays out while its own button or the one for both holds it.
+
+**Two hooks, two places.** The left hook looks to the left of your aim and the right one to the right. Aim at one wall and you get two places on it; aim down a street and you get one on each side.
+
+- **One hook already out:** the other looks away from it, on its own side first.
+- **Only one place,** such as a thin post: Both fires one hook. If you press the second hook yourself, it clicks and the screen says so. Keep the button down and it fires as soon as there is a place of its own.
+- **Between two hooks** you fly through the middle. Push the stick to a side and that cable pulls harder, or let one go to swing round the other. If the cables would cross, the nearer one lets go.
+- **The marks** show the places before you fire: blue for left, orange for right, white when there is only one.
+- **Nimble,** or any preset with aim assist below 0.3: one hook alone goes where the crosshair is, shown by a small white mark. Two at once go to either side of it.
+
+**Hook spread** sets how far apart they look. At 0 each hook looks for itself, as in earlier versions.
 
 Gas pushes where you steer. Looking far up or down tilts it; around the usual view it pushes level.
 
@@ -71,42 +81,42 @@ What a pull does, in every preset but Glide and Nimble:
 - Gas is for corrections: half a second of it, in small bursts.
 - It is slow over open ground, and in the wide streets of the town few places are in reach.
 
-Settings saved by an older version as **Custom** keep flying as they did.
+Settings saved by an older version as **Custom** keep flying as they did, except that their two hooks now look for two places. Set **Hook spread** to 0 to undo that.
 
 Scripted players flying the practice town for 60 s at 60 fps. Those that never press twice need re-hook; "presses again" takes 0.2 s to do so:
 
 | Preset | Player | To 30 m/s | Average | Peak | Under 12 m/s | On foot | Crashes |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Flow | Holds both, reels, re-hook on | 0.4 s | 44 m/s | 52 m/s | 1% | 0% | 0 |
-| Flow | Left, right, left | 0.4 s | 44 m/s | 51 m/s | 0% | 0% | 0 |
+| Flow | Holds both, reels, re-hook on | 0.4 s | 45 m/s | 52 m/s | 0% | 0% | 0 |
+| Flow | Left, right, left | 0.5 s | 44 m/s | 52 m/s | 0% | 0% | 0 |
 | Flow | One hook, re-hook on | 0.4 s | 43 m/s | 52 m/s | 0% | 0% | 0 |
-| Flow | Both and gas, re-hook on | 0.4 s | 46 m/s | 54 m/s | 0% | 0% | 0 |
-| Flow | No reel, no gas | 1.9 s | 20 m/s | 54 m/s | 40% | 42% | 0 |
-| Flow | Presses both again | 0.6 s | 45 m/s | 53 m/s | 0% | 0% | 0 |
-| Flow | Plays well | 0.5 s | 46 m/s | 55 m/s | 0% | 0% | 0 |
-| Flow | Rides in, flies on | 0.7 s | 41 m/s | 51 m/s | 1% | 0% | 0 |
-| Flow | Automatic | 0.7 s | 42 m/s | 50 m/s | 0% | 0% | 0 |
-| Flow | Automatic and gas | 0.8 s | 45 m/s | 50 m/s | 0% | 0% | 0 |
-| Heavy | Holds both, reels, re-hook on | 0.9 s | 27 m/s | 46 m/s | 5% | 0% | 0 |
-| Heavy | Left, right, left | 1.1 s | 29 m/s | 52 m/s | 2% | 3% | 0 |
-| Heavy | One hook, re-hook on | 1.2 s | 24 m/s | 50 m/s | 19% | 1% | 0 |
-| Heavy | Both and gas, re-hook on | 0.9 s | 30 m/s | 46 m/s | 5% | 0% | 0 |
-| Heavy | No reel, no gas | 1.7 s | 11 m/s | 39 m/s | 84% | 87% | 0 |
-| Heavy | Presses both again | 1.1 s | 27 m/s | 44 m/s | 9% | 0% | 0 |
-| Heavy | Plays well | 1.1 s | 33 m/s | 48 m/s | 3% | 1% | 0 |
-| Heavy | Rides in, flies on | 1.3 s | 27 m/s | 47 m/s | 8% | 0% | 0 |
-| Heavy | Automatic | 1.0 s | 31 m/s | 45 m/s | 0% | 0% | 0 |
-| Heavy | Automatic and gas | 1.0 s | 35 m/s | 46 m/s | 0% | 1% | 0 |
-| Storm | Holds both, reels, re-hook on | 0.3 s | 75 m/s | 83 m/s | 0% | 0% | 0 |
-| Storm | Left, right, left | 0.3 s | 72 m/s | 82 m/s | 0% | 0% | 0 |
-| Storm | One hook, re-hook on | 0.3 s | 68 m/s | 83 m/s | 0% | 0% | 0 |
-| Storm | Both and gas, re-hook on | 0.2 s | 76 m/s | 83 m/s | 0% | 0% | 0 |
-| Storm | No reel, no gas | 1.7 s | 33 m/s | 55 m/s | 3% | 1% | 0 |
-| Storm | Presses both again | 0.5 s | 74 m/s | 83 m/s | 0% | 0% | 0 |
-| Storm | Plays well | 0.3 s | 75 m/s | 89 m/s | 0% | 0% | 0 |
-| Storm | Rides in, flies on | 0.5 s | 72 m/s | 82 m/s | 0% | 0% | 0 |
-| Storm | Automatic | 0.6 s | 70 m/s | 81 m/s | 0% | 0% | 0 |
-| Storm | Automatic and gas | 0.7 s | 75 m/s | 82 m/s | 0% | 0% | 0 |
+| Flow | Both and gas, re-hook on | 0.4 s | 45 m/s | 53 m/s | 0% | 0% | 0 |
+| Flow | No reel, no gas | 1.9 s | 26 m/s | 50 m/s | 14% | 1% | 0 |
+| Flow | Presses both again | 0.6 s | 45 m/s | 52 m/s | 0% | 0% | 0 |
+| Flow | Plays well | 0.5 s | 46 m/s | 53 m/s | 0% | 0% | 0 |
+| Flow | Rides in, flies on | 0.7 s | 40 m/s | 51 m/s | 1% | 0% | 0 |
+| Flow | Automatic | 0.7 s | 42 m/s | 51 m/s | 0% | 0% | 0 |
+| Flow | Automatic and gas | 0.8 s | 46 m/s | 50 m/s | 0% | 0% | 0 |
+| Heavy | Holds both, reels, re-hook on | 1.0 s | 23 m/s | 49 m/s | 18% | 0% | 0 |
+| Heavy | Left, right, left | 1.1 s | 28 m/s | 48 m/s | 3% | 2% | 0 |
+| Heavy | One hook, re-hook on | 1.2 s | 22 m/s | 50 m/s | 19% | 1% | 0 |
+| Heavy | Both and gas, re-hook on | 1.0 s | 24 m/s | 50 m/s | 20% | 0% | 0 |
+| Heavy | No reel, no gas | 1.7 s | 8 m/s | 39 m/s | 81% | 82% | 1 |
+| Heavy | Presses both again | 1.2 s | 25 m/s | 46 m/s | 12% | 0% | 0 |
+| Heavy | Plays well | 1.1 s | 31 m/s | 47 m/s | 6% | 0% | 0 |
+| Heavy | Rides in, flies on | 1.3 s | 22 m/s | 45 m/s | 20% | 1% | 0 |
+| Heavy | Automatic | 1.0 s | 32 m/s | 45 m/s | 0% | 1% | 0 |
+| Heavy | Automatic and gas | 1.0 s | 34 m/s | 46 m/s | 0% | 1% | 0 |
+| Storm | Holds both, reels, re-hook on | 0.3 s | 76 m/s | 82 m/s | 0% | 0% | 0 |
+| Storm | Left, right, left | 0.3 s | 73 m/s | 83 m/s | 0% | 0% | 0 |
+| Storm | One hook, re-hook on | 0.3 s | 71 m/s | 81 m/s | 0% | 0% | 0 |
+| Storm | Both and gas, re-hook on | 0.2 s | 75 m/s | 82 m/s | 0% | 0% | 0 |
+| Storm | No reel, no gas | 1.7 s | 21 m/s | 61 m/s | 36% | 1% | 0 |
+| Storm | Presses both again | 0.5 s | 74 m/s | 82 m/s | 0% | 0% | 0 |
+| Storm | Plays well | 0.3 s | 75 m/s | 87 m/s | 0% | 0% | 0 |
+| Storm | Rides in, flies on | 0.5 s | 71 m/s | 81 m/s | 0% | 0% | 0 |
+| Storm | Automatic | 0.6 s | 69 m/s | 80 m/s | 0% | 0% | 0 |
+| Storm | Automatic and gas | 0.7 s | 74 m/s | 81 m/s | 0% | 0% | 0 |
 
 ## Obstacle course
 
@@ -132,11 +142,11 @@ A scripted player with a reaction time of 0.12 s and an unsteady aim, at 30, 60 
 | Obstacle course, 30 runs each | Preset | Finished within 90 s | Time | Falls per run | Off the middle | Slides on | Past the corner |
 |---|---|---|---|---|---|---|---|
 | By hand | Nimble | 30 of 30 | 22.6 s | 0.0 | 0.28 m | 0.22 m | 1.4 m |
-| By hand | Flow | 0 of 30 | 89.5 s | 20.2 | 0.36 m | 0.57 m | 11.8 m |
+| By hand | Flow | 0 of 30 | 89.5 s | 22.7 | 0.24 m | 0.58 m | 12.2 m |
 | By hand, other line | Nimble | 30 of 30 | 20.3 s | 0.0 | 0.24 m | 0.43 m | 1.3 m |
-| By hand, other line | Flow | 4 of 30 | 83.9 s | 21.3 | 0.08 m | 0.62 m | 22.7 m |
-| Automatic | Nimble | 30 of 30 | 23.9 s | 1.0 | 0.28 m | 0.36 m | 1.3 m |
-| Automatic | Flow | 6 of 30 | 83.4 s | 16.4 | 0.48 m | 0.24 m | 2.9 m |
+| By hand, other line | Flow | 1 of 30 | 88.1 s | 26.2 | 0.06 m | 0.58 m | 31.1 m |
+| Automatic | Nimble | 30 of 30 | 22.9 s | 0.8 | 0.28 m | 0.36 m | 1.3 m |
+| Automatic | Flow | 12 of 30 | 79.5 s | 12.3 | 0.65 m | 0.32 m | 3.5 m |
 
 ## Automatic hooks
 
@@ -155,38 +165,41 @@ The same course with the camera held up or down:
 
 | Preset | Looking | Average height | Average speed | Under 12 m/s |
 | :--- | :--- | ---: | ---: | ---: |
-| Flow | 35 degrees down | 9 m | 42 m/s | 3% |
-| Flow | 20 degrees down | 36 m | 44 m/s | 0% |
-| Flow | level | 56 m | 42 m/s | 0% |
-| Flow | 20 degrees up | 72 m | 41 m/s | 0% |
-| Flow | 35 degrees up | 73 m | 40 m/s | 0% |
-| Heavy | 35 degrees down | 2 m | 30 m/s | 2% |
-| Heavy | 20 degrees down | 4 m | 31 m/s | 2% |
-| Heavy | level | 10 m | 31 m/s | 0% |
-| Heavy | 20 degrees up | 26 m | 32 m/s | 0% |
-| Heavy | 35 degrees up | 45 m | 28 m/s | 2% |
-| Storm | 35 degrees down | 51 m | 59 m/s | 0% |
-| Storm | 20 degrees down | 63 m | 65 m/s | 0% |
-| Storm | level | 72 m | 70 m/s | 0% |
-| Storm | 20 degrees up | 81 m | 65 m/s | 0% |
-| Storm | 35 degrees up | 90 m | 58 m/s | 0% |
+| Flow | 35 degrees down | 5 m | 45 m/s | 2% |
+| Flow | 20 degrees down | 47 m | 42 m/s | 0% |
+| Flow | level | 54 m | 42 m/s | 0% |
+| Flow | 20 degrees up | 73 m | 43 m/s | 0% |
+| Flow | 35 degrees up | 70 m | 39 m/s | 0% |
+| Heavy | 35 degrees down | 2 m | 29 m/s | 4% |
+| Heavy | 20 degrees down | 4 m | 31 m/s | 1% |
+| Heavy | level | 9 m | 32 m/s | 0% |
+| Heavy | 20 degrees up | 25 m | 30 m/s | 0% |
+| Heavy | 35 degrees up | 47 m | 28 m/s | 4% |
+| Storm | 35 degrees down | 40 m | 62 m/s | 1% |
+| Storm | 20 degrees down | 67 m | 58 m/s | 0% |
+| Storm | level | 69 m | 69 m/s | 0% |
+| Storm | 20 degrees up | 77 m | 67 m/s | 0% |
+| Storm | 35 degrees up | 80 m | 62 m/s | 0% |
 
 Height is paid for with speed. The same moments of level flight, 3 s later:
 
 | Preset | Looking | Height | Forward speed | Speed |
 | :--- | :--- | ---: | ---: | ---: |
-| Flow | 35 degrees down | 44 m | 44.0 m/s | 46.8 m/s |
-| Flow | level | 67 m | 39.5 m/s | 42.0 m/s |
-| Flow | 35 degrees up | 75 m | 34.0 m/s | 38.5 m/s |
-| Flow | 3 s up, then 5 s down | 33 m | 39.9 m/s | 43.5 m/s |
-| Heavy | 35 degrees down | 1 m | 30.3 m/s | 31.1 m/s |
-| Heavy | level | 5 m | 30.0 m/s | 30.7 m/s |
-| Heavy | 35 degrees up | 20 m | 23.6 m/s | 26.7 m/s |
-| Heavy | 3 s up, then 5 s down | 2 m | 29.5 m/s | 30.6 m/s |
-| Storm | 35 degrees down | 51 m | 64.9 m/s | 69.5 m/s |
-| Storm | level | 71 m | 70.4 m/s | 73.3 m/s |
-| Storm | 35 degrees up | 91 m | 58.2 m/s | 63.6 m/s |
-| Storm | 3 s up, then 5 s down | 55 m | 58.8 m/s | 65.7 m/s |
+| Flow | 35 degrees down | 22 m | 45.9 m/s | 48.1 m/s |
+| Flow | level | 47 m | 43.6 m/s | 45.2 m/s |
+| Flow | 35 degrees up | 66 m | 34.9 m/s | 39.3 m/s |
+| Flow | 3 s up, then 5 s down | 29 m | 45.3 m/s | 47.6 m/s |
+| Flow | up and down once a second | 53 m | 38.4 m/s | 41.8 m/s |
+| Heavy | 35 degrees down | 1 m | 29.7 m/s | 30.4 m/s |
+| Heavy | level | 6 m | 30.2 m/s | 30.9 m/s |
+| Heavy | 35 degrees up | 19 m | 23.0 m/s | 26.4 m/s |
+| Heavy | 3 s up, then 5 s down | 2 m | 31.8 m/s | 32.5 m/s |
+| Heavy | up and down once a second | 9 m | 29.0 m/s | 29.9 m/s |
+| Storm | 35 degrees down | 56 m | 63.6 m/s | 67.6 m/s |
+| Storm | level | 75 m | 64.8 m/s | 68.0 m/s |
+| Storm | 35 degrees up | 81 m | 60.0 m/s | 63.0 m/s |
+| Storm | 3 s up, then 5 s down | 55 m | 56.5 m/s | 60.8 m/s |
+| Storm | up and down once a second | 73 m | 66.6 m/s | 69.3 m/s |
 
 ## Cables pass through buildings
 
@@ -221,6 +234,7 @@ A slider above the presets, 0 by default. Each hook that catches bends your flig
 | Gravity | 4–40 m/s² | 20 | 22 | 17 | 25 | 20 | Higher feels heavier, lower gives more hang time. |
 | Cable reach | 20–160 m | 95 | 34 | 80 | 70 | 120 | Farthest surface a hook can catch. |
 | Aim assist | 0–1 | 0.75 | 0.25 | 0.75 | 0.45 | 0.85 | 0 hooks exactly where you point. Higher searches more of each side for a good spot. |
+| Hook spread | 0–60 deg | 26 | 18 | 28 | 26 | 26 | How far apart the two hooks look for their places. In tight spots they may come closer, but never share one. 0: each hook looks for itself. |
 | Hook buttons | Hold / Press / Tap or hold | Hold | Hold | Hold | Hold | Hold | Hold: hooked while pressed. Press: again to let go. Tap or hold: a tap stays hooked, a longer press lets go with the button. |
 | Reel by itself | on / off | off | off | off | off | off | Cables reel in as soon as they catch, without the reel button. |
 

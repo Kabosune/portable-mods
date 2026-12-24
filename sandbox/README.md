@@ -174,7 +174,7 @@ Check it with `ctest -R rope_mode_test` in the build directory.
 
 Fly on two hooks with [`mods/maneuver-gear`](../mods/maneuver-gear/README.md). Press `M`, or hold `L3` and press D-pad Down. You start on a roof above a practice town of its own; leaving puts you back where you were.
 
-`LMB` or `Q` is the left hook, `RMB` or `E` the right one (`LT`, `RT`), and `F` or the middle mouse button (`Y`) fires both. `Space` (`RB`) reels in, and jumps when no hook is out. `Shift` (`LB`) is gas, `Ctrl` or `C` (`B`) lets cable out, dives and slides, `V` switches first person, `R` restarts. The blue and orange marks show where each hook would land. Presets, every setting, the animation style and the effects are in the **Maneuver Gear** tab and are saved.
+`LMB` or `Q` is the left hook, `RMB` or `E` the right one (`LT`, `RT`), and `F` or the middle mouse button (`Y`) fires both. `Space` (`RB`) reels in, and jumps when no hook is out. `Shift` (`LB`) is gas, `Ctrl` or `C` (`B`) lets cable out, dives and slides, `V` switches first person, `R` restarts. The blue and orange marks show where each hook would land, always two different places; a white mark means there is only one, or with Nimble where a single hook goes. **Hook spread** sets how far apart they look. Presets, every setting, the animation style and the effects are in the **Maneuver Gear** tab and are saved.
 
 On a phone, open the page with `?mode=gear` or tap Menu, then **Play Maneuver Gear**. Tap **Hook L**, **Hook R** or **Both** to hook, tap again to let go; cables reel in by themselves. A cable that has ended needs a new tap. Hold **Gas** to boost, and drag anywhere to look.
 
