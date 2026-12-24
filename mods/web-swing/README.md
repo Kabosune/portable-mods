@@ -11,6 +11,7 @@ This folder is **GPL-3.0-only** ([LICENSE](LICENSE)), unlike the MIT modules in 
 - A program that contains this module has to be offered as a whole under GPL-3.0, with its source, when you give it to others.
 - Do not copy code from here into the MIT modules.
 - The Testing Sandbox does not contain it.
+- One file goes the other way: the test page uses the sandbox's [`webhid_controller.js`](web/mit/webhid_controller.js) unchanged (`sandbox/web/webhid_controller.js`, blob `1e6f11050faa636d2f60e81a0f01a44c0a2833c0`). It stays under the MIT License, whose text is beside it in [web/mit/LICENSE](web/mit/LICENSE) and is published with the page. To update it, copy the sandbox's file again.
 
 ## What it covers
 
@@ -104,6 +105,8 @@ The flights are scripted ones at 30, 60 and 120 fps, plus random ones through fi
 
 **Layers and controller.** `anim/test_web_swing_anim.c`: usable numbers, no jumps at 30, 60 and 120 fps, bad delta times, hands towards the web, feet on the floor, changing the style in mid-air, bodies of 0.9 to 2.4 m. `fx/test_web_swing_fx.c`: webs, wall threads, dust, sounds. `web/test_pad.c`: dead zones, trigger, look speed at every frame rate, three button layouts, and a controller unplugged on a web.
 
+**Connecting.** `python web/test_pads.py <built page>` runs the page in Edge or Firefox with simulated controllers: USB and Bluetooth reports of the four PlayStation pads, the same pad through WebHID and the Gamepad API at once, refused permission, unplugging on a web, coming back. It needs Playwright and is not part of `run-tests.ps1`.
+
 **By hand, when re-syncing.** `anim/tools/bake.py --check` compares the clips with the original's, and `anim/tools/compare_player.py` runs the original's animation code next to this one.
 
 `test_web_swing 300 600` compares random flights 600 to 899, so a longer run can be split over several processes.
@@ -129,6 +132,15 @@ Serve the folder over HTTP to try it.
 | Swing camera | C or F7 | L + d-pad left |
 | Settings | Tab | Menu / Options / + |
 | Start again | R | View / Create / - |
+
+### Connecting a controller
+
+| Browser | DualSense, DualSense Edge, DualShock 4 | Any other controller |
+|---|---|---|
+| Chrome, Edge and other browsers with WebHID | Plug it in or pair it, click **Connect controller**, choose it in the browser's list. From then on it connects by itself, also after unplugging | Plug it in or pair it, press a button |
+| Firefox, Safari and others without WebHID | Plug it in or pair it, press a button | The same |
+
+A DualSense also works in Chrome and Edge without the click, through the Gamepad API. [`web/pads.js`](web/pads.js) picks the one source that counts: while a pad is connected through WebHID, its Gamepad API copy is ignored. Another controller takes over when it is used while the first one lies still. Unplugging lets go of the web. The button is also in the settings, and disconnects while a pad is connected.
 
 The settings start at Web Shooters' defaults and are kept in the browser. Look speed and reversed look are the page's own.
 
