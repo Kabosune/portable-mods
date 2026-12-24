@@ -43,6 +43,8 @@
     _sb_web_set_webhid_connected(on) { if (!on && !bridge.isConnected()) lost(); },
   });
 
+  let settled = 0; // no reconnecting before this time
+
   function lost() { // for one frame nothing is connected, so the web lets go
     if (!device) return;
     for (const p of gamepads()) if (same(p)) frozen.set(p.index, p.timestamp);
@@ -98,6 +100,8 @@
   }
   async function again(tries) { // without a click: at the start, and when an allowed pad is plugged in or comes back
     if (!wanted || busy || device) return;
+    const early = settled - performance.now();
+    if (early > 0) { setTimeout(() => again(tries), early + 1); return; }
     const [pad] = await allowed();
     if (!pad || !wanted || busy || device) return;
     if (!await open(pad) && tries > 1) setTimeout(() => again(tries - 1), 600); // the system may still be getting it ready
@@ -170,6 +174,7 @@
     if (supported) {
       hid.addEventListener('disconnect', (e) => {
         if (e.device !== device) return;
+        settled = performance.now() + 300; // webhid_controller.js is still closing it, and would close it again once it is back
         lost();
         note = 'Controller disconnected. It connects by itself when it is back.';
         changed();
