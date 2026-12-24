@@ -112,7 +112,8 @@ with crouch held slides at landing speed. Slide jumps keep their speed.
 
 ## Sandbox
 
-Choose **Titanfall 2** under **Tab > Quake Move > Preset**, or press **Pilot Course** / **Pilot Yard** in the Sandbox tab.
+This is the sandbox's default movement: a fresh start and **Reset All Defaults** both lead here, while a saved preset is
+kept. To come back from another preset, choose **Titanfall 2** under **Tab > Quake Move > Preset**, or press **Pilot Course** / **Pilot Yard** in the Sandbox tab.
 From the command line: `--teleport pilot`, `--teleport pilot_yard`, `--preset titanfall2`.
 
 | Action | Keyboard / mouse | Gamepad | Touch |

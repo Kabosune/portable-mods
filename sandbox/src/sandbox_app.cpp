@@ -52,7 +52,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     apex_traversal_cfg.enabled = false;
     apex_traversal.reset();
     apex_course.init(gym.apex_playground);
-    set_qm_preset(QM_PRESET_QUAKE_VQ3);
+    set_qm_preset(kSandboxDefaultQmPreset);
 
     // Initialize weighty-aim with sandbox right-stick deadzone defaults (0.03 inner, 0.98 outer)
     wa_player_init(&wa_player);
@@ -115,7 +115,7 @@ bool SandboxApp::init_headless() {
     apex_traversal_cfg.enabled = false;
     apex_traversal.reset();
     apex_course.init(gym.apex_playground);
-    set_qm_preset(QM_PRESET_QUAKE_VQ3);
+    set_qm_preset(kSandboxDefaultQmPreset);
 
     // Initialize weighty-aim & free-aim
     wa_player_init(&wa_player);

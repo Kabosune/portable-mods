@@ -345,6 +345,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     bool saw_gyro_mode = false;
     int  settings_rev = 1; // files written before settings_rev existed
     bool saw_phone_gyro = false;
+    bool saw_qm_preset = false;
+    bool saw_movement_hud = false;
 
     while (std::getline(iss, line)) {
         // Strip inline comments
@@ -446,7 +448,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "wa_flick_time")             { s.wa_flick_time = parse_float(val, s.wa_flick_time, 0.0f, 0.5f); parsed_keys++; }
         else if (key == "wa_flick_turn_smooth")      { s.wa_flick_turn_smooth = parse_float(val, s.wa_flick_turn_smooth, 0.0f, 0.5f); parsed_keys++; }
         else if (key == "wa_flick_snap")             { s.wa_flick_snap = parse_int(val, s.wa_flick_snap, 0, WA_FLICK_SNAP_COUNT - 1); parsed_keys++; }
-        else if (key == "qm_preset")                 { s.qm_preset = parse_int(val, s.qm_preset, 0, QM_PRESET_COUNT - 1); parsed_keys++; }
+        else if (key == "qm_preset")                 { s.qm_preset = parse_int(val, s.qm_preset, 0, QM_PRESET_COUNT - 1); saw_qm_preset = true; parsed_keys++; }
         else if (key == "tower_best") { s.tower_best = parse_float(val,0,0,86400); parsed_keys++; }
         else if (key == "pogo_preset")               { s.pogo_preset = parse_int(val, s.pogo_preset, 0, 1); parsed_keys++; }
         else if (key == "pogo_quirks")               { s.pogo_quirks = parse_int(val, s.pogo_quirks, 0, 255); parsed_keys++; }
@@ -513,7 +515,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "drill_seed")                { s.drill_seed = parse_int(val, s.drill_seed, 0, 999999); parsed_keys++; }
         else if (key == "drill_grid_alive")          { s.drill_grid_alive = parse_int(val, s.drill_grid_alive, 1, 5); parsed_keys++; }
         else if (key == "drill_duration_s")          { s.drill_duration_s = parse_float(val, s.drill_duration_s, 5.0f, 120.0f); parsed_keys++; }
-        else if (key == "apex_hud_enabled")          { s.apex_hud_enabled = parse_bool(val, s.apex_hud_enabled); parsed_keys++; }
+        else if (key == "apex_hud_enabled")          { s.apex_hud_enabled = parse_bool(val, s.apex_hud_enabled); saw_movement_hud = true; parsed_keys++; }
         else if (key == "apex_practice_mode")        { s.apex_practice_mode = parse_bool(val, s.apex_practice_mode); parsed_keys++; }
         else if (key == "apex_slowmo_scale")         { s.apex_slowmo_scale = parse_float(val, s.apex_slowmo_scale, 0.10f, 1.0f); parsed_keys++; }
         else if (key == "apex_traversal_enabled")    { s.apex_traversal_enabled = parse_bool(val, s.apex_traversal_enabled); parsed_keys++; }
@@ -627,6 +629,12 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a
     // non-Off mode keeps phone gyro on. (An ini that saved Off keeps everything off.)
     if (saw_gyro_mode && !saw_phone_gyro && s.wa_gyro_mode != static_cast<int>(WA_GYRO_OFF)) s.phone_gyro_enabled = true;
+
+    // A file from before the movement HUD existed keeps its own preset, so it must not pick up the HUD that
+    // comes with the default preset.
+    if (saw_qm_preset && !saw_movement_hud) {
+        s.apex_hud_enabled = s.qm_preset == QM_PRESET_APEX_LEGENDS || s.qm_preset == QM_PRESET_TITANFALL2;
+    }
 
     out = s;
     return parsed_keys > 0;
