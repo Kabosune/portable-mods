@@ -1090,6 +1090,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gear_auto       = gear.auto_hooks;
     s.gear_auto_look  = gear.auto_look;
     s.gear_hook_steer = gear.hook_steer;
+    s.gear_cables_pass = gear.cables_pass;
     s.gear_anim       = static_cast<int>(gear.style);
     s.gear_fx_camera  = gear.fx.camera_strength;
     s.gear_fx_wind    = gear.fx.wind_lines;
@@ -1339,6 +1340,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gear.auto_hooks   = s.gear_auto;
     gear.auto_look    = s.gear_auto_look;
     gear.hook_steer   = s.gear_hook_steer;
+    gear.cables_pass  = s.gear_cables_pass;
     gear.style              = static_cast<ga_style_t>(std::clamp(s.gear_anim, 0, 2));
     gear.fx.camera_strength = s.gear_fx_camera;
     gear.fx.wind_lines      = s.gear_fx_wind;

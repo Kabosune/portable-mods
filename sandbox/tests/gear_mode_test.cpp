@@ -409,6 +409,8 @@ void test_settings(SandboxApp& app) {
     app.gear.auto_hooks = true;
     app.gear.auto_look = 0.35f;
     app.gear.hook_steer = 0.65f;
+    CHECK(app.gear.cables_pass, "cables pass through buildings by default");
+    app.gear.cables_pass = false;
     app.gear.style = GA_STYLE_CALM;
     app.gear.fx.show_smoke = false;
     app.gear.fx.wind_lines = 0.25f;
@@ -418,6 +420,8 @@ void test_settings(SandboxApp& app) {
     app.gear.set_preset(MG_PRESET_STORM);
     app.gear.show_markers = app.gear.touch_easy = true;
     CHECK(app.gear.auto_hooks && app.gear.hook_steer == 0.65f, "a preset leaves automatic hooks and hook steering alone");
+    CHECK(!app.gear.cables_pass, "and the choice about buildings");
+    app.gear.cables_pass = true;
     app.gear.hook_steer = 0.0f;
     app.gear.auto_hooks = false;
     app.gear.auto_look = 1.0f;
@@ -430,6 +434,7 @@ void test_settings(SandboxApp& app) {
     app.gear.auto_hooks = false;
     app.gear.auto_look = MG_AUTO_LOOK;
     CHECK(std::fabs(app.gear.hook_steer - 0.65f) < 0.001f, "so does hook steering");
+    CHECK(!app.gear.cables_pass, "so does the choice about buildings");
     app.gear.hook_steer = 0.0f;
     CHECK(app.gear.style == GA_STYLE_CALM && !app.gear.fx.show_smoke && near({app.gear.fx.wind_lines, app.gear.fx.sound.volume(), 0.0f}, {0.25f, 0.75f, 0.0f}, 0.01f), "so do the looks");
     app.gear.style = GA_STYLE_FULL;
@@ -444,11 +449,13 @@ void test_settings(SandboxApp& app) {
         {
             std::ifstream file(app.settings_path);
             for (std::string line; std::getline(file, line);)
-                if (line.rfind("gear_reel_bite", 0) && line.rfind("gear_reel_grip", 0) && line.rfind("gear_cable_steering", 0) && line.rfind("gear_long_pulls", 0)) old << line << "\n";
+                if (line.rfind("gear_reel_bite", 0) && line.rfind("gear_reel_grip", 0) && line.rfind("gear_cable_steering", 0) && line.rfind("gear_long_pulls", 0) && line.rfind("gear_cables_pass", 0)) old << line << "\n";
         }
         std::ofstream(app.settings_path) << old.str();
         app.gear.set_preset(MG_PRESET_FLOW);
+        app.gear.cables_pass = true;
         CHECK(app.load_settings(false), "older settings load");
+        CHECK(app.gear.cables_pass, "cables pass through buildings for people with older settings too");
         const mg_params_t& p = app.gear.params;
         CHECK(app.gear.preset == MG_PRESET_CUSTOM && p.reel_bite == 0.0f && p.reel_grip == 0.0f && p.cable_steering == 1.0f && p.long_pulls == 0.0f && std::fabs(p.reel_power - want.reel_power) < 0.01f,
               "an older Custom flies as it did");

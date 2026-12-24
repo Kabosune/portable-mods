@@ -4346,6 +4346,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 draw_help_marker("Look up to climb and down to come lower. Small looks change nothing. 0 is off.");
             }
+            ImGui::Checkbox("Cables pass through buildings##gear", &gear.cables_pass);
+            ImGui::SameLine();
+            draw_help_marker("Nothing between you and your hook ends the cable. Your body still hits walls, and a hook still needs a spot you can see. Off: a building in between ends the cable after a moment. Works with every preset.");
             ImGui::SliderFloat("Hook steers momentum##gear", &gear.hook_steer, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::SameLine();
             draw_help_marker("Each hook that catches bends your flight toward where you look and steer. It turns your speed and never adds any. Works with every preset. 0 is off.");
