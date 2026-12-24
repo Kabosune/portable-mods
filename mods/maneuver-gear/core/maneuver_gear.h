@@ -83,6 +83,8 @@ typedef struct mg_params {
     float slide_friction;  /* m/s^2 lost while sliding after a fast landing */
     float camera_help;     /* 0..1: how strongly the camera drifts toward the travel direction */
     float precision;       /* 0..1: near anchors and the spot aimed at, shorter cables, brakes in the air and after landing. Automatic hooks place instead of travel */
+
+    float hook_spread;     /* deg: how far apart the two hooks look for their places, as seen from the player. 0 = each looks for itself */
 } mg_params_t;
 
 typedef enum mg_setting_kind  { MG_SETTING_FLOAT = 0, MG_SETTING_TOGGLE = 1, MG_SETTING_CHOICE = 2 } mg_setting_kind_t;
@@ -189,6 +191,9 @@ typedef struct mg_hook {
     /* Where it would land right now; only looked for while the hook is ready */
     int             aim_valid;
     float           aim_point[3], aim_normal[3];
+    int             aim_shared;  /* With hook_spread: there is no second place. The other hook has the same one, and a press for both fires only that */
+    int             solo_valid;  /* With hook_spread and either precision or little aim_assist, while both are ready: this hook pressed alone goes here, aim_point is for the pair */
+    float           solo_point[3];
 
     /* Internal */
     int   wants, was_held, latched, missed, ahead, passed;
