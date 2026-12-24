@@ -263,6 +263,11 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
     int type = o.grapple_free ? 1 : 0;
     edited |= choice_row("Course type", label_w, types, 2, type);
     o.grapple_free = type == 1;
+    if (!kParkourGrappleSpotsReady && !o.grapple_free) {
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        ImGui::SameLine(label_w);
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.92f, 1.0f), "Grapple spots are coming soon.");
+    }
 
     const char* const diffs[] = {pkg_difficulty_name(PKG_VERY_EASY), pkg_difficulty_name(PKG_EASY), pkg_difficulty_name(PKG_MEDIUM),
                                  pkg_difficulty_name(PKG_HARD)};

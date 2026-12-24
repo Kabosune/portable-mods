@@ -53,6 +53,13 @@ Vec3 top_of(const PkgPiece& p) {
     return {p.center[0] + u[0] * p.half[2], p.center[1] + u[1] * p.half[2], p.center[2] + u[2] * p.half[2] + 0.05f};
 }
 
+// The starting choice changes with kParkourGrappleSpotsReady; these tests do not
+ParkourOptions with_grapple() {
+    ParkourOptions o;
+    o.grapple_free = false;
+    return o;
+}
+
 // Into a run with these options, on a set seed, standing on the start
 void begin(SandboxApp& a, const ParkourOptions& o, const std::string& seed) {
     a.enter_parkour();
@@ -87,7 +94,7 @@ template <typename Want> const PkgPiece* travel(SandboxApp& a, Want want) {
 }
 
 void test_loss_and_restart(SandboxApp& a) {
-    begin(a, {}, "11");
+    begin(a, with_grapple(), "11");
     CHECK(a.parkour.phase == ParkourPhase::Ready && a.parkour.time_sec == 0.0f && a.player_char.on_ground, "stands on the start; the clock waits");
     // Straight off the side, on foot
     for (int i = 0; i < 1200 && a.parkour.phase != ParkourPhase::Falling; ++i) a.step_frame(drive(0, 1), kDt);
@@ -115,7 +122,7 @@ void test_finish_and_bests(SandboxApp& a, const std::string& file) {
     std::filesystem::remove(file);
     ParkourMode& pk = a.parkour;
     pk.load(file);
-    ParkourOptions o;
+    ParkourOptions o = with_grapple();
     o.course = true;
     float times[2] = {};
     for (int lap = 0; lap < 2; ++lap) {
@@ -137,7 +144,7 @@ void test_finish_and_bests(SandboxApp& a, const std::string& file) {
 
     // Each board on its own
     auto fall = [&](int difficulty, bool free, ParkourGrapple g, float recharge) {
-        ParkourOptions e;
+        ParkourOptions e = with_grapple();
         e.difficulty = difficulty; e.grapple_free = free; e.grapple = g; e.grapple_recharge = recharge;
         begin(a, e, "3");
         a.step_frame(drive(1), kDt);
@@ -157,7 +164,7 @@ void test_finish_and_bests(SandboxApp& a, const std::string& file) {
     fall(PKG_HARD, false, ParkourGrapple::Custom, 1.5f);
     CHECK(pk.best_distance[PKG_HARD][kParkourBoardGrapple] > 0.0f && pk.best_distance[PKG_HARD][kParkourBoardCustom] == 0.0f, "slower recharge stays on the normal board");
 
-    ParkourOptions edge;
+    ParkourOptions edge = with_grapple();
     edge.grapple = ParkourGrapple::Custom;
     edge.grapple_recharge = 0.5f;
     CHECK(edge.board() == kParkourBoardGrapple, "custom at exactly half is the normal board");
@@ -175,7 +182,7 @@ void test_finish_and_bests(SandboxApp& a, const std::string& file) {
         for (int b = 0; b < kParkourBoardCount; ++b)
             same = same && std::fabs(again.best_distance[d][b] - pk.best_distance[d][b]) < 0.01f && std::fabs(again.best_time[d][b] - pk.best_time[d][b]) < 0.01f;
     CHECK(same, "bests come back");
-    pk.options = {};
+    pk.options = with_grapple();
     pk.save_path.clear();
     std::filesystem::remove(file);
 }
@@ -189,7 +196,7 @@ void test_seed_replay(SandboxApp& a) {
         }
         return v;
     };
-    begin(a, {}, "123456");
+    begin(a, with_grapple(), "123456");
     const auto first = snapshot();
     a.parkour_restart(true);
     CHECK(snapshot() != first, "another seed gives another course");
@@ -200,11 +207,11 @@ void test_seed_replay(SandboxApp& a) {
     CHECK(snapshot() == first && a.parkour.seed_text == "123456", "a typed seed replays the course exactly");
     CHECK(parkour_seed_from_text("42") == 42u && parkour_seed_from_text("flow") != parkour_seed_from_text("Flow"), "numbers and words are seeds");
     a.leave_parkour();
-    a.parkour.options = {};
+    a.parkour.options = with_grapple();
 }
 
 void test_pause(SandboxApp& a) {
-    begin(a, {}, "7");
+    begin(a, with_grapple(), "7");
     run(a, drive(0.3f), 0.2f);
     a.step_frame(drive(0, 0, true), kDt);
     const float t = a.parkour.time_sec;
@@ -225,7 +232,7 @@ void test_settings(SandboxApp& a) {
     a.pilot_gr_params.cooldown_scale = 1.7f;
     const qm_params_t mine = a.qm_params;
     const Vec3 home = a.player_char.feet_pos;
-    begin(a, {}, "9");
+    begin(a, with_grapple(), "9");
     qm_params_t tf{};
     qm_preset_defaults(QM_PRESET_TITANFALL2, &tf);
     CHECK(a.pilot_preset_active() && std::memcmp(&a.qm_params, &tf, sizeof(tf)) == 0, "parkour plays the Titanfall 2 preset");
@@ -245,7 +252,7 @@ void test_settings(SandboxApp& a) {
     a.parkour.options.grapple_free = true;
     a.parkour_restart(false);
     CHECK(!a.grapple_active(), "grapple-free turns the grapple off");
-    a.parkour.options = {};
+    a.parkour.options = with_grapple();
     a.leave_parkour();
     CHECK(a.qm_preset == QM_PRESET_QUAKE_VQ3 && std::memcmp(&a.qm_params, &mine, sizeof(mine)) == 0 && !a.grapple_enabled &&
           a.pilot_gr_params.cooldown_scale == 1.7f, "leaving gives the player's movement back");
@@ -330,7 +337,7 @@ void test_collision(SandboxApp& a) {
 void test_touch(SandboxApp& a) {
     a.touch_controls_enabled = true;
     a.touch.set_viewport(1280.0f, 600.0f);
-    begin(a, {}, "21");
+    begin(a, with_grapple(), "21");
     const auto button = [&](tc_action_t action, float shape) -> const tc_button_cfg_t* {
         const auto& l = a.touch.ctx().eff;
         for (int i = 0; i < l.num_buttons; ++i)
@@ -370,7 +377,7 @@ void test_touch(SandboxApp& a) {
     a.parkour_restart(false);
     run(a, drive(0), 0.1f);
     CHECK(!button(TC_ACTION_FIRE, 0), "no grapple button on a grapple-free course");
-    a.parkour.options = {};
+    a.parkour.options = with_grapple();
     a.leave_parkour();
     a.step_frame(drive(0), kDt);
     CHECK(button(TC_ACTION_ALT_FIRE, 0) && !button(TC_ACTION_JUMP, 1), "leaving brings the normal buttons back");
@@ -382,7 +389,7 @@ void test_touch(SandboxApp& a) {
 void test_grapple_targets(SandboxApp& a) {
     int wanted = 0, found = 0, caught = 0, strays = 0;
     for (int seed = 1; seed <= 12; ++seed) {
-        ParkourOptions o;
+        ParkourOptions o = with_grapple();
         o.difficulty = seed % PKG_DIFFICULTY_COUNT;
         begin(a, o, std::to_string(seed));
         a.step_frame(drive(1), kDt);
@@ -418,7 +425,7 @@ void test_grapple_targets(SandboxApp& a) {
         for (const auto& item : a.parkour.pieces) strays += item.piece.kind == PKG_ANCHOR || item.piece.move == PKG_MOVE_GRAPPLE;
         a.leave_parkour();
     }
-    a.parkour.options = {};
+    a.parkour.options = with_grapple();
     CHECK(strays == 0, "grapple-free courses have none");
     if (wanted == 0) { // the first generator draft plans none; the finished one must
         std::printf("[SKIP] grapple targets: this generator builds no grapple moves yet\n");
@@ -429,7 +436,7 @@ void test_grapple_targets(SandboxApp& a) {
 }
 
 void test_long_run(SandboxApp& a) {
-    begin(a, {}, "77");
+    begin(a, with_grapple(), "77");
     a.step_frame(drive(1), kDt);
     bool ahead = true, solid = true;
     size_t most = 0;

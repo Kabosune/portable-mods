@@ -34,9 +34,13 @@ inline constexpr float kParkourResultGuardSec = 0.25f;  // a jump still being ma
 
 enum { kParkourBoardGrapple = 0, kParkourBoardCustom, kParkourBoardFree, kParkourBoardCount };
 
+// Set to true (or delete, with its two uses) once parkour-gen builds grapple targets. Until then the menu says so on
+// Grapple, and Grapple-free is the starting choice.
+inline constexpr bool kParkourGrappleSpotsReady = false;
+
 struct ParkourOptions {
     int            difficulty       = PKG_EASY;
-    bool           grapple_free     = false; // course type: grapple moves on the main line, or none at all
+    bool           grapple_free     = !kParkourGrappleSpotsReady; // course type: grapple moves on the main line, or none at all
     bool           course           = false; // false = endless
     bool           fixed_seed       = false;
     std::string    seed_text        = "1";
