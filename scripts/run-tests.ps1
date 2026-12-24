@@ -266,6 +266,7 @@ $tests = @(
 )
 
 $exitCode = 0
+$failures = @() # a failing suite does not stop the ones after it
 try {
     foreach ($t in $tests) {
         $exePath = Join-Path $TempDir ($t.Name + '.exe')
@@ -287,7 +288,8 @@ try {
         }
 
         if ($LASTEXITCODE -ne 0) {
-            throw "Compilation failed for $($t.Name) (exit code $LASTEXITCODE)"
+            $failures += "$($t.Name): does not compile (exit code $LASTEXITCODE)"
+            continue
         }
 
         Write-Host "=== Running $($t.Name) ==="
@@ -304,16 +306,22 @@ try {
                 Get-Content $r.Log | Write-Host
                 if ($r.Process.ExitCode -ne 0) { $failed += $r.Part }
             }
-            if ($failed) { throw "Test failed for $($t.Name): $($failed -join ', ')" }
+            if ($failed) { $failures += "$($t.Name): $($failed -join ', ')" }
             continue
         }
         & $exePath
         if ($LASTEXITCODE -ne 0) {
-            throw "Test failed for $($t.Name) (exit code $LASTEXITCODE)"
+            $failures += "$($t.Name) (exit code $LASTEXITCODE)"
         }
     }
 
-    Write-Host "`nAll pure-C11 core test suites passed!"
+    if ($failures) {
+        Write-Host "`n$($failures.Count) of $($tests.Count) core test suites failed:" -ForegroundColor Red
+        $failures | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+        $exitCode = 1
+    } else {
+        Write-Host "`nAll pure-C11 core test suites passed!"
+    }
 } catch {
     Write-Error $_
     $exitCode = 1

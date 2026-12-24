@@ -466,7 +466,8 @@ static BotEnd bot_check(const BotRun* b, const BotBody* s, int from_box, int to_
 /* Nobody picks a line that clips the top or the near end of a wall, runs into it, lands on half a foot or saves a short jump by its
    fingertips while a better one exists: a centimetre decides those */
 static int bot_clean(const BotRun* b, const BotBody* s, const PkgPiece* to) {
-    if (b->any_line) return 1;
+    if (b->any_line == 2) return 1;
+    if (b->any_line == 1) return !s->bumped || to->move == PKG_MOVE_MANTLE; /* at least comes down on it, not up over its edge */
     if (to->kind == PKG_WALL && s->on >= 0) {
         const BotBox* w = &b->world.b[s->on];
         if ((s->q.pos[0] - w->c[0]) * w->f[0] + (s->q.pos[1] - w->c[1]) * w->f[1] < 0.6f - w->h[1]) return 0;
@@ -719,6 +720,8 @@ static int bot_search(BotRun* b, const BotBody* start, int from_box, int to_box,
     b->any_line = 0;
     if (bot_search_lines(b, start, from_box, to_box, skip, skips, any, best)) return 1;
     b->any_line = 1;
+    if (bot_search_lines(b, start, from_box, to_box, skip, skips, any, best)) return 1;
+    b->any_line = 2;
     return bot_search_lines(b, start, from_box, to_box, skip, skips, any, best);
 }
 
@@ -800,7 +803,7 @@ static int bot_choose(BotRun* b, const BotBody* start, int from_box, int to_box,
         if (bot_play(b, &ghost, from_box, to_box, plan, none, &t) != 1) continue;
         b->any_line = 0;
         if (bot_search_lines(b, &ghost, to_box, after_box, NULL, 0, 1, &then)) return 1;
-        b->any_line = 1;
+        b->any_line = 2;
         if (!have_rough && bot_search_lines(b, &ghost, to_box, after_box, NULL, 0, 1, &then)) {
             rough = *plan;
             have_rough = 1;

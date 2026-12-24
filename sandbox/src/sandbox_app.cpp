@@ -248,6 +248,27 @@ void SandboxApp::set_gr_preset(gr_preset_id_t preset) {
     gr_state_init(&gr_state, &active_gr_params());
 }
 
+void SandboxApp::enter_apex_zone(const TeleportPoint& tp) {
+    // Leave the other modes first: parkour ignores preset changes and puts the player's own movement back
+    leave_parkour();
+    if (rope.active) toggle_rope_mode();
+    if (gear.active) toggle_gear_mode();
+    if (pogo.active) toggle_pogo_mode();
+    if (fpv_mode) toggle_fpv_mode();
+    if (!apex_preset_active()) set_qm_preset(apex_preset());
+    last_teleport = TeleportId::ApexPlayground;
+    physics.teleport_player(tp.position);
+    player_char = physics.query_character_state();
+    qm_state_init(&qm_state, &qm_params);
+    qm_state.pos[0] = player_char.feet_pos.x;
+    qm_state.pos[1] = player_char.feet_pos.y;
+    qm_state.pos[2] = player_char.feet_pos.z;
+    cam_yaw_rad    = tp.yaw_rad;
+    cam_pitch_rad  = tp.pitch_rad;
+    smoothed_eye_h = player_char.eye_height;
+    reset_apex_subsystems();
+}
+
 void SandboxApp::enter_apex_playground(bool start_course) {
     leave_parkour();
     if (pogo.active) toggle_pogo_mode();

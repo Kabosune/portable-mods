@@ -4495,25 +4495,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             // Quick Zone Teleports inside the Apex Playground
             if (ImGui::TreeNode("Apex Playground Zones")) {
-                auto tp_zone = [&](const TeleportPoint& tp) {
-                    if (!app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
-                    app.leave_parkour();
-                    if (app.rope.active) app.toggle_rope_mode();
-                    if (app.gear.active) app.toggle_gear_mode();
-                    if (app.pogo.active) app.toggle_pogo_mode();
-                    if (app.fpv_mode) app.toggle_fpv_mode();
-                    app.last_teleport = TeleportId::ApexPlayground;
-                    app.physics.teleport_player(tp.position);
-                    app.player_char = app.physics.query_character_state();
-                    qm_state_init(&app.qm_state, &app.qm_params);
-                    app.qm_state.pos[0] = app.player_char.feet_pos.x;
-                    app.qm_state.pos[1] = app.player_char.feet_pos.y;
-                    app.qm_state.pos[2] = app.player_char.feet_pos.z;
-                    app.cam_yaw_rad    = tp.yaw_rad;
-                    app.cam_pitch_rad  = tp.pitch_rad;
-                    app.smoothed_eye_h = app.player_char.eye_height;
-                    app.reset_apex_subsystems();
-                };
+                auto tp_zone = [&](const TeleportPoint& tp) { app.enter_apex_zone(tp); };
                 const auto& ap = app.gym.apex_playground;
                 auto zone_btn = [&](const char* lbl, const TeleportPoint& tp, bool first) {
                     if (!first) touch_same_line_or_wrap(auto_btn_w(lbl, 86.0f));

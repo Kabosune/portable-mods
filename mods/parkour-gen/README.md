@@ -44,6 +44,7 @@ pad between two walls. More than half of all pieces are walls on every tier (a l
   are one run on one grip time. Each piece's leading edge is buried in the one before it, because an edge level with the
   surface catches the player's capsule and costs a third of the speed.
 - Very easy and Easy have floors that reach back towards the wall, so a slow kick still lands.
+- Medium and Hard leave the walls onto a pad to slide off. On Hard without the grapple a second slide jump often follows.
 
 **Climb** goes up around a tower, about 20 m up for every 100 m of route from Medium on. Its phrases: stairs of double jumps, a ledge, a
 wall run up, kicks up a shaft, a curve around the outside, wide kicks with a double jump each, a vault onto a high block, and
@@ -120,8 +121,15 @@ Walls, the same test in the real sandbox (48 seeds):
 
 | | Very easy | Easy | Medium | Hard |
 | --- | --- | --- | --- | --- |
-| Grapple-free | 478 m | 483 m | 302 m | 213 m |
+| Grapple-free | 478 m | 483 m | 283 m | 208 m |
 | Grapple | 500 m | 469 m | 357 m | 257 m |
+
+Climb, the same test in the real sandbox (48 seeds), metres up out of 100:
+
+| | Very easy | Easy | Medium | Hard |
+| --- | --- | --- | --- | --- |
+| Grapple-free | 94 m | 94 m | 65 m | 41 m |
+| Grapple | 93 m | 92 m | 74 m | 60 m |
 
 Without mistakes it clears every tested course, also when it never lets go of the hook early, and always has a charge. At
 every grapple landing of those runs it also looks for a way across without the hook and must find none.
