@@ -132,6 +132,81 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
     }
 }
 
+static const char* movement_hud_state(const SandboxApp& app, ImU32& state_col) {
+    const char* state_str = "AIR";
+    state_col = IM_COL32(115, 205, 255, 255);
+    if (app.grapple_enabled && gr_is_attached(&app.gr_state)) {
+        if (app.gr_state.phase == GR_ATTACHED_DELAY) {
+            state_str = "GRAPPLE DELAY";
+            state_col = IM_COL32(255, 212, 92, 255);
+        } else if (app.gr_state.phase == GR_PULLING) {
+            state_str = "GRAPPLE PULL";
+            state_col = IM_COL32(82, 186, 255, 255);
+        } else {
+            state_str = "GRAPPLE SWING";
+            state_col = IM_COL32(72, 248, 255, 255);
+        }
+    } else if (app.apex_traversal.is_mantling()) {
+        state_str = "MANTLE";
+        state_col = IM_COL32(255, 218, 86, 255);
+    } else if (app.apex_traversal.is_climbing()) {
+        state_str = "CLIMB";
+        state_col = IM_COL32(138, 214, 255, 255);
+    } else if (app.qm_state.wall_running) {
+        state_str = app.qm_state.wall_weak ? "WALL RUN (WEAK)" : "WALL RUN";
+        state_col = IM_COL32(255, 180, 84, 255);
+    } else if (app.qm_state.sliding) {
+        state_str = "SLIDE";
+        state_col = IM_COL32(95, 248, 152, 255);
+    } else if (app.player_char.on_ground) {
+        state_str = "GROUND";
+        state_col = IM_COL32(215, 232, 248, 255);
+    }
+    return state_str;
+}
+
+// Touch version of the pilot card: the full card would sit on the move stick, and the speed is already shown
+// bottom-center. (x, y) is the top-left corner, or the top-right one when align_right is set.
+static void draw_pilot_touch_card(const SandboxApp& app, ImDrawList* dl, float x, float y, bool align_right, float max_w, float s) {
+    ImU32 state_col = 0;
+    const char* state_str = movement_hud_state(app, state_col);
+    const bool dj_ready = app.qm_state.air_jumps_used < app.qm_params.air_jump_count;
+    char line[96];
+    if (app.qm_state.slide_cooldown > 0.0f) {
+        std::snprintf(line, sizeof(line), "Double jump %s | Slide %.1fs", dj_ready ? "ready" : "used", app.qm_state.slide_cooldown);
+    } else {
+        std::snprintf(line, sizeof(line), "Double jump %s | Slide ready", dj_ready ? "ready" : "used");
+    }
+    ImFont* font = ImGui::GetFont();
+    const float pad = 8.0f * s;
+    float fs = std::max(10.5f, ImGui::GetFontSize() * 0.74f);
+    // Sized for the longest text so the card does not change width while moving
+    const float want_w = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, "Double jump ready | Slide ready").x;
+    const float text_w = std::min(want_w, std::max(60.0f, max_w - 2.0f * pad));
+    fs = std::max(9.0f, fs * text_w / std::max(1.0f, want_w));
+    const float line_h = fs * 1.2f;
+    const float bar_h  = 4.0f * s;
+    const float box_w  = text_w + 2.0f * pad;
+    const ImVec2 p0(align_right ? x - box_w : x, y);
+    const ImVec2 p1(p0.x + box_w, y + 2.0f * line_h + bar_h + 3.0f * 4.0f * s);
+    dl->AddRectFilled(p0, p1, IM_COL32(12, 16, 24, 188), 6.0f);
+    dl->AddRect(p0, p1, IM_COL32(88, 134, 178, 160), 6.0f);
+    dl->PushClipRect(p0, p1, true);
+    float cy = p0.y + 4.0f * s;
+    dl->AddText(font, fs, ImVec2(p0.x + pad, cy), state_col, state_str);
+    cy += line_h;
+    dl->AddText(font, fs, ImVec2(p0.x + pad, cy), IM_COL32(255, 214, 150, 235), line);
+    cy += line_h + 3.0f * s;
+    dl->AddRectFilled(ImVec2(p0.x + pad, cy), ImVec2(p1.x - pad, cy + bar_h), IM_COL32(28, 34, 46, 230), 2.0f);
+    if (app.qm_state.wall_running) {
+        const float left = std::clamp(1.0f - app.qm_state.wall_run_sec / std::max(0.05f, app.qm_params.wall_run_time_limit), 0.0f, 1.0f);
+        const bool slipping = app.qm_state.wall_run_sec > app.qm_params.wall_run_slip_start;
+        dl->AddRectFilled(ImVec2(p0.x + pad, cy), ImVec2(p0.x + pad + text_w * left, cy + bar_h),
+                          slipping ? IM_COL32(255, 96, 82, 245) : IM_COL32(255, 180, 84, 240), 2.0f);
+    }
+    dl->PopClipRect();
+}
+
 static void draw_apex_movement_hud(
     const SandboxApp& app,
     ImDrawList* dl,
@@ -155,36 +230,10 @@ static void draw_apex_movement_hud(
     // 1. Real-Time Apex Telemetry Card (bottom-left, clean & non-intrusive)
     float telemetry_right_x = safe_l;
     float telemetry_top_y   = h - safe_b;
-    if (app.show_apex_hud) {
-        const char* state_str = "AIR";
-        ImU32 state_col = IM_COL32(115, 205, 255, 255);
-        if (app.grapple_enabled && gr_is_attached(&app.gr_state)) {
-            if (app.gr_state.phase == GR_ATTACHED_DELAY) {
-                state_str = "GRAPPLE DELAY";
-                state_col = IM_COL32(255, 212, 92, 255);
-            } else if (app.gr_state.phase == GR_PULLING) {
-                state_str = "GRAPPLE PULL";
-                state_col = IM_COL32(82, 186, 255, 255);
-            } else {
-                state_str = "GRAPPLE SWING";
-                state_col = IM_COL32(72, 248, 255, 255);
-            }
-        } else if (app.apex_traversal.is_mantling()) {
-            state_str = "MANTLE";
-            state_col = IM_COL32(255, 218, 86, 255);
-        } else if (app.apex_traversal.is_climbing()) {
-            state_str = "CLIMB";
-            state_col = IM_COL32(138, 214, 255, 255);
-        } else if (app.qm_state.wall_running) {
-            state_str = app.qm_state.wall_weak ? "WALL RUN (WEAK)" : "WALL RUN";
-            state_col = IM_COL32(255, 180, 84, 255);
-        } else if (app.qm_state.sliding) {
-            state_str = "SLIDE";
-            state_col = IM_COL32(95, 248, 152, 255);
-        } else if (app.player_char.on_ground) {
-            state_str = "GROUND";
-            state_col = IM_COL32(215, 232, 248, 255);
-        }
+    const bool touch_pilot_card = app.pilot_preset_active() && app.touch_controls_enabled; // drawn by draw_pilot_touch_card
+    if (app.show_apex_hud && !touch_pilot_card) {
+        ImU32 state_col = 0;
+        const char* state_str = movement_hud_state(app, state_col);
 
         const float card_w = 278.0f;
         const bool show_gr_line = app.grapple_enabled;
@@ -317,7 +366,7 @@ static void draw_apex_movement_hud(
         float px = std::max(safe_l + 14.0f, (w - total_w) * 0.5f);
         const float pill_h = lh + 8.0f;
         float py = speedo_top_y - pill_h - 10.0f;
-        if (app.show_apex_hud && px < telemetry_right_x + 10.0f && (py + pill_h) > (telemetry_top_y - 4.0f)) {
+        if (app.show_apex_hud && !touch_pilot_card && px < telemetry_right_x + 10.0f && (py + pill_h) > (telemetry_top_y - 4.0f)) {
             py = std::min(py, telemetry_top_y - pill_h - 8.0f);
         }
         chain_top_y = py;
@@ -1471,6 +1520,16 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             const float apex_top_y = app.touch_controls_enabled
                 ? (center_top_bottom + 8.0f * s)
                 : (app.hud_expanded ? 76.0f : (safe_t + 14.0f));
+            if (app.show_apex_hud && app.pilot_preset_active() && app.touch_controls_enabled) {
+                if (touch_corner_hud) {
+                    draw_pilot_touch_card(app, dl, corner_on_right ? w - safe_r - corner_margin : corner_x0,
+                                          corner_bottom + (app.hud_expanded ? 6.0f * s : 0.0f), corner_on_right, corner_max_w, s);
+                } else if (!app.drill.active() && !app.adv_trainer.active() && !app.duel.active()) {
+                    // Claw has buttons in both top corners; the modes above use the top center themselves
+                    const float card_w = std::max(220.0f, w * 0.26f);
+                    draw_pilot_touch_card(app, dl, (w - card_w) * 0.5f, center_top_bottom + 6.0f * s, false, card_w, s);
+                }
+            }
             draw_apex_movement_hud(app, dl, w, h, speedo_top_y, apex_top_y, safe_l, safe_r, safe_t, safe_b);
         }
     }
@@ -4093,7 +4152,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
                 ImGui::Checkbox("Mouse4 Grapple", &b.mouse4_grapple);
                 ImGui::SameLine();
-                ImGui::Checkbox("Auto-Sprint (Apex)", &b.auto_sprint_apex);
+                ImGui::Checkbox("Auto-Sprint (Apex & Titanfall 2)", &b.auto_sprint_apex);
 
                 ImGui::SeparatorText("Controller Bindings");
                 static const struct { int btn; const char* name; } kPadBtns[] = {
