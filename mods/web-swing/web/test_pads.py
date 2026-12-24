@@ -209,8 +209,16 @@ def main():
             asked = js("navigator.hid.asked")
             js("press(0, 7, 0); d.plug()")
             wait(p, "document.querySelector('.connect').textContent.startsWith('Disconnect')")
-            js("d.play(2, { b1: 16 }); d.play(60); d.play(40, { r2: 255 })")
+            js("d.play(3); d.play(2, { b1: 16 }); d.play(60); d.play(40, { r2: 255 })")
             check("plugged in again: back without a click", state(p)["web"] and js("navigator.hid.asked") == asked and "connected" in state(p)["text"])
+            for _ in range(8):  # a loose cable: gone and back at once
+                js("d.unplug(); go(1); d.plug()")
+                wait(p, "document.querySelector('.connect').textContent.startsWith('Disconnect')")
+                p.wait_for_timeout(80)
+                js("d.play(3)")
+                if not state(p)["pad"]:
+                    break
+            check("gone and back at once: still heard", state(p)["pad"])
             js("d.play(5, { r2: 255 }); go(60)")
             check("a pad that falls silent lets go too", state(p)["web"] is None)
             js("d.play(5)")
