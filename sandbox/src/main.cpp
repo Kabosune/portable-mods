@@ -1,6 +1,7 @@
 #define SB_GL_LOADER_IMPLEMENTATION
 #include "gl_loader.h"
 
+#include "imgui_touch.h"
 #include "sandbox_app.h"
 #include "shader_preamble.h"
 #include "ui_hud.h"
@@ -211,46 +212,27 @@ static sb::AdvScenarioId parse_adv_scenario(const std::string& name) {
     return sb::AdvScenarioId::StaticClicking;
 }
 
-static void apply_imgui_style(bool mobile_touch, float mobile_scale) {
-    ImGui::StyleColorsDark();
-    ImGuiStyle& s = ImGui::GetStyle();
-    s.WindowRounding    = 6.0f;
-    s.FrameRounding     = 4.0f;
-    s.GrabRounding      = 3.0f;
-    s.TabRounding       = 4.0f;
-    s.WindowBorderSize  = 1.0f;
-    s.Colors[ImGuiCol_WindowBg] = ImVec4(0.08f, 0.10f, 0.14f, 0.93f);
-    s.Colors[ImGuiCol_Header]   = ImVec4(0.18f, 0.34f, 0.52f, 0.80f);
-    s.Colors[ImGuiCol_Button]   = ImVec4(0.20f, 0.38f, 0.58f, 0.85f);
-
-    if (mobile_touch) {
-        s.TouchExtraPadding = ImVec2(6.0f, 6.0f);
-        s.FramePadding      = ImVec2(10.0f, 7.0f);
-        s.ItemSpacing       = ImVec2(10.0f, 8.0f);
-        s.GrabMinSize       = 22.0f;
-        s.ScrollbarSize     = 44.0f; // 2x wider for easy touch scrolling on phones
-        s.ScrollbarRounding = 10.0f;
-        s.ScaleAllSizes(mobile_scale);
-
-        ImGuiIO& io = ImGui::GetIO();
-        bool loaded_ttf = false;
+static bool load_android_imgui_font(float mobile_scale) {
+    bool loaded_ttf = false;
 #if defined(__ANDROID__)
-        static const char* kAndroidFonts[] = {
-            "/system/fonts/Roboto-Regular.ttf",
-            "/system/fonts/DroidSans.ttf",
-        };
-        for (const char* path : kAndroidFonts) {
-            if (FILE* f = std::fopen(path, "rb")) {
-                std::fclose(f);
-                if (io.Fonts->AddFontFromFileTTF(path, 16.0f * mobile_scale) != nullptr) {
-                    loaded_ttf = true;
-                    break;
-                }
+    ImGuiIO& io = ImGui::GetIO();
+    static const char* kAndroidFonts[] = {
+        "/system/fonts/Roboto-Regular.ttf",
+        "/system/fonts/DroidSans.ttf",
+    };
+    for (const char* path : kAndroidFonts) {
+        if (FILE* f = std::fopen(path, "rb")) {
+            std::fclose(f);
+            if (io.Fonts->AddFontFromFileTTF(path, 16.0f * mobile_scale) != nullptr) {
+                loaded_ttf = true;
+                break;
             }
         }
-#endif
-        io.FontGlobalScale = loaded_ttf ? 1.0f : mobile_scale;
     }
+#else
+    (void)mobile_scale;
+#endif
+    return loaded_ttf;
 }
 
 struct LifecycleWatchCtx {
@@ -342,9 +324,39 @@ struct MainLoopState {
     std::atomic<bool> reset_clock_flag{false};
     LifecycleWatchCtx watch_ctx{};
 
-    bool              touch_mouse_suppressed = false;
-    int               rendered_frames        = 0;
-    bool              gl_error_seen          = false;
+    bool                     touch_mouse_suppressed       = false;
+    bool                     touch_adapter_claimed_active = false;
+    int64_t                  touch_adapter_claimed_fid    = 0;
+    sb::ImGuiTouchController imgui_touch{};
+    bool                     imgui_style_initialized      = false;
+    bool                     imgui_style_is_touch         = false;
+    bool                     imgui_font_loaded_at_scale   = false;
+    float                    imgui_style_scale            = 1.0f;
+    float                    android_font_scale           = 1.0f;
+    int                      rendered_frames              = 0;
+    bool                     gl_error_seen                = false;
+
+    void sync_imgui_touch_style(float cur_ui_scale) {
+        const bool want_touch = app.touch_ui_active();
+#if defined(__ANDROID__)
+        (void)cur_ui_scale;
+        const float target_scale = android_font_scale;
+#elif defined(__EMSCRIPTEN__)
+        (void)cur_ui_scale;
+        // Emscripten window dimensions are CSS pixels: 1.0 scale keeps text readable on phones.
+        const float target_scale = 1.0f;
+#else
+        const float target_scale = want_touch ? std::clamp(cur_ui_scale * 1.10f, 1.05f, 1.75f) : 1.0f;
+#endif
+        if (!imgui_style_initialized || want_touch != imgui_style_is_touch ||
+            std::fabs(target_scale - imgui_style_scale) > 0.02f) {
+            sb::apply_sandbox_imgui_style(want_touch, target_scale, imgui_font_loaded_at_scale);
+            imgui_style_initialized = true;
+            imgui_style_is_touch    = want_touch;
+            imgui_style_scale       = target_scale;
+            app.ui_layout_scale     = want_touch ? target_scale : 1.0f;
+        }
+    }
 
 #if defined(__EMSCRIPTEN__)
     bool              web_started             = false;
@@ -567,15 +579,7 @@ struct MainLoopState {
                 app.mark_player_prefs_persisted();
             }
             if (!web_touch_style_applied) {
-                // Emscripten window dimensions are CSS pixels: add touch-friendly padding
-                // without over-scaling text off small phone viewports.
-                ImGuiStyle& s = ImGui::GetStyle();
-                s.TouchExtraPadding = ImVec2(6.0f, 6.0f);
-                s.FramePadding      = ImVec2(9.0f, 6.0f);
-                s.ItemSpacing       = ImVec2(8.0f, 7.0f);
-                s.GrabMinSize       = 20.0f;
-                s.ScrollbarSize     = 36.0f; // 2x wider for easy touch scrolling on phones
-                s.ScrollbarRounding = 9.0f;
+                sync_imgui_touch_style(1.0f);
                 web_touch_style_applied = true;
             }
             if (web_pointer_locked || SDL_GetWindowRelativeMouseMode(window)) {
@@ -587,6 +591,9 @@ struct MainLoopState {
         } else {
             app.touch_controls_enabled = false;
             app.mobile_ui_mode         = false;
+            app.imgui_touch_detected   = false;
+            web_touch_style_applied    = false;
+            sync_imgui_touch_style(1.0f);
         }
     }
 
@@ -706,29 +713,67 @@ struct MainLoopState {
                     enable_web_touch_mode(true);
                 }
             }
+#elif !defined(__ANDROID__)
+            // On desktop touchscreens, tapping an open menu switches Dear ImGui into touch-friendly
+            // mode without forcing gameplay virtual touch controls on; clicking with a real mouse returns.
+            if (e.type == SDL_EVENT_FINGER_DOWN && is_any_ui_open()) {
+                app.imgui_touch_detected = true;
+            } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which != SDL_TOUCH_MOUSEID) {
+                if (!app.mobile_ui_mode && !app.touch_controls_enabled) {
+                    app.imgui_touch_detected = false;
+                }
+            }
 #endif
 
-            // Route multi-touch finger events through TouchInputAdapter (drop-in boundary for mods/touch-controls).
-            // In Touch Layout Edit Mode, track fingers for two-finger pinch-to-resize and let ImGui handle
-            // single-pointer selection/drag + Inspector Bar widgets seamlessly.
+            // Route multi-touch finger events:
+            // - Touch Layout Edit Mode: track pinch-to-resize and let ImGui handle inspector bar.
+            // - Touch controls enabled: TouchInputAdapter owns gameplay controls and top utility pills
+            //   (Menu/Close, Reset, Mode) when UI is open.
+            // - Any open ImGui menu (desktop touch, web, Android): fingers not claimed by top pills
+            //   drive ImGuiTouchController (axis-locked finger-drag scroll, kinetic coasting, clean tap).
             if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION ||
                 e.type == SDL_EVENT_FINGER_UP   || e.type == SDL_EVENT_FINGER_CANCELED) {
+                const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
+                const bool any_imgui_now = is_any_ui_open();
+                const bool fpv_overlay_now = app.fpv.overlay_wants_input();
+                const float touch_ui_scale = std::max(1.0f, app.ui_layout_scale);
+
                 if (app.touch_editor.active) {
                     std::lock_guard<std::mutex> lock(lifecycle_mtx);
-                    const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
+                    imgui_touch.cancel();
                     app.handle_touch_editor_finger_event(e.type, fid, e.tfinger.x, e.tfinger.y, cur_win_w, cur_win_h);
-                    touch_mouse_suppressed = false;
+                    touch_mouse_suppressed       = false;
+                    touch_adapter_claimed_active = false;
                 } else if (app.touch_controls_enabled) {
                     std::lock_guard<std::mutex> lock(lifecycle_mtx);
-                    const int64_t fid = static_cast<int64_t>(e.tfinger.fingerID);
-                    const bool overlay_or_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.fpv.overlay_wants_input();
+                    const bool overlay_or_ui = any_imgui_now || fpv_overlay_now;
                     if (e.type == SDL_EVENT_FINGER_DOWN) {
                         const bool claimed = app.touch.on_finger_down(fid, e.tfinger.x, e.tfinger.y);
                         if (claimed) {
-                            touch_mouse_suppressed = true;
+                            touch_mouse_suppressed       = true;
+                            touch_adapter_claimed_active = true;
+                            touch_adapter_claimed_fid    = fid;
                             continue;
                         }
                         touch_mouse_suppressed = false;
+                        if (any_imgui_now && !fpv_overlay_now) {
+                            imgui_touch.handle_finger_event(e, cur_win_w, cur_win_h, touch_ui_scale);
+                            continue;
+                        }
+                    } else if (touch_adapter_claimed_active && fid == touch_adapter_claimed_fid) {
+                        if (e.type == SDL_EVENT_FINGER_MOTION) {
+                            app.touch.on_finger_motion(fid, e.tfinger.x, e.tfinger.y, e.tfinger.dx, e.tfinger.dy);
+                        } else if (e.type == SDL_EVENT_FINGER_UP) {
+                            app.touch.on_finger_up(fid, e.tfinger.x, e.tfinger.y);
+                            touch_adapter_claimed_active = false;
+                        } else if (e.type == SDL_EVENT_FINGER_CANCELED) {
+                            app.touch.on_finger_cancel(fid);
+                            touch_adapter_claimed_active = false;
+                        }
+                        continue;
+                    } else if (any_imgui_now && !fpv_overlay_now &&
+                               imgui_touch.handle_finger_event(e, cur_win_w, cur_win_h, touch_ui_scale)) {
+                        continue;
                     } else if (e.type == SDL_EVENT_FINGER_MOTION) {
                         app.touch.on_finger_motion(fid, e.tfinger.x, e.tfinger.y, e.tfinger.dx, e.tfinger.dy);
                         if (!overlay_or_ui || touch_mouse_suppressed) continue;
@@ -739,16 +784,20 @@ struct MainLoopState {
                         app.touch.on_finger_cancel(fid);
                         if (!overlay_or_ui || touch_mouse_suppressed) continue;
                     }
+                } else if (any_imgui_now && !fpv_overlay_now) {
+                    if (imgui_touch.handle_finger_event(e, cur_win_w, cur_win_h, touch_ui_scale)) {
+                        continue;
+                    }
                 }
             }
 
-            // Suppress synthetic SDL_TOUCH_MOUSEID events belonging to a finger claimed by TouchInputAdapter
-            // (prevents tapping MENU/CLOSE/FPV/RESET pills from double-clicking widgets underneath in ImGui).
+            // Suppress synthetic SDL_TOUCH_MOUSEID events belonging to a finger claimed by
+            // TouchInputAdapter or handled directly by ImGuiTouchController.
             const bool is_touch_mouse_ev =
                 (e.type == SDL_EVENT_MOUSE_MOTION      && e.motion.which == SDL_TOUCH_MOUSEID) ||
                 (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which == SDL_TOUCH_MOUSEID) ||
                 (e.type == SDL_EVENT_MOUSE_BUTTON_UP   && e.button.which == SDL_TOUCH_MOUSEID);
-            if (is_touch_mouse_ev && touch_mouse_suppressed) {
+            if (is_touch_mouse_ev && (touch_mouse_suppressed || imgui_touch.suppresses_touch_mouse())) {
                 if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && app.touch.active_finger_count() == 0) {
                     touch_mouse_suppressed = false;
                 }
@@ -790,6 +839,9 @@ struct MainLoopState {
             if ((any_imgui_open || is_release_or_win || (!rel_active_now && is_mouse_event)) &&
                 (!is_gamepad_event || allow_gp_to_imgui)) {
                 ImGui_ImplSDL3_ProcessEvent(&e);
+                if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.which == SDL_TOUCH_MOUSEID) {
+                    sb::ImGuiTouchController::clear_touch_hover_after_release();
+                }
             }
 
 #if defined(__EMSCRIPTEN__)
@@ -831,6 +883,8 @@ struct MainLoopState {
             }
 
             if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST || e.type == SDL_EVENT_WINDOW_MINIMIZED) {
+                imgui_touch.cancel();
+                touch_adapter_claimed_active = false;
                 app.input.clear_transient_state();
                 app.fpv.release_all_keys();
                 SDL_SetWindowRelativeMouseMode(window, false);
@@ -1078,6 +1132,14 @@ struct MainLoopState {
 
         // Render 3D world + viewmodel / FPV video + libfpv OSD/overlay
         app.render(fb_w, fb_h, win_w, win_h, ui_scale, dt);
+
+        // Keep Dear ImGui touch style and gesture controller synced before rendering UI
+        sync_imgui_touch_style(ui_scale);
+        if (is_any_ui_open() && !app.touch_editor.active && !app.fpv.overlay_wants_input()) {
+            imgui_touch.tick(dt);
+        } else {
+            imgui_touch.cancel();
+        }
 
         // Render Dear ImGui HUD + Tuning Panel on top
         ImGui_ImplOpenGL3_NewFrame();
@@ -1498,13 +1560,18 @@ int main(int argc, char** argv) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    apply_imgui_style(use_mobile_style, mobile_imgui_scale);
+    state->android_font_scale         = mobile_imgui_scale;
+    state->imgui_font_loaded_at_scale = use_mobile_style ? load_android_imgui_font(mobile_imgui_scale) : false;
+    sb::apply_sandbox_imgui_style(use_mobile_style, mobile_imgui_scale, state->imgui_font_loaded_at_scale);
+    state->imgui_style_initialized = true;
+    state->imgui_style_is_touch    = use_mobile_style;
+    state->imgui_style_scale       = mobile_imgui_scale;
     ImGui_ImplSDL3_InitForOpenGL(window, gl_ctx);
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
     ImGui_ImplOpenGL3_Init(sb::imgui_glsl_version_string());
 
     sb::SandboxApp& app = state->app;
-    app.ui_layout_scale = mobile_imgui_scale;
+    app.ui_layout_scale = use_mobile_style ? mobile_imgui_scale : 1.0f;
     app.touch.set_display_scale(std::max(1.0f, init_ui_scale));
     std::string fpv_data_dir = cli.fpv_data_dir;
 #if defined(__ANDROID__)

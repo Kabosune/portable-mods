@@ -3,6 +3,7 @@
 #include "aim_drills.h"
 #include "duel_arena.h"
 #include "gym_map.h"
+#include "imgui_touch_logic.h"
 #include "physics_world.h"
 #include "pogo_mode.h"
 #include "range_discs.h"
@@ -4089,6 +4090,130 @@ static void test_pogo_touch() {
     }
 }
 
+static void test_imgui_touch_ergonomics() {
+    // 1. Style spec invariants: generous touch targets & guaranteed scrollbar clearance
+    {
+        const sb::TouchUiStyleSpec desk  = sb::make_touch_ui_style_spec(false);
+        const sb::TouchUiStyleSpec touch = sb::make_touch_ui_style_spec(true);
+        CHECK(touch.frame_padding_y > desk.frame_padding_y &&
+              touch.item_spacing_y > desk.item_spacing_y &&
+              touch.grab_min_size >= 24.0f &&
+              touch.scrollbar_size >= 18.0f && touch.scrollbar_size <= 28.0f &&
+              touch.window_padding_x >= touch.touch_extra_padding_x + 8.0f &&
+              touch.min_tab_height >= 36.0f &&
+              touch.windows_move_from_titlebar_only &&
+              !desk.windows_move_from_titlebar_only &&
+              desk.touch_extra_padding_x == 0.0f,
+              "Touch ImGui style spec guarantees generous hit targets, large slider grabs, and scrollbar clearance");
+    }
+
+    // 2. Wrapping multi-row tab layout: zero overflow, zero overlap, handles 9-11+ tabs across widths
+    {
+        const float widths[] = {84, 112, 114, 92, 98, 80, 108, 106, 128, 90, 124};
+        constexpr int kCount = static_cast<int>(sizeof(widths) / sizeof(widths[0]));
+        bool all_widths_ok = true;
+        for (float avail : {300.0f, 460.0f, 540.0f, 800.0f}) {
+            const sb::WrappingTabLayout lay = sb::compute_wrapping_tab_layout(widths, kCount, avail, 8.0f);
+            if (static_cast<int>(lay.items.size()) != kCount || lay.row_count < 2) {
+                all_widths_ok = false;
+            }
+            for (int i = 0; i < kCount; ++i) {
+                const auto& p = lay.items[static_cast<size_t>(i)];
+                if (p.x < -0.01f || (p.x + p.width) > (avail + 0.6f)) {
+                    all_widths_ok = false;
+                }
+                if (i > 0) {
+                    const auto& prev = lay.items[static_cast<size_t>(i - 1)];
+                    if (p.row == prev.row && p.x < prev.x + prev.width + 7.5f) {
+                        all_widths_ok = false;
+                    }
+                }
+            }
+        }
+        // Single tab wider than a tiny viewport clamps cleanly to avail_width
+        const float huge[1] = {420.0f};
+        const sb::WrappingTabLayout tiny = sb::compute_wrapping_tab_layout(huge, 1, 200.0f, 8.0f);
+        CHECK(all_widths_ok && tiny.row_count == 1 && tiny.items.size() == 1 &&
+              std::fabs(tiny.items[0].width - 200.0f) < 0.1f,
+              "Wrapping tab layout reflows 11 tabs cleanly across rows with zero overflow or overlap");
+    }
+
+    // 3. TouchScrollGestureMachine: tap defers MouseDown until lift and clears hover cleanly
+    {
+        sb::TouchScrollGestureMachine gm{};
+        const auto d = gm.on_down(1, 200.0f, 300.0f, true, false, 1.0f);
+        const auto m = gm.on_motion(1, 203.0f, 304.0f); // within 10dp slop
+        const auto u = gm.on_up(1, 203.0f, 304.0f);
+        CHECK(!d.mouse_down && !d.move_pos1 && !m.mouse_down && std::fabs(m.scroll_delta_y) < 1e-5f &&
+              u.move_pos1 && u.mouse_down && u.mouse_up && u.clear_hover &&
+              gm.phase() == sb::TouchGesturePhase::Idle,
+              "Touch tap inside scrollable window never pre-snaps sliders and clears hover after release");
+    }
+
+    // 4. Vertical scroll swipe: never hijacks sliders, ignores horizontal wobble, coasts & arrests on tap
+    {
+        sb::TouchScrollGestureMachine gm{};
+        gm.on_down(2, 220.0f, 400.0f, true, false, 1.0f);
+        const auto m1 = gm.on_motion(2, 223.0f, 370.0f); // -30px up -> +30px scroll down
+        gm.tick(1.0f / 60.0f);
+        const auto m2 = gm.on_motion(2, 260.0f, 330.0f); // horizontal wobble + -40px up -> stays scrolling
+        gm.tick(1.0f / 60.0f);
+        const auto u = gm.on_up(2, 260.0f, 330.0f);
+        const bool coasting_started = gm.is_coasting() && gm.scroll_velocity_y() > 500.0f;
+        const auto c1 = gm.tick(1.0f / 60.0f);
+        // Tap while coasting fast arrests scroll without clicking a widget underneath
+        const auto arrest_d = gm.on_down(3, 220.0f, 330.0f, true, false, 1.0f);
+        const auto arrest_u = gm.on_up(3, 220.0f, 330.0f);
+        CHECK(!m1.mouse_down && m1.scroll_delta_y > 29.0f && m1.clear_hover &&
+              !m2.mouse_down && m2.scroll_delta_y > 39.0f &&
+              !u.mouse_down && !u.mouse_up && u.clear_hover &&
+              coasting_started && c1.scroll_delta_y > 5.0f &&
+              !gm.is_coasting() && !arrest_d.mouse_down && !arrest_u.mouse_down && !arrest_u.mouse_up,
+              "Vertical swipe scrolls without snapping sliders, coasts smoothly, and fast-coast tap arrests without clicking");
+    }
+
+    // 5. Pausing before lifting during vertical scroll kills kinetic fling
+    {
+        sb::TouchScrollGestureMachine gm{};
+        gm.on_down(4, 200.0f, 400.0f, true, false, 1.0f);
+        gm.on_motion(4, 200.0f, 350.0f);
+        gm.tick(1.0f / 60.0f);
+        for (int i = 0; i < 20; ++i) gm.tick(1.0f / 60.0f); // hold stationary ~0.33s
+        gm.on_up(4, 200.0f, 350.0f);
+        CHECK(!gm.is_coasting(), "Pausing finger before lift cancels kinetic scroll fling");
+    }
+
+    // 6. Horizontal drag on slider locks to WidgetDrag and never scrolls vertically
+    {
+        sb::TouchScrollGestureMachine gm{};
+        gm.on_down(5, 150.0f, 260.0f, true, false, 1.0f);
+        const auto m1 = gm.on_motion(5, 175.0f, 262.0f); // horizontal wins -> WidgetDrag
+        const auto m2 = gm.on_motion(5, 195.0f, 310.0f); // big vertical drift while scrubbing -> still WidgetDrag
+        const auto u  = gm.on_up(5, 195.0f, 310.0f);
+        CHECK(m1.move_pos1 && m1.mouse_down && m1.move_pos2 && std::fabs(m1.scroll_delta_y) < 1e-5f &&
+              m2.move_pos1 && !m2.mouse_down && std::fabs(m2.scroll_delta_y) < 1e-5f &&
+              u.mouse_up && u.clear_hover && !gm.is_coasting(),
+              "Horizontal drag locks onto slider widget and ignores vertical finger drift");
+    }
+
+    // 7. Hold-commit & immediate scrollbar drag & cancel safety
+    {
+        sb::TouchScrollGestureMachine gm{};
+        gm.on_down(6, 120.0f, 220.0f, true, false, 1.0f);
+        sb::TouchGestureActions commit{};
+        for (int i = 0; i < 15; ++i) {
+            const auto t = gm.tick(1.0f / 60.0f);
+            if (t.mouse_down) commit = t;
+        }
+        const auto cancel_act = gm.on_cancel(6);
+        const auto imm_d = gm.on_down(7, 480.0f, 200.0f, true, true, 1.0f);
+        const auto imm_u = gm.on_up(7, 480.0f, 260.0f);
+        CHECK(commit.mouse_down && cancel_act.mouse_up && cancel_act.clear_hover &&
+              imm_d.mouse_down && imm_u.mouse_up && imm_u.clear_hover,
+              "Hold-commit, immediate scrollbar/titlebar drag, and finger cancel never leave stuck buttons");
+    }
+}
+
 int main(int argc, char** argv) {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
@@ -4110,6 +4235,7 @@ int main(int argc, char** argv) {
         test_pogo_action_integration(gym, physics);
     }
     test_input_latch_and_fpv_gamepad_mapper();
+    test_imgui_touch_ergonomics();
     test_weapon_fire_and_audio_synth();
     test_sandbox_wa_defaults_menu_bypass_and_settings();
     test_android_gles3_shaders_sensors_and_touch();

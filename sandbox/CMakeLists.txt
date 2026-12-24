@@ -272,6 +272,7 @@ endif()
 # ---------------------------------------------------------------------------
 set(SANDBOX_APP_SOURCES
   src/main.cpp
+  src/imgui_touch.cpp
   src/input_manager.cpp
   src/renderer.cpp
   src/sandbox_app.cpp
