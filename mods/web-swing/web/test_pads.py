@@ -126,6 +126,11 @@ def main():
             check("no WebHID: Firefox' own layout swings with PlayStation prompts", s["mode"] == "on a web" and s["label"] == "R2", s["mode"])
             js("pads[0] = null; go(5)")
             check("no WebHID: unplugged, the web lets go", state(p)["web"] is None)
+            p.click("#open")
+            for preset, top in (("Blazing", 300), ("Fast", 170), ("Classic", None)):
+                p.click(f'#presets button:text-is("{preset}")')
+                check(f"settings: {preset} sets the sliders", js("JSON.parse(localStorage.getItem('web-swing-settings'))['Top speed'] ?? null") == top
+                      and js("document.querySelector('#presets [aria-pressed=true]').textContent") == preset)
             p.context.close()
 
         for product, name in ((0x0CE6, "DualSense"), (0x0DF2, "DualSense Edge"), (0x05C4, "DualShock 4"), (0x09CC, "DualShock 4")):

@@ -99,6 +99,10 @@
 #define X_STEPS       4.0f
 #define X_HITCH_MAX   (4 / 30.0f)
 
+/* Only with the speed settings, never in 0.1.1's. */
+#define S_REACH      2.0f    /* webs reach up to this much farther at speed */
+#define S_WIDE       12.0f   /* degrees the picture widens on top, from 21 to 84 m/s */
+
 #define STOREY 3.84f /* the edge launch looks for more wall in steps of this */
 
 static const float REEL_CURVE[5][2] = { { 0, 0.75f }, { 0.1f, 0.75f }, { 0.4f, 0.7375f }, { 1.0f, 0.8125f }, { 2.5f, 0.842f } };
@@ -139,6 +143,7 @@ typedef struct ws_ctx {
     ws_state_t*       s;
     const ws_input_t* host;
     ws_params_t       tune;
+    int               fast; /* one of the speed settings is on: else every number below is 0.1.1's */
     ws_frame_in_t     in;
 } ws_ctx_t;
 
@@ -267,7 +272,7 @@ static int aim_fits(const ws_hit_t* h, ws_vec3_t me, float far_m) {
     return (h->actor || h->n.y < F_WALKABLE) && l > (h->actor ? F_NEAR : F_NEAR_AIM) && l < far_m;
 }
 
-static float web_max(const ws_ctx_t* c) { return F_MAX_WEB * ws_max(1, c->tune.range); }
+static float web_max(const ws_ctx_t* c) { return F_MAX_WEB * ws_max(1, c->tune.range) * (c->fast ? S_REACH : 1); }
 
 static ws_aim_t aim_from_hit(const ws_hit_t* h) {
     ws_aim_t a = { h->p, h->n, h->actor, 1 };
@@ -278,6 +283,9 @@ static ws_aim_t target(const ws_ctx_t* c, const ws_cam_t* cam, ws_vec3_t me, flo
     ws_aim_t none;
     memset(&none, 0, sizeof none);
     float range = F_RANGE * c->tune.range;
+    if (c->fast && c->s->held) { /* the next wall comes closer that much sooner */
+        range *= ws_clamp(ws_len(ws_flat(c->s->v)) / F_H_MAX, 1, S_REACH);
+    }
     float far_m = ws_min(range * (1 + (F_RANGE_HIGH - 1) * ws_01(high / 30)), web_max(c) - 1);
     ws_vec3_t from = ws_mad(cam->p, cam->f, ws_max(F_CAM_OFFSET, ws_dot(ws_sub(me, cam->p), cam->f))); /* not behind the player */
     ws_hit_t h;
@@ -474,7 +482,7 @@ static void release(ws_ctx_t* c, const ws_cam_t* cam, ws_release_reason_t why, i
         o.y = ws_max(o.y, k * 11.5f);
         ws_vec3_t e;
         if (!s->web.actor && edge_launch(c, cam, &e)) {
-            e = ws_mul(ws_unit(e, UP), 20);
+            e = ws_mul(ws_unit(e, UP), c->fast ? ws_max(20, 0.7f * ws_len(s->v)) : 20);
             if (e.y > o.y) {
                 o = e;
                 s->show.over_edge = 1;
@@ -503,13 +511,31 @@ static void release(ws_ctx_t* c, const ws_cam_t* cam, ws_release_reason_t why, i
 
 /* ---- movement ---- */
 
-static void cap_speed(ws_state_t* s) {
-    float h = ws_len(ws_flat(s->v)), m = s->cap > 0 ? s->cap : F_H_MAX;
+static void cap_speed(ws_state_t* s, float over) { /* over: how much more than the limit is let through */
+    float h = ws_len(ws_flat(s->v)), m = (s->cap > 0 ? s->cap : F_H_MAX) + over;
+    if (over > 0) {
+        m = ws_max(ws_min(m, WS_MAX_SPEED), m - over);
+    }
     if (h > m) {
         s->v.x *= m / h;
         s->v.z *= m / h;
     }
     s->v.y = ws_max(s->v.y, -X_FALL_MAX);
+}
+
+/* With the speed settings on: air resistance, and what stays of the speed above the limit. */
+static float over_limit(const ws_ctx_t* c, float before, float dt) { /* before: the level speed without this step's steering */
+    ws_state_t* s = c->s;
+    if (!(c->tune.carry > 0)) {
+        return 0;
+    }
+    float over = ws_max(ws_min(before, ws_len(ws_flat(s->v))) - s->cap, 0);
+    return over * ws_exp(-4 * (1 - c->tune.carry) / c->tune.carry * dt);
+}
+static void drag(const ws_ctx_t* c, float dt) {
+    ws_state_t* s = c->s;
+    s->v = ws_mul(s->v, 1 / (1 + c->tune.drag * ws_len(s->v) / F_H_MAX * dt)); /* exact for v' = -k v|v|, so the same at every frame rate */
+    s->v.y = ws_clamp(s->v.y, -WS_MAX_SPEED, WS_MAX_SPEED);
 }
 
 static void stop_into(ws_state_t* s, ws_vec3_t n) { s->v = ws_mad(s->v, n, -ws_min(0, ws_dot(s->v, n))); }
@@ -585,7 +611,7 @@ static ws_vec3_t steering(const ws_ctx_t* c, const ws_cam_t* cam) {
 }
 
 static ws_vec3_t air_accel(const ws_ctx_t* c, ws_vec3_t a, ws_vec3_t ip, float k) {
-    return ws_mad(a, ip, T_ACCEL * c->tune.strength * k * (F_INPUT_MIN + (1 - F_INPUT_MIN) * ws_01(ws_len(ws_flat(c->s->v)) / F_INPUT_FULL)));
+    return ws_mad(a, ip, T_ACCEL * c->tune.strength * c->tune.accel * k * (F_INPUT_MIN + (1 - F_INPUT_MIN) * ws_01(ws_len(ws_flat(c->s->v)) / F_INPUT_FULL)));
 }
 
 /* A bump, reported not more often than every 0.4 s. */
@@ -644,7 +670,7 @@ static int step_tow(ws_ctx_t* c, float dt, ws_vec3_t ip) {
         }
     }
     s->cap = ws_max(F_CAR_MAX, ws_len(ws_flat(va)) + T_TOW_OVER + ws_clamp(len - s->web.r, 0, 10));
-    cap_speed(s);
+    cap_speed(s, 0);
     ws_vec3_t before = s->v, n = UP;
     if (sweep(c, ws_mul(s->v, dt), &n) && n.y < F_HIT_UP) {
         float into = -ws_dot(len < 6 ? ws_sub(before, va) : before, n);
@@ -675,10 +701,11 @@ static int step(ws_ctx_t* c, float dt, ws_vec3_t ip) {
     }
     s->drag = 0;
     int rope = s->mode == WS_SWING;
+    float top = F_H_MAX * c->tune.top_speed;
     if (rope && s->web.actor) {
-        s->cap = ws_max(F_H_MAX, ws_len(ws_flat(s->web.va)) + 8);
+        s->cap = ws_max(top, ws_len(ws_flat(s->web.va)) + 8);
     } else {
-        s->cap = ws_max(F_H_MAX, s->cap - 12 * dt);
+        s->cap = ws_max(top, s->cap - 12 * dt);
     }
     float gravity = F_GRAVITY * c->tune.gravity;
     ws_vec3_t a = ws_v3(0, -gravity, 0);
@@ -701,7 +728,7 @@ static int step(ws_ctx_t* c, float dt, ws_vec3_t ip) {
         }
         ws_vec3_t dir = ws_len(ip) > 0.1f ? ip : ws_mul(ws_unit(ws_flat(s->v), s->fwd), s->web.calm ? 0 : 0.35f); /* swings on by itself */
         ws_vec3_t along = ws_mad(dir, d, -ws_dot(dir, d)), u = ws_unit(along, dir);
-        a = ws_mad(a, along, T_SWING * c->tune.strength * ws_01(1 - ws_max(ws_dot(s->v, u), 0) / T_SWING_TOP));
+        a = ws_mad(a, along, T_SWING * c->tune.strength * c->tune.accel * ws_01(1 - ws_max(ws_dot(s->v, u), 0) / (T_SWING_TOP * c->tune.top_speed)));
     } else if (s->mode == WS_SKID) {
         float k = ws_exp(-F_SKID_FRICTION * dt);
         s->v = ws_v3(s->v.x * k, 0, s->v.z * k);
@@ -709,8 +736,13 @@ static int step(ws_ctx_t* c, float dt, ws_vec3_t ip) {
     } else {
         a = air_accel(c, a, ip, F_INPUT_AIR);
     }
+    float level = c->fast ? ws_len(ws_flat(s->v)) : 0, over = 0;
     s->v = ws_mad(s->v, a, dt);
-    cap_speed(s);
+    if (c->fast) {
+        drag(c, dt);
+        over = over_limit(c, level, dt);
+    }
+    cap_speed(s, over);
     if (rope && s->web.calm) { /* at rest the player hangs right under the place where the web sticks */
         float calm = since(s, s->web.calm_t);
         ws_vec3_t o = ws_flat(s->web.n), home = ws_mad(s->web.p, ws_unit(o, UP), !s->web.actor && ws_len(o) > 0.3f ? 0.6f : 0);
@@ -748,7 +780,7 @@ static int step(ws_ctx_t* c, float dt, ws_vec3_t ip) {
             float need = rate + ws_clamp((len - s->web.r) * 8, -0.4f, 8) - ws_dot(s->v, d) + ws_dot(s->web.va, d);
             if (need > 0) {
                 s->v = ws_mad(s->v, d, ws_min(need, T_PULL * dt));
-                cap_speed(s);
+                cap_speed(s, c->tune.carry > 0 ? WS_MAX_SPEED : 0);
             }
         }
     }
@@ -932,7 +964,11 @@ static void camera(ws_ctx_t* c, float dt, const ws_cam_t* cam, ws_vec3_t pos) { 
     if (far_m > 0.01f && ray(c, me, ws_mad(p, d, 0.25f / far_m), WS_RAY_SOLID, &h) && h.d < far_m + 0.25f) {
         p = ws_mad(me, d, ws_max(ws_min(0.3f, h.d * 0.5f), h.d - 0.25f) / far_m);
     }
-    float wide = 2 * ws_atan(ws_tan(remap(speed, 0, 21, 80, 106) / WS_DEG / 2) * 9 / 16);
+    float angle = remap(speed, 0, 21, 80, 106);
+    if (c->fast) {
+        angle += remap(speed, 21, 84, 0, S_WIDE);
+    }
+    float wide = 2 * ws_atan(ws_tan(angle / WS_DEG / 2) * 9 / 16);
     float normal = 2 * ws_atan(ws_tan(80 / WS_DEG / 2) * 9 / 16);
     float fov = want ? cam->base_fov * mix(1, wide / normal, strength) : cam->base_fov;
     s->cam_fov += (fov - s->cam_fov) * (1 - ws_exp(-2.5f * dt));
@@ -1238,7 +1274,7 @@ static void write_out(ws_ctx_t* c, ws_output_t* o) {
 
 void ws_params_defaults(ws_params_t* out_params) {
     if (out_params) {
-        ws_params_t p = { 1, 1, 1, 1, 1, 1 };
+        ws_params_t p = { 1, 1, 1, 1, 1, 1, 1, 1, 0, 0 };
         *out_params = p;
     }
 }
@@ -1273,6 +1309,11 @@ void ws_step(const ws_params_t* params, const ws_input_t* input, ws_state_t* s, 
         c.tune.gravity = tuned(params->gravity, 0.25f, 3);
         c.tune.wait = tuned(params->wait, 0, 3);
         c.tune.camera = tuned(params->camera, 0, 2);
+        c.tune.top_speed = params->top_speed > 0 ? tuned(params->top_speed, 0.25f, WS_NO_TOP_SPEED) : 1; /* 0: not filled in */
+        c.tune.accel = params->accel > 0 ? tuned(params->accel, 0.25f, 5) : 1;
+        c.tune.drag = ws_finite(params->drag) ? ws_clamp(params->drag, 0, 1) : 0;
+        c.tune.carry = ws_finite(params->carry) ? ws_clamp(params->carry, 0, 1) : 0;
+        c.fast = c.tune.top_speed != 1 || c.tune.accel != 1 || c.tune.drag > 0 || c.tune.carry > 0;
     }
     if (!(s->scale > 0)) {
         ws_state_init(s); /* a zeroed state */

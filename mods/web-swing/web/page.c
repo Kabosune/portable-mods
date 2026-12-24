@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /*
  * page.c - The small host behind the browser test page: a town of boxes, a player on foot, a camera, rays.
- * Z-up meters like web_swing.h. Everything that swings is ../core/web_swing.c, with its defaults; the poses are
+ * Z-up meters like web_swing.h. Everything that swings is ../core/web_swing.c, with 0.1.1's values unless the settings say otherwise; the poses are
  * ../anim, webs, dust and sounds ../fx, the controller pad.c, the character courier.c. main.js draws and plays it.
  */
 #include "../core/web_swing.h"
@@ -16,7 +16,7 @@
 
 #define EXPORT(name) __attribute__((export_name(name)))
 
-enum { MAX_BOXES = 256, TRUCK_ID = 1 };
+enum { MAX_BOXES = 1200, TRUCK_ID = 1 };
 enum { KEY_FORWARD = 1, KEY_BACK = 2, KEY_LEFT = 4, KEY_RIGHT = 8, KEY_FIRE = 16, KEY_JUMP = 32, KEY_TOGGLE = 64, KEY_CAMERA = 128 };
 
 /* drawn by main.js: min, max, color, kind (0 ground, 1 building, 2 truck) */
@@ -36,9 +36,9 @@ static struct {
 } g_view;
 
 /* The settings, set by main.js. Defaults: Web Shooters'. */
-enum { SET_SCALE, SET_RANGE, SET_STRENGTH, SET_GRAVITY, SET_WAIT, SET_CAMERA, SET_CAMERA_POWER, SET_VOLUME, SET_WEBS, SET_MARKER, SET_DUST, SET_CUFFS,
+enum { SET_SCALE, SET_RANGE, SET_STRENGTH, SET_GRAVITY, SET_WAIT, SET_TOP_SPEED, SET_ACCEL, SET_DRAG, SET_CARRY, SET_CAMERA, SET_CAMERA_POWER, SET_VOLUME, SET_WEBS, SET_MARKER, SET_DUST, SET_CUFFS,
        SET_STYLE, SET_LOOK, SET_INVERT, SET_COUNT };
-static float g_set[SET_COUNT] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, WSA_FULL, 1, 0 };
+static float g_set[SET_COUNT] = { 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, WSA_FULL, 1, 0 };
 
 enum { SOUND_FRAMES = 4096, MAX_PARTS = COURIER_PARTS + 2 * WSF_STRAND_LINES + WSF_SPLATS * WSF_SPLAT_LINES + 2 * WSF_CUFF_LINES + 4 };
 
@@ -68,23 +68,35 @@ static box_t* add_box(float x0, float y0, float z0, float x1, float y1, float z1
 }
 static void tint(box_t* b, float r, float g, float bl) { b->color[0] = r; b->color[1] = g; b->color[2] = bl; }
 
+static unsigned add_block(int gx, int gy, unsigned r) {
+    float x = (float)gx * 56 + 11, y = (float)gy * 56 + 11;
+    r = r * 1664525u + 1013904223u;
+    float h = 22 + (float)(r >> 26);
+    r = r * 1664525u + 1013904223u;
+    if ((r >> 28) == 0) {
+        return r; /* an open square */
+    }
+    float s = (float)(r >> 24 & 15) / 60;
+    tint(add_box(x, y, 0, x + 34, y + 34, h, 0, 1), 0.50f + s, 0.47f + s, 0.50f + s * 0.5f);
+    if ((r >> 20 & 3) == 0) { /* a narrower tower on top */
+        tint(add_box(x + 8, y + 8, h, x + 26, y + 26, h + 20, 0, 1), 0.42f + s, 0.47f + s, 0.58f);
+    }
+    return r;
+}
+
 static void build_town(void) {
     g_boxes = 0;
-    tint(add_box(-400, -400, -5, 400, 400, 0, 0, 0), 0.36f, 0.42f, 0.38f);
+    tint(add_box(-900, -900, -5, 900, 900, 0, 0, 0), 0.36f, 0.42f, 0.38f);
     unsigned r = 20260;
     for (int gy = -5; gy < 5; gy++) { /* blocks of 34 m, streets of 22 m */
         for (int gx = -5; gx < 5; gx++) {
-            float x = (float)gx * 56 + 11, y = (float)gy * 56 + 11;
-            r = r * 1664525u + 1013904223u;
-            float h = 22 + (float)(r >> 26);
-            r = r * 1664525u + 1013904223u;
-            if ((r >> 28) == 0) {
-                continue; /* an open square */
-            }
-            float s = (float)(r >> 24 & 15) / 60;
-            tint(add_box(x, y, 0, x + 34, y + 34, h, 0, 1), 0.50f + s, 0.47f + s, 0.50f + s * 0.5f);
-            if ((r >> 20 & 3) == 0) { /* a narrower tower on top */
-                tint(add_box(x + 8, y + 8, h, x + 26, y + 26, h + 20, 0, 1), 0.42f + s, 0.47f + s, 0.58f);
+            r = add_block(gx, gy, r);
+        }
+    }
+    for (int gy = -14; gy < 14; gy++) { /* more of them around, for the fast presets */
+        for (int gx = -14; gx < 14; gx++) {
+            if (gx < -5 || gx >= 5 || gy < -5 || gy >= 5) {
+                r = add_block(gx, gy, r);
             }
         }
     }
@@ -347,7 +359,8 @@ static void show(const ws_input_t* given, float dt) {
 
 static ws_params_t swing_params(void) {
     ws_params_t p = { g_set[SET_SCALE], g_set[SET_RANGE], g_set[SET_STRENGTH], g_set[SET_GRAVITY], g_set[SET_WAIT],
-                      g_set[SET_CAMERA] != 0 ? g_set[SET_CAMERA_POWER] : 0 };
+                      g_set[SET_CAMERA] != 0 ? g_set[SET_CAMERA_POWER] : 0,
+                      g_set[SET_TOP_SPEED], g_set[SET_ACCEL], g_set[SET_DRAG], g_set[SET_CARRY] };
     return p;
 }
 

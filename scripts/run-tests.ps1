@@ -148,6 +148,15 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\web-swing\core')
     },
     @{
+        # the speed settings and the test page's presets, with measured speeds
+        Name    = 'test_web_swing_speed'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\web-swing\core\web_swing.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\core\test_web_swing_speed.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\web-swing\core')
+    },
+    @{
         # the same parity test with the animation and web layers running
         Name    = 'test_web_swing_with_layers'
         Sources = @(

@@ -67,7 +67,14 @@ typedef int (*ws_raycast_fn_t)(
 /* A point between world space and an actor's own space. Return 0 when the actor is gone. */
 typedef int (*ws_actor_point_fn_t)(uint64_t actor, const float in[3], float out[3], void* user_ctx);
 
-/* All 1 = 0.1.1's defaults. Out-of-range values are clamped, non-finite ones count as 1. */
+/*
+ * ws_params_defaults() = 0.1.1. In the first six 1 is the default; out-of-range values are clamped, non-finite ones count as 1.
+ * The last four are new. There 0 is the default too, so a host that fills in only the first six keeps 0.1.1's feel.
+ */
+/* top_speed from here on is no limit any more, only WS_MAX_SPEED, which holds for every setting (at scale 1) */
+#define WS_MAX_SPEED    120.0f
+#define WS_NO_TOP_SPEED (WS_MAX_SPEED / 21.0f)
+
 typedef struct ws_params {
     float scale;    /* 0.2..3   size of the world: lengths, speeds and accelerations; counts once on foot */
     float range;    /* 0.25..3  how far a web reaches */
@@ -75,6 +82,11 @@ typedef struct ws_params {
     float gravity;  /* 0.25..3  while the module holds the player */
     float wait;     /* 0..3     pause from one web to the next (1 = 1.5 s) */
     float camera;   /* 0..2     swing camera, 0 = off */
+
+    float top_speed; /* 0.25..WS_NO_TOP_SPEED  the level speed that steering can reach, 1 = 21 m/s; 0 or less = 1 */
+    float accel;     /* 0.25..5  how hard the stick pushes, on a web and in the air, on top of strength; without the reel. 0 or less = 1 */
+    float drag;      /* 0..1     air resistance, growing with the square of the speed: at 21 m/s it takes this share of it a second. 0 = none */
+    float carry;     /* 0..1     what a swing brings above top_speed: 0 = cut off at once, as in 0.1.1; 0.5 = halved every 0.17 s; 1 = kept */
 } ws_params_t;
 
 typedef struct ws_input {

@@ -39,6 +39,7 @@ Every feature of Web Shooters, and where it is now.
 | Swing, release, air steering, tap throw, skids, landings, moving anchors | Core, exactly 0.1.1's |
 | Swing camera, on / off, strength | Core |
 | Size of the world, range, strength, gravity, wait between webs | Core, `ws_params_t` |
+| Top speed, acceleration, air resistance, kept speed | Core, `ws_params_t`. New here, off by default |
 | Animations: 71 clips for one and two hands, throws, putting them on, 9 release tricks, falls, wall hits, skids; the calm pose | Animation layer |
 | Animations Full / Minimal / Off, softer releases, looks at the camera, hands on the web, feet on the floor | Animation layer |
 | Wound web, slack, the loose web after a release, threads that stay on the wall for 4 s | Effects layer |
@@ -81,6 +82,22 @@ On usable input nothing about the movement does. The differences are:
 
 What the original already guards, and this keeps: NaN and Inf from the host, delta time that is zero, negative or not finite (nothing moves, button presses wait), and long frames (counted as at most 4/30 s, so below 7.5 fps the player flies slower than the clock).
 
+## Speed settings
+
+0.1.1 has no air resistance. It feels like it because the level speed is cut to 21 m/s in every step, and steering on a web fades out towards 26 m/s. Four settings change that. At their defaults, or left at zero, everything is bit for bit 0.1.1. What each value means is in [PORTING.md](PORTING.md), section 6.
+
+The test page has three presets. Measured by `core/test_web_swing_speed.c`, with a simple player swinging down an endless street for a minute at 60 fps:
+
+| Preset | Range | Gravity | Wait | Top speed | Acceleration | Resistance | Kept | Measured top | Average after 20 s | Time to 21 / 30 / 45 / 60 m/s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Classic (0.1.1) | 100 % | 100 % | 1.5 s | 21 m/s | 100 % | none | none | 21.0 m/s | 20.6 m/s | 1.1 s / - / - / - |
+| Fast | 120 % | 100 % | 1.0 s | 36 m/s | 150 % | none | 50 % | 43.9 m/s | 34.7 m/s | 1.0 / 1.5 s / - / - |
+| Blazing | 150 % | 130 % | 0.6 s | 63 m/s | 200 % | 3 % | 70 % | 61.2 m/s | 41.6 m/s | 0.8 / 1.3 / 4.9 / 8.5 s |
+
+- Flights at 30 and 120 fps stay within 8 % of these top speeds, averages and distances.
+- With any speed setting on, webs reach farther the faster you are (up to twice as far), the launch over an edge keeps 70 % of your speed, and the swing camera widens a little more.
+- "No limit" still stops at 120 m/s. With everything at its most, the player gets there in seconds and stays there.
+
 ## What differs in the layers
 
 - **The body.** The poses are typed in as angles, and none of them came out of a game. They are baked on a skeleton made from common body proportions, not on Link's. So hands and feet end up in slightly other places, and in 13 clips on the ground the hips are up to 5 % of the hip height higher or lower.
@@ -100,6 +117,8 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror mods/web-swing/core/web_swing.c mods/web-
 **Parity.** The unmodified 0.1.1 `swing.c` ([fixtures](fixtures/SOURCE.txt)) is compiled and run behind a stub host next to the new core. Both get the same inputs, and each flies its own player from its own output. After every step the test compares mode, position, velocity, facing, anchor, swing center, rope length, aim, events, camera, both reasons and every ray asked for. **The tolerance is zero: all bits must be equal** (only -0 and 0 count as the same). The one exception is the ray count on a release, listed above.
 
 The flights are scripted ones at 30, 60 and 120 fps, plus random ones through five places with other settings, body sizes, uneven frames, bad delta times, NaN and Inf from the host, and rays that miss or return nonsense. The test fails if any mode, event or reason was not reached. The one it does not demand is the original's "bad numbers" way out, a safety net no input here gets to.
+
+**Speed.** `core/test_web_swing_speed.c`: every speed setting and preset at 30, 60 and 120 fps, streets with and without gaps, a 0.2 m thin wall across the way at up to 120 m/s, bad values, and zeroed settings giving exactly the default flight.
 
 **Parity with the layers on.** `anim/test_parity_with_layers.c` is the same test with the animation and effects layers running after every step. The movement must stay bit for bit the same. So must the chosen clip with its place and fade, the loose web, the loop volumes, and the rays asked for on a release.
 
@@ -142,7 +161,7 @@ Serve the folder over HTTP to try it.
 
 A DualSense also works in Chrome and Edge without the click, through the Gamepad API. [`web/pads.js`](web/pads.js) picks the one source that counts: while a pad is connected through WebHID, its Gamepad API copy is ignored. Another controller takes over when it is used while the first one lies still. Unplugging lets go of the web. The button is also in the settings, and disconnects while a pad is connected.
 
-The settings start at Web Shooters' defaults and are kept in the browser. Look speed and reversed look are the page's own.
+The settings start at Web Shooters' defaults and are kept in the browser. The preset buttons Classic, Fast and Blazing set all values of the swing except the camera's. The current speed is at the bottom of the picture. Look speed and reversed look are the page's own.
 
 ## Credits
 
