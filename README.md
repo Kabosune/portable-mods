@@ -36,6 +36,9 @@ Release notes and older builds: [all sandbox releases](https://github.com/Kabosu
 | **`zoom-sens`** | Pure C11 header-only (`zoom_sens.h`) | True optical magnification (`tan`-space FOV zoom) and natural 0% monitor-distance focal-length zoom sensitivity scaling (`k = tan(cur/2) / tan(hip/2)`) for mouse, stick, gyro, and touch. | [mods/zoom-sens/README.md](mods/zoom-sens/README.md) |
 | **`pogo-action`** | Pure C11 (`pogo_action.h` / `.c`) | Third-person pogo-bounce action-platformer feel: fall/low-jump/jump-cut gravity, coyote time, sprint burst and air-stall, dash, dive, pogo bounce with hold boost, hit-stop time scale, 3-hit lunge combo, auto-turn / auto-pitch orbit camera, and lock-on, in Y-up meters. `Prototype` preset keeps the source prototype's feel (quirks included); `Fixed` corrects them. | [mods/pogo-action/PORTING.md](mods/pogo-action/PORTING.md) |
 | **`aim-analytics`** | Pure C11 (`aim_analytics.h` / `.c`) | Engine-agnostic FPS aim & 1v1 duel analytics: Fitts' Law throughput, 8-octant overshoot/undershoot bias, tracking smoothness/lead-lag/reversal latency, click timing, movement aiming, duel TTK/crosshair placement, worst-engagement path replay, 6-axis radar, A/B settings comparison, coaching tips, and JSON/CSV export. | [mods/aim-analytics/README.md](mods/aim-analytics/README.md) |
+| **`web-swing`** (**GPL-3.0**, not MIT) | Pure C11 (`web_swing.h` / `.c`) | Web swinging with the feel of Web Shooters 0.1.1: anchor search, rope, release throw, edge launch, air steering, skids, webs on moving actors and the swing camera, in Z-up meters. Checked bit for bit against the original. Ported from [GTA-6-Webshooters](https://github.com/dreddsy/GTA-6-Webshooters) by dreddsy; not part of the sandbox. | [mods/web-swing/PORTING.md](mods/web-swing/PORTING.md) |
+
+> **`web-swing` is GPL-3.0-only.** Every other module in this table keeps the licence it had. A project that includes `web-swing` has to be offered under GPL-3.0 when it is distributed, so do not copy its code into the MIT modules. See [mods/web-swing/README.md](mods/web-swing/README.md).
 
 > **Composing `weighty-aim` + `free-aim`:** Both modules are intentionally standalone. A game can adopt input conditioning (`weighty-aim`), unlocked free-aim (`free-aim`), or stack them together by feeding `weighty-aim`'s curved stick and gyro degree outputs directly into `free-aim`'s `fa_step()`.
 
@@ -72,7 +75,7 @@ Each module's `PORTING.md` is written as a self-contained porting blueprint:
 
 ## Testing Sandbox
 
-A standalone **SDL3 + OpenGL 3.3 Core / OpenGL ES 3.0 + Dear ImGui + Jolt Physics** testing gym in [`sandbox/`](sandbox/README.md) links all mod cores directly (zero duplicated code) so you can playtest movement physics, right-stick curves & gyro/Flick Stick aim, unlocked free-aim reticles, focal-length zoom sensitivity, a third-person pogo-bounce platformer mode, 4 weapons (including 2× Battle Rifle, 5× Sniper, and Pump Shotgun), an 8-scenario Advanced Aim Trainer with analytics & A/B compare, a symmetric 1v1 Duel Arena vs a humanlike bot, and Betaflight SimITL FPV flight on desktop and Android.
+A standalone **SDL3 + OpenGL 3.3 Core / OpenGL ES 3.0 + Dear ImGui + Jolt Physics** testing gym in [`sandbox/`](sandbox/README.md) links all MIT mod cores directly (zero duplicated code; not the GPL-3.0 `web-swing`) so you can playtest movement physics, right-stick curves & gyro/Flick Stick aim, unlocked free-aim reticles, focal-length zoom sensitivity, a third-person pogo-bounce platformer mode, 4 weapons (including 2× Battle Rifle, 5× Sniper, and Pump Shotgun), an 8-scenario Advanced Aim Trainer with analytics & A/B compare, a symmetric 1v1 Duel Arena vs a humanlike bot, and Betaflight SimITL FPV flight on desktop and Android.
 
 - **Build, Controls & CLI Guide:** [sandbox/README.md](sandbox/README.md)
 - **Architecture & Coordinate Contracts:** [sandbox/ARCHITECTURE.md](sandbox/ARCHITECTURE.md)
@@ -81,7 +84,7 @@ A standalone **SDL3 + OpenGL 3.3 Core / OpenGL ES 3.0 + Dear ImGui + Jolt Physic
 
 ## Running Core Unit Tests
 
-The pure-C11 core libraries (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, and `pogo-action`) have zero OS or third-party dependencies.
+The pure-C11 core libraries (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, and `web-swing`) have zero OS or third-party dependencies.
 
 On Windows (PowerShell), auto-detects `clang`, `gcc` (including MSYS2 MinGW64/UCRT64), `zig cc`, or MSVC `cl.exe`:
 
@@ -100,6 +103,7 @@ gcc -std=c11 -Wall -Wextra -Werror -Imods/touch-controls/core mods/trackpad-aim/
 gcc -std=c11 -Wall -Wextra -Werror -Imods/zoom-sens/core mods/zoom-sens/core/test_zoom_sens.c -lm -o test_zoom_sens && ./test_zoom_sens
 gcc -std=c11 -Wall -Wextra -Werror mods/aim-analytics/core/aim_analytics.c mods/aim-analytics/core/test_aim_analytics.c -lm -o test_aim_analytics && ./test_aim_analytics
 gcc -std=c11 -Wall -Wextra -Werror mods/pogo-action/core/pogo_action.c mods/pogo-action/core/test_pogo_action.c -lm -o test_pogo_action && ./test_pogo_action
+gcc -std=c11 -Wall -Wextra -Werror mods/web-swing/core/web_swing.c mods/web-swing/fixtures/original_host.c mods/web-swing/core/test_web_swing.c -lm -o test_web_swing && ./test_web_swing
 ```
 
 ---
@@ -110,10 +114,11 @@ gcc -std=c11 -Wall -Wextra -Werror mods/pogo-action/core/pogo_action.c mods/pogo
 - **AI Assistance:** Gemini 4 Neon
 - **Upstream Projects:**
   - [`libfpv`](https://github.com/hammerill/libfpv) by hammerill & contributors (GPL-3.0-or-later; client/shared dual-licensed `GPL-3.0-or-later OR MIT`)
+  - [`GTA-6-Webshooters`](https://github.com/dreddsy/GTA-6-Webshooters) by dreddsy (GPL-3.0; the origin of `web-swing`)
   - [`perfect_dark_weighty_aim`](https://github.com/Kabosune/perfect_dark_weighty_aim) (MIT)
 
 ---
 
 ## License
 
-[MIT](LICENSE) © 2026 Kabosune. This covers the code in this repository; git submodules and other vendored upstream projects (such as `libfpv` above) keep their own licenses.
+[MIT](LICENSE) © 2026 Kabosune. This covers the code in this repository, **except [`mods/web-swing`](mods/web-swing), which is [GPL-3.0-only](mods/web-swing/LICENSE)**; git submodules and other vendored upstream projects (such as `libfpv` above) keep their own licenses.

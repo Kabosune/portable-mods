@@ -138,6 +138,16 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\pogo-action\core')
     },
     @{
+        # GPL-3.0-only, with the unmodified Web Shooters 0.1.1 swing core as a test fixture
+        Name    = 'test_web_swing'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\web-swing\core\web_swing.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\fixtures\original_host.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\core\test_web_swing.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\web-swing\core')
+    },
+    @{
         Name    = 'test_brush_stroke'
         Sources = @(
             (Join-Path $RepoRoot 'sandbox\src\brush_stroke.c'),

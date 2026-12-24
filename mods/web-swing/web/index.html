@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web swing test</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #a8c4e0; font: 14px/1.45 system-ui, sans-serif; color: #fff; overflow: hidden; }
+  #view { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  .panel { position: fixed; left: 12px; background: rgba(16, 22, 32, .78); border-radius: 6px; padding: 8px 12px; max-width: min(30rem, calc(100vw - 48px)); }
+  #help { top: 12px; pointer-events: none; }
+  #help b { font-weight: 600; }
+  #hud { font-variant-numeric: tabular-nums; white-space: pre-wrap; margin-top: 4px; }
+  #legal { bottom: 12px; font-size: 12px; }
+  #message { top: 40%; background: #7a1f1f; }
+  a { color: #9fd0ff; }
+  kbd { font: inherit; font-weight: 600; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="help" class="panel">
+  <b>Web swing test</b><br>
+  Hold the <kbd>left mouse button</kbd> to swing, let go to fly off. A quick tap throws you up.<br>
+  <kbd>Mouse</kbd> look, <kbd>W A S D</kbd> steer, <kbd>Space</kbd> jump, <kbd>R</kbd> start again,
+  <kbd>E</kbd> web shooters on / off, <kbd>C</kbd> swing camera, <kbd>Esc</kbd> frees the mouse.
+  <div id="hud"></div>
+</div>
+<div id="message" class="panel" hidden></div>
+<div id="legal" class="panel">
+  Free software under the <a href="LICENSE">GNU GPL, version 3</a>, without any warranty.
+  The swing is ported from <a href="https://github.com/dreddsy/GTA-6-Webshooters">GTA-6-Webshooters by dreddsy</a> (GPL-3.0),
+  by way of Web Shooters 0.1.1.
+  <a href="https://github.com/Kabosune/portable-mods/tree/@COMMIT@/mods/web-swing">Source of this page (@SHORT@)</a>
+</div>
+<script src="main.js"></script>
+</body>
+</html>
