@@ -254,7 +254,7 @@ static void test_half_life_low_cap_bhop(void) {
 static void test_apex_slide_slope_and_tap_strafe(void) {
     qm_params_t params;
     qm_state_t st;
-    qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &params);
+    qm_preset_defaults(QM_PRESET_APEX_CLASSIC, &params);
     qm_state_init(&st, &params);
 
     const float dt = 1.0f / 120.0f;
@@ -423,7 +423,7 @@ static void test_apex_replay(void) {
             qm_params_t p;
             qm_state_t s;
             qm_input_t in = {0};
-            qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &p);
+            qm_preset_defaults(QM_PRESET_APEX_CLASSIC, &p);
             qm_state_init(&s, &p);
             s.vel[1] = 10;
             in.dt_sec = 1.0f / hz;
@@ -449,7 +449,7 @@ static void test_air_edges(void) {
     qm_params_t p;
     qm_state_t s;
     qm_input_t in = {0};
-    qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &p);
+    qm_preset_defaults(QM_PRESET_APEX_CLASSIC, &p);
     qm_state_init(&s, &p);
     in.dt_sec = .01f;
     in.wish_forward = 1;
@@ -523,7 +523,7 @@ static void test_traversal(void) {
                 qm_params_t air;
                 qm_state_t st;
                 qm_input_t cmd = {0};
-                qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &air);
+                qm_preset_defaults(QM_PRESET_APEX_CLASSIC, &air);
                 qm_state_init(&st, &air);
                 memcpy(st.pos, s.pos, sizeof st.pos);
                 memcpy(st.vel, s.vel, sizeof st.vel);
@@ -545,7 +545,7 @@ static void test_traversal(void) {
 static void test_apex_overcap_slide_and_slide_jump(void) {
     qm_params_t params;
     qm_state_t st;
-    qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &params);
+    qm_preset_defaults(QM_PRESET_APEX_CLASSIC, &params);
     qm_state_init(&st, &params);
 
     const float dt = 1.0f / 120.0f;

@@ -26,7 +26,7 @@ jobs:
         include:
           - branch: main
             # Promote by updating this full SHA. commit.txt comes from this checkout.
-            ref: '2c80611a9ba9e591e3ea9423f88b594f218f70af'
+            ref: '9328a52d157e018cb6c8ffeb12b24cd9173cbb92'
             emsdk: '7.0.5'
           - branch: test
             ref: refs/heads/test

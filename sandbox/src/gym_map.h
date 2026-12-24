@@ -37,6 +37,8 @@ enum class TeleportId {
     DuelArena,
     ApexPlayground,
     ApexCourseStart,
+    PilotCourse,
+    PilotYard,
     Count
 };
 
@@ -96,7 +98,7 @@ struct ApexClimbWallSpec {
     Vec3  approach_pos{};             // Recommended approach feet position facing +Y
     Vec3  lip_center{};               // Front-top lip center (climb target)
     Vec3  top_center{};               // Walkable flat top center
-    bool  within_climb_limit = true;  // True if height_m <= 3.0m (qt_defaults().max_rise)
+    bool  within_climb_limit = true;  // True if the original port values reach it (<= 3.0m)
 };
 
 struct ApexSuperglideLaneSpec {
@@ -130,6 +132,7 @@ struct ApexPlaygroundLayout {
 
     // Zone 1: 4 climbable walls (1.0, 1.6, 2.2, 2.8m) + 1 over-limit boundary wall (3.6m)
     std::vector<ApexClimbWallSpec> climb_walls;
+    std::vector<ApexClimbWallSpec> tall_climb_walls; // 5.2m and 7.5m
 
     // Zone 2: 3 superglide/ledge-boost lanes (7.5m, 10.5m, 13.5m) + Mantle Jump Shaft
     std::vector<ApexSuperglideLaneSpec> superglide_lanes;
@@ -176,6 +179,31 @@ struct ApexPlaygroundLayout {
     }
 };
 
+// Titanfall 2 wall-run course and practice yard, on its own floor east of the Apex Playground.
+struct PilotCourseLayout {
+    float min_x = 111.0f;
+    float max_x = 173.0f;
+    float min_y = 101.0f;
+    float max_y = 251.0f;
+    float lane_x = 150.0f;              // Course centre line; the course runs along +Y
+    float yard_x = 124.0f;              // Practice yard centre line
+    TeleportPoint course_spawn{"Pilot Course", {150.0f, 105.5f, 6.55f}, 0.0f, -0.05f};
+    TeleportPoint yard_spawn{"Pilot Yard", {124.0f, 106.0f, 0.05f}, 0.0f, 0.0f};
+    float single_wall_x = 152.2f;       // Stage 2: running face of the wall on the right
+    float chain_half_gap = 2.2f;        // Stage 3: running faces at lane_x -/+ this
+    Vec3  stage2_deck{150.0f, 158.0f, 2.0f};
+    Vec3  stage3_deck{150.0f, 199.0f, 2.0f};
+    Vec3  tower_deck{150.0f, 221.0f, 7.5f};
+    Vec3  finish_deck{150.0f, 241.0f, 5.0f};
+    Vec3  slide_hill_top{124.0f, 246.0f, 5.0f};
+    Vec3  grapple_beams[3]{{134.0f, 128.0f, 12.0f}, {134.0f, 148.0f, 13.0f}, {134.0f, 168.0f, 14.0f}}; // Yard swing line
+    Vec3  grapple_deck{137.0f, 191.0f, 14.0f};  // Tall block to grapple and mantle
+
+    bool contains(Vec3 p) const {
+        return p.x >= min_x && p.x <= max_x && p.y >= min_y && p.y <= max_y;
+    }
+};
+
 struct GymMap {
     MeshData                   static_mesh;
     std::vector<RangeTarget>   targets;
@@ -184,6 +212,7 @@ struct GymMap {
     Vec3                       wall_lane_center{-50.0f, 8.0f, 1.5f};  // Known wall-bounce corridor test point
     DuelArenaLayout            duel_arena{};
     ApexPlaygroundLayout       apex_playground{};
+    PilotCourseLayout          pilot_course{};
 
     static GymMap build();
 

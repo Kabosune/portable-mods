@@ -392,85 +392,48 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
 
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
-  set(APEX_TEST_SOURCES
-    tests/apex_movement_test.cpp
-    src/sandbox_app.cpp
-    src/input_manager.cpp
-    src/renderer.cpp
-  )
-  if(SANDBOX_WITH_FPV)
-    list(APPEND APEX_TEST_SOURCES src/fpv_bridge.cpp)
-  endif()
-  add_executable(apex_movement_test ${APEX_TEST_SOURCES})
-  target_include_directories(apex_movement_test PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    "${MODS_DIR}/touch-controls/core"
-  )
-  if(SANDBOX_WITH_FPV)
-    target_include_directories(apex_movement_test PRIVATE "${LIBFPV_DIR}/docs/renderers")
-  endif()
-  target_link_libraries(apex_movement_test PRIVATE
-    sandbox_sim
-    ${SANDBOX_SDL_TARGET}
-  )
-  if(SANDBOX_WITH_FPV)
-    target_link_libraries(apex_movement_test PRIVATE libfpv::fpv)
-  endif()
-  if(WIN32)
-    target_link_libraries(apex_movement_test PRIVATE opengl32)
-    if(MINGW)
-      target_link_options(apex_movement_test PRIVATE -static-libgcc -static-libstdc++ -static)
-    endif()
+  # Headless SandboxApp integration suites (Apex Legends, Titanfall 2 and Rope Swing movement)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test)
+    set(MOVE_TEST_SOURCES
+      tests/${MOVE_TEST}.cpp
+      src/sandbox_app.cpp
+      src/input_manager.cpp
+      src/renderer.cpp
+    )
     if(SANDBOX_WITH_FPV)
-      add_custom_command(TARGET apex_movement_test POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:apex_movement_test>
-        VERBATIM
-      )
+      list(APPEND MOVE_TEST_SOURCES src/fpv_bridge.cpp)
     endif()
-  endif()
-  if(NOT MSVC)
-    target_compile_options(apex_movement_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
-  endif()
-  add_test(NAME apex_movement_test COMMAND apex_movement_test)
-
-  set(ROPE_TEST_SOURCES
-    tests/rope_mode_test.cpp
-    src/sandbox_app.cpp
-    src/input_manager.cpp
-    src/renderer.cpp
-  )
-  if(SANDBOX_WITH_FPV)
-    list(APPEND ROPE_TEST_SOURCES src/fpv_bridge.cpp)
-  endif()
-  add_executable(rope_mode_test ${ROPE_TEST_SOURCES})
-  target_include_directories(rope_mode_test PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    "${MODS_DIR}/touch-controls/core"
-  )
-  if(SANDBOX_WITH_FPV)
-    target_include_directories(rope_mode_test PRIVATE "${LIBFPV_DIR}/docs/renderers")
-  endif()
-  target_link_libraries(rope_mode_test PRIVATE
-    sandbox_sim
-    ${SANDBOX_SDL_TARGET}
-  )
-  if(SANDBOX_WITH_FPV)
-    target_link_libraries(rope_mode_test PRIVATE libfpv::fpv)
-  endif()
-  if(WIN32)
-    target_link_libraries(rope_mode_test PRIVATE opengl32)
-    if(MINGW)
-      target_link_options(rope_mode_test PRIVATE -static-libgcc -static-libstdc++ -static)
-    endif()
+    add_executable(${MOVE_TEST} ${MOVE_TEST_SOURCES})
+    target_include_directories(${MOVE_TEST} PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/src"
+      "${MODS_DIR}/touch-controls/core"
+    )
     if(SANDBOX_WITH_FPV)
-      add_custom_command(TARGET rope_mode_test POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:rope_mode_test>
-        VERBATIM
-      )
+      target_include_directories(${MOVE_TEST} PRIVATE "${LIBFPV_DIR}/docs/renderers")
     endif()
-  endif()
-  if(NOT MSVC)
-    target_compile_options(rope_mode_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
-  endif()
-  add_test(NAME rope_mode_test COMMAND rope_mode_test)
+    target_link_libraries(${MOVE_TEST} PRIVATE
+      sandbox_sim
+      ${SANDBOX_SDL_TARGET}
+    )
+    if(SANDBOX_WITH_FPV)
+      target_link_libraries(${MOVE_TEST} PRIVATE libfpv::fpv)
+    endif()
+    if(WIN32)
+      target_link_libraries(${MOVE_TEST} PRIVATE opengl32)
+      if(MINGW)
+        target_link_options(${MOVE_TEST} PRIVATE -static-libgcc -static-libstdc++ -static)
+      endif()
+      if(SANDBOX_WITH_FPV)
+        add_custom_command(TARGET ${MOVE_TEST} POST_BUILD
+          COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:${MOVE_TEST}>
+          VERBATIM
+        )
+      endif()
+    endif()
+    if(NOT MSVC)
+      target_compile_options(${MOVE_TEST} PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    endif()
+    add_test(NAME ${MOVE_TEST} COMMAND ${MOVE_TEST})
+  endforeach()
+  add_test(NAME apex_movement_test_game COMMAND apex_movement_test game)
 endif()
