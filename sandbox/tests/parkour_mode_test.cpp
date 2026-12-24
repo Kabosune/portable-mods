@@ -324,6 +324,57 @@ void test_settings(SandboxApp& a) {
     a.pilot_gr_params.cooldown_scale = 1.0f;
 }
 
+// The sandbox grapple starts without a cooldown and old saves move there once; parkour's own choice is another setting
+void test_sandbox_cooldown_is_separate(SandboxApp& a) {
+    const std::string old_ini = a.settings_path, old_dir = a.data_dir;
+    const std::string ini = "parkour_cooldown_test_settings.ini", dir = "parkour_cooldown_test_";
+    const std::string file = dir + "parkour.txt", marker = dir + "default_grapple_cooldown.txt";
+    std::remove(marker.c_str());
+
+    a.pilot_gr_params = SandboxApp::pilot_grapple_defaults();
+    CHECK(a.pilot_gr_params.cooldown_scale == 0.0f, "the sandbox default has no cooldown");
+    begin(a, with_grapple(), "9");
+    CHECK(a.pilot_gr_params.cooldown_scale == 0.5f && a.active_gr_params().cooldown_scale == 0.5f, "parkour still plays at half the cooldown");
+    a.parkour.options.grapple = ParkourGrapple::Original;
+    a.parkour_restart(false);
+    CHECK(a.pilot_gr_params.cooldown_scale == 1.0f, "and with the player's own parkour choice");
+    a.leave_parkour();
+    CHECK(a.pilot_gr_params.cooldown_scale == 0.0f, "leaving goes back to no cooldown");
+
+    a.settings_path = ini;
+    a.data_dir      = dir;
+    SandboxSettings s{};
+    s.pilot_grapple_recharge = s.grapple_cooldown_scale = 1.0f;
+    save_sandbox_settings_file(ini, s);
+    for (const ParkourGrapple choice : {ParkourGrapple::Original, ParkourGrapple::Custom}) {
+        std::remove(file.c_str());
+        ParkourMode mine;
+        mine.load(file); // no file yet: only sets where it saves
+        mine.options.grapple          = choice;
+        mine.options.grapple_recharge = 1.0f;
+        mine.save();
+        std::remove(marker.c_str());
+        save_sandbox_settings_file(ini, s);
+        a.migrate_grapple_cooldown();
+        a.load_settings(false);
+        ParkourMode after;
+        after.load(file);
+        CHECK(a.pilot_gr_params.cooldown_scale == 0.0f && a.gr_params.cooldown_scale == 0.0f, "the one-time move takes the sandbox to no cooldown");
+        CHECK(after.options.grapple == choice && after.options.grapple_recharge == 1.0f && after.options.recharge() == 1.0f,
+              "and leaves a parkour cooldown of 1 alone");
+        a.enter_parkour();
+        a.parkour.options = after.options;
+        a.parkour_restart(false);
+        CHECK(a.pilot_gr_params.cooldown_scale == 1.0f, "which the next run plays with");
+        a.leave_parkour();
+        CHECK(a.pilot_gr_params.cooldown_scale == 0.0f, "and leaving is back at none");
+    }
+    for (const std::string& f : {ini, file, marker}) std::remove(f.c_str());
+    a.settings_path = old_ini;
+    a.data_dir      = old_dir;
+    a.parkour.options = with_grapple();
+}
+
 // The same boxes the course is made of, set up by hand so any generator passes
 void test_collision(SandboxApp& a) {
     a.set_qm_preset(QM_PRESET_TITANFALL2);
@@ -664,6 +715,7 @@ int main() {
     test_seed_replay(app);
     test_pause(app);
     test_settings(app);
+    test_sandbox_cooldown_is_separate(app);
     test_collision(app);
     test_touch(app);
     test_controller(app);
