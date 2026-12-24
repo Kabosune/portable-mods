@@ -165,23 +165,30 @@ static const char* movement_hud_state(const SandboxApp& app, ImU32& state_col) {
     return state_str;
 }
 
-// Touch version of the pilot card: the full card would sit on the move stick, and the speed is already shown
+// Touch version of the pilot and Apex card: the full card would sit on the move stick, and the speed is already shown
 // bottom-center. (x, y) is the top-left corner, or the top-right one when align_right is set.
-static void draw_pilot_touch_card(const SandboxApp& app, ImDrawList* dl, float x, float y, bool align_right, float max_w, float s) {
+static void draw_movement_touch_card(const SandboxApp& app, ImDrawList* dl, float x, float y, bool align_right, float max_w, float s) {
     ImU32 state_col = 0;
     const char* state_str = movement_hud_state(app, state_col);
-    const bool dj_ready = app.qm_state.air_jumps_used < app.qm_params.air_jump_count;
+    const bool pilot = app.pilot_preset_active();
+    char slide[24] = "ready";
+    if (app.qm_state.slide_cooldown > 0.0f) std::snprintf(slide, sizeof(slide), "%.1fs", app.qm_state.slide_cooldown);
     char line[96];
-    if (app.qm_state.slide_cooldown > 0.0f) {
-        std::snprintf(line, sizeof(line), "Double jump %s | Slide %.1fs", dj_ready ? "ready" : "used", app.qm_state.slide_cooldown);
+    if (pilot) {
+        const bool dj_ready = app.qm_state.air_jumps_used < app.qm_params.air_jump_count;
+        std::snprintf(line, sizeof(line), "Double jump %s | Slide %s", dj_ready ? "ready" : "used", slide);
     } else {
-        std::snprintf(line, sizeof(line), "Double jump %s | Slide ready", dj_ready ? "ready" : "used");
+        char grapple[24] = "ready";
+        if (!app.grapple_enabled) std::snprintf(grapple, sizeof(grapple), "off");
+        else if (app.gr_state.cooldown_remaining_sec > 0.0f) std::snprintf(grapple, sizeof(grapple), "%.1fs", app.gr_state.cooldown_remaining_sec);
+        else if (app.gr_state.phase != GR_IDLE) std::snprintf(grapple, sizeof(grapple), "in use");
+        std::snprintf(line, sizeof(line), "Grapple %s | Slide %s", grapple, slide);
     }
     ImFont* font = ImGui::GetFont();
     const float pad = 8.0f * s;
     float fs = std::max(10.5f, ImGui::GetFontSize() * 0.74f);
     // Sized for the longest text so the card does not change width while moving
-    const float want_w = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, "Double jump ready | Slide ready").x;
+    const float want_w = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, pilot ? "Double jump ready | Slide ready" : "Grapple in use | Slide ready").x;
     const float text_w = std::min(want_w, std::max(60.0f, max_w - 2.0f * pad));
     fs = std::max(9.0f, fs * text_w / std::max(1.0f, want_w));
     const float line_h = fs * 1.2f;
@@ -198,11 +205,27 @@ static void draw_pilot_touch_card(const SandboxApp& app, ImDrawList* dl, float x
     dl->AddText(font, fs, ImVec2(p0.x + pad, cy), IM_COL32(255, 214, 150, 235), line);
     cy += line_h + 3.0f * s;
     dl->AddRectFilled(ImVec2(p0.x + pad, cy), ImVec2(p1.x - pad, cy + bar_h), IM_COL32(28, 34, 46, 230), 2.0f);
+    float bar = 0.0f;
+    ImU32 bar_col = 0;
     if (app.qm_state.wall_running) {
-        const float left = std::clamp(1.0f - app.qm_state.wall_run_sec / std::max(0.05f, app.qm_params.wall_run_time_limit), 0.0f, 1.0f);
-        const bool slipping = app.qm_state.wall_run_sec > app.qm_params.wall_run_slip_start;
-        dl->AddRectFilled(ImVec2(p0.x + pad, cy), ImVec2(p0.x + pad + text_w * left, cy + bar_h),
-                          slipping ? IM_COL32(255, 96, 82, 245) : IM_COL32(255, 180, 84, 240), 2.0f);
+        bar = 1.0f - app.qm_state.wall_run_sec / std::max(0.05f, app.qm_params.wall_run_time_limit);
+        bar_col = app.qm_state.wall_run_sec > app.qm_params.wall_run_slip_start ? IM_COL32(255, 96, 82, 245) : IM_COL32(255, 180, 84, 240);
+    } else if (!pilot && app.apex_traversal.is_mantling()) {
+        // Same colors as the full card: green while a superglide or ledge boost can start
+        bar = app.apex_traversal.mantle_progress_01();
+        bar_col = app.apex_traversal.in_superglide_window() ? IM_COL32(100, 255, 140, 250) : IM_COL32(255, 212, 82, 230);
+    } else if (!pilot && app.apex_traversal.can_mantle_jump()) {
+        bar = app.apex_traversal.mantle_jump_remaining_sec() / std::max(0.05f, app.apex_traversal_cfg.mantle_jump_window_sec);
+        bar_col = IM_COL32(215, 130, 255, 240);
+    } else if (!pilot) {
+        // Lurch (tap-strafe) time left, brighter during the full-strength part
+        const float window = std::max(1e-4f, app.qm_params.tap_strafe_window_sec);
+        bar = app.qm_state.tap_strafe_timer / window;
+        bar_col = bar >= 1.0f - app.qm_params.tap_strafe_full_sec / window ? IM_COL32(72, 238, 255, 245) : IM_COL32(92, 172, 255, 215);
+    }
+    bar = std::clamp(bar, 0.0f, 1.0f);
+    if (bar > 0.0f) {
+        dl->AddRectFilled(ImVec2(p0.x + pad, cy), ImVec2(p0.x + pad + text_w * bar, cy + bar_h), bar_col, 2.0f);
     }
     dl->PopClipRect();
 }
@@ -230,8 +253,8 @@ static void draw_apex_movement_hud(
     // 1. Real-Time Apex Telemetry Card (bottom-left, clean & non-intrusive)
     float telemetry_right_x = safe_l;
     float telemetry_top_y   = h - safe_b;
-    const bool touch_pilot_card = app.pilot_preset_active() && app.touch_controls_enabled; // drawn by draw_pilot_touch_card
-    if (app.show_apex_hud && !touch_pilot_card) {
+    const bool touch_card = app.movement_touch_card(); // drawn by draw_movement_touch_card
+    if (app.show_apex_hud && !touch_card) {
         ImU32 state_col = 0;
         const char* state_str = movement_hud_state(app, state_col);
 
@@ -367,7 +390,7 @@ static void draw_apex_movement_hud(
         float px = std::max(safe_l + 14.0f, (w - total_w) * 0.5f);
         const float pill_h = lh + 8.0f;
         float py = speedo_top_y - pill_h - 10.0f;
-        if (app.show_apex_hud && !touch_pilot_card && px < telemetry_right_x + 10.0f && (py + pill_h) > (telemetry_top_y - 4.0f)) {
+        if (app.show_apex_hud && !touch_card && px < telemetry_right_x + 10.0f && (py + pill_h) > (telemetry_top_y - 4.0f)) {
             py = std::min(py, telemetry_top_y - pill_h - 8.0f);
         }
         chain_top_y = py;
@@ -1513,14 +1536,14 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             const float apex_top_y = app.touch_controls_enabled
                 ? (center_top_bottom + 8.0f * s)
                 : (app.hud_expanded ? 76.0f : (safe_t + 14.0f));
-            if (app.show_apex_hud && app.pilot_preset_active() && app.touch_controls_enabled) {
+            if (app.show_apex_hud && app.movement_touch_card()) {
                 if (touch_corner_hud) {
-                    draw_pilot_touch_card(app, dl, corner_on_right ? w - safe_r - corner_margin : corner_x0,
+                    draw_movement_touch_card(app, dl, corner_on_right ? w - safe_r - corner_margin : corner_x0,
                                           corner_bottom + (app.hud_expanded ? 6.0f * s : 0.0f), corner_on_right, corner_max_w, s);
                 } else if (!app.drill.active() && !app.adv_trainer.active() && !app.duel.active()) {
                     // Claw has buttons in both top corners; the modes above use the top center themselves
                     const float card_w = std::max(220.0f, w * 0.26f);
-                    draw_pilot_touch_card(app, dl, (w - card_w) * 0.5f, center_top_bottom + 6.0f * s, false, card_w, s);
+                    draw_movement_touch_card(app, dl, (w - card_w) * 0.5f, center_top_bottom + 6.0f * s, false, card_w, s);
                 }
             }
             draw_apex_movement_hud(app, dl, w, h, speedo_top_y, apex_top_y, safe_l, safe_r, safe_t, safe_b);

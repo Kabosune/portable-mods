@@ -106,6 +106,9 @@ No game files, scripts or code are included in this repo; the behaviour is reimp
   20.6 m/s slide jump by 59° and leave 14.9 m/s; at 11 m/s they still turn a full 90°.
 - Superglides, ledge boosts and mantle jumps launch as before, and lead into a lurch the same way.
 
+On touch, both presets use the small HUD card in the free top corner: movement state, grapple and slide boost readiness, and
+one bar for the lurch window, mantle progress or mantle-jump window. The full card would cover the move stick.
+
 ### Tests
 
 - `core/test_qm_apex.c`: ground speeds, slides, slide jumps, landing penalties, lurch, wall bounce and climb timing at

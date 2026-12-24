@@ -345,6 +345,8 @@ struct SandboxApp {
     void enter_pilot_course(bool yard = false);
     bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2; }
     bool apex_preset_active() const { return qm_preset == QM_PRESET_APEX_LEGENDS || qm_preset == QM_PRESET_APEX_CLASSIC; }
+    // Touch: these presets use a small HUD card in the free top corner, away from the move stick
+    bool movement_touch_card() const { return touch_controls_enabled && (pilot_preset_active() || apex_preset_active()); }
     bool detailed_slide_active() const { return pilot_preset_active() || qm_preset == QM_PRESET_APEX_LEGENDS; }
     const ApexTraversalConfig& active_traversal_cfg() const {
         return pilot_preset_active() ? pilot_mantle_cfg : apex_traversal_cfg;
