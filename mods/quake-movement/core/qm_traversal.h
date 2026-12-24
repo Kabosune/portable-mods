@@ -4,6 +4,7 @@
 #ifndef QM_TRAVERSAL_H
 #define QM_TRAVERSAL_H
 #include <math.h>
+#include <string.h>
 
 typedef enum {
     QT_IDLE, QT_CLIMB, QT_MANTLE, QT_FINISH, QT_CANCEL, QT_BOOST, QT_SUPERGLIDE
@@ -12,6 +13,12 @@ typedef enum {
 typedef struct {
     float max_rise, climb_speed, pull_sec, window_sec;
     float boost_speed, glide_speed, launch_z;
+    /* Optional timing from game data; off while mantle_rise is 0. The part of a wall above mantle_rise is
+     * climbed first, slowing from climb_speed to climb_end_speed over climb_fade_rise. The rest is one mantle
+     * whose length depends on eye height above the ledge; pull_sec is then set to half of it. */
+    float mantle_rise, climb_end_speed, climb_fade_rise, eye_height;
+    float mantle_eye[3]; /* below [0], below [1], below [2], otherwise high */
+    float mantle_sec[4];
 } qt_params_t;
 
 typedef struct {
@@ -28,11 +35,34 @@ typedef struct {
     float pos[3], vel[3];
     double elapsed, lift_sec;
     int active, armed;
+    float climb_sec, climb_rise, pull_sec; /* set by qt_begin */
 } qt_state_t;
 
 static inline qt_params_t qt_defaults(void) {
-    qt_params_t p = {3.f, 4.f, .30f, .15f, 10.f, 13.f, 4.f};
+    qt_params_t p;
+    memset(&p, 0, sizeof(p));
+    p.max_rise = 3.f;
+    p.climb_speed = 4.f;
+    p.pull_sec = .30f;
+    p.window_sec = .15f;
+    p.boost_speed = 10.f;
+    p.glide_speed = 13.f;
+    p.launch_z = 4.f;
     return p;
+}
+
+/* Height climbed after t seconds of the slowing climb, and the time needed to climb a height */
+static inline float qt_climb_height(const qt_params_t *p, float t) {
+    float k = (p->climb_speed - p->climb_end_speed) / p->climb_fade_rise;
+    float fade = logf(p->climb_speed / p->climb_end_speed) / k;
+    if (t >= fade) return p->climb_fade_rise + (t - fade) * p->climb_end_speed;
+    return p->climb_speed / k * (1.f - expf(-k * t));
+}
+static inline float qt_climb_time(const qt_params_t *p, float h) {
+    float k = (p->climb_speed - p->climb_end_speed) / p->climb_fade_rise;
+    if (h >= p->climb_fade_rise)
+        return logf(p->climb_speed / p->climb_end_speed) / k + (h - p->climb_fade_rise) / p->climb_end_speed;
+    return logf(p->climb_speed / (p->climb_speed - k * h)) / k;
 }
 
 /* Start from a zeroed or inactive state. Pass finite, metre-scale paths. */
@@ -48,6 +78,16 @@ static inline int qt_begin(qt_state_t *s, const qt_params_t *p, qt_path_t path) 
     s->armed = 0;
     s->elapsed = 0;
     s->lift_sec = rise / p->climb_speed;
+    s->climb_sec = s->climb_rise = 0;
+    s->pull_sec = p->pull_sec;
+    if (p->mantle_rise > 0 && p->climb_end_speed > 0 && p->climb_end_speed < p->climb_speed && p->climb_fade_rise > 0) {
+        s->climb_rise = fmaxf(0.f, rise - p->mantle_rise);
+        s->climb_sec = s->climb_rise > 0 ? qt_climb_time(p, s->climb_rise) : 0.f;
+        float eye = p->eye_height - (rise - s->climb_rise);
+        int band = eye < p->mantle_eye[0] ? 0 : eye < p->mantle_eye[1] ? 1 : eye < p->mantle_eye[2] ? 2 : 3;
+        s->pull_sec = .5f * p->mantle_sec[band];
+        s->lift_sec = (double)s->climb_sec + s->pull_sec;
+    }
     for (int i = 0; i < 3; ++i) {
         s->pos[i] = path.start[i];
         s->vel[i] = 0;
@@ -61,7 +101,9 @@ static inline qt_event_t qt_step(qt_state_t *s, const qt_params_t *p, qt_input_t
         s->active = s->armed = 0;
         return QT_CANCEL;
     }
-    double end = s->lift_sec + p->pull_sec;
+    const int timed = p->mantle_rise > 0;
+    const float pull_sec = timed ? s->pull_sec : p->pull_sec;
+    double end = s->lift_sec + pull_sec;
     double left = end - s->elapsed;
     int eligible = s->elapsed + 1e-7 >= s->lift_sec && left <= p->window_sec + 1e-7;
     int glide = s->armed && in.crouch_pressed;
@@ -84,7 +126,14 @@ static inline qt_event_t qt_step(qt_state_t *s, const qt_params_t *p, qt_input_t
     int pull = s->elapsed >= s->lift_sec;
     const float *a = pull ? s->path.lip : s->path.start;
     const float *b = pull ? s->path.top : s->path.lip;
-    double t = pull ? (s->elapsed - s->lift_sec) / p->pull_sec : s->elapsed / s->lift_sec;
+    double t = pull ? (s->elapsed - s->lift_sec) / pull_sec : s->elapsed / s->lift_sec;
+    if (timed && !pull) {
+        /* climb, then the lifting half of the mantle, as a share of the whole rise */
+        float rise = s->path.lip[2] - s->path.start[2], since = (float)s->elapsed - s->climb_sec;
+        float h = since < 0 ? fminf(qt_climb_height(p, (float)s->elapsed), s->climb_rise)
+                            : s->climb_rise + (rise - s->climb_rise) * since / s->pull_sec;
+        t = h / rise;
+    }
     if (s->elapsed + 1e-7 >= end) s->active = 0;
     for (int i = 0; i < 3; ++i) {
         float next = s->active ? a[i] + (b[i] - a[i]) * (float)t : s->path.top[i];

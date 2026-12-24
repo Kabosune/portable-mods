@@ -29,8 +29,15 @@ typedef enum gr_preset_id {
     GR_PRESET_APEX_PLAYGROUND = 1,
     GR_PRESET_MOMENTUM_02     = 2,
     GR_PRESET_CUSTOM          = 3,
-    GR_PRESET_COUNT           = 4
+    GR_PRESET_TITANFALL2      = 4, /* after CUSTOM so saved preset numbers keep their meaning */
+    GR_PRESET_COUNT           = 5
 } gr_preset_id_t;
+
+typedef enum gr_solver {
+    GR_SOLVER_ROPE = 0, /* Pathfinder: this solver owns the player's motion while attached */
+    GR_SOLVER_REEL = 1  /* Titanfall 2 pilot: only adds velocity; the host keeps running its normal
+                         * movement with gravity * gravity_frac and reel_air_* while gr_is_reeling() */
+} gr_solver_t;
 
 typedef enum gr_phase {
     GR_IDLE           = 0,
@@ -51,7 +58,8 @@ typedef enum gr_detach_reason {
     GR_DETACH_LOW_SPEED = 6,
     GR_DETACH_LOS       = 7,
     GR_DETACH_TIMEOUT   = 8,
-    GR_DETACH_SAFETY    = 9
+    GR_DETACH_SAFETY    = 9,
+    GR_DETACH_PASSED    = 10 /* Reel: flew past the hook, or looked away from it and lost lift */
 } gr_detach_reason_t;
 
 typedef enum gr_jump_grade {
@@ -163,6 +171,28 @@ typedef struct gr_params {
     float post_track_speed_mps;      /* Post-detach speed threshold to keep tracking distance (m/s) */
     float post_track_max_sec;        /* Max total tracking duration from attach (s) */
     float cooldown_scale;            /* Final cooldown multiplier (0.0 = instant practice) */
+
+    /* ---- Reel solver (Titanfall 2). Everything below is unused by the rope solver. ---- */
+    int   solver;                    /* gr_solver_t */
+    float reel_start_impulse;        /* Closing speed added when the pull starts, up to pull_speed_ramp_min (m/s) */
+    float reel_arrive_slow_m;        /* Let go this close to the hook... */
+    float reel_arrive_fast_m;        /* ...and up to this far when closing fast (m) */
+    float reel_arrive_boost;         /* Upward boost on reaching the hook, and the speed it stops at (m/s) */
+    float reel_away_speed;           /* Moving away from the hook faster than this lets go (m/s) */
+    float reel_away_boost;           /* Upward boost when that happens, and the speed it stops at (m/s) */
+    float reel_release_loss;         /* Speed lost on every release after the pull started (m/s)... */
+    float reel_release_loss_floor;   /* ...but never below this speed (m/s) */
+    float reel_slow_wall_sec;        /* low_speed_time_sec while wall running (s) */
+    float reel_slow_ground_sec;      /* ...and on the ground (s) */
+    float reel_gravity_min;          /* Share of normal gravity while reeling */
+    float reel_gravity_max;          /* ...when pulling away from the hook or pushing below it */
+    float reel_push_under;           /* How strongly pushing below the hook counts */
+    float reel_air_speed;            /* Air control target speed while reeling (m/s) */
+    float reel_air_accel;            /* Air control acceleration while reeling (m/s^2) */
+    float power_max;                 /* Full charge */
+    float power_cost;                /* Used when the pull starts; needed to fire */
+    float power_regen;               /* Charge per second (divided by cooldown_scale) */
+    float power_regen_delay_sec;     /* Recharging waits this long after a pull starts (s) */
 } gr_params_t;
 
 typedef struct gr_input {
@@ -186,6 +216,8 @@ typedef struct gr_input {
 
     gr_raycast_fn_t raycast;
     void*           raycast_ctx;
+
+    int   wall_running;       /* Reel solver only */
 } gr_input_t;
 
 typedef struct gr_state {
@@ -248,6 +280,12 @@ typedef struct gr_state {
     float pre_attach_jump_elapsed_sec;
     float prev_pos[3];
     int   has_prev_pos;
+
+    /* Reel solver */
+    float power;              /* Current charge, 0..power_max */
+    float since_pull_sec;     /* Time since the last pull started, for the recharge delay */
+    float gravity_frac;       /* Gravity multiplier for the host while gr_is_reeling() */
+    float check_vel[3];       /* Velocity at the previous release check */
 } gr_state_t;
 
 /* Metadata & naming helpers */
@@ -264,6 +302,16 @@ void gr_state_init(gr_state_t* state, const gr_params_t* params);
 
 /* Returns 1 while player movement is attached (DELAY, PULLING, or SWINGING), 0 otherwise */
 int gr_is_attached(const gr_state_t* state);
+
+/* Returns 1 while the reel solver is pulling: the host applies gravity_frac and reel_air_* */
+int gr_is_reeling(const gr_params_t* params, const gr_state_t* state);
+
+/* Whole uses left / in a full charge. The rope solver has one use, ready when its cooldown is over. */
+int gr_charges(const gr_params_t* params, const gr_state_t* state);
+int gr_max_charges(const gr_params_t* params);
+
+/* Let go without changing velocity (the host starts a mantle, for example) */
+void gr_cancel(const gr_params_t* params, gr_state_t* state);
 
 /* Compute 3D forward, horizontal forward, and horizontal right unit vectors in Z-up coords */
 void gr_camera_basis(

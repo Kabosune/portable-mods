@@ -115,7 +115,7 @@ static void qm_pilot_fall_off(const qm_params_t* p, qm_state_t* st) {
 
 static int qm_pilot_try_attach(const qm_params_t* p, const qm_input_t* in,
                                const qm_pilot_wish_t* w, qm_state_t* st) {
-    if (!p->wall_run_enabled || !in->wall_probe || in->crouch_held || st->wall_running ||
+    if (!p->wall_run_enabled || !in->wall_probe || in->crouch_held || st->wall_running || in->leave_wall ||
         st->air_sec < p->wall_run_min_air_sec) {
         return 0;
     }
@@ -241,7 +241,8 @@ static void qm_pilot_wall_move(const qm_params_t* p, const qm_input_t* in,
     const float reach = p->wall_run_probe_dist + 0.05f;
     const float ox = st->wall_normal[0], oy = st->wall_normal[1];
     int high = qm_pilot_probe(in, st->pos, QM_PILOT_PROBE_HALF_SPAN, -ox, -oy, reach, n, &dist);
-    if (!high && !qm_pilot_probe(in, st->pos, -QM_PILOT_PROBE_HALF_SPAN, -ox, -oy, reach, n, &dist)) {
+    if (in->leave_wall ||
+        (!high && !qm_pilot_probe(in, st->pos, -QM_PILOT_PROBE_HALF_SPAN, -ox, -oy, reach, n, &dist))) {
         qm_pilot_leave_wall(st); /* ran off the end: keep everything, no shove */
         return;
     }
@@ -309,18 +310,42 @@ static void qm_pilot_wall_move(const qm_params_t* p, const qm_input_t* in,
     st->vel[2] = vz;
 }
 
+/* Slide lean (game data): nothing at the first speed, full at the second, eased per second in and out. */
+#define QM_SLIDE_LEAN_MIN_SPEED  QM_HU(125.0f)
+#define QM_SLIDE_LEAN_FULL_SPEED QM_HU(400.0f)
+#define QM_SLIDE_LEAN_RATE_IN    5.0f
+#define QM_SLIDE_LEAN_RATE_OUT   2.5f
+
+/* The lean is stored as a world-space vector across the slide, so turning the view sweeps it smoothly:
+ * level when looking along the slide, full when looking across it, tipped away from the slide's heading. */
+static void qm_pilot_update_slide_lean(const qm_params_t* p, const qm_pilot_wish_t* w, float dt, qm_state_t* st) {
+    float target[2] = { 0.0f, 0.0f };
+    const float speed = hypotf(st->vel[0], st->vel[1]);
+    if (st->sliding && speed > QM_SLIDE_LEAN_MIN_SPEED) {
+        const float scale = qm_pilot_clamp((speed - QM_SLIDE_LEAN_MIN_SPEED) /
+                                           (QM_SLIDE_LEAN_FULL_SPEED - QM_SLIDE_LEAN_MIN_SPEED), 0.0f, 1.0f);
+        target[0] = -st->vel[1] / speed * scale;
+        target[1] = st->vel[0] / speed * scale;
+    }
+    const float dx = target[0] - st->slide_lean[0], dy = target[1] - st->slide_lean[1];
+    const float gap = hypotf(dx, dy);
+    const float rate = hypotf(target[0], target[1]) > hypotf(st->slide_lean[0], st->slide_lean[1])
+        ? QM_SLIDE_LEAN_RATE_IN : QM_SLIDE_LEAN_RATE_OUT;
+    const float part = gap > rate * dt ? rate * dt / gap : 1.0f;
+    st->slide_lean[0] += dx * part;
+    st->slide_lean[1] += dy * part;
+    st->slide_roll_deg = -p->slide_tilt_deg * (st->slide_lean[0] * w->fwd[0] + st->slide_lean[1] * w->fwd[1]);
+}
+
 /* Camera lean, degrees. Positive rolls the view clockwise; walls lean the player away from them. */
 static void qm_pilot_update_lean(const qm_params_t* p, const qm_input_t* in,
                                  const qm_pilot_wish_t* w, float dt, qm_state_t* st) {
     float target = 0.0f;
-    float rate = p->wall_run_tilt_rate;
+    float wall = st->view_roll_deg - st->slide_roll_deg;
+    const float rate = p->wall_run_tilt_rate;
     const float speed = hypotf(st->vel[0], st->vel[1]);
     if (st->wall_running) {
         target = p->wall_run_tilt_deg * (st->wall_normal[0] * w->right[0] + st->wall_normal[1] * w->right[1]);
-    } else if (st->sliding && p->slide_tilt_deg > 0.0f && speed > 0.1f) {
-        float side = (st->vel[0] * w->right[0] + st->vel[1] * w->right[1]) / speed;
-        target = p->slide_tilt_deg * side * fminf(1.0f, speed / QM_HU(400.0f));
-        rate = 5.0f;
     } else if (p->wall_run_enabled && !in->on_ground && !in->crouch_held && speed > p->wall_run_min_speed &&
                p->wall_run_tilt_lead_sec > 0.0f) {
         /* Start leaning just before contact. */
@@ -332,11 +357,9 @@ static void qm_pilot_update_lean(const qm_params_t* p, const qm_input_t* in,
                      qm_pilot_clamp(1.0f - d / range, 0.0f, 1.0f);
         }
     }
-    if (rate > 0.0f) {
-        st->view_roll_deg += (target - st->view_roll_deg) * (1.0f - expf(-rate * dt));
-    } else {
-        st->view_roll_deg = 0.0f;
-    }
+    wall = rate > 0.0f ? wall + (target - wall) * (1.0f - expf(-rate * dt)) : 0.0f;
+    qm_pilot_update_slide_lean(p, w, dt, st);
+    st->view_roll_deg = wall + st->slide_roll_deg;
 }
 
 #endif /* QM_PILOT_H */

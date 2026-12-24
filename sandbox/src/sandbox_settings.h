@@ -134,6 +134,7 @@ struct SandboxSettings {
     // Active presets & physics rate
     int   qm_preset       = static_cast<int>(kSandboxDefaultQmPreset);
     float pilot_camera_tilt = 1.0f; // Titanfall 2 wall-run / slide camera lean, 0..1
+    float pilot_slide_tilt  = 1.0f; // slide share of that lean, 0..1
     float tower_best = 0;
     int   pogo_preset     = 0;   // mods/pogo-action preset (0 = Prototype, 1 = Fixed)
     int   pogo_quirks     = 255; // quirk toggles as bits (Prototype = all on)
@@ -216,8 +217,12 @@ struct SandboxSettings {
     float apex_mantle_jump_horiz     = 11.5f;
     float apex_mantle_jump_up        = 9.2f;
     bool  apex_auto_mantle           = true;
+    bool  apex_original_values       = false; // first port's estimated values instead of game data
 
-    bool  grapple_enabled            = false;
+    bool  grapple_enabled            = true;  // ini key grapple_switch; the older key grapple_enabled is only read
+    bool  grapple_extra              = false; // Pathfinder grapple on movements that have none of their own
+    float pilot_grapple_recharge     = 1.0f;  // Titanfall 2 grapple recharge time scale, 0 = unlimited uses
+    bool  pilot_grapple_hold         = false;
     int   grapple_preset             = static_cast<int>(GR_PRESET_APEX_PLAYGROUND);
     float grapple_max_length_m       = 21.6f;
     bool  grapple_instant_attach     = false;

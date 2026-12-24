@@ -98,7 +98,7 @@ struct ApexClimbWallSpec {
     Vec3  approach_pos{};             // Recommended approach feet position facing +Y
     Vec3  lip_center{};               // Front-top lip center (climb target)
     Vec3  top_center{};               // Walkable flat top center
-    bool  within_climb_limit = true;  // True if height_m <= 3.0m (qt_defaults().max_rise)
+    bool  within_climb_limit = true;  // True if the original port values reach it (<= 3.0m)
 };
 
 struct ApexSuperglideLaneSpec {
@@ -132,6 +132,7 @@ struct ApexPlaygroundLayout {
 
     // Zone 1: 4 climbable walls (1.0, 1.6, 2.2, 2.8m) + 1 over-limit boundary wall (3.6m)
     std::vector<ApexClimbWallSpec> climb_walls;
+    std::vector<ApexClimbWallSpec> tall_climb_walls; // 5.2m and 7.5m
 
     // Zone 2: 3 superglide/ledge-boost lanes (7.5m, 10.5m, 13.5m) + Mantle Jump Shaft
     std::vector<ApexSuperglideLaneSpec> superglide_lanes;
@@ -195,6 +196,8 @@ struct PilotCourseLayout {
     Vec3  tower_deck{150.0f, 221.0f, 7.5f};
     Vec3  finish_deck{150.0f, 241.0f, 5.0f};
     Vec3  slide_hill_top{124.0f, 246.0f, 5.0f};
+    Vec3  grapple_beams[3]{{134.0f, 128.0f, 12.0f}, {134.0f, 148.0f, 13.0f}, {134.0f, 168.0f, 14.0f}}; // Yard swing line
+    Vec3  grapple_deck{137.0f, 191.0f, 14.0f};  // Tall block to grapple and mantle
 
     bool contains(Vec3 p) const {
         return p.x >= min_x && p.x <= max_x && p.y >= min_y && p.y <= max_y;

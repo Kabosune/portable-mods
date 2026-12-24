@@ -20,9 +20,11 @@ struct ApexTraversalConfig {
     bool        auto_mantle_on_forward  = true;  // initiate climb/mantle when moving/airborne into climbable wall
     // Titanfall 2 mantling; the defaults leave Apex traversal unchanged.
     bool        airborne_only           = false; // never start from the ground
-    float       max_push_angle_deg      = 0.0f;  // >0: only when looking and pushing within this angle of the wall
-    float       max_side_speed          = 0.0f;  // >0: never while moving along the wall faster than this (m/s)
+    float       max_push_angle_deg      = 0.0f;  // >0: only when looking within this angle of straight at the wall
+    float       max_side_speed          = 0.0f;  // >0: speed along the wall allowed at that angle (m/s); grows as the view gets squarer
     bool        launches                = true;  // superglide / ledge boost / timing grades
+    // Apex preset: climb height, climb speed and mantle time come from game data instead of the qt sliders.
+    bool        game_climb              = false;
 };
 
 enum class SuperglideGrade : int {
@@ -71,6 +73,10 @@ inline const char* traversal_technique_name(TraversalTechnique t) {
     }
 }
 
+// Climb and mantle timing of a stock legend; keeps the launch speeds and window of `base`
+// (sources: mods/quake-movement/APEX_INTEGRATION.md)
+qt_params_t apex_game_climb(qt_params_t base);
+
 // Mantle setup used by the Titanfall 2 preset (sources: mods/quake-movement/TITANFALL_INTEGRATION.md)
 ApexTraversalConfig pilot_mantle_defaults();
 
@@ -107,12 +113,13 @@ public:
 
     void reset();
 
-    bool  is_active() const { return qt_.active != 0; }
+    bool  is_active() const { return qt_.active != 0 || wall_climb_; }
     bool  is_climbing() const;
     bool  is_mantling() const;
     float mantle_progress_01() const;
     bool  in_superglide_window() const;
     float window_remaining_sec() const;
+    float pull_sec() const { return active_params_.pull_sec; } // of the active mantle
 
     bool  can_mantle_jump() const { return !is_active() && mantle_jump_timer_ > 0.0f; }
     float mantle_jump_remaining_sec() const { return mantle_jump_timer_; }
@@ -120,6 +127,7 @@ public:
     Vec3  position() const { return {qt_.pos[0], qt_.pos[1], qt_.pos[2]}; }
     Vec3  velocity() const { return {qt_.vel[0], qt_.vel[1], qt_.vel[2]}; }
     Vec3  wall_normal() const { return wall_normal_; }
+    bool  is_wall_climbing() const { return wall_climb_; } // climbing with no ledge in reach yet
 
     const qt_state_t& qt_state() const { return qt_; }
 
@@ -132,7 +140,16 @@ public:
         const TraversalInput&      in);
 
 private:
-    void clear_climb_tracking();
+    void  clear_climb_tracking();
+    float climb_base(float feet_z) const;
+    bool  probe_climb_wall(const PhysicsWorld& world, Vec3 feet_pos, Vec3 dir, float max_gap,
+                           Vec3& out_normal, float& out_gap) const;
+    bool  try_start_wall_climb(const PhysicsWorld& world, const qm_state_t& qm_state,
+                               const float fwd[2], const float wish[2], float wish_len);
+    TraversalStepResult step_wall_climb(float dt, const ApexTraversalConfig& cfg, PhysicsWorld& world,
+                                        qm_state_t& qm_state, const qm_params_t& qm_params,
+                                        const TraversalInput& in, const float fwd[2], const float wish[2]);
+    void  sync_ongoing(float dt, qm_state_t& qm_state) const;
     void apply_handoff_to_qm(
         float                dt,
         qt_event_t           ev,
@@ -155,6 +172,14 @@ private:
     Vec3  last_cancel_lip_{};
     Vec3  last_wall_normal_{};
     float regrab_cooldown_   = 0.0f;
+    float ground_z_          = 0.0f;  // floor that climbs are measured from; lowered by falling and by each climb
+    bool  has_ground_        = false;
+
+    // Climb up a wall with no ledge in reach (Apex preset only)
+    bool  wall_climb_        = false;
+    float climb_base_z_      = 0.0f;  // height the climb is measured from
+    float climb_time_        = 0.0f;
+    float push_away_time_    = 0.0f;
 };
 
 } // namespace sb

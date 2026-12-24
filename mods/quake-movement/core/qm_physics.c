@@ -52,6 +52,7 @@ const char* qm_preset_name(qm_preset_id_t preset) {
     case QM_PRESET_DEADLOCK:     return "Deadlock";
     case QM_PRESET_CUSTOM:       return "Custom";
     case QM_PRESET_TITANFALL2:   return "Titanfall 2";
+    case QM_PRESET_APEX_CLASSIC: return "Apex Legends (original port)";
     default:                     return "Unknown";
     }
 }
@@ -65,6 +66,7 @@ const char* qm_preset_key(qm_preset_id_t preset) {
     case QM_PRESET_DEADLOCK:     return "deadlock";
     case QM_PRESET_CUSTOM:       return "custom";
     case QM_PRESET_TITANFALL2:   return "titanfall2";
+    case QM_PRESET_APEX_CLASSIC: return "apex_classic";
     default:                     return "quake_vq3";
     }
 }
@@ -98,6 +100,10 @@ int qm_preset_from_name(const char* name, qm_preset_id_t* out_preset) {
     }
     if (qm_strieq(name, "apex") || qm_strieq(name, "apex_legends")) {
         *out_preset = QM_PRESET_APEX_LEGENDS;
+        return 1;
+    }
+    if (qm_strieq(name, "apex_classic") || qm_strieq(name, "apex-classic")) {
+        *out_preset = QM_PRESET_APEX_CLASSIC;
         return 1;
     }
     if (qm_strieq(name, "deadlock") || qm_strieq(name, "dl")) {
@@ -223,7 +229,70 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* p) {
         break;
 
     case QM_PRESET_APEX_LEGENDS:
-        /* Sprint-to-crouch slide boost, downhill slope surfing, tap-strafe air-lurch, wall-bounce */
+        /* Stock legend with a weapon out. Sources for every number: APEX_INTEGRATION.md.
+         * [G] read from the game's data, [T] tuned here. */
+        p->max_speed = QM_HU(173.5f);               /* G */
+        p->sprint_speed = QM_HU(260.0f);            /* G (300 with weapons holstered) */
+        p->crouch_speed = QM_HU(80.0f);             /* G */
+        p->ground_low_speed = QM_HU(120.0f);        /* G */
+        p->ground_low_accel = QM_HU(2500.0f);       /* G */
+        p->ground_accel_abs = QM_HU(450.0f);        /* G */
+        p->sprint_accel = QM_HU(100.0f);            /* G */
+        p->ground_decel = QM_HU(1250.0f);           /* G */
+        p->friction = 4.0f;                         /* G, unused while ground_decel is set */
+        p->stop_speed = QM_HU(100.0f);              /* G, unused while ground_decel is set */
+        p->air_accel_abs = QM_HU(500.0f);           /* G */
+        p->air_wish_cap = QM_HU(60.0f);             /* G */
+        p->air_turn_accel = QM_HU(2.0f);            /* G */
+        p->gravity = QM_HU(750.0f);                 /* G */
+        p->jump_speed = QM_HU(289.8f);              /* G: sqrt(2 * 750 * 56) */
+        p->coyote_time_sec = 0.20f;                 /* G */
+        p->jump_buffer_sec = 0.12f;                 /* T */
+        p->auto_bhop = 0;
+
+        p->land_jump_height_frac = 0.30f;           /* G */
+        p->land_jump_min_sec = 0.15f;               /* G */
+        p->land_jump_full_sec = 0.75f;              /* G */
+        p->hop_speed_loss = QM_HU(100.0f);          /* G */
+        p->hop_loss_sec = 1.0f;                     /* G */
+
+        p->tap_strafe_enabled = 1;
+        p->tap_strafe_window_sec = 0.50f;           /* G */
+        p->tap_strafe_full_sec = 0.20f;             /* G */
+        p->tap_strafe_strength = 0.70f;             /* G */
+        p->tap_strafe_max_delta = QM_HU(182.0f);    /* G: 0.7 * sprint speed */
+
+        p->slide_enabled = 1;
+        p->slide_min_speed = QM_HU(200.0f);         /* G */
+        p->slide_land_min_speed = QM_HU(90.0f);     /* G */
+        p->slide_land_fall_speed = QM_HU(200.0f);   /* G */
+        p->slide_exit_speed = QM_HU(125.0f);        /* G */
+        p->slide_boost = QM_HU(150.0f);             /* G */
+        p->slide_boost_cap = QM_HU(400.0f);         /* G */
+        p->slide_cooldown_sec = 2.0f;               /* G */
+        p->slide_cooldown_on_start = 1;             /* G */
+        p->slide_decel = QM_HU(100.0f);             /* G */
+        p->slide_brake_decel = QM_HU(400.0f);       /* G */
+        p->slide_keep_per_sec = 0.70f;              /* G */
+        p->slide_release_speed = QM_HU(350.0f);     /* G */
+        p->slide_steer_accel = 50.0f / 173.5f;      /* G: 50 units/s^2 */
+        p->slide_slope_accel = QM_HU(750.0f);       /* T: plain gravity along the slope */
+        p->slide_max_speed = 17.0f;                 /* T: slope-gain ceiling */
+        p->slide_jump_speed = QM_HU(273.9f);        /* G: sqrt(2 * 750 * 50) */
+        p->slide_jump_min_speed = QM_HU(350.0f);    /* G */
+        p->slide_jump_boost = 0.0f;
+        p->slide_boost_lock_sec = 0.40f;            /* G */
+        p->slide_tilt_deg = 15.0f;                  /* G */
+
+        p->wall_bounce_enabled = 1;
+        p->wall_bounce_probe_dist = 0.90f;          /* T */
+        p->wall_bounce_push = QM_HU(188.0f);        /* G */
+        p->wall_bounce_up = QM_HU(204.9f);          /* G: sqrt(2 * 750 * 28) */
+        p->wall_bounce_cooldown = 0.35f;            /* T */
+        break;
+
+    case QM_PRESET_APEX_CLASSIC:
+        /* The first Apex preset, kept unchanged. Sprint-to-crouch slide boost, downhill slope surfing, tap-strafe air-lurch, wall-bounce */
         p->max_speed = 7.5f;
         p->ground_accel = 11.0f;
         p->air_accel = 45.0f;
@@ -476,6 +545,34 @@ static void qm_apply_friction(float vel[3], float friction, float stop_speed, fl
     float scale = new_speed / speed;
     vel[0] *= scale;
     vel[1] *= scale;
+}
+
+/* Apex ground movement: keep the speed along the input, brake the rest, then build up speed in steps */
+static void qm_step_ground_move(const qm_params_t* p, float vel[3], const float wishdir[2], int has_wish,
+                                float cap, float decel, float dt) {
+    float along = has_wish ? vel[0] * wishdir[0] + vel[1] * wishdir[1] : 0.0f;
+    float kept = qm_clampf(along, 0.0f, cap);
+    float rx = vel[0] - (has_wish ? wishdir[0] * kept : 0.0f);
+    float ry = vel[1] - (has_wish ? wishdir[1] * kept : 0.0f);
+    float rest = hypotf(rx, ry);
+    float s = rest > QM_MIN_EPS ? fmaxf(0.0f, rest - decel * dt) / rest : 0.0f;
+    vel[0] = rx * s;
+    vel[1] = ry * s;
+    if (!has_wish) {
+        return;
+    }
+    float left = dt;
+    const float ends[3] = { fminf(cap, p->ground_low_speed), fminf(cap, p->max_speed), cap };
+    const float rates[3] = { p->ground_low_accel, p->ground_accel_abs, p->sprint_accel };
+    for (int i = 0; i < 3 && left > 0.0f; ++i) {
+        if (kept < ends[i] && rates[i] > 0.0f) {
+            float t = fminf(left, (ends[i] - kept) / rates[i]);
+            kept = fminf(ends[i], kept + rates[i] * t);
+            left -= t;
+        }
+    }
+    vel[0] += wishdir[0] * kept;
+    vel[1] += wishdir[1] * kept;
 }
 
 /* Classic Quake/Source PM_Accelerate / PM_AirAccelerate */
@@ -746,7 +843,20 @@ void qm_step(
     /* Pilot kit bookkeeping: touching the ground hands back the double jump and forgets walls */
     st.wall_repel_timer = fmaxf(0.0f, st.wall_repel_timer - dt);
     st.duck_sec = input->crouch_held ? fminf(st.duck_sec + dt, 10.0f) : 0.0f;
+    int landed = 0;
+    float landing_fall_speed = 0.0f;
+    if (st.has_landed) {
+        st.since_land_sec = fminf(st.since_land_sec + dt, 60.0f);
+    }
     if (on_ground) {
+        /* Shorter gaps are steps and bumps, not landings */
+        if (st.air_sec > 0.10f) {
+            landed = 1;
+            landing_fall_speed = st.fall_speed;
+            st.has_landed = 1;
+            st.since_land_sec = 0.0f;
+        }
+        st.fall_speed = 0.0f;
         if (st.wall_running) {
             qm_pilot_leave_wall(&st);
         }
@@ -757,6 +867,9 @@ void qm_step(
         st.wall_run_count = 0;
         st.wall_repel_timer = 0.0f;
     } else {
+        if (st.air_sec <= 0.0f && st.coyote_timer > 0.0f) {
+            st.left_by_jump = 0; /* walked off an edge */
+        }
         st.air_sec = fminf(st.air_sec + dt, 60.0f);
         if (st.wall_running && !params->wall_run_enabled) {
             qm_pilot_leave_wall(&st);
@@ -844,6 +957,23 @@ void qm_step(
             st.slide_jumped = 1;
         }
 
+        /* Apex: hopping straight after a landing jumps lower and costs speed */
+        if (st.has_landed && st.left_by_jump && st.since_land_sec < params->land_jump_full_sec) {
+            float t = qm_clampf((st.since_land_sec - params->land_jump_min_sec) /
+                                fmaxf(params->land_jump_full_sec - params->land_jump_min_sec, QM_MIN_EPS), 0.0f, 1.0f);
+            launch_vz *= sqrtf(params->land_jump_height_frac + (1.0f - params->land_jump_height_frac) * t);
+        }
+        if (params->hop_speed_loss > 0.0f && st.has_landed && st.since_land_sec < params->hop_loss_sec) {
+            float hspd = hypotf(st.vel[0], st.vel[1]);
+            float floor_spd = fmaxf(params->sprint_speed, params->max_speed);
+            if (hspd > floor_spd) {
+                float s = fmaxf(floor_spd, hspd - params->hop_speed_loss) / hspd;
+                st.vel[0] *= s;
+                st.vel[1] *= s;
+            }
+        }
+        st.left_by_jump = 1;
+
         /* Timed dash-jump momentum burst (Deadlock) */
         if (params->dash_enabled && st.dash_active_window && !st.dash_jumped_this_dash &&
             st.dash_elapsed >= params->dash_jump_window_start_sec &&
@@ -895,7 +1025,13 @@ void qm_step(
         float hspd = hypotf(st.vel[0], st.vel[1]);
 
         /* Enter / maintain crouch-slide (Apex / Deadlock / Custom) */
-        const int full_slide = hspd >= params->slide_min_speed;
+        if (st.has_landed && st.since_land_sec >= params->land_jump_full_sec) {
+            st.left_by_jump = 0;
+        }
+        const int land_slide = landed && params->slide_land_min_speed > 0.0f &&
+                               landing_fall_speed >= params->slide_land_fall_speed &&
+                               hspd >= (st.slide_cooldown <= 0.0f ? params->slide_land_min_speed : params->slide_exit_speed);
+        const int full_slide = hspd >= params->slide_min_speed || land_slide;
         const int walk_slide = params->slide_walk_min_speed > 0.0f && hspd >= params->slide_walk_min_speed;
         const int brake_slide = st.sliding && params->slide_release_speed > 0.0f && hspd > params->slide_release_speed;
         if (params->slide_enabled && (input->crouch_held || brake_slide) && st.dash_timer <= 0.0f) {
@@ -976,8 +1112,14 @@ void qm_step(
             }
         } else {
             float eff_friction = (st.dash_timer > 0.0f) ? (params->friction * 0.2f) : params->friction;
-            qm_apply_friction(st.vel, eff_friction, params->stop_speed, dt);
-            if (has_wish) {
+            if (params->ground_decel <= 0.0f) {
+                qm_apply_friction(st.vel, eff_friction, params->stop_speed, dt);
+            } else {
+                float cap = input->crouch_held && params->crouch_speed > 0.0f ? params->crouch_speed * wish_scale : wishspeed;
+                qm_step_ground_move(params, st.vel, wishdir, has_wish, cap,
+                                    params->ground_decel * (st.dash_timer > 0.0f ? 0.2f : 1.0f), dt);
+            }
+            if (has_wish && params->ground_decel <= 0.0f) {
                 float ground_cap = wishspeed;
                 if (input->crouch_held && !params->slide_enabled) {
                     ground_cap *= 0.6f;
@@ -1087,6 +1229,9 @@ void qm_step(
         if (st.vel[2] < -QM_MAX_FALL_SPEED) {
             st.vel[2] = -QM_MAX_FALL_SPEED;
         }
+    }
+    if (!on_ground) {
+        st.fall_speed = fmaxf(0.0f, -st.vel[2]);
     }
 
     st.tap_strafe_timer = fmaxf(0, st.tap_strafe_timer - dt);
