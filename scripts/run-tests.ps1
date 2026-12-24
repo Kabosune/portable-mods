@@ -138,6 +138,67 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\pogo-action\core')
     },
     @{
+        # GPL-3.0-only, with the unmodified Web Shooters 0.1.1 swing core as a test fixture
+        Name    = 'test_web_swing'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\web-swing\core\web_swing.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\fixtures\original_host.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\core\test_web_swing.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\web-swing\core')
+    },
+    @{
+        # the speed settings and the test page's presets, with measured speeds
+        Name    = 'test_web_swing_speed'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\web-swing\core\web_swing.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\core\test_web_swing_speed.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\web-swing\core')
+    },
+    @{
+        # the same parity test with the animation and web layers running
+        Name    = 'test_web_swing_with_layers'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\web-swing\core\web_swing.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\anim\web_swing_anim.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\anim\wsa_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\fx\web_swing_fx.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\fixtures\original_host.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\anim\test_parity_with_layers.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\web-swing\core')
+    },
+    @{
+        Name    = 'test_web_swing_anim'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\web-swing\core\web_swing.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\anim\web_swing_anim.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\anim\wsa_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\anim\test_web_swing_anim.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\web-swing\core')
+    },
+    @{
+        Name    = 'test_web_swing_fx'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\web-swing\core\web_swing.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\fx\web_swing_fx.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\fx\web_swing_sound.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\fx\test_web_swing_fx.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\web-swing\core')
+    },
+    @{
+        Name    = 'test_web_swing_pad'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\web-swing\core\web_swing.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\web\pad.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\web\test_pad.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\web-swing\core')
+    },
+    @{
         Name    = 'test_brush_stroke'
         Sources = @(
             (Join-Path $RepoRoot 'sandbox\src\brush_stroke.c'),
