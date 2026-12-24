@@ -281,34 +281,19 @@ function painter(gl) {
   };
 }
 
-// ---- controller: only the browser's side of it, pad.c does the rest ----
+// ---- controller: pads.js says which one, pad.c does the rest ----
 const LABELS = {
   xbox: { shoot: 'RT', l: 'LB', jump: 'A', menu: 'Menu', restart: 'View' },
   sony: { shoot: 'R2', l: 'L1', jump: 'Cross', menu: 'Options', restart: 'Create / Share' },
   nintendo: { shoot: 'ZR', l: 'L', jump: 'A', menu: '+', restart: '\u2212' },
 };
-function family(id) {
-  if (/057e|nintendo|switch pro|pro controller|joy-?con/i.test(id)) return 'nintendo';
-  if (/054c|sony|playstation|dualsense|dualshock|^wireless controller/i.test(id)) return 'sony';
-  return 'xbox';
-}
+const { family } = WebSwingPads;
 function layout(pad) {
   if (pad.mapping === 'standard') return 0;
   if (pad.axes.length === 8 && pad.buttons.length === 11) return 1;
   if (family(pad.id) === 'sony' && pad.axes.length >= 6) return 2;
   return 3;
 }
-const pads = { current: -1 };
-function readPad() { // the one touched last, else the first one there; none while the page is in the background
-  if (!document.hasFocus() || !navigator.getGamepads) return null;
-  const list = [...navigator.getGamepads()].filter((p) => p && p.connected);
-  const touched = list.find((p) => p.index !== pads.current && p.buttons.some((b) => b.pressed));
-  const old = list.find((p) => p.index === pads.current);
-  const pad = old && !(touched && !old.buttons.some((b) => b.pressed)) ? old : touched || list[0] || null;
-  pads.current = pad ? pad.index : -1;
-  return pad;
-}
-
 // ---- sound ----
 function speaker(c) {
   let node = null, context = null, sent = 0, waiting = 0, starting = false;
@@ -393,7 +378,7 @@ function settingsPanel(c) {
 
   function show(open) {
     panel.hidden = !open;
-    $('open').hidden = open;
+    $('tools').hidden = open;
     if (open) { if (document.pointerLockElement) document.exitPointerLock(); all[0].input.focus(); } else if (document.activeElement) document.activeElement.blur();
   }
   return {
@@ -423,7 +408,25 @@ function say(text) {
   toastTimer = setTimeout(() => { toast.hidden = true; }, 3500);
 }
 
+function connectButtons() { // one beside "Settings", one in the panel, the same status for both
+  const buttons = document.querySelectorAll('.connect'), texts = document.querySelectorAll('.pad-status');
+  const update = () => {
+    const s = WebSwingPads.status();
+    for (const b of buttons) { b.textContent = s.button; b.disabled = s.busy; b.classList.toggle('on', s.connected); }
+    for (const t of texts) t.textContent = s.text;
+  };
+  for (const b of buttons) {
+    b.addEventListener('click', () => {
+      b.blur(); // Space is for jumping
+      if (!WebSwingPads.status().supported) say(WebSwingPads.status().text);
+      WebSwingPads.click();
+    });
+  }
+  WebSwingPads.start(update);
+}
+
 async function start() {
+  connectButtons();
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
   if (!gl) return fail('This page needs WebGL 2, which this browser does not offer.');
   const { instance } = await WebAssembly.instantiate(await (await fetch('web_swing.wasm')).arrayBuffer(), {});
@@ -435,6 +438,7 @@ async function start() {
   // ---- keyboard and mouse ----
   let keys = 0, look = [0, 0], reset = false;
   const locked = () => document.pointerLockElement === canvas;
+  document.addEventListener('pointerlockchange', () => document.body.classList.toggle('playing', locked()));
   const usePad = (on) => document.body.classList.toggle('pad', on);
   addEventListener('keydown', (e) => {
     sound.start();
@@ -467,8 +471,8 @@ async function start() {
 
   // ---- a frame ----
   let padId = '', last = 0;
-  const givePad = () => {
-    const pad = readPad(), at = c.page_pad(), head = new Int32Array(c.memory.buffer, at, 5), numbers = new Float32Array(c.memory.buffer, at + 20, 32);
+  const givePad = (dt) => {
+    const pad = WebSwingPads.read(dt), at = c.page_pad(), head = new Int32Array(c.memory.buffer, at, 5), numbers = new Float32Array(c.memory.buffer, at + 20, 32);
     head.fill(0);
     if (!pad) return;
     const kind = family(pad.id);
@@ -487,7 +491,7 @@ async function start() {
     const dt = last ? (now - last) / 1000 : 0;
     last = now;
     if (reset) { c.page_reset(); reset = false; }
-    givePad();
+    givePad(dt);
     c.page_step(dt, look[0] * 0.0022, look[1] * 0.0022, settings.open ? 0 : keys, settings.open ? 1 : 0);
     look = [0, 0];
 
@@ -509,7 +513,7 @@ async function start() {
     const bytes = new Uint8Array(memory, c.page_clip(), 16), clip = String.fromCharCode(...bytes.subarray(0, bytes.indexOf(0)));
     hud.textContent = `${MODES[v.mode]}   ${v.speed.toFixed(1)} m/s   ${Math.round(v.height) || 0} m up   swing camera ${v.camOn ? 'on' : 'off'}${clip ? '   pose ' + clip : ''}`;
     window.webSwing = { mode: MODES[v.mode], speed: v.speed, pos: v.pos, web: v.webOn ? v.webTo : null, aim: !!v.aimOk, clip, clipTime: v.clipTime,
-      events: v.events, parts: v.parts, puffs: v.puffs, pad: !!v.padOn, fwd: v.fwd, sound: sound.state, peak: sound.peak, page: c }; // for looking in from the console
+      events: v.events, parts: v.parts, puffs: v.puffs, pad: !!v.padOn, padId, fwd: v.fwd, sound: sound.state, peak: sound.peak, page: c }; // for looking in from the console
   };
   requestAnimationFrame(frame);
 }

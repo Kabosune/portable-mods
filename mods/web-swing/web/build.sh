@@ -12,4 +12,5 @@ emcc -std=c11 -O2 -Wall -Wextra -Werror "$here/page.c" "$here/courier.c" "$here/
   --no-entry -sSTANDALONE_WASM -o "$out/web_swing.wasm"
 short=$(printf %.7s "$commit")
 sed -e "s/@COMMIT@/$commit/g" -e "s/@SHORT@/$short/g" "$here/index.html" > "$out/index.html"
-cp "$here/main.js" "$here/audio.js" "$here/../LICENSE" "$out/"
+cp "$here/main.js" "$here/pads.js" "$here/audio.js" "$here/mit/webhid_controller.js" "$here/../LICENSE" "$out/"
+cp "$here/mit/LICENSE" "$out/LICENSE-MIT.txt"

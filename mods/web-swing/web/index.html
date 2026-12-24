@@ -22,7 +22,13 @@
   kbd { font: inherit; font-weight: 600; padding: 0 5px; border-radius: 4px; background: rgba(255, 255, 255, .16); }
   button { font: inherit; color: #fff; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .3); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
   button:hover { background: rgba(255, 255, 255, .24); }
-  #open { position: fixed; right: 12px; top: 12px; background: rgba(16, 22, 32, .78); }
+  button:disabled { opacity: .6; cursor: default; }
+  #tools { position: fixed; right: 12px; top: 12px; width: min(17rem, 34vw); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  #tools button { background: rgba(16, 22, 32, .78); }
+  #tools button:hover { background: rgba(50, 62, 82, .9); }
+  .connect.on::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #6fdc8c; }
+  #tools .pad-status { flex-basis: 100%; box-sizing: border-box; font-size: 12px; padding: 5px 9px; border-radius: 6px; background: rgba(16, 22, 32, .78); }
+  body.playing #tools .pad-status { display: none; }
   #settings { right: 12px; top: 12px; width: 25rem; max-height: calc(100vh - 40px); overflow-y: auto; box-sizing: border-box; background: rgba(16, 22, 32, .93); }
   #settings h2 { font-size: 15px; margin: 2px 0 6px; }
   #settings h3 { font-size: 12px; font-weight: 600; margin: 10px 0 2px; opacity: .7; }
@@ -55,9 +61,16 @@
   </div>
   <div id="hud"></div>
 </div>
-<button id="open" type="button">Settings</button>
+<div id="tools">
+  <button class="connect" type="button">Connect controller</button>
+  <button id="open" type="button">Settings</button>
+  <div class="pad-status" role="status"></div>
+</div>
 <form id="settings" class="panel" hidden>
   <h2>Settings</h2>
+  <h3>Controller</h3>
+  <button class="connect" type="button">Connect controller</button>
+  <p class="pad-status"></p>
   <div id="rows"></div>
   <div class="buttons">
     <button id="wear" type="button">Put on / take off now</button>
@@ -72,8 +85,11 @@
   Free software under the <a href="LICENSE">GNU GPL, version 3</a>, without any warranty.
   The swing is ported from <a href="https://github.com/dreddsy/GTA-6-Webshooters">GTA-6-Webshooters by dreddsy</a> (GPL-3.0),
   by way of Web Shooters.
+  Its DualSense connection, <a href="webhid_controller.js">webhid_controller.js</a>, is under the <a href="LICENSE-MIT.txt">MIT License</a>.
   <a href="https://github.com/Kabosune/portable-mods/tree/@COMMIT@/mods/web-swing">Source of this page (@SHORT@)</a>
 </div>
+<script src="webhid_controller.js"></script>
+<script src="pads.js"></script>
 <script src="main.js"></script>
 </body>
 </html>
