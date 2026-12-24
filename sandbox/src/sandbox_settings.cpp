@@ -160,6 +160,15 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "tower_best=" << s.tower_best << "\n";
     oss << "pogo_preset=" << s.pogo_preset << "\n";
     oss << "pogo_quirks=" << s.pogo_quirks << "\n";
+    oss << "rope_preset=" << s.rope_preset << "\n";
+    oss << "rope_anim=" << s.rope_anim << "\nrope_fx_line=" << (s.rope_fx_line ? 1 : 0) << "\nrope_fx_dust=" << (s.rope_fx_dust ? 1 : 0)
+        << "\nrope_fx_marker=" << (s.rope_fx_marker ? 1 : 0) << "\n";
+    oss << "rope_fx_camera=" << s.rope_fx_camera << "\nrope_fx_wind=" << s.rope_fx_wind << "\nrope_fx_volume=" << s.rope_fx_volume << "\n";
+    {
+        int n = 0;
+        const rs_setting_t* all = rs_settings(&n);
+        for (int i = 0; i < n; ++i) oss << "rope_" << all[i].key << "=" << rs_setting_get(&s.rope_params, &all[i]) << "\n";
+    }
     oss << "physics_tick_hz=" << s.physics_tick_hz << "\n";
     oss << "fa_preset=" << s.fa_preset << "\n";
     oss << "fa_force_original_aim=" << (s.fa_force_original_aim ? 1 : 0) << "\n";
@@ -461,6 +470,24 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "qm_preset")                 { s.qm_preset = parse_int(val, s.qm_preset, 0, QM_PRESET_COUNT - 1); saw_qm_preset = true; parsed_keys++; }
         else if (key == "tower_best") { s.tower_best = parse_float(val,0,0,86400); parsed_keys++; }
         else if (key == "pogo_preset")               { s.pogo_preset = parse_int(val, s.pogo_preset, 0, 1); parsed_keys++; }
+        else if (key == "rope_preset")               { s.rope_preset = parse_int(val, s.rope_preset, 0, RS_PRESET_COUNT - 1); parsed_keys++; }
+        else if (key == "rope_anim")                 { s.rope_anim = parse_int(val, s.rope_anim, 0, 2); parsed_keys++; }
+        else if (key == "rope_fx_line")              { s.rope_fx_line = parse_int(val, s.rope_fx_line, 0, 1) != 0; parsed_keys++; }
+        else if (key == "rope_fx_dust")              { s.rope_fx_dust = parse_int(val, s.rope_fx_dust, 0, 1) != 0; parsed_keys++; }
+        else if (key == "rope_fx_marker")            { s.rope_fx_marker = parse_int(val, s.rope_fx_marker, 0, 1) != 0; parsed_keys++; }
+        else if (key == "rope_fx_camera")            { s.rope_fx_camera = parse_float(val, s.rope_fx_camera, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "rope_fx_wind")              { s.rope_fx_wind = parse_float(val, s.rope_fx_wind, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "rope_fx_volume")            { s.rope_fx_volume = parse_float(val, s.rope_fx_volume, 0.0f, 1.0f); parsed_keys++; }
+        else if (key.rfind("rope_", 0) == 0) {
+            int n = 0;
+            const rs_setting_t* all = rs_settings(&n);
+            for (int i = 0; i < n; ++i) {
+                if (key.compare(5, std::string::npos, all[i].key) != 0) continue;
+                rs_setting_set(&s.rope_params, &all[i], parse_float(val, rs_setting_get(&s.rope_params, &all[i]),
+                                                                    all[i].min_value, all[i].max_value));
+                parsed_keys++;
+            }
+        }
         else if (key == "pogo_quirks")               { s.pogo_quirks = parse_int(val, s.pogo_quirks, 0, 255); parsed_keys++; }
         else if (key == "pilot_camera_tilt")         { s.pilot_camera_tilt = parse_float(val, s.pilot_camera_tilt, 0.0f, 1.0f); parsed_keys++; }
         else if (key == "pilot_slide_tilt")          { s.pilot_slide_tilt = parse_float(val, s.pilot_slide_tilt, 0.0f, 1.0f); parsed_keys++; }

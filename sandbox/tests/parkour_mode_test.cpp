@@ -2,6 +2,8 @@
 
 #define SB_GL_LOADER_IMPLEMENTATION
 #include "gl_loader.h"
+#include "imgui.h"
+#include "parkour_ui.h"
 #include "sandbox_app.h"
 
 #include <cmath>
@@ -372,7 +374,7 @@ void test_touch(SandboxApp& a) {
     lose(a);
     run(a, drive(0), 1.0f);
     tap(button(TC_ACTION_USE, 1));
-    CHECK(a.parkour.in_run() && a.parkour.seed_text != "21", "New course plays another");
+    CHECK(a.parkour.phase == ParkourPhase::Ready && a.parkour.seed_text != "21", "New course plays another, and the clock waits");
     a.parkour.options.grapple_free = true;
     a.parkour_restart(false);
     run(a, drive(0), 0.1f);
@@ -381,8 +383,143 @@ void test_touch(SandboxApp& a) {
     a.leave_parkour();
     a.step_frame(drive(0), kDt);
     CHECK(button(TC_ACTION_ALT_FIRE, 0) && !button(TC_ACTION_JUMP, 1), "leaving brings the normal buttons back");
+    // Nothing overlaps or leaves the screen, on small and large phones, upright too
+    bool clear = true;
+    for (const auto& [w, h] : {std::pair{667.0f, 375.0f}, {844.0f, 390.0f}, {932.0f, 430.0f}, {390.0f, 844.0f}, {360.0f, 740.0f}, {1180.0f, 820.0f}}) {
+        for (const bool result : {false, true}) {
+            TouchInputAdapter t;
+            t.set_viewport(w, h);
+            t.set_grapple_available(true);
+            t.set_parkour_mode(true, result);
+            const tc_layout_t& l = t.ctx().eff;
+            const float ss = std::min(w, h);
+            struct Box { float x0, y0, x1, y1; };
+            std::vector<Box> boxes;
+            for (int i = 0; i < l.num_buttons; ++i) {
+                const tc_button_cfg_t& b = l.buttons[i];
+                if (!b.enabled) continue;
+                const float bw = (b.shape == TC_SHAPE_CIRCLE ? b.radius : b.half_w) * ss, bh = b.radius * ss;
+                const Box box{b.pos[0] * w - bw, b.pos[1] * h - bh, b.pos[0] * w + bw, b.pos[1] * h + bh};
+                bool ok = box.x0 >= 0.0f && box.y0 >= -1.0f && box.x1 <= w && box.y1 <= h;
+                for (const Box& o : boxes) ok = ok && (box.x0 >= o.x1 || o.x0 >= box.x1 || box.y0 >= o.y1 || o.y0 >= box.y1);
+                if (!ok) std::printf("  %s covered or off screen at %.0fx%.0f\n", b.label, w, h);
+                clear = clear && ok;
+                boxes.push_back(box);
+            }
+        }
+    }
+    CHECK(clear, "touch buttons stay on screen and apart");
     a.touch_controls_enabled = false;
     a.step_frame(drive(0), kDt);
+}
+
+// A virtual SDL controller through the real input path, with the real menu drawn by ImGui
+void test_controller(SandboxApp& a) {
+    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type     = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes    = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.name     = "Parkour test pad";
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    a.input.gamepads_disabled = false;
+    SDL_Event added{};
+    added.type         = SDL_EVENT_GAMEPAD_ADDED;
+    added.gdevice.which = id;
+    a.input.process_event(added, false, false);
+    SDL_Joystick* pad = SDL_OpenJoystick(id);
+    CHECK(id != 0 && pad && a.input.has_gamepad(), "a virtual controller connects");
+    if (!pad) return;
+
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {1280.0f, 720.0f};
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    io.BackendFlags |= ImGuiBackendFlags_HasGamepad | ImGuiBackendFlags_RendererHasTextures;
+
+    const auto frame = [&] {
+        SDL_UpdateGamepads();
+        a.step_frame(kDt, true);
+        const bool nav = a.ui_open && a.controller_ui_focus; // as in main.cpp
+        const auto key = [&](ImGuiKey k, SDL_GamepadButton b) { io.AddKeyEvent(k, nav && a.input.is_button_held(b)); };
+        key(ImGuiKey_GamepadFaceDown, SDL_GAMEPAD_BUTTON_SOUTH);
+        key(ImGuiKey_GamepadDpadDown, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        key(ImGuiKey_GamepadDpadLeft, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        key(ImGuiKey_GamepadDpadRight, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        io.DeltaTime = kDt;
+        ImGui::NewFrame();
+        if (a.ui_open) draw_parkour_menu(a, 1280, 720);
+        ImGui::Render();
+        for (ImTextureData* t : ImGui::GetPlatformIO().Textures) t->SetStatus(ImTextureStatus_OK);
+    };
+    const auto frames = [&](int n) { for (int i = 0; i < n; ++i) frame(); };
+    const auto press = [&](SDL_GamepadButton b) {
+        SDL_SetJoystickVirtualButton(pad, b, true);
+        frames(6);
+        SDL_SetJoystickVirtualButton(pad, b, false);
+        frames(12);
+    };
+
+    a.parkour.options = with_grapple();
+    a.enter_parkour();
+    frames(10);
+    CHECK(a.controller_ui_focus, "the controller drives the menu at once");
+    press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Course type
+    press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Difficulty (Very easy)
+    press(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); // Easy, the current one
+    const int before = a.parkour.options.difficulty;
+    press(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    press(SDL_GAMEPAD_BUTTON_SOUTH);
+    CHECK_F(a.ui_open && a.parkour.options.difficulty != before, "the D-pad and A change a choice (difficulty %d to %d)", before, a.parkour.options.difficulty);
+    a.leave_parkour();
+    a.ui_open = false;
+    frames(5);
+
+    a.enter_parkour();
+    frames(10);
+    press(SDL_GAMEPAD_BUTTON_SOUTH);
+    CHECK(!a.ui_open && a.parkour.phase == ParkourPhase::Ready, "one A press on the menu plays, and is not a jump");
+    const std::string seed = a.parkour.seed_text;
+    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTY, -32767);
+    frames(60);
+    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTY, 0);
+    CHECK_F(a.parkour.phase == ParkourPhase::Running && a.qm_state.horiz_speed > 3.0f, "the stick runs (%.1f m/s)", a.qm_state.horiz_speed);
+    press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    CHECK(a.parkour.phase == ParkourPhase::Ready && a.parkour.seed_text == seed, "D-pad Down restarts the same course");
+
+    lose(a);
+    frames(120);
+    CHECK(a.parkour.phase == ParkourPhase::Lost, "the fall ends the run");
+    press(SDL_GAMEPAD_BUTTON_SOUTH);
+    CHECK(a.parkour.phase == ParkourPhase::Ready && a.parkour.seed_text == seed, "A on the result plays the same course");
+    lose(a);
+    frames(120);
+    press(SDL_GAMEPAD_BUTTON_NORTH);
+    CHECK(a.parkour.phase == ParkourPhase::Ready && a.parkour.seed_text != seed, "Y on the result plays a new course");
+
+    a.ui_open = true; // Start, which main.cpp handles
+    frames(10);
+    press(SDL_GAMEPAD_BUTTON_EAST);
+    CHECK(!a.ui_open && a.parkour.in_run(), "B on the menu resumes");
+    a.leave_parkour();
+    a.parkour.options = with_grapple();
+    ImGui::DestroyContext();
+    a.input.shutdown();
+    SDL_CloseJoystick(pad);
+    SDL_DetachVirtualJoystick(id);
+    a.input.gamepads_disabled = true;
+}
+
+void test_beside_rope_swing(SandboxApp& a) {
+    a.toggle_rope_mode();
+    a.enter_parkour();
+    CHECK(a.parkour.active && !a.rope.active, "parkour takes over from Rope Swing");
+    a.toggle_rope_mode();
+    CHECK(!a.parkour.active && a.rope.active && a.parkour.pieces.empty(), "and Rope Swing from parkour");
+    a.toggle_rope_mode();
+    CHECK(!a.rope.active, "both leave cleanly");
 }
 
 // Every planned grapple has its target in the world, and the real grapple catches it from the planned take-off
@@ -494,6 +631,8 @@ int main() {
     test_settings(app);
     test_collision(app);
     test_touch(app);
+    test_controller(app);
+    test_beside_rope_swing(app);
     test_grapple_targets(app);
     test_long_run(app);
     app.shutdown();

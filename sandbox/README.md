@@ -1,6 +1,6 @@
 # Portable Mods Testing Sandbox
 
-Standalone C/C++20 + CMake testing gym for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, and `fpv-drone` / `libfpv`), built with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
+Standalone C/C++20 + CMake testing gym for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, `rope-swing`, and `fpv-drone` / `libfpv`), built with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design, coordinate-space contracts, and dependency graph.
 
@@ -85,6 +85,7 @@ Capture headless/automated visual verification screenshots:
 | `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles) | — |
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |
 | `P` | Toggle FPS ↔ Pogo Action (third-person) mode | — |
+| `O` / `L3` + `D-pad Up` | Toggle Rope Swing mode | — |
 | `V` | — | Cycle FPV / Chase / LOS camera |
 | `R` | Reset player to active teleport | Repair & reset drone upright to launch pad |
 | `G` | Start / restart the selected Aim Drill (teleports to the Aiming Range) | — |
@@ -105,10 +106,11 @@ Capture headless/automated visual verification screenshots:
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
 - `--parkour-seed <text>` / `--parkour-at <m>` — With `--mode parkour`: start a run on this seed at once / stand this far along it (captures)
-- `--mode fps|fpv|parkour|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown or Prism mode, or in Parkour. The browser build takes `?mode=parkour` (or `pogo`, `tower`, `crown`, `prism`)
+- `--mode fps|fpv|parkour|rope|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Parkour, Rope Swing, Pogo Action, Pogo Tower, Crown or Prism mode. The browser build takes `?mode=` with `parkour`, `rope`, `pogo`, `tower`, `crown` or `prism`
+- `--rope-bot relaxed|lively|heavy|swift|rocket` — Start in Rope Swing with a scripted player using that preset
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
-- `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo|parkour` — Select a specific Tuning Panel tab on startup
+- `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo|rope|parkour` — Select a specific Tuning Panel tab on startup
 - `--debug-ellipse` — Enable the `free-aim` debug ellipse overlay at startup
 - `--ascii-mode [edges]` — Start in ASCII mode :3 (optionally with edge strokes) for this run
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
@@ -177,6 +179,16 @@ Idle loops every 72 frames at 60 fps. Hold Attack near the apex or use Dive to e
 
 
 Build the desktop target `pogo_tower_test` and run `ctest -R ^pogo_tower$` in the build directory for fixed-step route and recovery checks.
+
+## Rope Swing Mode (`O`)
+
+Swing between buildings with [`mods/rope-swing`](../mods/rope-swing/README.md). Press `O`, or hold `L3` and press D-pad Up. You start on a terrace above a district of its own, far from the gym; leaving puts you back where you were.
+
+Hold `LMB`, `RMB` or `Q` (`RT`, `LT` or `LB`) to swing and let go on the way up. The orange marker shows where the line will catch. `WASD` steers, `Space` (`A`) jumps, also off the line and off walls, `V` switches first person, `R` restarts. Presets and every setting are in the **Rope Swing** tab and are saved. **Character and effects** there holds the animation style (Full, Calm, Off), switches for the line, dust and aim marker, camera reactions, wind lines and sound volume. The character comes from [`mods/swing-poses`](../mods/swing-poses/README.md); Off shows a plain figure instead. Other movement modes are paused while it is active. 
+
+On a phone, open the page with `?mode=rope` or tap Menu, then **Play Rope Swing**. Hold **Swing** with the right thumb and drag from it, or anywhere else, to look. The left stick steers. There is a **Jump** beside each thumb, so you can jump off the line while still holding Swing. **Restart**, **Exit**, **View** and **Menu** are at the top. The buttons have their own places in **Customize Touch Layout** and follow the size, opacity, left-handed and look settings.
+
+Check it with `ctest -R rope_mode_test` in the build directory.
 
 ## Pogo Action Mode (`P`)
 

@@ -64,6 +64,10 @@ const char* touch_control_slot_name(TouchControlSlot slot) {
     case TouchControlSlot::Mode:       return "Mode Pill";
     case TouchControlSlot::Reload:     return "Reload";
     case TouchControlSlot::Grapple:    return "Grapple";
+    case TouchControlSlot::Swing:      return "Swing";
+    case TouchControlSlot::SwingJump:  return "Swing Jump";
+    case TouchControlSlot::SwingJumpLeft: return "Left Swing Jump";
+    case TouchControlSlot::View:       return "View Pill";
     default:                           return "Control";
     }
 }
@@ -86,6 +90,10 @@ const char* touch_control_slot_key(TouchControlSlot slot) {
     case TouchControlSlot::Mode:       return "mode";
     case TouchControlSlot::Reload:     return "reload";
     case TouchControlSlot::Grapple:    return "grapple";
+    case TouchControlSlot::Swing:      return "swing";
+    case TouchControlSlot::SwingJump:  return "swing_jump";
+    case TouchControlSlot::SwingJumpLeft: return "swing_jump_left";
+    case TouchControlSlot::View:       return "view";
     default:                           return "";
     }
 }
@@ -161,7 +169,70 @@ TouchInputAdapter::TouchInputAdapter() {
 
 tc_preset_t TouchInputAdapter::wanted_preset() const {
     if (fpv_mode_) return TC_PRESET_FPV_MODE_2;
+    if (rope_mode_) return TC_PRESET_CUSTOM;
     return fps_preset_ == TouchFpsPreset::Claw ? TC_PRESET_FPS_CLAW : TC_PRESET_FPS_TWO_THUMB;
+}
+
+// Rope Swing. Everything is placed from the corners in short-side units with the real sizes, so the
+// buttons keep clear of each other at any size setting, on tablets, in portrait and beside a notch.
+void TouchInputAdapter::build_rope_layout(tc_layout_t& l) const {
+    const float short_px = std::max(1.0f, std::min(vp_w_, vp_h_));
+    const float W = vp_w_ / short_px, H = vp_h_ / short_px;
+    const bool  portrait = H > W;
+    const float k      = std::max(0.1f, scale_);
+    const float need_r = kMinTargetDp * 0.5f * display_scale_ / short_px / k;
+    // The layout is mirrored after this, so for left-handed players the insets swap sides here
+    const float in_l = (left_handed_ ? safe_[1] : safe_[0]) * W;
+    const float in_r = (left_handed_ ? safe_[0] : safe_[1]) * W;
+    const float in_t = safe_[2] * H, in_b = safe_[3] * H;
+    const float edge = 0.04f, gap = 0.05f;
+    // Thumbs do not grow with the screen, and upright the stick and Swing must fit side by side
+    float fit = std::min(1.0f, 560.0f * display_scale_ / short_px);
+    if (portrait) fit = std::min(fit, (W - in_l - in_r - 2.0f * edge - gap) / (0.62f * k));
+
+    const float swing_r = std::max(0.150f * fit, need_r);
+    const float jump_r  = std::max(0.090f * fit, need_r);
+    const float left_r  = std::max(0.075f * fit, need_r);
+    const float stick_r = 0.160f * fit;
+
+    // Swing under the right thumb, Jump below and inward of it
+    const float swing_x = W - in_r - edge - swing_r * k;
+    const float swing_y = H - in_b - edge - swing_r * k - (portrait ? 0.35f : 0.12f) * fit;
+    const float reach   = (swing_r + jump_r) * k + gap;
+    const float drop    = std::min(reach * (portrait ? 0.94f : 0.80f), H - in_b - edge - jump_r * k - swing_y);
+    const float side    = std::sqrt(std::max(0.0f, reach * reach - drop * drop));
+    add_circle(l, TC_ACTION_FIRE, swing_x / W, swing_y / H, swing_r, "Swing");
+    add_circle(l, TC_ACTION_JUMP, (swing_x - side) / W, (swing_y + drop) / H, jump_r, "Jump");
+    l.buttons[0].drag_look = l.buttons[1].drag_look = 1;
+
+    // The steering thumb gets a Jump too: the other one is busy holding Swing
+    tc_stick_cfg_t& s = l.sticks[0];
+    tc_stick_cfg_defaults(&s);
+    s.enabled   = 1;
+    s.region    = portrait ? tc_rect_t{0.0f, 0.5f, 0.5f, 1.0f} : tc_rect_t{0.0f, 0.25f, 0.45f, 1.0f};
+    s.radius    = stick_r;
+    s.deadzone  = 0.08f;
+    const float stick_x = in_l + edge + stick_r * k + (portrait ? 0.0f : 0.10f * fit);
+    const float stick_y = H - in_b - edge - stick_r * k - (portrait ? 0.35f : 0.08f) * fit;
+    s.center[0] = stick_x / W;
+    s.center[1] = stick_y / H;
+    const float up = (stick_r + left_r) * k + gap;
+    add_circle(l, TC_ACTION_JUMP, (stick_x + (portrait ? 0.0f : up * 0.70f)) / W, (stick_y - up * (portrait ? 1.0f : 0.714f)) / H,
+               left_r, "Jump");
+
+    // Anything that is not a control looks around
+    l.look.enabled = 1;
+    l.look.region  = {0.0f, 0.0f, 1.0f, 1.0f};
+
+    // Top pills. Portrait spreads them out below the browser's own corner buttons.
+    const float pill_y = portrait ? (in_t + 0.21f) / H : 0.052f;
+    const struct { tc_action_t action; float wide, tall; const char* label; } pills[] = {
+        {TC_ACTION_RESET,       0.340f, 0.14f, "Restart"},
+        {TC_ACTION_MODE_SWITCH, 0.447f, 0.38f, "Exit"},
+        {kTouchActionFpvCam,    0.553f, 0.62f, "View"},
+        {TC_ACTION_MENU,        0.660f, 0.86f, (ui_open_ || overlay_open_) ? "Close" : "Menu"},
+    };
+    for (const auto& p : pills) add_rrect(l, p.action, portrait ? p.tall : p.wide, pill_y, 0.060f, 0.032f, p.label);
 }
 
 void TouchInputAdapter::build_layout(tc_layout_t& l) const {
@@ -169,7 +240,9 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
     tc_layout_preset(preset, &l);
 
     // Sandbox-specific extra controls & mobile FPS QoL options
-    if (preset == TC_PRESET_FPS_TWO_THUMB) {
+    if (rope_mode_ && !fpv_mode_) {
+        build_rope_layout(l);
+    } else if (preset == TC_PRESET_FPS_TWO_THUMB) {
         add_circle(l, kTouchActionDash, 0.675f, 0.86f, 0.065f,
                    (layout_edit_mode_ && !dash_available_) ? "Dash (auto)" : "Dash");
         add_circle(l, kTouchActionGrapple, 0.665f, 0.60f, 0.065f, "Grapple");
@@ -192,11 +265,16 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
         }
     }
     if (parkour_mode_) { // Always last, so the other buttons keep their place when a run ends
-        add_rrect(l, TC_ACTION_USE, 0.30f, 0.84f, 0.17f, 0.085f, "New course");
-        add_rrect(l, TC_ACTION_JUMP, 0.70f, 0.84f, 0.17f, 0.085f, "Again");
+        // Clear of the move thumb, which is usually still down when a run ends; upright they go below the stick
+        const float short_px = std::max(1.0f, std::min(vp_w_, vp_h_));
+        const bool  upright  = vp_h_ > vp_w_;
+        const float half_w   = (upright ? 0.21f : 0.125f) * vp_w_ / short_px / std::max(0.1f, scale_);
+        add_rrect(l, TC_ACTION_USE, upright ? 0.27f : 0.52f, upright ? 0.88f : 0.84f, half_w, 0.085f, "New course");
+        add_rrect(l, TC_ACTION_JUMP, upright ? 0.73f : 0.80f, upright ? 0.88f : 0.84f, half_w, 0.085f, "Again");
     }
     // Compact HUD expand/collapse toggle pill on the top utility bar
-    add_rrect(l, TC_ACTION_HUD_TOGGLE, 0.553f, 0.052f, 0.060f, 0.032f, hud_expanded_ ? "HUD -" : "HUD +");
+    const bool rope = rope_mode_ && !fpv_mode_;
+    if (!rope) add_rrect(l, TC_ACTION_HUD_TOGGLE, 0.553f, 0.052f, 0.060f, 0.032f, hud_expanded_ ? "HUD -" : "HUD +");
 
     // Look sensitivity: tc output per ss unit of travel -> radians (converted to degrees on output)
     const float sens_rad = look_sens_deg_ / kRad2Deg;
@@ -240,7 +318,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             b.behavior = (crouch_toggle_ && !pogo_mode_) ? TC_BEHAVIOR_TOGGLE : TC_BEHAVIOR_MOMENTARY;
         }
         // Fire buttons: Release-to-Fire for Shotgun / Sniper when enabled; primary right Fire supports drag-to-aim
-        if (b.action == TC_ACTION_FIRE) {
+        if (b.action == TC_ACTION_FIRE && !rope) {
             b.behavior = rel_fire ? TC_BEHAVIOR_RELEASE : TC_BEHAVIOR_MOMENTARY;
             if (b.pos[0] > 0.5f) {
                 b.drag_look        = (fire_drag_aim_ || rel_fire) ? 1 : 0;
@@ -248,7 +326,9 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             }
         }
 
-        if (b.action == TC_ACTION_RESET) {
+        if (rope) {
+            // Placed and labelled by build_rope_layout
+        } else if (b.action == TC_ACTION_RESET) {
             b.pos[0] = 0.340f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
             set_label(b, pogo_mode_ ? (crown_ ? "Spar" : "Crown") : "Reset");
         } else if (b.action == TC_ACTION_MODE_SWITCH) {
@@ -283,10 +363,15 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             const bool pill = b.action == TC_ACTION_MENU || b.action == TC_ACTION_RESET;
             if (result_button) {
                 b.enabled = parkour_result_ ? 1 : 0;
-                b.half_w *= sx;
                 continue;
             }
             if (b.action == TC_ACTION_RESET) set_label(b, "Restart");
+            // The browser's own buttons fill the top left corner
+            if (vp_h_ > vp_w_) {
+                if (pill) b.pos[1] = safe_[2] + 0.21f * short_px / vp_h_;
+            } else if (b.action == TC_ACTION_RESET) {
+                b.pos[0] = 0.447f;
+            }
             if (b.action == TC_ACTION_FIRE) { // the thumb's own button, and dragging it still aims
                 set_label(b, "Grapple");
                 b.behavior = TC_BEHAVIOR_MOMENTARY;
@@ -301,7 +386,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             b.radius = std::max(b.radius, need_r);
         } else {
             b.radius = std::max(b.radius, need_r);
-            if (is_top_bar_action(b.action)) {
+            if (is_top_bar_action(b.action) || (rope && b.action == kTouchActionFpvCam)) {
                 // Compact top pills capped so the 4-pill bar (0.106 spacing) never overlaps even at 48dp floor
                 const float cap = std::max(b.radius, 0.047f * sx / std::max(0.1f, scale_));
                 b.half_w = std::clamp(std::max(b.half_w, b.radius * 1.25f), b.radius, cap);
@@ -320,6 +405,12 @@ TouchControlSlot TouchInputAdapter::button_slot_for_index(int index) const {
         return TouchControlSlot::Count;
     }
     const tc_button_cfg_t& b = ctx_.layout.buttons[index];
+    if (rope_mode_ && !fpv_mode_) {
+        // Own slots, so a customised FPS Fire or Jump does not move these
+        if (b.action == TC_ACTION_FIRE) return TouchControlSlot::Swing;
+        if (b.action == TC_ACTION_JUMP) return index < 2 ? TouchControlSlot::SwingJump : TouchControlSlot::SwingJumpLeft;
+        if (b.action == kTouchActionFpvCam) return TouchControlSlot::View;
+    }
     switch (b.action) {
     case TC_ACTION_FIRE:        return (b.pos[0] < 0.5f) ? TouchControlSlot::FireLeft : TouchControlSlot::Fire;
     case TC_ACTION_ALT_FIRE:    return TouchControlSlot::Ads;
@@ -420,7 +511,10 @@ void TouchInputAdapter::set_safe_area(float l, float r, float t, float b) {
             changed  = true;
         }
     }
-    if (changed) apply_settings();
+    if (changed) {
+        apply_settings();
+        if (rope_mode_ || parkour_mode_) refresh_layout(false);
+    }
 }
 
 void TouchInputAdapter::set_pogo_mode(bool active, bool fpv_available, bool crown) {
@@ -443,6 +537,13 @@ void TouchInputAdapter::set_fpv_mode(bool fpv_mode) {
     if (fpv_mode_ != fpv_mode) {
         fpv_mode_ = fpv_mode;
         refresh_layout(true); // Preset switch: release fingers & reset throttle to idle
+    }
+}
+
+void TouchInputAdapter::set_rope_mode(bool active) {
+    if (rope_mode_ != active) {
+        rope_mode_ = active;
+        refresh_layout(true);
     }
 }
 
@@ -635,6 +736,7 @@ void TouchInputAdapter::set_left_handed(bool mirror) {
     if (mirror != left_handed_) {
         left_handed_ = mirror;
         apply_settings();
+        if (rope_mode_) refresh_layout(false);
     }
 }
 
@@ -843,6 +945,7 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
             out.weapon_next_pressed = o->just_pressed[TC_ACTION_WEAPON_NEXT] != 0;
         }
         out.weapon_prev_pressed = o->just_pressed[TC_ACTION_WEAPON_PREV] != 0;
+        out.view_pressed        = rope_mode_ && o->just_pressed[kTouchActionFpvCam] != 0;
     } else {
         out.fpv_throttle = o->stick[0].y;
         out.fpv_yaw      = o->stick[0].x;

@@ -69,6 +69,7 @@ void SandboxApp::force_parkour_movement() {
 
 void SandboxApp::enter_parkour() {
     if (parkour.active) return;
+    if (rope.active) toggle_rope_mode();
     if (pogo.active) toggle_pogo_mode();
     if (fpv_mode) toggle_fpv_mode();
     if (drill.active()) stop_drill();
@@ -195,6 +196,7 @@ void SandboxApp::step_parkour(InputFrame in, float dt, bool window_focused, bool
         parkour_restart(true);
     } else if (result_ready && touch_controls_enabled && in.grapple_pressed && !input.has_gamepad()) {
         parkour_restart(true);
+        in.grapple_pressed = in.grapple_held = false; // the button, not a grapple: the clock must wait
     } else if (retry_edge || (result_ready && in.jump_pressed)) {
         parkour_restart(false);
     }

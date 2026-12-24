@@ -1,0 +1,104 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web swing test</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #a8c4e0; font: 14px/1.5 system-ui, sans-serif; color: #fff; overflow: hidden; }
+  #view { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  .panel { position: fixed; background: rgba(16, 22, 32, .78); border-radius: 6px; padding: 8px 12px; max-width: min(30rem, calc(100vw - 48px)); }
+  #help { left: 12px; top: 12px; }
+  #help b { font-weight: 600; }
+  #help .pad, body.pad #help .keys { display: none; }
+  body.pad #help .pad { display: block; }
+  #hud { font-variant-numeric: tabular-nums; white-space: pre-wrap; margin-top: 4px; }
+  #speed { left: 50%; bottom: 16px; transform: translateX(-50%); font-size: 30px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; min-width: 9rem; box-sizing: border-box; pointer-events: none; }
+  @media (max-width: 1080px) { #speed { left: auto; right: 12px; transform: none; } }
+  #best { display: block; font-size: 12px; font-weight: 400; }
+  #presets { display: flex; gap: 8px; }
+  #presets button { flex: 1; }
+  #presets [aria-pressed=true] { background: #2f6fb5; border-color: #9fd0ff; }
+  #legal { left: 12px; bottom: 12px; font-size: 12px; }
+  #message { left: 12px; top: 40%; background: #7a1f1f; }
+  #toast { left: 50%; bottom: 96px; transform: translateX(-50%); }
+  a { color: #9fd0ff; }
+  kbd { font: inherit; font-weight: 600; padding: 0 5px; border-radius: 4px; background: rgba(255, 255, 255, .16); }
+  button { font: inherit; color: #fff; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .3); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+  button:hover { background: rgba(255, 255, 255, .24); }
+  button:disabled { opacity: .6; cursor: default; }
+  #tools { position: fixed; right: 12px; top: 12px; width: min(17rem, 34vw); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  #tools button { background: rgba(16, 22, 32, .78); }
+  #tools button:hover { background: rgba(50, 62, 82, .9); }
+  .connect.on::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #6fdc8c; }
+  #tools .pad-status { flex-basis: 100%; box-sizing: border-box; font-size: 12px; padding: 5px 9px; border-radius: 6px; background: rgba(16, 22, 32, .78); }
+  body.playing #tools .pad-status { display: none; }
+  #settings { right: 12px; top: 12px; width: 25rem; max-height: calc(100vh - 40px); overflow-y: auto; box-sizing: border-box; background: rgba(16, 22, 32, .93); }
+  #settings h2 { font-size: 15px; margin: 2px 0 6px; }
+  #settings h3 { font-size: 12px; font-weight: 600; margin: 10px 0 2px; opacity: .7; }
+  #settings .row { display: grid; grid-template-columns: 1fr 8.5rem 3.4rem; align-items: center; gap: 8px; min-height: 28px; padding: 0 6px; margin: 0 -6px; border-radius: 4px; }
+  #settings .row:focus-within { background: rgba(120, 180, 255, .2); }
+  #settings input[type=range] { width: 100%; }
+  #settings input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
+  #settings select { font: inherit; grid-column: 2 / 4; }
+  #settings output { text-align: right; font-variant-numeric: tabular-nums; }
+  #settings .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+  #settings p { font-size: 12px; opacity: .8; margin: 6px 0 2px; }
+  :focus-visible { outline: 2px solid #9fd0ff; outline-offset: 1px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="help" class="panel">
+  <b>Web swing test</b>
+  <div class="keys">
+    Hold the <kbd>left mouse button</kbd> to swing, let go to fly off. A quick tap throws you up.<br>
+    <kbd>Mouse</kbd> look, <kbd>W A S D</kbd> steer, <kbd>Space</kbd> jump, <kbd>R</kbd> start again,
+    <kbd>E</kbd> web shooters on / off, <kbd>C</kbd> swing camera, <kbd>Tab</kbd> settings, <kbd>Esc</kbd> frees the mouse.
+  </div>
+  <div class="pad">
+    Hold <kbd data-pad="shoot"></kbd> to swing, let go to fly off. A quick tap throws you up.<br>
+    <kbd>Right stick</kbd> look, <kbd>Left stick</kbd> steer, <kbd data-pad="jump"></kbd> jump, <kbd data-pad="restart"></kbd> start again,
+    <kbd data-pad="l"></kbd> + <kbd>D-pad right</kbd> web shooters on / off, <kbd data-pad="l"></kbd> + <kbd>D-pad left</kbd> swing camera,
+    <kbd data-pad="menu"></kbd> settings.
+  </div>
+  <div id="hud"></div>
+</div>
+<div id="tools">
+  <button class="connect" type="button">Connect controller</button>
+  <button id="open" type="button">Settings</button>
+  <div class="pad-status" role="status"></div>
+</div>
+<form id="settings" class="panel" hidden>
+  <h2>Settings</h2>
+  <h3>Controller</h3>
+  <button class="connect" type="button">Connect controller</button>
+  <p class="pad-status"></p>
+  <h3>Speed preset</h3>
+  <div id="presets"></div>
+  <div id="rows"></div>
+  <div class="buttons">
+    <button id="wear" type="button">Put on / take off now</button>
+    <button id="defaults" type="button">Defaults</button>
+    <button id="close" type="button">Close</button>
+  </div>
+  <p>The game waits while this is open. All values start as they do in Web Shooters.</p>
+</form>
+<div id="speed" class="panel">0<span id="best"></span></div>
+<div id="toast" class="panel" role="status" hidden></div>
+<div id="message" class="panel" hidden></div>
+<div id="legal" class="panel">
+  Free software under the <a href="LICENSE">GNU GPL, version 3</a>, without any warranty.
+  The swing is ported from <a href="https://github.com/dreddsy/GTA-6-Webshooters">GTA-6-Webshooters by dreddsy</a> (GPL-3.0),
+  by way of Web Shooters.
+  Its DualSense connection, <a href="webhid_controller.js">webhid_controller.js</a>, is under the <a href="LICENSE-MIT.txt">MIT License</a>.
+  <a href="https://github.com/Kabosune/portable-mods/tree/@COMMIT@/mods/web-swing">Source of this page (@SHORT@)</a>
+</div>
+<script src="webhid_controller.js"></script>
+<script src="pads.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
