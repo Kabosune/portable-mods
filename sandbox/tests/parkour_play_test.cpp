@@ -130,6 +130,8 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
             break;
         }
 
+        if (verbose) std::printf("%u -> %u: move %d, jump at tick %d, double %d after, crouch %d, window %d, %s\n", here, next, target.move, plan.jump, plan.dbl, plan.crouch, plan.window,
+                                 g_run.any_line ? "nothing clean" : "clean");
         BotBody ghost = start; // the same presses in the bot's own world, to compare
         BotEnd end = BOT_FLYING;
         const int swing = target.move == PKG_MOVE_GRAPPLE;

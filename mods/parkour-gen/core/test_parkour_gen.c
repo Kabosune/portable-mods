@@ -83,7 +83,7 @@ static void test_determinism(void) {
     /* Pinned: a change here means every saved seed and best time now belongs to another course */
     static const uint32_t pinned[PKG_STYLE_COUNT][PKG_COURSE_TYPE_COUNT][PKG_DIFFICULTY_COUNT] = {
         { { 0x928632ABu, 0x7C630245u, 0xB0E00B21u, 0xBD82CF37u }, { 0xEAA3AEC7u, 0xCCD201C8u, 0x6BD7747Bu, 0x9C4D5DD7u } },
-        { { 0xEF27AEB0u, 0xFC289AA3u, 0x93944E9Bu, 0x0EE89005u }, { 0x94327497u, 0xD70174DCu, 0x153EB95Eu, 0x4E5678C4u } },
+        { { 0xEF27AEB0u, 0xFC289AA3u, 0x93944E9Bu, 0x2F780732u }, { 0x94327497u, 0xD70174DCu, 0x153EB95Eu, 0x4E5678C4u } },
         { { 0x056E82E9u, 0xBDF77270u, 0x886B82AEu, 0xAB0A3961u }, { 0xF84D8245u, 0xDAFA24BEu, 0x77895E8Cu, 0x96E6B70Du } },
     };
     for (int style = 0; style < PKG_STYLE_COUNT; ++style)

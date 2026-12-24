@@ -759,7 +759,85 @@ void test_styles(SandboxApp& a, const std::string& file) {
     again.load(file);
     CHECK(again.options.style == PKG_STYLE_WALLS && again.best_distance[PKG_EASY][walls.board()] == 123.0f && again.course_time(walls, "5") == 50.5f &&
           again.best_distance[PKG_EASY][mixed.board()] == 321.0f && again.course_time(mixed, "5") == 44.5f, "both styles are saved side by side");
+    // A grapple-free Hard Walls seed builds another course since boards=5: only that board starts afresh
+    std::ofstream(file, std::ios::trunc) << "medium_start=1\nboards=4\nbest_distance_3_5=300\nbest_time_3_5=60\nbest_distance_3_3=301\nbest_distance_2_5=302\n"
+                                            "best_distance_3_2=303\nbest_distance_3_8=304\ncourse_time=5 3 0 600.0 0.00 5 44.5\ncourse_time=5 3 1 600.0 8.33 3 45.5\n";
+    ParkourMode old;
+    old.load(file);
+    CHECK(old.best_distance[PKG_HARD][5] == 0.0f && old.best_time[PKG_HARD][5] == 0.0f, "bests on the old Hard Walls courses are gone");
+    CHECK(old.best_distance[PKG_HARD][3] == 301.0f && old.best_distance[PKG_MEDIUM][5] == 302.0f && old.best_distance[PKG_HARD][2] == 303.0f &&
+          old.best_distance[PKG_HARD][8] == 304.0f && old.course_times.size() == 1 && old.course_times[0].board == 3, "all others stay");
+    old.best_distance[PKG_HARD][5] = 111.0f;
+    old.save();
+    ParkourMode newer;
+    newer.load(file);
+    CHECK(newer.best_distance[PKG_HARD][5] == 111.0f && newer.best_distance[PKG_HARD][3] == 301.0f, "and new ones are kept");
     std::remove(file.c_str());
+}
+
+// The Apex Playground zone buttons, pressed in the middle of a run: Apex movement there, exactly as from the gym, and
+// everything else as the player had it
+void test_apex_zone(SandboxApp& a) {
+    const qm_preset_id_t preset0 = a.qm_preset;
+    const bool enabled0 = a.grapple_enabled, extra0 = a.grapple_extra, practice0 = a.apex_practice_mode, aim0 = a.fa_force_original_aim;
+    const gr_params_t grapple0 = a.pilot_gr_params;
+    const TeleportPoint& zone = a.gym.apex_playground.zone4a_grapple_jump_spawn;
+    const auto mine = [&](qm_preset_id_t preset) {
+        a.leave_parkour();
+        a.set_qm_preset(preset);
+        a.qm_speed_scale        = 1.25f;
+        a.grapple_enabled       = false;
+        a.grapple_extra         = true;
+        a.apex_practice_mode    = true;
+        a.fa_force_original_aim = false;
+        a.pilot_gr_params       = SandboxApp::pilot_grapple_defaults();
+        a.pilot_gr_params.cooldown_scale = 0.75f;
+    };
+    const auto kept = [&] {
+        return a.qm_speed_scale == 1.25f && !a.grapple_enabled && a.grapple_extra && a.apex_practice_mode && !a.fa_force_original_aim &&
+               a.pilot_gr_params.cooldown_scale == 0.75f;
+    };
+    ParkourOptions o = with_grapple();
+    o.grapple = ParkourGrapple::Unlimited;
+
+    mine(QM_PRESET_TITANFALL2);
+    a.enter_apex_zone(zone);
+    const qm_preset_id_t preset = a.qm_preset;
+    const qm_params_t    params = a.qm_params;
+    const bool           climbs = a.apex_traversal_cfg.enabled;
+
+    mine(QM_PRESET_TITANFALL2);
+    begin(a, o, "4");
+    a.enter_apex_zone(zone);
+    CHECK(!a.parkour.active && a.parkour.pieces.empty(), "a zone button leaves parkour");
+    const Vec3 at = a.player_char.feet_pos;
+    CHECK(std::fabs(at.x - zone.position.x) < 0.5f && std::fabs(at.y - zone.position.y) < 0.5f && a.last_teleport == TeleportId::ApexPlayground, "for that zone");
+    CHECK(a.apex_preset_active() && a.qm_preset == preset && std::memcmp(&a.qm_params, &params, sizeof(params)) == 0 && climbs && a.apex_traversal_cfg.enabled,
+          "with Apex movement, the same as from the gym");
+    CHECK(kept(), "and the player's other settings as they were");
+    run(a, drive(0), 0.5f);
+    CHECK(a.player_char.on_ground, "standing on solid ground");
+
+    mine(preset);
+    a.qm_params.max_speed *= 1.1f; // tuned by the player
+    const float tuned = a.qm_params.max_speed;
+    begin(a, o, "4");
+    a.enter_apex_zone(zone);
+    CHECK(a.qm_preset == preset && a.qm_params.max_speed == tuned && kept(), "whoever plays Apex already keeps their own tuning");
+
+    mine(QM_PRESET_TITANFALL2);
+    begin(a, o, "4");
+    a.leave_parkour();
+    CHECK(a.qm_preset == QM_PRESET_TITANFALL2 && kept(), "leaving the ordinary way does not touch the movement either");
+
+    a.set_qm_preset(preset0);
+    a.qm_speed_scale        = 1.0f;
+    a.grapple_enabled       = enabled0;
+    a.grapple_extra         = extra0;
+    a.apex_practice_mode    = practice0;
+    a.fa_force_original_aim = aim0;
+    a.pilot_gr_params       = grapple0;
+    a.teleport(TeleportId::HubSpawn);
 }
 
 // Climbs: height counts, the void comes along, a finish at a set height, and kilometres up nothing shakes loose
@@ -856,6 +934,7 @@ int main() {
     test_pause(app);
     test_settings(app);
     test_sandbox_cooldown_is_separate(app);
+    test_apex_zone(app);
     test_collision(app);
     test_touch(app);
     test_controller(app);

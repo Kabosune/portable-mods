@@ -164,6 +164,7 @@ typedef struct Phrase {
     double heading, speed, distance, slide_clock;
     const PkgGrappleLimits* g;
     PkgDifficulty diff;
+    int free;                /* grapple-free course */
     double recharge, need, charge, refill_wait, since_grapple;
     double run;              /* metres of ground before that take-off */
     int slid;                /* leaves the ground out of a slide */
@@ -1095,6 +1096,13 @@ static void walls_out(Phrase* p, WallRun w) {
         const double dz = pick_step(p, 0.9, 0.5);
         const double turn = turn_some(p);
         hop(p, PKG_PLATFORM, t->slide, dz, 1, 0.4 * turn, t->len, t->width);
+        /* Hard without the grapple: often a second slide jump right after, on the speed of the first */
+        if (p->diff == PKG_HARD && p->free && rng01(&p->rng) < 0.7) {
+            ground(p, 1);
+            const double rise = pick_step(p, 0.9, 0.5);
+            const double bend = turn_some(p);
+            hop(p, PKG_PLATFORM, dmin(t->slide, 0.90), rise, 1, 0.4 * bend, t->len, t->width);
+        }
     }
     ground(p, 0);
 }
@@ -1666,6 +1674,7 @@ static void begin_phrase(const PkgCourse* c, Phrase* p, int attempt) {
     p->refill_wait = c->refill_wait;
     p->since_grapple = c->since_grapple;
     p->spin = c->spin;
+    p->free = c->config.course_type == PKG_COURSE_GRAPPLE_FREE;
     if (p->spin != 0.0) p->heading -= floor(p->heading / (2.0 * PKG_PI) + 0.5) * (2.0 * PKG_PI);
     for (int i = c->count < 6 ? c->count : 6; i > 0; --i) {
         const PkgPiece* q = &c->pieces[slot_of(c->next_id - (uint32_t)i)];
