@@ -140,12 +140,12 @@ void draw_result(const SandboxApp& app, const Pen& pen, float w, float h) {
 }
 
 // One row of the menu: a label and a set of buttons, one of them chosen. Works the same for mouse, touch and controller.
-bool choice_row(const char* label, float label_w, const char* const* names, int count, int& value) {
+bool choice_row(const char* label, float label_w, const char* const* names, int count, int& value, float keep_free = 0.0f) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(label);
     ImGui::SameLine(label_w);
     const float gap = ImGui::GetStyle().ItemSpacing.x * 0.6f;
-    const float bw  = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(count - 1)) / static_cast<float>(count);
+    const float bw  = (ImGui::GetContentRegionAvail().x - keep_free - gap * static_cast<float>(count - 1)) / static_cast<float>(count);
     bool changed = false;
     ImGui::PushID(label);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(1.0f, ImGui::GetStyle().FramePadding.y)); // narrow phones
@@ -165,14 +165,20 @@ bool choice_row(const char* label, float label_w, const char* const* names, int 
 }
 
 // Six digits that step up with a tap, click or controller button, for players without a keyboard.
-void seed_editor(ParkourOptions& o, float label_w, bool keyboard) {
+// Without a keyboard they fit beside the choice, which saves small screens a row.
+float seed_digit_width() { return ImGui::GetFrameHeight() * 1.15f; }
+void seed_editor(ParkourOptions& o, float label_w, bool own_row, bool keyboard) {
     char digits[7] = "000000";
     const bool numeric = o.seed_text.size() <= 6 &&
                          std::all_of(o.seed_text.begin(), o.seed_text.end(), [](char c) { return c >= '0' && c <= '9'; });
     if (numeric) std::memcpy(digits + 6 - o.seed_text.size(), o.seed_text.data(), o.seed_text.size());
-    ImGui::Dummy(ImVec2(0.0f, 0.0f));
-    ImGui::SameLine(label_w);
-    const float bw = ImGui::GetFrameHeight() * 1.15f;
+    if (own_row) {
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        ImGui::SameLine(label_w);
+    } else {
+        ImGui::SameLine(0.0f, 10.0f);
+    }
+    const float bw = seed_digit_width();
     ImGui::PushID("digits");
     for (int i = 0; i < 6; ++i) {
         if (i > 0) ImGui::SameLine(0.0f, 4.0f);
@@ -310,14 +316,15 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
 
     const char* const seeds[] = {"Random", "Fixed"};
     int seed = o.fixed_seed ? 1 : 0;
-    if (choice_row("Seed", label_w, seeds, 2, seed)) {
+    const bool beside = o.fixed_seed && app.touch_controls_enabled && ww > 500.0f;
+    if (choice_row("Seed", label_w, seeds, 2, seed, beside ? 6.0f * (seed_digit_width() + 4.0f) + 10.0f : 0.0f)) {
         edited = true;
         if (seed == 1 && paused) o.seed_text = pk.seed_text; // most often: keep the course just played
     }
     o.fixed_seed = seed == 1;
-    if (o.fixed_seed) {
+    if (o.fixed_seed && (beside || !app.touch_controls_enabled || ww <= 500.0f)) { // the frame it is chosen, the row has no room yet
         const std::string before = o.seed_text;
-        seed_editor(o, label_w, !app.touch_controls_enabled);
+        seed_editor(o, label_w, !beside, !app.touch_controls_enabled);
         edited |= before != o.seed_text;
     }
 
