@@ -188,6 +188,13 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/trackpad-aim/core/trackpad_aim.c"
   "${MODS_DIR}/aim-analytics/core/aim_analytics.c"
   "${MODS_DIR}/pogo-action/core/pogo_action.c"
+  "${MODS_DIR}/rope-swing/core/rope_line.c"
+  "${MODS_DIR}/rope-swing/core/rope_swing.c"
+  "${MODS_DIR}/rope-swing/core/rope_motion.c"
+  "${MODS_DIR}/rope-swing/anim/rope_anim.c"
+  "${MODS_DIR}/swing-poses/core/swing_poses.c"
+  "${MODS_DIR}/swing-poses/core/sp_clips_data.c"
+  "${MODS_DIR}/swing-poses/courier/courier.c"
 )
 target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/quake-movement/core"
@@ -199,6 +206,8 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/zoom-sens/core"
   "${MODS_DIR}/aim-analytics/core"
   "${MODS_DIR}/pogo-action/core"
+  "${MODS_DIR}/rope-swing/core"
+  "${MODS_DIR}/rope-swing/anim"
 )
 if(NOT MSVC)
   target_compile_options(portable_mod_cores PRIVATE -Wall -Wextra)
@@ -227,6 +236,9 @@ add_library(sandbox_sim STATIC
   src/apex_traversal.cpp
   src/apex_course.cpp
   src/pogo_mode.cpp
+  src/rope_body.cpp
+  src/rope_fx.cpp
+  src/rope_mode.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
   src/touch_input_adapter.cpp
@@ -302,7 +314,7 @@ if(ANDROID)
 elseif(EMSCRIPTEN)
   set(_sb_web_shell "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
   set(_sb_web_hid   "${CMAKE_CURRENT_SOURCE_DIR}/web/webhid_controller.js")
-  set(_sb_exported_funcs "['_main','_sb_web_push_device_motion','_sb_web_push_webhid_imu','_sb_web_push_webhid_gamepad','_sb_web_push_webhid_touchpad','_sb_web_set_webhid_connected','_sb_web_on_user_gesture','_sb_web_set_canvas_size','_sb_web_on_visibility_change','_sb_web_on_window_focus_change','_sb_web_debug_state','_sb_web_on_storage_ready','_sb_web_on_pointer_lock_change','_sb_web_reset_input','_sb_web_enable_touch_ui','_sb_web_toggle_menu','_sb_web_set_mouse_motion_scale','_sb_web_debug_set','_sb_web_controller_report','_sb_web_steam_desktop_hint']")
+  set(_sb_exported_funcs "['_main','_sb_web_push_device_motion','_sb_web_push_webhid_imu','_sb_web_push_webhid_gamepad','_sb_web_push_webhid_touchpad','_sb_web_set_webhid_connected','_sb_web_on_user_gesture','_sb_web_set_canvas_size','_sb_web_set_safe_area','_sb_web_on_visibility_change','_sb_web_on_window_focus_change','_sb_web_debug_state','_sb_web_on_storage_ready','_sb_web_on_pointer_lock_change','_sb_web_reset_input','_sb_web_enable_touch_ui','_sb_web_toggle_menu','_sb_web_set_mouse_motion_scale','_sb_web_debug_set','_sb_web_controller_report','_sb_web_steam_desktop_hint']")
   target_link_options(${SANDBOX_APP_TARGET} PRIVATE
     "--shell-file" "${_sb_web_shell}"
     "-sUSE_WEBGL2=1"
@@ -380,8 +392,8 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
 
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
-  # Headless SandboxApp integration suites (Apex Legends and Titanfall 2 movement)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test)
+  # Headless SandboxApp integration suites (Apex Legends, Titanfall 2 and Rope Swing movement)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp

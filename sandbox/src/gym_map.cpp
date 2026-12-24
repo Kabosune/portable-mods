@@ -1,5 +1,6 @@
 #include "gym_map.h"
 #include "range_discs.h"
+#include "rope_mode.h"
 
 #include <cmath>
 
@@ -986,6 +987,7 @@ GymMap GymMap::build() {
         deck_band(pc.grapple_deck.z - 0.6f, pc.grapple_deck.z, deck, 1.0f);
     }
 
+    add_rope_district(m);
     return gym;
 }
 

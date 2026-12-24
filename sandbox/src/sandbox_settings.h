@@ -5,6 +5,7 @@
 #include "grapple_physics.h"
 #include "qm_physics.h"
 #include "qm_traversal.h"
+#include "rope_swing.h"
 #include "touch_input_adapter.h"
 #include "trackpad_aim.h"
 #include "weapons.h"
@@ -138,6 +139,15 @@ struct SandboxSettings {
     float tower_best = 0;
     int   pogo_preset     = 0;   // mods/pogo-action preset (0 = Prototype, 1 = Fixed)
     int   pogo_quirks     = 255; // quirk toggles as bits (Prototype = all on)
+    int   rope_preset     = 0;   // mods/rope-swing preset (rs_preset_id_t)
+    rs_params_t rope_params = [] { rs_params_t p; rs_params_defaults(RS_PRESET_RELAXED, &p); return p; }();
+    float rope_fx_camera = 0.5f;
+    float rope_fx_wind   = 0.5f;
+    float rope_fx_volume = 0.5f;
+    int   rope_anim      = 2;    // ra_style_t: 0 off, 1 calm, 2 full
+    bool  rope_fx_line   = true;
+    bool  rope_fx_dust   = true;
+    bool  rope_fx_marker = true;
     int   physics_tick_hz = 120;
     int   fa_preset       = static_cast<int>(FA_PRESET_WEIGHTY);
     bool  fa_force_original_aim = true; // free-aim Force Original Aim (bypass free-aim; L1 toggles in play)
