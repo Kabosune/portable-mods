@@ -61,10 +61,12 @@ typedef enum fl_style {
     FL_ONE,       /* Only the left hook */
     FL_GAS,       /* Both hooks and a puff of gas between them */
     FL_SWING,     /* Hooks without the reel: height and timing only */
+    FL_AUTO,      /* Automatic hooks: only steers, and jumps off the ground */
+    FL_AUTO_GAS,  /* The same with gas between the cables */
     FL_STYLES
 } fl_style_t;
 
-typedef struct fl_pilot { fl_style_t style; int side; float timer, gas; } fl_pilot_t;
+typedef struct fl_pilot { fl_style_t style; int side; float timer, gas, pitch; } fl_pilot_t; /* pitch: where automatic flight looks */
 
 static float fl_wrap(float a) { return atan2f(sinf(a), cosf(a)); }
 
@@ -86,6 +88,15 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
     in->gas_held = in->gas_pressed = 0;
     in->hook_held[0] = in->hook_held[1] = 0;
     in->jump_pressed = s->on_ground;
+    in->auto_hooks = b->style >= FL_AUTO;
+    if (in->auto_hooks) {
+        in->auto_look = MG_AUTO_LOOK;
+        in->cam_pitch_rad = b->pitch;
+        in->jump_pressed = s->on_ground && s->phase == MG_GROUND;
+        in->reel_held = 0;
+        in->gas_held = b->style == FL_AUTO_GAS && s->gas > 1.0f && !s->on_ground && s->hook[0].phase == MG_HOOK_READY && s->hook[1].phase == MG_HOOK_READY;
+        return;
+    }
     switch (b->style) {
     case FL_BOTH:
     case FL_GAS:
@@ -121,6 +132,7 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
 #ifndef FL_PILOT_ONLY
 typedef struct fl_result {
     float to_speed;   /* s until 30 m/s, 99 = never */
+    float height;     /* average, m */
     float average, peak, low_share; /* share of time under 12 m/s: stalled */
     float jerk;       /* worst speed lost within 1/20 s outside landings (m/s) */
     float ground;     /* share of time on foot */
@@ -128,7 +140,7 @@ typedef struct fl_result {
     int   caught, inside, finite;
 } fl_result_t;
 
-static fl_result_t fl_fly(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps) {
+static fl_result_t fl_fly_look(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps, float pitch_deg) {
     fl_result_t r;
     fl_pilot_t pilot;
     mg_state_t s;
@@ -139,6 +151,7 @@ static fl_result_t fl_fly(const fl_world_t* w, const mg_params_t* p, fl_style_t 
     memset(&pilot, 0, sizeof(pilot));
     memset(&in, 0, sizeof(in));
     pilot.style = style;
+    pilot.pitch = pitch_deg / 57.29578f;
     r.to_speed = 99.0f;
     r.finite = 1;
     mg_state_init(&s);
@@ -168,6 +181,7 @@ static fl_result_t fl_fly(const fl_world_t* w, const mg_params_t* p, fl_style_t 
         if (s.speed < 12.0f && i > (int)(2.0f * fps)) r.low_share += 1.0f / (float)n;
         if (s.on_ground) r.ground += 1.0f / (float)n;
         sum += s.speed / (float)n;
+        r.height += s.pos[2] / (float)n;
         clock += dt;
         if (clock >= 0.05f) {
             if (!s.on_ground && past - s.speed > r.jerk) r.jerk = past - s.speed;
@@ -177,6 +191,10 @@ static fl_result_t fl_fly(const fl_world_t* w, const mg_params_t* p, fl_style_t 
     }
     r.average = sum;
     return r;
+}
+
+static fl_result_t fl_fly(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps) {
+    return fl_fly_look(w, p, style, seconds, fps, 0.0f);
 }
 
 #endif /* FL_PILOT_ONLY */

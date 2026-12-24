@@ -128,6 +128,10 @@ typedef struct mg_input {
     float cam_pitch_rad;
     int   hook_held[2];
     int   hook_pressed[2];  /* Rising edge, for taps shorter than a frame */
+    int   both_held;        /* Optional: one button for both hooks. Follows hook_mode and mixes with the two above */
+    int   both_pressed;     /* Rising edge */
+    int   auto_hooks;       /* 1 = hooks fire, reel and let go by themselves; the hook and reel buttons do nothing */
+    float auto_look;        /* 0..1: how much looking up and down asks auto_hooks for height. MG_AUTO_LOOK is a good value */
     int   reel_held;
     int   gas_held;
     int   gas_pressed;      /* Rising edge */
@@ -212,9 +216,13 @@ typedef struct mg_state {
     int      gas_on;
     float    gas_dir[3];
     float    ground_gap;        /* m below the feet, large when nothing is near */
+    int      auto_flying;       /* auto_hooks is at work: in flight with a direction held */
+    float    look_climb;        /* -1 = looks down .. 0 = about level .. 1 = looks up, smoothed. For a body or a HUD: only auto_hooks flies by it */
+    float    auto_climb;        /* look_climb times auto_look: the height asked of auto_hooks */
 
     /* Internal */
-    int   ready, on_ground;
+    int   ready, on_ground, both_was, both_on, auto_was, auto_side, auto_started;
+    float auto_idle, auto_wait, auto_air, auto_pull, auto_probe, auto_turn, auto_detour, auto_lost, auto_yaw;
     float gas_idle, gas_wait, coyote, jump_buffer, ground_lock, kick_wait, look_idle, wall_event_wait, fall_speed;
 } mg_state_t;
 
@@ -228,6 +236,8 @@ const char* mg_release_name(mg_release_t release);
  * `in_state` and `out_state` may alias.
  */
 void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_t* in_state, mg_state_t* out_state);
+
+#define MG_AUTO_LOOK 0.7f
 
 /* Body point the cables pull on, above the feet (m) */
 #define MG_BODY_HEIGHT 1.0f

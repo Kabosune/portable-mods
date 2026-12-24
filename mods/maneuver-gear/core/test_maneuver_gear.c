@@ -501,7 +501,8 @@ static void test_abuse(void) {
     }
 }
 
-static const char* const k_styles[FL_STYLES] = {"Holds both, reels", "Left, right, left", "One hook", "Both and gas", "No reel, no gas"};
+static const char* const k_styles[FL_STYLES] = {"Holds both, reels", "Left, right, left", "One hook", "Both and gas", "No reel, no gas",
+                                              "Automatic", "Automatic and gas"};
 
 static void test_flights(void) {
     static fl_world_t town;
@@ -529,6 +530,402 @@ static void test_flights(void) {
     }
 }
 
+static int hooks_out(const rig_t* r) { return (r->s.hook[0].phase != MG_HOOK_READY) + (r->s.hook[1].phase != MG_HOOK_READY); }
+
+static void press(rig_t* r, int* button, float seconds) {
+    *button = 1;
+    run(r, seconds, 60);
+    *button = 0;
+    run(r, 0.1f, 60);
+}
+
+static void test_both_button(void) {
+    int mode, side;
+    for (mode = 0; mode < 3; ++mode) {
+        rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 30);
+        const int latches = mode != MG_HOOKS_HOLD;
+        street(r);
+        r->p.hook_mode = mode;
+        r->p.gravity = 4.0f;
+        r->in.both_held = 1;
+        run(r, 0.6f, 60);
+        CHECK(r->s.hook[0].phase == MG_HOOK_ATTACHED && r->s.hook[1].phase == MG_HOOK_ATTACHED, "mode %d: one button, both hooks", mode);
+        CHECK(r->s.hook[0].anchor[0] < -5.0f && r->s.hook[1].anchor[0] > 5.0f, "mode %d: each on its own side", mode);
+        r->in.both_held = 0;
+        run(r, 0.1f, 60);
+        CHECK(hooks_out(r) == (mode == MG_HOOKS_TOGGLE ? 2 : 0), "mode %d after a long press (%d out)", mode, hooks_out(r));
+        if (hooks_out(r)) press(r, &r->in.both_held, 0.1f);
+        CHECK(hooks_out(r) == 0, "mode %d: all in", mode);
+        press(r, &r->in.both_held, 0.1f); /* A tap */
+        run(r, 0.3f, 60);
+        CHECK(hooks_out(r) == (latches ? 2 : 0), "mode %d after a tap (%d out)", mode, hooks_out(r));
+        press(r, &r->in.both_held, 0.1f);
+        CHECK(hooks_out(r) == 0, "mode %d after a second tap", mode);
+
+        for (side = 0; side < 2; ++side) { /* One hook is already out: the shared button adds the other */
+            r = rig(MG_PRESET_FLOW, 0, 0, 30);
+            street(r);
+            r->p.hook_mode = mode;
+            r->p.gravity = 4.0f;
+            r->in.hook_held[side] = 1;
+            run(r, 0.15f, 60);
+            if (latches) r->in.hook_held[side] = 0;
+            run(r, 0.2f, 60);
+            CHECK(hooks_out(r) == 1, "mode %d: one out first", mode);
+            r->in.both_held = 1;
+            run(r, 0.4f, 60);
+            CHECK(hooks_out(r) == 2, "mode %d: both adds the missing one (%d)", mode, hooks_out(r));
+            r->in.both_held = 0;
+            run(r, 0.1f, 60);
+            if (mode != MG_HOOKS_TOGGLE)
+                CHECK(r->s.hook[side].phase == MG_HOOK_ATTACHED && r->s.hook[!side].phase == MG_HOOK_READY, "mode %d: the first hook does not drop with it", mode);
+            r->in.hook_held[side] = 0;
+            run(r, 0.1f, 60);
+            if (hooks_out(r)) press(r, &r->in.both_held, 0.1f);
+            if (hooks_out(r)) press(r, &r->in.both_held, 0.1f); /* A press that added one, the next takes both */
+            CHECK(hooks_out(r) == 0, "mode %d: nothing stays stuck (%d)", mode, hooks_out(r));
+        }
+    }
+    for (side = 0; side < 2; ++side) { /* A wall on one side only */
+        rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 30);
+        int misses = 0, i;
+        add_box(r, side ? 25.0f : -25.0f, 100.0f, 40.0f, 10.0f, 100.0f, 80.0f);
+        r->in.both_held = 1;
+        for (i = 0; i < 30; ++i) {
+            tick(r, 1.0f / 60.0f);
+            misses += (r->s.hook[!side].events & MG_HOOK_MISSED) != 0;
+        }
+        CHECK(r->s.hook[side].phase == MG_HOOK_ATTACHED && r->s.hook[!side].phase == MG_HOOK_READY, "only the side with a target fires");
+        CHECK(misses <= 1, "no string of misses (%d)", misses);
+        r->in.both_held = 0;
+        run(r, 0.1f, 60);
+        CHECK(hooks_out(r) == 0, "and lets go");
+    }
+    { /* Mashing all three buttons ends with everything in once they are up and the last press is undone */
+        unsigned seed = 77u;
+        int mode_i, i, stuck = 0;
+        for (mode_i = 0; mode_i < 3; ++mode_i) {
+            rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 30);
+            street(r);
+            r->p.hook_mode = mode_i;
+            for (i = 0; i < 1500; ++i) {
+                if (i % 5 == 0) {
+                    r->in.hook_held[0] = noise(&seed) > 0.6f;
+                    r->in.hook_held[1] = noise(&seed) > 0.6f;
+                    r->in.both_held = noise(&seed) > 0.6f;
+                }
+                tick(r, 1.0f / 60.0f);
+                r->s.pos[0] = r->s.pos[1] = 0.0f;
+                r->s.pos[2] = 30.0f;
+                r->s.vel[0] = r->s.vel[1] = r->s.vel[2] = 0.0f;
+            }
+            r->in.hook_held[0] = r->in.hook_held[1] = r->in.both_held = 0;
+            run(r, 0.1f, 60);
+            for (i = 0; i < 2 && r->s.hook[0].wants + r->s.hook[1].wants; ++i) press(r, &r->in.both_held, 0.1f);
+            stuck += hooks_out(r);
+        }
+        CHECK(stuck == 0, "at most two presses take everything in (%d stuck)", stuck);
+    }
+}
+
+static rig_t* auto_rig(int preset, float x, float y, float z) {
+    rig_t* r = rig((mg_preset_id_t)preset, x, y, z);
+    r->in.auto_hooks = 1;
+    r->in.auto_look = MG_AUTO_LOOK;
+    return r;
+}
+
+static void test_auto(void) {
+    static fl_world_t town;
+    int preset, i, k;
+    town.count = pt_build(town.box);
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) {
+        const char* name = mg_preset_name((mg_preset_id_t)preset);
+        rig_t* r = auto_rig(preset, PT_START_X, PT_START_Y + 4.0f, PT_START_Z + 0.05f);
+        int out = 0;
+        r->w = town;
+        for (i = 0; i < 240; ++i) { /* Standing, looking all over the place, with the hook buttons down */
+            r->in.cam_yaw_rad = (float)i * 0.1f;
+            r->in.cam_pitch_rad = sinf((float)i * 0.07f);
+            r->in.hook_held[0] = r->in.hook_held[1] = r->in.both_held = r->in.reel_held = i > 120;
+            tick(r, 1.0f / 60.0f);
+            out += hooks_out(r);
+        }
+        CHECK(out == 0 && r->s.on_ground && r->s.speed < 0.1f, "%s: looking alone does nothing", name);
+        r->in.hook_held[0] = r->in.hook_held[1] = r->in.both_held = r->in.reel_held = 0;
+        r->in.cam_yaw_rad = r->in.cam_pitch_rad = 0.0f;
+        r->in.jump_pressed = 1; /* A jump on the spot */
+        for (i = 0; i < 90; ++i) {
+            tick(r, 1.0f / 60.0f);
+            r->in.jump_pressed = 0;
+            out += hooks_out(r);
+        }
+        CHECK(out == 0, "%s: a jump without a direction stays a jump", name);
+        r->in.wish_forward = 1.0f;
+        run(r, 0.3f, 60);
+        CHECK(hooks_out(r) == 0 && r->s.on_ground, "%s: running stays running", name);
+        r->in.jump_pressed = 1;
+        tick(r, 1.0f / 60.0f);
+        r->in.jump_pressed = 0;
+        for (i = 0; i < 60 && !hooks_out(r); ++i) tick(r, 1.0f / 60.0f);
+        CHECK(i < 40 && r->s.auto_flying, "%s: a jump while running starts the flight (%d frames)", name, i);
+        run(r, 3.0f, 60);
+        CHECK(!r->s.on_ground && r->s.speed > 0.5f * r->p.top_speed, "%s: and it is flying (%.0f m/s)", name, r->s.speed);
+        for (i = 0; i < 120 && r->s.hook[0].phase != MG_HOOK_ATTACHED && r->s.hook[1].phase != MG_HOOK_ATTACHED; ++i) tick(r, 1.0f / 60.0f);
+        { /* Jump on a cable: it lets go with a hop and leaves the player free for a moment */
+            const float up = r->s.vel[2], fast = hypotf(r->s.vel[0], r->s.vel[1]);
+            r->in.jump_pressed = 1;
+            tick(r, 1.0f / 60.0f);
+            r->in.jump_pressed = 0;
+            CHECK(hooks_out(r) == 0 && r->s.vel[2] > fmaxf(up, 0.0f) && r->s.vel[2] > 0.5f * r->p.jump_speed, "%s: jump lets go with a hop (%.1f -> %.1f)", name, up, r->s.vel[2]);
+            CHECK(hypotf(r->s.vel[0], r->s.vel[1]) > 0.93f * fast, "%s: and keeps the speed", name);
+            for (i = 0; i < 20; ++i) {
+                tick(r, 1.0f / 60.0f);
+                out += hooks_out(r);
+            }
+            CHECK(out == 0, "%s: no hook during the hop", name);
+        }
+        run(r, 1.5f, 60);
+        r->in.wish_forward = 0.0f; /* Off the stick: everything lets go and stays in */
+        run(r, 0.2f, 60);
+        for (i = 0; i < 120; ++i) {
+            tick(r, 1.0f / 60.0f);
+            out += hooks_out(r);
+        }
+        CHECK(out == 0 && !r->s.auto_flying, "%s: without a direction no hook", name);
+        CHECK(hypotf(r->s.vel[0], r->s.vel[1]) < 0.35f * r->p.top_speed, "%s: and the flight brakes (%.0f m/s)", name, hypotf(r->s.vel[0], r->s.vel[1]));
+    }
+    { /* Pulling back turns the flight round */
+        rig_t* r = auto_rig(MG_PRESET_FLOW, 0, -100, 60);
+        r->w = town;
+        r->s.vel[1] = 35.0f;
+        r->in.wish_forward = 1.0f;
+        run(r, 1.5f, 60);
+        CHECK(r->s.vel[1] > 20.0f, "forward first (%.0f)", r->s.vel[1]);
+        r->in.wish_forward = -1.0f;
+        run(r, 3.0f, 60);
+        CHECK(r->s.vel[1] < -10.0f, "back where the stick points (%.0f)", r->s.vel[1]);
+    }
+    { /* Open ground: nothing to hook, so it is a run with jumps */
+        rig_t* r = auto_rig(MG_PRESET_FLOW, 0, 0, 0.05f);
+        int out = 0;
+        add_box(r, 0, 0, -1, 900, 900, 1);
+        r->in.wish_forward = 1.0f;
+        for (i = 0; i < 600; ++i) {
+            r->in.jump_pressed = i % 90 == 30;
+            tick(r, 1.0f / 60.0f);
+            out += hooks_out(r);
+        }
+        CHECK(out == 0 && r->s.pos[2] > -0.1f && r->s.pos[1] > 60.0f, "nothing to hook: it runs on (%.0f m)", r->s.pos[1]);
+    }
+    { /* Crouch wins, and switching drops what the other way of flying had out */
+        rig_t* r = auto_rig(MG_PRESET_FLOW, 0, -100, 60);
+        r->w = town;
+        r->s.vel[1] = 35.0f;
+        r->in.wish_forward = 1.0f;
+        for (i = 0; i < 90 && !hooks_out(r); ++i) tick(r, 1.0f / 60.0f);
+        r->in.crouch_held = 1;
+        run(r, 0.2f, 60);
+        CHECK(hooks_out(r) == 0, "crouch lets go");
+        r->in.crouch_held = 0;
+        for (i = 0; i < 90 && !hooks_out(r); ++i) tick(r, 1.0f / 60.0f);
+        CHECK(hooks_out(r) > 0, "and back");
+        r->in.hook_held[0] = 1; /* Held through the switch: not a press */
+        tick(r, 1.0f / 60.0f);
+        r->in.auto_hooks = 0;
+        run(r, 0.1f, 60);
+        CHECK(hooks_out(r) == 0, "off drops the hooks");
+        r->in.hook_held[0] = 0;
+        run(r, 0.1f, 60);
+        r->in.hook_held[0] = 1;
+        run(r, 0.3f, 60);
+        CHECK(r->s.hook[0].phase != MG_HOOK_READY, "then the button works again");
+        r->in.auto_hooks = 1;
+        r->in.wish_forward = 0.0f;
+        run(r, 0.1f, 60);
+        CHECK(hooks_out(r) == 0, "on drops the held hook");
+    }
+    { /* Broken numbers and mashing */
+        rig_t* r = auto_rig(MG_PRESET_STORM, 0, -200, 50);
+        unsigned seed = 5u;
+        int bad = 0;
+        float peak = 0.0f;
+        r->w = town;
+        for (i = 0; i < 6000; ++i) {
+            if (i % 9 == 0) {
+                r->in.wish_forward = noise(&seed) * 2.0f - 1.0f;
+                r->in.wish_right = noise(&seed) * 2.0f - 1.0f;
+                r->in.cam_yaw_rad += noise(&seed) * 3.0f - 1.5f;
+                r->in.cam_pitch_rad = noise(&seed) * 3.0f - 1.5f;
+                r->in.auto_look = i % 63 == 0 ? NAN : noise(&seed) * 3.0f - 1.0f;
+                r->in.gas_held = noise(&seed) > 0.5f;
+                r->in.crouch_held = noise(&seed) > 0.9f;
+                r->in.auto_hooks = noise(&seed) > 0.1f;
+                r->in.both_held = noise(&seed) > 0.5f;
+            }
+            r->in.jump_pressed = noise(&seed) > 0.95f;
+            tick(r, 0.002f + 0.06f * noise(&seed));
+            for (k = 0; k < 3; ++k) bad += !isfinite(r->s.pos[k]) || !isfinite(r->s.vel[k]);
+            bad += !isfinite(r->s.auto_climb) || !isfinite(r->s.auto_yaw);
+            peak = fmaxf(peak, r->s.speed);
+            if (r->s.pos[2] < -50.0f) {
+                r->s.pos[0] = 0;
+                r->s.pos[1] = -200;
+                r->s.pos[2] = 50;
+            }
+        }
+        CHECK(!bad && peak < 2.0f * r->p.top_speed, "mashing in automatic stays sane (%d, %.0f m/s)", bad, peak);
+    }
+}
+
+/* The whole course by stick and jump alone, and by where the camera looks */
+static void test_auto_flights(void) {
+    static fl_world_t town;
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    int preset, i, gas;
+    town.count = pt_build(town.box);
+    for (preset = 0; preset < 3; ++preset) {
+        const char* name = mg_preset_name((mg_preset_id_t)preset);
+        mg_params_t p;
+        fl_result_t r, up, down;
+        mg_params_defaults((mg_preset_id_t)preset, &p);
+        for (i = 0; i < 3; ++i) {
+            for (gas = 0; gas < 2; ++gas) {
+                r = fl_fly(&town, &p, gas ? FL_AUTO_GAS : FL_AUTO, 40.0f, rates[i]);
+                CHECK(r.finite && r.inside == 0, "%s automatic at %.0f fps stays outside the walls", name, rates[i]);
+                CHECK(r.average > 0.75f * p.top_speed && r.low_share < 0.08f && r.crashes <= 2, "%s automatic at %.0f fps: average %.1f, stalled %.0f%%, %d crashes",
+                      name, rates[i], r.average, 100.0f * r.low_share, r.crashes);
+            }
+        }
+        down = fl_fly_look(&town, &p, FL_AUTO, 60.0f, 60.0f, -35.0f);
+        r = fl_fly_look(&town, &p, FL_AUTO, 60.0f, 60.0f, 0.0f);
+        up = fl_fly_look(&town, &p, FL_AUTO, 60.0f, 60.0f, 35.0f);
+        CHECK(down.height < r.height - 5.0f && up.height > r.height + 8.0f, "%s: down %.0f m, level %.0f m, up %.0f m", name, down.height, r.height, up.height);
+        CHECK(down.low_share < 0.08f && up.low_share < 0.08f, "%s: no stalls (%.0f%%, %.0f%%)", name, 100.0f * down.low_share, 100.0f * up.low_share);
+    }
+}
+
+/* The same moments of the same flight, then a few seconds of looking somewhere: what height costs in speed */
+typedef enum trade_look { LOOK_DOWN, LOOK_LEVEL, LOOK_UP, LOOK_UP_THEN_DOWN, LOOK_BOB, LOOKS } trade_look_t;
+typedef struct trade { float height, along, speed, energy; } trade_t;
+
+static void look_trade(const fl_world_t* town, int preset, float seconds, trade_t out[LOOKS]) {
+    enum { STARTS = 24 };
+    int k, look, i;
+    memset(out, 0, LOOKS * sizeof(out[0]));
+    for (k = 0; k < STARTS; ++k) {
+        rig_t* r = rig((mg_preset_id_t)preset, PT_START_X, PT_START_Y + 8.0f, PT_START_Z + 0.05f);
+        rig_t begin;
+        fl_pilot_t pilot, pilot0;
+        memset(&pilot, 0, sizeof(pilot));
+        pilot.style = FL_AUTO;
+        r->w = *town;
+        for (i = 0; i < 360 + 97 * k; ++i) {
+            fl_steer(&pilot, &r->p, &r->s, 1.0f / 60.0f, &r->in);
+            tick(r, 1.0f / 60.0f);
+        }
+        begin = *r;
+        pilot0 = pilot;
+        for (look = 0; look < LOOKS; ++look) {
+            const int n = (int)(seconds * 60.0f) + (look == LOOK_UP_THEN_DOWN ? 300 : 0);
+            *r = begin;
+            pilot = pilot0;
+            for (i = 0; i < n; ++i) {
+                float deg = look == LOOK_DOWN ? -35.0f : look == LOOK_LEVEL ? 0.0f : 35.0f;
+                if (look == LOOK_UP_THEN_DOWN && i >= n - 300) deg = -35.0f;
+                if (look == LOOK_BOB) deg = 35.0f * sinf((float)i / 60.0f * 6.28f);
+                pilot.pitch = deg / 57.3f;
+                fl_steer(&pilot, &r->p, &r->s, 1.0f / 60.0f, &r->in);
+                tick(r, 1.0f / 60.0f);
+                if (i < n - 60) continue; /* The last second */
+                out[look].height += r->s.pos[2] / (60.0f * STARTS);
+                out[look].along += hypotf(r->s.vel[0], r->s.vel[1]) / (60.0f * STARTS);
+                out[look].speed += r->s.speed / (60.0f * STARTS);
+                out[look].energy += (r->p.gravity * r->s.pos[2] + 0.5f * r->s.speed * r->s.speed) / (60.0f * STARTS);
+            }
+        }
+    }
+}
+
+static void test_look_trade(void) {
+    static fl_world_t town;
+    int preset;
+    town.count = pt_build(town.box);
+    for (preset = 0; preset < 3; ++preset) {
+        const char* name = mg_preset_name((mg_preset_id_t)preset);
+        trade_t t[LOOKS];
+        look_trade(&town, preset, 3.0f, t);
+        CHECK(t[LOOK_UP].height > t[LOOK_LEVEL].height + 6.0f && t[LOOK_DOWN].height < t[LOOK_LEVEL].height - 2.0f, "%s after 3 s: %.0f, %.0f, %.0f m", name,
+              t[LOOK_DOWN].height, t[LOOK_LEVEL].height, t[LOOK_UP].height);
+        CHECK(t[LOOK_UP].along < t[LOOK_LEVEL].along - 1.0f, "%s: height costs speed (%.1f, %.1f m/s)", name, t[LOOK_LEVEL].along, t[LOOK_UP].along);
+        CHECK(t[LOOK_UP_THEN_DOWN].height < t[LOOK_UP].height - 5.0f, "%s: and is given up again (%.0f, %.0f m)", name, t[LOOK_UP].height, t[LOOK_UP_THEN_DOWN].height);
+        CHECK(t[LOOK_BOB].energy < 1.03f * fmaxf(t[LOOK_LEVEL].energy, t[LOOK_UP].energy), "%s: a bobbing camera makes no energy (%.0f, %.0f, %.0f)", name,
+              t[LOOK_LEVEL].energy, t[LOOK_UP].energy, t[LOOK_BOB].energy);
+    }
+}
+
+static void test_look(void) {
+    static const float pitches[5] = {-45.0f, -8.0f, 0.0f, 3.0f, 45.0f};
+    int i, k, mode;
+    for (mode = 0; mode < 4; ++mode) { /* Gas goes where the stick points, tilted by the view: forward, back, right, no stick */
+        float up[5];
+        for (i = 0; i < 5; ++i) {
+            rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 50);
+            r->in.cam_pitch_rad = pitches[i] / 57.29578f;
+            r->in.wish_forward = mode == 0 ? 1.0f : mode == 1 ? -1.0f : 0.0f;
+            r->in.wish_right = mode == 2 ? 1.0f : 0.0f;
+            r->in.gas_held = r->in.gas_pressed = 1;
+            tick(r, 1.0f / 60.0f);
+            up[i] = asinf(r->s.gas_dir[2]) * 57.29578f;
+            CHECK(r->s.gas_dir[mode == 2 ? 0 : 1] * (mode == 1 ? -1.0f : 1.0f) > 0.65f, "gas still follows the stick (%d, %d)", mode, i);
+        }
+        CHECK(fabsf(up[0] + 45.0f) < 1.0f && fabsf(up[4] - 45.0f) < 1.0f, "far looks tilt it fully (%.0f, %.0f)", up[0], up[4]);
+        CHECK(fabsf(up[1]) < 0.1f && fabsf(up[2]) < 0.1f && fabsf(up[3]) < 0.1f, "small looks boost level (%.1f %.1f %.1f)", up[1], up[2], up[3]);
+    }
+    { /* No jump anywhere on the way */
+        float last = -99.0f, step = 0.0f;
+        int falls = 0;
+        for (i = -600; i <= 600; ++i) {
+            rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 50);
+            float now;
+            r->in.cam_pitch_rad = 0.1f * (float)i / 57.29578f;
+            r->in.gas_held = 1;
+            tick(r, 1.0f / 60.0f);
+            now = asinf(r->s.gas_dir[2]) * 57.29578f;
+            if (i > -600) {
+                step = fmaxf(step, now - last);
+                falls += now < last - 0.01f;
+            }
+            last = now;
+        }
+        CHECK(!falls && step < 0.35f, "the tilt grows smoothly (%d, %.2f degrees per 0.1)", falls, step);
+    }
+    for (mode = 0; mode < 4; ++mode) { /* Looking up and down on its own pushes nothing: hooked by hand, in the air with and without automatic hooks */
+        float end[2][3];
+        for (k = 0; k < 2; ++k) {
+            rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 200);
+            r->s.vel[1] = 25.0f;
+            r->in.wish_forward = 1.0f;
+            r->in.auto_hooks = mode == 1;
+            r->in.auto_look = 1.0f;
+            r->in.reel_held = mode == 3;
+            if (mode >= 2) {
+                street(r);
+                for (i = 0; i < 12; ++i) r->w.box[2 * i].half[2] = r->w.box[2 * i + 1].half[2] = 300.0f;
+                r->in.hook_held[0] = r->in.hook_held[1] = 1;
+                run(r, 0.4f, 60);
+                CHECK(hooks_out(r) == 2, "both hooks out (%d)", hooks_out(r));
+            }
+            for (i = 0; i < 30; ++i) {
+                r->in.cam_pitch_rad = k ? 0.8f * sinf((float)i * 0.3f) : 0.0f;
+                tick(r, 1.0f / 60.0f);
+            }
+            memcpy(end[k], r->s.pos, sizeof(end[k]));
+        }
+        CHECK(memcmp(end[0], end[1], sizeof(end[0])) == 0, "looking alone does not move the player (%d: %.3f, %.3f m)", mode, end[0][2], end[1][2]);
+    }
+}
+
 static void report(void) {
     static fl_world_t town;
     int preset, style;
@@ -543,6 +940,26 @@ static void report(void) {
             printf("| %s | %s | %.1f s | %.0f m/s | %.0f m/s | %.0f%% | %.0f%% | %d |\n", mg_preset_name((mg_preset_id_t)preset), k_styles[style],
                    r.to_speed, r.average, r.peak, 100.0f * r.low_share, 100.0f * r.ground, r.crashes);
         }
+    }
+    printf("\nAutomatic hooks, the same course with the camera held up or down:\n\n| Preset | Looking | Average height | Average speed | Under 12 m/s |\n| :--- | :--- | ---: | ---: | ---: |\n");
+    for (preset = 0; preset < 3; ++preset) {
+        for (style = 0; style < 5; ++style) {
+            static const float looks[5] = {-35.0f, -20.0f, 0.0f, 20.0f, 35.0f};
+            static const char* const names[5] = {"35 degrees down", "20 degrees down", "level", "20 degrees up", "35 degrees up"};
+            mg_params_t p;
+            fl_result_t r;
+            mg_params_defaults((mg_preset_id_t)preset, &p);
+            r = fl_fly_look(&town, &p, FL_AUTO, 60.0f, 60.0f, looks[style]);
+            printf("| %s | %s | %.0f m | %.0f m/s | %.0f%% |\n", mg_preset_name((mg_preset_id_t)preset), names[style], r.height, r.average, 100.0f * r.low_share);
+        }
+    }
+    printf("\nThe same moments of level flight, 3 s later:\n\n| Preset | Looking | Height | Forward speed | Speed |\n| :--- | :--- | ---: | ---: | ---: |\n");
+    for (preset = 0; preset < 3; ++preset) {
+        static const char* const names[LOOKS] = {"35 degrees down", "level", "35 degrees up", "3 s up, then 5 s down", "up and down once a second"};
+        trade_t t[LOOKS];
+        look_trade(&town, preset, 3.0f, t);
+        for (style = 0; style < LOOKS; ++style)
+            printf("| %s | %s | %.0f m | %.1f m/s | %.1f m/s |\n", mg_preset_name((mg_preset_id_t)preset), names[style], t[style].height, t[style].along, t[style].speed);
     }
 }
 
@@ -562,6 +979,11 @@ int main(int argc, char** argv) {
     test_frame_rates();
     test_abuse();
     test_flights();
+    test_both_button();
+    test_auto();
+    test_auto_flights();
+    test_look();
+    test_look_trade();
     printf("maneuver_gear: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
