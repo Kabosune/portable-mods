@@ -23,13 +23,20 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     strategy:
       matrix:
-        branch: [main, test]
+        include:
+          - branch: main
+            # Promote by updating this full SHA. commit.txt comes from this checkout.
+            ref: '2c80611a9ba9e591e3ea9423f88b594f218f70af'
+            emsdk: '7.0.5'
+          - branch: test
+            ref: refs/heads/test
+            emsdk: latest
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: refs/heads/${{ matrix.branch }}
+          ref: ${{ matrix.ref }}
           persist-credentials: false
           submodules: false
 
@@ -41,7 +48,7 @@ jobs:
       - name: Setup Emscripten SDK
         uses: mymindstorm/setup-emsdk@v14
         with:
-          version: latest
+          version: ${{ matrix.emsdk }}
 
       - name: Install Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build

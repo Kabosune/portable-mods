@@ -2,7 +2,9 @@
 
 #include "control_helpers.h"
 #include "free_aim.h"
+#include "grapple_physics.h"
 #include "qm_physics.h"
+#include "qm_traversal.h"
 #include "touch_input_adapter.h"
 #include "trackpad_aim.h"
 #include "weapons.h"
@@ -128,6 +130,7 @@ struct SandboxSettings {
 
     // Active presets & physics rate
     int   qm_preset       = static_cast<int>(QM_PRESET_QUAKE_VQ3);
+    float pilot_camera_tilt = 1.0f; // Titanfall 2 wall-run / slide camera lean, 0..1
     float tower_best = 0;
     int   pogo_preset     = 0;   // mods/pogo-action preset (0 = Prototype, 1 = Fixed)
     int   pogo_quirks     = 255; // quirk toggles as bits (Prototype = all on)
@@ -193,6 +196,40 @@ struct SandboxSettings {
     float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f, 84.0f};
     float weapon_ads_zoom[kWeaponCount] = {1.3f, 2.0f, 5.0f, 1.25f};
     float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f, 0.22f};
+
+    // Apex Legends traversal, Pathfinder grapple, HUD / Practice Mode & Bindings
+    bool  apex_hud_enabled           = false;
+    bool  apex_practice_mode         = false;
+    float apex_slowmo_scale          = 0.50f;
+    bool  apex_traversal_enabled     = false;
+    float apex_tr_max_rise           = 3.0f;
+    float apex_tr_climb_speed        = 4.0f;
+    float apex_tr_pull_sec           = 0.30f;
+    float apex_tr_window_sec         = 0.15f;
+    float apex_tr_boost_speed        = 10.0f;
+    float apex_tr_glide_speed        = 13.0f;
+    float apex_tr_launch_z           = 4.0f;
+    float apex_superglide_assist_ms  = 0.0f;
+    float apex_mantle_jump_horiz     = 11.5f;
+    float apex_mantle_jump_up        = 9.2f;
+    bool  apex_auto_mantle           = true;
+
+    bool  grapple_enabled            = false;
+    int   grapple_preset             = static_cast<int>(GR_PRESET_APEX_PLAYGROUND);
+    float grapple_max_length_m       = 21.6f;
+    bool  grapple_instant_attach     = false;
+    bool  grapple_hold_to_grapple    = false;
+    bool  grapple_detach_lurch       = false;
+    bool  grapple_debug_vectors      = false;
+    float grapple_cooldown_scale     = 0.0f;
+    float grapple_pull_accel         = 34.0f;
+    float grapple_steer_accel        = 20.0f;
+    float grapple_break_angle_deg    = 90.0f;
+    float grapple_jump_assist_ms     = 0.0f;
+
+    float apex_course_best_sec       = 0.0f;
+
+    ControlBindings bindings{};
 };
 
 // Settings file revision (ini key settings_rev). Rev 1 = no key. Rev 2 changed two defaults:
@@ -210,7 +247,8 @@ struct SandboxSettings {
 // Rev 11: trackpad aim default sensitivity 120 -> 100 deg/pad.
 // Rev 12: default reticle Crosshair+Dot -> Dot; shotgun +20% RPM (70 -> 84) and -10% damage (16.8 -> 15.12/pellet).
 // Rev 13: default reticle Center Dot Size 2.5 -> 1.6 px; Firing Range Clear Lane default OFF -> ON.
-constexpr int kSandboxSettingsRevision = 13;
+// Rev 14: Apex Legends traversal, Pathfinder grapple, practice mode, HUD toggles & ControlBindings.
+constexpr int kSandboxSettingsRevision = 14;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

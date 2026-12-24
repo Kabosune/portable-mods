@@ -176,6 +176,17 @@ inline CameraBasis camera_basis_from_yaw_pitch(float yaw_rad, float pitch_rad) {
     return b;
 }
 
+// Lean the camera around its view axis; positive = clockwise (right ear down). Aim direction is unchanged.
+inline CameraBasis camera_basis_rolled(const CameraBasis& b, float roll_rad) {
+    const float c = std::cos(roll_rad);
+    const float s = std::sin(roll_rad);
+    CameraBasis r{};
+    r.forward = b.forward;
+    r.right   = b.right * c - b.up * s;
+    r.up      = b.up * c + b.right * s;
+    return r;
+}
+
 // Determinant +1 right-handed boundary conversion between canonical Z-up world and Jolt Y-up space:
 //   world (+X right, +Y forward, +Z up) <-> Jolt (+X right, +Y up, -Z forward)
 inline Vec3 world_to_jolt(Vec3 w) { return {w.x, w.z, -w.y}; }

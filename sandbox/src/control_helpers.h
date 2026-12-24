@@ -136,12 +136,156 @@ inline void reset_sandbox_wa_stick_response(wa_stick_cfg_t& cfg) {
     cfg.outer_deadzone = kSandboxWaOuterDeadzone;
 }
 
+// Mouse wheel bindable actions for Apex movement (scroll-up tap-strafe / scroll-down bhop)
+enum class WheelAction : int {
+    None             = 0,
+    ForwardTapStrafe = 1,
+    Jump             = 2,
+    Grapple          = 3,
+    Count            = 4,
+};
+
+inline const char* wheel_action_name(WheelAction a) {
+    switch (a) {
+    case WheelAction::None:             return "None";
+    case WheelAction::ForwardTapStrafe: return "Tap-Strafe (W)";
+    case WheelAction::Jump:             return "Jump";
+    case WheelAction::Grapple:          return "Grapple";
+    default:                            return "None";
+    }
+}
+
+// Configurable keyboard (SDL_Scancode int values), mouse wheel/side-button, and controller
+// (SDL_GamepadButton int values) bindings. Header-only & SDL-free for settings + smoke tests.
+struct ControlBindings {
+    // Keyboard scancodes (USB HID / SDL3 SDL_Scancode values)
+    int move_forward  = 26;  // SDL_SCANCODE_W
+    int move_back     = 22;  // SDL_SCANCODE_S
+    int move_left     = 4;   // SDL_SCANCODE_A
+    int move_right    = 7;   // SDL_SCANCODE_D
+    int jump          = 44;  // SDL_SCANCODE_SPACE
+    int crouch        = 224; // SDL_SCANCODE_LCTRL
+    int crouch_alt    = 6;   // SDL_SCANCODE_C
+    int sprint        = 225; // SDL_SCANCODE_LSHIFT
+    int grapple       = 20;  // SDL_SCANCODE_Q
+    int grapple_alt   = 9;   // SDL_SCANCODE_F
+    int ledge_boost   = 25;  // SDL_SCANCODE_V
+    int quick_reset   = 21;  // SDL_SCANCODE_R
+    int slowmo_toggle = 23;  // SDL_SCANCODE_T
+    int bookmark_save = 10;  // SDL_SCANCODE_G
+
+    // Mouse wheel & side button bindings
+    WheelAction wheel_up       = WheelAction::ForwardTapStrafe;
+    WheelAction wheel_down     = WheelAction::Jump;
+    bool        mouse4_grapple = true;
+
+    // Controller bindings (SDL3 SDL_GamepadButton values)
+    int pad_jump        = 0;  // SDL_GAMEPAD_BUTTON_SOUTH (A / Cross)
+    int pad_crouch      = 1;  // SDL_GAMEPAD_BUTTON_EAST (B / Circle)
+    int pad_crouch_alt  = 8;  // SDL_GAMEPAD_BUTTON_RIGHT_STICK (R3)
+    int pad_sprint      = 7;  // SDL_GAMEPAD_BUTTON_LEFT_STICK (L3)
+    int pad_grapple     = 9;  // SDL_GAMEPAD_BUTTON_LEFT_SHOULDER (LB / L1)
+    int pad_ledge_boost = 10; // SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER (RB / R1)
+    int pad_quick_reset = 11; // SDL_GAMEPAD_BUTTON_DPAD_UP
+    int pad_slowmo      = 12; // SDL_GAMEPAD_BUTTON_DPAD_DOWN
+
+    // Auto-sprint in Apex movement when moving forward (provides sprint=1 for superglides)
+    bool auto_sprint_apex = true;
+
+    void reset_defaults() { *this = ControlBindings{}; }
+};
+
+// Lightweight ring buffer of recent discrete input events for Practice Mode HUD overlay.
+struct InputHistoryEntry {
+    double time_sec = 0.0;
+    float  delta_ms = 0.0f; // milliseconds elapsed since previous recorded input event
+    char   tag[8]   = {};   // "W", "A", "S", "D", "MWU", "MWD", "JMP", "CRH", "GRP", "BST", "RST", etc.
+};
+
+struct InputHistoryBuffer {
+    static constexpr int kCapacity = 32;
+
+    InputHistoryEntry entries[kCapacity]{};
+    int               head          = 0;
+    int               count         = 0;
+    double            last_time_sec = -1.0;
+
+    void clear() {
+        head          = 0;
+        count         = 0;
+        last_time_sec = -1.0;
+    }
+
+    void push(double time_sec, const char* tag) {
+        if (!tag || !tag[0]) return;
+        InputHistoryEntry& e = entries[head];
+        e.time_sec = time_sec;
+        e.delta_ms = (last_time_sec >= 0.0 && time_sec >= last_time_sec)
+            ? static_cast<float>((time_sec - last_time_sec) * 1000.0)
+            : 0.0f;
+        int i = 0;
+        for (; i < 7 && tag[i] != '\0'; ++i) {
+            e.tag[i] = tag[i];
+        }
+        e.tag[i]      = '\0';
+        last_time_sec = time_sec;
+        head          = (head + 1) % kCapacity;
+        if (count < kCapacity) count++;
+    }
+
+    int size() const { return count; }
+
+    // Index 0 = oldest retained entry, size()-1 = most recent
+    const InputHistoryEntry& at_oldest(int idx) const {
+        const int clamped = std::clamp(idx, 0, std::max(0, count - 1));
+        const int start   = (count < kCapacity) ? 0 : head;
+        return entries[(start + clamped) % kCapacity];
+    }
+
+    // Index 0 = most recent entry, size()-1 = oldest retained
+    const InputHistoryEntry& at_recent(int idx) const {
+        const int clamped = std::clamp(idx, 0, std::max(0, count - 1));
+        const int pos     = (head - 1 - clamped + kCapacity * 2) % kCapacity;
+        return entries[pos];
+    }
+};
+
+// Single physics-substep edge snapshot emitted by InputEdgeLatch::consume_substep().
+struct LatchedSubstepEdges {
+    bool jump_pressed          = false;
+    bool crouch_pressed        = false;
+    bool dash_pressed          = false;
+    bool grapple_pressed       = false;
+    bool boost_pressed         = false;
+    bool quick_reset_pressed   = false;
+    bool slowmo_toggle_pressed = false;
+    bool bookmark_save_pressed = false;
+    bool  tap_strafe_w_pulse    = false; // 1 discrete scroll-wheel forward tap-strafe pulse
+    bool  digital_move_press    = false; // 1 fresh digital movement key / wheel pulse
+    float digital_wish_fwd      = 0.0f;  // latched wish_forward for a brief key tap on a 0-substep frame
+    float digital_wish_rgt      = 0.0f;  // latched wish_right for a brief key tap on a 0-substep frame
+};
+
 // Latches rising-edge button presses across frames where render FPS > physics tick rate
-// (so 0-substep frames never drop jump/crouch/dash edges before the next physics tick).
+// (so 0-substep frames never drop edges before the next physics tick), queues discrete
+// scroll-wheel tap-strafe pulses across consecutive substeps, and sequences Jump->Crouch
+// pairs onto consecutive substeps (N, N+1) when Jump strictly preceded Crouch within a frame.
 struct InputEdgeLatch {
-    bool jump_pressed   = false;
-    bool crouch_pressed = false;
-    bool dash_pressed   = false;
+    static constexpr int kMaxQueuedPulses = 16;
+
+    bool jump_pressed              = false;
+    bool crouch_pressed            = false;
+    bool dash_pressed              = false;
+    bool grapple_pressed           = false;
+    bool boost_pressed             = false;
+    bool quick_reset_pressed       = false;
+    bool slowmo_toggle_pressed     = false;
+    bool bookmark_save_pressed     = false;
+    int   tap_strafe_w_pulses       = 0;
+    int   digital_move_press_count  = 0;
+    float latched_wish_fwd          = 0.0f;
+    float latched_wish_rgt          = 0.0f;
+    bool  deferred_crouch_next_tick = false;
 
     void accumulate(bool jump, bool crouch, bool dash) {
         jump_pressed   = jump_pressed   || jump;
@@ -149,10 +293,108 @@ struct InputEdgeLatch {
         dash_pressed   = dash_pressed   || dash;
     }
 
+    void accumulate_extended(
+        bool jump,
+        bool crouch,
+        bool dash,
+        bool grapple,
+        bool boost,
+        bool quick_reset,
+        bool slowmo_toggle,
+        bool bookmark_save,
+        int   w_pulses,
+        int   digital_move_presses,
+        bool  jump_before_crouch,
+        float wish_fwd = 0.0f,
+        float wish_rgt = 0.0f) {
+        if (jump && crouch && jump_before_crouch) {
+            // Same render frame with verified jump_event_ns < crouch_event_ns:
+            // emit Jump on this substep and defer Crouch to the very next substep (N+1).
+            jump_pressed = true;
+            if (!crouch_pressed) {
+                deferred_crouch_next_tick = true;
+            }
+        } else if (!jump && crouch && jump_pressed && !crouch_pressed) {
+            // High render FPS (> physics Hz): Jump latched on an earlier 0-substep frame,
+            // Crouch arrived on a later frame before the substep ran -> preserve 1-tick order.
+            deferred_crouch_next_tick = true;
+        } else {
+            // Simultaneous, crouch-first, or single-button press: emit authentically as-is.
+            jump_pressed   = jump_pressed   || jump;
+            crouch_pressed = crouch_pressed || crouch;
+        }
+
+        dash_pressed          = dash_pressed          || dash;
+        grapple_pressed       = grapple_pressed       || grapple;
+        boost_pressed         = boost_pressed         || boost;
+        quick_reset_pressed   = quick_reset_pressed   || quick_reset;
+        slowmo_toggle_pressed = slowmo_toggle_pressed || slowmo_toggle;
+        bookmark_save_pressed = bookmark_save_pressed || bookmark_save;
+
+        if (w_pulses > 0) {
+            tap_strafe_w_pulses = std::min(kMaxQueuedPulses, tap_strafe_w_pulses + w_pulses);
+        }
+        if (digital_move_presses > 0) {
+            digital_move_press_count = std::min(kMaxQueuedPulses, digital_move_press_count + digital_move_presses);
+            if (std::fabs(wish_fwd) > 1e-4f || std::fabs(wish_rgt) > 1e-4f) {
+                latched_wish_fwd = wish_fwd;
+                latched_wish_rgt = wish_rgt;
+            }
+        }
+    }
+
+    LatchedSubstepEdges consume_substep() {
+        LatchedSubstepEdges out{};
+        out.jump_pressed          = jump_pressed;
+        out.crouch_pressed        = crouch_pressed;
+        out.dash_pressed          = dash_pressed;
+        out.grapple_pressed       = grapple_pressed;
+        out.boost_pressed         = boost_pressed;
+        out.quick_reset_pressed   = quick_reset_pressed;
+        out.slowmo_toggle_pressed = slowmo_toggle_pressed;
+        out.bookmark_save_pressed = bookmark_save_pressed;
+
+        if (tap_strafe_w_pulses > 0) {
+            out.tap_strafe_w_pulse = true;
+            tap_strafe_w_pulses--;
+        }
+        if (digital_move_press_count > 0) {
+            out.digital_move_press = true;
+            out.digital_wish_fwd   = latched_wish_fwd;
+            out.digital_wish_rgt   = latched_wish_rgt;
+            digital_move_press_count--;
+            if (digital_move_press_count == 0) {
+                latched_wish_fwd = 0.0f;
+                latched_wish_rgt = 0.0f;
+            }
+        }
+
+        jump_pressed              = false;
+        crouch_pressed            = deferred_crouch_next_tick;
+        deferred_crouch_next_tick = false;
+        dash_pressed              = false;
+        grapple_pressed           = false;
+        boost_pressed             = false;
+        quick_reset_pressed       = false;
+        slowmo_toggle_pressed     = false;
+        bookmark_save_pressed     = false;
+        return out;
+    }
+
     void clear() {
-        jump_pressed   = false;
-        crouch_pressed = false;
-        dash_pressed   = false;
+        jump_pressed              = false;
+        crouch_pressed            = false;
+        dash_pressed              = false;
+        grapple_pressed           = false;
+        boost_pressed             = false;
+        quick_reset_pressed       = false;
+        slowmo_toggle_pressed     = false;
+        bookmark_save_pressed     = false;
+        tap_strafe_w_pulses       = 0;
+        digital_move_press_count  = 0;
+        latched_wish_fwd          = 0.0f;
+        latched_wish_rgt          = 0.0f;
+        deferred_crouch_next_tick = false;
     }
 };
 

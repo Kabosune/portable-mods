@@ -1055,6 +1055,13 @@
         if (started && !uiOpen && !touchMode) focusCanvas();
       });
 
+      // Prevent mouse wheel scroll/zoom from escaping the game while pointer-locked (tap-strafe MWU / bhop MWD)
+      canvas.addEventListener('wheel', function (ev) {
+        if (started && !uiOpen && (document.pointerLockElement === canvas || !touchMode)) {
+          ev.preventDefault();
+        }
+      }, { passive: false });
+
       // Click-to-relock directly inside the DOM user gesture after Alt+Tab / Esc / blur
       canvas.addEventListener('mousedown', function (ev) {
         leavePromptShown = false;

@@ -54,6 +54,23 @@ struct InputFrame {
     bool gp_lb    = false;
     bool gp_rb    = false;
     bool gp_start = false;
+
+    // Apex traversal, grapple, practice actions, scroll-wheel & digital-vs-analog lurch metadata
+    bool     sprint_held                   = false;
+    bool     grapple_pressed               = false;
+    bool     grapple_held                  = false;
+    bool     boost_pressed                 = false;
+    bool     quick_reset_pressed           = false;
+    bool     slowmo_toggle_pressed         = false;
+    bool     bookmark_save_pressed         = false;
+    bool     analog_move_active            = false; // left stick drives movement and no digital move key was pressed -> move_press = -1
+    int      digital_move_press_count      = 0;     // fresh non-repeat W/A/S/D key-down or wheel tap-strafe tick
+    int      tap_strafe_w_pulses           = 0;     // discrete mouse-wheel forward ticks
+    int      wheel_up_ticks                = 0;     // discrete wheel-up notches this frame
+    int      wheel_down_ticks              = 0;     // discrete wheel-down notches this frame
+    bool     jump_before_crouch_this_frame = false; // jump & crouch both pressed this frame with jump_event_ns < crouch_event_ns
+    uint64_t jump_event_ns                 = 0;     // SDL event timestamp (ns) of jump press this frame (0 if none)
+    uint64_t crouch_event_ns               = 0;     // SDL event timestamp (ns) of crouch press this frame (0 if none)
 };
 
 // Is the bound Gyro Button (sb::GyroButton, see control_helpers.h) held this frame?
@@ -82,7 +99,16 @@ public:
     void shutdown();
 
     void begin_frame();
-    void process_event(const SDL_Event& e, bool mouse_captured);
+    void process_event(const SDL_Event& e, bool mouse_captured, bool menu_open = false);
+
+    // Configurable KB+Mouse / Wheel / Controller bindings
+    ControlBindings bindings{};
+    void reset_bindings() { bindings.reset_defaults(); }
+
+    // Recent discrete input history ring buffer (last 32 events) for Practice Mode HUD
+    const InputHistoryBuffer& history() const { return history_; }
+    InputHistoryBuffer&       history() { return history_; }
+    void                      clear_history() { history_.clear(); }
 
     // Poll current Start button state directly (always live regardless of menu state)
     bool is_start_held() const;
@@ -206,13 +232,40 @@ private:
     bool  lmb_held_          = false;
     bool  rmb_held_          = false;
     bool  rmb_pressed_accum_ = false;
+    bool  mouse4_held_       = false;
 
-    bool prev_jump_    = false;
-    bool prev_crouch_  = false;
-    bool prev_dash_    = false;
-    bool prev_fire_    = false;
-    bool prev_kbm_ads_ = false;
-    bool prev_gp_ads_  = false;
+    // Per-frame discrete event accumulators (drained by sample() and cleared by clear_transient_state())
+    int      wheel_up_ticks_accum_          = 0;
+    int      wheel_down_ticks_accum_        = 0;
+    int      tap_strafe_w_pulses_accum_     = 0;
+    int      digital_move_press_accum_      = 0;
+    bool     key_jump_pressed_accum_        = false;
+    bool     wheel_jump_pressed_accum_      = false;
+    bool     key_crouch_pressed_accum_      = false;
+    bool     key_grapple_pressed_accum_     = false;
+    bool     wheel_grapple_pressed_accum_   = false;
+    bool     mouse4_grapple_pressed_accum_  = false;
+    bool     key_boost_pressed_accum_       = false;
+    bool     key_reset_pressed_accum_       = false;
+    bool     key_slowmo_pressed_accum_      = false;
+    bool     key_bookmark_pressed_accum_    = false;
+    uint64_t jump_event_ns_accum_           = 0;
+    uint64_t crouch_event_ns_accum_         = 0;
+    uint32_t prev_webhid_buttons_           = 0;
+
+    bool prev_jump_        = false;
+    bool prev_crouch_      = false;
+    bool prev_dash_        = false;
+    bool prev_fire_        = false;
+    bool prev_kbm_ads_     = false;
+    bool prev_gp_ads_      = false;
+    bool prev_grapple_     = false;
+    bool prev_boost_       = false;
+    bool prev_quick_reset_ = false;
+    bool prev_slowmo_      = false;
+    bool prev_bookmark_    = false;
+
+    InputHistoryBuffer history_{};
 };
 
 } // namespace sb

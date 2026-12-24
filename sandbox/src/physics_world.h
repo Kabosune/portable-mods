@@ -26,6 +26,15 @@ struct CharacterMoveResult {
     float eye_height = 1.62f;
 };
 
+struct LedgeProbeResult {
+    bool  hit = false;
+    Vec3  start{};
+    Vec3  lip{};
+    Vec3  top{};
+    Vec3  wall_normal{};
+    float rise_m = 0.0f;
+};
+
 class PhysicsWorld {
 public:
     static constexpr float kPlayerRadius       = 0.35f;
@@ -47,8 +56,22 @@ public:
     CharacterMoveResult query_character_state() const;
 
     // Step Jolt CharacterVirtual with velocity computed by qm_step.
-    // `jumping_up` disables stick-to-floor so bunnyhops / jumps take off cleanly.
-    CharacterMoveResult step_character(Vec3 desired_vel_zup, float dt_sec, bool want_crouch, bool jumping_up);
+    // `jumping_up` or `disable_stick_to_floor` disables stick-to-floor so bunnyhops,
+    // high-speed edge-slides, and grapple liftoffs launch cleanly airborne.
+    CharacterMoveResult step_character(
+        Vec3 desired_vel_zup,
+        float dt_sec,
+        bool want_crouch,
+        bool jumping_up,
+        bool disable_stick_to_floor = false);
+
+    // Probe for a climbable/mantleable ledge ahead of `feet_pos` along `wish_dir_xy` (Z-up meters).
+    // Populates `out` with `lip.z == top.z` and `|top - lip| > 0.1m` per qm_traversal.h contract.
+    bool probe_ledge(Vec3 feet_pos, Vec3 wish_dir_xy, float max_rise_m, LedgeProbeResult& out) const;
+
+    // Sweep/move Jolt CharacterVirtual toward `target_feet_pos` during active climb/mantle traversal.
+    // Returns false if obstructed by overhead ceiling or obstacle (`out_actual_feet_pos` holds last safe pose).
+    bool step_traversal_move(Vec3 target_feet_pos, bool want_crouch, Vec3& out_actual_feet_pos);
 
     // Static world raycast (Z-up meters)
     RaycastHit raycast_world(Vec3 origin, Vec3 dir_unit, float max_dist) const;

@@ -268,7 +268,8 @@ CharacterMoveResult PhysicsWorld::query_character_state() const {
     return r;
 }
 
-CharacterMoveResult PhysicsWorld::step_character(Vec3 desired_vel_zup, float dt_sec, bool want_crouch, bool jumping_up) {
+CharacterMoveResult PhysicsWorld::step_character(
+    Vec3 desired_vel_zup, float dt_sec, bool want_crouch, bool jumping_up, bool disable_stick_to_floor) {
     if (!impl_->initialized || dt_sec <= 0.0f) {
         return query_character_state();
     }
@@ -295,7 +296,7 @@ CharacterMoveResult PhysicsWorld::step_character(Vec3 desired_vel_zup, float dt_
     upd.mWalkStairsStepUp          = JPH::Vec3(0.0f, 0.35f, 0.0f);
     upd.mWalkStairsMinStepForward  = 0.02f;
     upd.mWalkStairsStepForwardTest = 0.15f;
-    upd.mStickToFloorStepDown      = (jumping_up || desired_vel_zup.z > 0.25f)
+    upd.mStickToFloorStepDown      = (jumping_up || disable_stick_to_floor || desired_vel_zup.z > 0.25f)
         ? JPH::Vec3::sZero()
         : JPH::Vec3(0.0f, -0.35f, 0.0f);
 
@@ -337,6 +338,270 @@ CharacterMoveResult PhysicsWorld::step_character(Vec3 desired_vel_zup, float dt_
     impl_->character->SetLinearVelocity(to_jph(clipped_vel));
 
     return query_character_state();
+}
+
+bool PhysicsWorld::probe_ledge(Vec3 feet_pos, Vec3 wish_dir_xy, float max_rise_m, LedgeProbeResult& out) const {
+    out = LedgeProbeResult{};
+    if (!impl_->initialized || !(max_rise_m > 0.35f)) return false;
+    if (!std::isfinite(feet_pos.x) || !std::isfinite(feet_pos.y) || !std::isfinite(feet_pos.z)) return false;
+
+    Vec3 dir{wish_dir_xy.x, wish_dir_xy.y, 0.0f};
+    const float dir_len = length(dir);
+    if (dir_len < 1e-5f) return false;
+    dir = dir / dir_len;
+
+    // 1. Forward wall checks at waist (+0.55m) and chest (+1.15m) heights
+    const float max_wall_dist = kPlayerRadius + 0.50f;
+    const float probe_heights[2] = {0.55f, 1.15f};
+    RaycastHit wall_hit{};
+    Vec3 wall_n{};
+    for (float hz : probe_heights) {
+        const Vec3 orig{feet_pos.x, feet_pos.y, feet_pos.z + hz};
+        const RaycastHit rh = raycast_world(orig, dir, max_wall_dist);
+        if (!rh.hit) continue;
+        if (std::fabs(rh.normal.z) >= 0.35f) continue;
+
+        Vec3 horiz_n{rh.normal.x, rh.normal.y, 0.0f};
+        const float nlen = length(horiz_n);
+        if (nlen < 1e-5f) continue;
+        horiz_n = horiz_n / nlen;
+        if (dot(horiz_n, dir) > -0.25f) continue;
+
+        if (!wall_hit.hit || rh.distance < wall_hit.distance) {
+            wall_hit = rh;
+            wall_n   = horiz_n;
+        }
+    }
+    if (!wall_hit.hit) return false;
+
+    // Project player XY onto the vertical wall plane along -wall_n
+    const Vec3 to_player_xy{feet_pos.x - wall_hit.point.x, feet_pos.y - wall_hit.point.y, 0.0f};
+    const float dist_from_wall = dot(to_player_xy, wall_n);
+    if (dist_from_wall < 0.05f || dist_from_wall > kPlayerRadius + 0.55f) return false;
+
+    const Vec3 wall_plane_xy{
+        feet_pos.x - wall_n.x * dist_from_wall,
+        feet_pos.y - wall_n.y * dist_from_wall,
+        0.0f,
+    };
+
+    // 2. Step inward onto ledge (-wall_n * 0.42m) and cast downward to find flat walkable top
+    float down_start_z = feet_pos.z + max_rise_m + 0.35f;
+    const RaycastHit ceil_above = raycast_world(
+        {feet_pos.x, feet_pos.y, feet_pos.z + 0.55f}, {0.0f, 0.0f, 1.0f}, max_rise_m + 0.35f);
+    if (ceil_above.hit) {
+        down_start_z = std::min(down_start_z, ceil_above.point.z - 0.05f);
+    }
+
+    const Vec3 down_probe_xy{
+        wall_plane_xy.x - wall_n.x * 0.42f,
+        wall_plane_xy.y - wall_n.y * 0.42f,
+        0.0f,
+    };
+    const float min_top_z = feet_pos.z + 0.30f;
+
+    RaycastHit top_hit{};
+    float cur_top_z = down_start_z;
+    for (int attempt = 0; attempt < 3 && cur_top_z > min_top_z + 0.05f; ++attempt) {
+        const float cast_dist = cur_top_z - min_top_z;
+        const RaycastHit dh = raycast_world(
+            {down_probe_xy.x, down_probe_xy.y, cur_top_z}, {0.0f, 0.0f, -1.0f}, cast_dist);
+        if (!dh.hit) break;
+
+        const float cand_rise = dh.point.z - feet_pos.z;
+        if (dh.normal.z > 0.70f && cand_rise > 0.35f && cand_rise <= max_rise_m) {
+            top_hit = dh;
+            break;
+        }
+        // Step just below an upper roof/slab or non-walkable underside and retry
+        cur_top_z = dh.point.z - 0.06f;
+    }
+    if (!top_hit.hit) return false;
+
+    const float top_z = top_hit.point.z;
+    const float rise  = top_z - feet_pos.z;
+    if (!(rise > 0.35f && rise <= max_rise_m)) return false;
+
+    // 3. Construct start & lip (offset cleanly >= 0.38m off wall so capsule does not intersect wall)
+    const Vec3 start = feet_pos;
+    const float lip_standoff = std::max(dist_from_wall, kPlayerRadius + 0.03f);
+    const Vec3 lip{
+        wall_plane_xy.x + wall_n.x * lip_standoff,
+        wall_plane_xy.y + wall_n.y * lip_standoff,
+        top_z,
+    };
+
+    // Verify vertical climb clearance from start to lip + crouched capsule headroom
+    const Vec3 wall_tangent{-wall_n.y, wall_n.x, 0.0f};
+    const float climb_clear_top = top_z + kCrouchTotalHeight - 0.05f;
+    const float climb_check_start_z = start.z + 0.55f;
+    if (climb_clear_top > climb_check_start_z + 0.05f) {
+        const float climb_span = climb_clear_top - climb_check_start_z;
+        const float lat_offsets[3] = {0.0f, 0.26f, -0.26f};
+        for (float lat : lat_offsets) {
+            const Vec3 ro{
+                lip.x + wall_tangent.x * lat,
+                lip.y + wall_tangent.y * lat,
+                climb_check_start_z,
+            };
+            if (raycast_world(ro, {0.0f, 0.0f, 1.0f}, climb_span).hit) {
+                return false;
+            }
+        }
+    }
+
+    // 4. Validate top landing point (prefer 0.55m onto ledge; fallback 0.42m for narrower ledges)
+    auto has_top_clearance = [&](Vec3 cand_top) -> bool {
+        // Horizontal distance from lip to top must exceed 0.1m per qm_traversal.h contract
+        const Vec3 pull_vec{cand_top.x - lip.x, cand_top.y - lip.y, 0.0f};
+        const float pull_dist = length(pull_vec);
+        if (pull_dist <= 0.1f) return false;
+        const Vec3 pull_dir = pull_vec / pull_dist;
+
+        // Confirm walkable surface directly under cand_top within 0.12m of top_z
+        const RaycastHit support = raycast_world(
+            {cand_top.x, cand_top.y, top_z + 0.25f}, {0.0f, 0.0f, -1.0f}, 0.45f);
+        if (!support.hit || support.normal.z <= 0.70f || std::fabs(support.point.z - top_z) > 0.12f) {
+            return false;
+        }
+
+        // Check horizontal pull corridor from lip to cand_top
+        const float pull_heights[2] = {0.35f, 0.90f};
+        for (float ph : pull_heights) {
+            const Vec3 ro{lip.x, lip.y, top_z + ph};
+            if (raycast_world(ro, pull_dir, pull_dist).hit) {
+                return false;
+            }
+        }
+
+        // Check overhead capsule clearance above cand_top (at least crouched capsule height 1.10m)
+        const float clear_r = kPlayerRadius * 0.80f;
+        const float clear_h = kCrouchTotalHeight - 0.08f;
+        const Vec3 up_offsets[5] = {
+            {0.0f, 0.0f, 0.0f},
+            { clear_r, 0.0f, 0.0f},
+            {-clear_r, 0.0f, 0.0f},
+            {0.0f,  clear_r, 0.0f},
+            {0.0f, -clear_r, 0.0f},
+        };
+        for (const Vec3& off : up_offsets) {
+            const Vec3 ro{cand_top.x + off.x, cand_top.y + off.y, top_z + 0.08f};
+            if (raycast_world(ro, {0.0f, 0.0f, 1.0f}, clear_h).hit) {
+                return false;
+            }
+        }
+
+        // Check radial horizontal clearance around cand_top at hip & shoulder heights
+        const float radial_dist = kPlayerRadius - 0.03f;
+        const float radial_heights[2] = {0.38f, 0.90f};
+        constexpr float kInvSqrt2 = 0.70710678f;
+        const Vec3 radial_dirs[8] = {
+            { 1.0f,  0.0f, 0.0f}, {-1.0f,  0.0f, 0.0f},
+            { 0.0f,  1.0f, 0.0f}, { 0.0f, -1.0f, 0.0f},
+            { kInvSqrt2,  kInvSqrt2, 0.0f}, {-kInvSqrt2,  kInvSqrt2, 0.0f},
+            { kInvSqrt2, -kInvSqrt2, 0.0f}, {-kInvSqrt2, -kInvSqrt2, 0.0f},
+        };
+        for (float rh : radial_heights) {
+            const Vec3 ro{cand_top.x, cand_top.y, top_z + rh};
+            for (const Vec3& rd : radial_dirs) {
+                if (raycast_world(ro, rd, radial_dist).hit) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    const float top_steps[2] = {0.55f, 0.42f};
+    bool found_top = false;
+    Vec3 best_top{};
+    for (float step_in : top_steps) {
+        const Vec3 cand{
+            wall_plane_xy.x - wall_n.x * step_in,
+            wall_plane_xy.y - wall_n.y * step_in,
+            top_z,
+        };
+        if (has_top_clearance(cand)) {
+            best_top  = cand;
+            found_top = true;
+            break;
+        }
+    }
+    if (!found_top) return false;
+
+    out.hit         = true;
+    out.start       = start;
+    out.lip         = lip;
+    out.top         = best_top;
+    out.top.z       = out.lip.z; // Guarantee exact lip.z == top.z per qm_traversal.h
+    out.wall_normal = wall_n;
+    out.rise_m      = rise;
+    return true;
+}
+
+bool PhysicsWorld::step_traversal_move(Vec3 target_feet_pos, bool want_crouch, Vec3& out_actual_feet_pos) {
+    if (!impl_->initialized) {
+        out_actual_feet_pos = target_feet_pos;
+        return false;
+    }
+
+    const Vec3 start_pos = from_jph_r(impl_->character->GetPosition());
+    if (!std::isfinite(target_feet_pos.x) || !std::isfinite(target_feet_pos.y) || !std::isfinite(target_feet_pos.z)) {
+        out_actual_feet_pos = start_pos;
+        return false;
+    }
+
+    JPH::DefaultBroadPhaseLayerFilter bp_filter(impl_->obj_vs_bp_filter, Layers::MOVING);
+    JPH::DefaultObjectLayerFilter     obj_filter(impl_->obj_pair_filter, Layers::MOVING);
+    JPH::BodyFilter                   body_filter;
+    JPH::ShapeFilter                  shape_filter;
+
+    if (want_crouch && !impl_->is_crouching) {
+        if (impl_->character->SetShape(impl_->crouch_shape, 0.05f, bp_filter, obj_filter, body_filter, shape_filter, *impl_->temp_alloc)) {
+            impl_->is_crouching = true;
+        }
+    } else if (!want_crouch && impl_->is_crouching) {
+        if (impl_->character->SetShape(impl_->stand_shape, 0.05f, bp_filter, obj_filter, body_filter, shape_filter, *impl_->temp_alloc)) {
+            impl_->is_crouching = false;
+        }
+    }
+
+    const Vec3 delta = target_feet_pos - start_pos;
+    const float delta_len = length(delta);
+    if (delta_len < 1e-5f) {
+        out_actual_feet_pos = start_pos;
+        return true;
+    }
+
+    const float step_dt = std::clamp(delta_len / 8.0f, 1.0f / 240.0f, 1.0f / 30.0f);
+    const Vec3 move_vel = delta / step_dt;
+    impl_->character->SetLinearVelocity(to_jph(move_vel));
+
+    JPH::CharacterVirtual::ExtendedUpdateSettings upd{};
+    upd.mWalkStairsStepUp     = JPH::Vec3::sZero();
+    upd.mStickToFloorStepDown = JPH::Vec3::sZero();
+
+    impl_->character->ExtendedUpdate(
+        step_dt,
+        JPH::Vec3::sZero(),
+        upd,
+        bp_filter,
+        obj_filter,
+        body_filter,
+        shape_filter,
+        *impl_->temp_alloc);
+
+    out_actual_feet_pos = from_jph_r(impl_->character->GetPosition());
+    const float err = length(target_feet_pos - out_actual_feet_pos);
+    const bool obstructed = (err > 0.06f) || (delta_len > 0.005f && err > std::max(0.015f, 0.55f * delta_len));
+    if (obstructed) {
+        impl_->character->SetLinearVelocity(JPH::Vec3::sZero());
+        return false;
+    }
+
+    const Vec3 actual_vel = (out_actual_feet_pos - start_pos) / step_dt;
+    impl_->character->SetLinearVelocity(to_jph(actual_vel));
+    return true;
 }
 
 RaycastHit PhysicsWorld::raycast_world(Vec3 origin, Vec3 dir_unit, float max_dist) const {

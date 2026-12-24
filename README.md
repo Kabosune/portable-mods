@@ -6,7 +6,9 @@ Engine-agnostic gameplay mod cores and porting blueprints designed to be dropped
 
 **[Play the Testing Sandbox in your browser](https://kabosune.github.io/portable-mods/)** — runs directly via WebAssembly + WebGL 2 with no install required. Supports desktop (mouse + keyboard), mobile (touch + gyro), and controllers (including WebHID gyro/touchpad on Chromium browsers). *FPV drone mode is excluded to keep the web build light; use a native download below for Betaflight FPV flight.*
 
-**[Play the test branch](https://kabosune.github.io/portable-mods/test/)**. Push changes to `test` to publish a preview. Keep the Test sandbox updated workflow on that branch. A push to either branch rebuilds both sites from their respective heads. Only the workflow on `main` deploys, and both builds must succeed before the previous deployment is replaced. Append `commit.txt` to either URL to check its revision. Both sites share a browser origin, so use trusted code on `test` and a separate browser profile for independent saved settings.
+**[Play the test branch](https://kabosune.github.io/portable-mods/test/)**. Push changes to `test` to publish a preview. Keep the Test sandbox updated workflow on that branch. By default, pushes to either branch rebuild production from the pinned commit and Emscripten version in `.github/workflows/pages.yml` and the preview from the tip of `test`. Only the workflow on `main` deploys, and both builds must succeed before the previous deployment is replaced. Append `commit.txt` to either URL to check its revision. Both sites share a browser origin, so use trusted code on `test` and a separate browser profile for independent saved settings.
+
+**Promoting production.** Set `ref` for the `main` matrix entry in `.github/workflows/pages.yml` to the full SHA of a reviewed commit already on `main`. Push the workflow change to `main` without a skip marker and verify the root `commit.txt` after deployment. To merge without triggering Pages, include `[skip ci]` in the tip commit message. This skips push workflows for that push only.
 
 ## Download the sandbox
 
@@ -25,7 +27,7 @@ Release notes and older builds: [all sandbox releases](https://github.com/Kabosu
 
 | Module | Core | Summary | Porting Blueprint |
 | :--- | :--- | :--- | :--- |
-| **`quake-movement`** | Pure C11 (`qm_physics.h` / `.c`) | 6-preset arena/movement-shooter physics solver (Quake VQ3, CPMA, Half-Life, Apex Legends, Deadlock, Custom) in Z-up meters. | [mods/quake-movement/PORTING.md](mods/quake-movement/PORTING.md) |
+| **`quake-movement`** | Pure C11 (`qm_physics.h` / `.c`) | 7-preset arena/movement-shooter physics solver (Quake VQ3, CPMA, Half-Life, Apex Legends, Deadlock, Titanfall 2, Custom) in Z-up meters. | [mods/quake-movement/PORTING.md](mods/quake-movement/PORTING.md) |
 | **`weighty-aim`** | Pure C11 (`weighty_aim.h` / `.c`) | Per-player stick curves (Classic, Linear, Balanced, Steady, Glide presets, Custom 1–3 cubic Bezier), radial deadzones with optional anti-deadzone, Look Acceleration turn boost, live curve graph data API with slope readout and curve warnings, Force Original Aim, GyroWiki gyro pipeline, and optional Flick Stick. | [mods/weighty-aim/PORTING.md](mods/weighty-aim/PORTING.md) |
 | **`free-aim`** | Pure C11 (`free_aim.h` / `.c`) | Unlocked free-aim / dynamic reticle system (Bodycam / Receiver / Wii-shooter style): elliptical zone, Camera Share/Lead, jerk-free C1 Catch-Up, damped weapon spring, Edge Auto-Turn, ADS scaling, delta-only sway, and debug/telemetry tools. | [mods/free-aim/PORTING.md](mods/free-aim/PORTING.md) |
 | **`fpv-drone`** | `libfpv` git submodule (C ABI) | Drop-in Betaflight SimITL 1 kHz FPV quadcopter with hidden SDL3 radio input, Betaflight OSD, ImGui settings overlay, procedural motor audio, and world collision/wind hooks. | [mods/fpv-drone/PORTING.md](mods/fpv-drone/PORTING.md) |

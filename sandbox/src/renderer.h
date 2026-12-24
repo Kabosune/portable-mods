@@ -21,6 +21,16 @@ struct TracerBeam {
     bool  is_enemy   = false;
 };
 
+// Arbitrarily-pitched 3D solid beam rendered with unit_box_mesh_ (100% WebGL 2 & Desktop GL 3.3 safe,
+// independent of glLineWidth limits). Used for the Pathfinder grapple rope and debug vectors.
+struct OrientedBeam {
+    Vec3  start{};
+    Vec3  end{};
+    float radius   = 0.025f;
+    Vec3  color{0.25f, 0.94f, 1.0f};
+    float emissive = 0.85f;
+};
+
 // Camera-space hip resting position of the viewmodel origin (+X right, +Y up, -Z forward)
 inline constexpr float kViewmodelHipBase[3] = {0.19f, -0.17f, -0.05f};
 
@@ -75,8 +85,9 @@ public:
         const DroneRenderParams& drone,
         int vp_w,
         int vp_h,
-        const std::vector<RenderBox>* extra_boxes = nullptr,  // Yaw-oriented dynamic boxes (strafe dummy, drill targets)
-        const std::vector<RenderDisc>* discs = nullptr, bool tower = false);      // Clay discs (face the viewer)
+        const std::vector<RenderBox>* extra_boxes = nullptr,  // Yaw-oriented dynamic boxes (strafe dummy, drill targets, course gates)
+        const std::vector<RenderDisc>* discs = nullptr, bool tower = false,
+        const std::vector<OrientedBeam>* beams = nullptr);    // 3D solid oriented beams (grapple rope, debug vectors)
 
     // Separate depth-cleared first-person weapon viewmodel pass with independent viewmodel FOV
     void render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int vp_h);
