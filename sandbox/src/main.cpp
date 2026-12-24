@@ -41,6 +41,7 @@ struct CliOptions {
     std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
     float       parkour_at = -1.0f;         // --parkour-at <m>: stand this far along the first stretch (captures)
     std::string parkour_seed;               // --parkour-seed <text>: with --mode parkour, run this seed at once
+    std::string parkour_style;              // --parkour-style mixed|walls: with --mode parkour, choose this course style
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
     bool        ui_open       = false;
@@ -117,6 +118,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--preset")        o.preset = next();
         else if (a == "--ui-tab")        o.ui_tab = next();
         else if (a == "--parkour-seed")  o.parkour_seed = next();
+        else if (a == "--parkour-style") o.parkour_style = next();
         else if (a == "--parkour-at")    o.parkour_at = static_cast<float>(std::atof(next().c_str()));
         else if (a == "--fpv-data-dir")  o.fpv_data_dir = next();
         else if (a == "--ui-open")       o.ui_open = true;
@@ -1690,6 +1692,11 @@ int main(int argc, char** argv) {
     }
     app.ui_open          = cli.ui_open;
     if (cli.mode == "parkour") {
+        for (int i = 0; i < PKG_STYLE_COUNT; ++i) {
+            std::string name = pkg_style_name(static_cast<PkgCourseStyle>(i));
+            for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (name == cli.parkour_style) app.parkour.options.style = i;
+        }
         app.enter_parkour();
         if (!cli.parkour_seed.empty()) {
             app.parkour.seed_text = cli.parkour_seed;

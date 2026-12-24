@@ -72,7 +72,10 @@ void draw_aim(const SandboxApp& app, ImDrawList* dl, float cx, float cy, float s
     }
 }
 
+const char* style_name(const ParkourOptions& o) { return pkg_style_name(static_cast<PkgCourseStyle>(o.style)); }
+
 const char* board_name(int board) {
+    board %= kParkourBoardsPerStyle;
     return board == kParkourBoardFree ? "Grapple-free" : board == kParkourBoardCustom ? "Custom grapple" : "Grapple";
 }
 
@@ -127,7 +130,7 @@ void draw_result(const SandboxApp& app, const Pen& pen, float w, float h) {
     else if (pk.run.course) std::snprintf(line, sizeof(line), "of %.0f m     Time %s     Top speed %.1f m/s", pk.finish_distance(), time, pk.top_speed);
     else      std::snprintf(line, sizeof(line), "Time %s     Top speed %.1f m/s", time, pk.top_speed);
     y = pen.centered(line, cx, y, 1.15f, kInk) + pen.unit * 0.35f;
-    std::snprintf(line, sizeof(line), "%s %s     %s     Seed %s", pkg_difficulty_name(static_cast<PkgDifficulty>(pk.run.difficulty)),
+    std::snprintf(line, sizeof(line), "%s     %s %s     %s     Seed %s", style_name(pk.run), pkg_difficulty_name(static_cast<PkgDifficulty>(pk.run.difficulty)),
                   pk.run.course ? "Course" : "Endless", board_name(pk.run.board()), pk.seed_text.c_str());
     y = pen.centered(line, cx, y, 1.0f, kSoft) + pen.unit * 1.2f;
 
@@ -202,7 +205,7 @@ void draw_parkour_hud(const SandboxApp& app, int win_w, int win_h) {
     }
     if (!app.show_hud) return;
 
-    char buf[96], best[32];
+    char buf[128], best[32];
     float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 4.0f : 14.0f;
     const float record = pk.run.course ? pk.course_best_before : pk.current_best(); // on a course: this very course
     if (pk.run.course) {
@@ -221,7 +224,7 @@ void draw_parkour_hud(const SandboxApp& app, int win_w, int win_h) {
         y = pen.centered(buf, cx, y, 1.0f, IM_COL32(222, 232, 244, 165));
     }
     if (pk.phase == ParkourPhase::Ready) {
-        std::snprintf(buf, sizeof(buf), "%s %s     %s     Seed %s", pkg_difficulty_name(static_cast<PkgDifficulty>(pk.run.difficulty)),
+        std::snprintf(buf, sizeof(buf), "%s     %s %s     %s     Seed %s", style_name(pk.run), pkg_difficulty_name(static_cast<PkgDifficulty>(pk.run.difficulty)),
                       pk.run.course ? "Course" : "Endless", board_name(pk.run.board()), pk.seed_text.c_str());
         y = pen.centered(buf, cx, h * 0.30f, 1.1f, kSoft);
         pen.centered("Go when you are ready", cx, y + 4.0f, 1.4f, kInk);
@@ -252,7 +255,7 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
 
     const bool paused  = pk.phase != ParkourPhase::Menu;
     const bool changed = paused && !o.same_run_settings(pk.run);
-    const float label_w = ImGui::CalcTextSize("Course type").x + 26.0f * s;
+    const float label_w = ImGui::CalcTextSize("Difficulty").x + 26.0f * s;
     const float gap = ImGui::GetStyle().ItemSpacing.x;
     const float full = ImGui::GetContentRegionAvail().x;
     const ImVec4 go(0.12f, 0.58f, 0.34f, 1.0f);
@@ -282,9 +285,13 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
     ImGui::Separator();
 
     bool edited = false;
-    const char* const types[] = {"Grapple", "Grapple-free"};
+    const char* styles[PKG_STYLE_COUNT];
+    for (int i = 0; i < PKG_STYLE_COUNT; ++i) styles[i] = pkg_style_name(static_cast<PkgCourseStyle>(i));
+    edited |= choice_row("Style", label_w, styles, PKG_STYLE_COUNT, o.style);
+
+    const char* const types[] = {"With grapple", "Grapple-free"};
     int type = o.grapple_free ? 1 : 0;
-    edited |= choice_row("Course type", label_w, types, 2, type);
+    edited |= choice_row("Grapple", label_w, types, 2, type);
     o.grapple_free = type == 1;
     if (!kParkourGrappleSpotsReady && !o.grapple_free) {
         ImGui::Dummy(ImVec2(0.0f, 0.0f));
@@ -333,7 +340,7 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
     char best[32];
     format_best(best, sizeof(best), o.course, o.course ? pk.best_time[o.difficulty][o.board()] : pk.best_distance[o.difficulty][o.board()]);
     const char* note = o.grapple_free                           ? "Legs only."
-                       : o.board() == kParkourBoardCustom       ? "Faster than half has its own bests."
+                       : o.grapple_board() == kParkourBoardCustom ? "Faster than half has its own bests."
                        : o.grapple == ParkourGrapple::Half      ? "Two uses, back in half the original time."
                                                                 : "Recharge Time 1 is the original.";
     if (o.course) {
@@ -346,7 +353,7 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
             ImGui::SameLine();
         }
     }
-    ImGui::Text("Best%s: %s", o.board() == kParkourBoardCustom ? " (custom grapple)" : "", best);
+    ImGui::Text("Best%s: %s", o.grapple_board() == kParkourBoardCustom ? " (custom grapple)" : "", best);
     ImGui::SameLine();
     ImGui::TextDisabled("%s", changed ? "Changes count from the next run." : note);
 

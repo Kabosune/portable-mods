@@ -33,13 +33,15 @@ inline constexpr size_t kParkourMaxCourseTimes = 100;
 inline constexpr float kParkourFallSec        = 0.45f;  // from losing to the result
 inline constexpr float kParkourResultGuardSec = 0.25f;  // a jump still being mashed must not skip the result
 
-enum { kParkourBoardGrapple = 0, kParkourBoardCustom, kParkourBoardFree, kParkourBoardCount };
+enum { kParkourBoardGrapple = 0, kParkourBoardCustom, kParkourBoardFree, kParkourBoardsPerStyle };
+inline constexpr int kParkourBoardCount = kParkourBoardsPerStyle * static_cast<int>(PKG_STYLE_COUNT); // Mixed first: its boards are the oldest
 
 // Set to true (or delete, with its two uses) once parkour-gen builds grapple targets. Until then the menu says so on
 // Grapple, and Grapple-free is the starting choice.
 inline constexpr bool kParkourGrappleSpotsReady = true;
 
 struct ParkourOptions {
+    int            style            = PKG_STYLE_MIXED;
     int            difficulty       = PKG_MEDIUM;
     bool           grapple_free     = !kParkourGrappleSpotsReady; // course type: grapple moves on the main line, or none at all
     bool           course           = false; // false = endless
@@ -50,10 +52,11 @@ struct ParkourOptions {
 
     float recharge() const;
     // Which bests a run counts for. Recharging faster than the default is a different challenge, so it has its own
-    int   board() const {
+    int   grapple_board() const {
         if (grapple_free) return kParkourBoardFree;
         return recharge() < kParkourGrappleHalf - 1e-3f ? kParkourBoardCustom : kParkourBoardGrapple;
     }
+    int   board() const { return style * kParkourBoardsPerStyle + grapple_board(); }
     bool  same_run_settings(const ParkourOptions& o) const;
 };
 

@@ -36,13 +36,20 @@ typedef enum PkgDifficulty {
     PKG_DIFFICULTY_COUNT
 } PkgDifficulty;
 
-/* Same seed, other type: another course. Courses are unique by seed, difficulty, length, type and, for the grapple
- * type, pkg_layout_recharge(). */
+/* Same seed, other type: another course. Courses are unique by seed, difficulty, length, type, style and, for the
+ * grapple type, pkg_layout_recharge(). */
 typedef enum PkgCourseType {
     PKG_COURSE_GRAPPLE_FREE = 0, /* pure movement, nothing to hook */
     PKG_COURSE_GRAPPLE,          /* some gaps need the grapple; a charge is always ready for them */
     PKG_COURSE_TYPE_COUNT
 } PkgCourseType;
+
+/* What the course is mostly made of. Part of what makes a course unique, like the type. */
+typedef enum PkgCourseStyle {
+    PKG_STYLE_MIXED = 0, /* a bit of everything */
+    PKG_STYLE_WALLS,     /* wall runs linked to wall runs, floors are the exception */
+    PKG_STYLE_COUNT
+} PkgCourseStyle;
 
 typedef enum PkgPieceKind {
     PKG_START = 0,
@@ -63,7 +70,8 @@ typedef enum PkgMove {
     PKG_MOVE_WALL_RUN,    /* jump onto this wall */
     PKG_MOVE_WALL_KICK,   /* jump off the wall before */
     PKG_MOVE_MANTLE,
-    PKG_MOVE_GRAPPLE      /* over a gap that needs the grapple; the target is the piece with id `anchor_id` */
+    PKG_MOVE_GRAPPLE,     /* over a gap that needs the grapple; the target is the piece with id `anchor_id` */
+    PKG_MOVE_WALL_ON      /* keep running without a jump: the wall bends, or ends and the next one starts lower down */
 } PkgMove;
 
 /* The movement the course is planned for. All positive, m, s, m/s, m/s^2. */
@@ -111,6 +119,7 @@ typedef struct PkgConfig {
     PkgMoveLimits    limits;
     PkgCourseType    course_type;
     PkgGrappleLimits grapple;
+    PkgCourseStyle   style;
 } PkgConfig;
 
 typedef struct PkgPiece {
@@ -173,6 +182,7 @@ PkgGrappleLimits pkg_titanfall2_grapple(void); /* two uses at half the game's co
 float         pkg_layout_recharge(const PkgConfig* config);
 const char*   pkg_difficulty_name(PkgDifficulty difficulty);
 const char*   pkg_course_type_name(PkgCourseType type);
+const char*   pkg_style_name(PkgCourseStyle style);
 
 /* Builds the start and the first PKG_AHEAD_M metres. Returns 0 and leaves an empty course on unusable input. */
 int  pkg_init(PkgCourse* course, const PkgConfig* config);

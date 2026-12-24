@@ -141,6 +141,7 @@ typedef struct Draft {
     double h[3], yaw, pitch, dist, speed;
     PkgMove move;
     int double_jump, optional;
+    int strip;               /* 1 = panel of a corridor: the next one on this side follows without a gap */
     int anchor;              /* draft index of the grapple target, -1 = none */
     Box box;
 } Draft;
@@ -322,16 +323,17 @@ static void fly(Phrase* p, V3 from, V3 vel, double vz, double time, double dz, i
     }
 }
 
-/* Feet height gained by running along a wall for `time` seconds after contact */
-static double wall_rise(const PkgMoveLimits* m, double time) {
+/* Feet height gained by running along a wall for `time` more seconds: rising at `v` and `since` seconds after contact now */
+static double wall_height(const PkgMoveLimits* m, double v, double since, double time, double* out_v) {
     const double dt = 1.0 / 120.0;
-    double v = m->wall_lift, z = 0.0;
+    double z = 0.0;
     for (double t = 0.0; t < time; t += dt) {
-        const double grip = m->wall_gravity_ramp > 0.0f ? dmin(1.0, t / m->wall_gravity_ramp) : 1.0;
+        const double grip = m->wall_gravity_ramp > 0.0f ? dmin(1.0, (since + t) / m->wall_gravity_ramp) : 1.0;
         const double lift = v < 0.65 * 5.715 ? m->wall_climb_accel : 0.0;
         v = (v + (lift - m->gravity * grip) * dt) / (1.0 + m->wall_friction * dt);
         z += v * dt;
     }
+    if (out_v) *out_v = v;
     return z;
 }
 
@@ -445,10 +447,11 @@ static void ramp(Phrase* p, double share, double len, double width, double angle
     pass(p, p->run / p->speed);
 }
 
-typedef struct WallRun { double yaw; int side; V3 leave; double speed; } WallRun; /* side +1 = wall on the right */
+typedef struct WallRun { double yaw; int side; V3 leave; double speed, rise, sec; int piece; } WallRun; /* side +1 = wall on the right */
 
 /* Places the wall for a run that touches it at `touch` with this speed along it, and moves the route to its end. */
-static WallRun wall(Phrase* p, V3 touch, double yaw, int side, double speed, double time, double back, PkgMove move) {
+static WallRun wall_from(Phrase* p, V3 touch, double yaw, int side, double speed, double rise, double since, double time,
+                         double back, double slack, PkgMove move) {
     const PkgMoveLimits* m = p->m;
     WallRun w;
     const V3 f = fwd_of(yaw), r = right_of(yaw);
@@ -457,13 +460,13 @@ static WallRun wall(Phrase* p, V3 touch, double yaw, int side, double speed, dou
     for (double t = 0.0; t < time; t += 0.02) {
         v = m->wall_run_speed + (v - m->wall_run_speed) * (1.0 - 0.02 * m->wall_friction);
         s += v * 0.02;
-        const double z = touch.z + wall_rise(m, t);
+        const double z = touch.z + wall_height(m, rise, since, t, NULL);
         lo = dmin(lo, z);
         hi = dmax(hi, z);
         if ((int)(t / 0.02 + 0.5) % 4 == 0) path_add(p, v3(touch.x + f.x * s, touch.y + f.y * s, z));
     }
-    const V3 leave = v3(touch.x + f.x * s, touch.y + f.y * s, touch.z + wall_rise(m, time));
-    const double front = s + p->t.wall_slack;
+    const V3 leave = v3(touch.x + f.x * s, touch.y + f.y * s, touch.z + wall_height(m, rise, since, time, &w.rise));
+    const double front = s + slack;
     const double off = m->hull_radius + 0.5 * m->wall_reach + WALL_THICK;
     const double bottom = lo - p->t.wall_drop, top = hi + m->hull_height + 1.4;
     V3 c = add(touch, add(scale(f, 0.5 * (front - back)), scale(r, side * off)));
@@ -477,10 +480,15 @@ static WallRun wall(Phrase* p, V3 touch, double yaw, int side, double speed, dou
     w.side = side;
     w.leave = d->out;
     w.speed = v;
+    w.sec = since + time;
+    w.piece = (int)(d - p->d);
     p->speed = v;
     p->slid = 0;
     pass(p, time);
     return w;
+}
+static WallRun wall(Phrase* p, V3 touch, double yaw, int side, double speed, double time, double back, PkgMove move) {
+    return wall_from(p, touch, yaw, side, speed, p->m->wall_lift, 0.0, time, back, p->t.wall_slack, move);
 }
 
 /* From the ground onto a wall that takes the straight line and bends it by `angle` */
@@ -537,6 +545,132 @@ static void kick_off(Phrase* p, WallRun from, double dz, int dbl, double len, do
     d->double_jump = dbl;
     set_heading(p, yaw);
     arrive(p, d, in, add(in, scale(f, len - before - EDGE_INSET)));
+}
+
+/* ---- longer wall lines: not in PKG_STYLE_MIXED, whose courses are pinned ---- */
+
+/* Wall before the planned touch: less of it catches fewer early kicks. And the share of the usual wall past the kick. */
+static const double k_wall_back[PKG_DIFFICULTY_COUNT] = { 2.6, 2.6, 1.0, 0.8 };
+static const double k_wall_slack[PKG_DIFFICULTY_COUNT] = { 1.0, 1.0, 0.15, 0.0 };
+
+static double wall_reach_m(const Phrase* p) { return p->m->hull_radius + 0.5 * p->m->wall_reach; } /* route to wall face */
+
+/* Moves the ends of a drafted wall: metres along it from its middle, and heights */
+static void reshape(Draft* d, double back, double front, double bottom, double top) {
+    const V3 f = fwd_of(d->yaw);
+    V3 c = add(d->c, scale(f, 0.5 * (back + front)));
+    c.z = 0.5 * (bottom + top);
+    d->c = v3(quant(c.x), quant(c.y), quant(c.z));
+    d->h[1] = quant(0.5 * (front - back));
+    d->h[2] = quant(0.5 * (top - bottom));
+    make_box(&d->box, d->c, d->h, d->yaw, d->pitch);
+}
+static void end_wall_at(Phrase* p, const WallRun* w, double past) { /* this far beyond the end of the planned run */
+    Draft* d = &p->d[w->piece];
+    reshape(d, -d->h[1], dot(sub(w->leave, d->c), fwd_of(d->yaw)) + past, d->c.z - d->h[2], d->c.z + d->h[2]);
+}
+
+/* Walls reached high up, or run for long, are where a slightly low arrival adds up */
+static void lower_wall(Phrase* p, const WallRun* w) {
+    Draft* d = &p->d[w->piece];
+    if (p->diff == PKG_HARD) reshape(d, -d->h[1], d->h[1], d->c.z - d->h[2] - 0.8, d->c.z + d->h[2]);
+}
+
+/* The wall goes on in `segs` more pieces, each turned by `angle` against the one before; one run all the way */
+static WallRun wall_curve(Phrase* p, WallRun w, int segs, double angle, double time) {
+    const int first = w.piece;
+    const double off = wall_reach_m(p);
+    for (int i = 0; i < segs; ++i) {
+        /* Both faces end where they meet, on the line halving the bend */
+        const double yaw = quant_angle(w.yaw + angle), edge = w.side * off / (1.0 + cos_det(angle));
+        const V3 corner = scale(add(right_of(w.yaw), right_of(yaw)), edge);
+        /* The next piece's edge is buried in this one: level with the surface it would trip the player. Bending away, this
+           one reaches over it; bending around the player, the next one starts further back. */
+        const double over = w.side * angle < 0.0 ? 0.4 : 0.0, under = 0.4 - 2.0 * over;
+        end_wall_at(p, &w, dot(corner, fwd_of(w.yaw)) + over);
+        w = wall_from(p, w.leave, yaw, w.side, w.speed, w.rise, w.sec, time, -dot(corner, fwd_of(yaw)) + under, p->t.wall_slack, PKG_MOVE_WALL_ON);
+    }
+    lower_wall(p, &w);
+    double lo = 1e9, hi = -1e9;
+    for (int i = first; i <= w.piece; ++i) {
+        lo = dmin(lo, p->d[i].c.z - p->d[i].h[2]);
+        hi = dmax(hi, p->d[i].c.z + p->d[i].h[2]);
+    }
+    for (int i = first; i <= w.piece; ++i) reshape(&p->d[i], -p->d[i].h[1], p->d[i].h[1], lo, hi);
+    return w;
+}
+
+/* The wall ends; the next one on the same side stands across the way. Facing alike, it only takes the player from lower
+   down than the first let go, so the plan falls for `fall` seconds in between. */
+static WallRun wall_step(Phrase* p, WallRun w, double fall, double angle, double time) {
+    const double g = p->m->gravity;
+    end_wall_at(p, &w, 0.1);
+    const V3 vel = scale(fwd_of(w.yaw), w.speed);
+    V3 touch = add(w.leave, scale(vel, fall));
+    const double drop = height_at(g, w.rise, fall);
+    if (drop > -0.6) p->ok = 0;
+    touch.z += drop;
+    fly(p, w.leave, vel, w.rise, fall, 0.0, 0);
+    pass(p, fall);
+    return wall_from(p, touch, w.yaw + w.side * angle, w.side, w.speed * cos_det(angle), p->m->wall_lift + dmin(0.0, w.rise - g * fall),
+                     0.0, time, 1.3, p->t.wall_slack, PKG_MOVE_WALL_ON);
+}
+
+/* Off one wall to the facing one, which may be turned by `turn` and, with a double jump, stand higher and further off */
+static WallRun wall_over(Phrase* p, WallRun w, double gap, int dbl, double turn, double time) {
+    const PkgMoveLimits* m = p->m;
+    const double g = m->gravity, t = (gap - 2.0 * wall_reach_m(p)) / m->wall_jump_out;
+    const V3 vel = add(scale(fwd_of(w.yaw), w.speed + m->wall_jump_forward), scale(right_of(w.yaw), -w.side * m->wall_jump_out));
+    const double yaw = w.yaw + turn, at = dclamp(0.55 * t, 0.2, 0.42);
+    double z = height_at(g, m->wall_jump_up, t), rise = m->wall_jump_up - g * t;
+    if (dbl) {
+        z = height_at(g, m->wall_jump_up, at) + height_at(g, m->air_jump_speed, t - at);
+        rise = m->air_jump_speed - g * (t - at);
+    }
+    V3 touch = add(w.leave, scale(vel, t));
+    if (dot(vel, right_of(yaw)) * -w.side < 1.2) p->ok = 0; /* must still come at it */
+    for (double s = 0.0; s < t; s += 0.08) {
+        V3 q = add(w.leave, scale(vel, s));
+        q.z += dbl && s > at ? height_at(g, m->wall_jump_up, at) + height_at(g, m->air_jump_speed, s - at) : height_at(g, m->wall_jump_up, s);
+        path_add(p, q);
+    }
+    touch.z += z;
+    pass(p, t);
+    const WallRun next = wall_from(p, touch, yaw, -w.side, dot(vel, fwd_of(yaw)), m->wall_lift + dmin(0.0, rise), 0.0, time,
+                                   k_wall_back[p->diff], p->t.wall_slack * k_wall_slack[p->diff], PKG_MOVE_WALL_KICK);
+    p->d[next.piece].double_jump = dbl;
+    if (dbl) lower_wall(p, &next);
+    return next;
+}
+
+/* Off a wall onto a downhill ramp, landing in a slide */
+static void kick_ramp(Phrase* p, WallRun w, double drop, double len, double width, double angle) {
+    const PkgMoveLimits* m = p->m;
+    const double v = w.speed + m->wall_jump_forward;
+    const V3 vel = add(scale(fwd_of(w.yaw), v), scale(right_of(w.yaw), -w.side * m->wall_jump_out));
+    const double yaw = w.yaw + w.side * atan_det(m->wall_jump_out / v), t = longest(m, m->wall_jump_up, -drop, 0, NULL);
+    const double sa = sin_det(angle), ca = cos_det(angle), hz = 0.4, before = 2.6, speed = flat_len(vel);
+    const V3 f = fwd_of(yaw);
+    if (p->hard) len = dmax(len, (1.1 * p->carry * t - speed * t + before + 3.0) / ca);
+    fly(p, w.leave, vel, m->wall_jump_up, t, -drop, 0);
+    pass(p, t);
+    V3 in = add(w.leave, scale(vel, t));
+    in.z = w.leave.z - drop;
+    V3 edge = add(in, scale(f, -before));
+    edge.z += before * sa / ca;
+    V3 c = add(edge, v3(f.x * (0.5 * len * ca - hz * sa), f.y * (0.5 * len * ca - hz * sa), -0.5 * len * sa - hz * ca));
+    p->speed = speed;
+    Draft* d = push(p, PKG_SLIDE_RAMP, c, 0.5 * width, 0.5 * len, hz, yaw, -angle);
+    d->move = PKG_MOVE_WALL_KICK;
+    const double end = len * ca - EDGE_INSET;
+    V3 out = add(edge, scale(f, end));
+    out.z -= end * sa / ca;
+    set_heading(p, yaw);
+    arrive(p, d, in, out);
+    p->speed = dmax(p->speed, 1.08 * m->slide_speed);
+    p->slid = 1;
+    p->slide_clock = 0.0;
+    pass(p, p->run / p->speed);
 }
 
 /* A block too tall to jump on: jump at its face and mantle */
@@ -904,6 +1038,253 @@ static void draft_phrase(Phrase* p, PhraseId id, PkgDifficulty diff) {
     }
 }
 
+/* ---- PKG_STYLE_WALLS: wall to wall, with ground as the exception ---- */
+
+typedef enum WallPhraseId {
+    WP_REST = 0, WP_RUN, WP_BEND, WP_LINK, WP_STEP, WP_RISE, WP_HALL, WP_RAMP, WP_PAD, WP_WIDE, WP_G_KICK, WP_G_HIGH, WP_COUNT
+} WallPhraseId;
+
+static const signed char k_wall_weight[PKG_DIFFICULTY_COUNT][WP_COUNT] = {
+    /* rest run bend link step rise hall ramp pad wide | grapple: kick high */
+    { 0, 4, 5, 4, 2, 0, 0, 1, 4, 0,   4, 3 },
+    { 0, 1, 4, 4, 4, 3, 2, 3, 3, 1,   4, 3 },
+    { 0, 0, 4, 4, 4, 4, 4, 3, 3, 3,   4, 3 },
+    { 0, 0, 4, 4, 4, 4, 4, 3, 3, 4,   4, 3 },
+};
+
+/* Drop to the next floor: more of it the higher the walls have carried the route */
+static double wall_drop(Phrase* p, double lo, double hi) {
+    const double d = rrange(&p->rng, lo, hi);
+    return d + dclamp(0.22 * (p->pos.z - 1.0), -0.9, 2.0);
+}
+
+/* Off a wall onto a floor that, on the easy tiers, reaches back towards the wall for whoever comes off it slowly */
+static void kick_down(Phrase* p, WallRun w, double drop, double len, double width) {
+    kick_off(p, w, -drop, 0, len, width);
+    Draft* d = &p->d[p->n - 1];
+    if (!p->hard) reshape(d, -d->h[1] - (p->diff == PKG_VERY_EASY ? 3.4 : 1.6), d->h[1], d->c.z - d->h[2], d->c.z + d->h[2]);
+}
+
+/* Out of the walls: wide floor on the easy tiers, a pad to land on and slide off on the others */
+static void walls_out(Phrase* p, WallRun w) {
+    const Tune* t = &p->t;
+    const double drop = wall_drop(p, 0.6, 1.7);
+    if (!p->hard) {
+        kick_down(p, w, drop, t->len + 1.5, t->width + 1.0);
+        ground(p, 0);
+        return;
+    }
+    const double share = p->t.dbl;
+    if (p->diff == PKG_HARD) p->t.dbl = dmin(share, 0.82); /* off a high wall the longest jump is very long: leave a little more room */
+    kick_off(p, w, -drop, 1, t->len, t->width + (p->diff == PKG_HARD ? 0.0 : 0.1));
+    p->t.dbl = share;
+    if (rng01(&p->rng) < (p->diff == PKG_HARD ? 0.9 : 0.8)) {
+        ground(p, 1);
+        const double dz = pick_step(p, 0.9, 0.5);
+        const double turn = turn_some(p);
+        hop(p, PKG_PLATFORM, t->slide, dz, 1, 0.4 * turn, t->len, t->width);
+    }
+    ground(p, 0);
+}
+
+static WallRun wall_in(Phrase* p, int side, double lo, double hi) { /* onto the first wall, for lo to hi seconds */
+    const double a = rrange(&p->rng, 9.0, p->hard ? 16.0 : 14.0);
+    const double b = rrange(&p->rng, lo, hi);
+    return wall_entry(p, side, a * PKG_DEG, b);
+}
+
+/* Joins the panels of a corridor, made of kicks between parallel walls, into two long walls */
+static void close_hall(Phrase* p, int first, int last) {
+    double lo = 1e9, hi = -1e9;
+    for (int i = first; i <= last; ++i) {
+        lo = dmin(lo, p->d[i].c.z - p->d[i].h[2]);
+        hi = dmax(hi, p->d[i].c.z + p->d[i].h[2]);
+    }
+    const V3 f = fwd_of(p->d[first].yaw);
+    for (int i = first; i <= last; ++i) {
+        Draft* d = &p->d[i];
+        double front = d->h[1];
+        if (i + 2 <= last) front = dmax(front, dot(sub(p->d[i + 2].c, d->c), f) - p->d[i + 2].h[1] - 0.3);
+        reshape(d, -d->h[1], front, lo, hi);
+        d->strip = 1;
+        if (i - first >= 2) { /* each panel a little behind the one before: no edge to trip over */
+            const V3 r = right_of(d->yaw);
+            d->c = add(d->c, scale(r, (dot(sub(d->c, d->in), r) > 0.0 ? 0.04 : -0.04) * ((i - first) / 2)));
+            d->c = v3(quant(d->c.x), quant(d->c.y), quant(d->c.z));
+            make_box(&d->box, d->c, d->h, d->yaw, d->pitch);
+        }
+    }
+}
+
+/* The last wall sets the way out, a good 20 degrees towards its own side: begin so that this leads back to +Y */
+static int start_side(Phrase* p, int walls) {
+    const int side = inward(p);
+    return walls % 2 ? side : -side;
+}
+/* To the facing wall: closer or further by tier, always near enough to arrive no lower than it was left */
+static double across(Phrase* p) {
+    static const double k_gap[PKG_DIFFICULTY_COUNT][2] = { { 3.2, 4.0 }, { 3.2, 4.4 }, { 3.4, 5.2 }, { 3.6, 5.6 } };
+    return rrange(&p->rng, k_gap[p->diff][0], k_gap[p->diff][1]);
+}
+static WallRun wall_next(Phrase* p, WallRun w, double lo, double hi) {
+    const double gap = across(p);
+    const double sec = rrange(&p->rng, lo, hi);
+    return wall_over(p, w, gap, 0, 0.0, sec);
+}
+/* Further off and higher: a double jump up */
+static WallRun wall_up(Phrase* p, WallRun w, double turn, double lo, double hi) {
+    const double gap = rrange(&p->rng, p->hard ? 5.2 : 4.8, p->hard ? 6.8 : 5.6);
+    const double sec = rrange(&p->rng, lo, hi);
+    return wall_over(p, w, gap, 1, turn, sec);
+}
+
+static void draft_walls(Phrase* p, WallPhraseId id) {
+    Rng* r = &p->rng;
+    const Tune* t = &p->t;
+    const int hard = p->hard, expert = p->diff == PKG_HARD;
+    const double fast = 14.2; /* walls can bring more speed to a gap than carry_on expects */
+    double a, b, c;
+    int side, k;
+    WallRun w;
+    switch (id) {
+    case WP_REST:
+        a = pick_step(p, 0.7, 0.3);
+        b = turn_some(p);
+        hop(p, PKG_PLATFORM, 0.75 * t->jump, a, 0, 0.6 * b, t->rest_len, t->rest_width);
+        ground(p, 0);
+        break;
+    case WP_RUN: /* one long run, and over to the facing wall */
+        side = start_side(p, 2);
+        w = wall_in(p, side, 0.8, 1.15);
+        w = wall_next(p, w, 0.5, 0.8);
+        walls_out(p, w);
+        break;
+    case WP_BEND: /* a long wall that curves: mostly around the player, sometimes away */
+        c = rng01(r) < 0.7 ? 1.0 : -0.8;
+        side = c > 0.0 ? inward(p) : -inward(p);
+        w = wall_in(p, side, 0.35, 0.5);
+        k = rint_in(r, 2, hard ? 4 : 3);
+        a = rrange(r, 8.0, hard ? 15.0 : 12.0);
+        b = rrange(r, 0.24, 0.30);
+        w = wall_curve(p, w, k, side * c * a * PKG_DEG, b);
+        if (hard || rng01(r) < 0.5) w = wall_next(p, w, 0.4, 0.7);
+        walls_out(p, w);
+        break;
+    case WP_LINK: /* wall to wall, each a little different in length, gap and direction; now and then up to a higher one */
+        k = hard ? rint_in(r, 3, expert ? 6 : 5) : rint_in(r, 2, 3);
+        side = start_side(p, k);
+        w = wall_in(p, side, 0.5, hard ? 0.8 : 1.0);
+        for (int i = 1; i < k; ++i) {
+            const int up = hard && rng01(r) < 0.25 - 0.04 * p->pos.z;
+            a = across(p);
+            b = rrange(r, hard ? 0.35 : 0.5, hard ? 0.85 : 0.95);
+            c = rrange(r, -7.0, 7.0);
+            if (up) w = wall_up(p, w, c * PKG_DEG, 0.5, 0.9);
+            else    w = wall_over(p, w, a, 0, c * PKG_DEG, b);
+        }
+        walls_out(p, w);
+        break;
+    case WP_STEP: { /* off the end of a wall, down onto the next one on the same side */
+        k = hard ? rint_in(r, 1, 2) : 1;
+        const int over = hard || rng01(r) < 0.4;
+        side = start_side(p, over ? 2 : 1);
+        w = wall_in(p, side, 0.6, 0.9);
+        for (int i = 0; i < k; ++i) {
+            a = rrange(r, 0.36, hard ? 0.50 : 0.42);
+            b = rrange(r, 8.0, 14.0);
+            c = rrange(r, 0.5, 0.8);
+            w = wall_step(p, w, a, b * PKG_DEG, c);
+        }
+        if (over) w = wall_next(p, w, 0.4, 0.7);
+        walls_out(p, w);
+        break;
+    }
+    case WP_RISE: /* kick and double jump up to a high wall, run it long, and down across */
+        side = start_side(p, hard ? 3 : 2);
+        w = wall_in(p, side, 0.4, 0.6);
+        w = wall_up(p, w, 0.0, 0.7, 1.1);
+        if (hard) w = wall_next(p, w, 0.6, 1.0);
+        walls_out(p, w);
+        break;
+    case WP_HALL: { /* a corridor: quick kicks from side to side */
+        k = hard ? rint_in(r, 4, 6) : 3;
+        side = start_side(p, k);
+        w = wall_in(p, side, 0.3, 0.45);
+        const int first = w.piece;
+        a = rrange(r, 3.2, 4.3);
+        for (int i = 1; i < k; ++i) {
+            b = rrange(r, 0.28, 0.42);
+            w = wall_over(p, w, a, 0, 0.0, b);
+        }
+        close_hall(p, first, w.piece);
+        walls_out(p, w);
+        break;
+    }
+    case WP_RAMP: /* off the wall into a slide, and with that speed onto the next wall */
+        side = inward(p);
+        w = wall_in(p, side, 0.55, 0.9);
+        a = wall_drop(p, 0.9, 1.6);
+        b = rrange(r, 8.0, 11.0);
+        c = rrange(r, 14.0, 20.0);
+        kick_ramp(p, w, a, b, 1.2 * t->width + 0.6, c * PKG_DEG);
+        side = start_side(p, hard ? 2 : 1);
+        w = wall_in(p, side, 0.5, 0.8);
+        if (hard) w = wall_next(p, w, 0.45, 0.75);
+        walls_out(p, w);
+        break;
+    case WP_PAD: /* wall, pad, wall on the other side */
+        side = inward(p);
+        w = wall_in(p, side, 0.55, 0.9);
+        a = wall_drop(p, 0.5, 1.4);
+        kick_down(p, w, a, hard ? 0.9 * t->len : t->len, t->width);
+        ground(p, 0);
+        side = start_side(p, 2);
+        w = wall_in(p, side, 0.55, 0.95);
+        w = wall_next(p, w, 0.45, 0.8);
+        walls_out(p, w);
+        break;
+    case WP_WIDE: /* far apart: a double jump from wall to wall and back */
+        k = expert ? rint_in(r, 2, 3) : hard ? 2 : 1;
+        side = start_side(p, k + 1);
+        w = wall_in(p, side, 0.45, 0.7);
+        for (int i = 0; i < k; ++i) {
+            c = rrange(r, 0.0, 6.0);
+            w = wall_up(p, w, -w.side * c * PKG_DEG, 0.6, 1.0);
+        }
+        walls_out(p, w);
+        break;
+    case WP_G_KICK: /* walls, a pad, and up from there with the hook */
+        side = start_side(p, 2);
+        w = wall_in(p, side, 0.5, 0.8);
+        w = wall_next(p, w, 0.45, 0.8);
+        a = wall_drop(p, 0.4, 1.2);
+        kick_down(p, w, a, t->len, t->width);
+        ground(p, 0);
+        side = inward(p);
+        a = rrange(r, 6.0, 20.0);
+        b = rrange(r, 0.0, 0.8);
+        c = rrange(r, 1.8, 3.0);
+        if (hard) p->carry = dmax(p->carry, fast);
+        grapple_gap(p, side * a * PKG_DEG, 14.0, b, c, dmax(t->len + 1.0, 4.4), 1.4 * t->width, p->need);
+        ground(p, 0);
+        break;
+    case WP_G_HIGH: /* the hook leads straight into the next walls */
+        a = 0.5 * turn_some(p);
+        b = rrange(r, 0.0, 0.8);
+        c = rrange(r, 2.4, 4.0);
+        if (hard) p->carry = dmax(p->carry, fast);
+        grapple_gap(p, a, 14.0, b, c, dmax(t->len + 1.0, 4.4), 1.4 * t->width, p->need);
+        ground(p, 0);
+        side = start_side(p, 2);
+        w = wall_in(p, side, 0.5, 0.9);
+        w = wall_next(p, w, 0.5, 0.8);
+        walls_out(p, w);
+        break;
+    case WP_COUNT:
+        break;
+    }
+}
+
 /* ---- checking and committing ------------------------------------------------------------------------------- */
 
 static int slot_of(uint32_t id) { return (int)(id % PKG_MAX_PIECES); }
@@ -925,6 +1306,12 @@ static int body_hits(const Box* b, V3 feet, double radius, double height) {
     return 0;
 }
 
+/* Two pieces of a bent wall share the corner the route bends at; a wall further on does not */
+static int boxes_meet(const Draft* a, const Draft* b) {
+    const V3 gap = sub(b->in, a->out);
+    return dot(gap, gap) < 1e-4;
+}
+
 static int off_route(const Draft* d) { return d->optional || d->kind == PKG_ANCHOR; }
 
 static int phrase_fits(const PkgCourse* c, const Phrase* p) {
@@ -941,8 +1328,10 @@ static int phrase_fits(const PkgCourse* c, const Phrase* p) {
     for (int i = 0; i < p->n; ++i) {
         for (int k = 0; k < olds; ++k)
             if (boxes_touch(&p->d[i].box, &old[k], 0.25)) return 0;
-        for (int k = 0; k < i; ++k)
+        for (int k = 0; k < i; ++k) {
+            if (k == i - 1 && p->d[i].move == PKG_MOVE_WALL_ON && boxes_meet(&p->d[k], &p->d[i])) continue; /* one bent wall */
             if (boxes_touch(&p->d[i].box, &p->d[k].box, 0.25)) return 0;
+        }
     }
     /* Flight: nothing but the pieces it links may come near the planned line */
     const double radius = p->m->hull_radius + 0.30, height = p->m->hull_height + 0.2;
@@ -953,7 +1342,7 @@ static int phrase_fits(const PkgCourse* c, const Phrase* p) {
         for (int k = 0; k < olds; ++k)
             if (!(from < 0 && k == on_old) && body_hits(&old[k], p->path[i], radius, height)) return 0;
         for (int k = 0; k < p->n; ++k)
-            if (k != to && k != from && !(to < p->n && k == p->d[to].anchor) && body_hits(&p->d[k].box, p->path[i], radius, height)) return 0;
+            if (k != to && k != from && !(to < p->n && p->d[k].strip && p->d[to].strip) && !(k == to + 1 && k < p->n && p->d[k].move == PKG_MOVE_WALL_ON) && !(to < p->n && k == p->d[to].anchor) && body_hits(&p->d[k].box, p->path[i], radius, height)) return 0;
     }
     /* Sight: on reaching a piece, the spot to go to next is in view */
     int prev = -1;
@@ -1036,7 +1425,8 @@ static void begin_phrase(const PkgCourse* c, Phrase* p, int attempt) {
     p->m = &c->config.limits;
     p->t = tune_at(c->config.difficulty, c->distance);
     p->rng.s = c->config.seed ^ (UINT64_C(0xD1B54A32D192ED03) * ((uint64_t)c->section + 1)) ^
-               (UINT64_C(0xA24BAED4963EE407) * ((uint64_t)attempt + 1 + 64 * (uint64_t)c->config.difficulty));
+               (UINT64_C(0xA24BAED4963EE407) * ((uint64_t)attempt + 1 + 64 * (uint64_t)c->config.difficulty)) ^
+               (UINT64_C(0x8CB92BA72F3D8DD7) * (uint64_t)c->config.style);
     rng_next(&p->rng);
     p->ok = 1;
     p->hard = c->config.difficulty >= PKG_MEDIUM;
@@ -1058,21 +1448,26 @@ static void begin_phrase(const PkgCourse* c, Phrase* p, int attempt) {
     }
 }
 
-static PhraseId pick_phrase(const PkgCourse* c, Rng* r) {
-    int w[PH_COUNT], total = 0;
+static int first_grapple(PkgCourseStyle style) { return style == PKG_STYLE_WALLS ? (int)WP_G_KICK : (int)PH_G_GAP; }
+
+static int pick_phrase(const PkgCourse* c, Rng* r) {
+    const int walls = c->config.style == PKG_STYLE_WALLS, hooks = first_grapple(c->config.style);
+    const int count = walls ? (int)WP_COUNT : (int)PH_COUNT;
+    const signed char* weight = walls ? k_wall_weight[c->config.difficulty] : k_weight[c->config.difficulty];
+    int w[24], total = 0;
     /* A grapple phrase comes as soon as the charge for it is certain */
     const int grapple = c->config.course_type == PKG_COURSE_GRAPPLE && c->distance > 60.0 &&
                         c->charge >= need_now(&c->config) && c->since_grapple >= k_rest_sec[c->config.difficulty];
-    for (int i = 0; i < PH_COUNT; ++i) {
-        w[i] = (i >= PH_G_GAP) == grapple ? k_weight[c->config.difficulty][i] : 0;
-        if (i == (i >= PH_G_GAP ? c->recent[2] : c->recent[0])) w[i] = 0;
+    for (int i = 0; i < count; ++i) {
+        w[i] = (i >= hooks) == grapple ? weight[i] : 0;
+        if (i == (i >= hooks ? c->recent[2] : c->recent[0])) w[i] = 0;
         else if (i == c->recent[1]) w[i] = (w[i] + 1) / 3;
         total += w[i];
     }
     int at = rint_in(r, 0, total - 1);
-    for (int i = 0; i < PH_COUNT; ++i) {
+    for (int i = 0; i < count; ++i) {
         at -= w[i];
-        if (at < 0) return (PhraseId)i;
+        if (at < 0) return i;
     }
     return PH_REST;
 }
@@ -1090,26 +1485,29 @@ static void add_finish(PkgCourse* c) {
 
 static void add_phrase(PkgCourse* c) {
     static const int k_hard_run[PKG_DIFFICULTY_COUNT] = { 1, 1, 3, 5 }; /* phrases between breathers */
+    static const int k_wall_run[PKG_DIFFICULTY_COUNT] = { 2, 2, 4, 6 };
+    const int* hard_run = c->config.style == PKG_STYLE_WALLS ? k_wall_run : k_hard_run;
     if (c->config.length > 0.0f && c->distance >= (double)c->config.length - 14.0) {
         add_finish(c);
         return;
     }
     const int opening = c->distance < 25.0;
-    const int rest = opening || c->tension >= k_hard_run[c->config.difficulty];
+    const int rest = opening || c->tension >= hard_run[c->config.difficulty];
     Phrase p;
     for (int attempt = 0; attempt < TRIES; ++attempt) {
         begin_phrase(c, &p, attempt);
-        const PhraseId id = rest ? PH_REST : pick_phrase(c, &p.rng);
-        draft_phrase(&p, id, c->config.difficulty);
+        const int id = rest ? PH_REST : pick_phrase(c, &p.rng);
+        if (c->config.style == PKG_STYLE_WALLS) draft_walls(&p, (WallPhraseId)id);
+        else draft_phrase(&p, (PhraseId)id, c->config.difficulty);
         if (!phrase_fits(c, &p)) continue;
         /* The long phrases of the hard tiers must not carry a fixed course far past its length */
         if (p.hard && c->config.length > 0.0f && p.distance > (double)c->config.length + 30.0) continue;
         if (!rest) {
-            if (id >= PH_G_GAP) {
-                c->recent[2] = (int)id; /* the last grapple phrase */
+            if (id >= first_grapple(c->config.style)) {
+                c->recent[2] = id; /* the last grapple phrase */
             } else {
                 c->recent[1] = c->recent[0];
-                c->recent[0] = (int)id;
+                c->recent[0] = id;
             }
         }
         c->tension = rest ? 0 : c->tension + 1;
@@ -1118,7 +1516,7 @@ static void add_phrase(PkgCourse* c) {
     }
     /* Straight on always has room, because the route never doubles back */
     begin_phrase(c, &p, TRIES);
-    hop(&p, PKG_PLATFORM, 0.7 * p.t.jump, -0.5, 0, 0.0, p.t.rest_len, p.t.rest_width);
+    hop(&p, PKG_PLATFORM, 0.7 * p.t.jump, -0.5, 0, c->config.style == PKG_STYLE_MIXED ? 0.0 : -0.4 * p.heading, p.t.rest_len, p.t.rest_width);
     ground(&p, 0);
     commit(c, &p, 1);
     ++c->fallbacks;
@@ -1180,6 +1578,10 @@ const char* pkg_course_type_name(PkgCourseType type) {
     return type == PKG_COURSE_GRAPPLE ? "Grapple" : "Grapple-free";
 }
 
+const char* pkg_style_name(PkgCourseStyle style) {
+    return style == PKG_STYLE_WALLS ? "Walls" : "Mixed";
+}
+
 const char* pkg_difficulty_name(PkgDifficulty difficulty) {
     switch (difficulty) {
     case PKG_VERY_EASY: return "Very easy";
@@ -1214,7 +1616,7 @@ int pkg_init(PkgCourse* c, const PkgConfig* config) {
     memset(c, 0, sizeof(*c));
     if (!config || (int)config->difficulty < 0 || config->difficulty >= PKG_DIFFICULTY_COUNT ||
         !(config->length >= 0.0f && config->length <= 1.0e6f) || !limits_ok(&config->limits) ||
-        (int)config->course_type < 0 || config->course_type >= PKG_COURSE_TYPE_COUNT ||
+        (int)config->style < 0 || config->style >= PKG_STYLE_COUNT || (int)config->course_type < 0 || config->course_type >= PKG_COURSE_TYPE_COUNT ||
         (config->course_type == PKG_COURSE_GRAPPLE && !grapple_ok(&config->grapple))) {
         c->done = 1;
         return 0;

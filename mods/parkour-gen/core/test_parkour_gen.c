@@ -10,6 +10,7 @@ static int g_checks, g_fails;
 
 static PkgCourse g_a, g_b;
 static BotRun    g_run;
+static PkgCourseStyle g_style; /* the style config() asks for */
 
 static PkgConfig config(uint64_t seed, int difficulty, int type, float length) {
     PkgConfig c;
@@ -20,6 +21,7 @@ static PkgConfig config(uint64_t seed, int difficulty, int type, float length) {
     c.limits = pkg_titanfall2_limits();
     c.course_type = (PkgCourseType)type;
     c.grapple = pkg_titanfall2_grapple();
+    c.style = g_style;
     return c;
 }
 
@@ -79,20 +81,24 @@ static uint32_t course_hash(PkgCourse* c, const PkgConfig* cfg, float step, floa
 
 static void test_determinism(void) {
     /* Pinned: a change here means every saved seed and best time now belongs to another course */
-    static const uint32_t pinned[PKG_COURSE_TYPE_COUNT][PKG_DIFFICULTY_COUNT] = {
-        { 0x928632ABu, 0x7C630245u, 0xB0E00B21u, 0xBD82CF37u }, { 0xEAA3AEC7u, 0xCCD201C8u, 0x6BD7747Bu, 0x9C4D5DD7u }
+    static const uint32_t pinned[PKG_STYLE_COUNT][PKG_COURSE_TYPE_COUNT][PKG_DIFFICULTY_COUNT] = {
+        { { 0x928632ABu, 0x7C630245u, 0xB0E00B21u, 0xBD82CF37u }, { 0xEAA3AEC7u, 0xCCD201C8u, 0x6BD7747Bu, 0x9C4D5DD7u } },
+        { { 0xEF27AEB0u, 0xFC289AA3u, 0x93944E9Bu, 0x0EE89005u }, { 0x94327497u, 0xD70174DCu, 0x153EB95Eu, 0x4E5678C4u } },
     };
+    for (int style = 0; style < PKG_STYLE_COUNT; ++style)
     for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
         for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
+            g_style = (PkgCourseStyle)style;
             const PkgConfig cfg = config(12345, d, type, 0);
             const uint32_t h = course_hash(&g_a, &cfg, 3.7f, 3000.0f);
             CHECK(h == course_hash(&g_b, &cfg, 29.0f, 3000.0f), "same course however often it is advanced (%d/%d)", type, d);
-            CHECK(h == pinned[type][d], "%s %s: pinned course, got 0x%08Xu", pkg_course_type_name((PkgCourseType)type),
+            CHECK(h == pinned[style][type][d], "%s %s %s: pinned course, got 0x%08Xu", pkg_style_name(g_style), pkg_course_type_name((PkgCourseType)type),
                   pkg_difficulty_name((PkgDifficulty)d), h);
             const PkgConfig other = config(12346, d, type, 0);
             CHECK(h != course_hash(&g_b, &other, 29.0f, 3000.0f), "another seed is another course");
         }
     }
+    g_style = PKG_STYLE_MIXED;
     /* A faster recharge keeps the layout, a slower one spreads the grapples out */
     PkgConfig fast = config(7, PKG_EASY, PKG_COURSE_GRAPPLE, 0), slow = fast, base = fast;
     fast.grapple.recharge_sec = 0.0f;
@@ -135,6 +141,8 @@ static void check_course(uint64_t seed, int d, int type, float to) {
     float last_distance = 0.0f, last_yaw = 0.0f;
     int overlaps = 0, order = 0, turns = 0, voids = 0, window = 0, most = 0, bad = 0, progress = 0, targets = 0, tension = 0, worst = 0;
     uint32_t section = 0;
+    int pieces = 0, walls = 0, blocked = 0, wall_side = 0;
+    float wall_out[3] = { 0, 0, 0 };
     for (float at = 0.0f; at < to; at += 25.0f) {
         pkg_advance(&g_a, at);
         const int n = pkg_piece_count(&g_a);
@@ -152,6 +160,18 @@ static void check_course(uint64_t seed, int d, int type, float to) {
             if (route) {
                 if (fabsf(p->yaw - last_yaw) > 0.75f || fabsf(p->yaw) > 1.05f) ++turns;
                 last_yaw = p->yaw;
+                ++pieces;
+                walls += p->kind == PKG_WALL;
+                /* Without ground in between, a wall facing like the last one is only taken from lower down */
+                if (p->kind != PKG_WALL) wall_side = 0;
+                else {
+                    const float wx = cosf(p->yaw), wy = sinf(p->yaw), nx = p->center[0] - p->entry[0], ny = p->center[1] - p->entry[1];
+                    const int side = nx * wx + ny * wy > 0.0f ? 1 : -1;
+                    if (wall_side == side && !(p->move == PKG_MOVE_WALL_ON && (hypotf(p->entry[0] - wall_out[0], p->entry[1] - wall_out[1]) < 0.01f ||
+                                                                               p->entry[2] < wall_out[2] - 0.5f))) ++blocked;
+                    wall_side = side;
+                }
+                memcpy(wall_out, p->exit, sizeof(wall_out));
                 if (p->void_y > fminf(p->entry[2], p->exit[2]) - 5.0f || pkg_void_y(&g_a, p->entry) > p->entry[2] - 5.0f) ++voids;
                 if (fabsf(pkg_progress(&g_a, p->entry) - p->distance) > 0.2f) ++progress;
             }
@@ -171,6 +191,7 @@ static void check_course(uint64_t seed, int d, int type, float to) {
             for (int k = 0; k < i; ++k) {
                 pair.n = 1;
                 bot_world_add(&pair, pkg_piece_at(&g_a, k));
+                if (p->move == PKG_MOVE_WALL_ON && k == i - 1) continue; /* one wall, bent */
                 overlaps += overlap(&pair.b[0], &pair.b[1]);
             }
         }
@@ -180,15 +201,24 @@ static void check_course(uint64_t seed, int d, int type, float to) {
     CHECK(!turns, "turns stay readable and the course keeps gaining ground: %d", turns);
     CHECK(!voids && !progress, "void height below the route, progress matches it (%d, %d)", voids, progress);
     CHECK(!window && most < PKG_MAX_PIECES / 2, "the window covers the player and stays small (%d, most %d)", window, most);
+    if (g_style == PKG_STYLE_WALLS) {
+        CHECK(walls * 100 >= pieces * (type == PKG_COURSE_GRAPPLE ? 45 : 50), "seed %d tier %d type %d: %d of %d pieces are walls", (int)seed, d, type, walls, pieces);
+        CHECK(!blocked, "no wall is planned that the last one rules out: %d", blocked);
+    }
     CHECK(!targets, "every grapple move has its target, grapple-free has none: %d", targets);
-    CHECK(worst <= (d <= PKG_EASY ? 1 : d == PKG_MEDIUM ? 3 : 5), "a breather after at most %d phrases", worst);
+    CHECK(worst <= ((d <= PKG_EASY ? 1 : d == PKG_MEDIUM ? 3 : 5) + (g_style == PKG_STYLE_WALLS)), "a breather after at most %d phrases", worst);
     CHECK(g_a.fallbacks <= 1 + g_a.section / 200, "filler phrases stay rare: %u of %u", g_a.fallbacks, g_a.section);
 }
 
 static void test_shape(void) {
+    for (int style = 0; style < PKG_STYLE_COUNT; ++style)
     for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type)
         for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d)
-            for (uint64_t seed = 1; seed <= 12; ++seed) check_course(seed * 977, d, type, 3000.0f);
+            for (uint64_t seed = 1; seed <= 12; ++seed) {
+                g_style = (PkgCourseStyle)style;
+                check_course(seed * 977, d, type, 3000.0f);
+            }
+    g_style = PKG_STYLE_MIXED;
 }
 
 static void test_far_out(void) {
@@ -254,9 +284,11 @@ static void test_edges(void) {
 
 static void test_fixed_length(void) {
     static const float lengths[3] = { 150.0f, 400.0f, 1200.0f };
+    for (int style = 0; style < PKG_STYLE_COUNT; ++style)
     for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
         for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
             for (int l = 0; l < 3; ++l) {
+                g_style = (PkgCourseStyle)style;
                 const PkgConfig c = config(40 + (uint64_t)l, d, type, lengths[l]);
                 pkg_init(&g_a, &c);
                 for (float at = 0.0f; at < lengths[l] + 200.0f; at += 20.0f) pkg_advance(&g_a, at);
@@ -269,6 +301,7 @@ static void test_fixed_length(void) {
             }
         }
     }
+    g_style = PKG_STYLE_MIXED;
 }
 
 /* ---- playing it --------------------------------------------------------------------------------------------- */
@@ -322,6 +355,23 @@ static void clean_runs(PkgCourseType type) {
         printf("    %-12s %-9s %d/%d (%.1f s)\n", pkg_course_type_name(type), pkg_difficulty_name((PkgDifficulty)d), g.cleared, g.runs,
                (double)(clock() - t) / CLOCKS_PER_SEC);
     }
+}
+
+static void test_walls_free(void) {
+    g_style = PKG_STYLE_WALLS;
+    clean_runs(PKG_COURSE_GRAPPLE_FREE);
+    for (int d = PKG_MEDIUM; d <= PKG_HARD; ++d) play(PKG_COURSE_GRAPPLE_FREE, d, 2000, 1, 3000.0f, 0.0f, 0.0f, 0);
+    const Group n = play(PKG_COURSE_GRAPPLE_FREE, PKG_VERY_EASY, 3000, 6, 700.0f, 0.12f, 6.0f, 1);
+    printf("    newcomer (no slide, no double jump, +-120 ms, +-6 deg) on Very easy: %d/%d, %.0f m\n", n.cleared, n.runs, n.metres);
+    CHECK(n.metres > 400.0f, "a newcomer gets far on Very easy walls: %.0f m", n.metres);
+    g_style = PKG_STYLE_MIXED;
+}
+static void test_walls_grapple(void) {
+    g_style = PKG_STYLE_WALLS;
+    clean_runs(PKG_COURSE_GRAPPLE);
+    printf("    %d of %d grapple landings can be reached without the hook\n", g_jumpable, g_hooks);
+    CHECK(g_hooks > 50 && g_jumpable == 0, "grapple landings need the grapple: %d of %d do not", g_jumpable, g_hooks);
+    g_style = PKG_STYLE_MIXED;
 }
 
 static void test_beatable_free(void) {
@@ -410,6 +460,8 @@ static void tiers_differ(PkgCourseType type) {
 }
 static void test_tiers_free(void) { tiers_differ(PKG_COURSE_GRAPPLE_FREE); }
 static void test_tiers_grapple(void) { tiers_differ(PKG_COURSE_GRAPPLE); }
+static void test_tiers_walls_free(void) { g_style = PKG_STYLE_WALLS; tiers_differ(PKG_COURSE_GRAPPLE_FREE); g_style = PKG_STYLE_MIXED; }
+static void test_tiers_walls_grapple(void) { g_style = PKG_STYLE_WALLS; tiers_differ(PKG_COURSE_GRAPPLE); g_style = PKG_STYLE_MIXED; }
 
 static void test_play_with_rebase_and_finish(void) {
     qm_params_t prm;
@@ -437,10 +489,12 @@ int main(int argc, char** argv) {
         { "beatable without the grapple", test_beatable_free },    { "beatable with the grapple", test_beatable_grapple },
         { "grapple gaps forgive", test_grapple_forgives },
         { "tiers differ without the grapple", test_tiers_free },   { "tiers differ with the grapple", test_tiers_grapple },
+        { "walls without the grapple", test_walls_free },      { "walls with the grapple", test_walls_grapple },
+        { "walls: tiers without the grapple", test_tiers_walls_free }, { "walls: tiers with the grapple", test_tiers_walls_grapple },
     };
     const int quick = argc > 1 && strcmp(argv[1], "--no-bot") == 0;
     const char* only = argc > 1 && !quick ? argv[1] : NULL; /* part of a test's name, to run the slow ones side by side */
-    for (int i = 0; i < (quick ? 6 : 12); ++i) {
+    for (int i = 0; i < (quick ? 6 : (int)(sizeof(tests) / sizeof(tests[0]))); ++i) {
         if (only && !strstr(tests[i].name, only)) continue;
         const clock_t t = clock();
         printf("%s\n", tests[i].name);
