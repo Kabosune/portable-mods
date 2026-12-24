@@ -28,6 +28,9 @@
 #define MG_REHOOK      0.10f   /* Before a held button hooks again (s) */
 #define MG_LATCH_WAIT  1.5f    /* A latched hook gives up after this long with nothing in range (s) */
 #define MG_AUTO_HOP    0.45f   /* Automatic hooks wait this long after a jump off the cables (s) */
+#define MG_STEER_TURN  (50.0f * MG_DEG) /* hook_steer: the most one hook turns the flight, at full strength */
+#define MG_STEER_EASE  18.0f   /* How quickly (1/s): in and out again within about 0.3 s */
+#define MG_STEER_REST  (60.0f * MG_DEG) /* Allowance regained per second: two hooks at once or many in a row share it */
 #define MG_TAP_TIME    0.28f   /* MG_HOOKS_EITHER: shorter presses latch (s) */
 #define MG_PAY_OUT     16.0f   /* Crouch lets cable out (m/s) */
 #define MG_TAKE_IN     14.0f   /* Shortens a swing that would touch the ground (m/s) */
@@ -140,7 +143,7 @@ static const mg_setting_t k_settings[] = {
     MG_F(pass_width, "Passing distance", "m", MG_GROUP_CABLE, 0.0f, 12.0f, "Reeling flies past a hook this far from its wall. 0 pulls straight at it."),
     MG_F(search_width, "Search width", "deg", MG_GROUP_CABLE, 10.0f, 85.0f, "How far to its own side each hook looks at full aim assist."),
     MG_T(auto_release, "Let go when past", MG_GROUP_CABLE, "A cable you are reeling lets go once you have flown past its hook."),
-    MG_T(keep_hooking, "Hook again while held", MG_GROUP_CABLE, "A held button finds the next spot after the cable let go by itself."),
+    MG_T(rehook, "Re-hook while held", MG_GROUP_CABLE, "Off: one press, one hook. On: a held button hooks the next spot after a cable ended by itself."),
 
     MG_F(air_steering, "Air steering", "deg/s", MG_GROUP_BODY, 0.0f, 240.0f, "How fast flight turns toward the direction you hold. Costs no speed."),
     MG_F(air_push, "Air push", "m/s2", MG_GROUP_BODY, 0.0f, 40.0f, "How hard holding a direction pushes you in the air."),
@@ -157,7 +160,7 @@ typedef struct mg_preset { const char* name; const char* help; mg_params_t p; } 
 
 #define MG_FLOW_VALUES \
     46.0f, 44.0f, 42.0f, 34.0f, 7.0f, 5.0f, 0.9f, 0, 17.0f, 80.0f, 0.75f, MG_HOOKS_HOLD, 0, \
-    340.0f, 0.14f, 0.95f, 5.0f, 60.0f, 1, 1, \
+    340.0f, 0.14f, 0.95f, 5.0f, 60.0f, 1, 0, \
     80.0f, 11.0f, 0.05f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f
 
 static const mg_preset_t k_presets[MG_PRESET_COUNT] = {
@@ -168,7 +171,7 @@ static const mg_preset_t k_presets[MG_PRESET_COUNT] = {
       40.0f, 7.0f, 0.07f, 8.0f, 8.5f, 8.0f, 0.35f, 9.0f, 0.2f}},
     {"Storm", "Long cables, a violent winch and plenty of gas.",
      {78.0f, 78.0f, 70.0f, 60.0f, 12.0f, 7.0f, 1.5f, 0, 20.0f, 120.0f, 0.85f, MG_HOOKS_HOLD, 0,
-      600.0f, 0.12f, 0.97f, 6.5f, 60.0f, 1, 1,
+      600.0f, 0.12f, 0.97f, 6.5f, 60.0f, 1, 0,
       110.0f, 16.0f, 0.04f, 11.0f, 11.0f, 14.0f, 0.95f, 6.0f, 0.3f}},
     {"Custom", "Your own values.", {MG_FLOW_VALUES}},
 };
@@ -359,6 +362,14 @@ static void mg_let_go(mg_hook_t* h, mg_release_t why, float wait) {
     h->aim_valid = 0;
 }
 
+/* A cable that ended without the player. One press is one hook, so the button has to be pressed anew, unless `rehook`. */
+static void mg_end_cable(const mg_params_t* p, mg_state_t* s, mg_hook_t* h, mg_release_t why) {
+    mg_let_go(h, why, MG_REHOOK);
+    if (p->rehook) return;
+    h->wants = h->latched = 0;
+    s->both_on = 0; /* The next press of the shared button adds this one again instead of taking the other in */
+}
+
 /* Each hook has its own button and shares the one for both. Held, a hook stays out while either button is down.
    Latched, the shared button adds what is missing, and the next press takes both back in, also when one side never
    found anything: no hook is left behind. */
@@ -417,16 +428,17 @@ static void mg_fire(const mg_input_t* in, const mg_params_t* p, mg_state_t* s, i
         if (!h->missed) h->events |= MG_HOOK_MISSED;
         h->missed = 1;
         h->wait = MG_AIM_PERIOD;
-        /* A tap into nothing is over; a latched hook between two anchors may look for the next a little longer */
-        if (p->hook_mode != MG_HOOKS_HOLD && h->latched && (!p->keep_hooking || h->time > MG_LATCH_WAIT)) h->wants = 0;
+        /* A held button waits for something to hook, a tap into nothing is over. With rehook a latched hook between two
+           anchors looks for the next a little longer */
+        if (p->hook_mode != MG_HOOKS_HOLD &&
+            (p->rehook ? h->latched && h->time > MG_LATCH_WAIT : !in->hook_held[side] && !in->both_held)) h->wants = 0;
     }
 }
 
 /* Is the cable still free, and is the hook still in something? */
-static void mg_check_cable(const mg_input_t* in, mg_state_t* s, mg_hook_t* h, const float body[3], float h_sec) {
+static void mg_check_cable(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, mg_hook_t* h, const float body[3], float h_sec) {
     float dir[3], d;
     mg_ray_hit_t hit;
-    (void)s;
     h->check -= h_sec;
     if (h->check > 0.0f) return;
     h->check += MG_CHECK_TIME;
@@ -434,10 +446,10 @@ static void mg_check_cable(const mg_input_t* in, mg_state_t* s, mg_hook_t* h, co
     if (d < 0.8f) return;
     if (!mg_ray(in, body, dir, d + 0.7f, &hit)) {
         h->blocked += MG_CHECK_TIME;
-        if (h->blocked > MG_GRACE) mg_let_go(h, MG_RELEASE_GONE, MG_REHOOK);
+        if (h->blocked > MG_GRACE) mg_end_cable(p, s, h, MG_RELEASE_GONE);
     } else if (hit.distance_m < d - 0.7f) {
         h->blocked += MG_CHECK_TIME;
-        if (h->blocked > MG_GRACE) mg_let_go(h, MG_RELEASE_BLOCKED, MG_REHOOK);
+        if (h->blocked > MG_GRACE) mg_end_cable(p, s, h, MG_RELEASE_BLOCKED);
     } else {
         h->blocked = 0.0f;
     }
@@ -464,7 +476,7 @@ static int mg_auto_likes(const mg_state_t* s, int side, const float body[3]) {
 /* What automatic flight needs of the settings, whatever the preset leaves to the player */
 static void mg_auto_params(mg_params_t* p) {
     p->hook_mode = MG_HOOKS_HOLD;
-    p->auto_reel = p->auto_release = p->keep_hooking = 1;
+    p->auto_reel = p->auto_release = p->rehook = 1;
     p->aim_assist = fmaxf(p->aim_assist, 0.75f);
     p->search_width = fmaxf(p->search_width, 55.0f);
     p->pass_width = fmaxf(p->pass_width, 4.0f);
@@ -638,8 +650,51 @@ static void mg_step_hooks(const mg_params_t* p, const mg_input_t* in, mg_state_t
                 s->gas = fminf(p->gas_tank, s->gas + MG_CATCH_GAS);
             }
         }
-        if (h->phase == MG_HOOK_ATTACHED) mg_check_cable(in, s, h, body, h_sec);
+        if (h->phase == MG_HOOK_ATTACHED) mg_check_cable(p, in, s, h, body, h_sec);
     }
+}
+
+/* hook_steer: a hook that catches bends the flight toward where the camera looks, or halfway between that and the stick.
+   It only turns: the speed stays what it was. The turn is a share of the way there, never more than MG_STEER_TURN. */
+static void mg_steer_momentum(const mg_input_t* in, mg_state_t* s, float h_sec) {
+    float body[3], dir[3], turn;
+    int i;
+    s->steer_used = fmaxf(0.0f, s->steer_used - MG_STEER_REST * h_sec);
+    if (in->hook_steer <= 0.0f || (s->hook[0].phase != MG_HOOK_ATTACHED && s->hook[1].phase != MG_HOOK_ATTACHED)) {
+        s->steer_left = s->steer_rate = 0.0f;
+        return;
+    }
+    mg_body(s, body);
+    for (i = 0; i < 2; ++i) {
+        const mg_hook_t* h = &s->hook[i];
+        float goal[3], wish[3], amount, size, angle, pull, behind;
+        mg_ray_hit_t hit;
+        if (h->phase != MG_HOOK_ATTACHED || h->time > 0.0f) continue; /* Only at the catch */
+        s->steer_left = 0.0f; /* The newest hook decides; a turn that is under way flows into it */
+        if (s->speed < 3.0f) continue;
+        mg_wish(in, wish, &amount);
+        mg_look(in->cam_yaw_rad, in->cam_pitch_rad, goal);
+        mg_set(goal, goal[0] * (1.0f - 0.5f * amount), goal[1] * (1.0f - 0.5f * amount), goal[2] * (1.0f - 0.5f * amount));
+        mg_add(goal, wish, 0.5f * amount);
+        size = mg_unit(goal); /* Small when look and stick disagree: then there is no clear way to go */
+        behind = acosf(mg_clamp(mg_dot(goal, s->vel) / s->speed, -1.0f, 1.0f)); /* No way round to there */
+        /* Never into a wall or the ground, nor away from the cable that just caught */
+        if (mg_ray(in, body, goal, 0.8f * s->speed + 2.0f, &hit)) mg_add(goal, hit.normal, -mg_dot(goal, hit.normal));
+        mg_toward(body, h->anchor, dir);
+        pull = mg_dot(goal, dir);
+        if (pull < 0.0f) mg_add(goal, dir, -pull);
+        if (mg_unit(goal) < 0.2f) continue;
+        angle = acosf(mg_clamp(mg_dot(goal, s->vel) / s->speed, -1.0f, 1.0f));
+        angle = fminf(angle, MG_STEER_TURN) * (1.0f - mg_smooth(120.0f * MG_DEG, 170.0f * MG_DEG, behind));
+        s->steer_left = fminf(in->hook_steer * angle * mg_smooth(0.1f, 0.6f, size), MG_STEER_TURN - s->steer_used);
+        mg_copy(s->steer_dir, goal);
+    }
+    if (s->on_ground) return;
+    s->steer_rate += (s->steer_left * MG_STEER_EASE - 2.0f * s->steer_rate) * MG_STEER_EASE * h_sec;
+    turn = mg_clamp(s->steer_rate * h_sec, 0.0f, fminf(s->steer_left, MG_STEER_TURN - s->steer_used));
+    s->steer_left -= turn;
+    s->steer_used += turn;
+    mg_turn(s->vel, s->steer_dir, turn);
 }
 
 /* ---- Cables and speed -------------------------------------------------------------------- */
@@ -669,7 +724,7 @@ static void mg_drop_opposed(const mg_params_t* p, const mg_input_t* in, mg_state
     if (amount < 0.2f) mg_look(in->cam_yaw_rad, 0.0f, heading);
     a = mg_dot(to[0], heading);
     b = mg_dot(to[1], heading);
-    if (fminf(a, b) < -0.2f) mg_let_go(&s->hook[a < b ? 0 : 1], MG_RELEASE_PASSED, p->keep_hooking ? MG_REHOOK : MG_FAR);
+    if (fminf(a, b) < -0.2f) mg_end_cable(p, s, &s->hook[a < b ? 0 : 1], MG_RELEASE_PASSED);
 }
 
 /* Winch: one push toward both hooks together, so two cables pull along the line between them and
@@ -694,7 +749,7 @@ static void mg_winch(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, 
         if (p->auto_release && h->ahead && along < 0.0f) h->passed = 1;
         if (h->passed) {
             if (along > 0.2f) h->passed = 0;
-            else if (along < -0.3f) mg_let_go(h, MG_RELEASE_PASSED, p->keep_hooking ? MG_REHOOK : MG_FAR);
+            else if (along < -0.3f) mg_end_cable(p, s, h, MG_RELEASE_PASSED);
             continue; /* The winch slips: flying past a hook never brakes */
         }
         mg_copy(goal, h->anchor);
@@ -1134,6 +1189,7 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
     in.wish_right = isfinite(in.wish_right) ? mg_clamp(in.wish_right, -1.0f, 1.0f) : 0.0f;
     if (!isfinite(in.cam_yaw_rad)) in.cam_yaw_rad = 0.0f;
     in.cam_pitch_rad = isfinite(in.cam_pitch_rad) ? mg_clamp(in.cam_pitch_rad, -1.55f, 1.55f) : 0.0f;
+    in.hook_steer = isfinite(in.hook_steer) ? mg_clamp(in.hook_steer, 0.0f, 1.0f) : 0.0f;
     mg_copy(from, s.pos);
     s.gas = isfinite(s.gas) ? mg_clamp(s.gas, 0.0f, p.gas_tank) : p.gas_tank;
     s.speed = mg_len(s.vel);
@@ -1195,6 +1251,7 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
         } else {
             mg_step_hooks(&p, &in, &s, h_sec);
         }
+        mg_steer_momentum(&in, &s, h_sec);
         mg_try_jump(&p, &in, &s);
         mg_gas(&p, &in, &s, acc, h_sec, k == 0);
         mg_body(&s, body);
