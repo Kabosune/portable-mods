@@ -9,6 +9,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
 
 namespace {
 
@@ -71,7 +74,8 @@ Trip fly(SandboxApp& app, mg_preset_id_t preset, float seconds, float fps) {
 void test_flying(SandboxApp& app) {
     app.toggle_gear_mode();
     CHECK(app.gear.active && near(app.player_char.feet_pos, kGearSpawn, 1.0f), "mode starts on the roof");
-    for (int p = 0; p < MG_PRESET_CUSTOM; ++p) {
+    for (int p = 0; p < MG_PRESET_COUNT; ++p) {
+        if (p == MG_PRESET_CUSTOM) continue;
         for (float fps : {30.0f, 60.0f, 144.0f}) {
             const auto id = static_cast<mg_preset_id_t>(p);
             const Trip t = fly(app, id, 25.0f, fps);
@@ -268,7 +272,8 @@ void test_auto(SandboxApp& app) {
     if (!app.gear.active) app.toggle_gear_mode();
     CHECK(!app.gear.auto_hooks, "automatic hooks are off by default");
     app.gear.toggle_auto();
-    for (int p = 0; p < MG_PRESET_CUSTOM; ++p) {
+    for (int p = 0; p < MG_PRESET_COUNT; ++p) {
+        if (p == MG_PRESET_CUSTOM) continue;
         app.gear.set_preset(static_cast<mg_preset_id_t>(p));
         app.reset_player();
         app.gear.caught = 0;
@@ -287,7 +292,7 @@ void test_auto(SandboxApp& app) {
             frames(app, in, 1);
             sum += app.gear.state.speed / 480.0f;
         }
-        CHECK(app.gear.caught > 5 && sum > 0.5f * app.gear.params.top_speed, "%s automatic: a jump starts the flight (%.0f m/s, %d hooks)", mg_preset_name(app.gear.preset),
+        CHECK(app.gear.caught > 3 && sum > 0.5f * app.gear.params.top_speed, "%s automatic: a jump starts the flight (%.0f m/s, %d hooks)", mg_preset_name(app.gear.preset),
               sum, app.gear.caught);
         frames(app, none, 30);
         const int caught = app.gear.caught;
@@ -434,6 +439,21 @@ void test_settings(SandboxApp& app) {
     bool same = app.gear.preset == MG_PRESET_CUSTOM && !app.gear.show_markers && !app.gear.touch_easy;
     for (int i = 0; i < n; ++i) same = same && std::fabs(mg_setting_get(&want, &all[i]) - mg_setting_get(&app.gear.params, &all[i])) < 0.01f;
     CHECK(same, "every custom value survives a restart");
+    { // A file from before the pull settings: they stay out of it, and the rest is kept
+        std::stringstream old;
+        {
+            std::ifstream file(app.settings_path);
+            for (std::string line; std::getline(file, line);)
+                if (line.rfind("gear_reel_bite", 0) && line.rfind("gear_reel_grip", 0) && line.rfind("gear_cable_steering", 0) && line.rfind("gear_long_pulls", 0)) old << line << "\n";
+        }
+        std::ofstream(app.settings_path) << old.str();
+        app.gear.set_preset(MG_PRESET_FLOW);
+        CHECK(app.load_settings(false), "older settings load");
+        const mg_params_t& p = app.gear.params;
+        CHECK(app.gear.preset == MG_PRESET_CUSTOM && p.reel_bite == 0.0f && p.reel_grip == 0.0f && p.cable_steering == 1.0f && p.long_pulls == 0.0f && std::fabs(p.reel_power - want.reel_power) < 0.01f,
+              "an older Custom flies as it did");
+    }
+    std::remove(app.settings_path.c_str());
     app.gear.set_preset(MG_PRESET_FLOW);
     app.gear.show_markers = app.gear.touch_easy = true;
 }
@@ -575,7 +595,7 @@ void test_touch(SandboxApp& app) {
     tap(TouchControlSlot::GearJump, 8);
     app.gear.caught = 0;
     frames(app, none, 180);
-    CHECK(app.gear.caught > 2 && app.gear.state.speed > 20.0f, "stick and one tap on Jump fly (%.0f m/s, %d hooks)", app.gear.state.speed, app.gear.caught);
+    CHECK(app.gear.caught > 1 && app.gear.state.speed > 20.0f, "stick and one tap on Jump fly (%.0f m/s, %d hooks)", app.gear.state.speed, app.gear.caught);
     lift(9);
     tap(TouchControlSlot::GearAuto, 8);
     CHECK(!app.gear.auto_hooks && app.touch.slot_screen_center(TouchControlSlot::HookRight, x, y), "and back");

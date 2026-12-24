@@ -4350,8 +4350,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SameLine();
             draw_help_marker("Each hook that catches bends your flight toward where you look and steer. It turns your speed and never adds any. Works with every preset. 0 is off.");
             if (ImGui::BeginCombo("Preset##gear", mg_preset_name(gear.preset))) {
-                for (int i = 0; i < MG_PRESET_COUNT; ++i) {
-                    const auto id = static_cast<mg_preset_id_t>(i);
+                for (const mg_preset_id_t id : {MG_PRESET_FLOW, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM, MG_PRESET_CUSTOM}) {
                     if (ImGui::Selectable(mg_preset_name(id), gear.preset == id)) gear.set_preset(id);
                 }
                 ImGui::EndCombo();
