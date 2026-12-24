@@ -4017,9 +4017,9 @@ static void test_pogo_action_integration(const sb::GymMap& gym, sb::PhysicsWorld
     for (int i = 0; i < 120; ++i) pogo.step(physics, idle, dt);
     CHECK(pogo.on_floor, "Pogo Action lands again");
 
-    // Airborne attack next to a lantern pogos (damageable hit fires twice in Prototype)
+    // An airborne attack strikes downwards: over a lantern one press gives one bounce
     const sb::PogoPost lantern = pogo.posts[7];
-    physics.teleport_player(lantern.center - sb::Vec3{0.0f, 0.0f, 1.0f}); // hitbox top is 1.5 m above the feet
+    physics.teleport_player(lantern.center + sb::Vec3{0.0f, 0.0f, 1.2f});
     pogo.feet     = physics.query_character_state().feet_pos;
     pogo.on_floor = false;
     pogo.state.vel[1] = -6.0f;
@@ -4027,7 +4027,7 @@ static void test_pogo_action_integration(const sb::GymMap& gym, sb::PhysicsWorld
     attack.held = PA_BTN_ATTACK;
     const int before = pogo.pogo_total;
     for (int i = 0; i < 4; ++i) pogo.step(physics, attack, dt);
-    CHECK(pogo.pogo_total - before >= 2 && pogo.state.vel[1] > 15.0f, "Pogo Action airborne attack on a lantern pogos upward");
+    CHECK(pogo.pogo_total - before == 1 && pogo.state.vel[1] > 15.0f, "Pogo Action airborne attack on a lantern pogos upward");
 
     // Camera stays finite and behind the character
     sb::Vec3 eye{}, r{}, u{}, f{};

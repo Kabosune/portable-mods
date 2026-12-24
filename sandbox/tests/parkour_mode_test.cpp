@@ -872,6 +872,24 @@ void test_apex_zone(SandboxApp& a) {
     a.teleport(TeleportId::HubSpawn);
 }
 
+// Parkour steps the player itself: its moves must be heard, and nothing may drone on behind the menu
+void test_sounds(SandboxApp& a) {
+    const MovementAudio& s = a.movement.audio;
+    begin(a, with_grapple(), "3");
+    const int jumps = s.play_count(MoveSound::Jump), lands = s.play_count(MoveSound::Land);
+    a.step_frame(drive(0, 0, true), kDt);
+    run(a, drive(0), 1.2f);
+    CHECK(s.play_count(MoveSound::Jump) == jumps + 1 && s.play_count(MoveSound::Land) > lands, "a jump and its landing are heard");
+    run(a, drive(1), 0.25f);
+    run(a, drive(1, 0, false, true), 0.1f);
+    CHECK(a.qm_state.sliding && s.loop_level(MoveLoop::Slide) > 0.0f, "a slide is heard");
+    a.ui_open = true;
+    a.step_frame(drive(0), kDt);
+    CHECK(s.loop_level(MoveLoop::Slide) == 0.0f, "and stops with the menu");
+    a.leave_parkour();
+    a.ui_open = false;
+}
+
 // Climbs: height counts, the void comes along, a finish at a set height, and kilometres up nothing shakes loose
 void test_climb(SandboxApp& a) {
     ParkourMode& pk = a.parkour;
@@ -967,6 +985,7 @@ int main() {
     test_settings(app);
     test_sandbox_cooldown_is_separate(app);
     test_apex_zone(app);
+    test_sounds(app);
     test_collision(app);
     test_touch(app);
     test_controller(app);

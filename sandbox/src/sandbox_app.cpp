@@ -165,6 +165,7 @@ void SandboxApp::shutdown() {
 void SandboxApp::set_movement_muted(bool muted) {
     movement.audio.set_muted(muted);
     rope.fx.sound.set_muted(muted);
+    gear.fx.sound.set_muted(muted);
 }
 
 void SandboxApp::reset_apex_subsystems() {
