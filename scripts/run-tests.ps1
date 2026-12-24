@@ -145,6 +145,18 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\rope-swing\anim')
     },
     @{
+        Name    = 'test_gear_anim'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\swing_poses.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\sp_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\courier\courier.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\anim\gear_anim.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\anim\test_gear_anim.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\anim')
+    },
+    @{
         Name    = 'test_weighty_aim'
         Sources = @(
             (Join-Path $RepoRoot 'mods\weighty-aim\core\weighty_aim.c'),

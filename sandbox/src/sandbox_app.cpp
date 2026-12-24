@@ -23,6 +23,7 @@ void SDLCALL SandboxApp::weapon_audio_callback(void* userdata, SDL_AudioStream* 
     pcm.resize(static_cast<size_t>(frames) * WeaponAudioSynth::kChannels);
     app->weapon_audio.render_stereo(pcm.data(), frames);
     app->rope.fx.sound.mix(pcm.data(), frames, WeaponAudioSynth::kSampleRate);
+    app->gear.fx.sound.mix(pcm.data(), frames, WeaponAudioSynth::kSampleRate);
     SDL_PutAudioStreamData(stream, pcm.data(), frames * WeaponAudioSynth::kChannels * static_cast<int>(sizeof(float)));
 }
 
@@ -1086,6 +1087,11 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gear_params     = gear.params;
     s.gear_markers    = gear.show_markers;
     s.gear_touch_easy = gear.touch_easy;
+    s.gear_anim       = static_cast<int>(gear.style);
+    s.gear_fx_camera  = gear.fx.camera_strength;
+    s.gear_fx_wind    = gear.fx.wind_lines;
+    s.gear_fx_smoke   = gear.fx.show_smoke;
+    s.gear_fx_volume  = gear.fx.sound.volume();
     s.physics_tick_hz = physics_tick_hz;
     s.fa_preset       = static_cast<int>(fa_bank.cfg.preset);
     s.fa_force_original_aim = fa_force_original_aim;
@@ -1327,6 +1333,11 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gear.params       = s.gear_params;
     gear.show_markers = s.gear_markers;
     gear.touch_easy   = s.gear_touch_easy;
+    gear.style              = static_cast<ga_style_t>(std::clamp(s.gear_anim, 0, 2));
+    gear.fx.camera_strength = s.gear_fx_camera;
+    gear.fx.wind_lines      = s.gear_fx_wind;
+    gear.fx.show_smoke      = s.gear_fx_smoke;
+    gear.fx.sound.set_volume(s.gear_fx_volume);
     gear.set_preset(static_cast<mg_preset_id_t>(std::clamp(s.gear_preset, 0, MG_PRESET_COUNT - 1)));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
     fa_profile_apply_preset(&fa_bank, static_cast<fa_preset_t>(std::clamp(s.fa_preset, 0, FA_PRESET_COUNT - 1)));

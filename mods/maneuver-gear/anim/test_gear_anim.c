@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: MIT
+/* test_gear_anim.c - Flies the scripted players of ../core/flight.h and looks at the body. --report prints the measurements. */
+#include "gear_anim.h"
+#define FL_PILOT_ONLY
+#include "../core/flight.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+static int checks, failed, report;
+#define CHECK(ok, ...) do { checks++; if (!(ok)) { failed++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static fl_world_t world;
+
+static float gap(const float a[3], const float b[3]) { return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
+
+typedef struct seen { unsigned modes; float seconds[GA_MODES], snap, far, hip_off, deep, buried, point, forward; int finite, changed, flips; ga_mode_t snap_mode; } seen_t;
+
+static float depth(const float p[3], float r) {
+    float deep = 0.0f;
+    for (int i = 0; i < world.count; i++) {
+        float in = 1e9f;
+        for (int k = 0; k < 3; k++) in = fminf(in, world.box[i].half[k] + r - fabsf(p[k] - world.box[i].center[k]));
+        deep = fmaxf(deep, in);
+    }
+    return deep;
+}
+
+static void fly(int preset, int pilot_style, ga_style_t style, float fps, float seconds, seen_t* n) {
+    mg_params_t p;
+    mg_state_t s, before;
+    mg_input_t in;
+    fl_pilot_t pilot = { 0 };
+    static ga_state_t a;
+    ga_near_t around;
+    float was[SP_JOINTS][3];
+    const float dt = 1.0f / fps;
+    mg_params_defaults((mg_preset_id_t)preset, &p);
+    memset(&in, 0, sizeof in);
+    mg_state_init(&s);
+    s.pos[1] = PT_START_Y + 8.0f;
+    s.pos[2] = PT_START_Z + 0.05f;
+    in.raycast = fl_ray;
+    in.raycast_ctx = &world;
+    in.on_ground = -1;
+    pilot.style = (fl_style_t)pilot_style;
+    ga_init(&a, 7u + (uint32_t)pilot_style);
+    for (int f = 0; f < (int)(seconds * fps); f++) {
+        memcpy(in.pos, s.pos, sizeof in.pos);
+        memcpy(in.vel, s.vel, sizeof in.vel);
+        in.dt_sec = dt;
+        fl_steer(&pilot, &p, &s, dt, &in);
+        in.crouch_held = pilot_style == FL_SWING && f % (int)(9 * fps) > (int)(7 * fps);
+        if (in.crouch_held) in.hook_held[0] = in.hook_held[1] = 0;
+        mg_step(&p, &in, &s, &s);
+        in.cam_yaw_rad += s.camera_yaw_delta_rad;
+        before = s;
+        ga_look_around(fl_ray, &world, &s, &around);
+        ga_step(style, &p, &s, &around, in.cam_yaw_rad, dt, &a);
+        n->changed += memcmp(&before, &s, sizeof s) != 0;
+        n->modes |= 1u << a.mode;
+        n->seconds[a.mode] += dt;
+        n->flips += a.mode == GA_FLIP && a.mode_time == 0.0f;
+        const float middle[3] = { s.pos[0], s.pos[1], s.pos[2] + 0.95f };
+        for (int j = 0; j < SP_JOINTS; j++) {
+            float local[3];
+            for (int k = 0; k < 3; k++) {
+                n->finite &= isfinite(a.body.pos[j][k]);
+                local[k] = a.body.pos[j][k] - a.body.pos[SP_HIPS][k];
+            }
+            n->far = fmaxf(n->far, gap(a.body.pos[j], middle));
+            if (f > 1) {
+                const float v = gap(local, was[j]) / dt;
+                if (v > 34.0f && report) printf("  %.2f s %s in %s %.2f s clip %d: %.0f m/s, hold %.2f point %.2f L%d R%d\n", f * dt, sp_joint_name(j), ga_mode_name(a.mode), a.mode_time, a.clip, v, a.hold[j > SP_HEAD && (j & 1) == 0], a.point[j > SP_HEAD && (j & 1) == 0], s.hook[0].phase, s.hook[1].phase);
+                if (v > n->snap) { n->snap = v; n->snap_mode = a.mode; }
+            }
+            memcpy(was[j], local, sizeof local);
+        }
+        if (a.mode == GA_REEL && a.mode_time > 0.4f && s.speed > 30.0f && s.vel[2] > -0.2f * s.speed) { /* Chest first, but never upside down */
+            float to[3], way = 0.0f;
+            for (int k = 0; k < 3; k++) to[k] = a.body.pos[SP_NECK][k] - a.body.pos[SP_HIPS][k];
+            for (int k = 0; k < 3; k++) way += to[k] * s.vel[k] / s.speed;
+            n->forward = fminf(n->forward, fminf(way + 0.15f, to[2] + 0.1f));
+        }
+        const float deep = fmaxf(depth(a.body.pos[SP_HEAD], 0.10f), depth(a.body.pos[SP_CHEST], 0.10f));
+        n->deep = fmaxf(n->deep, deep);
+        n->buried += deep > 0.12f ? dt : 0.0f;
+        for (int k = 0; k < 2; k++) {
+            n->hip_off = fmaxf(n->hip_off, gap(a.hip[k], a.body.pos[SP_HIPS]));
+            if (s.hook[k].phase == MG_HOOK_FLYING && s.hook[k].time > 0.12f && a.mode != GA_FLIP) {
+                float d[3], t[3], l = gap(s.hook[k].anchor, a.body.pos[SP_CHEST]), dots = 0;
+                for (int i = 0; i < 3; i++) {
+                    t[i] = (s.hook[k].anchor[i] - a.body.pos[SP_CHEST][i]) / l;
+                    d[i] = a.body.palm[k][i] - a.body.pos[SP_CHEST][i];
+                    dots += t[i] * d[i];
+                }
+                n->point = fminf(n->point, dots);
+            }
+        }
+    }
+}
+
+int main(int argc, char** argv) {
+    static const float rates[] = { 30.0f, 60.0f, 144.0f };
+    seen_t all;
+    report = argc > 1 && !strcmp(argv[1], "--report");
+    world.count = pt_build(world.box);
+    memset(&all, 0, sizeof all);
+    all.finite = 1;
+    all.point = 9.0f;
+    for (int style = GA_STYLE_CALM; style <= GA_STYLE_FULL; style++) for (int preset = 0; preset < MG_PRESET_CUSTOM; preset++) for (int pilot = 0; pilot < FL_STYLES; pilot++) {
+        seen_t n;
+        memset(&n, 0, sizeof n);
+        n.finite = 1;
+        n.forward = 9.0f;
+        n.point = 9.0f;
+        fly(preset, pilot, (ga_style_t)style, rates[(pilot + preset) % 3], 30.0f, &n);
+        CHECK(n.finite && !n.changed, "style %d preset %d pilot %d: finite %d, movement changed %d", style, preset, pilot, n.finite, n.changed);
+        CHECK(n.snap < 34.0f, "style %d preset %d pilot %d: a joint moved %.1f m/s in %s", style, preset, pilot, n.snap, ga_mode_name(n.snap_mode));
+        CHECK(n.far < 2.2f, "style %d preset %d pilot %d: a joint %.2f m from the body", style, preset, pilot, n.far);
+        CHECK(n.forward > 0.0f, "style %d preset %d pilot %d: reels in feet first (%.2f)", style, preset, pilot, n.forward);
+        CHECK(n.hip_off < 0.35f, "the cable starts %.2f m from the hips", n.hip_off);
+        CHECK(n.deep < 0.45f && n.buried < 0.15f, "style %d preset %d pilot %d: head or chest %.2f m inside a wall, %.2f s in all", style, preset, pilot, n.deep, n.buried);
+        CHECK(style == GA_STYLE_FULL || !n.flips, "calm shows no flips");
+        if (report) printf("style %d preset %d pilot %d: snap %.1f (%s) far %.2f deep %.2f point %.2f flips %d\n", style, preset, pilot, n.snap, ga_mode_name(n.snap_mode), n.far, n.deep, n.point, n.flips);
+        all.modes |= n.modes;
+        all.flips += n.flips;
+        all.point = fminf(all.point, n.point);
+        for (int m = 0; m < GA_MODES; m++) all.seconds[m] += n.seconds[m];
+    }
+    if (report) for (int m = 0; m < GA_MODES; m++) printf("%-11s %6.1f s\n", ga_mode_name((ga_mode_t)m), all.seconds[m]);
+    CHECK(all.flips > 3, "%d flips", all.flips);
+    { /* These all come up in ordinary flights */
+        static const ga_mode_t often[] = { GA_FOOT, GA_CATCH, GA_REEL, GA_SWING, GA_GAS, GA_RISE, GA_FLOAT, GA_FALL, GA_LEGS_DOWN, GA_WALL_HIT, GA_WALL_RUN, GA_WALL_CLIMB };
+        for (int i = 0; i < (int)(sizeof often / sizeof *often); i++) CHECK(all.modes >> often[i] & 1u, "never shown: %s", ga_mode_name(often[i]));
+    }
+    { /* Dropped from low and from high, a wall kick, a jump */
+        mg_params_t p;
+        mg_params_defaults(MG_PRESET_FLOW, &p);
+        for (int high = 0; high < 2; high++) {
+            mg_state_t s;
+            mg_input_t in;
+            ga_state_t a;
+            ga_near_t around;
+            unsigned shown = 0;
+            float lowest = 9.0f;
+            memset(&in, 0, sizeof in);
+            mg_state_init(&s);
+            ga_init(&a, 1);
+            s.pos[0] = 24.0f;
+            s.pos[2] = high ? 14.0f : 4.0f;
+            while (fl_inside(&world, s.pos)) s.pos[0] += 1.0f;
+            in.raycast = fl_ray;
+            in.raycast_ctx = &world;
+            in.on_ground = -1;
+            in.dt_sec = 1.0f / 60.0f;
+            for (int f = 0; f < 240; f++) {
+                memcpy(in.pos, s.pos, sizeof in.pos);
+                memcpy(in.vel, s.vel, sizeof in.vel);
+                in.jump_pressed = f == 200;
+                mg_step(&p, &in, &s, &s);
+                if (f == 225) { s.events |= MG_EVENT_WALL_KICK; s.wall_normal[0] = 1.0f; }
+                ga_look_around(fl_ray, &world, &s, &around);
+                ga_step(GA_STYLE_FULL, &p, &s, &around, 0.0f, in.dt_sec, &a);
+                shown |= 1u << a.mode;
+                if (s.on_ground) for (int j = 0; j < SP_JOINTS; j++) lowest = fminf(lowest, a.body.pos[j][2] - s.pos[2]);
+            }
+            CHECK((shown >> GA_LAND & 1u) && (shown >> GA_LEAP & 1u) && (shown >> GA_WALL_KICK & 1u), "drop %d: landing, jump and wall kick are shown (%x)", high, shown);
+            CHECK(lowest > -0.05f, "drop %d: a joint %.2f m under the floor", high, -lowest);
+        }
+    }
+    CHECK(all.point > 0.1f, "the arm that fires points at the wall (%.2f m)", all.point);
+    { /* Left and right, one at a time, and the odd inputs */
+        mg_params_t p;
+        mg_state_t s;
+        ga_state_t a, copy;
+        courier_part_t part[GA_PARTS];
+        mg_params_defaults(MG_PRESET_FLOW, &p);
+        for (int side = 0; side < 2; side++) {
+            mg_state_init(&s);
+            ga_init(&a, 3);
+            s.phase = MG_CABLE;
+            s.pos[2] = 30.0f;
+            s.vel[1] = 15.0f;
+            s.ground_gap = 30.0f;
+            s.hook[side].phase = MG_HOOK_FLYING;
+            s.hook[side].events = MG_HOOK_FIRED;
+            for (int f = 0; f < 20; f++) {
+                s.pos[1] += 0.25f;
+                s.hook[side].anchor[0] = side ? 20.0f : -20.0f;
+                s.hook[side].anchor[1] = s.pos[1] + 20.0f;
+                s.hook[side].anchor[2] = 40.0f;
+                ga_step(GA_STYLE_FULL, &p, &s, NULL, 0.0f, 1.0f / 60.0f, &a);
+                s.hook[side].events = 0;
+            }
+            const float mine = (a.body.palm[side][0] - s.pos[0]) * (side ? 1.0f : -1.0f), up = a.body.palm[side][2] - a.body.palm[!side][2];
+            CHECK(mine > 0.4f && up > 0.15f, "side %d: only that arm points (out %.2f, higher %.2f)", side, mine, up);
+            CHECK((a.hip[1][0] - a.hip[0][0]) > 0.3f, "a cable leaves each hip");
+        }
+        copy = a;
+        ga_step(GA_STYLE_FULL, &p, &s, NULL, 0.0f, 0.0f, &a);
+        ga_step(GA_STYLE_FULL, &p, &s, NULL, 0.0f, NAN, &a);
+        s.vel[0] = NAN;
+        ga_step(GA_STYLE_FULL, &p, &s, NULL, 0.0f, 0.016f, &a);
+        CHECK(!memcmp(&copy, &a, sizeof a), "nonsense changes nothing");
+        CHECK(ga_gear_parts(&a, part) <= GA_PARTS && ga_gear_parts(&a, part) > 6, "the gear has parts");
+    }
+    printf("gear_anim: %d passed, %d failed\n", checks - failed, failed);
+    return failed ? EXIT_FAILURE : EXIT_SUCCESS;
+}

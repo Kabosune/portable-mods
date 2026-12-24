@@ -4,6 +4,7 @@
 // converted. While active it is the only thing moving the player: quake-movement, grapple, traversal
 // and Rope Swing are not stepped.
 
+#include "gear_fx.h"
 #include "maneuver_gear.h"
 #include "physics_world.h"
 
@@ -44,6 +45,10 @@ public:
     bool           first_person = false;
     bool           autopilot    = false; // --gear-bot: flies by itself for captures and tests
 
+    ga_style_t     style        = GA_STYLE_FULL; // mods/maneuver-gear/anim; Off: a simple figure
+    ga_state_t     anim{};
+    GearFx         fx;
+
     Vec3 feet{};
     bool on_floor = false;
 
@@ -60,7 +65,7 @@ public:
     std::string note;
     float       note_timer     = 0.0f;
 
-    GearMode() { set_preset(MG_PRESET_FLOW); }
+    GearMode() { set_preset(MG_PRESET_FLOW); ga_init(&anim, 0x6EA2u); }
 
     void set_preset(mg_preset_id_t p); // Custom keeps the current values
     void enter(PhysicsWorld& phys);
@@ -79,6 +84,7 @@ private:
     int   bot_goal_   = 0;
 
     void bot(GearFrameInput& in, float dt, float& cam_yaw_rad, float& cam_pitch_rad);
+    void outlets(float cam_yaw_rad, Vec3 hip[2], Vec3& back) const; // Where the cables and the gas come from
     void say(const char* text);
 };
 

@@ -2,6 +2,7 @@
 
 #include "practice_town.h"
 #include "renderer.h"
+#include "rope_body.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,8 +23,6 @@ int raycast(const float origin[3], const float dir[3], float max_dist, mg_ray_hi
     std::copy(n, n + 3, out->normal);
     return 1;
 }
-
-const Vec3 kHookColor[2] = {{0.25f, 0.85f, 1.0f}, {1.0f, 0.62f, 0.20f}}; // Left, right: the same as in the HUD
 
 } // namespace
 
@@ -68,6 +67,8 @@ void GearMode::respawn(PhysicsWorld& phys) {
     view_speed_ = 0.0f;
     arm_ = 1.0f;
     bot_goal_ = 0;
+    ga_cut(&anim);
+    fx.reset();
 }
 
 void GearMode::say(const char* text) {
@@ -207,10 +208,43 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         arm_ = free_share < was ? free_share : was + (free_share - was) * (1.0f - std::exp(-5.0f * dt));
     }
 
+    // The body and the effects read a copy with the events of the whole frame; nothing here goes back into the movement
+    mg_state_t seen = state;
+    seen.events = events;
+    for (int k = 0; k < 2; ++k) seen.hook[k].events = hook_events[k];
+    if (style != GA_STYLE_OFF) {
+        ga_near_t around;
+        ga_look_around(&raycast, &phys, &seen, &around);
+        ga_step(style, &p, &seen, &around, cam_yaw_rad, dt, &anim);
+    } else if (anim.ready) {
+        ga_cut(&anim);
+    }
+    Vec3 hip[2], back;
+    outlets(cam_yaw_rad, hip, back);
+    fx.step(seen, back, p.top_speed, dt);
+
     if (feet.z < -25.0f) { // Fell off the edge of the town
         respawn(phys);
         cam_yaw_rad = 0.0f;
     }
+}
+
+void GearMode::outlets(float cam_yaw_rad, Vec3 hip[2], Vec3& back) const {
+    const Vec3 body = feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT};
+    if (!first_person && style != GA_STYLE_OFF && anim.ready) {
+        hip[0] = to_vec(anim.hip[0]);
+        hip[1] = to_vec(anim.hip[1]);
+        back   = to_vec(anim.back);
+        return;
+    }
+    const Vec3  vel = to_vec(state.vel);
+    const float yaw = !first_person && length(Vec3{vel.x, vel.y, 0.0f}) > 1.0f ? dir_yaw_rad(vel) : cam_yaw_rad;
+    const Vec3  side{std::cos(yaw), std::sin(yaw), 0.0f}, ahead{-std::sin(yaw), std::cos(yaw), 0.0f};
+    for (int k = 0; k < 2; ++k) {
+        const float s = k ? 1.0f : -1.0f;
+        hip[k] = first_person ? body + side * (0.32f * s) - Vec3{0.0f, 0.0f, 0.15f} : body + side * (0.2f * s);
+    }
+    back = body - ahead * 0.2f;
 }
 
 void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, MeshData& character, float cam_yaw_rad) const {
@@ -219,17 +253,19 @@ void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
     if (!active) return;
     const Vec3 vel  = to_vec(state.vel);
     const Vec3 body = feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT};
-    const float yaw = length(Vec3{vel.x, vel.y, 0.0f}) > 1.0f ? dir_yaw_rad(vel) : cam_yaw_rad;
-    const Vec3 side{std::cos(yaw), std::sin(yaw), 0.0f};
-    const Vec3 view_side{std::cos(cam_yaw_rad), std::sin(cam_yaw_rad), 0.0f};
-    Vec3 hip[2];
-    for (int k = 0; k < 2; ++k) {
-        const float s = k ? 1.0f : -1.0f;
-        hip[k] = first_person ? body + view_side * (0.32f * s) - Vec3{0.0f, 0.0f, 0.15f} : body + side * (0.2f * s);
-    }
-    if (!first_person) { // A simple figure that leans into the flight
+    Vec3 hip[2], back;
+    outlets(cam_yaw_rad, hip, back);
+    if (!first_person && style != GA_STYLE_OFF && anim.ready) {
+        courier_part_t part[COURIER_PARTS];
+        int n = courier_parts(&anim.courier, &anim.body, part);
+        for (int i = 0; i < n; ++i) add_courier_part(character, part[i]);
+        n = ga_gear_parts(&anim, part);
+        for (int i = 0; i < n; ++i) add_courier_part(character, part[i]);
+    } else if (!first_person) { // A simple figure that leans into the flight
+        const float yaw = length(Vec3{vel.x, vel.y, 0.0f}) > 1.0f ? dir_yaw_rad(vel) : cam_yaw_rad;
+        const Vec3 side{std::cos(yaw), std::sin(yaw), 0.0f};
         const Vec3 suit{0.24f, 0.30f, 0.26f}, skin{0.92f, 0.70f, 0.52f}, strap{0.42f, 0.28f, 0.18f};
-        Vec3 up = normalize(Vec3{0.0f, 0.0f, 1.0f} + (on_floor ? Vec3{} : vel * (0.9f / (25.0f + length(vel)))));
+        const Vec3 up = normalize(Vec3{0.0f, 0.0f, 1.0f} + (on_floor ? Vec3{} : vel * (0.9f / (25.0f + length(vel)))));
         boxes.push_back({body + up * 0.72f, {0.13f, 0.14f, 0.15f}, yaw, skin, 0.1f});
         beams.push_back({body, body + up * 0.52f, 0.18f, suit, 0.1f});
         for (int k = 0; k < 2; ++k) {
@@ -238,15 +274,12 @@ void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
             beams.push_back({body + side * (0.24f * s) + up * 0.45f, body + side * (0.42f * s) + up * 0.05f, 0.055f, suit, 0.1f});
         }
     }
+    fx.draw(state, hip, boxes, beams);
     for (int k = 0; k < 2; ++k) {
         const mg_hook_t& h = state.hook[k];
-        if (h.phase != MG_HOOK_READY) {
-            beams.push_back({hip[k], to_vec(h.tip), 0.022f, {0.82f, 0.86f, 0.92f}, 0.7f});
-            boxes.push_back({to_vec(h.tip), {0.12f, 0.12f, 0.12f}, 0.785f, kHookColor[k], 0.9f});
-        } else if (show_markers && h.aim_valid) {
-            const float size = 0.12f + 0.006f * length(to_vec(h.aim_point) - body); // About the same size on screen
-            boxes.push_back({to_vec(h.aim_point), {size, size, size}, 0.785f, kHookColor[k], 1.0f});
-        }
+        if (h.phase != MG_HOOK_READY || !show_markers || !h.aim_valid) continue;
+        const float size = 0.12f + 0.006f * length(to_vec(h.aim_point) - body); // About the same size on screen
+        boxes.push_back({to_vec(h.aim_point), {size, size, size}, 0.785f, kGearHookColor[k], 1.0f});
     }
 }
 
@@ -254,10 +287,10 @@ void GearMode::camera(Vec3 forward, float base_fovy, Vec3& eye, float& fovy) con
     const float rush = std::clamp(view_speed_ / 70.0f, 0.0f, 1.0f);
     fovy = std::min(112.0f, base_fovy + 18.0f * rush);
     if (first_person) {
-        eye = feet + Vec3{0.0f, 0.0f, PhysicsWorld::kStandEyeHeight};
+        eye = feet + Vec3{0.0f, 0.0f, PhysicsWorld::kStandEyeHeight} + fx.camera_offset() * 0.5f;
         return;
     }
-    const Vec3 pivot = feet + Vec3{0.0f, 0.0f, 1.7f};
+    const Vec3 pivot = feet + Vec3{0.0f, 0.0f, 1.7f} + fx.camera_offset();
     const Vec3 arm   = forward * -(5.2f + 1.6f * rush) + Vec3{0.0f, 0.0f, 0.75f} + trail_;
     eye = pivot + arm * arm_;
 }

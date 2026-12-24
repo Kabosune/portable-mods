@@ -45,7 +45,7 @@ static int fl_ray(const float o[3], const float d[3], float max_dist, mg_ray_hit
     return found;
 }
 
-static int fl_inside(const fl_world_t* w, const float p[3]) { /* The body point is in something solid */
+static inline int fl_inside(const fl_world_t* w, const float p[3]) { /* The body point is in something solid */
     int i, k;
     for (i = 0; i < w->count; ++i) {
         int in = 1;
@@ -118,6 +118,7 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
     }
 }
 
+#ifndef FL_PILOT_ONLY
 typedef struct fl_result {
     float to_speed;   /* s until 30 m/s, 99 = never */
     float average, peak, low_share; /* share of time under 12 m/s: stalled */
@@ -177,5 +178,7 @@ static fl_result_t fl_fly(const fl_world_t* w, const mg_params_t* p, fl_style_t 
     r.average = sum;
     return r;
 }
+
+#endif /* FL_PILOT_ONLY */
 
 #endif /* MG_FLIGHT_H */

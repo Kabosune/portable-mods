@@ -200,6 +200,45 @@ void test_isolation(SandboxApp& app) {
     CHECK(!app.gear.active && near(app.player_char.feet_pos, {0.0f, -6.0f, 0.05f}, 0.3f), "a teleport leaves the mode");
 }
 
+// The body, the effects and the camera kicks only look at the flight.
+void test_looks(SandboxApp& app) {
+    Vec3 end[2];
+    size_t most = 0, parts = 0;
+    float off_hip = 0.0f, off_body = 0.0f;
+    if (app.gear.active) app.toggle_gear_mode();
+    app.gear.set_preset(MG_PRESET_FLOW);
+    for (int with = 0; with < 2; ++with) {
+        app.gear.style = with ? GA_STYLE_FULL : GA_STYLE_OFF;
+        app.gear.fx.show_smoke = with != 0;
+        app.gear.fx.camera_strength = app.gear.fx.wind_lines = static_cast<float>(with);
+        app.toggle_gear_mode();
+        app.gear.autopilot = true;
+        for (int i = 0; i < 900; ++i) {
+            frames(app, InputFrame{}, 1);
+            if (!with) continue;
+            std::vector<RenderBox> boxes;
+            std::vector<OrientedBeam> beams;
+            MeshData mesh;
+            app.gear.append_visuals(boxes, beams, mesh, app.cam_yaw_rad);
+            most  = std::max(most, app.gear.fx.particle_count());
+            parts = std::max(parts, boxes.size() + beams.size());
+            const Vec3 body = app.gear.feet + Vec3{0.0f, 0.0f, 0.95f};
+            for (int k = 0; k < 2; ++k) off_hip = std::max(off_hip, length(Vec3{app.gear.anim.hip[k][0], app.gear.anim.hip[k][1], app.gear.anim.hip[k][2]} - body));
+            for (size_t v = 0; v < mesh.vertices.size(); v += 97) {
+                const float* p = mesh.vertices[v].pos;
+                off_body = std::max(off_body, length(Vec3{p[0], p[1], p[2]} - body));
+            }
+        }
+        end[with] = app.gear.feet;
+        app.gear.autopilot = false;
+        app.toggle_gear_mode();
+    }
+    CHECK(length(end[0] - end[1]) == 0.0f, "animation and effects change nothing about the flight");
+    CHECK(most > 5 && most <= 152 && parts < 260, "effects stay few (%d particles, %d shapes)", static_cast<int>(most), static_cast<int>(parts));
+    CHECK(off_hip < 0.9f && off_body < 2.6f, "cables start at the hips and the body is where the player is (%.2f m, %.2f m)", off_hip, off_body);
+    app.gear.fx.camera_strength = app.gear.fx.wind_lines = 0.5f;
+}
+
 void test_settings(SandboxApp& app) {
     int n = 0;
     const mg_setting_t* all = mg_settings(&n);
@@ -208,11 +247,24 @@ void test_settings(SandboxApp& app) {
     const mg_params_t want = app.gear.params;
     app.gear.show_markers = false;
     app.gear.touch_easy = false;
+    app.gear.style = GA_STYLE_CALM;
+    app.gear.fx.show_smoke = false;
+    app.gear.fx.wind_lines = 0.25f;
+    app.gear.fx.sound.set_volume(0.75f);
     app.settings_path = "gear_mode_test_settings.ini";
     CHECK(app.save_settings(), "settings save");
     app.gear.set_preset(MG_PRESET_STORM);
     app.gear.show_markers = app.gear.touch_easy = true;
+    app.gear.style = GA_STYLE_FULL;
+    app.gear.fx.show_smoke = true;
+    app.gear.fx.wind_lines = 0.5f;
+    app.gear.fx.sound.set_volume(0.5f);
     CHECK(app.load_settings(false), "settings load");
+    CHECK(app.gear.style == GA_STYLE_CALM && !app.gear.fx.show_smoke && near({app.gear.fx.wind_lines, app.gear.fx.sound.volume(), 0.0f}, {0.25f, 0.75f, 0.0f}, 0.01f), "so do the looks");
+    app.gear.style = GA_STYLE_FULL;
+    app.gear.fx.show_smoke = true;
+    app.gear.fx.wind_lines = 0.5f;
+    app.gear.fx.sound.set_volume(0.5f);
     bool same = app.gear.preset == MG_PRESET_CUSTOM && !app.gear.show_markers && !app.gear.touch_easy;
     for (int i = 0; i < n; ++i) same = same && std::fabs(mg_setting_get(&want, &all[i]) - mg_setting_get(&app.gear.params, &all[i])) < 0.01f;
     CHECK(same, "every custom value survives a restart");
@@ -349,6 +401,7 @@ int main() {
     test_controls(app);
     test_touch(app);
     test_isolation(app);
+    test_looks(app);
     test_settings(app);
     std::printf("Gear mode: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

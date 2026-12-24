@@ -4337,7 +4337,16 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             draw_gear_settings(gear, MG_GROUP_MAIN);
             if (ImGui::CollapsingHeader("Advanced: cables and hooks##gear")) draw_gear_settings(gear, MG_GROUP_CABLE);
             if (ImGui::CollapsingHeader("Advanced: air, ground and camera##gear")) draw_gear_settings(gear, MG_GROUP_BODY);
-            ImGui::SeparatorText("Display##gear");
+            ImGui::SeparatorText("Character and effects##gear");
+            int gear_style = 2 - static_cast<int>(gear.style);
+            if (ImGui::Combo("Animation##gear", &gear_style, "Full\0Calm\0Off\0")) gear.style = static_cast<ga_style_t>(2 - gear_style);
+            ImGui::SameLine();
+            draw_help_marker("Full: flips and big poses. Calm: no flips. Off: a simple figure. The flight is the same with all three.");
+            ImGui::Checkbox("Gas trail and dust##gear", &gear.fx.show_smoke);
+            ImGui::SliderFloat("Camera reactions##gear", &gear.fx.camera_strength, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Wind lines##gear", &gear.fx.wind_lines, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            float gear_volume = gear.fx.sound.volume();
+            if (ImGui::SliderFloat("Gear sounds##gear", &gear_volume, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp)) gear.fx.sound.set_volume(gear_volume);
             ImGui::Checkbox("Show where each hook would land##gear", &gear.show_markers);
             ImGui::Checkbox("First person view (V)##gear", &gear.first_person);
             ImGui::Checkbox("Easy touch controls##gear", &gear.touch_easy);
