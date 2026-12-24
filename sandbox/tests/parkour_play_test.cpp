@@ -209,7 +209,7 @@ int main(int argc, char** argv) {
         std::printf("%.0f m, %d pieces: %s\n", r.distance, r.pieces, r.why.c_str());
         return r.ok ? 0 : 1;
     }
-    const int   seeds = argc > 1 ? std::atoi(argv[1]) : 3;
+    const int   seeds = argc > 1 ? std::atoi(argv[1]) : 8;
     const float goal  = argc > 2 ? static_cast<float>(std::atof(argv[2])) : 400.0f;
     int failed = 0;
     for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
