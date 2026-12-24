@@ -45,6 +45,8 @@ class RopeFx {
 public:
     float     camera_strength = 0.5f; // 0..1
     float     wind_lines      = 0.5f; // 0..1
+    bool      show_line       = true;
+    bool      show_dust       = true;  // Puffs from impacts and sliding
     RopeSound sound;
 
     void reset();

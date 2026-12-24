@@ -151,14 +151,16 @@ void test_jumps(SandboxApp& app) {
         push.move_right = 0.6f; // Diagonally into the wall
         push.move_forward = 0.8f;
         int hits = 0;
-        float x_far = 0.0f;
+        float x_far = 0.0f, x_limb = 0.0f;
         for (int i = 0; i < static_cast<int>(0.7f * fps); ++i) {
             app.step_frame(push, dt);
             hits += (app.rope.events & RS_EVENT_WALL_HIT) != 0;
             x_far = std::max(x_far, app.rope.feet.x);
+            for (int j : {SP_HAND_L, SP_HAND_R, SP_FOOT_L, SP_FOOT_R, SP_SHIN_L, SP_SHIN_R, SP_HEAD}) x_limb = std::max(x_limb, app.rope.body.state().body.pos[j][0]);
         }
         CHECK(app.rope.motion.wall_touching && x_far < 11.0f && app.rope.state.vel[1] > 5.0f, "%s at %.0f fps: slides along the wall (x %.2f, %.1f m/s, %d hits seen)",
               rs_preset_name(app.rope.preset), fps, x_far, app.rope.state.vel[1], hits);
+        CHECK(x_limb < 11.0f && x_limb > 10.7f, "%s at %.0f fps: the character reaches the wall and stays out of it (%.2f)", rs_preset_name(app.rope.preset), fps, x_limb);
         push.jump_held = push.jump_pressed = true;
         push.move_right = 0.0f;
         app.step_frame(push, dt);
@@ -200,6 +202,50 @@ void test_effects(SandboxApp& app) {
     snd.play(RopeSound::Kind::Land, 1.0f);
     snd.mix(pcm.data(), 48000, 48000);
     CHECK(loud(0) == 0.0f, "volume 0 is silent");
+}
+
+// The same flight with the character in full, calm and off
+void test_character(SandboxApp& app) {
+    app.toggle_rope_mode();
+    const InputFrame none{};
+    for (int p = 0; p < RS_PRESET_CUSTOM; ++p) {
+        rs_state_t end[3]{};
+        Vec3 feet[3]{};
+        bool sound = true, held = true;
+        size_t most = 0;
+        for (int style = 0; style < 3; ++style) {
+            app.rope.body.style = static_cast<ra_style_t>(style);
+            app.rope.set_preset(static_cast<rs_preset_id_t>(p));
+            app.reset_player();
+            app.cam_yaw_rad = app.cam_pitch_rad = 0.0f;
+            app.rope.autopilot = true;
+            std::vector<RenderBox> boxes;
+            std::vector<OrientedBeam> beams;
+            MeshData mesh;
+            for (int i = 0; i < 600; ++i) {
+                app.step_frame(none, 1.0f / 60.0f);
+                boxes.clear();
+                beams.clear();
+                app.rope.append_visuals(boxes, beams, mesh, app.cam_yaw_rad);
+                most = std::max(most, mesh.vertices.size());
+                sound = sound && mesh.indices.empty() == (style == 0);
+                for (const GymVertex& v : mesh.vertices) sound = sound && near({v.pos[0], v.pos[1], v.pos[2]}, app.rope.feet, 4.0f);
+                if (style && app.rope.state.line.active && app.rope.motion.since_catch > 0.05f) {
+                    bool starts = false;
+                    for (const OrientedBeam& b : beams) starts = starts || near(b.start, app.rope.body.hand(), 1e-3f);
+                    held = held && starts;
+                }
+            }
+            end[style] = app.rope.state;
+            feet[style] = app.rope.feet;
+        }
+        CHECK(std::memcmp(&end[0], &end[1], sizeof(rs_state_t)) == 0 && std::memcmp(&end[0], &end[2], sizeof(rs_state_t)) == 0 && near(feet[0], feet[2], 0.0f + 1e-9f),
+              "%s: 10 s of swinging end in the same state with animation full, calm and off", rs_preset_name(static_cast<rs_preset_id_t>(p)));
+        CHECK(sound && held, "%s: the character stays with the player and the line starts in its hand (%zu vertices)", rs_preset_name(static_cast<rs_preset_id_t>(p)), most);
+    }
+    app.rope.body.style = RA_STYLE_FULL;
+    app.rope.autopilot = false;
+    app.toggle_rope_mode();
 }
 
 void test_isolation(SandboxApp& app) {
@@ -245,16 +291,21 @@ void test_settings(SandboxApp& app) {
     const rs_params_t want = app.rope.params;
     app.rope.fx.camera_strength = 0.2f;
     app.rope.fx.wind_lines = 0.3f;
+    app.rope.body.style = RA_STYLE_CALM;
+    app.rope.fx.show_line = app.rope.fx.show_dust = app.rope.show_marker = false;
     app.rope.fx.sound.set_volume(0.7f);
     app.settings_path = "rope_mode_test_settings.ini";
     CHECK(app.save_settings(), "settings save");
     app.rope.set_preset(RS_PRESET_ROCKET);
     app.rope.fx.camera_strength = app.rope.fx.wind_lines = 1.0f;
     app.rope.fx.sound.set_volume(1.0f);
+    app.rope.body.style = RA_STYLE_FULL;
+    app.rope.fx.show_line = app.rope.fx.show_dust = app.rope.show_marker = true;
     CHECK(app.load_settings(false), "settings load");
     bool same = app.rope.preset == RS_PRESET_CUSTOM;
     for (int i = 0; i < n; ++i) same = same && std::fabs(rs_setting_get(&want, &all[i]) - rs_setting_get(&app.rope.params, &all[i])) < 0.01f;
     same = same && app.rope.fx.camera_strength == 0.2f && app.rope.fx.wind_lines == 0.3f && app.rope.fx.sound.volume() == 0.7f;
+    same = same && app.rope.body.style == RA_STYLE_CALM && !app.rope.fx.show_line && !app.rope.fx.show_dust && !app.rope.show_marker;
     CHECK(same, "every custom value survives a restart");
     std::remove("rope_mode_test_settings.ini");
 }
@@ -282,6 +333,7 @@ int main() {
     test_controls(app);
     test_jumps(app);
     test_effects(app);
+    test_character(app);
     test_isolation(app);
     test_settings(app);
     std::printf("Rope mode: %d passed, %d failed\n", g_pass, g_fail);

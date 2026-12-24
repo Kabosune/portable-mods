@@ -74,6 +74,8 @@ If you call `rs_step` several times a frame, collect the events of every call.
 
 ### Animation
 
+There are two ways. Drive your own character from `rope_motion`, below, or use the ready-made layer in `anim/`, after it.
+
 `rope_motion` turns the movement state into what an animation layer needs. It takes the state as `const`, so it cannot affect movement. Call `rs_motion_update()` after every `rs_step()` and read:
 
 | Need | Fields |
@@ -85,6 +87,23 @@ If you call `rs_step` several times a frame, collect the events of every call.
 | Wall | `wall_touching`, `wall_side`, `wall_normal`, `since_wall_hit`, `wall_strength`, `wall_speed` |
 | Landing | `since_land`, `land_strength`, `land_speed`, `time_to_land` |
 | Lean and air | `facing_yaw_rad`, `turn_rate`, `climb_rad`, `air_time`, `fall_time`, `fall_speed` |
+
+#### The ready-made layer
+
+`anim/rope_anim` chooses and places clips of [`mods/swing-poses`](../swing-poses/README.md). Add `rope_anim.c`, `swing_poses.c`, `sp_clips_data.c` and `courier.c` to the build. Once per rendered frame, after the last `rs_step()` and `rs_motion_update()`:
+
+```c
+ra_near_t around;
+ra_look_around(my_raycast, world, &state, &motion, &around); /* six short rays */
+ra_step(RA_STYLE_FULL, &params, &state, &motion, &around, dt, &anim);
+/* anim.body: joints. anim.courier: the sandbox character. anim.grip: draw the line from here. */
+```
+
+- `RA_STYLE_CALM` leaves out the flips. For Off, do not call `ra_step` and draw your own figure.
+- Every movement argument is `const`. The layer keeps its own state and never writes yours.
+- Call `ra_init()` once, and `ra_cut()` after a teleport.
+- For another character, read the joints in `anim.body`; `mods/swing-poses/PORTING.md` explains them.
+- It costs about 25 microseconds and six rays a frame on a desktop PC. State is about 4 KB, with no allocation.
 
 ## 6. Making it your own
 
@@ -104,3 +123,4 @@ If you call `rs_step` several times a frame, collect the events of every call.
 - [ ] Death, menus, vehicles and mode switches drop the line
 - [ ] Toggling the mod off gives native movement back exactly
 - [ ] Settings survive a restart
+- [ ] The drawn line starts in the hand, and movement is the same with animation on and off

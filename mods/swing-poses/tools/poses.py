@@ -5,7 +5,10 @@
   reach_  an arm shoots up; push_ does it off the ground
   flip_ spin_ and so on: free in the air, once, from a pulled-in start to READY
   air_ fall_ dive_: free in the air, going on for as long as it takes
-  land_   the lowest point of the body is on the ground"""
+  land_ slide_ run_   the lowest point of the body is on the ground
+  wall_   facing it, beside it or with the back to it"""
+import math
+
 from keys import P, cycle, gait, once, sway, sweep, turned
 
 CLIPS = {}
@@ -283,6 +286,54 @@ CLIPS["land_roll"] = once(.85,
     (.85, P(root=(364, 0, 0), spine=(18, 0, 0), head=(-6, 0, 0), aL=(36, 110, 50, 0), aR=(48, 40, 60, 0), lL=(48, 7, 58, 6, 5),
         lR=(2, 7, 50, 30, 5))), rate=20, floor=True)
 
+# ---- against a wall, and along the ground: hands and feet are put on it by whoever plays the clip ----
+WALLED = P(spine=(4, 0, 0), head=(-14, 0, 0), aL=(128, 26, 62, 0), aR=(128, 26, 62, 0), wL=(-58, 0), wR=(-58, 0), gL=(0,), gR=(0,), lL=(78, 16, 100, -14, 14), lR=(46, 14, 84, -10, 12))
+CLIPS["wall_hold"] = sway(2.4, WALLED, ("root", (2, 4, 2), 1, 0), ("spine", (4, 3, 2), 1, .3), ("head", (5, 14, 2), 1, .6), rate=4)
+CLIPS["wall_brace"] = once(.7,                           # arms and legs out ahead, folded by the push, and open again
+    (0, P(WALLED, root=(-14, 0, 0), spine=(14, 0, 0), aL=(96, 18, 14, 0), aR=(96, 18, 14, 0), lL=(92, 12, 36, -16, 8), lR=(78, 12, 30, -12, 8))),
+    (.11, P(WALLED, root=(-4, 0, 0), spine=(30, 0, 0), head=(12, 0, 0), aL=(84, 34, 112, 0), aR=(84, 34, 112, 0), lL=(112, 18, 132, -18, 14), lR=(98, 18, 128, -16, 14))),
+    (.34, P(WALLED, spine=(18, 4, 0), head=(-8, 0, 0), aL=(104, 30, 84, 0), aR=(104, 30, 84, 0), lL=(92, 17, 112, -14, 14), lR=(66, 16, 102, -12, 12))), (.7, WALLED), rate=18)
+CLIPS["wall_slam"] = once(1.0,                           # flat against it, the head turned away; hangs there, shakes it off
+    (0, P(WALLED, root=(-8, 0, 0), spine=(-6, 0, 0), aL=(112, 40, 30, 0), aR=(100, 34, 24, 0), lL=(58, 14, 70, -8, 8), lR=(40, 14, 60, -4, 8))),
+    (.09, P(root=(8, 6, 6), spine=(-18, 8, 6), head=(-6, 58, 0), aL=(122, 78, 46, 0), aR=(76, 72, 64, 0), wL=(-50, 0), wR=(-50, 0), gL=(0,), gR=(0,), lL=(30, 30, 62, 10, 34), lR=(8, 18, 34, 26, 20))),
+    (.4, P(root=(4, 4, 8), spine=(6, 6, 8), head=(22, 44, 0), aL=(112, 70, 56, 0), aR=(66, 64, 72, 0), wL=(-46, 0), wR=(-46, 0), gL=(.1,), gR=(.1,), lL=(38, 26, 74, 8, 26), lR=(14, 16, 48, 20, 16))),
+    (.62, P(WALLED, spine=(12, -8, 0), head=(6, -26, 0), lR=(34, 14, 74, 0, 12))), (.76, P(WALLED, spine=(8, 4, 0), head=(2, 20, 0))), (1.0, WALLED), rate=18)
+CLIPS["wall_climb"] = gait(.62,                          # up it with running steps, the hands pulling in turn
+    P(root=(-4, 5, 4), spine=(8, -10, -4), head=(-24, 4, 0), aL=(152, 24, 40, 0), aR=(78, 34, 96, 0), wL=(-54, 0), wR=(-54, 0), gL=(0,), gR=(0,), lL=(42, 9, 52, -4, 6), lR=(112, 12, 116, -16, 10)),
+    P(root=(-4, 2, 2), spine=(6, -4, 0), head=(-24, 2, 0), aL=(120, 28, 74, 0), aR=(108, 30, 84, 0), wL=(-54, 0), wR=(-54, 0), gL=(0,), gR=(0,), lL=(70, 11, 92, -8, 8), lR=(86, 11, 78, -14, 8)), rate=14)
+CLIPS["wall_run_beside"] = gait(.60,                     # the wall is on the right; both halves of the step are alike but for the arms
+    P(root=(4, 4, 0), spine=(8, -14, -4), head=(-4, 8, 0), aL=(64, 128, 74, 0), aR=(66, 92, 48, 0), wR=(-40, 0), gL=(.5,), gR=(0,), lL=(72, 6, 74, 0, 4), lR=(-14, 4, 34, 30, 4)),
+    P(root=(4, 0, 0), spine=(8, 0, -4), head=(-4, 0, 0), aL=(34, 80, 88, 0), aR=(76, 78, 44, 0), wR=(-40, 0), gL=(.5,), gR=(0,), lL=(34, 5, 38, 8, 4), lR=(34, 5, 92, 14, 4)), rate=14)
+# mirrored halves would swap the hand that is on the wall: the arms are put back
+_beside = CLIPS["wall_run_beside"].at
+
+
+def _one_side(t):
+    p = _beside(t)
+    s = math.sin(2 * math.pi * t / .60)
+    return {**p, "aR": (72 + 4 * s, 86 - 8 * s, 46, 0), "wR": (-40, 0), "gR": (0,), "aL": (50 + 18 * s, 104 + 30 * s, 78, 0), "wL": (0, 0), "gL": (.5,)}
+
+
+CLIPS["wall_run_beside"].at = _one_side
+CLIPS["wall_back_crouch"] = sway(1.8, P(root=(16, 0, 0), spine=(30, 0, 0), head=(-34, 0, 0), aL=(52, 146, 40, 0), aR=(44, 150, 46, 0), gL=(.05,), gR=(.05,), lL=(66, 14, 122, 6, 10),
+        lR=(50, 12, 118, 10, 10)), ("spine", (3, 3, 1), 1, 0), ("aL", (6, 5, 5), 1, .3), ("aR", (6, 5, 5), 1, .5), rate=4)
+CLIPS["wall_kick_off"] = once(.85,                       # wound up with the back to it, one long line, and open
+    (0, P(root=(30, 14, 0), spine=(38, -10, 0), head=(-30, 0, 0), aL=(40, 132, 30, 0), aR=(40, 128, 34, 0), gL=(.4,), gR=(.4,), lL=(70, 10, 124, 4, 8), lR=(48, 10, 116, 12, 8))),
+    (.16, P(root=(44, 6, 0), spine=(-14, 6, 0), head=(-26, 0, 0), aL=(140, 42, 10, 0), aR=(156, 30, 8, 0), gL=(.1,), gR=(.1,), lL=(44, 8, 78, 30, 6), lR=(-24, 6, 6, 62, 3))),
+    (.34, P(root=(34, 0, 0), spine=(-24, 0, 0), head=(-22, 0, 0), aL=(126, 78, 10, 0), aR=(140, 60, 10, 0), gL=(.05,), gR=(.05,), lL=(12, 10, 46, 52, 6), lR=(-30, 8, 22, 62, 4))),
+    (.85, P(READY)), rate=18)
+CLIPS["line_haul_up"] = once(.75,                        # both hands haul down on the line, the knees shoot up, and let go
+    (0, P(ARMS, spine=(-10, 0, 0), head=(-14, 0, 0), lL=(-6, 6, 40, 50, 5), lR=(-16, 6, 34, 54, 5))),
+    (.12, P(root=(-10, 0, 0), spine=(22, 0, 0), head=(-20, 0, 0), aL=(112, 28, 84, 0), aR=(120, 30, 80, 0), gL=(1,), gR=(1,), lL=(104, 9, 118, 16, 6), lR=(92, 9, 122, 18, 6))),
+    (.27, P(root=(2, 0, 0), spine=(-16, 0, 0), head=(-10, 0, 0), aL=(36, 70, 34, 0), aR=(32, 74, 38, 0), gL=(.3,), gR=(.3,), lL=(56, 9, 88, 34, 5), lR=(-18, 7, 20, 60, 4))),
+    (.75, P(READY)), rate=18)
+CLIPS["slide_low"] = sway(1.3, P(root=(-34, 12, 16), spine=(26, 6, -8), head=(8, -8, -4), aL=(76, 60, 24, 0), gL=(.1,), aR=(46, 146, 16, 0), wR=(-46, 0), gR=(0,),
+        lL=(66, 7, 14, 12, 8), lR=(78, 20, 122, 26, 22)), ("spine", (3, 3, 2), 2, 0), ("aL", (9, 9, 6), 1, .2), ("root", (1.5, 1.5, 1.5), 2, .4), ("lL", (3, 1, 5, 4), 2, .1), rate=10, floor=True)
+CLIPS["run_brake"] = once(.5,                            # heels in, leaning back against it, and upright
+    (0, P(root=(-6, 0, 0), spine=(6, 0, 0), aL=(40, 70, 40, 0), aR=(40, 110, 40, 0), lL=(40, 6, 16, -14, 5), lR=(6, 6, 42, 10, 5))),
+    (.13, P(root=(-10, 6, 0), spine=(16, 6, 0), head=(-6, 0, 0), aL=(64, 84, 30, 0), aR=(60, 98, 34, 0), lL=(40, 8, 18, -10, 6), lR=(26, 8, 56, -2, 6))),
+    (.3, P(root=(-6, 2, 0), spine=(12, 2, 0), aL=(36, 84, 26, 0), aR=(34, 90, 28, 0), lL=(28, 6, 26, -8, 6), lR=(18, 6, 34, -6, 6))), (.5, P()), rate=18, floor=True)
+
 for name, look in dict(
     hang_arch_kick="chest out, one long line at the bottom, then both legs kick up in front",
     hang_air_run="long running strides through the air, the free arm against the leg",
@@ -320,7 +371,17 @@ for name, look in dict(
     air_legs_down="legs reaching down for the ground, arms out",
     land_soft="the knees give and come up again",
     land_kneel="down on one knee, one hand low, a breath, and up",
-    land_roll="over one shoulder and back onto the feet, ending in a step").items():
+    land_roll="over one shoulder and back onto the feet, ending in a step",
+    wall_hold="facing a wall, hands and feet on it, looking around",
+    wall_brace="arms and legs take the push of a wall and open again",
+    wall_slam="flat against a wall, the head turned away, then shaken off",
+    wall_climb="running steps up a wall, the hands pulling in turn",
+    wall_run_beside="running along a wall on the right, that hand on it",
+    wall_back_crouch="a wall behind, the feet up on it, ready to go",
+    wall_kick_off="wound up with the back to a wall, one long push, and open",
+    line_haul_up="both hands haul down on the line and the knees shoot up",
+    slide_low="on one hip, a leg ahead, the other folded, a hand trailing",
+    run_brake="heels in, leaning back, and upright again").items():
     CLIPS[name].look = look
     if name.startswith(("reach", "push")) or CLIPS[name].kind == "sweep":
         CLIPS[name].holds = 2 if name.endswith("_both") else 1

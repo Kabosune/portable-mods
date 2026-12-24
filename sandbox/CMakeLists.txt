@@ -191,6 +191,10 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/rope-swing/core/rope_line.c"
   "${MODS_DIR}/rope-swing/core/rope_swing.c"
   "${MODS_DIR}/rope-swing/core/rope_motion.c"
+  "${MODS_DIR}/rope-swing/anim/rope_anim.c"
+  "${MODS_DIR}/swing-poses/core/swing_poses.c"
+  "${MODS_DIR}/swing-poses/core/sp_clips_data.c"
+  "${MODS_DIR}/swing-poses/courier/courier.c"
 )
 target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/quake-movement/core"
@@ -203,6 +207,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/aim-analytics/core"
   "${MODS_DIR}/pogo-action/core"
   "${MODS_DIR}/rope-swing/core"
+  "${MODS_DIR}/rope-swing/anim"
 )
 if(NOT MSVC)
   target_compile_options(portable_mod_cores PRIVATE -Wall -Wextra)
@@ -231,6 +236,7 @@ add_library(sandbox_sim STATIC
   src/apex_traversal.cpp
   src/apex_course.cpp
   src/pogo_mode.cpp
+  src/rope_body.cpp
   src/rope_fx.cpp
   src/rope_mode.cpp
   src/weapon_audio.cpp

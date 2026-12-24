@@ -6,6 +6,7 @@
 
 #include "physics_world.h"
 #include "range_common.h"
+#include "rope_body.h"
 #include "rope_fx.h"
 #include "rope_motion.h"
 #include "rope_swing.h"
@@ -37,6 +38,7 @@ public:
     rs_state_t     state{};
     rs_motion_t    motion{}; // What an animation layer reads; never fed back
     RopeFx         fx;
+    RopeBody       body;     // Third-person character
     bool           show_marker  = true;  // where the line would catch
     bool           first_person = false;
     bool           autopilot    = false; // --rope-bot: swings by itself for captures and tests
@@ -63,7 +65,7 @@ public:
     void respawn(PhysicsWorld& phys);
     // Advances one rendered frame and adds camera help to cam_yaw_rad.
     void step(PhysicsWorld& phys, const RopeFrameInput& in, float dt, float& cam_yaw_rad, float cam_pitch_rad);
-    void append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, float cam_yaw_rad) const;
+    void append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, MeshData& character, float cam_yaw_rad) const;
     void camera(const PhysicsWorld& phys, Vec3 forward, Vec3 right, float base_fovy, Vec3& eye, float& fovy) const;
 
 private:

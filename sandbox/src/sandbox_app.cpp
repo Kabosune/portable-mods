@@ -979,6 +979,10 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.rope_fx_camera  = rope.fx.camera_strength;
     s.rope_fx_wind    = rope.fx.wind_lines;
     s.rope_fx_volume  = rope.fx.sound.volume();
+    s.rope_anim       = static_cast<int>(rope.body.style);
+    s.rope_fx_line    = rope.fx.show_line;
+    s.rope_fx_dust    = rope.fx.show_dust;
+    s.rope_fx_marker  = rope.show_marker;
     s.physics_tick_hz = physics_tick_hz;
     s.fa_preset       = static_cast<int>(fa_bank.cfg.preset);
     s.fa_force_original_aim = fa_force_original_aim;
@@ -1204,6 +1208,10 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     rope.fx.camera_strength = s.rope_fx_camera;
     rope.fx.wind_lines      = s.rope_fx_wind;
     rope.fx.sound.set_volume(s.rope_fx_volume);
+    rope.body.style   = static_cast<ra_style_t>(std::clamp(s.rope_anim, 0, 2));
+    rope.fx.show_line = s.rope_fx_line;
+    rope.fx.show_dust = s.rope_fx_dust;
+    rope.show_marker  = s.rope_fx_marker;
     rope.set_preset(static_cast<rs_preset_id_t>(std::clamp(s.rope_preset, 0, RS_PRESET_COUNT - 1)));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
     fa_profile_apply_preset(&fa_bank, static_cast<fa_preset_t>(std::clamp(s.fa_preset, 0, FA_PRESET_COUNT - 1)));
@@ -3411,9 +3419,11 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         proj = mat4_perspective(fovy, aspect, 0.08f, 450.0f);
         std::vector<RenderBox>    boxes;
         std::vector<OrientedBeam> beams;
-        rope.append_visuals(boxes, beams, cam_yaw_rad);
+        rope.append_visuals(boxes, beams, rope_character_, cam_yaw_rad);
+        renderer.moving_mesh = &rope_character_;
         glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
         renderer.render_world(view, proj, eye, {}, {}, {}, fb_w, fb_h, &boxes, nullptr, false, &beams);
+        renderer.moving_mesh = nullptr;
         if (ascii) renderer.render_ascii_to_screen(fb_w, fb_h, ascii_cell, ascii_edges);
     } else if (!fpv_mode) {
         eye = {

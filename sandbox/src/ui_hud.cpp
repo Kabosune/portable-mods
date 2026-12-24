@@ -3854,7 +3854,14 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             draw_rope_settings(rope, RS_GROUP_MAIN);
             if (ImGui::CollapsingHeader("Advanced: line and anchors")) draw_rope_settings(rope, RS_GROUP_LINE);
             if (ImGui::CollapsingHeader("Advanced: air, ground and camera")) draw_rope_settings(rope, RS_GROUP_BODY);
-            ImGui::SeparatorText("Effects");
+            ImGui::SeparatorText("Character and effects");
+            int rope_style = 2 - static_cast<int>(rope.body.style);
+            if (ImGui::Combo("Animation##rope", &rope_style, "Full\0Calm\0Off\0")) rope.body.style = static_cast<ra_style_t>(2 - rope_style);
+            ImGui::SameLine();
+            draw_help_marker("Full: flips and big poses. Calm: quiet poses, no flips. Off: a simple figure. The swing itself is the same with all three.");
+            ImGui::Checkbox("Show the line##rope", &rope.fx.show_line);
+            ImGui::Checkbox("Dust from impacts and sliding##rope", &rope.fx.show_dust);
+            ImGui::Checkbox("Show where the line will catch##rope", &rope.show_marker);
             ImGui::SliderFloat("Camera reactions##rope", &rope.fx.camera_strength, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::SameLine();
             draw_help_marker("Small camera nudges when you catch, jump, land or hit a wall. 0 is off.");
@@ -3865,7 +3872,6 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::SliderFloat("Swing sounds##rope", &rope_volume, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp)) rope.fx.sound.set_volume(rope_volume);
             ImGui::SameLine();
             draw_help_marker("Volume of the line, wind, jump, wall and landing sounds. 0 is off.");
-            ImGui::Checkbox("Show where the line will catch##rope", &rope.show_marker);
             ImGui::Checkbox("First person view (V)##rope", &rope.first_person);
             ImGui::EndTabItem();
         }

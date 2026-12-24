@@ -6,6 +6,7 @@ Swing from buildings, walls and ledges on a line. Hold a button to catch one ahe
 - **Easy by default:** the core picks the anchor, reels the line in over low ground, straightens swings along a street and softens the moment the line pulls tight.
 - **Jump any time:** off the ground, off the line with your swing speed kept, or off a wall.
 - **Walls are playable:** light touches slide, harder ones turn into a run up the wall, and none of them stop you dead.
+- **Optional animation:** a ready-made character layer that holds the line, flips, lands and runs on walls, and cannot change how you move.
 - **Misses are harmless:** with nothing in reach you simply keep flying, and holding the button catches the next good spot.
 - **Pure C11:** no engine or OS code. You supply raycasts, input, delta time and player state; you get movement and events back.
 
@@ -79,6 +80,9 @@ Top speed is not a wall. Pushing fades out as you reach it and extra air drag fa
 | `core/rope_line.h/.c` | One line with its own state. Usable alone, or several on one body |
 | `core/rope_swing.h/.c` | Anchors, swinging, flight, ground, settings, presets, events |
 | `core/rope_motion.h/.c` | Optional read-only description of what the body is doing, for animation |
+| `anim/rope_anim.h/.c` | Optional character animation, using the clips of [`swing-poses`](../swing-poses/README.md) |
+| `anim/test_rope_anim.c`, `anim/scenes.h` | Its tests on 21 played scenes. `--report` prints what was measured |
+| `anim/preview.py` | Draws any scene as image strips from four sides |
 | `core/test_rope_swing.c` | Tests. `--report` prints the speed table above |
 | [`PORTING.md`](PORTING.md) | Putting it in a game |
 | [`DESIGN.md`](DESIGN.md) | Why it works the way it does |

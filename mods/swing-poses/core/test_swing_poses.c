@@ -66,7 +66,7 @@ static float noise(unsigned* seed) { *seed = *seed * 1103515245u + 12345u; retur
 
 static void clips(void) {
     sp_clip_info_t c;
-    CHECK(SP_CLIPS == 37, "%d clips", SP_CLIPS);
+    CHECK(SP_CLIPS == 47, "%d clips", SP_CLIPS);
     CHECK(!sp_clip_info(-1, &c) && !sp_clip_info(SP_CLIPS, &c) && sp_clip_find("no such") == -1 && sp_clip_find(NULL) == -1, "no such clip");
     CHECK(sp_clip_find("land_roll") == SP_LAND_ROLL, "find");
     for (int i = 0; i < SP_CLIPS; i++) {

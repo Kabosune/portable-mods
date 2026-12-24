@@ -42,6 +42,16 @@ Short notes on what was tried, what was kept and where the numbers came from.
 
 Kept in its own file with a `const` input: the easiest way to promise that animation never changes movement. Line load is measured from what the line really did to the body, soft catch included, so hanging still reads exactly one body weight.
 
+## Character animation
+
+- **It only watches.** `anim/` gets everything about the movement as `const`, and a test compares the movement bit by bit with it on and off.
+- **Place in the arc, not time.** Swing clips are placed by the angle of the line, so long and short lines, slow and fast presets all fit the same clips.
+- **Events from their clocks.** A catch, jump, landing or wall hit is noticed when its `since_*` time starts again, so it does not matter how many physics steps a frame had.
+- **The line decides the hand.** The hand on the anchor's side takes it, otherwise the hands take turns. The drawn line starts at that hand.
+- **Tricks must fit.** The release quality, upward speed and time to the ground decide which ones are allowed. The last few are left out, so it does not repeat itself.
+- **Limbs stay where they are put.** Standing feet keep their spot. On walls each hand and foot takes steps; above 12 m/s they skid instead. The hips move out from a wall until head, knees and elbows have room.
+- **Clips own the look, rules own the choice.** `swing-poses` knows nothing about Rope Swing. Ten clips for walls, sliding, braking and jumping off the line were added there by hand in the same way as the others.
+
 ## Sandbox effects
 
 Line sag follows from the spare length, and the line thins and brightens under load. Dust, wind lines and sounds scale with the measured speed into the surface or through the air. Sounds are synthesised from filtered noise and short tones; there are no audio files. Camera nudges never exceed half a metre. All of it can be turned off.
@@ -58,6 +68,10 @@ The other presets started from Relaxed and moved a few values each. The same scr
 
 ## Known limits
 
+- Animated feet know flat planes, not stairs or rubble.
+- A roll that ends in a sudden stop finishes on the spot.
+- A catch in the middle of a flip is upside down for a moment.
+- With a wall right behind the body there is only one pose.
 - A scripted player judged the feel numbers. Human playtesting has not shaped them yet.
 - The movement ray is thin. The host's own character collision must do the rest.
 - Rocket still changes direction sharply when it has to dodge a bridge, and misses more often than the others.

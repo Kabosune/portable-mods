@@ -22,6 +22,7 @@ SHEETS = {
     "tricks_2": [n for n in CLIPS if n.startswith(("barrel", "leap_long", "spin", "recline", "hop", "leap_off"))],
     "in_the_air": [n for n in CLIPS if n.startswith(("air_", "fall_", "dive_"))],
     "landing": [n for n in CLIPS if n.startswith("land_")],
+    "wall_and_ground": [n for n in CLIPS if n.startswith(("wall_", "line_", "slide_", "run_"))],
 }
 assert sorted(sum(SHEETS.values(), [])) == sorted(CLIPS)
 

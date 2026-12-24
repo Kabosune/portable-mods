@@ -121,6 +121,7 @@ void RopeFx::reset() {
 }
 
 void RopeFx::puff(Vec3 at, Vec3 normal, Vec3 drift, int count, float speed) {
+    if (!show_dust) return;
     for (int i = 0; i < count && dust_.size() < 90; ++i) {
         Vec3 d{rnd(-1.0f, 1.0f), rnd(-1.0f, 1.0f), rnd(-1.0f, 1.0f)};
         d = d - normal * dot(d, normal) * 0.7f; // Mostly along the surface
@@ -234,7 +235,7 @@ void RopeFx::draw(const rs_state_t& s, const rs_motion_t& m, Vec3 hand, std::vec
     auto line = [&](Vec3 to, float sag, float shake, float phase, float radius, Vec3 color, float glow) {
         const Vec3 along = to - hand;
         const float len = length(along);
-        if (len < 0.05f) return;
+        if (len < 0.05f || !show_line) return;
         Vec3 side = cross(along, {0.0f, 0.0f, 1.0f});
         side = length(side) > 0.01f ? normalize(side) : Vec3{1.0f, 0.0f, 0.0f};
         const int parts = sag > 0.03f || shake > 0.01f ? 12 : 1;
@@ -256,7 +257,7 @@ void RopeFx::draw(const rs_state_t& s, const rs_motion_t& m, Vec3 hand, std::vec
         const float shake = 0.16f * std::exp(-8.0f * since) * (1.0f - 0.5f * pull);
         line(hand + (anchor - hand) * shot, sag_ * shot, shake, since * 75.0f, 0.024f - 0.007f * pull,
              rest + (tight - rest) * pull, 0.65f + 0.3f * pull);
-        if (shot >= 1.0f) boxes.push_back({anchor, {0.12f, 0.12f, 0.12f}, 0.785f, {0.95f, 0.45f, 0.18f}, 0.9f});
+        if (shot >= 1.0f && show_line) boxes.push_back({anchor, {0.12f, 0.12f, 0.12f}, 0.785f, {0.95f, 0.45f, 0.18f}, 0.9f});
     } else if (retract_time_ < kRetractTime) {
         const float t = retract_time_ / kRetractTime;
         const float left = (1.0f - t) * (1.0f - t);

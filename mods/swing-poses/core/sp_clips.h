@@ -42,6 +42,16 @@ typedef enum sp_clip {
     SP_LAND_SOFT,
     SP_LAND_KNEEL,
     SP_LAND_ROLL,
+    SP_WALL_HOLD,
+    SP_WALL_BRACE,
+    SP_WALL_SLAM,
+    SP_WALL_CLIMB,
+    SP_WALL_RUN_BESIDE,
+    SP_WALL_BACK_CROUCH,
+    SP_WALL_KICK_OFF,
+    SP_LINE_HAUL_UP,
+    SP_SLIDE_LOW,
+    SP_RUN_BRAKE,
     SP_CLIPS
 } sp_clip_t;
 

@@ -201,6 +201,7 @@ struct SandboxApp {
 
     // Rope Swing: third-person line swinging mode (mods/rope-swing)
     RopeMode rope;
+    MeshData rope_character_; // Rebuilt per frame; kept for its memory
 
     // 2. weighty-aim state
     wa_player_t wa_player{};

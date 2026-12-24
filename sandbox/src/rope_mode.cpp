@@ -90,6 +90,7 @@ void RopeMode::respawn(PhysicsWorld& phys) {
     rs_state_init(&state);
     rs_motion_init(&motion);
     fx.reset();
+    body.cut();
     wall_lost_ = {};
     feet        = c.feet_pos;
     on_floor    = c.on_ground;
@@ -196,6 +197,8 @@ void RopeMode::step(PhysicsWorld& phys, const RopeFrameInput& fin, float dt, flo
         }
     }
 
+    body.step(phys, params, state, motion, dt);
+
     note_timer   = std::max(0.0f, note_timer - dt);
     view_speed_ += (state.speed - view_speed_) * (1.0f - std::exp(-3.0f * dt));
     top_speed_seen = std::max(top_speed_seen, state.speed);
@@ -214,35 +217,40 @@ void RopeMode::step(PhysicsWorld& phys, const RopeFrameInput& fin, float dt, flo
     if (feet.z < -25.0f) respawn(phys); // Fell off the edge of the district
 }
 
-void RopeMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, float cam_yaw_rad) const {
+void RopeMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, MeshData& character, float cam_yaw_rad) const {
+    character.vertices.clear();
+    character.indices.clear();
     if (!active) return;
-    const Vec3 body = feet + Vec3{0.0f, 0.0f, RS_BODY_HEIGHT};
+    const Vec3 chest = feet + Vec3{0.0f, 0.0f, RS_BODY_HEIGHT};
     const Vec3 vel  = to_vec(state.vel);
     const Vec3 anchor = to_vec(state.anchor.point);
 
-    // Simple figure: hangs from the line, legs trail behind the movement
+    // Animation off: a simple figure that hangs from the line, legs trail behind the movement
     Vec3 up{0.0f, 0.0f, 1.0f};
-    if (state.line.active) up = normalize(normalize(anchor - body) + Vec3{0.0f, 0.0f, 0.6f});
-    const Vec3 head = body + up * 0.52f;
-    const Vec3 hips = body - up * 0.25f;
+    if (state.line.active) up = normalize(normalize(anchor - chest) + Vec3{0.0f, 0.0f, 0.6f});
+    const Vec3 head = chest + up * 0.52f;
+    const Vec3 hips = chest - up * 0.25f;
     Vec3 legs = up * -1.0f;
     if (!on_floor) legs = normalize(legs - vel * std::min(0.03f, 0.8f / std::max(1.0f, length(vel))));
     const float yaw = length(Vec3{vel.x, vel.y, 0.0f}) > 1.0f ? dir_yaw_rad(vel) : cam_yaw_rad;
     const Vec3  side{std::cos(yaw), std::sin(yaw), 0.0f};
     const Vec3  suit{0.16f, 0.24f, 0.42f}, skin{0.92f, 0.70f, 0.52f}, accent{0.95f, 0.45f, 0.18f};
-    const Vec3  hand = state.line.active ? body + normalize(anchor - body) * 0.75f : body + side * 0.34f - up * 0.25f;
-    if (!first_person) {
+    Vec3 hand = state.line.active ? chest + normalize(anchor - chest) * 0.75f : chest + side * 0.34f - up * 0.25f;
+    if (!first_person && body.visible()) {
+        body.build_mesh(character);
+        hand = body.hand();
+    } else if (!first_person) {
         boxes.push_back({head, {0.13f, 0.14f, 0.15f}, yaw, skin, 0.1f});
-        beams.push_back({hips, body + up * 0.34f, 0.19f, suit, 0.1f});
+        beams.push_back({hips, chest + up * 0.34f, 0.19f, suit, 0.1f});
         for (float s : {-1.0f, 1.0f}) {
             const Vec3 hip = hips + side * (0.11f * s);
             beams.push_back({hip, hip + legs * 0.82f, 0.075f, suit * 0.8f, 0.1f});
         }
-        beams.push_back({body + side * 0.22f + up * 0.25f, hand, 0.055f, accent, 0.1f});
-        beams.push_back({body - side * 0.22f + up * 0.25f, body - side * 0.36f - up * 0.25f, 0.055f, accent, 0.1f});
+        beams.push_back({chest + side * 0.22f + up * 0.25f, hand, 0.055f, accent, 0.1f});
+        beams.push_back({chest - side * 0.22f + up * 0.25f, chest - side * 0.36f - up * 0.25f, 0.055f, accent, 0.1f});
     }
 
-    const Vec3 from = first_person ? body + side * 0.3f - up * 0.2f : hand;
+    const Vec3 from = first_person ? chest + side * 0.3f - up * 0.2f : hand;
     fx.draw(state, motion, from, boxes, beams);
     if (marker_on_) boxes.push_back({to_vec(marker_.point), {0.28f, 0.28f, 0.28f}, 0.785f, accent, 1.0f});
 }

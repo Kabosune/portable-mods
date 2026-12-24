@@ -139,6 +139,10 @@ struct SandboxSettings {
     float rope_fx_camera = 0.5f;
     float rope_fx_wind   = 0.5f;
     float rope_fx_volume = 0.5f;
+    int   rope_anim      = 2;    // ra_style_t: 0 off, 1 calm, 2 full
+    bool  rope_fx_line   = true;
+    bool  rope_fx_dust   = true;
+    bool  rope_fx_marker = true;
     int   physics_tick_hz = 120;
     int   fa_preset       = static_cast<int>(FA_PRESET_WEIGHTY);
     bool  fa_force_original_aim = true; // free-aim Force Original Aim (bypass free-aim; L1 toggles in play)

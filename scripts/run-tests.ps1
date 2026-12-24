@@ -88,6 +88,39 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\rope-swing\core')
     },
     @{
+        Name    = 'test_swing_poses'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\swing-poses\core\swing_poses.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\sp_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\test_swing_poses.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\swing-poses\core')
+    },
+    @{
+        Name    = 'test_courier'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\swing-poses\core\swing_poses.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\sp_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\courier\courier.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\courier\test_courier.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\swing-poses\courier')
+    },
+    @{
+        Name    = 'test_rope_anim'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\rope-swing\core\rope_line.c'),
+            (Join-Path $RepoRoot 'mods\rope-swing\core\rope_swing.c'),
+            (Join-Path $RepoRoot 'mods\rope-swing\core\rope_motion.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\swing_poses.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\sp_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\courier\courier.c'),
+            (Join-Path $RepoRoot 'mods\rope-swing\anim\rope_anim.c'),
+            (Join-Path $RepoRoot 'mods\rope-swing\anim\test_rope_anim.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\rope-swing\anim')
+    },
+    @{
         Name    = 'test_weighty_aim'
         Sources = @(
             (Join-Path $RepoRoot 'mods\weighty-aim\core\weighty_aim.c'),

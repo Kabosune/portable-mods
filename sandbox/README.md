@@ -162,7 +162,7 @@ Build the desktop target `pogo_tower_test` and run `ctest -R ^pogo_tower$` in th
 
 Swing between buildings with [`mods/rope-swing`](../mods/rope-swing/README.md). Press `O`, or hold `L3` and press D-pad Up. You start on a terrace above a district of its own, far from the gym; leaving puts you back where you were.
 
-Hold `LMB`, `RMB` or `Q` (`RT`, `LT` or `LB`) to swing and let go on the way up. The orange marker shows where the line will catch. `WASD` steers, `Space` (`A`) jumps, also off the line and off walls, `V` switches first person, `R` restarts. Presets and every setting are in the **Rope Swing** tab and are saved, along with camera reactions, wind lines and swing sound volume. Other movement modes are paused while it is active. There are no touch buttons of its own yet; the Fire button swings.
+Hold `LMB`, `RMB` or `Q` (`RT`, `LT` or `LB`) to swing and let go on the way up. The orange marker shows where the line will catch. `WASD` steers, `Space` (`A`) jumps, also off the line and off walls, `V` switches first person, `R` restarts. Presets and every setting are in the **Rope Swing** tab and are saved. **Character and effects** there holds the animation style (Full, Calm, Off), switches for the line, dust and aim marker, camera reactions, wind lines and sound volume. The character comes from [`mods/swing-poses`](../mods/swing-poses/README.md); Off shows a plain figure instead. Other movement modes are paused while it is active. There are no touch buttons of its own yet; the Fire button swings.
 
 Check it with `ctest -R rope_mode_test` in the build directory.
 

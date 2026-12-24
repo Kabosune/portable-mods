@@ -51,6 +51,16 @@ and `sp_layer_t.mirrored` change left and right over, so every one-handed clip a
 | `land_soft` | 0.62 s | one-shot | - | the knees give and come up again |
 | `land_kneel` | 1.15 s | one-shot | - | down on one knee, one hand low, a breath, and up |
 | `land_roll` | 0.85 s | one-shot | - | over one shoulder and back onto the feet, ending in a step |
+| `wall_hold` | 2.4 s | loop | - | facing a wall, hands and feet on it, looking around |
+| `wall_brace` | 0.7 s | one-shot | - | arms and legs take the push of a wall and open again |
+| `wall_slam` | 1.0 s | one-shot | - | flat against a wall, the head turned away, then shaken off |
+| `wall_climb` | 0.62 s | loop | - | running steps up a wall, the hands pulling in turn |
+| `wall_run_beside` | 0.6 s | loop | - | running along a wall on the right, that hand on it |
+| `wall_back_crouch` | 1.8 s | loop | - | a wall behind, the feet up on it, ready to go |
+| `wall_kick_off` | 0.85 s | one-shot | - | wound up with the back to a wall, one long push, and open |
+| `line_haul_up` | 0.75 s | one-shot | - | both hands haul down on the line and the knees shoot up |
+| `slide_low` | 1.3 s | loop | - | on one hip, a leg ahead, the other folded, a hand trailing |
+| `run_brake` | 0.5 s | one-shot | - | heels in, leaning back, and upright again |
 <!-- table -->
 
 The three landings carry their own height: with the hips' rest place given as usual, the lowest point of the body is on the ground.
