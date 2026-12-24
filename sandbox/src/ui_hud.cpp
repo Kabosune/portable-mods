@@ -26,10 +26,23 @@ static ImU32 timing_grade_color(SandboxApp::TimingGradeKind g, float alpha = 1.0
     }
 }
 
+// The Grapple switch, shared by every settings page that shows it
+static void draw_grapple_switch(SandboxApp& app) {
+    if (app.grapple_in_preset()) {
+        ImGui::Checkbox("Grapple", &app.grapple_enabled);
+        return;
+    }
+    bool on = app.grapple_active();
+    if (ImGui::Checkbox("Pathfinder Grapple", &on)) {
+        app.grapple_extra = on;
+        if (on) app.grapple_enabled = true;
+    }
+}
+
 static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, float rx, float ry) {
-    if (!app.grapple_enabled) return;
+    if (!app.grapple_active()) return;
     const gr_state_t& gs = app.gr_state;
-    const gr_params_t& gp = app.gr_params;
+    const gr_params_t& gp = app.active_gr_params();
     const ImVec2 c(rx, ry);
 
     const bool on_cd   = (gs.phase == GR_IDLE && gs.cooldown_remaining_sec > 0.01f);
@@ -83,8 +96,20 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
         dl->AddText(ImVec2(rx - ts.x * 0.5f, ry + ring_r + 5.0f), IM_COL32(255, 196, 86, 245), cd_txt);
     }
 
+    // One dot per use, filled while it is ready
+    const int max_charges = gr_max_charges(&gp);
+    if (max_charges > 1 && !on_cd) {
+        const int left = gr_charges(&gp, &gs);
+        for (int i = 0; i < max_charges; ++i) {
+            const ImVec2 dot(rx + (static_cast<float>(i) - 0.5f * static_cast<float>(max_charges - 1)) * 10.0f, ry + ring_r + 9.0f);
+            dl->AddCircleFilled(dot, 4.2f, IM_COL32(0, 0, 0, 150), 16);
+            if (i < left) dl->AddCircleFilled(dot, 3.0f, IM_COL32(110, 226, 255, 245), 16);
+            else dl->AddCircle(dot, 2.6f, IM_COL32(170, 186, 204, 210), 16, 1.2f);
+        }
+    }
+
     // Look-angle arc while attached (0..break_angle_deg) with 45-80 deg slingshot sweet spot & 80-90 deg break zone
-    if (attached && gp.break_angle_deg > 10.0f) {
+    if (attached && gp.solver == GR_SOLVER_ROPE && gp.break_angle_deg > 10.0f) {
         const float arc_r = 28.0f;
         const float max_ang = std::min(180.0f, gp.break_angle_deg);
         const float a_start = -kPi * 0.85f;
@@ -132,6 +157,104 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
     }
 }
 
+static const char* movement_hud_state(const SandboxApp& app, ImU32& state_col) {
+    const char* state_str = "AIR";
+    state_col = IM_COL32(115, 205, 255, 255);
+    if (app.grapple_active() && gr_is_attached(&app.gr_state)) {
+        if (app.gr_state.phase == GR_ATTACHED_DELAY) {
+            state_str = "GRAPPLE DELAY";
+            state_col = IM_COL32(255, 212, 92, 255);
+        } else if (app.gr_state.phase == GR_PULLING) {
+            state_str = "GRAPPLE PULL";
+            state_col = IM_COL32(82, 186, 255, 255);
+        } else {
+            state_str = "GRAPPLE SWING";
+            state_col = IM_COL32(72, 248, 255, 255);
+        }
+    } else if (app.apex_traversal.is_mantling()) {
+        state_str = "MANTLE";
+        state_col = IM_COL32(255, 218, 86, 255);
+    } else if (app.apex_traversal.is_climbing()) {
+        state_str = "CLIMB";
+        state_col = IM_COL32(138, 214, 255, 255);
+    } else if (app.qm_state.wall_running) {
+        state_str = app.qm_state.wall_weak ? "WALL RUN (WEAK)" : "WALL RUN";
+        state_col = IM_COL32(255, 180, 84, 255);
+    } else if (app.qm_state.sliding) {
+        state_str = "SLIDE";
+        state_col = IM_COL32(95, 248, 152, 255);
+    } else if (app.player_char.on_ground) {
+        state_str = "GROUND";
+        state_col = IM_COL32(215, 232, 248, 255);
+    }
+    return state_str;
+}
+
+// Touch version of the pilot and Apex card: the full card would sit on the move stick, and the speed is already shown
+// bottom-center. (x, y) is the top-left corner, or the top-right one when align_right is set.
+static void draw_movement_touch_card(const SandboxApp& app, ImDrawList* dl, float x, float y, bool align_right, float max_w, float s) {
+    ImU32 state_col = 0;
+    const char* state_str = movement_hud_state(app, state_col);
+    const bool pilot = app.pilot_preset_active();
+    char slide[24] = "ready";
+    if (app.qm_state.slide_cooldown > 0.0f) std::snprintf(slide, sizeof(slide), "%.1fs", app.qm_state.slide_cooldown);
+    char line[96];
+    if (pilot) {
+        const bool dj_ready = app.qm_state.air_jumps_used < app.qm_params.air_jump_count;
+        std::snprintf(line, sizeof(line), "Double jump %s | Slide %s", dj_ready ? "ready" : "used", slide);
+    } else {
+        char grapple[24] = "ready";
+        if (!app.grapple_active()) std::snprintf(grapple, sizeof(grapple), "off");
+        else if (app.gr_state.cooldown_remaining_sec > 0.0f) std::snprintf(grapple, sizeof(grapple), "%.1fs", app.gr_state.cooldown_remaining_sec);
+        else if (app.gr_state.phase != GR_IDLE) std::snprintf(grapple, sizeof(grapple), "in use");
+        std::snprintf(line, sizeof(line), "Grapple %s | Slide %s", grapple, slide);
+    }
+    ImFont* font = ImGui::GetFont();
+    const float pad = 8.0f * s;
+    float fs = std::max(10.5f, ImGui::GetFontSize() * 0.74f);
+    // Sized for the longest text so the card does not change width while moving
+    const float want_w = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, pilot ? "Double jump ready | Slide ready" : "Grapple in use | Slide ready").x;
+    const float text_w = std::min(want_w, std::max(60.0f, max_w - 2.0f * pad));
+    fs = std::max(9.0f, fs * text_w / std::max(1.0f, want_w));
+    const float line_h = fs * 1.2f;
+    const float bar_h  = 4.0f * s;
+    const float box_w  = text_w + 2.0f * pad;
+    const ImVec2 p0(align_right ? x - box_w : x, y);
+    const ImVec2 p1(p0.x + box_w, y + 2.0f * line_h + bar_h + 3.0f * 4.0f * s);
+    dl->AddRectFilled(p0, p1, IM_COL32(12, 16, 24, 188), 6.0f);
+    dl->AddRect(p0, p1, IM_COL32(88, 134, 178, 160), 6.0f);
+    dl->PushClipRect(p0, p1, true);
+    float cy = p0.y + 4.0f * s;
+    dl->AddText(font, fs, ImVec2(p0.x + pad, cy), state_col, state_str);
+    cy += line_h;
+    dl->AddText(font, fs, ImVec2(p0.x + pad, cy), IM_COL32(255, 214, 150, 235), line);
+    cy += line_h + 3.0f * s;
+    dl->AddRectFilled(ImVec2(p0.x + pad, cy), ImVec2(p1.x - pad, cy + bar_h), IM_COL32(28, 34, 46, 230), 2.0f);
+    float bar = 0.0f;
+    ImU32 bar_col = 0;
+    if (app.qm_state.wall_running) {
+        bar = 1.0f - app.qm_state.wall_run_sec / std::max(0.05f, app.qm_params.wall_run_time_limit);
+        bar_col = app.qm_state.wall_run_sec > app.qm_params.wall_run_slip_start ? IM_COL32(255, 96, 82, 245) : IM_COL32(255, 180, 84, 240);
+    } else if (!pilot && app.apex_traversal.is_mantling()) {
+        // Same colors as the full card: green while a superglide or ledge boost can start
+        bar = app.apex_traversal.mantle_progress_01();
+        bar_col = app.apex_traversal.in_superglide_window() ? IM_COL32(100, 255, 140, 250) : IM_COL32(255, 212, 82, 230);
+    } else if (!pilot && app.apex_traversal.can_mantle_jump()) {
+        bar = app.apex_traversal.mantle_jump_remaining_sec() / std::max(0.05f, app.apex_traversal_cfg.mantle_jump_window_sec);
+        bar_col = IM_COL32(215, 130, 255, 240);
+    } else if (!pilot) {
+        // Lurch (tap-strafe) time left, brighter during the full-strength part
+        const float window = std::max(1e-4f, app.qm_params.tap_strafe_window_sec);
+        bar = app.qm_state.tap_strafe_timer / window;
+        bar_col = bar >= 1.0f - app.qm_params.tap_strafe_full_sec / window ? IM_COL32(72, 238, 255, 245) : IM_COL32(92, 172, 255, 215);
+    }
+    bar = std::clamp(bar, 0.0f, 1.0f);
+    if (bar > 0.0f) {
+        dl->AddRectFilled(ImVec2(p0.x + pad, cy), ImVec2(p0.x + pad + text_w * bar, cy + bar_h), bar_col, 2.0f);
+    }
+    dl->PopClipRect();
+}
+
 static void draw_apex_movement_hud(
     const SandboxApp& app,
     ImDrawList* dl,
@@ -155,37 +278,15 @@ static void draw_apex_movement_hud(
     // 1. Real-Time Apex Telemetry Card (bottom-left, clean & non-intrusive)
     float telemetry_right_x = safe_l;
     float telemetry_top_y   = h - safe_b;
-    if (app.show_apex_hud) {
-        const char* state_str = "AIR";
-        ImU32 state_col = IM_COL32(115, 205, 255, 255);
-        if (app.grapple_enabled && gr_is_attached(&app.gr_state)) {
-            if (app.gr_state.phase == GR_ATTACHED_DELAY) {
-                state_str = "GRAPPLE DELAY";
-                state_col = IM_COL32(255, 212, 92, 255);
-            } else if (app.gr_state.phase == GR_PULLING) {
-                state_str = "GRAPPLE PULL";
-                state_col = IM_COL32(82, 186, 255, 255);
-            } else {
-                state_str = "GRAPPLE SWING";
-                state_col = IM_COL32(72, 248, 255, 255);
-            }
-        } else if (app.apex_traversal.is_mantling()) {
-            state_str = "MANTLE";
-            state_col = IM_COL32(255, 218, 86, 255);
-        } else if (app.apex_traversal.is_climbing()) {
-            state_str = "CLIMB";
-            state_col = IM_COL32(138, 214, 255, 255);
-        } else if (app.qm_state.sliding) {
-            state_str = "SLIDE";
-            state_col = IM_COL32(95, 248, 152, 255);
-        } else if (app.player_char.on_ground) {
-            state_str = "GROUND";
-            state_col = IM_COL32(215, 232, 248, 255);
-        }
+    const bool touch_card = app.movement_touch_card(); // drawn by draw_movement_touch_card
+    if (app.show_apex_hud && !touch_card) {
+        ImU32 state_col = 0;
+        const char* state_str = movement_hud_state(app, state_col);
 
         const float card_w = 278.0f;
-        const bool show_gr_line = app.grapple_enabled;
-        const float card_h = 18.0f + lh * (show_gr_line ? 4.0f : 3.0f) + 38.0f;
+        const bool show_gr_line = app.grapple_active();
+        const bool pilot = app.pilot_preset_active();
+        const float card_h = 18.0f + lh * (3.0f + (show_gr_line ? 1.0f : 0.0f) + (pilot ? 1.0f : 0.0f)) + 38.0f;
         const ImVec2 p0(safe_l + 14.0f, h - safe_b - card_h - 14.0f);
         const ImVec2 p1(p0.x + card_w, p0.y + card_h);
         telemetry_right_x = p1.x;
@@ -199,7 +300,7 @@ static void draw_apex_movement_hud(
         const float x1 = p1.x - 10.0f;
 
         // Header: APEX HUD + State pill
-        dl->AddText(ImVec2(x0, cy), IM_COL32(162, 192, 220, 230), "APEX TELEMETRY");
+        dl->AddText(ImVec2(x0, cy), IM_COL32(162, 192, 220, 230), app.pilot_preset_active() ? "PILOT" : "APEX TELEMETRY");
         const ImVec2 st_sz = ImGui::CalcTextSize(state_str);
         const ImVec2 sp0(x1 - st_sz.x - 12.0f, cy - 2.0f);
         const ImVec2 sp1(x1, cy + lh + 2.0f);
@@ -238,16 +339,25 @@ static void draw_apex_movement_hud(
 
         // Mantle Progress Bar (final window_sec Superglide/Boost zone highlighted in gold/green)
         const float m_prog = app.apex_traversal.is_mantling() ? app.apex_traversal.mantle_progress_01() : 0.0f;
-        const float pull_s = std::max(1e-4f, app.apex_traversal_cfg.qt.pull_sec);
+        const float pull_s = std::max(1e-4f, app.apex_traversal.is_mantling() ? app.apex_traversal.pull_sec()
+                                                                             : app.apex_traversal_cfg.qt.pull_sec);
         const float win_start = std::clamp(1.0f - (app.apex_traversal_cfg.qt.window_sec / pull_s), 0.0f, 1.0f);
-        dl->AddText(ImVec2(x0, cy), IM_COL32(150, 185, 214, 220), "Mantle");
+        dl->AddText(ImVec2(x0, cy), IM_COL32(150, 185, 214, 220), pilot ? "Wall" : "Mantle");
         const ImVec2 mb0(x0 + 48.0f, cy + 3.0f);
         const ImVec2 mb1(x1, cy + 11.0f);
         dl->AddRectFilled(mb0, mb1, IM_COL32(28, 34, 46, 230), 3.0f);
         // Highlight Superglide / Ledge Boost eligible tail zone
         const float zone_x0 = mb0.x + (mb1.x - mb0.x) * win_start;
-        dl->AddRectFilled(ImVec2(zone_x0, mb0.y), mb1, IM_COL32(255, 208, 66, 95), 2.0f);
-        if (m_prog > 0.0f) {
+        if (!pilot) dl->AddRectFilled(ImVec2(zone_x0, mb0.y), mb1, IM_COL32(255, 208, 66, 95), 2.0f);
+        if (pilot) {
+            // Time left on the wall, turning red once grip starts to go
+            if (app.qm_state.wall_running) {
+                const float left = std::clamp(1.0f - app.qm_state.wall_run_sec / std::max(0.05f, app.qm_params.wall_run_time_limit), 0.0f, 1.0f);
+                const bool slipping = app.qm_state.wall_run_sec > app.qm_params.wall_run_slip_start;
+                dl->AddRectFilled(mb0, ImVec2(mb0.x + (mb1.x - mb0.x) * left, mb1.y),
+                                  slipping ? IM_COL32(255, 96, 82, 245) : IM_COL32(255, 180, 84, 240), 3.0f);
+            }
+        } else if (m_prog > 0.0f) {
             const bool in_sg = app.apex_traversal.in_superglide_window();
             dl->AddRectFilled(mb0, ImVec2(mb0.x + (mb1.x - mb0.x) * m_prog, mb1.y),
                               in_sg ? IM_COL32(100, 255, 140, 250) : IM_COL32(255, 212, 82, 230), 3.0f);
@@ -258,13 +368,39 @@ static void draw_apex_movement_hud(
         }
         cy += 16.0f;
 
+        if (pilot) {
+            char pl[96];
+            const bool dj_ready = app.qm_state.air_jumps_used < app.qm_params.air_jump_count;
+            if (app.qm_state.slide_cooldown > 0.0f) {
+                std::snprintf(pl, sizeof(pl), "Double jump %s | Slide boost %.1fs", dj_ready ? "ready" : "used",
+                              app.qm_state.slide_cooldown);
+            } else {
+                std::snprintf(pl, sizeof(pl), "Double jump %s | Slide boost ready", dj_ready ? "ready" : "used");
+            }
+            dl->AddText(ImVec2(x0, cy), IM_COL32(255, 214, 150, 235), pl);
+            cy += lh;
+        }
+
         // Grapple compact telemetry line
         if (show_gr_line) {
             char gl[96];
-            std::snprintf(gl, sizeof(gl), "Grapple: 2D %.1fm | EqCD %.1fs | %s",
-                          app.gr_state.travel_2d_m,
-                          app.gr_state.apex_cd_equiv_sec,
-                          gr_detach_reason_name(app.gr_state.last_detach_reason));
+            if (pilot) {
+                const gr_params_t& gp = app.active_gr_params();
+                const int left = gr_charges(&gp, &app.gr_state), full = gr_max_charges(&gp);
+                if (left < full) {
+                    const float next = (gp.power_cost * static_cast<float>(left + 1) - app.gr_state.power) /
+                                           std::max(0.01f, gp.power_regen) * gp.cooldown_scale +
+                                       std::max(0.0f, gp.power_regen_delay_sec - app.gr_state.since_pull_sec);
+                    std::snprintf(gl, sizeof(gl), "Grapple %d/%d | next in %.0fs", left, full, std::ceil(next));
+                } else {
+                    std::snprintf(gl, sizeof(gl), "Grapple %d/%d", left, full);
+                }
+            } else {
+                std::snprintf(gl, sizeof(gl), "Grapple: 2D %.1fm | EqCD %.1fs | %s",
+                              app.gr_state.travel_2d_m,
+                              app.gr_state.apex_cd_equiv_sec,
+                              gr_detach_reason_name(app.gr_state.last_detach_reason));
+            }
             dl->PushClipRect(p0, p1, true);
             dl->AddText(ImVec2(x0, cy), IM_COL32(142, 224, 245, 230), gl);
             dl->PopClipRect();
@@ -293,7 +429,7 @@ static void draw_apex_movement_hud(
         float px = std::max(safe_l + 14.0f, (w - total_w) * 0.5f);
         const float pill_h = lh + 8.0f;
         float py = speedo_top_y - pill_h - 10.0f;
-        if (app.show_apex_hud && px < telemetry_right_x + 10.0f && (py + pill_h) > (telemetry_top_y - 4.0f)) {
+        if (app.show_apex_hud && !touch_card && px < telemetry_right_x + 10.0f && (py + pill_h) > (telemetry_top_y - 4.0f)) {
             py = std::min(py, telemetry_top_y - pill_h - 8.0f);
         }
         chain_top_y = py;
@@ -1082,7 +1218,9 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           "Tab/Esc/Start: Menu  |  Q: Grapple  |  G: Bookmark  |  T: Slow-Mo  |  R: Reset  |  H: Compact  |  F1: HUD");
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  H: Compact  |  F1: HUD");
+                          app.grapple_active()
+                              ? "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  Q/F: Grapple  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD"
+                              : "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  H: Compact  |  F1: HUD");
         }
 #else
         else if (app.is_in_apex_context()) {
@@ -1090,7 +1228,9 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           "Tab/Esc/Start: Menu  |  Q: Grapple  |  G: Bookmark  |  T: Slow-Mo  |  R: Reset  |  H: Compact  |  F1: HUD");
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD");
+                          app.grapple_active()
+                              ? "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  Q/F: Grapple  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD"
+                              : "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD");
         }
 #endif
         const float box_w = std::min(w - 28.0f, std::max(ImGui::CalcTextSize(line1).x, ImGui::CalcTextSize(line2).x) + 24.0f);
@@ -1296,7 +1436,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         if (app.weapon().has_cycle_feedback() && app.reticle.shot_ready_indicator) {
             draw_bolt_cycle_indicator(dl, rx, ry, w, h, scoped, app.bolt);
         }
-        if (!scoped && app.grapple_enabled) {
+        if (!scoped && app.grapple_active()) {
             draw_grapple_reticle_hud(app, dl, rx, ry);
         }
 
@@ -1439,6 +1579,16 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             const float apex_top_y = app.touch_controls_enabled
                 ? (center_top_bottom + 8.0f * s)
                 : (app.hud_expanded ? 76.0f : (safe_t + 14.0f));
+            if (app.show_apex_hud && app.movement_touch_card()) {
+                if (touch_corner_hud) {
+                    draw_movement_touch_card(app, dl, corner_on_right ? w - safe_r - corner_margin : corner_x0,
+                                          corner_bottom + (app.hud_expanded ? 6.0f * s : 0.0f), corner_on_right, corner_max_w, s);
+                } else if (!app.drill.active() && !app.adv_trainer.active() && !app.duel.active()) {
+                    // Claw has buttons in both top corners; the modes above use the top center themselves
+                    const float card_w = std::max(220.0f, w * 0.26f);
+                    draw_movement_touch_card(app, dl, (w - card_w) * 0.5f, center_top_bottom + 6.0f * s, false, card_w, s);
+                }
+            }
             draw_apex_movement_hud(app, dl, w, h, speedo_top_y, apex_top_y, safe_l, safe_r, safe_t, safe_b);
         }
     }
@@ -3150,13 +3300,19 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::Button("Apex Course", ImVec2(126, 0)))     app.enter_apex_playground(true);
             ImGui::PopStyleColor(3);
             ImGui::SameLine();
-            ImGui::Checkbox("Apex HUD", &app.show_apex_hud);
+            ImGui::Checkbox(app.pilot_preset_active() ? "Pilot HUD###apex_hud" : "Apex HUD###apex_hud", &app.show_apex_hud);
+            ImGui::SameLine();
+            draw_grapple_switch(app);
+            // Titanfall 2 wall-run course (switches to the Titanfall 2 preset)
+            if (ImGui::Button("Pilot Course", ImVec2(142, 0))) app.enter_pilot_course(false);
+            ImGui::SameLine();
+            if (ImGui::Button("Pilot Yard", ImVec2(126, 0)))   app.enter_pilot_course(true);
 
             if (ImGui::Button("Reset Player (R)"))          app.reset_player();
 #if SB_WITH_FPV
             ImGui::SameLine();
             if (ImGui::Button("Reset Drone Position (R in FPV)")) app.fpv.reset_drone();
-            if (ImGui::Button(app.fpv_mode ? "Switch to FPS Mode (F)" : "Switch to FPV Drone (F)")) {
+            if (ImGui::Button(app.fpv_mode ? "Switch to FPS Mode (F)" : app.grapple_active() ? "Switch to FPV Drone" : "Switch to FPV Drone (F)")) {
                 app.toggle_fpv_mode();
             }
 #endif
@@ -3204,18 +3360,22 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // TAB 2: quake-movement
         // ===================================================================
         if (ImGui::BeginTabItem("Quake Move", nullptr, tab_flags(1))) {
-            int p_idx = static_cast<int>(app.qm_preset);
-            if (ImGui::BeginCombo("Preset", qm_preset_name(app.qm_preset))) {
+            // The original port's values are an option of Apex Legends (Apex & Grapple tab), not a preset of their own
+            const qm_preset_id_t shown = app.apex_preset_active() ? QM_PRESET_APEX_LEGENDS : app.qm_preset;
+            if (ImGui::BeginCombo("Preset", qm_preset_name(shown))) {
                 for (int i = 0; i < QM_PRESET_COUNT; ++i) {
+                    if (i == QM_PRESET_APEX_CLASSIC) continue;
                     const auto id = static_cast<qm_preset_id_t>(i);
-                    const bool sel = (p_idx == i);
+                    const bool sel = (shown == id);
                     if (ImGui::Selectable(qm_preset_name(id), sel)) {
-                        app.set_qm_preset(id);
+                        app.set_qm_preset(id == QM_PRESET_APEX_LEGENDS ? app.apex_preset() : id);
                     }
                     if (sel) ImGui::SetItemDefaultFocus();
                 }
                 ImGui::EndCombo();
             }
+
+            draw_grapple_switch(app);
 
             // Physics tick rate selector (60 / 120 / 240 Hz)
             const char* ticks[] = {"60 Hz", "120 Hz", "240 Hz"};
@@ -3264,9 +3424,83 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SliderFloat("Wall-Bounce Push",   &app.qm_params.wall_bounce_push, 2.0f, 14.0f);
                 ImGui::SliderFloat("Wall-Bounce Up",     &app.qm_params.wall_bounce_up, 2.0f, 12.0f);
             }
+            const ImGuiTreeNodeFlags pilot_open = app.pilot_preset_active() ? ImGuiTreeNodeFlags_DefaultOpen : 0;
+            if (app.pilot_preset_active() && ImGui::CollapsingHeader("Grapple (Titanfall 2)", pilot_open)) {
+                gr_params_t& gp = app.pilot_gr_params;
+                bool hold = gp.hold_to_grapple != 0;
+                if (ImGui::Checkbox("Hold to Grapple (off = press again to let go)", &hold)) gp.hold_to_grapple = hold ? 1 : 0;
+                ImGui::SliderFloat("Recharge Time##pilot_gr", &gp.cooldown_scale, 0.0f, 2.0f,
+                                   gp.cooldown_scale > 0.0f ? "%.2fx" : "unlimited uses");
+            }
+            if (ImGui::CollapsingHeader("Wall Run & Wall Jump (Titanfall 2)", pilot_open)) {
+                auto& q = app.qm_params;
+                bool wr = q.wall_run_enabled != 0;
+                if (ImGui::Checkbox("Wall Run Enabled", &wr)) {
+                    if (wr && q.wall_run_time_limit <= 0.0f) {
+                        // First use in another preset: take the pilot wall values, keep everything else
+                        qm_params_t t{};
+                        qm_preset_defaults(QM_PRESET_TITANFALL2, &t);
+#define SB_COPY_WALL(field) q.field = t.field
+                        SB_COPY_WALL(wall_run_probe_dist);   SB_COPY_WALL(wall_run_min_speed);
+                        SB_COPY_WALL(wall_run_min_air_sec);  SB_COPY_WALL(wall_run_time_limit);
+                        SB_COPY_WALL(wall_run_max_speed);    SB_COPY_WALL(wall_run_back_speed);
+                        SB_COPY_WALL(wall_run_accel);        SB_COPY_WALL(wall_run_friction);
+                        SB_COPY_WALL(wall_run_max_climb);    SB_COPY_WALL(wall_run_climb_accel);
+                        SB_COPY_WALL(wall_run_auto_climb);   SB_COPY_WALL(wall_run_up_boost);
+                        SB_COPY_WALL(wall_run_gravity_ramp); SB_COPY_WALL(wall_run_slip_start);
+                        SB_COPY_WALL(wall_run_slip_sec);     SB_COPY_WALL(wall_run_idle_slip);
+                        SB_COPY_WALL(wall_run_fall_push);    SB_COPY_WALL(wall_run_away_dot);
+                        SB_COPY_WALL(wall_run_away_sec);     SB_COPY_WALL(wall_run_turn_dot);
+                        SB_COPY_WALL(wall_run_same_wall_dot); SB_COPY_WALL(wall_run_top_decel);
+                        SB_COPY_WALL(wall_jump_out);         SB_COPY_WALL(wall_jump_up);
+                        SB_COPY_WALL(wall_jump_input);       SB_COPY_WALL(wall_jump_repel_sec);
+                        SB_COPY_WALL(wall_run_tilt_deg);     SB_COPY_WALL(wall_run_tilt_rate);
+                        SB_COPY_WALL(wall_run_tilt_lead_sec);
+#undef SB_COPY_WALL
+                    }
+                    q.wall_run_enabled = wr ? 1 : 0;
+                }
+                ImGui::SliderFloat("Wall Speed Cap (m/s)",   &q.wall_run_max_speed, 3.0f, 20.0f);
+                ImGui::SliderFloat("Wall Accel (m/s^2)",     &q.wall_run_accel, 5.0f, 80.0f);
+                ImGui::SliderFloat("Wall Friction",          &q.wall_run_friction, 0.0f, 8.0f);
+                ImGui::SliderFloat("Wall Time Limit (s)",    &q.wall_run_time_limit, 0.25f, 5.0f);
+                ImGui::SliderFloat("Gravity Fade-In (s)",    &q.wall_run_gravity_ramp, 0.0f, 3.0f);
+                ImGui::SliderFloat("Contact Lift (m/s)",     &q.wall_run_up_boost, 0.0f, 12.0f);
+                ImGui::SliderFloat("Attach Reach (m)",       &q.wall_run_probe_dist, 0.10f, 1.0f);
+                ImGui::SliderFloat("Attach Min Speed (m/s)", &q.wall_run_min_speed, 0.0f, 8.0f);
+                ImGui::SliderFloat("Wall Jump Out (m/s)",    &q.wall_jump_out, 0.0f, 14.0f);
+                ImGui::SliderFloat("Wall Jump Up (m/s)",     &q.wall_jump_up, 0.0f, 14.0f);
+                ImGui::SliderFloat("Wall Jump Speed Gain",   &q.wall_jump_input, 0.0f, 8.0f, "%.2f m/s");
+                ImGui::SliderFloat("Camera Tilt",            &app.pilot_camera_tilt, 0.0f, 1.0f, "%.2f");
+                ImGui::SliderFloat("Slide Camera Tilt",      &app.pilot_slide_tilt, 0.0f, 1.0f, "%.2f");
+            }
+            if (ImGui::CollapsingHeader("Double Jump, Sprint & Mantle (Titanfall 2, Apex)", pilot_open)) {
+                auto& q = app.qm_params;
+                ImGui::SliderInt("Air Jumps",                 &q.air_jump_count, 0, 3);
+                ImGui::SliderFloat("Air Jump Speed (m/s)",    &q.air_jump_speed, 0.0f, 14.0f);
+                ImGui::SliderFloat("Air Jump Redirect (m/s)", &q.air_jump_redirect, 0.0f, 12.0f);
+                ImGui::SliderFloat("Sprint Speed (m/s)",      &q.sprint_speed, 0.0f, 14.0f, q.sprint_speed > 0.0f ? "%.2f" : "off");
+                if (app.detailed_slide_active()) {
+                    ImGui::SliderFloat("Air Accel (m/s^2)",       &q.air_accel_abs, 0.5f, 60.0f);
+                    ImGui::SliderFloat("Slide Decel (m/s^2)",     &q.slide_decel, 0.05f, 10.0f);
+                    ImGui::SliderFloat("Slide Speed Kept per s",  &q.slide_keep_per_sec, 0.1f, 1.0f);
+                    ImGui::SliderFloat("Slide Boost Cooldown (s)", &q.slide_cooldown_sec, 0.0f, 5.0f);
+                }
+                if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
+                    ImGui::SliderFloat("Jump Height After Landing", &q.land_jump_height_frac, 0.1f, 1.0f, "%.2fx");
+                    ImGui::SliderFloat("Hop Speed Loss (m/s)",  &q.hop_speed_loss, 0.0f, 6.0f);
+                }
+                if (app.pilot_preset_active()) {
+                    ImGui::Checkbox("Auto Mantle##pilot",         &app.pilot_mantle_cfg.enabled);
+                    ImGui::SliderFloat("Mantle Facing Angle##pilot", &app.pilot_mantle_cfg.max_push_angle_deg, 10.0f, 80.0f, "%.0f deg");
+                    ImGui::SliderFloat("Mantle Reach (m)##pilot", &app.pilot_mantle_cfg.qt.max_rise, 0.5f, 4.0f);
+                    ImGui::SliderFloat("Mantle Climb (m/s)##pilot", &app.pilot_mantle_cfg.qt.climb_speed, 1.0f, 12.0f);
+                }
+            }
             ImGui::Spacing();
             if (ImGui::Button("Reset Quake Move Defaults")) {
                 qm_preset_defaults(app.qm_preset, &app.qm_params);
+                app.pilot_mantle_cfg = pilot_mantle_defaults();
             }
             ImGui::EndTabItem();
         }
@@ -3499,7 +3733,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (!app.fpv.is_ready()) {
                 ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "libfpv failed to initialize.");
             } else {
-                if (ImGui::Button(app.fpv_mode ? "Return to FPS Mode (F)" : "Enter FPV Drone Mode (F)")) {
+                if (ImGui::Button(app.fpv_mode ? "Return to FPS Mode (F)" : app.grapple_active() ? "Enter FPV Drone Mode" : "Enter FPV Drone Mode (F)")) {
                     app.toggle_fpv_mode();
                 }
                 ImGui::SameLine();
@@ -3768,7 +4002,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             // Quick Zone Teleports inside the Apex Playground
             if (ImGui::TreeNode("Apex Playground Zones")) {
                 auto tp_zone = [&](const TeleportPoint& tp) {
-                    if (app.qm_preset != QM_PRESET_APEX_LEGENDS) app.set_qm_preset(QM_PRESET_APEX_LEGENDS);
+                    if (!app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
                     if (app.pogo.active) app.toggle_pogo_mode();
                     if (app.fpv_mode) app.toggle_fpv_mode();
                     app.last_teleport = TeleportId::ApexPlayground;
@@ -3846,9 +4080,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             // --- Pathfinder Grapple ---
             if (ImGui::CollapsingHeader("Pathfinder Grapple", ImGuiTreeNodeFlags_DefaultOpen)) {
-                ImGui::Checkbox("Grapple Enabled", &app.grapple_enabled);
+                draw_grapple_switch(app);
+                if (app.pilot_preset_active()) ImGui::TextDisabled("Titanfall 2 has its own grapple: see Quake Move.");
                 if (ImGui::BeginCombo("Grapple Preset", gr_preset_name(app.gr_preset))) {
-                    for (int i = 0; i < GR_PRESET_COUNT; ++i) {
+                    for (int i = 0; i <= GR_PRESET_CUSTOM; ++i) {
                         const auto pid = static_cast<gr_preset_id_t>(i);
                         if (ImGui::Selectable(gr_preset_name(pid), app.gr_preset == pid)) {
                             app.set_gr_preset(pid);
@@ -3909,9 +4144,23 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Checkbox("Traversal Enabled", &tc.enabled);
                 ImGui::SameLine();
                 ImGui::Checkbox("Auto-Mantle on Forward", &tc.auto_mantle_on_forward);
+                if (app.ui_scroll_to == "traversal") ImGui::SetScrollHereY(0.0f);
+                int values = app.apex_original_values ? 1 : 0;
+                if (ImGui::Combo("Movement Values", &values, "Game data (default)\0Original port (estimated)\0")) {
+                    app.apex_original_values = (values == 1);
+                    if (app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Original port: our first Apex numbers, estimated and tuned by feel. Not an older version of Apex.");
+                }
+                if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
+                    ImGui::Checkbox("Game Climb & Mantle Timing", &tc.game_climb);
+                }
+                ImGui::BeginDisabled(tc.game_climb);
                 ImGui::SliderFloat("Max Rise (m)",            &tc.qt.max_rise, 0.5f, 6.0f, "%.2f m");
                 ImGui::SliderFloat("Climb Speed (m/s)",       &tc.qt.climb_speed, 1.0f, 12.0f, "%.1f m/s");
                 ImGui::SliderFloat("Mantle Pull (s)",         &tc.qt.pull_sec, 0.05f, 1.0f, "%.2f s");
+                ImGui::EndDisabled();
                 ImGui::SliderFloat("SG / Boost Window (s)",   &tc.qt.window_sec, 0.02f, 0.50f, "%.2f s");
                 ImGui::SliderFloat("Ledge Boost Speed (m/s)", &tc.qt.boost_speed, 4.0f, 25.0f, "%.1f m/s");
                 ImGui::SliderFloat("Superglide Speed (m/s)",  &tc.qt.glide_speed, 4.0f, 28.0f, "%.1f m/s");
@@ -3922,6 +4171,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     const bool en = tc.enabled;
                     tc = ApexTraversalConfig{};
                     tc.enabled = en;
+                    tc.game_climb = (app.qm_preset == QM_PRESET_APEX_LEGENDS);
                 }
             }
 
@@ -3977,7 +4227,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
                 ImGui::Checkbox("Mouse4 Grapple", &b.mouse4_grapple);
                 ImGui::SameLine();
-                ImGui::Checkbox("Auto-Sprint (Apex)", &b.auto_sprint_apex);
+                ImGui::Checkbox("Auto-Sprint (Apex & Titanfall 2)", &b.auto_sprint_apex);
 
                 ImGui::SeparatorText("Controller Bindings");
                 static const struct { int btn; const char* name; } kPadBtns[] = {

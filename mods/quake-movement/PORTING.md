@@ -39,22 +39,24 @@ Keep the mod strictly split into two layers:
 **Before calling `qm_step()`:**
 1. Convert **[GAME]**'s player velocity, position, and floor `slope_normal` into **Z-up meters** using an explicit axis remap and a single `UNIT_SCALE` constant (for example, if **[ENGINE]** is Y-up, map vertical `Y -> Z` while preserving handedness, and divide positions/velocities by `UNITS_PER_METER`).
 2. Convert `out_state.vel` back into **[GAME]**'s native axes and units before writing it to the player.
-3. Never modify `qm_physics.c` to match a single game's axes or units â€” keeping the core in Z-up meters ensures all 6 presets remain valid across every port.
+3. Never modify `qm_physics.c` to match a single game's axes or units â€” keeping the core in Z-up meters ensures all 8 presets remain valid across every port.
 
 ---
 
 ## 3. Presets & Solver Execution Order
 
-The solver ships with 6 live-switchable presets:
+The solver ships with 8 live-switchable presets:
 
 | Preset | Key (`qm_preset_key`) | Key Mechanics |
 | :--- | :--- | :--- |
 | **Quake VQ3** | `quake_vq3` | Classic Q3A `PM_Friction` + `PM_Accelerate` + uncapped `PM_AirAccelerate` strafe-jumping, auto-bhop (`max_speed=9.5`, `ground_accel=10`, `air_accel=1`, `air_wish_cap=9.5`, `friction=6`, `gravity=20`, `jump_speed=7.0`). |
 | **Quake CPMA** | `quake_cpma` | VQ3 strafe-jumping + snappy ground (`ground_accel=15`, `friction=8`) + `CPM_AirControl` (`air_control=6.0`) turning on pure W/S or A/D + pure A/D `cpm_strafe_accel=70` (`cap=1.05`) + `air_stop_accel=2.5` braking. |
 | **Half-Life** | `half_life` | GoldSrc/Source low air-wishspeed cap (`0.95 m/s`), high `air_accel=120`, low `friction=4.0`, auto-bhop, and crouch-jump boost (`+0.55 m/s`). |
-| **Apex Legends** | `apex_legends` | Sprint-to-crouch flat slide boost (`+3.8 m/s`, cooldown `1.2s`), low-friction downhill slope surfing via `slope_normal`, slide-jump boost (`+1.8 m/s`), [fresh-press tap strafing and optional traversal](AIR_MOVEMENT.md) (`0.40s` lurch window), and wall-bounce hook. |
+| **Apex Legends** | `apex_legends` | Stock legend values from the game's data: walk/sprint/crouch speeds, boosted slide with cap, cooldown and fixed plus percentage decay, slide jumps, [tap strafing and optional traversal](AIR_MOVEMENT.md), wall bounce, landing jump penalties. See `APEX_INTEGRATION.md` |
 | **Deadlock** | `deadlock` | Directional ground/air dash (`13.5 m/s`, 3 stamina pips, `5s` recharge, reduced air gravity during dash), timed dash-jump momentum burst (`+4.2 m/s` horizontal, `+1.0 m/s` vertical in `0.06â€“0.36s` window), crouch-slide, and wall-bounce. |
 | **Custom** | `custom` | Hybrid sandbox exposing all mechanics for live tuning via sliders or config file. |
+| **Titanfall 2** | `titanfall2` | Pilot kit: sprint, double jump, wall running and wall jumps, boosted sprint slide with fixed plus percentage decay, slide hops, camera lean output. See `TITANFALL_INTEGRATION.md` |
+| **Apex Legends (original port)** | `apex_classic` | Our first Apex port: estimated and community values, not an older Apex. In the sandbox it is an option of Apex Legends. Sprint-to-crouch flat slide boost (`+3.8 m/s`, cooldown `1.2s`), low-friction downhill slope surfing via `slope_normal`, slide-jump boost (`+1.8 m/s`), [fresh-press tap strafing and optional traversal](AIR_MOVEMENT.md) (`0.40s` lurch window), and wall-bounce hook. |
 
 ### Solver Execution Order per Tick (`qm_step`)
 1. Guard against non-finite inputs/state; return early without mutating velocity if `dt <= 0` or `dt` is NaN; clamp `dt` to `(0, 0.1]` s; normalize `slope_normal` (default `(0, 0, 1)`).
@@ -81,6 +83,7 @@ Inspect **[GAME]** / **[ENGINE]** first and report these 6 bindings before writi
 5. **Ground & Surface State (R):**
    - `on_ground` (floor contact boolean or grounded locomotion state)
    - `slope_normal` (optional floor normal `vec3` for Apex/Deadlock downhill sliding; fall back to `(0, 0, 1)` if unavailable)
+   - `sprint_held` and `wall_probe` for the `titanfall2` and `apex_legends` presets (host notes in `TITANFALL_INTEGRATION.md`; the same crouch-button rule applies to Apex slides)
    - Optional raycast/sweep wrapper for `qm_input_t.wall_probe` (may start as `NULL`).
 6. **Player Inputs (R, passive observation):**
    - Move stick X/Y or WASD -> `wish_right`, `wish_forward`

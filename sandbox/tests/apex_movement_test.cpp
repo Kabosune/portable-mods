@@ -21,6 +21,9 @@ using namespace sb;
 int g_pass = 0;
 int g_fail = 0;
 std::set<std::string> g_seen_toasts;
+qm_preset_id_t g_preset = QM_PRESET_APEX_CLASSIC;
+
+bool real_values() { return g_preset == QM_PRESET_APEX_LEGENDS; }
 
 #define CHECK(cond, msg)                                                           \
     do {                                                                           \
@@ -95,6 +98,7 @@ void aim_at(SandboxApp& app, Vec3 target) {
 }
 
 void reset_for_apex_test(SandboxApp& app, Vec3 feet_pos, float yaw_rad, float pitch_rad = 0.0f, Vec3 init_vel = {}) {
+    if (app.qm_preset != g_preset) app.set_qm_preset(g_preset);
     app.enter_apex_playground(false);
     app.apex_practice_mode = true;
     app.slowmo_active      = false;
@@ -105,6 +109,7 @@ void reset_for_apex_test(SandboxApp& app, Vec3 feet_pos, float yaw_rad, float pi
     app.input.bindings.reset_defaults();
     app.apex_traversal_cfg = ApexTraversalConfig{};
     app.apex_traversal_cfg.enabled = true;
+    app.apex_traversal_cfg.game_climb = real_values();
     app.set_gr_preset(GR_PRESET_APEX_PLAYGROUND);
     app.grapple_enabled = true;
 
@@ -310,14 +315,14 @@ void test_slide_jump_bhop_and_edge_slide(SandboxApp& app) {
     {
         reset_for_apex_test(app, {8.0f, 175.0f, 0.05f}, 0.0f);
         // Sprint to max speed
-        for (int i = 0; i < 80; ++i) {
+        for (int i = 0; i < (real_values() ? 150 : 80); ++i) {
             InputFrame in{};
             in.move_forward = 1.0f;
             in.sprint_held  = true;
             step_and_track(app, in, dt);
         }
-        // Crouch-slide for 10 ticks
-        for (int i = 0; i < 10; ++i) {
+        // Crouch-slide for 10 ticks; the game's slide jump keeps its speed only after 0.4 s
+        for (int i = 0; i < (real_values() ? 54 : 10); ++i) {
             InputFrame in{};
             in.move_forward   = 1.0f;
             in.crouch_held    = true;
@@ -325,7 +330,7 @@ void test_slide_jump_bhop_and_edge_slide(SandboxApp& app) {
             step_and_track(app, in, dt);
         }
         const float slide_spd = horiz_speed(app);
-        CHECK_F(app.qm_state.sliding != 0 && slide_spd > 10.5f,
+        CHECK_F(app.qm_state.sliding != 0 && slide_spd > (real_values() ? 7.0f : 10.5f),
                 "Crouch-slide boosts speed on flat runway (sliding=%d, speed=%.2f m/s)",
                 app.qm_state.sliding, slide_spd);
 
@@ -339,7 +344,7 @@ void test_slide_jump_bhop_and_edge_slide(SandboxApp& app) {
             step_and_track(app, in, dt);
         }
         const float sj_spd = horiz_speed(app);
-        CHECK_F(has_toast(app, "SLIDE JUMP") && sj_spd > slide_spd + 1.2f && app.qm_state.tap_strafe_timer > 0.30f,
+        CHECK_F(has_toast(app, "SLIDE JUMP") && sj_spd > slide_spd + (real_values() ? -0.1f : 1.2f) && app.qm_state.tap_strafe_timer > 0.30f,
                 "Slide-jump adds boost + opens lurch window (speed %.2f -> %.2f m/s, lurch=%.2fs)",
                 slide_spd, sj_spd, app.qm_state.tap_strafe_timer);
 
@@ -351,7 +356,8 @@ void test_slide_jump_bhop_and_edge_slide(SandboxApp& app) {
             InputFrame in{};
             in.crouch_held        = true;
             in.analog_move_active = true;
-            in.move_right         = (bhop_count % 2 == 0) ? -1.0f : 1.0f;
+            // Strafing backwards would slow the hops down as well, so the game preset goes straight
+            in.move_right         = real_values() ? 0.0f : (bhop_count % 2 == 0) ? -1.0f : 1.0f;
             // Subtle air-strafe turn
             const float turn_rate = (bhop_count % 2 == 0) ? 35.0f : -35.0f;
             app.cam_yaw_rad += (turn_rate * kDegToRad) * dt;
@@ -371,9 +377,16 @@ void test_slide_jump_bhop_and_edge_slide(SandboxApp& app) {
             }
             if (!app.player_char.on_ground) was_air = true;
         }
-        CHECK_F(bhop_count >= 3 && min_hop_spd >= 11.0f && has_toast(app, "BHOP"),
-                "3 consecutive bhops preserve momentum without friction loss (hops=%d, min_hop_speed=%.2f m/s)",
-                bhop_count, min_hop_spd);
+        if (real_values()) {
+            const float sprint = app.qm_params.sprint_speed;
+            CHECK_F(bhop_count >= 3 && min_hop_spd > sprint - 0.05f && min_hop_spd < sj_spd && has_toast(app, "BHOP"),
+                    "3 consecutive bhops lose speed, but not below sprint speed (hops=%d, min_hop_speed=%.2f m/s)",
+                    bhop_count, min_hop_spd);
+        } else {
+            CHECK_F(bhop_count >= 3 && min_hop_spd >= 11.0f && has_toast(app, "BHOP"),
+                    "3 consecutive bhops preserve momentum without friction loss (hops=%d, min_hop_speed=%.2f m/s)",
+                    bhop_count, min_hop_spd);
+        }
     }
 
     // (b) High-speed edge-slide off Zone 2 terrace sheer drop (X=6.6, Y=113 -> off Y=124.0, Z=4.4 -> 0)
@@ -404,7 +417,7 @@ void test_slide_jump_bhop_and_edge_slide(SandboxApp& app) {
                 break;
             }
         }
-        CHECK_F(left_edge_airborne && vz_at_departure > -1.2f && spd_at_departure > 9.5f &&
+        CHECK_F(left_edge_airborne && vz_at_departure > -1.2f && spd_at_departure > (real_values() ? 7.0f : 9.5f) &&
                     app.player_char.feet_pos.z > 4.2f,
                 "High-speed edge-slide launches cleanly airborne without Jolt floor-stick yank (vz=%.2f, hspd=%.2f, z=%.2f)",
                 vz_at_departure, spd_at_departure, app.player_char.feet_pos.z);
@@ -445,7 +458,7 @@ void test_wall_climbing_and_mantling(SandboxApp& app) {
             }
         }
 
-        if (w.within_climb_limit) {
+        if (w.within_climb_limit || real_values()) { // the game reaches 4.57 m
             const Vec3 p = app.player_char.feet_pos;
             const bool on_top = saw_finish && app.player_char.on_ground &&
                                 std::fabs(p.z - w.height_m) < 0.08f &&
@@ -459,6 +472,107 @@ void test_wall_climbing_and_mantling(SandboxApp& app) {
                     "Zone 1 %.1fm over-limit wall rejects false mantle (climb=%d, mantle=%d, peak_z=%.2f)",
                     w.height_m, saw_climb ? 1 : 0, saw_mantle ? 1 : 0, peak_z);
         }
+    }
+}
+
+// Climbing a wall that is too tall for a mantle from where the player is
+struct TallClimb {
+    bool  climbed = false, ledge_climb = false, on_top = false, bounced = false, reclimbed = false, wrong_way = false;
+    float peak_z = 0.0f, first_z = 0.0f, climb_sec = 0.0f, side = 0.0f, max_up = 0.0f;
+    Vec3  after{};   // velocity on the tick after the climb ended
+};
+
+// `act` changes the input `act_after` seconds into the climb: 'j' jump, 's' back, 'c' crouch, 'l' look away, 'd' strafe,
+// 'r' release everything, 'b' second jump press before the climb starts, 'n' never jump
+TallClimb run_tall_climb(SandboxApp& app, int wall, int hz, float view_deg, char act = 0, float act_after = 0.15f) {
+    const auto& w  = app.gym.apex_playground.tall_climb_walls[wall];
+    const float dt = 1.0f / static_cast<float>(hz);
+    reset_for_apex_test(app, w.approach_pos + Vec3{view_deg != 0.0f ? 1.5f : 0.0f, view_deg != 0.0f ? 1.5f : 1.0f, 0.0f},
+                        view_deg * kDegToRad);
+    app.physics_tick_hz = hz;
+    TallClimb r{};
+    bool was = false, acted = false, ended = false;
+    float start_x = 0.0f;
+    for (int i = 0; i < hz * 4; ++i) {
+        const float t = static_cast<float>(i) * dt;
+        InputFrame in{};
+        in.move_forward = 1.0f;
+        in.sprint_held  = true;
+        if (act != 'n' && i == hz / 5) in.jump_pressed = in.jump_held = true;
+        if (act == 'b' && !acted && t > 0.30f) { in.jump_pressed = in.jump_held = true; acted = true; }
+        if (r.climbed && r.climb_sec >= act_after) {
+            if (act == 'j' && !acted) in.jump_pressed = in.jump_held = true;
+            if (act == 's') in.move_forward = -1.0f;
+            if (act == 'r') in.move_forward = 0.0f;
+            if (act == 'c') in.crouch_held = in.crouch_pressed = true;
+            if (act == 'l') app.cam_yaw_rad = 90.0f * kDegToRad;
+            if (act != 'b') acted = true;
+        }
+        if (act == 'd') in.move_right = 1.0f;
+        if (act == 'j' && ended) in.move_forward = 0.0f;
+        step_and_track(app, in, dt);
+        const Vec3 p   = app.player_char.feet_pos;
+        const bool now = app.apex_traversal.is_wall_climbing();
+        if (app.apex_traversal.is_climbing() && !now) r.ledge_climb = true;
+        if (now && !was) {
+            if (r.climbed) r.reclimbed = true;
+            else { r.climbed = true; r.first_z = p.z; start_x = p.x; }
+        }
+        if (now) {
+            r.climb_sec += dt;
+            r.max_up = std::max(r.max_up, app.qm_state.vel[2]);
+            r.side   = p.x - start_x;
+            if (!app.apex_traversal.is_climbing() || !app.apex_traversal.is_active()) r.wrong_way = true;
+        }
+        if (was && !now && !ended) {
+            ended   = true;
+            r.after = {app.qm_state.vel[0], app.qm_state.vel[1], app.qm_state.vel[2]};
+        }
+        if (app.qm_state.wall_bounce_timer > 0.0f) r.bounced = true; // the one-tick flag can be gone by the end of a frame
+        r.peak_z = std::max(r.peak_z, p.z);
+        was = now;
+        if (!is_finite_state(app)) r.wrong_way = true;
+        if (app.player_char.on_ground && p.z > w.height_m - 0.1f) { r.on_top = true; break; }
+        if (ended && app.player_char.on_ground && t > 0.5f) break;
+    }
+    app.physics_tick_hz = 120;
+    return r;
+}
+
+void test_tall_wall_climb(SandboxApp& app) {
+    std::printf("\n--- 1.4b Climbing walls with no ledge in reach (5.2m and 7.5m) ---\n");
+    const float u = 0.0254f;
+    float peak240 = run_tall_climb(app, 1, 240, 0.0f).peak_z;
+    for (int hz : {30, 60, 120, 240}) {
+        TallClimb a = run_tall_climb(app, 1, hz, 0.0f);
+        CHECK_F(a.climbed && !a.on_top && !a.reclimbed && !a.wrong_way && a.first_z < 60.0f * u,
+                "%d Hz: a jump at the 7.5m wall climbs once, then falls (start %.2f m, %.2f s)", hz, a.first_z, a.climb_sec);
+        CHECK_F(a.peak_z > 170.0f * u && a.peak_z < 200.0f * u && std::fabs(a.peak_z - peak240) < 0.12f,
+                "%d Hz: it tops out at %.2f m (240 Hz: %.2f m)", hz, a.peak_z, peak240);
+        CHECK_F(a.max_up > 90.0f * u && a.max_up <= 201.0f * u, "%d Hz: climb speed stays under 200 u/s (%.0f)", hz, a.max_up / u);
+        a = run_tall_climb(app, 0, hz, 0.0f);
+        CHECK_F((a.climbed || a.ledge_climb) && a.on_top, "%d Hz: the 5.2m wall ends in a mantle onto the top (peak %.2f m)", hz, a.peak_z);
+        a = run_tall_climb(app, 1, hz, 0.0f, 'n');
+        CHECK_F(!a.climbed && a.peak_z < 0.2f, "%d Hz: running into it without a jump stays on the ground", hz);
+        a = run_tall_climb(app, 1, hz, 0.0f, 'j');
+        CHECK_F(a.climbed && a.bounced && !a.reclimbed && a.after.y < -165.0f * u &&
+                    a.after.z > (204.9f - 750.0f / static_cast<float>(hz) - 2.0f) * u, // one tick of gravity later
+               
+                "%d Hz: Jump during a climb wall bounces (out %.0f, up %.0f u/s)", hz, -a.after.y / u, a.after.z / u);
+        a = run_tall_climb(app, 1, hz, 0.0f, 'b');
+        CHECK_F(a.bounced && !a.climbed, "%d Hz: a quick second jump bounces before any climb", hz);
+        a = run_tall_climb(app, 1, hz, 0.0f, 's');
+        const TallClimb c = run_tall_climb(app, 1, hz, 0.0f, 'c');
+        const TallClimb l = run_tall_climb(app, 1, hz, 0.0f, 'l');
+        CHECK_F(a.climbed && a.climb_sec < 0.32f && c.climbed && c.climb_sec < 0.25f && l.climbed && l.climb_sec < 0.25f,
+                "%d Hz: back, crouch and looking away let go (%.2f, %.2f, %.2f s)", hz, a.climb_sec, c.climb_sec, l.climb_sec);
+        a = run_tall_climb(app, 1, hz, 0.0f, 'r');
+        CHECK_F(a.climbed && !a.reclimbed && a.climb_sec < 1.3f, "%d Hz: letting go of the stick slides off (%.2f s)", hz, a.climb_sec);
+        a = run_tall_climb(app, 1, hz, 0.0f, 'd');
+        CHECK_F(a.climbed && a.side > 0.15f && a.side < 2.0f, "%d Hz: strafing moves sideways along the wall (%.2f m)", hz, a.side);
+        a = run_tall_climb(app, 1, hz, 35.0f);
+        const TallClimb g = run_tall_climb(app, 1, hz, 55.0f);
+        CHECK_F(a.climbed && !g.climbed, "%d Hz: a 35 degree view climbs (%d), a 55 degree view does not (%d)", hz, a.climbed, g.climbed);
     }
 }
 
@@ -1399,6 +1513,98 @@ void test_continuous_multi_mechanic_chain(SandboxApp& app) {
 }
 
 // ============================================================================
+// SECTION 2b: THE WHOLE COURSE, START GATE TO FINISH, WITH ONE SCRIPTED PLAYER
+// ============================================================================
+
+void test_full_course_run(SandboxApp& app) {
+    std::printf("\n--- 2b. Apex Course from Start to Finish ---\n");
+    const auto& ap = app.gym.apex_playground;
+    for (const int fps : {30, 60, 120, 240}) {
+        reset_for_apex_test(app, ap.zone5_course_spawn.position, 0.0f, -0.06f);
+        app.apex_traversal_cfg.superglide_assist_ms = 35.0f;
+        app.apex_course.reset_run();
+        const float dt = 1.0f / static_cast<float>(fps);
+        bool sg_armed = false, touched_chasm = false, jumped_chasm = false, over_gap = false;
+        int  attached = 0, stage_frames = 0, last_cp = 0;
+        for (int f = 0; f < fps * 60 && !app.apex_course.finished; ++f) {
+            InputFrame in{};
+            const Vec3 pos = app.player_char.feet_pos;
+            const int  cp  = app.apex_course.current_checkpoint;
+            const bool on_rope = gr_is_attached(&app.gr_state);
+            stage_frames = cp == last_cp ? stage_frames + 1 : 0;
+            if (cp != last_cp) attached = 0;
+            last_cp  = cp;
+            attached = on_rope ? attached + 1 : attached;
+            in.sprint_held = true;
+            in.move_forward = 1.0f;
+            auto go = [&](float x, float y) {
+                app.cam_yaw_rad   = std::atan2(-(x - pos.x), y - pos.y);
+                app.cam_pitch_rad = 0.0f;
+            };
+            const bool window = app.apex_traversal.in_superglide_window();
+            if (cp <= 1) {
+                go(61.0f, 140.0f);
+                in.crouch_held = pos.y > 115.5f;
+            } else if (cp == 2) {
+                if (pos.x < 63.5f && pos.y < 137.0f) go(63.0f, 138.0f);
+                else if (pos.x < 69.0f) go(69.5f, 138.8f);
+                else go(76.0f, 142.0f);
+            } else if (cp == 3) {
+                if (pos.x < 86.5f && pos.y < 150.0f) go(88.5f, 142.5f);
+                else go(88.5f, 175.0f);
+                if (sg_armed) {
+                    in.crouch_held = in.crouch_pressed = true;
+                    sg_armed = false;
+                } else if (window) {
+                    in.jump_held = in.jump_pressed = true;
+                    sg_armed = true;
+                }
+                over_gap |= app.last_traversal_result.technique == TraversalTechnique::Superglide;
+                if (over_gap) aim_at(app, ap.course_grapple_pillar); // ready to grapple before landing
+            } else if (cp == 4) {
+                if (!on_rope) {
+                    aim_at(app, ap.course_grapple_pillar);
+                    if (attached > 0) go(88.5f, 192.0f);
+                    else if (app.gr_state.preview_in_range && app.gr_state.phase == GR_IDLE) in.grapple_pressed = in.grapple_held = true;
+                } else {
+                    in.jump_held = in.jump_pressed = attached == std::max(1, fps / 40);
+                    in.move_right = 1.0f;
+                    go(ap.course_grapple_pillar.x, ap.course_grapple_pillar.y);
+                    app.cam_yaw_rad  -= (pos.y > 185.0f && pos.z > 3.6f ? 125.0f : 50.0f) * kDegToRad;
+                    app.cam_pitch_rad = 0.08f;
+                }
+            } else if (cp == 5) {
+                if (pos.y < 207.0f) go(86.0f, 209.0f);
+                else go(78.0f, 214.0f);
+            } else if (cp == 6) {
+                go(48.0f, 215.0f);
+                if (pos.x < 73.0f && app.player_char.on_ground && !jumped_chasm) {
+                    in.jump_held = in.jump_pressed = true;
+                    jumped_chasm = true;
+                } else if (!app.player_char.on_ground && attached == 0 && app.gr_state.phase == GR_IDLE) {
+                    aim_at(app, ap.course_chasm_beam);
+                    in.grapple_pressed = in.grapple_held = true;
+                } else if (on_rope) {
+                    aim_at(app, ap.course_chasm_beam);
+                    in.grapple_held = true;
+                    if (pos.x < 63.5f) in.crouch_held = in.crouch_pressed = true; // let go past the beam
+                }
+                touched_chasm |= pos.z < 1.0f && app.player_char.on_ground;
+            } else {
+                if (pos.y < 219.0f && std::fabs(pos.x - 48.5f) > 1.0f) go(48.5f, 218.0f);
+                else go(48.5f, 236.0f);
+                in.jump_held = in.jump_pressed = pos.y > 223.1f && pos.z > 3.0f && app.player_char.on_ground;
+            }
+            app.step_frame(in, dt);
+        }
+        CHECK_F(app.apex_course.finished && !touched_chasm && is_finite_state(app),
+                "Apex Course completed at %d FPS (time=%.2fs, checkpoint=%d/7, chasm floor=%d, last pos=(%.1f, %.1f, %.1f))",
+                fps, app.apex_course.run_time_sec, app.apex_course.current_checkpoint, touched_chasm ? 1 : 0,
+                app.player_char.feet_pos.x, app.player_char.feet_pos.y, app.player_char.feet_pos.z);
+    }
+}
+
+// ============================================================================
 // SECTION 3: STRICT FRAMERATE INDEPENDENCE ACROSS 30, 60, 120, 144, 240 FPS
 // ============================================================================
 
@@ -1805,7 +2011,9 @@ void test_framerate_independence(SandboxApp& app) {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    // "game" checks the Apex Legends preset, the default checks the original port values
+    if (argc > 1 && std::strcmp(argv[1], "game") == 0) g_preset = QM_PRESET_APEX_LEGENDS;
     std::printf("=== Portable Mods Sandbox — Apex Movement & Framerate Independence Suite ===\n");
     SandboxApp app{};
     const bool ok = app.init_headless();
@@ -1823,6 +2031,8 @@ int main() {
     test_pathfinder_grapple(app);
     test_course_bookmark_history_and_badges(app);
     test_continuous_multi_mechanic_chain(app);
+    if (real_values()) test_full_course_run(app);
+    if (real_values()) test_tall_wall_climb(app);
     test_framerate_independence(app);
 
     app.shutdown();

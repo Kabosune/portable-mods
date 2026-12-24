@@ -916,7 +916,7 @@ struct MainLoopState {
                         continue;
                     }
 #if SB_WITH_FPV
-                    const bool f_is_grapple = !app.fpv_mode && app.grapple_enabled &&
+                    const bool f_is_grapple = !app.fpv_mode && app.grapple_active() &&
                         (static_cast<int>(e.key.scancode) == app.input.bindings.grapple ||
                          static_cast<int>(e.key.scancode) == app.input.bindings.grapple_alt);
                     if (key == SDLK_F && !f_is_grapple) {
@@ -1227,7 +1227,7 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 64: return st.app.show_apex_hud ? 1.0f : 0.0f;
     case 65: return st.app.slowmo_active ? st.app.slowmo_scale : 1.0f;
     case 66: return static_cast<float>(st.app.qm_preset);
-    case 67: return st.app.grapple_enabled ? 1.0f : 0.0f;
+    case 67: return st.app.grapple_active() ? 1.0f : 0.0f;
     default: return 0.0f;
     }
 }
@@ -1537,6 +1537,10 @@ int main(int argc, char** argv) {
                                          app.teleport(sb::TeleportId::DuelArena);
     else if (cli.teleport == "apex_playground" || cli.teleport == "apex")
                                          app.enter_apex_playground(false);
+    else if (cli.teleport == "pilot" || cli.teleport == "pilot_course")
+                                         app.enter_pilot_course(false);
+    else if (cli.teleport == "pilot_yard")
+                                         app.enter_pilot_course(true);
     else if (cli.teleport == "apex_course" || cli.teleport == "course")
                                          app.enter_apex_playground(true);
     else                                 app.teleport(sb::TeleportId::HubSpawn);

@@ -260,7 +260,7 @@ static void test_quake_movement_integration(const sb::GymMap& gym, sb::PhysicsWo
     qm_state_init(&st, &apex);
     const sb::RaycastHit ramp_hit = physics.raycast_world(
         {gym.ramp30_sample_xy.x, gym.ramp30_sample_xy.y, 12.0f}, {0.0f, 0.0f, -1.0f}, 20.0f);
-    st.vel[1] = -apex.max_speed; // Moving downhill (-Y)
+    st.vel[1] = -apex.sprint_speed; // Moving downhill (-Y)
     qm_input_t surf_in{};
     surf_in.dt_sec         = 1.0f / 120.0f;
     surf_in.wish_forward   = 1.0f;

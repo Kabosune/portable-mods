@@ -18,6 +18,7 @@
 #define GR_DEFAULT_GRAV   19.0f
 #define GR_DEFAULT_JUMP   6.8f
 #define GR_EARLY_JUMP_MAX 0.30f
+#define GR_HU(units)      ((units) * 0.0254f) /* game units to metres */
 
 static int gr_strieq(const char* a, const char* b) {
     if (!a || !b) {
@@ -84,6 +85,7 @@ const char* gr_preset_name(gr_preset_id_t preset) {
     case GR_PRESET_APEX_PLAYGROUND: return "Apex Playground";
     case GR_PRESET_MOMENTUM_02:     return "Momentum 0.2";
     case GR_PRESET_CUSTOM:          return "Custom";
+    case GR_PRESET_TITANFALL2:      return "Titanfall 2";
     default:                        return "Unknown";
     }
 }
@@ -94,6 +96,7 @@ const char* gr_preset_key(gr_preset_id_t preset) {
     case GR_PRESET_APEX_PLAYGROUND: return "apex_playground";
     case GR_PRESET_MOMENTUM_02:     return "momentum_02";
     case GR_PRESET_CUSTOM:          return "custom";
+    case GR_PRESET_TITANFALL2:      return "titanfall2";
     default:                        return "apex_authentic";
     }
 }
@@ -115,6 +118,10 @@ int gr_preset_from_name(const char* name, gr_preset_id_t* out_preset) {
     if (gr_strieq(name, "momentum") || gr_strieq(name, "momentum_02") ||
         gr_strieq(name, "momentum02")) {
         *out_preset = GR_PRESET_MOMENTUM_02;
+        return 1;
+    }
+    if (gr_strieq(name, "titanfall2") || gr_strieq(name, "tf2") || gr_strieq(name, "pilot")) {
+        *out_preset = GR_PRESET_TITANFALL2;
         return 1;
     }
     if (gr_strieq(name, "custom")) {
@@ -148,6 +155,7 @@ const char* gr_detach_reason_name(gr_detach_reason_t reason) {
     case GR_DETACH_LOS:       return "LOS Blocked";
     case GR_DETACH_TIMEOUT:   return "Timeout";
     case GR_DETACH_SAFETY:    return "Safety";
+    case GR_DETACH_PASSED:    return "Passed";
     default:                  return "None";
     }
 }
@@ -354,13 +362,73 @@ void gr_params_defaults(gr_preset_id_t preset, gr_params_t* p) {
         p->cooldown_scale = 0.25f;
         break;
 
+    case GR_PRESET_TITANFALL2:
+        /* Multiplayer pilot. [G] game data, [I] inferred, [T] tuned here.
+         * Sources: mods/quake-movement/TITANFALL_INTEGRATION.md */
+        p->solver = GR_SOLVER_REEL;
+        p->max_length_m = GR_HU(1100.0f);           /* G */
+        p->max_length_vert_m = GR_HU(1100.0f);      /* G */
+        p->min_range_m = GR_HU(33.0f);              /* G */
+        p->detach_extra_length_m = GR_HU(50.0f);    /* G */
+        p->detach_min_dist_m = GR_HU(33.0f);        /* G */
+        p->lift_m = GR_HU(25.0f);                   /* G */
+        p->shoot_vel_mps = GR_HU(3000.0f);          /* G */
+        p->retract_vel_mps = GR_HU(6000.0f);        /* G */
+        p->forced_retract_vel_mps = GR_HU(3000.0f); /* G */
+        p->pull_delay_sec = 0.20f;                  /* G */
+
+        p->initial_slow_frac_xy = 1.0f;             /* G */
+        p->initial_slow_frac_z = 0.40f;             /* G */
+        p->reel_start_impulse = GR_HU(350.0f);      /* G */
+        p->initial_impulse_air = 0.0f;
+        p->initial_impulse_ground = GR_HU(50.0f);   /* G: straight up off the floor */
+
+        p->pull_accel = GR_HU(1000.0f);             /* G */
+        p->pull_decel = GR_HU(425.0f);              /* G */
+        p->dont_fight_gravity = 1;                  /* G */
+        p->let_gravity_help_cos = 0.80f;            /* G */
+        p->pull_speed_ramp_min = GR_HU(50.0f);      /* G */
+        p->pull_speed_ramp_max = GR_HU(800.0f);     /* G */
+        p->speed_ramp_time_sec = 1.50f;             /* G */
+
+        p->reel_arrive_slow_m = GR_HU(33.0f);       /* G */
+        p->reel_arrive_fast_m = GR_HU(50.0f);       /* G */
+        p->reel_arrive_boost = GR_HU(300.0f);       /* G */
+        p->reel_away_speed = GR_HU(500.0f);         /* G */
+        p->reel_away_boost = GR_HU(200.0f);         /* G */
+        p->reel_release_loss = GR_HU(300.0f);       /* G */
+        p->reel_release_loss_floor = GR_HU(460.0f); /* G */
+        p->low_speed_thresh_mps = GR_HU(250.0f);    /* G */
+        p->low_speed_time_sec = 1.50f;              /* G */
+        p->reel_slow_wall_sec = 1.20f;              /* G */
+        p->reel_slow_ground_sec = 0.70f;            /* G */
+        p->reel_gravity_min = 0.25f;                /* G */
+        p->reel_gravity_max = 0.70f;                /* G */
+        p->reel_push_under = 2.0f;                  /* G */
+        p->reel_air_speed = GR_HU(420.0f);          /* G */
+        p->reel_air_accel = GR_HU(650.0f);          /* G */
+
+        p->power_max = 100.0f;                      /* G */
+        p->power_cost = 50.0f;                      /* G; two uses per charge is inferred from it */
+        p->power_regen = 3.0f;                      /* G */
+        p->power_regen_delay_sec = 3.0f;            /* G */
+
+        p->los_grace_sec = 0.35f;                   /* T: the game bends the rope around corners instead */
+        p->detach_debounce_sec = 0.0f;
+        p->break_angle_deg = 180.0f;
+        p->angle_break_immediate_deg = 180.0f;
+        p->max_duration_sec = 0.0f;
+        p->max_speed_cap = 0.0f;
+        p->auto_mantle_sec = 0.0f;
+        p->grapple_jump_window_sec = 0.0f;
+        break;
+
     default:
         break;
     }
 }
 
 void gr_state_init(gr_state_t* state, const gr_params_t* params) {
-    (void)params;
     if (!state) {
         return;
     }
@@ -368,6 +436,34 @@ void gr_state_init(gr_state_t* state, const gr_params_t* params) {
     state->phase = GR_IDLE;
     state->last_detach_reason = GR_DETACH_NONE;
     state->last_jump_grade = GR_JUMP_NONE;
+    if (params && params->solver == GR_SOLVER_REEL) {
+        state->power = params->power_max;
+        state->gravity_frac = 1.0f;
+    }
+}
+
+int gr_is_reeling(const gr_params_t* params, const gr_state_t* state) {
+    return (params && state && params->solver == GR_SOLVER_REEL && state->phase == GR_PULLING) ? 1 : 0;
+}
+
+int gr_max_charges(const gr_params_t* params) {
+    if (!params || params->solver != GR_SOLVER_REEL || params->power_cost <= 0.0f) {
+        return 1;
+    }
+    return (int)(params->power_max / params->power_cost + 0.01f);
+}
+
+int gr_charges(const gr_params_t* params, const gr_state_t* state) {
+    if (!params || !state) {
+        return 0;
+    }
+    if (params->cooldown_scale <= 0.0f) {
+        return gr_max_charges(params);
+    }
+    if (params->solver == GR_SOLVER_REEL && params->power_cost > 0.0f) {
+        return (int)(state->power / params->power_cost + 1e-3f);
+    }
+    return (!state->is_post_tracking && state->cooldown_remaining_sec <= 0.0f) ? 1 : 0;
 }
 
 int gr_is_attached(const gr_state_t* state) {
@@ -465,6 +561,244 @@ static void gr_update_preview(
     }
 }
 
+/* ---- Reel solver (Titanfall 2 pilot) ----------------------------------------------------- */
+
+static void gr_reel_recharge(const gr_params_t* params, float dt, gr_state_t* st) {
+    st->since_pull_sec = fminf(st->since_pull_sec + dt, 1000.0f);
+    if (params->cooldown_scale <= 0.0f) {
+        st->power = params->power_max;
+    } else if (st->since_pull_sec > params->power_regen_delay_sec) {
+        /* Only the part of this tick after the delay counts, so the result ignores tick rate */
+        float t = fminf(dt, st->since_pull_sec - params->power_regen_delay_sec);
+        st->power = fminf(params->power_max, st->power + params->power_regen / params->cooldown_scale * t);
+    }
+    st->cooldown_remaining_sec = 0.0f;
+    float missing = params->power_cost - st->power;
+    if (missing > 1e-3f && params->power_regen > 0.0f) {
+        st->cooldown_remaining_sec = missing / params->power_regen * params->cooldown_scale +
+                                     fmaxf(0.0f, params->power_regen_delay_sec - st->since_pull_sec);
+    }
+}
+
+static void gr_reel_release(const gr_params_t* params, gr_detach_reason_t reason, int slow_down, gr_state_t* st) {
+    st->last_detach_reason = reason;
+    st->just_detached = 1;
+    st->vel_modified = 1;
+    st->gravity_frac = 1.0f;
+    float spd = gr_len3(st->vel);
+    if (slow_down && spd > params->reel_release_loss_floor) {
+        float s = fmaxf(spd - params->reel_release_loss, params->reel_release_loss_floor) / spd;
+        st->vel[0] *= s;
+        st->vel[1] *= s;
+        st->vel[2] *= s;
+    }
+    st->phase = params->forced_retract_vel_mps > 0.0f ? GR_RETRACTING : GR_IDLE;
+    st->retract_vel_active = params->forced_retract_vel_mps;
+}
+
+static void gr_reel_boost_up(float boost, gr_state_t* st) {
+    if (st->vel[2] < boost) {
+        st->vel[2] = fminf(st->vel[2] + boost, boost);
+    }
+}
+
+/* Unit direction from the eye to just above the hook */
+static void gr_reel_dir(const float eye[3], const gr_state_t* st, float n[3]) {
+    float len = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        n[i] = st->pull_target[i] - eye[i];
+    }
+    len = gr_len3(n);
+    if (len < 1e-4f) {
+        n[0] = n[1] = 0.0f;
+        n[2] = 1.0f;
+        return;
+    }
+    n[0] /= len;
+    n[1] /= len;
+    n[2] /= len;
+}
+
+static void gr_reel_begin_pull(const gr_params_t* params, const float n[3], int on_ground, gr_state_t* st) {
+    float along = fmaxf(gr_dot3(st->vel, n), 0.0f);
+    const float slow[3] = { params->initial_slow_frac_xy, params->initial_slow_frac_xy, params->initial_slow_frac_z };
+    for (int i = 0; i < 3; ++i) {
+        st->vel[i] = (st->vel[i] - n[i] * along) * slow[i] + n[i] * along;
+    }
+    float closing = gr_dot3(st->vel, n);
+    if (closing < params->pull_speed_ramp_min) {
+        float add = fminf(fmaxf(closing + params->reel_start_impulse, 0.0f), params->pull_speed_ramp_min) - closing;
+        for (int i = 0; i < 3; ++i) {
+            st->vel[i] += n[i] * add;
+        }
+    }
+    if (on_ground) {
+        st->vel[2] += fmaxf(-st->vel[2], 0.0f) + params->initial_impulse_ground;
+        st->release_ground = 1;
+    }
+    st->phase = GR_PULLING;
+    st->delay_completed = 1;
+    st->pull_elapsed_sec = 0.0f;
+    st->low_speed_timer = 0.0f;
+    st->since_pull_sec = 0.0f;
+    st->power = fmaxf(0.0f, st->power - params->power_cost);
+    gr_copy3(st->check_vel, st->vel);
+}
+
+/* Speed toward the hook builds up to a rising target. Sideways speed is damped, except falling and
+ * except the part along the view, which is what lets the player swing by looking past the hook. */
+static void gr_reel_pull(const gr_params_t* params, const float n[3], const float view[3], float dt, gr_state_t* st) {
+    float along = gr_dot3(st->vel, n);
+    float side[3], keep[3] = { 0.0f, 0.0f, 0.0f };
+    for (int i = 0; i < 3; ++i) {
+        side[i] = st->vel[i] - n[i] * along;
+    }
+    if (params->dont_fight_gravity) {
+        keep[2] = fminf(side[2], 0.0f);
+        side[2] -= keep[2];
+    }
+    float wanted = gr_dot3(side, view);
+    if (wanted > 0.0f) {
+        for (int i = 0; i < 3; ++i) {
+            keep[i] += view[i] * wanted;
+            side[i] -= view[i] * wanted;
+        }
+    }
+    float len = gr_len3(side);
+    float left = len > 1e-5f ? fmaxf(len - params->pull_decel * dt, 0.0f) / len : 0.0f;
+
+    float ramp = gr_clampf((st->pull_elapsed_sec + 0.5f * dt) / fmaxf(params->speed_ramp_time_sec, 0.01f), 0.0f, 1.0f);
+    float target = gr_lerpf(params->pull_speed_ramp_min, params->pull_speed_ramp_max, ramp);
+    if (target > along) {
+        along = fminf(along + params->pull_accel * dt, target);
+    }
+    float was_up = st->vel[2];
+    for (int i = 0; i < 3; ++i) {
+        st->vel[i] = n[i] * along + side[i] * left + keep[i];
+    }
+    if (params->dont_fight_gravity) {
+        st->vel[2] = fmaxf(was_up, st->vel[2]); /* falling is left to gravity */
+    }
+    st->pull_elapsed_sec += dt;
+}
+
+static float gr_reel_gravity(const gr_params_t* params, const float n[3], const float view[3],
+                             const float wish[2], float wish_forward) {
+    if (n[2] < 0.0f && -n[2] > params->let_gravity_help_cos) {
+        return 1.0f; /* hook is well below: gravity helps */
+    }
+    float flat = hypotf(n[0], n[1]);
+    float away = 0.0f, under = 0.0f;
+    if (flat > 1e-4f) {
+        away = -(wish[0] * n[0] + wish[1] * n[1]) / flat;
+        /* Looking below the hook and pushing that way */
+        const float up[3] = { -n[0] * n[2] / flat, -n[1] * n[2] / flat, flat };
+        under = -gr_dot3(up, view) * wish_forward *
+                gr_clampf(-10.0f * wish_forward * view[2], 0.0f, 1.0f) * params->reel_push_under;
+    }
+    float t = fmaxf(gr_clampf(under, 0.0f, 1.0f), gr_clampf(away, 0.0f, 1.0f));
+    return gr_lerpf(params->reel_gravity_min, params->reel_gravity_max, t);
+}
+
+/* One tick while the hook is attached. Changes st->vel only; the host moves the player. */
+static void gr_reel_attached_step(const gr_params_t* params, const gr_input_t* input, const float eye[3],
+                                  const float feet[3], const float view[3], const float wish[2],
+                                  float wish_forward, float dt, int just_attached, gr_state_t* st) {
+    float n[3];
+    gr_reel_dir(eye, st, n);
+    const float dist = fminf(gr_dist3(st->anchor_pos, eye), gr_dist3(st->anchor_pos, feet));
+    const int pulling = st->delay_completed;
+    st->live_rope_len_m = dist;
+    st->look_angle_deg = acosf(gr_clampf(gr_dot3(view, n), -1.0f, 1.0f)) * GR_RAD_TO_DEG;
+
+    gr_detach_reason_t reason = GR_DETACH_NONE;
+    if (input->crouch_pressed) {
+        reason = GR_DETACH_CROUCH;
+    } else if (!just_attached && (params->hold_to_grapple ? !input->grapple_held : input->grapple_pressed)) {
+        reason = GR_DETACH_REPRESS;
+    } else if (dist > params->max_length_m + params->detach_extra_length_m) {
+        reason = GR_DETACH_STRETCH;
+    } else {
+        const float closing = gr_dot3(st->vel, n);
+        const float near_m = params->reel_arrive_slow_m;
+        const float reach = near_m + closing / fmaxf(params->pull_speed_ramp_max, 0.01f) * 1.5f *
+                            (params->reel_arrive_fast_m - near_m);
+        if (dist < near_m || (dist < params->reel_arrive_fast_m && dist < reach)) {
+            reason = GR_DETACH_ARRIVAL;
+            if (pulling) {
+                gr_reel_boost_up(params->reel_arrive_boost, st);
+            }
+        } else if (pulling) {
+            const int away = closing < 0.0f;
+            const int turned_away = view[2] < 0.0f && gr_dot3(view, n) < 0.0f && view[0] * n[0] + view[1] * n[1] < 0.0f;
+            /* Turned away and no longer gaining height from the rope */
+            const float* was = st->check_vel;
+            const int still_lifting = st->vel[2] >= was[2] && st->vel[0] * was[0] + st->vel[1] * was[1] > 0.0f;
+            const int done = turned_away && was[2] >= 0.0f && !still_lifting;
+            if (away && (done || -closing > params->reel_away_speed)) {
+                gr_reel_boost_up(params->reel_away_boost, st);
+                reason = GR_DETACH_PASSED;
+            } else if (done) {
+                reason = GR_DETACH_PASSED;
+            }
+            if (closing > params->low_speed_thresh_mps) {
+                st->low_speed_timer = 0.0f;
+            } else {
+                st->low_speed_timer += dt;
+                const float limit = input->wall_running ? params->reel_slow_wall_sec
+                                    : input->on_ground  ? params->reel_slow_ground_sec
+                                                        : params->low_speed_time_sec;
+                if (reason == GR_DETACH_NONE && st->low_speed_timer > limit) {
+                    reason = GR_DETACH_LOW_SPEED;
+                }
+            }
+        }
+    }
+
+    if (reason == GR_DETACH_NONE && input->raycast && dist > GR_HU(33.0f)) {
+        /* Aim just off the surface, so a rope lying along a wall does not graze it */
+        float dir[3], end[3];
+        for (int i = 0; i < 3; ++i) {
+            end[i] = st->anchor_pos[i] + st->anchor_normal[i] * 0.10f;
+        }
+        const float rope = gr_dist3(end, eye);
+        for (int i = 0; i < 3; ++i) {
+            dir[i] = (end[i] - eye[i]) / fmaxf(rope, 1e-3f);
+        }
+        gr_raycast_hit_t hit;
+        memset(&hit, 0, sizeof(hit));
+        const int blocked = input->raycast(eye, dir, rope, &hit, input->raycast_ctx) && hit.hit &&
+                            gr_isfinite3(hit.point) && gr_dist3(hit.point, eye) < rope - 0.5f;
+        st->los_blocked_timer = blocked ? st->los_blocked_timer + dt : 0.0f;
+        if (st->los_blocked_timer > params->los_grace_sec) {
+            reason = GR_DETACH_LOS;
+        }
+    }
+    gr_copy3(st->check_vel, st->vel);
+    if (reason != GR_DETACH_NONE) {
+        gr_reel_release(params, reason, pulling, st);
+        return;
+    }
+
+    st->attach_age_sec += dt;
+    if (!st->delay_completed) {
+        if (st->attach_age_sec + 1e-6f < params->pull_delay_sec) {
+            st->phase = GR_ATTACHED_DELAY;
+            return;
+        }
+        dt = gr_clampf(st->attach_age_sec - params->pull_delay_sec, 0.0f, dt);
+        gr_reel_begin_pull(params, n, input->on_ground, st);
+    }
+    int steps = (int)ceilf(dt / GR_MAX_SUB_DT_SEC - 1e-4f);
+    for (int i = 0; i < steps; ++i) {
+        gr_reel_pull(params, n, view, dt / (float)steps, st);
+    }
+    st->phase = GR_PULLING;
+    st->vel_modified = 1;
+    st->gravity_frac = gr_reel_gravity(params, n, view, wish, wish_forward);
+    st->peak_launch_speed_mps = fmaxf(st->peak_launch_speed_mps, gr_len3(st->vel));
+}
+
 static void gr_apply_attach(
     const gr_params_t* params,
     const gr_input_t*  input,
@@ -507,6 +841,14 @@ static void gr_apply_attach(
     st->delay_completed = (params->pull_delay_sec <= 0.0f) ? 1 : 0;
     st->phase = st->delay_completed ? GR_PULLING : GR_ATTACHED_DELAY;
     st->just_attached = 1;
+    if (params->solver == GR_SOLVER_REEL) {
+        /* Speed only changes once the pull starts, in gr_reel_attached_step */
+        st->delay_completed = 0;
+        st->phase = GR_ATTACHED_DELAY;
+        st->pre_attach_jump_active = 0;
+        st->pre_attach_jump_elapsed_sec = 0.0f;
+        return;
+    }
     st->vel_modified = 1;
 
     /* Classify pre-attach early jump (jumped during hook flight before contact) */
@@ -567,6 +909,10 @@ static void gr_apply_detach(
     gr_detach_reason_t reason,
     gr_state_t*        st)
 {
+    if (params->solver == GR_SOLVER_REEL) {
+        gr_reel_release(params, reason, 0, st);
+        return;
+    }
     st->last_detach_reason = reason;
     st->just_detached = 1;
     st->vel_modified = 1;
@@ -617,6 +963,16 @@ static void gr_apply_detach(
         st->phase = GR_IDLE;
         st->retract_vel_active = 0.0f;
     }
+}
+
+void gr_cancel(const gr_params_t* params, gr_state_t* state) {
+    if (!params || !state || state->phase == GR_IDLE || state->phase == GR_RETRACTING) {
+        return;
+    }
+    state->gravity_frac = 1.0f;
+    state->last_detach_reason = GR_DETACH_NONE;
+    state->phase = params->forced_retract_vel_mps > 0.0f ? GR_RETRACTING : GR_IDLE;
+    state->retract_vel_active = params->forced_retract_vel_mps;
 }
 
 static void gr_cap_speed3(float vel[3], float cap) {
@@ -937,6 +1293,19 @@ void gr_step(
 
     int just_attached_this_tick = 0;
     float attach_rem_dt = dt;
+    const int reel = params->solver == GR_SOLVER_REEL;
+
+    if (reel) {
+        gr_reel_recharge(params, dt, &st);
+        if (st.phase == GR_SHOOTING &&
+            (input->crouch_pressed || (params->hold_to_grapple ? !input->grapple_held : input->grapple_pressed))) {
+            gr_reel_release(params, GR_DETACH_REPRESS, 0, &st);
+            gr_copy3(st.prev_pos, pos);
+            st.has_prev_pos = 1;
+            *out_state = st;
+            return;
+        }
+    }
 
     /* ------------------------------------------------------------------
      * Phase 1: IDLE / RETRACTING (preview raycast, cooldown, post-track, fire)
@@ -962,7 +1331,7 @@ void gr_step(
                 st.is_post_tracking = 0;
                 st.cooldown_remaining_sec = st.apex_cd_equiv_sec * fmaxf(0.0f, params->cooldown_scale);
             }
-        } else if (st.cooldown_remaining_sec > 0.0f) {
+        } else if (!reel && st.cooldown_remaining_sec > 0.0f) {
             st.cooldown_remaining_sec = fmaxf(0.0f, st.cooldown_remaining_sec - dt);
         }
 
@@ -1003,7 +1372,8 @@ void gr_step(
                        (!st.is_post_tracking && st.cooldown_remaining_sec <= 0.0f);
 
         if (st.fire_buffer_timer > 0.0f && cd_ready && !input->safety_abort) {
-            if (st.preview_in_range) {
+            /* The pilot's hook also flies when nothing is in range; a miss costs nothing */
+            if (st.preview_in_range || (reel && !params->instant_attach)) {
                 st.fire_buffer_timer = 0.0f;
                 st.travel_2d_m = 0.0f;
                 st.apex_cd_equiv_sec = 0.0f;
@@ -1118,6 +1488,15 @@ void gr_step(
      * ------------------------------------------------------------------ */
     if (gr_is_attached(&st)) {
         float step_dt = just_attached_this_tick ? attach_rem_dt : dt;
+
+        if (reel) {
+            gr_reel_attached_step(params, input, eye_pos, pos, cam_fwd_3d, wishdir, wf, step_dt,
+                                  just_attached_this_tick, &st);
+            gr_copy3(st.prev_pos, pos);
+            st.has_prev_pos = 1;
+            *out_state = st;
+            return;
+        }
 
         /* Accumulate 2D travel while attached */
         if (!just_attached_this_tick) {
