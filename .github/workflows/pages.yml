@@ -66,6 +66,9 @@ jobs:
           mkdir -p _site
           cp sandbox/build-web/{index.html,index.js,index.wasm,webhid_controller.js} _site/
           git rev-parse HEAD > _site/commit.txt
+          if [ "${{ matrix.branch }}" = test ] && [ -f mods/web-swing/web/build.sh ]; then
+            sh mods/web-swing/web/build.sh _site/web-swing
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -92,6 +95,7 @@ jobs:
             cp "production/$file" "_site/$file"
             cp "preview/$file" "_site/test/$file"
           done
+          if [ -d preview/web-swing ]; then cp -r preview/web-swing _site/test/web-swing; fi
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:
