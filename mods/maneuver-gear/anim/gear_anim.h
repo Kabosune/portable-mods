@@ -49,6 +49,8 @@ typedef struct ga_state {
     int         clip;        /* Newest clip, -1 = the walk */
     float       effort;      /* 1 = working its way up, big swings .. 0 = the usual .. -1 = on the way down, small and tucked */
 
+    float       tug;         /* 0..1: the winch hauls at the hips, strongest as it bites */
+
     /* Internal */
     int        ready;
     sp_track_t track;
