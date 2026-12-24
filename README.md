@@ -27,7 +27,7 @@ Release notes and older builds: [all sandbox releases](https://github.com/Kabosu
 
 | Module | Core | Summary | Porting Blueprint |
 | :--- | :--- | :--- | :--- |
-| **`quake-movement`** | Pure C11 (`qm_physics.h` / `.c`) | 7-preset arena/movement-shooter physics solver (Quake VQ3, CPMA, Half-Life, Apex Legends, Deadlock, Titanfall 2, Custom) in Z-up meters. | [mods/quake-movement/PORTING.md](mods/quake-movement/PORTING.md) |
+| **`quake-movement`** | Pure C11 (`qm_physics.h` / `.c`) | 8-preset arena/movement-shooter physics solver (Quake VQ3, CPMA, Half-Life, Apex Legends, Deadlock, Titanfall 2, Apex (classic), Custom) in Z-up meters. | [mods/quake-movement/PORTING.md](mods/quake-movement/PORTING.md) |
 | **`weighty-aim`** | Pure C11 (`weighty_aim.h` / `.c`) | Per-player stick curves (Classic, Linear, Balanced, Steady, Glide presets, Custom 1–3 cubic Bezier), radial deadzones with optional anti-deadzone, Look Acceleration turn boost, live curve graph data API with slope readout and curve warnings, Force Original Aim, GyroWiki gyro pipeline, and optional Flick Stick. | [mods/weighty-aim/PORTING.md](mods/weighty-aim/PORTING.md) |
 | **`free-aim`** | Pure C11 (`free_aim.h` / `.c`) | Unlocked free-aim / dynamic reticle system (Bodycam / Receiver / Wii-shooter style): elliptical zone, Camera Share/Lead, jerk-free C1 Catch-Up, damped weapon spring, Edge Auto-Turn, ADS scaling, delta-only sway, and debug/telemetry tools. | [mods/free-aim/PORTING.md](mods/free-aim/PORTING.md) |
 | **`fpv-drone`** | `libfpv` git submodule (C ABI) | Drop-in Betaflight SimITL 1 kHz FPV quadcopter with hidden SDL3 radio input, Betaflight OSD, ImGui settings overlay, procedural motor audio, and world collision/wind hooks. | [mods/fpv-drone/PORTING.md](mods/fpv-drone/PORTING.md) |

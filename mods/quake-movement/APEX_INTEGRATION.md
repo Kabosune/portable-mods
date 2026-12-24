@@ -31,11 +31,98 @@ All physics run inside zero-dependency pure-C11 cores compiled directly into bot
 3. **Over-Cap Slide Momentum Preservation (`qm_physics.c`):**
    Landing from a high-speed Grapple Slingshot (`~20 m/s`) or Superglide (`~13 m/s`) into a crouch-slide never hard-clamps pre-existing speed down to `slide_max_speed` (`17.0 m/s`); instead, `slide_boost` and `slide_slope_accel` only add speed below the cap while `slide_friction` gently decays excess momentum.
 4. **Clean Mode Isolation:**
-   Entering `Apex Playground` or `Apex Course` activates `QM_PRESET_APEX_LEGENDS`, Traversal, Grapple, and Apex HUD automatically. Switching back to Quake VQ3, CPMA, Aiming Range, Advanced Trainer, 1v1 Duel, or Pogo restores normal behavior without interference.
+   Entering `Apex Playground` or `Apex Course` activates `QM_PRESET_APEX_LEGENDS` (or keeps `QM_PRESET_APEX_CLASSIC` when that is selected), Traversal, Grapple, and Apex HUD automatically. Switching back to Quake VQ3, CPMA, Aiming Range, Advanced Trainer, 1v1 Duel, or Pogo restores normal behavior without interference.
 
 ---
 
-## 2. Controls & Configurable Bindings
+## 2. Preset values
+
+Two presets share the playground, grapple, HUD and techniques:
+
+- **Apex Legends** (`apex`, preset 3): values of a stock legend, read from the game's data.
+- **Apex (classic)** (`apex_classic`, preset 7): the first Apex preset, unchanged. The numbers and frame-rate tables in the
+  later sections of this document were measured with it unless they say otherwise.
+
+Preset numbers in saved settings keep their meaning: 3 is still Apex Legends, 7 is new.
+
+1 unit (u) = 0.0254 m; the preset writes game numbers as `QM_HU(260.0f)`.
+
+- **G** = game data: the player settings every stock legend shares, console-variable defaults, or behaviour observed in the
+  client binary of a local R5Reloaded install, so they match the older Apex build it runs, not today's live game. The legend values are identical in the original
+  game archives and their later patch, so they are not R5Reloaded edits. Flowstate, movement-gym and server configuration
+  overrides in the same install were read only to rule them out; none is used.
+- **C** = community source, see [AIR_MOVEMENT.md](AIR_MOVEMENT.md).
+- **T** = tuned here, not a game value.
+
+No game files, scripts or code are included in this repo; the behaviour is reimplemented.
+
+| Mechanic | Apex (classic), all C or T | Apex Legends | Source |
+| --- | --- | --- | --- |
+| Walk speed | 295 u/s (7.5 m/s), one speed | 173.5 u/s (4.4 m/s) | G |
+| Sprint speed | same as walk | 260 u/s (6.6 m/s), weapon out | G (300 u/s with weapons holstered) |
+| Crouch speed | same as walk | 80 u/s (2.0 m/s) | G |
+| Ground acceleration | 11 × speed | 2500 u/s² to 120 u/s, 450 to walk speed, 100 to sprint speed | G |
+| Ground braking | friction 5.5 | fixed 1250 u/s² on speed not along the input | G |
+| Gravity | 748 u/s² (19 m/s²) | 750 u/s² (19.05 m/s²) | G |
+| Jump launch | 268 u/s (6.8 m/s) | 289.8 u/s (7.4 m/s), 56 u high | G |
+| Late jump grace | 0.10 s | 0.20 s | G |
+| Early jump buffer | 0.12 s | 0.12 s | T |
+| Jump again soon after landing | full height | 30 % height until 0.15 s, full again at 0.75 s | G |
+| Bunny hop within 1 s of landing | free | costs 100 u/s above sprint speed | G value; the floor at sprint speed is inferred |
+| Air acceleration, speed cap | 45 × 1.10 m/s, 43 u/s | 500 u/s², 60 u/s | G |
+| Extra air acceleration past the cap | none | 2 | G value; bends the path only |
+| Lurch: window, full part | 0.40 s, 0.20 s | 0.50 s, 0.20 s | G |
+| Lurch: strength, limit | 0.55, keeps 97 % at 90° | 0.7, at most 0.7 × sprint speed | G |
+| Slide: start speed | 177 u/s (4.5 m/s) | 200 u/s | G |
+| Slide: start speed on landing | same | 90 u/s after falling faster than 200 u/s | G |
+| Slide: stop speed | 71 u/s (1.8 m/s) | 125 u/s | G |
+| Slide: boost, boost cap | 150 u/s (3.8 m/s), 669 u/s | 150 u/s, 400 u/s | G |
+| Slide: boost cooldown | 1.2 s after a boost | 2.0 s after any slide start | G |
+| Slide: decay | friction 0.45 | 100 u/s² and × 0.7 per second | G |
+| Slide: braking | none | 400 u/s² when pulling back or letting go | G |
+| Slide: letting go above 350 u/s keeps braking in the slide | stands up | 350 u/s | G value, use inferred |
+| Slide: steering | 2.5 × speed | 50 u/s² | G |
+| Slide: slope acceleration, ceiling | 22 m/s², 17 m/s | gravity along the slope, 17 m/s | T |
+| Slide jump | 268 u/s up, +71 u/s (1.8 m/s) forward | 273.9 u/s up (50 u high), no gain; speeds from 85 % of 350 u/s are raised to it | G |
+| Slide jump inside 0.4 s | keeps the boost | gives the boost back | G |
+| Slide camera lean | none | 15° at 400 u/s | G value; direction and rate T |
+| Wall bounce: out, up | 256, 244 u/s (6.5, 6.2 m/s) | 188, 204.9 u/s (28 u high) | G |
+| Wall bounce: reach, cooldown | 0.90 m, 0.35 s | 0.90 m, 0.35 s | T |
+| Climb: speed | 157 u/s (4 m/s) | 200 u/s, slowing to 50 u/s over 100 u | G |
+| Climb and mantle: highest ledge | 118 u (3.0 m) | 180 u (4.57 m) from the ground: 100 u climb + 80 u mantle | G values, their sum is inferred |
+| Mantle time | climb, then 0.30 s | 0.35 / 0.50 / 0.60 / 0.70 s from low to high ledges | G |
+| Mantle: lift and pull share of that time | | half each | T |
+| Mantle: facing and push angle | any | 50° | G |
+| Superglide 13 m/s, ledge boost 10 m/s, 4 m/s up, 0.15 s window | same | same | C / T |
+| Mantle jump 11.5 m/s forward, 9.2 m/s up | same | same | T |
+| Wall running, double jump | off | off | G |
+
+### What the values change in the playground
+
+- The course is unchanged and can be finished with both presets. With Apex Legends the 4.5 m wall in stage 4 can also be
+  climbed, so the grapple there is the fast way instead of the only way.
+- The 3.6 m wall in zone 1, marked as too high, can be climbed with Apex Legends. It is still too high for Apex (classic).
+- A lurch changes the velocity by at most 182 u/s (4.6 m/s), so tap strafes turn less at grapple speeds. Four taps turn a
+  20.6 m/s slide jump by 59° and leave 14.9 m/s; at 11 m/s they still turn a full 90°.
+- Superglides, ledge boosts and mantle jumps launch as before, and lead into a lurch the same way.
+
+### Tests
+
+- `core/test_qm_apex.c`: ground speeds, slides, slide jumps, landing penalties, lurch, wall bounce and climb timing at
+  30/60/120/240 Hz, plus a check that Apex (classic) holds exactly the old values.
+- `apex_movement_test` runs the sandbox tests with Apex (classic), and `apex_movement_test game` with Apex Legends, including
+  a scripted run of the whole course at 30/60/120/240 FPS.
+
+### Known differences from the game
+
+- Superglide, ledge boost and mantle jump come from animation timing in the game. They have no single value in the data, so
+  they stay as they were in both presets.
+- The weapon-out sprint speed is used at all times, because the sandbox always shows a weapon.
+- Hard landings (falls of 300 to 800 u) do not slow the player, and stairs do not slow a slide.
+- A slide can start in any direction. The game only allows it roughly forward.
+- A jump out of a crouch works; the game stands up first.
+
+## 3. Controls & Configurable Bindings
 
 All movement, grapple, traversal, and practice bindings are customizable in **Tab -> Apex & Grapple -> Bindings (Keyboard / Wheel / Controller)** and persisted automatically to `sandbox_settings.ini` (desktop) or IndexedDB `/persist/sandbox_settings.ini` (browser).
 
@@ -68,9 +155,11 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
 
 ---
 
-## 3. Mechanics & Chaining Guide + Apex Movement Playground Zones
+## 4. Mechanics & Chaining Guide + Apex Movement Playground Zones
 
 ### Implemented Mechanics
+
+Numbers here are for Apex (classic); section 2 has the Apex Legends values.
 
 | Mechanic | How to Execute | Key Physics Behavior |
 | --- | --- | --- |
@@ -102,9 +191,9 @@ Access via **Tab -> Sandbox -> Apex Playground / Apex Course** or **Tab -> Apex 
 
 ---
 
-## 4. Verified R5 Behavior vs Approximations & Remaining Accuracy Limitations
+## 5. Verified R5 Behavior vs Approximations & Remaining Accuracy Limitations
 
-Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__2025_11_04_12_17_PM`) scripts and `r5apex.exe` (v0.7.0.8) ConVar / symbol inspection (see also `mods/quake-movement/AIR_MOVEMENT.md`).
+Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__2025_11_04_12_17_PM`) scripts and `r5apex.exe` (v0.7.0.8) ConVar / symbol inspection (see also `mods/quake-movement/AIR_MOVEMENT.md`). The first two rows describe Apex (classic); the Apex Legends preset has since moved to the game data in section 2.
 
 | Feature / Parameter | Verified R5 Evidence | Community-Informed / Original Approximation | Remaining Accuracy Limitations |
 | --- | --- | --- | --- |
@@ -116,7 +205,7 @@ Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__
 
 ---
 
-## 5. Framerate Independence Verification (30 / 60 / 120 / 144 / 240 FPS)
+## 6. Framerate Independence Verification (30 / 60 / 120 / 144 / 240 FPS)
 
 Verified via headless `SandboxApp` production loop (`apex_movement_test.exe`, `physics_tick_hz = 120 Hz`):
 
@@ -186,7 +275,7 @@ Verified via headless `SandboxApp` production loop (`apex_movement_test.exe`, `p
 
 ---
 
-## 6. Local Build & Run Instructions
+## 7. Local Build & Run Instructions
 
 Run from the repository root (`portable-mods`):
 

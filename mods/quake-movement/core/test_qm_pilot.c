@@ -151,7 +151,7 @@ static void test_preset(void) {
     for (int i = 0; i < QM_PRESET_COUNT; ++i) {
         qm_params_t p;
         qm_preset_defaults((qm_preset_id_t)i, &p);
-        if (i != QM_PRESET_TITANFALL2) {
+        if (i != QM_PRESET_TITANFALL2 && i != QM_PRESET_APEX_LEGENDS) {
             CHECK(!p.wall_run_enabled && !p.air_jump_count && p.sprint_speed == 0.0f && p.air_accel_abs == 0.0f,
                   "other presets leave the pilot kit off");
         }

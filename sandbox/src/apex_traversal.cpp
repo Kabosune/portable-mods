@@ -6,6 +6,30 @@
 
 namespace sb {
 
+namespace {
+constexpr float kUnit             = 0.0254f;        // one game unit in metres
+constexpr float kApexMantleAngle  = 50.0f;          // game data: automantle push / view angle
+constexpr float kApexJumpHeight   = 56.0f * kUnit;  // game data
+} // namespace
+
+qt_params_t apex_game_climb(qt_params_t base) {
+    qt_params_t q     = base;
+    q.mantle_rise     = 80.0f * kUnit;           // game data
+    q.climb_fade_rise = 100.0f * kUnit;          // game data: climb height
+    q.climb_speed     = 200.0f * kUnit;          // game data
+    q.climb_end_speed = 50.0f * kUnit;           // game data
+    q.max_rise        = 180.0f * kUnit;          // climb height plus mantle height
+    q.eye_height      = 60.0f * kUnit;           // game data
+    q.mantle_eye[0]   = -10.0f * kUnit;          // game data
+    q.mantle_eye[1]   = 10.0f * kUnit;           // game data
+    q.mantle_eye[2]   = 30.0f * kUnit;           // game data
+    q.mantle_sec[0]   = 0.70f;                   // game data
+    q.mantle_sec[1]   = 0.60f;                   // game data
+    q.mantle_sec[2]   = 0.50f;                   // game data
+    q.mantle_sec[3]   = 0.35f;                   // game data
+    return q;
+}
+
 ApexTraversalConfig pilot_mantle_defaults() {
     ApexTraversalConfig c{};
     c.qt.max_rise            = 80.0f * 0.0254f; // game data: automantle height
@@ -34,6 +58,7 @@ void ApexTraversal::reset() {
     last_cancel_lip_   = {};
     last_wall_normal_  = {};
     regrab_cooldown_   = 0.0f;
+    has_ground_        = false;
 }
 
 bool ApexTraversal::is_climbing() const {
@@ -125,6 +150,16 @@ TraversalStepResult ApexTraversal::step(
     const float wish_len     = std::hypot(wish_world_x, wish_world_y);
     const Vec3  feet_pos{qm_state.pos[0], qm_state.pos[1], qm_state.pos[2]};
 
+    qt_params_t qt = cfg.game_climb ? apex_game_climb(cfg.qt) : cfg.qt;
+    if (in.on_ground) {
+        ground_z_   = feet_pos.z;
+        has_ground_ = true;
+    }
+    if (cfg.game_climb) {
+        // The game measures a climb from the ground, so a jump first does not reach higher
+        qt.max_rise -= has_ground_ ? std::clamp(feet_pos.z - ground_z_, 0.0f, kApexJumpHeight) : 0.0f;
+    }
+
     // -----------------------------------------------------------------------
     // 1. Inactive state: check Mantle Jump window first, then Climb/Mantle entry
     // -----------------------------------------------------------------------
@@ -191,7 +226,7 @@ TraversalStepResult ApexTraversal::step(
             : Vec3{fwd[0], fwd[1], 0.0f};
 
         LedgeProbeResult probe{};
-        if (!world.probe_ledge(feet_pos, probe_dir, cfg.qt.max_rise, probe)) {
+        if (!world.probe_ledge(feet_pos, probe_dir, qt.max_rise, probe)) {
             return res;
         }
 
@@ -206,16 +241,25 @@ TraversalStepResult ApexTraversal::step(
             }
         }
 
+        if (cfg.game_climb && !in.auto_mantle_hint && wish_len > 0.1f) {
+            const Vec3& n = probe.wall_normal;
+            const float min_facing = std::cos(kApexMantleAngle * kDegToRad);
+            if (-dot(probe_dir, n) < min_facing || -(fwd[0] * n.x + fwd[1] * n.y) < min_facing) {
+                return res;
+            }
+        }
+
         qt_path_t path{};
         path.start[0] = probe.start.x; path.start[1] = probe.start.y; path.start[2] = probe.start.z;
         path.lip[0]   = probe.lip.x;   path.lip[1]   = probe.lip.y;   path.lip[2]   = probe.lip.z;
         path.top[0]   = probe.top.x;   path.top[1]   = probe.top.y;   path.top[2]   = probe.top.z;
 
-        if (!qt_begin(&qt_, &cfg.qt, path)) {
+        if (!qt_begin(&qt_, &qt, path)) {
             return res;
         }
 
-        active_params_     = cfg.qt;
+        active_params_     = qt;
+        active_params_.pull_sec = qt_.pull_sec;
         wall_normal_       = probe.wall_normal;
         last_wall_normal_  = probe.wall_normal;
         mantle_jump_timer_ = 0.0f;
@@ -397,6 +441,11 @@ TraversalStepResult ApexTraversal::step(
             res.sg_delta_ms = static_cast<float>((end - jump_armed_time_sec_) * 1000.0);
         }
         clear_climb_tracking();
+        if (cfg.game_climb) {
+            // Standing up from a mantle is not a landing from a jump
+            qm_state.air_sec      = 0.0f;
+            qm_state.left_by_jump = 0;
+        }
         res.technique = TraversalTechnique::Mantle;
         apply_handoff_to_qm(dt, QT_FINISH, false, qm_state, qm_params, res);
         return res;

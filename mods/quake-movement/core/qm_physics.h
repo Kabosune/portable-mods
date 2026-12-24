@@ -30,7 +30,8 @@ typedef enum qm_preset_id {
     QM_PRESET_DEADLOCK     = 4,
     QM_PRESET_CUSTOM       = 5,
     QM_PRESET_TITANFALL2   = 6, /* after CUSTOM so saved preset numbers keep their meaning */
-    QM_PRESET_COUNT        = 7
+    QM_PRESET_APEX_CLASSIC = 7, /* the Apex preset as it was before it used game data */
+    QM_PRESET_COUNT        = 8
 } qm_preset_id_t;
 
 typedef enum qm_move_mode {
@@ -160,6 +161,24 @@ typedef struct qm_params {
     float wall_run_tilt_rate;      /* 1/s */
     float wall_run_tilt_lead_sec;  /* Starts leaning this long before contact */
     float slide_tilt_deg;
+
+    /* ---- Apex Legends game data. Every field below is inert at 0. ---- */
+
+    /* Ground movement without friction (on when ground_decel > 0): speed along the input builds up in
+     * three steps, everything else brakes at ground_decel. Uses ground_accel_abs for the middle step. */
+    float ground_decel;            /* m/s^2 */
+    float ground_low_accel;        /* m/s^2 below ground_low_speed */
+    float ground_low_speed;        /* m/s */
+    float sprint_accel;            /* m/s^2 from max_speed up to sprint_speed */
+
+    /* Landing */
+    float slide_land_min_speed;    /* Replaces slide_min_speed when landing with crouch held */
+    float slide_land_fall_speed;   /* ...after falling at least this fast (m/s) */
+    float land_jump_height_frac;   /* Jump height left right after landing from a jump */
+    float land_jump_min_sec;       /* Height starts to come back */
+    float land_jump_full_sec;      /* Full height again */
+    float hop_speed_loss;          /* Speed lost by jumping soon after landing, never below sprint speed */
+    float hop_loss_sec;            /* ...within this long of landing */
 } qm_params_t;
 
 typedef struct qm_wall_probe_result {
@@ -255,6 +274,12 @@ typedef struct qm_state {
     int   wall_run_ended;
     int   wall_jumped;
     int   air_jumped;
+
+    /* Landing state for the Apex game-data fields */
+    float since_land_sec;     /* Valid while has_landed */
+    int   has_landed;
+    int   left_by_jump;       /* Last take-off was a jump */
+    float fall_speed;         /* Downward speed on the last airborne tick */
 } qm_state_t;
 
 /* Preset metadata & helpers */

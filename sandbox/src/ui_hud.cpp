@@ -242,7 +242,8 @@ static void draw_apex_movement_hud(
 
         // Mantle Progress Bar (final window_sec Superglide/Boost zone highlighted in gold/green)
         const float m_prog = app.apex_traversal.is_mantling() ? app.apex_traversal.mantle_progress_01() : 0.0f;
-        const float pull_s = std::max(1e-4f, app.apex_traversal_cfg.qt.pull_sec);
+        const float pull_s = std::max(1e-4f, app.apex_traversal.is_mantling() ? app.apex_traversal.pull_sec()
+                                                                             : app.apex_traversal_cfg.qt.pull_sec);
         const float win_start = std::clamp(1.0f - (app.apex_traversal_cfg.qt.window_sec / pull_s), 0.0f, 1.0f);
         dl->AddText(ImVec2(x0, cy), IM_COL32(150, 185, 214, 220), pilot ? "Wall" : "Mantle");
         const ImVec2 mb0(x0 + 48.0f, cy + 3.0f);
@@ -3334,17 +3335,23 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SliderFloat("Wall Jump Speed Gain",   &q.wall_jump_input, 0.0f, 8.0f, "%.2f m/s");
                 ImGui::SliderFloat("Camera Tilt",            &app.pilot_camera_tilt, 0.0f, 1.0f, "%.2f");
             }
-            if (ImGui::CollapsingHeader("Double Jump, Sprint & Mantle (Titanfall 2)", pilot_open)) {
+            if (ImGui::CollapsingHeader("Double Jump, Sprint & Mantle (Titanfall 2, Apex)", pilot_open)) {
                 auto& q = app.qm_params;
                 ImGui::SliderInt("Air Jumps",                 &q.air_jump_count, 0, 3);
                 ImGui::SliderFloat("Air Jump Speed (m/s)",    &q.air_jump_speed, 0.0f, 14.0f);
                 ImGui::SliderFloat("Air Jump Redirect (m/s)", &q.air_jump_redirect, 0.0f, 12.0f);
                 ImGui::SliderFloat("Sprint Speed (m/s)",      &q.sprint_speed, 0.0f, 14.0f, q.sprint_speed > 0.0f ? "%.2f" : "off");
-                if (app.pilot_preset_active()) {
+                if (app.detailed_slide_active()) {
                     ImGui::SliderFloat("Air Accel (m/s^2)",       &q.air_accel_abs, 0.5f, 60.0f);
                     ImGui::SliderFloat("Slide Decel (m/s^2)",     &q.slide_decel, 0.05f, 10.0f);
                     ImGui::SliderFloat("Slide Speed Kept per s",  &q.slide_keep_per_sec, 0.1f, 1.0f);
                     ImGui::SliderFloat("Slide Boost Cooldown (s)", &q.slide_cooldown_sec, 0.0f, 5.0f);
+                }
+                if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
+                    ImGui::SliderFloat("Jump Height After Landing", &q.land_jump_height_frac, 0.1f, 1.0f, "%.2fx");
+                    ImGui::SliderFloat("Hop Speed Loss (m/s)",  &q.hop_speed_loss, 0.0f, 6.0f);
+                }
+                if (app.pilot_preset_active()) {
                     ImGui::Checkbox("Auto Mantle##pilot",         &app.pilot_mantle_cfg.enabled);
                     ImGui::SliderFloat("Mantle Facing Angle##pilot", &app.pilot_mantle_cfg.max_push_angle_deg, 10.0f, 80.0f, "%.0f deg");
                     ImGui::SliderFloat("Mantle Reach (m)##pilot", &app.pilot_mantle_cfg.qt.max_rise, 0.5f, 4.0f);
@@ -3856,7 +3863,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             // Quick Zone Teleports inside the Apex Playground
             if (ImGui::TreeNode("Apex Playground Zones")) {
                 auto tp_zone = [&](const TeleportPoint& tp) {
-                    if (app.qm_preset != QM_PRESET_APEX_LEGENDS) app.set_qm_preset(QM_PRESET_APEX_LEGENDS);
+                    if (!app.apex_preset_active()) app.set_qm_preset(QM_PRESET_APEX_LEGENDS);
                     if (app.pogo.active) app.toggle_pogo_mode();
                     if (app.fpv_mode) app.toggle_fpv_mode();
                     app.last_teleport = TeleportId::ApexPlayground;
@@ -3997,9 +4004,14 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Checkbox("Traversal Enabled", &tc.enabled);
                 ImGui::SameLine();
                 ImGui::Checkbox("Auto-Mantle on Forward", &tc.auto_mantle_on_forward);
+                if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
+                    ImGui::Checkbox("Game Climb & Mantle Timing", &tc.game_climb);
+                }
+                ImGui::BeginDisabled(tc.game_climb);
                 ImGui::SliderFloat("Max Rise (m)",            &tc.qt.max_rise, 0.5f, 6.0f, "%.2f m");
                 ImGui::SliderFloat("Climb Speed (m/s)",       &tc.qt.climb_speed, 1.0f, 12.0f, "%.1f m/s");
                 ImGui::SliderFloat("Mantle Pull (s)",         &tc.qt.pull_sec, 0.05f, 1.0f, "%.2f s");
+                ImGui::EndDisabled();
                 ImGui::SliderFloat("SG / Boost Window (s)",   &tc.qt.window_sec, 0.02f, 0.50f, "%.2f s");
                 ImGui::SliderFloat("Ledge Boost Speed (m/s)", &tc.qt.boost_speed, 4.0f, 25.0f, "%.1f m/s");
                 ImGui::SliderFloat("Superglide Speed (m/s)",  &tc.qt.glide_speed, 4.0f, 28.0f, "%.1f m/s");
@@ -4010,6 +4022,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     const bool en = tc.enabled;
                     tc = ApexTraversalConfig{};
                     tc.enabled = en;
+                    tc.game_climb = (app.qm_preset == QM_PRESET_APEX_LEGENDS);
                 }
             }
 

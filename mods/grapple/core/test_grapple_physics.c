@@ -930,7 +930,7 @@ static void test_grapple_slingshot_to_qm_slide_jump_tap_strafe_chain(void) {
 
     qm_params_t qp;
     qm_state_t qs;
-    qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &qp);
+    qm_preset_defaults(QM_PRESET_APEX_CLASSIC, &qp);
     qm_state_init(&qs, &qp);
 
     mock_world_t world;

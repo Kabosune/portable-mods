@@ -75,6 +75,18 @@ void test_preset_and_settings(SandboxApp& a) {
     CHECK(a.grapple_enabled && a.apex_traversal_cfg.enabled && a.apex_traversal_cfg.qt.max_rise == apex_rise &&
               !a.active_traversal_cfg().airborne_only,
           "Apex preset comes back unchanged");
+    CHECK(a.apex_traversal_cfg.game_climb && a.detailed_slide_active(), "Apex uses the game's climb and slide handling");
+    a.set_qm_preset(QM_PRESET_APEX_CLASSIC);
+    CHECK(a.grapple_enabled && a.apex_traversal_cfg.enabled && a.show_apex_hud && !a.apex_traversal_cfg.game_climb &&
+              !a.detailed_slide_active() && a.apex_traversal_cfg.qt.max_rise == apex_rise,
+          "Apex (classic) keeps grapple, HUD and its own climb");
+    CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), out) &&
+              out.qm_preset == 7, "Apex (classic) survives a settings round trip");
+    a.enter_apex_playground(false);
+    CHECK(a.qm_preset == QM_PRESET_APEX_CLASSIC, "the playground keeps Apex (classic) when it is chosen");
+    a.set_qm_preset(QM_PRESET_QUAKE_VQ3);
+    a.enter_apex_playground(false);
+    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS, "and picks Apex Legends otherwise");
 }
 
 void test_wall_run_in_world(SandboxApp& a) {

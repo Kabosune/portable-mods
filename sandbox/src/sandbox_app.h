@@ -344,6 +344,8 @@ struct SandboxApp {
     bool is_in_apex_context() const;
     void enter_pilot_course(bool yard = false);
     bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2; }
+    bool apex_preset_active() const { return qm_preset == QM_PRESET_APEX_LEGENDS || qm_preset == QM_PRESET_APEX_CLASSIC; }
+    bool detailed_slide_active() const { return pilot_preset_active() || qm_preset == QM_PRESET_APEX_LEGENDS; }
     const ApexTraversalConfig& active_traversal_cfg() const {
         return pilot_preset_active() ? pilot_mantle_cfg : apex_traversal_cfg;
     }

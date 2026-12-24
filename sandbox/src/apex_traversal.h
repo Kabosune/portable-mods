@@ -23,6 +23,8 @@ struct ApexTraversalConfig {
     float       max_push_angle_deg      = 0.0f;  // >0: only when looking and pushing within this angle of the wall
     float       max_side_speed          = 0.0f;  // >0: never while moving along the wall faster than this (m/s)
     bool        launches                = true;  // superglide / ledge boost / timing grades
+    // Apex preset: climb height, climb speed and mantle time come from game data instead of the qt sliders.
+    bool        game_climb              = false;
 };
 
 enum class SuperglideGrade : int {
@@ -71,6 +73,10 @@ inline const char* traversal_technique_name(TraversalTechnique t) {
     }
 }
 
+// Climb and mantle timing of a stock legend; keeps the launch speeds and window of `base`
+// (sources: mods/quake-movement/APEX_INTEGRATION.md)
+qt_params_t apex_game_climb(qt_params_t base);
+
 // Mantle setup used by the Titanfall 2 preset (sources: mods/quake-movement/TITANFALL_INTEGRATION.md)
 ApexTraversalConfig pilot_mantle_defaults();
 
@@ -113,6 +119,7 @@ public:
     float mantle_progress_01() const;
     bool  in_superglide_window() const;
     float window_remaining_sec() const;
+    float pull_sec() const { return active_params_.pull_sec; } // of the active mantle
 
     bool  can_mantle_jump() const { return !is_active() && mantle_jump_timer_ > 0.0f; }
     float mantle_jump_remaining_sec() const { return mantle_jump_timer_; }
@@ -155,6 +162,8 @@ private:
     Vec3  last_cancel_lip_{};
     Vec3  last_wall_normal_{};
     float regrab_cooldown_   = 0.0f;
+    float ground_z_          = 0.0f;  // floor height at the last take-off
+    bool  has_ground_        = false;
 };
 
 } // namespace sb

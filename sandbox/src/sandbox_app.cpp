@@ -216,7 +216,8 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
     qm_state.pos[1] = prev_pos[1];
     qm_state.pos[2] = prev_pos[2];
 
-    if (preset == QM_PRESET_APEX_LEGENDS) {
+    apex_traversal_cfg.game_climb = (preset == QM_PRESET_APEX_LEGENDS);
+    if (apex_preset_active()) {
         apex_traversal_cfg.enabled = true;
         grapple_enabled            = true;
         show_apex_hud              = true;
@@ -245,7 +246,7 @@ void SandboxApp::enter_apex_playground(bool start_course) {
     if (drill.active()) stop_drill();
     if (adv_trainer.active()) stop_adv_trainer();
     if (duel.active()) stop_duel();
-    set_qm_preset(QM_PRESET_APEX_LEGENDS);
+    set_qm_preset(qm_preset == QM_PRESET_APEX_CLASSIC ? QM_PRESET_APEX_CLASSIC : QM_PRESET_APEX_LEGENDS);
     apex_course.init(gym.apex_playground);
     apex_course.reset_run();
     teleport(start_course ? TeleportId::ApexCourseStart : TeleportId::ApexPlayground);
@@ -1553,7 +1554,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
 void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec) {
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     const bool sprint_held = in.sprint_held ||
-        (input.bindings.auto_sprint_apex && (qm_preset == QM_PRESET_APEX_LEGENDS || pilot_preset_active()) &&
+        (input.bindings.auto_sprint_apex && (apex_preset_active() || pilot_preset_active()) &&
          in.move_forward > 0.1f && !in.crouch_held);
 
     // Sync solver position with Jolt CharacterVirtual
@@ -1906,7 +1907,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     qin.jump_pressed    = sub.jump_pressed ? 1 : 0;
     // Keep crouch locomotion consistent while physically trapped under a low tunnel ceiling
     qin.crouch_held     = (in.crouch_held || player_char.crouching) ? 1 : 0;
-    if (pilot_preset_active() && qm_state.sliding) {
+    if (detailed_slide_active() && qm_state.sliding) {
         // The slide itself keeps the capsule low; the solver needs the real button to see a release
         qin.crouch_held = in.crouch_held ? 1 : 0;
     }
@@ -1940,7 +1941,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     const bool jumping_up    = (qm_state.jumped != 0) || (qm_state.wall_bounced != 0) ||
                                qm_state.wall_running != 0 || qm_state.wall_jumped != 0 || qm_state.air_jumped != 0 ||
                                (grapple_enabled && (gr_state.grapple_jumped != 0 || gr_state.release_ground != 0));
-    const bool disable_stick = jumping_up || (qm_state.sliding != 0 && qm_horiz_speed(qm_state.vel) > 6.0f && !pilot_preset_active());
+    const bool disable_stick = jumping_up || (qm_state.sliding != 0 && qm_horiz_speed(qm_state.vel) > 6.0f && !detailed_slide_active());
     player_char = physics.step_character(desired_vel, dt_sec, want_crouch, jumping_up, disable_stick);
 
     // Sync clipped velocity back from Jolt (unscaled horizontally) so hitting walls kills into-wall velocity
