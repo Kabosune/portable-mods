@@ -48,9 +48,11 @@ Kept in its own file with a `const` input: the easiest way to promise that anima
 - **Place in the arc, not time.** Swing clips are placed by the angle of the line, so long and short lines, slow and fast presets all fit the same clips.
 - **Events from their clocks.** A catch, jump, landing or wall hit is noticed when its `since_*` time starts again, so it does not matter how many physics steps a frame had.
 - **The line decides the hand.** The hand on the anchor's side takes it, otherwise the hands take turns. The drawn line starts at that hand.
-- **Tricks must fit.** The release quality, upward speed and time to the ground decide which ones are allowed. The last few are left out, so it does not repeat itself.
+- **Flips must fit.** With Swing held, the next line comes 0.45 s after a jump, so six quick flips have their turn over by about then. Longer ones need a high flight. A flip that is not over well before the ground is not started.
+- **The way it goes picks the flip.** Turning favours a side flip into the turn, steep climbs a back flip, flat and fast flight a front flip or a screw. The last two are left out and the same direction twice is rarer. Good releases flip four times out of five, jumps at a run two out of three, jumps off a line or a wall whenever there is room. Standing jumps stay hops.
+- **A flip is finished.** A line caught while upside down waits with the hand hold until the turn is over, which goes by quickly. One that has hardly begun is dropped instead.
 - **Limbs stay where they are put.** Standing feet keep their spot. On walls each hand and foot takes steps; above 12 m/s they skid instead. The hips move out from a wall until head, knees and elbows have room.
-- **Clips own the look, rules own the choice.** `swing-poses` knows nothing about Rope Swing. Ten clips for walls, sliding, braking and jumping off the line were added there by hand in the same way as the others.
+- **Clips own the look, rules own the choice.** `swing-poses` knows nothing about Rope Swing. Sixteen clips for walls, sliding, braking, jumping off the line and quick flips were added there by hand in the same way as the others.
 
 ## Sandbox effects
 
@@ -70,7 +72,8 @@ The other presets started from Relaxed and moved a few values each. The same scr
 
 - Animated feet know flat planes, not stairs or rubble.
 - A roll that ends in a sudden stop finishes on the spot.
-- A catch in the middle of a flip is upside down for a moment.
+- After a catch in the middle of a flip the body needs up to about 0.2 s to come upright. The line hangs from a moving hand until then.
+- On Heavy a jump from the ground is too short for a flip, so it is always a hop.
 - With a wall right behind the body there is only one pose.
 - A scripted player judged the feel numbers. Human playtesting has not shaped them yet.
 - The movement ray is thin. The host's own character collision must do the rest.

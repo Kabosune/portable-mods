@@ -1,6 +1,6 @@
 # swing-poses
 
-47 original clips of a body that hangs, flies, turns over, falls and lands, and a small pure C11 player for them. MIT.
+53 original clips of a body that hangs, flies, turns over, falls and lands, and a small pure C11 player for them. MIT.
 
 - **[CLIPS.md](CLIPS.md)**: every clip with its name, length and a contact sheet. Start here to choose.
 - **[PORTING.md](PORTING.md)**: how to use it in a game.
@@ -8,7 +8,7 @@
 | Part | What it is |
 | :--- | :--- |
 | `core/swing_poses.h` / `.c` | 19-joint skeleton (lengths only), clip sampling, blending, springs, look-at, fingers, hand and foot contact |
-| `core/sp_clips.h`, `core/sp_clips_data.c` | the baked clips, about 117 KB; written by `tools/bake.py` |
+| `core/sp_clips.h`, `core/sp_clips_data.c` | the baked clips, about 130 KB; written by `tools/bake.py` |
 | `courier/` | a character: rounded cones for any renderer, standing, walking and running, a scarf and a bag that swing |
 | `tools/poses.py` | the clips as joint angles, to edit; `body.py` says what the angles mean, `keys.py` joins them into movement |
 | `tools/sheet.py` | draws the contact sheets in `sheets/` |
@@ -22,8 +22,8 @@ goes through the ground or a wall you name.
 
 ## Who uses it
 
-[`mods/rope-swing/anim`](../rope-swing/PORTING.md) chooses clips for a rope-swinging character and is a complete example. The ten clips on the `wall_and_ground`
-sheet were added for it; they are as free of game logic as the rest.
+[`mods/rope-swing/anim`](../rope-swing/PORTING.md) chooses clips for a rope-swinging character and is a complete example. The clips on the `wall_and_ground`
+and `tricks_quick` sheets were added for it; they are as free of game logic as the rest.
 
 ## Tests
 

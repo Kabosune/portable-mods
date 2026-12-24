@@ -48,7 +48,7 @@ static void play(ra_state_t* a, int clip, float fade, float rate, int mirrored) 
     sp_track_play(&a->track, clip, fade, rate, mirrored);
     a->clip = clip;
 }
-static void enter(ra_state_t* a, ra_mode_t mode) { a->mode = mode; a->mode_time = 0.0f; }
+static void enter(ra_state_t* a, ra_mode_t mode) { a->mode = mode; a->mode_time = 0.0f; a->soon = 0; }
 
 void ra_init(ra_state_t* a, uint32_t seed) {
     if (!a) return;
@@ -69,6 +69,8 @@ void ra_cut(ra_state_t* a) {
     a->hold[0] = a->hold[1] = a->flat_n = a->lean = a->yaw_rate = a->dangle = 0.0f;
     a->seen_catch = a->seen_release = a->seen_jump = a->seen_land = a->seen_wall = RS_LONG_AGO;
     a->line_hand = 1;
+    a->flip = a->last_way = -1;
+    a->upending = a->wanted = 0;
     a->pace = 0.0f;
     memset(a->limb, 0, sizeof a->limb);
     memset(a->stood, 0, sizeof a->stood);
@@ -122,29 +124,106 @@ void ra_look_around(rs_raycast_fn_t raycast, void* ctx, const rs_state_t* s, con
 
 /* ---- Choosing ------------------------------------------------------------------------------------ */
 
+/* `round`: the turn is as good as over, `peak`: the fastest it turns (s and rad/s at normal speed). */
+typedef enum way { WAY_BACK, WAY_FRONT, WAY_SIDE, WAY_LONG } way_t;
+typedef struct flip { int clip; float round, peak; way_t way; } flip_t;
+#define QUICK_FLIPS 6
+#define SPIN_LIMIT  21.0f  /* The fastest the body turns in a flip, rad/s */
+#define HELD_AIR    0.45f  /* With the line button still down the next line comes about this soon */
+static const flip_t FLIP[] = {
+    { SP_QUICK_BACK_TUCK, 0.44f, 16.4f, WAY_BACK }, { SP_QUICK_BACK_SPLIT, 0.48f, 15.0f, WAY_BACK }, { SP_QUICK_BACK_TWIST, 0.52f, 23.7f, WAY_BACK },
+    { SP_QUICK_FRONT_PIKE, 0.47f, 16.0f, WAY_FRONT }, { SP_QUICK_SIDE_TUCK, 0.45f, 15.4f, WAY_SIDE }, { SP_QUICK_SCREW, 0.53f, 17.9f, WAY_LONG },
+    { SP_FLIP_BACK_STRAIGHT, 1.00f, 7.3f, WAY_BACK }, { SP_FLIP_BACK_TWO_TWISTS, 1.04f, 18.9f, WAY_BACK }, { SP_FLIP_BACK_KICK_TUCK, 0.82f, 9.7f, WAY_BACK },
+    { SP_FLIP_BACK_DOUBLE_TUCK, 1.23f, 13.0f, WAY_BACK }, { SP_FLIP_FRONT_SCISSOR, 0.92f, 8.1f, WAY_FRONT }, { SP_CARTWHEEL_SPLIT, 1.00f, 7.4f, WAY_SIDE },
+    { SP_BARREL_ROLL_FLAT, 0.91f, 13.7f, WAY_LONG } };
+enum { FLIPS = sizeof FLIP / sizeof *FLIP };
+
+/* The speed that has the turn over after `air` seconds; 0 = it cannot be. */
+static float flip_rate(const flip_t* f, float air) {
+    const float most = fminf(1.25f, SPIN_LIMIT / f->peak), rate = clampf(f->round / (0.85f * air), 0.9f, 1.25f);
+    return f->round / most > air ? 0.0f : fminf(rate, most);
+}
+
+/* A flip that fits the way it goes and is over in time, not one of the last two. `held`: a new line comes soon. */
+static int start_flip(ra_state_t* a, const rs_state_t* s, const rs_motion_t* m, int held) {
+    const float room = m->time_to_land - 0.25f, flat = sqrtf(s->vel[0] * s->vel[0] + s->vel[1] * s->vel[1]);
+    const float climb = atan2f(s->vel[2], fmaxf(flat, 0.1f)), turn = fabsf(m->turn_rate);
+    uint32_t share[FLIPS], sum = 0;
+    for (int i = 0; i < FLIPS; i++) {
+        const way_t way = FLIP[i].way;
+        const int big = i >= QUICK_FLIPS;
+        /* The long ones need a high flight; those with two turns, which cannot be hurried, a very high one */
+        int used = big && (held || s->vel[2] < 2.0f || (FLIP[i].peak > 12.0f && m->time_to_land < 2.0f));
+        for (int k = 0; k < 2; k++) used |= a->recent[1][k] == FLIP[i].clip;
+        share[i] = 0;
+        if (used || flip_rate(&FLIP[i], held ? fminf(HELD_AIR + 0.15f, room) : room) <= 0.0f) continue; /* The last bit may go on into the catch */
+        float w = way == WAY_BACK ? 1.0f + 1.5f * ease(0.3f, 0.9f, climb) : way == WAY_SIDE ? 2.0f + 5.0f * ease(0.2f, 0.9f, turn) : 2.0f + 2.5f * ease(0.6f, 0.1f, climb) * ease(8.0f, 20.0f, flat);
+        if (big) w *= m->time_to_land > 2.0f ? 0.4f : 0.2f;
+        if ((int)way == a->last_way) w *= 0.35f;
+        share[i] = (uint32_t)(100.0f * w);
+        sum += share[i];
+    }
+    if (!sum) return 0;
+    int n = 0;
+    for (uint32_t at = roll(a, sum); at >= share[n]; n++) at -= share[n];
+    /* Sideways goes over the shoulder on the inside of the turn; drawn over the right one, the long cartwheel over the left */
+    int mirrored = (int)roll(a, 2);
+    if (FLIP[n].way == WAY_SIDE && turn > 0.15f) mirrored = (m->turn_rate > 0.0f) != (FLIP[n].clip == SP_CARTWHEEL_SPLIT);
+    memmove(&a->recent[1][1], &a->recent[1][0], 3 * sizeof(int));
+    a->recent[1][0] = FLIP[n].clip;
+    a->last_way = (int)FLIP[n].way;
+    play(a, FLIP[n].clip, 0.12f, flip_rate(&FLIP[n], held ? HELD_AIR : fminf(room, 0.7f)), mirrored);
+    if (a->track.rate[0] <= 0.0f) a->track.rate[0] = fminf(1.25f, SPIN_LIMIT / FLIP[n].peak);
+    enter(a, RA_TRICK);
+    a->flip = n;
+    return 1;
+}
+
+/* How upright the flip has the body now: 1 = feet down, -1 = head down */
+static float flip_up(const ra_state_t* a) {
+    sp_pose_t now;
+    if (a->flip < 0 || a->clip != FLIP[a->flip].clip) return 1.0f;
+    sp_clip_sample(a->clip, a->track.layer[0].time, a->track.layer[0].mirrored, &now);
+    return 1.0f - 2.0f * (now.rot[SP_HIPS][0] * now.rot[SP_HIPS][0] + now.rot[SP_HIPS][1] * now.rot[SP_HIPS][1]);
+}
+
+/* Something else is wanted in the middle of a flip: hardly begun it is dropped, otherwise the rest goes by quickly. */
+static int finish_flip(ra_state_t* a) {
+    if (a->mode != RA_TRICK) return 0;
+    const float up = flip_up(a);
+    if (up > 0.5f || (up > 0.2f && a->track.layer[0].time < 0.4f * FLIP[a->flip].round)) return 0;
+    a->track.rate[0] = fminf(3.0f, SPIN_LIMIT / FLIP[a->flip].peak);
+    return 1;
+}
+
 typedef struct trick { int clip; float seconds, lift; } trick_t; /* lift: least upward speed it looks right with */
 
-static int fits(const rs_motion_t* m, float need) { return m->time_to_land > need + 0.35f; }
-
-static void start_trick(ra_state_t* a, ra_style_t style, const rs_state_t* s, const rs_motion_t* m, float quality) {
-    static const trick_t big[] = { { SP_FLIP_BACK_DOUBLE_TUCK, 1.7f, 5 }, { SP_FLIP_BACK_TWO_TWISTS, 1.5f, 4 }, { SP_FLIP_BACK_STRAIGHT, 1.45f, 3 }, { SP_CARTWHEEL_SPLIT, 1.45f, 2 },
-        { SP_FLIP_FRONT_SCISSOR, 1.35f, 0 }, { SP_FLIP_BACK_KICK_TUCK, 1.3f, 2 }, { SP_SPIN_SHOE_GRAB, 1.35f, 2 } };
-    static const trick_t small[] = { { SP_LEAP_LONG_REACH, 1.2f, -4 }, { SP_BARREL_ROLL_FLAT, 1.25f, -3 }, { SP_RECLINE_MIDAIR, 1.4f, 2 }, { SP_HOP_KNEE_UP, 0.8f, -2 }, { SP_FLIP_BACK_KICK_TUCK, 1.3f, 3 } };
+static void start_float(ra_state_t* a, ra_style_t style, const rs_state_t* s, const rs_motion_t* m) {
+    static const trick_t full[] = { { SP_LEAP_LONG_REACH, 1.2f, -4 }, { SP_RECLINE_MIDAIR, 1.4f, 2 }, { SP_SPIN_SHOE_GRAB, 1.35f, 2 }, { SP_HOP_KNEE_UP, 0.8f, -2 }, { SP_LINE_HAUL_UP, 0.75f, 1 } };
     static const trick_t calm[] = { { SP_LEAP_LONG_REACH, 1.2f, -4 }, { SP_HOP_KNEE_UP, 0.8f, -4 }, { SP_RECLINE_MIDAIR, 1.4f, 3 } };
-    const int showy = style == RA_STYLE_FULL && quality > 0.35f;
-    const trick_t* from = style != RA_STYLE_FULL ? calm : showy ? big : small;
-    const int n = style != RA_STYLE_FULL ? 3 : showy ? 7 : 5;
+    const trick_t* from = style == RA_STYLE_FULL ? full : calm;
+    const int n = style == RA_STYLE_FULL ? 5 : 3;
     const float rate = 1.0f + 0.22f * ease(25.0f, 60.0f, m->speed); /* Quicker at Rocket speeds */
     int clip[8], count = 0;
     for (int i = 0; i < n; i++) {
-        if (s->vel[2] >= from[i].lift && fits(m, from[i].seconds / rate)) clip[count++] = from[i].clip;
+        if (s->vel[2] >= from[i].lift && m->time_to_land > from[i].seconds / rate + 0.35f) clip[count++] = from[i].clip;
     }
-    if (!count) {
-        if (!fits(m, 0.6f)) return; /* No time: the legs are needed */
-        clip[count++] = SP_HOP_KNEE_UP;
+    if (!count && m->time_to_land < 0.95f) return; /* No time: the legs are needed */
+    if (!count) clip[count++] = SP_HOP_KNEE_UP;
+    if (count == 1 && style == RA_STYLE_FULL) { /* Never without a choice */
+        clip[1] = clip[0] == SP_LINE_HAUL_UP ? SP_HOP_KNEE_UP : SP_LINE_HAUL_UP;
+        count = 2;
     }
     play(a, pick(a, 1, clip, count), 0.12f, rate, (int)roll(a, 2));
+    a->flip = -1;
     enter(a, RA_TRICK);
+}
+
+/* Off the line without a jump: the better and faster, the sooner a flip. */
+static void start_release(ra_state_t* a, ra_style_t style, const rs_state_t* s, const rs_motion_t* m, float quality) {
+    const uint32_t of_five = quality > 0.35f && m->speed > 12.0f ? 4u : m->speed > 8.0f && s->vel[2] > 0.0f ? 2u : 0u;
+    if (style == RA_STYLE_FULL && roll(a, 5) < of_five && start_flip(a, s, m, 0)) return;
+    start_float(a, style, s, m);
 }
 
 static void start_arc(ra_state_t* a, ra_style_t style, const rs_motion_t* m, float fade) {
@@ -159,8 +238,7 @@ static void start_arc(ra_state_t* a, ra_style_t style, const rs_motion_t* m, flo
     enter(a, RA_ARC);
 }
 
-static void start_catch(ra_state_t* a, ra_style_t style, const rs_state_t* s, const rs_motion_t* m, int from_ground) {
-    static const int full[] = { SP_REACH_UP_LUNGE, SP_REACH_UP_KNEES_SNAP, SP_REACH_UP_SIDE_WHIP };
+static void choose_hand(ra_state_t* a, const rs_motion_t* m) {
     /* The hand on the anchor's side; straight ahead they take turns. A hand on a wall stays free. */
     const float right[2] = { cosf(a->yaw), sinf(a->yaw) };
     const float aside = m->line_dir[0] * right[0] + m->line_dir[1] * right[1];
@@ -169,8 +247,12 @@ static void start_catch(ra_state_t* a, ra_style_t style, const rs_state_t* s, co
     if (m->wall_touching && m->wall_side == RS_WALL_LEFT) hand = 1;
     if (m->wall_touching && m->wall_side == RS_WALL_RIGHT) hand = 0;
     a->line_hand = hand;
+}
+
+static void start_catch(ra_state_t* a, ra_style_t style, const rs_motion_t* m, int from_ground) {
+    static const int full[] = { SP_REACH_UP_LUNGE, SP_REACH_UP_KNEES_SNAP, SP_REACH_UP_SIDE_WHIP };
+    const int hand = a->line_hand;
     a->place = clampf(0.5f + 0.5f * m->swing_angle_rad / 1.1f, 0.0f, 1.0f);
-    (void)s;
     if (from_ground) play(a, SP_PUSH_OFF_REACH_UP, 0.06f, 1.15f, !hand);
     else             play(a, style == RA_STYLE_FULL ? full[roll(a, 3)] : SP_REACH_UP_LUNGE, 0.08f, 1.2f, !hand);
     enter(a, RA_CATCH);
@@ -230,12 +312,17 @@ static void choose(ra_state_t* a, ra_style_t style, const rs_state_t* s, const r
     a->seen_jump = m->since_jump;
     a->seen_land = m->since_land;
     a->seen_wall = m->since_wall_hit;
+    const int held = a->wanted; /* The jump itself clears it for a moment */
+    a->wanted = s->wants_line;
 
     if (m->action == RS_ACTION_SWING) {
         const int on_line = a->mode == RA_CATCH || a->mode == RA_ARC || a->mode == RA_DANGLE || is_wall(a->mode);
         a->dangle = m->swing_part == RS_SWING_HANG && fabsf(m->swing_angle_rad) < 0.35f ? a->dangle + dt : 0.0f;
         if (caught || !on_line) {
-            start_catch(a, style, s, m, a->mode == RA_FOOT || a->mode == RA_SLIDE || a->mode == RA_LAND);
+            if (caught || !a->upending) choose_hand(a, m);
+            a->upending = finish_flip(a);
+            if (a->upending) return;
+            start_catch(a, style, m, a->mode == RA_FOOT || a->mode == RA_SLIDE || a->mode == RA_LAND);
             return;
         }
         if (m->wall_touching && s->line.active) { /* The feet take the wall, the hand keeps the line */
@@ -266,6 +353,8 @@ static void choose(ra_state_t* a, ra_style_t style, const rs_state_t* s, const r
         }
         return;
     }
+
+    a->upending = 0;
 
     if (s->on_ground) {
         if (landed) {
@@ -313,6 +402,7 @@ static void choose(ra_state_t* a, ra_style_t style, const rs_state_t* s, const r
 
     /* In the air */
     if (jumped && m->last_jump == RS_JUMP_LINE) {
+        if (full && start_flip(a, s, m, held)) return;
         play(a, SP_LINE_HAUL_UP, 0.06f, 1.1f, a->line_hand == 0);
         enter(a, RA_LEAP);
         return;
@@ -320,16 +410,21 @@ static void choose(ra_state_t* a, ra_style_t style, const rs_state_t* s, const r
     if (jumped && m->last_jump == RS_JUMP_WALL) {
         play(a, SP_WALL_KICK_OFF, 0.05f, 1.1f, (int)roll(a, 2));
         enter(a, RA_LEAP);
+        a->soon = full;
         return;
     }
     if (jumped) {
-        play(a, SP_LEAP_OFF_GROUND, 0.07f, 1.1f, (int)roll(a, 2));
+        /* At speed two of three go over into a flip; standing or slow it stays a hop */
+        static const int hop[] = { SP_LEAP_OFF_GROUND, SP_HOP_KNEE_UP };
+        const int flips = full && flat > 6.0f && m->time_to_land > 0.75f && roll(a, 3);
+        play(a, full && !flips ? pick(a, 1, hop, 2) : SP_LEAP_OFF_GROUND, 0.07f, 1.1f, (int)roll(a, 2));
         enter(a, RA_LEAP);
+        a->soon = flips;
         return;
     }
     if (released) {
         const int own_will = m->release_reason == RS_RELEASE_BUTTON;
-        if (own_will || m->release_reason == RS_RELEASE_OVER_TOP) start_trick(a, style, s, m, own_will ? m->release_quality : 0.5f);
+        if (own_will || m->release_reason == RS_RELEASE_OVER_TOP) start_release(a, style, s, m, own_will ? m->release_quality : 0.5f);
         else enter(a, RA_LEAP); /* Lost the line: straight on to the air poses */
         if (a->mode == RA_TRICK) return;
     }
@@ -354,13 +449,14 @@ static void choose(ra_state_t* a, ra_style_t style, const rs_state_t* s, const r
         }
         return;
     }
+    if (a->mode == RA_LEAP && a->soon && a->mode_time > (a->clip == SP_WALL_KICK_OFF ? 0.16f : 0.13f)) {
+        a->soon = 0;
+        if (start_flip(a, s, m, 0)) return;
+    }
     if (a->mode == RA_LEAP || a->mode == RA_TRICK) {
         const int once = a->clip >= 0 && !sp_track_done(&a->track, 0.2f);
         if (once && !(m->time_to_land < 0.35f && s->vel[2] < 0.0f)) return;
-        if (a->mode == RA_LEAP && a->clip >= 0 && full && m->last_jump == RS_JUMP_LINE && m->since_jump < 1.2f && s->vel[2] > 2.0f && roll(a, 3)) {
-            start_trick(a, style, s, m, 0.6f);
-            if (a->mode == RA_TRICK) return;
-        }
+        if (once && finish_flip(a)) return;
     }
     choose_air(a, style, s, m);
 }
@@ -673,7 +769,7 @@ void ra_step(ra_style_t style, const rs_params_t* p, const rs_state_t* s, const 
     /* The line: through a hand's place above the shoulders, straight to the anchor */
     for (int h = 0; h < 2; h++) {
         const int main = h == a->line_hand, both = a->mode == RA_DANGLE && a->spare_hand;
-        const int on = s->line.active && (main || both);
+        const int on = s->line.active && (main || both) && !a->upending;
         a->hold[h] += clampf((on ? 1.0f : 0.0f) - a->hold[h], -dt / 0.09f, dt / (main ? 0.13f : 0.25f));
         if (!s->line.active && !(a->hold[h] > 0.0f)) continue;
         if (a->hold[h] <= 0.0f) continue;
@@ -717,7 +813,7 @@ void ra_step(ra_style_t style, const rs_params_t* p, const rs_state_t* s, const 
     sp_params_default(&feel);
     feel.gravity = fmaxf(p->gravity, 1.0f);
     feel.pull = 0.12f;
-    feel.turn_rate = 14.0f;
+    feel.turn_rate = a->mode == RA_TRICK ? SPIN_LIMIT : 14.0f;
     feel.joint_rate = 17.0f;
     if (style != RA_STYLE_FULL) {
         feel.looseness = 0.6f;
