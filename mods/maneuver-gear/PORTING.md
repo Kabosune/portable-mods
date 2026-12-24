@@ -51,6 +51,8 @@ camera_yaw += state.camera_yaw_delta_rad;
 - **One button for reel and jump** is fine: with a hook out, `jump_pressed` never jumps.
 - **One button for both hooks** (optional): set `both_held`. It follows `hook_mode` and mixes with the two single buttons, so do not OR it into them yourself.
 - **Automatic hooks** (optional): set `auto_hooks`, and `auto_look` from 0 to 1 (`MG_AUTO_LOOK` is a good value) for how much the camera pitch steers the height. Both are inputs, not settings, so they work with every preset; store them yourself. The hook and reel buttons are ignored while it is on, and `jump_pressed` lets go with a hop. `state.auto_flying` tells when it is at work.
+- **Hooks that steer momentum** (optional): set `hook_steer` from 0 to 1, 0.5 to start with. It is an input too, so store it yourself.
+- **One press, one hook:** feed the real button state. After a cable has ended by itself, the hook waits for a new press unless `rehook` is set. Give analog triggers a lower threshold for letting go than for pressing, or a resting finger counts as many presses.
 - **Gas** goes where the stick points, tilted by `cam_pitch_rad` once that is more than about 8 degrees from the usual view.
 - **Large steps:** the core splits time to 1/240 s by itself, and treats anything above 0.1 s as 0.1 s.
 - **Cancel** with `in.safety_abort = 1` for one tick. It drops both cables and changes neither position nor velocity.
@@ -95,6 +97,7 @@ ga_step(GA_STYLE_FULL, &params, &state, &around, camera_yaw, dt, &anim);
 ## 7. Check it
 
 - [ ] Each hook button fires, holds and lets go only its own side.
+- [ ] Hold a hook button until its cable ends: nothing fires until the next press.
 - [ ] The button for both hooks leaves nothing hooked when it and the single buttons are up.
 - [ ] Automatic hooks: standing still and looking around fire nothing, and letting go of the stick stops the pull.
 - [ ] Letting go keeps the speed; reeling adds to it.

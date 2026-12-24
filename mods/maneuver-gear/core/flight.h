@@ -61,12 +61,16 @@ typedef enum fl_style {
     FL_ONE,       /* Only the left hook */
     FL_GAS,       /* Both hooks and a puff of gas between them */
     FL_SWING,     /* Hooks without the reel: height and timing only */
+    FL_AGAIN,     /* Holds both and the reel, and presses again a moment after a cable has ended */
+    FL_GOOD,      /* Plays well: one side after the other, lets go while climbing, gas between the cables */
     FL_AUTO,      /* Automatic hooks: only steers, and jumps off the ground */
     FL_AUTO_GAS,  /* The same with gas between the cables */
     FL_STYLES
 } fl_style_t;
 
-typedef struct fl_pilot { fl_style_t style; int side; float timer, gas, pitch; } fl_pilot_t; /* pitch: where automatic flight looks */
+#define FL_REACTION 0.2f /* s until a player presses again */
+
+typedef struct fl_pilot { fl_style_t style; int side; float timer, gas, pitch, steer; } fl_pilot_t; /* pitch: where automatic flight looks. steer: hook_steer */
 
 static float fl_wrap(float a) { return atan2f(sinf(a), cosf(a)); }
 
@@ -84,6 +88,7 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
     in->cam_yaw_rad += fl_wrap(yaw - in->cam_yaw_rad) * fminf(1.0f, 4.0f * dt);
     in->cam_pitch_rad = s->pos[2] < 18.0f ? 0.25f : (s->pos[2] > 70.0f ? -0.2f : 0.05f);
     in->wish_forward = 1.0f;
+    in->hook_steer = b->steer;
     in->reel_held = b->style != FL_SWING;
     in->gas_held = in->gas_pressed = 0;
     in->hook_held[0] = in->hook_held[1] = 0;
@@ -103,6 +108,20 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
         in->hook_held[0] = in->hook_held[1] = 1;
         if (b->style == FL_GAS) in->gas_held = s->hook[0].phase != MG_HOOK_ATTACHED && s->hook[1].phase != MG_HOOK_ATTACHED;
         break;
+    case FL_AGAIN:
+        for (k = 0; k < 2; ++k) in->hook_held[k] = s->hook[k].wants || !s->hook[k].was_held;
+        for (k = 0; k < 2; ++k) in->hook_held[k] &= s->hook[k].wants || s->hook[k].time > FL_REACTION;
+        break;
+    case FL_GOOD: {
+        const mg_hook_t* h = &s->hook[b->side];
+        if (h->was_held && (!h->wants || (h->phase == MG_HOOK_ATTACHED && h->time > 0.35f && climb > 0.45f && s->speed > 0.4f * p->top_speed))) {
+            b->side = !b->side;
+            b->timer = 0.0f;
+        }
+        in->hook_held[b->side] = b->timer > (climb > 0.0f ? FL_REACTION : 0.5f * FL_REACTION) || s->hook[b->side].wants;
+        in->gas_held = s->hook[0].phase != MG_HOOK_ATTACHED && s->hook[1].phase != MG_HOOK_ATTACHED && s->gas > 0.3f;
+        break;
+    }
     case FL_ONE:
         in->hook_held[0] = 1;
         break;
@@ -138,20 +157,22 @@ typedef struct fl_result {
     float ground;     /* share of time on foot */
     int   crashes;    /* wall hits above 12 m/s */
     int   caught, inside, finite;
+    int   refired;    /* hooks fired by a button that had already had its cable */
 } fl_result_t;
 
-static fl_result_t fl_fly_look(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps, float pitch_deg) {
+static fl_result_t fl_fly_with(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps, float pitch_deg, float steer) {
     fl_result_t r;
     fl_pilot_t pilot;
     mg_state_t s;
     mg_input_t in;
     float dt = 1.0f / fps, sum = 0.0f, past = 0.0f, clock = 0.0f;
-    int i, n = (int)(seconds * fps), k;
+    int i, n = (int)(seconds * fps), k, had[2] = {0, 0};
     memset(&r, 0, sizeof(r));
     memset(&pilot, 0, sizeof(pilot));
     memset(&in, 0, sizeof(in));
     pilot.style = style;
     pilot.pitch = pitch_deg / 57.29578f;
+    pilot.steer = steer;
     r.to_speed = 99.0f;
     r.finite = 1;
     mg_state_init(&s);
@@ -174,6 +195,11 @@ static fl_result_t fl_fly_look(const fl_world_t* w, const mg_params_t* p, fl_sty
         body[2] = s.pos[2] + MG_BODY_HEIGHT;
         r.inside += fl_inside(w, body);
         for (k = 0; k < 3; ++k) r.finite &= isfinite(s.pos[k]) && isfinite(s.vel[k]);
+        for (k = 0; k < 2; ++k) {
+            if (!in.hook_held[k]) had[k] = 0;
+            if (s.hook[k].events & MG_HOOK_FIRED) r.refired += had[k];
+            if (s.hook[k].events & MG_HOOK_CAUGHT) had[k] = 1;
+        }
         for (k = 0; k < 2; ++k) r.caught += (s.hook[k].events & MG_HOOK_CAUGHT) != 0;
         if ((s.events & MG_EVENT_WALL_HIT) && s.wall_speed > 12.0f) r.crashes++;
         if (s.speed >= 30.0f && r.to_speed > 98.0f) r.to_speed = (float)i * dt;
@@ -191,6 +217,10 @@ static fl_result_t fl_fly_look(const fl_world_t* w, const mg_params_t* p, fl_sty
     }
     r.average = sum;
     return r;
+}
+
+static fl_result_t fl_fly_look(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps, float pitch_deg) {
+    return fl_fly_with(w, p, style, seconds, fps, pitch_deg, 0.0f);
 }
 
 static fl_result_t fl_fly(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps) {

@@ -46,6 +46,8 @@ public:
     bool           first_person = false;
     bool           auto_hooks   = false; // hooks fire, reel and let go by themselves; not part of a preset
     float          auto_look    = MG_AUTO_LOOK; // how much looking up and down steers its height
+    float          hook_steer   = 0.0f;  // how far a catching hook bends the flight toward look and stick; not part of a preset
+    bool           trigger[2]   = {};    // LT, RT count as pressed: pressed a little deeper than let go, or a resting finger fires again
     bool           autopilot    = false; // --gear-bot: flies by itself for captures and tests
 
     ga_style_t     style        = GA_STYLE_FULL; // mods/maneuver-gear/anim; Off: a simple figure

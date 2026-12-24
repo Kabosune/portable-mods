@@ -196,7 +196,7 @@ Fly on two hooks with [`mods/maneuver-gear`](../mods/maneuver-gear/README.md). P
 
 `LMB` or `Q` is the left hook, `RMB` or `E` the right one (`LT`, `RT`), and `F` or the middle mouse button (`Y`) fires both. `Space` (`RB`) reels in, and jumps when no hook is out. `Shift` (`LB`) is gas, `Ctrl` or `C` (`B`) lets cable out, dives and slides, `V` switches first person, `R` restarts. The blue and orange marks show where each hook would land. Presets, every setting, the animation style and the effects are in the **Maneuver Gear** tab and are saved.
 
-On a phone, open the page with `?mode=gear` or tap Menu, then **Play Maneuver Gear**. Tap **Hook L**, **Hook R** or **Both** to hook, tap again to let go; cables reel in by themselves. Hold **Gas** to boost, and drag anywhere to look.
+On a phone, open the page with `?mode=gear` or tap Menu, then **Play Maneuver Gear**. Tap **Hook L**, **Hook R** or **Both** to hook, tap again to let go; cables reel in by themselves. A cable that has ended needs a new tap. Hold **Gas** to boost, and drag anywhere to look.
 
 `G`, D-pad Right or **Auto** on a phone switches **automatic hooks**: you only steer, jump and use gas. Jump while moving to start, let go of the stick to stop, and look up or down to fly higher or lower. In this mode `F` does not open FPV.
 

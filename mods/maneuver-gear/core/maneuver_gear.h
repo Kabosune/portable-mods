@@ -64,7 +64,7 @@ typedef struct mg_params {
     float pass_width;      /* m: reeling flies past the hook at this distance instead of into it */
     float search_width;    /* deg to the side each hook looks at full aim_assist */
     int   auto_release;    /* 1 = a cable that is being reeled lets go once you have flown past it */
-    int   keep_hooking;    /* 1 = a held button hooks again after the cable let go by itself */
+    int   rehook;          /* 0 = one press, one hook. 1 = a held or latched button hooks again after the cable ended by itself */
 
     /* Body */
     float air_steering;    /* deg/s the flight turns toward the move stick; costs no speed */
@@ -132,6 +132,7 @@ typedef struct mg_input {
     int   both_pressed;     /* Rising edge */
     int   auto_hooks;       /* 1 = hooks fire, reel and let go by themselves; the hook and reel buttons do nothing */
     float auto_look;        /* 0..1: how much looking up and down asks auto_hooks for height. MG_AUTO_LOOK is a good value */
+    float hook_steer;       /* 0..1: how far a catching hook bends the flight toward where you look and steer. Adds no speed. 0 = off */
     int   reel_held;
     int   gas_held;
     int   gas_pressed;      /* Rising edge */
@@ -223,6 +224,7 @@ typedef struct mg_state {
     /* Internal */
     int   ready, on_ground, both_was, both_on, auto_was, auto_side, auto_started;
     float auto_idle, auto_wait, auto_air, auto_pull, auto_probe, auto_turn, auto_detour, auto_lost, auto_yaw;
+    float steer_dir[3], steer_left, steer_rate, steer_used; /* hook_steer: goal, turn still to come (rad), its speed (rad/s), allowance spent (rad) */
     float gas_idle, gas_wait, coyote, jump_buffer, ground_lock, kick_wait, look_idle, wall_event_wait, fall_speed;
 } mg_state_t;
 

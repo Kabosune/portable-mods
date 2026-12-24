@@ -41,7 +41,7 @@ Trip fly(SandboxApp& app, mg_preset_id_t preset, float seconds, float fps) {
     static const int boxes = pt_build(box);
     Trip t;
     app.gear.set_preset(preset);
-    if (preset == MG_PRESET_HEAVY) app.gear.params.auto_release = app.gear.params.keep_hooking = 1; // The bot never lets go
+    if (preset == MG_PRESET_HEAVY) app.gear.params.auto_release = 1; // The bot never lets go
     app.reset_player();
     app.gear.autopilot = true;
     app.gear.caught = 0;
@@ -186,6 +186,83 @@ void test_controls(SandboxApp& app) {
 }
 
 // Automatic hooks: stick, jump and gas only
+// One press is one cable: held until both cables have ended by themselves, on every kind of input.
+void test_one_press(SandboxApp& app) {
+    const InputFrame none{};
+    app.touch_controls_enabled = false;
+    if (!app.gear.active) app.toggle_gear_mode();
+    app.gear.set_preset(MG_PRESET_FLOW);
+    CHECK(!app.gear.params.rehook && app.gear.hook_steer == 0.0f, "re-hook while held and hook steering are off by default");
+    struct Input { const char* name; InputFrame in; };
+    Input inputs[4] = {{"mouse", {}}, {"triggers", {}}, {"Y", {}}, {"mouse and Y", {}}};
+    inputs[0].in.fire_held = inputs[0].in.ads_held = true;
+    inputs[1].in.left_trigger = inputs[1].in.right_trigger = 1.0f;
+    inputs[1].in.fire_held = inputs[1].in.ads_held = true;
+    inputs[2].in.gp_north = true;
+    inputs[3].in.gp_north = inputs[3].in.fire_held = true;
+    int fired[2] = {}, ended[2] = {};
+    auto fly_on = [&](const InputFrame& in, int n) {
+        for (int i = 0; i < n; ++i) {
+            frames(app, in, 1);
+            for (int k = 0; k < 2; ++k) {
+                fired[k] += (app.gear.hook_events[k] & MG_HOOK_FIRED) != 0;
+                ended[k] += (app.gear.hook_events[k] & MG_HOOK_RELEASED) != 0;
+            }
+        }
+    };
+    for (Input& input : inputs) for (int rehook = 0; rehook < 2; ++rehook) {
+        app.gear.params.rehook = rehook;
+        app.cam_yaw_rad = app.cam_pitch_rad = 0.0f;
+        frames(app, none, 2);
+        app.reset_player();
+        fired[0] = fired[1] = ended[0] = ended[1] = 0;
+        InputFrame in = input.in;
+        in.gp_rb = true;
+        fly_on(in, 200);
+        if (rehook) {
+            CHECK(fired[0] + fired[1] > 4, "%s with the setting on: a held button hooks again (%d, %d)", input.name, fired[0], fired[1]);
+            continue;
+        }
+        CHECK(fired[0] == 1 && fired[1] == 1 && ended[0] == 1 && ended[1] == 1, "%s: held on, both cables end and stay in (fired %d, %d, ended %d, %d)", input.name, fired[0], fired[1],
+              ended[0], ended[1]);
+        app.gear.respawn(app.physics); // As after falling out of town
+        fly_on(in, 30);
+        CHECK(fired[0] == 1 && fired[1] == 1, "%s: nor does a restart fire them", input.name);
+        fly_on(none, 2);
+        fly_on(in, 20);
+        CHECK(fired[0] == 2 && fired[1] == 2, "%s: the next press does", input.name);
+    }
+    app.gear.set_preset(MG_PRESET_FLOW);
+    frames(app, none, 2);
+    app.reset_player();
+    fired[0] = fired[1] = 0;
+    for (int i = 0; i < 40; ++i) { // A finger resting where the trigger counts as pressed
+        InputFrame in{};
+        in.left_trigger = i & 1 ? 0.36f : 0.33f;
+        in.ads_held = in.left_trigger > 0.35f;
+        fly_on(in, 1);
+    }
+    CHECK(fired[0] == 1 && fired[1] == 0, "a trembling trigger is one press (%d, %d)", fired[0], fired[1]);
+    // Automatic hooks switched off in flight, with everything held
+    InputFrame in{};
+    in.move_forward = 1.0f;
+    in.fire_held = in.ads_held = in.gp_north = true;
+    frames(app, none, 2);
+    app.reset_player();
+    app.gear.toggle_auto();
+    frames(app, in, 20);
+    in.jump_held = in.jump_pressed = true;
+    frames(app, in, 1);
+    in.jump_held = in.jump_pressed = false;
+    frames(app, in, 90);
+    const int before = app.gear.caught;
+    app.gear.toggle_auto();
+    fired[0] = fired[1] = 0;
+    fly_on(in, 90);
+    CHECK(before > 0 && !fired[0] && !fired[1], "automatic hooks switched off leave nothing that fires (%d, %d)", fired[0], fired[1]);
+    app.toggle_gear_mode();
+}
+
 void test_auto(SandboxApp& app) {
     const InputFrame none{};
     if (!app.gear.active) app.toggle_gear_mode();
@@ -326,6 +403,7 @@ void test_settings(SandboxApp& app) {
     app.gear.touch_easy = false;
     app.gear.auto_hooks = true;
     app.gear.auto_look = 0.35f;
+    app.gear.hook_steer = 0.65f;
     app.gear.style = GA_STYLE_CALM;
     app.gear.fx.show_smoke = false;
     app.gear.fx.wind_lines = 0.25f;
@@ -334,7 +412,8 @@ void test_settings(SandboxApp& app) {
     CHECK(app.save_settings(), "settings save");
     app.gear.set_preset(MG_PRESET_STORM);
     app.gear.show_markers = app.gear.touch_easy = true;
-    CHECK(app.gear.auto_hooks, "a preset leaves automatic hooks alone");
+    CHECK(app.gear.auto_hooks && app.gear.hook_steer == 0.65f, "a preset leaves automatic hooks and hook steering alone");
+    app.gear.hook_steer = 0.0f;
     app.gear.auto_hooks = false;
     app.gear.auto_look = 1.0f;
     app.gear.style = GA_STYLE_FULL;
@@ -345,6 +424,8 @@ void test_settings(SandboxApp& app) {
     CHECK(app.gear.auto_hooks && std::fabs(app.gear.auto_look - 0.35f) < 0.001f, "automatic hooks and the camera strength survive a restart");
     app.gear.auto_hooks = false;
     app.gear.auto_look = MG_AUTO_LOOK;
+    CHECK(std::fabs(app.gear.hook_steer - 0.65f) < 0.001f, "so does hook steering");
+    app.gear.hook_steer = 0.0f;
     CHECK(app.gear.style == GA_STYLE_CALM && !app.gear.fx.show_smoke && near({app.gear.fx.wind_lines, app.gear.fx.sound.volume(), 0.0f}, {0.25f, 0.75f, 0.0f}, 0.01f), "so do the looks");
     app.gear.style = GA_STYLE_FULL;
     app.gear.fx.show_smoke = true;
@@ -438,14 +519,35 @@ void test_touch(SandboxApp& app) {
     CHECK(app.cam_yaw_rad - yaw > 0.15f, "dragging from Gas looks around");
     float sum = 0.0f;
     lift(4);
-    for (int i = 0; i < 300; ++i) { // Longer flies out of town, as nobody turns
+    for (int i = 0; i < 180; ++i) { // Longer flies out of town, as nobody turns
         frames(app, none, 1);
-        sum += app.gear.state.speed / 300.0f;
+        sum += app.gear.state.speed / 180.0f;
     }
-    CHECK(sum > 25.0f && app.gear.caught >= 4, "and flies on by itself (%.0f m/s, %d hooks)", sum, app.gear.caught);
-    if (app.gear.state.hook[0].wants) tap(TouchControlSlot::HookLeft, 5); // One may have run out of things to hook
-    if (app.gear.state.hook[1].wants) tap(TouchControlSlot::HookRight, 5);
-    CHECK(!app.gear.state.hook[0].wants && !app.gear.state.hook[1].wants, "tapping again lets go");
+    CHECK(sum > 20.0f && app.gear.caught == 2 && !app.gear.state.hook[0].wants && !app.gear.state.hook[1].wants, "one tap, one cable: once past them both stay in (%.0f m/s, %d hooks)", sum,
+          app.gear.caught);
+    app.reset_player();
+    frames(app, none, 8);
+    tap(TouchControlSlot::HookLeft, 5);
+    frames(app, none, 8);
+    CHECK(hooked(app, 0) && app.gear.caught == 3, "the next tap hooks again");
+    tap(TouchControlSlot::HookLeft, 5);
+    CHECK(!app.gear.state.hook[0].wants, "tapping again lets go");
+    for (int hold = 0; hold < 2; ++hold) for (int rehook = 0; rehook < 2; ++rehook) { // The button for both, tapped or held on
+        app.gear.params.rehook = rehook;
+        app.reset_player();
+        frames(app, none, 8);
+        const int was = app.gear.caught;
+        put(TouchControlSlot::HookBoth, 5);
+        frames(app, none, 4);
+        if (!hold) lift(5);
+        frames(app, none, 180);
+        const int got = app.gear.caught - was;
+        CHECK(rehook ? got > 2 : got == 2 && !app.gear.state.hook[0].wants && !app.gear.state.hook[1].wants, "Both %s, re-hook %s: %d cables", hold ? "held" : "tapped",
+              rehook ? "on" : "off", got);
+        if (hold) lift(5);
+        frames(app, none, 2);
+    }
+    app.gear.params.rehook = 0;
     put(TouchControlSlot::HookLeft, 6);
     frames(app, none, 40);
     const bool held = app.gear.state.hook[0].wants != 0;
@@ -515,6 +617,7 @@ int main() {
     test_touch_layout();
     test_flying(app);
     test_controls(app);
+    test_one_press(app);
     test_auto(app);
     test_touch(app);
     test_isolation(app);

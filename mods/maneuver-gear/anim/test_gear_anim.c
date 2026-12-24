@@ -36,6 +36,7 @@ static void fly(int preset, int pilot_style, ga_style_t style, float fps, float 
     float was[SP_JOINTS][3];
     const float dt = 1.0f / fps;
     mg_params_defaults((mg_preset_id_t)preset, &p);
+    p.rehook = pilot_style == FL_BOTH || pilot_style == FL_ONE || pilot_style == FL_GAS; /* They never press again */
     memset(&in, 0, sizeof in);
     mg_state_init(&s);
     s.pos[1] = PT_START_Y + 8.0f;
@@ -87,7 +88,7 @@ static void fly(int preset, int pilot_style, ga_style_t style, float fps, float 
         n->buried += deep > 0.12f ? dt : 0.0f;
         for (int k = 0; k < 2; k++) {
             n->hip_off = fmaxf(n->hip_off, gap(a.hip[k], a.body.pos[SP_HIPS]));
-            if (s.hook[k].phase == MG_HOOK_FLYING && s.hook[k].time > 0.12f && a.mode != GA_FLIP) {
+            if (s.hook[k].phase == MG_HOOK_FLYING && s.hook[k].time > 0.12f && a.mode != GA_FLIP && a.hold[k] > 0.9f) { /* Not while the arm comes back from a flip */
                 float d[3], t[3], l = gap(s.hook[k].anchor, a.body.pos[SP_CHEST]), dots = 0;
                 for (int i = 0; i < 3; i++) {
                     t[i] = (s.hook[k].anchor[i] - a.body.pos[SP_CHEST][i]) / l;

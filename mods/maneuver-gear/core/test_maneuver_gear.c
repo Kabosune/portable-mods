@@ -502,19 +502,25 @@ static void test_abuse(void) {
 }
 
 static const char* const k_styles[FL_STYLES] = {"Holds both, reels", "Left, right, left", "One hook", "Both and gas", "No reel, no gas",
-                                              "Automatic", "Automatic and gas"};
+                                              "Presses both again", "Plays well", "Automatic", "Automatic and gas"};
+
+/* These never let go of a button: they only fly on with rehook */
+static int never_presses(int style) { return style == FL_BOTH || style == FL_ONE || style == FL_GAS; }
 
 static void test_flights(void) {
     static fl_world_t town;
     static const float rates[3] = {30.0f, 60.0f, 144.0f};
     int style, i;
     town.count = pt_build(town.box);
-    for (style = 0; style < FL_SWING; ++style) {
+    for (style = 0; style < FL_AUTO; ++style) {
+        if (style == FL_SWING) continue;
         for (i = 0; i < 3; ++i) {
             mg_params_t p;
             fl_result_t r;
             mg_params_defaults(MG_PRESET_FLOW, &p);
+            p.rehook = never_presses(style);
             r = fl_fly(&town, &p, (fl_style_t)style, 40.0f, rates[i]);
+            CHECK((r.refired > 0) == p.rehook, "%s: %d hooks fired without a press", k_styles[style], r.refired);
             CHECK(r.finite && r.inside == 0, "%s at %.0f fps stays outside the walls", k_styles[style], rates[i]);
             CHECK(r.to_speed < 1.5f && r.average > 36.0f && r.low_share < 0.08f && r.crashes <= 2,
                   "%s at %.0f fps: 30 m/s after %.1f s, average %.1f, stalled %.0f%%, %d crashes", k_styles[style], rates[i], r.to_speed,
@@ -926,6 +932,305 @@ static void test_look(void) {
     }
 }
 
+/* ---- One press, one hook ---- */
+
+typedef enum end_how { END_PASSED, END_OPPOSED, END_BLOCKED, END_GONE, END_ABORT, ENDS } end_how_t;
+typedef enum press_how { PRESS_HOLD, PRESS_TOGGLE, PRESS_TAP, PRESS_LONG, PRESSES } press_how_t;
+
+static void pinned(rig_t* r, float seconds, int fired[2]) { /* Everything goes on except the movement */
+    int i, k, n = (int)(seconds * 60.0f + 0.5f);
+    for (i = 0; i < n; ++i) {
+        r->s.pos[0] = r->s.pos[1] = 0.0f;
+        r->s.pos[2] = 30.0f;
+        r->s.vel[0] = r->s.vel[1] = r->s.vel[2] = 0.0f;
+        tick(r, 1.0f / 60.0f);
+        for (k = 0; k < 2; ++k) fired[k] += (r->s.hook[k].events & MG_HOOK_FIRED) != 0;
+    }
+}
+
+static void end_cable(rig_t* r, end_how_t how, int side, int fired[2]) { /* By the rules of the core, not by hand */
+    mg_hook_t* h = &r->s.hook[side];
+    const int boxes = r->w.count;
+    int i, k;
+    h->time = r->s.hook[!side].time = 0.5f;
+    if (how == END_BLOCKED) add_box(r, 0.5f * h->anchor[0], 0.5f * h->anchor[1], 0.5f * (h->anchor[2] + 31.0f), 1.0f, 1.0f, 1.0f);
+    if (how == END_GONE) h->anchor[0] *= 0.5f; /* Its wall went away */
+    r->in.reel_held = how == END_PASSED || how == END_OPPOSED;
+    for (i = 0; i < 40 && !(h->events & MG_HOOK_RELEASED); ++i) {
+        r->s.pos[0] = r->s.pos[1] = r->s.vel[1] = r->s.vel[2] = 0.0f;
+        r->s.pos[2] = 30.0f;
+        r->s.vel[0] = 0.0f;
+        if (how == END_PASSED) { /* Flying away from this one, along the other */
+            r->s.vel[0] = side ? -20.0f : 20.0f;
+            h->ahead = 1;
+            h->anchor[1] = r->s.hook[!side].anchor[1] = 0.0f;
+            r->s.hook[0].blocked = r->s.hook[1].blocked = 0.0f;
+        }
+        if (how == END_OPPOSED) { /* One ahead, one behind */
+            h->anchor[1] = -30.0f;
+            r->s.hook[!side].anchor[1] = 30.0f;
+            r->s.hook[0].blocked = r->s.hook[1].blocked = 0.0f;
+        }
+        r->in.safety_abort = how == END_ABORT;
+        tick(r, 1.0f / 60.0f);
+        for (k = 0; k < 2; ++k) fired[k] += (r->s.hook[k].events & MG_HOOK_FIRED) != 0;
+    }
+    r->in.safety_abort = r->in.reel_held = 0;
+    r->w.count = boxes;
+}
+
+static void test_one_press(void) {
+    static const char* const ends[ENDS] = {"passed", "opposed", "blocked", "gone", "aborted"};
+    static const char* const presses[PRESSES] = {"held", "toggled", "tapped", "long press"};
+    int rehook, shared, side, how, by;
+    for (rehook = 0; rehook < 2; ++rehook) for (shared = 0; shared < 2; ++shared) for (side = 0; side < 2; ++side)
+    for (how = 0; how < ENDS; ++how) for (by = 0; by < PRESSES; ++by) {
+        rig_t* r = rig(MG_PRESET_HEAVY, 0, 0, 30); /* The presets that let go by themselves are covered by auto_release below */
+        int fired[2] = {0, 0}, ended;
+        mg_hook_t kept;
+        street(r);
+        r->p.aim_assist = 0.75f;
+        r->p.auto_release = 1;
+        r->p.rehook = rehook;
+        r->p.hook_mode = by == PRESS_HOLD ? MG_HOOKS_HOLD : by == PRESS_TOGGLE ? MG_HOOKS_TOGGLE : MG_HOOKS_EITHER;
+        if (shared) r->in.both_held = 1;
+        else r->in.hook_held[0] = r->in.hook_held[1] = 1;
+        pinned(r, 0.1f, fired);
+        if (by == PRESS_TOGGLE || by == PRESS_TAP) r->in.both_held = r->in.hook_held[0] = r->in.hook_held[1] = 0;
+        pinned(r, 0.5f, fired);
+        CHECK(fired[0] == 1 && fired[1] == 1 && r->s.hook[0].phase == MG_HOOK_ATTACHED && r->s.hook[1].phase == MG_HOOK_ATTACHED,
+              "%s: both catch once (%d, %d)", presses[by], fired[0], fired[1]);
+        fired[0] = fired[1] = 0;
+        end_cable(r, (end_how_t)how, side, fired);
+        ended = (r->s.hook[side].events & MG_HOOK_RELEASED) != 0;
+        CHECK(ended && r->s.hook[side].release == (how <= END_OPPOSED ? MG_RELEASE_PASSED : how == END_BLOCKED ? MG_RELEASE_BLOCKED : how == END_GONE ? MG_RELEASE_GONE : MG_RELEASE_ABORT),
+              "side %d %s ends as %s (%s)", side, presses[by], ends[how], mg_release_name(r->s.hook[side].release));
+        kept = r->s.hook[!side];
+        r->s.hook[!side].normal[1] = 0.0f;
+        if (how == END_PASSED || how == END_OPPOSED) r->s.hook[!side].blocked = 0.0f;
+        { /* The moved anchor of the other cable has no wall behind it: look at this side alone there */
+            int i;
+            for (i = 0; i < 60; ++i) {
+                if (how <= END_OPPOSED) r->s.hook[!side].blocked = 0.0f;
+                pinned(r, 1.0f / 60.0f, fired);
+            }
+        }
+        if (how == END_ABORT) {
+            CHECK(!fired[0] && !fired[1], "aborted: nothing comes back by itself");
+        } else {
+            CHECK((fired[side] > 0) == (rehook != 0), "%s%s, side %d %s, rehook %d: fired %d times by itself", shared ? "both " : "", presses[by], side, ends[how], rehook, fired[side]);
+            CHECK(!fired[!side] && kept.phase == MG_HOOK_ATTACHED && r->s.hook[!side].phase == MG_HOOK_ATTACHED, "and the other cable holds on");
+        }
+        if (rehook) continue;
+        fired[0] = fired[1] = 0;
+        r->s.hook[!side].blocked = 0.0f;
+        r->in.both_held = r->in.hook_held[side] = 0;
+        pinned(r, 0.05f, fired);
+        if (shared) r->in.both_held = 1;
+        else r->in.hook_held[side] = 1;
+        pinned(r, 0.1f, fired);
+        CHECK(fired[side] == 1 && r->s.hook[side].phase != MG_HOOK_READY, "%s%s, side %d %s: the next press fires it again", shared ? "both " : "", presses[by], side, ends[how]);
+    }
+    for (by = 0; by < PRESSES; ++by) { /* Nothing in reach yet */
+        rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 30);
+        const int down = by == PRESS_HOLD || by == PRESS_LONG;
+        int fired[2] = {0, 0};
+        r->p.hook_mode = by == PRESS_HOLD ? MG_HOOKS_HOLD : by == PRESS_TOGGLE ? MG_HOOKS_TOGGLE : MG_HOOKS_EITHER;
+        r->in.hook_held[0] = 1;
+        pinned(r, 0.1f, fired);
+        r->in.hook_held[0] = down;
+        pinned(r, 0.5f, fired);
+        street(r);
+        pinned(r, 1.0f, fired);
+        CHECK(fired[0] == down, "%s with nothing in reach: %s (%d)", presses[by], down ? "waits for the first one" : "is over", fired[0]);
+    }
+}
+
+static void test_auto_off(void) { /* Automatic hooks chain by themselves, and leave nothing behind */
+    static fl_world_t town;
+    int preset, mode, held, k, i;
+    town.count = pt_build(town.box);
+    for (preset = 0; preset < 3; ++preset) for (mode = 0; mode < 3; ++mode) for (held = 0; held < 2; ++held) {
+        rig_t* r = rig((mg_preset_id_t)preset, PT_START_X, PT_START_Y + 8.0f, PT_START_Z + 0.05f);
+        fl_pilot_t pilot;
+        int caught = 0, fired = 0;
+        memset(&pilot, 0, sizeof(pilot));
+        pilot.style = FL_AUTO;
+        r->w = town;
+        r->p.hook_mode = mode;
+        for (i = 0; i < 600 || (i < 900 && !hooks_out(r)); ++i) {
+            fl_steer(&pilot, &r->p, &r->s, 1.0f / 60.0f, &r->in);
+            r->in.hook_held[0] = r->in.hook_held[1] = r->in.both_held = held;
+            tick(r, 1.0f / 60.0f);
+            for (k = 0; k < 2; ++k) caught += (r->s.hook[k].events & MG_HOOK_CAUGHT) != 0;
+        }
+        CHECK(caught > 8 && hooks_out(r), "%s: automatic hooks chain without rehook (%d)", mg_preset_name((mg_preset_id_t)preset), caught);
+        r->in.auto_hooks = 0;
+        for (i = 0; i < 180; ++i) {
+            tick(r, 1.0f / 60.0f);
+            for (k = 0; k < 2; ++k) fired += (r->s.hook[k].events & MG_HOOK_FIRED) != 0;
+            fired += i > 0 && hooks_out(r);
+        }
+        CHECK(!fired, "%s mode %d held %d: switched off, nothing fires any more (%d)", mg_preset_name((mg_preset_id_t)preset), mode, held, fired);
+    }
+}
+
+/* ---- Hook steers momentum ---- */
+
+static rig_t* catching(float strength, float speed) { /* Flying ahead with no push, no drag and nothing around */
+    rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 0);
+    r->p.gravity = 4.0f;
+    r->p.air_resistance = r->p.air_push = r->p.air_steering = r->p.camera_help = 0.0f;
+    r->p.top_speed = 120.0f;
+    r->s.vel[1] = speed;
+    r->in.hook_steer = strength;
+    return r;
+}
+
+static void catch_now(rig_t* r, int side, float ax, float ay) { /* The hook is about to land there */
+    mg_hook_t* h = &r->s.hook[side];
+    h->phase = MG_HOOK_FLYING;
+    h->wants = h->was_held = 1;
+    h->anchor[0] = h->tip[0] = ax;
+    h->anchor[1] = h->tip[1] = ay;
+    h->anchor[2] = h->tip[2] = r->s.pos[2] + 1.0f;
+    r->in.hook_held[side] = 1;
+}
+
+static float heading(const rig_t* r) { return atan2f(-r->s.vel[0], r->s.vel[1]) * 57.29578f; } /* Degrees to the left */
+
+static void test_hook_steer(void) {
+    static const float rates[5] = {20.0f, 30.0f, 60.0f, 144.0f, 240.0f};
+    float turned[5];
+    int i, k, preset;
+    for (i = 0; i < 5; ++i) { /* Looking 80 degrees to the left */
+        rig_t* r = catching(1.0f, 30.0f);
+        r->in.cam_yaw_rad = 80.0f / 57.29578f;
+        catch_now(r, 0, -60.0f, 60.0f);
+        run(r, 0.3f, rates[i]);
+        turned[i] = heading(r);
+        CHECK(turned[i] > 44.0f && turned[i] < 51.0f && r->s.speed < 30.1f && r->s.speed > 29.0f, "full strength, %.0f fps: %.1f degrees at %.1f m/s", rates[i], turned[i], r->s.speed);
+        CHECK(fabsf(turned[i] - turned[0]) < 1.0f, "the same at every frame rate (%.2f, %.2f)", turned[i], turned[0]);
+    }
+    {
+        static const float looks[6] = {0.0f, 20.0f, 60.0f, 80.0f, 178.0f, -80.0f};
+        for (i = 0; i < 6; ++i) {
+            float got[3], first = 0.0f, most = 0.0f, before;
+            for (k = 0; k < 3; ++k) {
+                rig_t* r = catching(0.5f * (float)k, 30.0f);
+                r->in.cam_yaw_rad = looks[i] / 57.29578f;
+                catch_now(r, i == 5, i == 5 ? 60.0f : -60.0f, 60.0f);
+                before = 0.0f;
+                while (r->s.hook[i == 5].phase != MG_HOOK_READY && r->s.hook[i == 5].time < 0.3f) {
+                    tick(r, 1.0f / 60.0f);
+                    if (first == 0.0f) first = fabsf(heading(r));
+                    most = fmaxf(most, fabsf(heading(r) - before));
+                    before = heading(r);
+                }
+                got[k] = heading(r);
+            }
+            CHECK(fabsf(got[0]) < 0.5f, "0 turns nothing (%.2f)", got[0]);
+            CHECK(fabsf(got[2]) < 51.0f && (looks[i] < 170.0f ? fabsf(got[2] - (looks[i] > 0 ? fminf(looks[i], 50.0f) : fmaxf(looks[i], -50.0f))) < 4.0f : fabsf(got[2]) < 1.0f),
+                  "looking %.0f: %.1f degrees at full strength", looks[i], got[2]);
+            CHECK(fabsf(got[1] - 0.5f * got[2]) < 2.0f, "half strength is half of it (%.1f of %.1f)", got[1], got[2]);
+            CHECK(most < 6.0f, "it eases in: at most %.1f degrees in a frame", most);
+        }
+    }
+    { /* Look left, steer right: halfway, and with the stick alone against the look nothing */
+        rig_t* r = catching(1.0f, 30.0f);
+        r->in.cam_yaw_rad = 40.0f / 57.29578f;
+        r->in.wish_right = 1.0f; /* 50 degrees right of ahead */
+        catch_now(r, 0, -60.0f, 60.0f);
+        run(r, 0.3f, 60);
+        CHECK(fabsf(heading(r) + 5.0f) < 3.0f, "look and stick count the same (%.1f degrees)", heading(r));
+        r = catching(1.0f, 30.0f);
+        r->in.cam_yaw_rad = 0.7f;
+        r->in.wish_forward = -1.0f;
+        catch_now(r, 0, -60.0f, 60.0f);
+        run(r, 0.3f, 60);
+        CHECK(fabsf(heading(r)) < 1.0f, "opposite ways cancel out (%.1f degrees)", heading(r));
+    }
+    { /* Two at once share one allowance; many in a row turn no faster than it comes back */
+        rig_t* r = catching(1.0f, 30.0f);
+        float total = 0.0f, was;
+        r->in.cam_yaw_rad = 90.0f / 57.29578f;
+        catch_now(r, 0, -60.0f, 60.0f);
+        catch_now(r, 1, 60.0f, 80.0f);
+        run(r, 0.1f, 60);
+        r->s.hook[1].phase = MG_HOOK_READY;
+        r->s.hook[1].wants = 0;
+        catch_now(r, 1, 60.0f, 80.0f);
+        run(r, 0.3f, 60);
+        CHECK(fabsf(heading(r)) < 62.0f, "two hooks turn no further than one (%.1f degrees)", heading(r));
+        r = catching(1.0f, 30.0f);
+        was = heading(r);
+        for (i = 0; i < 120; ++i) {
+            const float ahead = (heading(r) + 90.0f) / 57.29578f, a = (heading(r) + 45.0f) / 57.29578f;
+            float d;
+            r->in.cam_yaw_rad = ahead; /* Always asks for more */
+            if (i % 5 == 0) catch_now(r, 0, r->s.pos[0] - 60.0f * sinf(a), r->s.pos[1] + 60.0f * cosf(a));
+            tick(r, 1.0f / 60.0f);
+            d = (heading(r) - was) / 57.29578f;
+            total += fabsf(atan2f(sinf(d), cosf(d))) * 57.29578f;
+            was = heading(r);
+        }
+        CHECK(total > 60.0f && total < 175.0f, "spamming for 2 s turns %.0f degrees", total);
+    }
+    { /* Mashing hooks and looking anywhere never makes energy */
+        float gain[2];
+        for (k = 0; k < 2; ++k) {
+            rig_t* r = catching((float)k, 40.0f);
+            unsigned seed = 5u;
+            float e0, high = 0.0f;
+            street(r);
+            r->s.pos[2] = 60.0f;
+            e0 = r->p.gravity * 60.0f + 800.0f;
+            for (i = 0; i < 1800; ++i) {
+                if (i % 6 == 0) {
+                    r->in.hook_held[0] = noise(&seed) > 0.4f;
+                    r->in.hook_held[1] = noise(&seed) > 0.4f;
+                    r->in.cam_yaw_rad = noise(&seed) * 6.28f;
+                    r->in.cam_pitch_rad = noise(&seed) * 2.0f - 1.0f;
+                    r->in.wish_forward = noise(&seed) * 2.0f - 1.0f;
+                    r->in.wish_right = noise(&seed) * 2.0f - 1.0f;
+                }
+                tick(r, 1.0f / 60.0f);
+                high = fmaxf(high, r->p.gravity * r->s.pos[2] + 0.5f * r->s.speed * r->s.speed);
+            }
+            gain[k] = high / e0 - 1.0f;
+        }
+        CHECK(gain[1] < 0.01f, "no energy from it: %+.2f%% (off: %+.2f%%)", 100.0f * gain[1], 100.0f * gain[0]);
+    }
+    { /* A broken strength is off, and off is the flight there always was */
+        mg_state_t end[2];
+        for (k = 0; k < 2; ++k) {
+            rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 40);
+            street(r);
+            r->in.hook_steer = k ? NAN : 0.0f;
+            r->in.reel_held = r->in.hook_held[0] = r->in.hook_held[1] = 1;
+            r->in.cam_yaw_rad = 0.4f;
+            run(r, 2.0f, 60);
+            end[k] = r->s;
+        }
+        CHECK(memcmp(end[0].pos, end[1].pos, sizeof(end[0].pos)) == 0, "no number, no turn");
+    }
+    {
+        static fl_world_t town;
+        town.count = pt_build(town.box);
+        for (preset = 0; preset < 3; ++preset) for (i = 0; i < 3; ++i) for (k = 0; k < 2; ++k) {
+            mg_params_t p;
+            fl_result_t off, on;
+            const float fps = i == 0 ? 30.0f : i == 1 ? 60.0f : 144.0f;
+            mg_params_defaults((mg_preset_id_t)preset, &p);
+            off = fl_fly_with(&town, &p, k ? FL_AUTO : FL_GOOD, 40.0f, fps, 0.0f, 0.0f);
+            on = fl_fly_with(&town, &p, k ? FL_AUTO : FL_GOOD, 40.0f, fps, 0.0f, 1.0f);
+            CHECK(on.finite && !on.inside && on.crashes <= 2 && on.peak < 1.06f * off.peak && on.low_share < off.low_share + 0.15f,
+                  "%s %s at %.0f fps with full strength: %.1f m/s, was %.1f, peak %.0f, was %.0f, slow %.0f%%", mg_preset_name((mg_preset_id_t)preset), k ? "automatic" : "by hand",
+                  fps, on.average, off.average, on.peak, off.peak, 100.0f * on.low_share);
+        }
+    }
+}
+
 static void report(void) {
     static fl_world_t town;
     int preset, style;
@@ -936,9 +1241,10 @@ static void report(void) {
             mg_params_t p;
             fl_result_t r;
             mg_params_defaults((mg_preset_id_t)preset, &p);
+            p.rehook = never_presses(style);
             r = fl_fly(&town, &p, (fl_style_t)style, 60.0f, 60.0f);
-            printf("| %s | %s | %.1f s | %.0f m/s | %.0f m/s | %.0f%% | %.0f%% | %d |\n", mg_preset_name((mg_preset_id_t)preset), k_styles[style],
-                   r.to_speed, r.average, r.peak, 100.0f * r.low_share, 100.0f * r.ground, r.crashes);
+            printf("| %s | %s%s | %.1f s | %.0f m/s | %.0f m/s | %.0f%% | %.0f%% | %d |\n", mg_preset_name((mg_preset_id_t)preset), k_styles[style],
+                   p.rehook ? ", re-hook on" : "", r.to_speed, r.average, r.peak, 100.0f * r.low_share, 100.0f * r.ground, r.crashes);
         }
     }
     printf("\nAutomatic hooks, the same course with the camera held up or down:\n\n| Preset | Looking | Average height | Average speed | Under 12 m/s |\n| :--- | :--- | ---: | ---: | ---: |\n");
@@ -980,7 +1286,10 @@ int main(int argc, char** argv) {
     test_abuse();
     test_flights();
     test_both_button();
+    test_one_press();
     test_auto();
+    test_auto_off();
+    test_hook_steer();
     test_auto_flights();
     test_look();
     test_look_trade();
