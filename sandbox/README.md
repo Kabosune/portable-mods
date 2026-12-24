@@ -106,8 +106,8 @@ Capture headless/automated visual verification screenshots:
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
 - `--parkour-seed <text>` / `--parkour-at <m>` — With `--mode parkour`: start a run on this seed at once / stand this far along it (captures)
-- `--parkour-style mixed|walls` — With `--mode parkour`: choose this course style
-- `--mode fps|fpv|parkour|rope|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Parkour, Rope Swing, Pogo Action, Pogo Tower, Crown or Prism mode. The browser build takes `?mode=` with `parkour`, `rope`, `pogo`, `tower`, `crown` or `prism`. Parkour also takes `&style=walls`
+- `--parkour-style mixed|walls|climb` — With `--mode parkour`: choose this course style
+- `--mode fps|fpv|parkour|rope|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Parkour, Rope Swing, Pogo Action, Pogo Tower, Crown or Prism mode. The browser build takes `?mode=` with `parkour`, `rope`, `pogo`, `tower`, `crown` or `prism`. Parkour also takes `&style=walls` or `&style=climb`
 - `--rope-bot relaxed|lively|heavy|swift|rocket` — Start in Rope Swing with a scripted player using that preset
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
@@ -149,9 +149,9 @@ Titanfall 2 movement on generated courses over a void (`mods/parkour-gen`). Ente
 | Pause and menu | Esc / Tab | Start | Menu pill |
 | Grapple | Grapple key or LMB | Grapple button or RT | Grapple |
 
-The menu sets the style (Mixed: a bit of everything; Walls: wall to wall, floors are the exception), the course type (with grapple or grapple-free), difficulty, Endless or a 600 m course with a finish, and a random or fixed seed (a number or a word). Grapple cooldown is half the original by default; original, unlimited and custom are there too, and a change counts from the next run. Bests are kept per style, course type, difficulty and Endless or Course. A cooldown faster than half has its own "custom grapple" bests.
+The menu sets the style (Mixed: a bit of everything; Walls: wall to wall, floors are the exception; Climb: up around a tower, counted in metres up), the course type (with grapple or grapple-free), difficulty, Endless or a 600 m course with a finish (100 m up on a Climb), and a random or fixed seed (a number or a word). Grapple cooldown is half the original by default; original, unlimited and custom are there too, and a change counts from the next run. Bests are kept per style, course type, difficulty and Endless or Course. A cooldown faster than half has its own "custom grapple" bests.
 
-White floors, orange walls to run on, teal slides, yellow ledges to climb, pink grapple targets, green finish. The arcs around the aim dot are the grapple uses. The clock starts on your first move and stops in the menu.
+White floors, orange walls to run on, teal slides, yellow ledges to climb, pink grapple targets, green finish. The arcs around the aim dot are the grapple uses. The clock starts on your first move and stops in the menu. On a Climb the edge you must not fall past comes up with you: a small slip can be saved, a fall to an older part of the tower is the end.
 
 The mode always plays the Titanfall 2 preset and its own grapple setting. Your movement settings are put aside, never overwritten, and come back when you leave. Choices and bests are saved in `parkour.txt` next to the settings: Endless keeps the best distance per style, course type and difficulty, Course also the best time on each exact course (the last 100).
 

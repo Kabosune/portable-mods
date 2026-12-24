@@ -42,7 +42,7 @@ struct CliOptions {
     std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
     float       parkour_at = -1.0f;         // --parkour-at <m>: stand this far along the first stretch (captures)
     std::string parkour_seed;               // --parkour-seed <text>: with --mode parkour, run this seed at once
-    std::string parkour_style;              // --parkour-style mixed|walls: with --mode parkour, choose this course style
+    std::string parkour_style;              // --parkour-style mixed|walls|climb: with --mode parkour, choose this course style
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
     bool        ui_open       = false;

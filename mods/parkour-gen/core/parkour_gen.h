@@ -48,6 +48,7 @@ typedef enum PkgCourseType {
 typedef enum PkgCourseStyle {
     PKG_STYLE_MIXED = 0, /* a bit of everything */
     PKG_STYLE_WALLS,     /* wall runs linked to wall runs, floors are the exception */
+    PKG_STYLE_CLIMB,     /* up and around a tower; score and length are height */
     PKG_STYLE_COUNT
 } PkgCourseStyle;
 
@@ -115,7 +116,7 @@ typedef struct PkgGrappleLimits {
 typedef struct PkgConfig {
     uint64_t         seed;
     PkgDifficulty    difficulty;
-    float            length;      /* metres to the finish; 0 = endless */
+    float            length;      /* metres to the finish, metres up for PKG_STYLE_CLIMB; 0 = endless */
     PkgMoveLimits    limits;
     PkgCourseType    course_type;
     PkgGrappleLimits grapple;
@@ -141,6 +142,7 @@ typedef struct PkgPiece {
     float        entry[3];    /* planned feet position on arrival; joining entry and exit draws the route */
     float        exit[3];     /* planned feet position on leaving */
     float        speed;       /* planned horizontal speed on arrival */
+    float        climbed;     /* highest the route has been above the start, up to this piece */
 } PkgPiece;
 
 typedef struct PkgVec3d { double x, y, z; } PkgVec3d;
@@ -172,6 +174,9 @@ typedef struct PkgCourse {
     double    since_grapple;
     uint32_t  fallbacks;     /* phrases replaced by a plain hop because nothing else fitted; stays near 0 */
     int       done;
+    double    spin;          /* PKG_STYLE_CLIMB: +1 = the tower turns left, -1 = right */
+    double    top;           /* highest the route has been */
+    float     reached;       /* the largest distance passed to pkg_advance */
 } PkgCourse;
 
 /* Titanfall 2 preset numbers, with the sandbox's player size. */
@@ -196,7 +201,11 @@ const PkgPiece* pkg_piece_at(const PkgCourse* course, int index); /* 0 = oldest;
 
 void  pkg_spawn(const PkgCourse* course, float out_feet[3], float* out_yaw);
 float pkg_progress(const PkgCourse* course, const float feet[3]); /* metres along the course; can go down */
-float pkg_void_y(const PkgCourse* course, const float feet[3]);   /* Z height below which the run is lost */
+/* Z height below which the run is lost. PKG_STYLE_CLIMB: it follows the largest distance given to pkg_advance, not the feet, so
+ * falling to an old part of the tower is a loss; one piece down is still safe. */
+float pkg_void_y(const PkgCourse* course, const float feet[3]);
+/* What a run that got this far along the course is worth: metres along it, or metres up for PKG_STYLE_CLIMB. Never goes down. */
+float pkg_score(const PkgCourse* course, float distance);
 int   pkg_finished(const PkgCourse* course, const float feet[3]); /* always 0 when endless */
 int   pkg_finish_distance(const PkgCourse* course, float* out);   /* 1 once the finish has been generated */
 

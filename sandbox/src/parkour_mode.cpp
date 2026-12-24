@@ -99,7 +99,7 @@ PkgConfig ParkourMode::config(const ParkourOptions& o, const std::string& seed) 
     cfg.seed        = parkour_seed_from_text(seed);
     cfg.style       = static_cast<PkgCourseStyle>(o.style);
     cfg.difficulty  = static_cast<PkgDifficulty>(o.difficulty);
-    cfg.length      = o.course ? kParkourCourseLength : 0.0f;
+    cfg.length      = !o.course ? 0.0f : o.style == PKG_STYLE_CLIMB ? kParkourClimbHeight : kParkourCourseLength;
     cfg.limits      = pkg_titanfall2_limits();
     cfg.course_type = o.grapple_free ? PKG_COURSE_GRAPPLE_FREE : PKG_COURSE_GRAPPLE;
     cfg.grapple     = pkg_titanfall2_grapple();
@@ -132,7 +132,7 @@ bool ParkourMode::start(PhysicsWorld& physics, bool new_seed, Vec3& out_feet, fl
     sync_pieces(physics);
     for (Piece& p : pieces) p.born = -10.0; // the first view is there at once
 
-    distance = time_sec = speed = top_speed = 0.0f;
+    distance = route = time_sec = speed = top_speed = 0.0f;
     new_best    = false;
     best_before = current_best();
     new_course_best    = false;
@@ -163,12 +163,13 @@ bool ParkourMode::after_tick(PhysicsWorld& physics, float dt, Vec3 feet, float s
     const float f[3] = {feet.x, feet.y, feet.z};
     time_sec += dt;
     top_speed = std::max(top_speed, speed_mps);
-    distance  = std::max(distance, pkg_progress(&course_, f));
+    route     = std::max(route, pkg_progress(&course_, f));
+    distance  = std::max(distance, pkg_score(&course_, route));
     if (pkg_finished(&course_, f)) {
         finish_run(true);
     } else if (feet.z < pkg_void_y(&course_, f)) {
         finish_run(false);
-    } else if (pkg_advance(&course_, distance)) {
+    } else if (pkg_advance(&course_, route)) {
         sync_pieces(physics);
     }
     return phase != before;
@@ -222,6 +223,7 @@ float ParkourMode::void_height(Vec3 feet) const {
 
 float ParkourMode::finish_distance() const {
     if (!run.course) return 0.0f;
+    if (run.style == PKG_STYLE_CLIMB) return kParkourClimbHeight;
     float d = kParkourCourseLength;
     pkg_finish_distance(&course_, &d);
     return d;

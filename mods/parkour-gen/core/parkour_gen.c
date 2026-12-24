@@ -31,6 +31,10 @@
 #define EDGE_INSET      0.30  /* planned take-off, this far before the edge */
 #define WALL_THICK      0.30  /* half extent */
 #define VOID_DROP       9.0
+#define CLIMB_DROP      6.0   /* PKG_STYLE_CLIMB: one piece down can be saved, more is a loss */
+#define CLIMB_HISTORY   72    /* two turns of the tower */
+#define CLIMB_RADIUS    24.0
+#define CLIMB_HEADROOM  7.0   /* clear height over every piece the tower passes above */
 #define RECHARGE_SEC    (25.0f / 3.0f) /* default refill of one grapple use */
 #define FAST_PLAYER     0.80  /* charges are counted for someone this much quicker than planned; slower players have more */
 
@@ -81,6 +85,7 @@ static uint64_t rng_next(Rng* r) {
     z = (z ^ (z >> 27)) * UINT64_C(0x94D049BB133111EB);
     return z ^ (z >> 31);
 }
+static uint64_t rng_mix(uint64_t v) { Rng r = { v }; return rng_next(&r); }
 static double rng01(Rng* r) { return (double)(rng_next(r) >> 11) * (1.0 / 9007199254740992.0); }
 static double rrange(Rng* r, double lo, double hi) { const double u = rng01(r); return lo + (hi - lo) * u; }
 static int rint_in(Rng* r, int lo, int hi) { return lo + (int)(rng01(r) * (double)(hi - lo + 1)); }
@@ -162,6 +167,7 @@ typedef struct Phrase {
     double recharge, need, charge, refill_wait, since_grapple;
     double run;              /* metres of ground before that take-off */
     int slid;                /* leaves the ground out of a slide */
+    double spin;             /* PKG_STYLE_CLIMB only, else 0 */
     double carry;            /* the most speed a player could still have from the pieces before */
 
     /* Flight between the last route piece and the next one, for the clearance check */
@@ -275,7 +281,7 @@ static void pass(Phrase* p, double sec) {
 }
 
 static void set_heading(Phrase* p, double h) {
-    if (h > MAX_HEADING || h < -MAX_HEADING) p->ok = 0;
+    if (p->spin == 0.0 && (h > MAX_HEADING || h < -MAX_HEADING)) p->ok = 0;
     p->heading = quant_angle(h);
 }
 
@@ -573,7 +579,11 @@ static void end_wall_at(Phrase* p, const WallRun* w, double past) { /* this far 
 /* Walls reached high up, or run for long, are where a slightly low arrival adds up */
 static void lower_wall(Phrase* p, const WallRun* w) {
     Draft* d = &p->d[w->piece];
-    if (p->diff == PKG_HARD) reshape(d, -d->h[1], d->h[1], d->c.z - d->h[2] - 0.8, d->c.z + d->h[2]);
+    /* A climb's second high wall in a row, or one after a bend, reaches further down. The first does not: caught that low,
+       nobody gets up the second. */
+    const int again = w->piece > 0 && (p->d[w->piece - 1].double_jump || p->d[w->piece - 1].move == PKG_MOVE_WALL_ON);
+    const double more = p->spin != 0.0 ? (again ? 1.4 : 0.6) : p->diff == PKG_HARD ? 0.8 : 0.0;
+    if (more > 0.0) reshape(d, -d->h[1], d->h[1], d->c.z - d->h[2] - more, d->c.z + d->h[2]);
 }
 
 /* The wall goes on in `segs` more pieces, each turned by `angle` against the one before; one run all the way */
@@ -728,7 +738,9 @@ static double beyond_jump(const Phrase* p, double turn, double rise) {
 static void grapple_gap(Phrase* p, double turn, double least, double extra, double rise, double len, double width, double need) {
     len += p->diff == PKG_MEDIUM ? 8.0 : 6.0; /* Medium's gaps are the short ones for its speed: a rope held to the end carries further */
     if (p->hard) width = dmax(width, p->diff == PKG_HARD ? 1.7 : 2.6); /* the end of a swing is only roughly aimed */
-    const double lead = 0.35, over = dmin(3.0, 0.5 * len), up = 10.0;
+    const int climbing = p->spin != 0.0;
+    if (climbing) len += p->hard ? 2.0 : 4.0; /* a steep pull lets go sooner or later with the least difference: room for both */
+    const double lead = 0.35, over = dmin(3.0, 0.5 * len), up = climbing ? 8.0 : 10.0;
     const double yaw = p->heading + turn;
     const V3 f = fwd_of(yaw), from = p->pos, vel = scale(fwd_of(p->heading), p->speed);
     const double vz = p->m->jump_speed;
@@ -1285,6 +1297,180 @@ static void draft_walls(Phrase* p, WallPhraseId id) {
     }
 }
 
+/* ---- PKG_STYLE_CLIMB: a tower ---- */
+
+/* Turn that follows the tower: along its tangent at the point `ahead` metres on, and back in when too far out */
+static double steer(const Phrase* p, double ahead, double most) {
+    const V3 f = fwd_of(p->heading), q = add(p->pos, scale(f, ahead));
+    const V3 out = v3(q.x + p->spin * CLIMB_RADIUS, q.y, 0.0); /* from the axis, which stands beside the start */
+    const double far = dmax(flat_len(out), 1.0), lean = dclamp((far - CLIMB_RADIUS) / 18.0, -0.9, 0.9);
+    const V3 along = v3(-p->spin * out.y / far, p->spin * out.x / far, 0.0);
+    const V3 want = add(along, scale(out, -lean / far));
+    const double c = f.x * want.x + f.y * want.y, s = f.x * want.y - f.y * want.x;
+    double turn = c > 0.05 ? atan_det(fabs(s) / c) : 2.0;
+    if (turn > most) turn = most;
+    return s < 0.0 ? -turn : turn;
+}
+
+typedef enum ClimbPhraseId {
+    CP_REST = 0, CP_STAIR, CP_LEDGE, CP_WALL, CP_SHAFT, CP_CURVE, CP_ZIG, CP_VAULT, CP_G_PULL, CP_G_WALL, CP_COUNT
+} ClimbPhraseId;
+
+static const signed char k_climb_weight[PKG_DIFFICULTY_COUNT][CP_COUNT] = {
+    /* rest stair ledge wall shaft curve zig vault | grapple: pull, pull into walls */
+    { 0, 5, 3, 4, 2, 2, 0, 0,   4, 3 },
+    { 0, 4, 2, 4, 4, 3, 1, 2,   4, 3 },
+    { 0, 3, 0, 3, 5, 4, 5, 3,   4, 4 },
+    { 0, 2, 0, 2, 5, 4, 6, 3,   4, 4 },
+};
+
+/* Up onto the next platform, around the tower */
+static void step_up(Phrase* p, double dz, int dbl, double len, double width) {
+    const double turn = steer(p, 7.0, 0.5);
+    hop(p, PKG_PLATFORM, dbl ? p->t.dbl : p->t.jump, dz, dbl, turn, len, width);
+    ground(p, 0);
+}
+
+/* Off the wall to a platform: on the easy tiers level with the end of the run, else a double jump further up */
+static void climb_out(Phrase* p, WallRun w) {
+    const Tune* t = &p->t;
+    if (p->diff == PKG_VERY_EASY) {
+        const double dz = rrange(&p->rng, -0.2, 0.3);
+        kick_off(p, w, dz, 0, t->len + 1.5, t->width + 1.0);
+    } else {
+        double dz = rrange(&p->rng, p->hard ? 0.7 : 0.4, p->hard ? 1.5 : 1.1);
+        if (p->d[w.piece].double_jump) dz -= p->hard ? 0.8 : 0.4; /* a late double jump onto the wall costs the most height */
+        const double share = p->t.dbl;
+        p->t.dbl = dmin(share, 0.80); /* whoever came onto the wall low must still get up there */
+        kick_off(p, w, dz, 1, t->len + (p->hard ? 0.0 : 1.5), t->width + (p->hard ? 0.2 : 1.0));
+        p->t.dbl = share;
+    }
+    ground(p, 0);
+}
+
+/* Walls stand outside and inside the way round. Beginning and ending on the outer one turns the route with the tower. */
+static WallRun climb_wall(Phrase* p, double lo, double hi) {
+    const double a = rrange(&p->rng, 9.0, 16.0);
+    const double b = rrange(&p->rng, lo, hi);
+    return wall_entry(p, p->spin > 0.0 ? 1 : -1, a * PKG_DEG, b);
+}
+static WallRun climb_kick(Phrase* p, WallRun w, int dbl, double lo, double hi) {
+    const int outward = w.side * p->spin < 0.0; /* now on the inner wall */
+    const double turn = rrange(&p->rng, outward ? 10.0 : 3.0, outward ? 20.0 : 11.0);
+    const double gap = dbl ? rrange(&p->rng, p->hard ? 5.2 : 4.6, p->hard ? 6.6 : 5.4) : rrange(&p->rng, 3.0, p->hard ? 4.2 : 3.8);
+    const double sec = rrange(&p->rng, lo, hi);
+    return wall_over(p, w, gap, dbl, p->spin * turn * PKG_DEG, sec);
+}
+
+/* A block above any plain jump: double jump at its face, then the hands do the rest */
+static void vault(Phrase* p, double gap, double rise, double len, double width) {
+    const int first = p->n;
+    ledge(p, gap, rise, len, width);
+    if (p->n > first) {
+        p->d[first].double_jump = 1;
+        reshape(&p->d[first], -p->d[first].h[1], p->d[first].h[1], p->d[first].c.z + p->d[first].h[2] - 3.0, p->d[first].c.z + p->d[first].h[2]);
+    }
+}
+
+static void climb_rest(Phrase* p, double dz) { /* wide and turned: far enough off that the corners stay clear */
+    const double turn = steer(p, 7.0, p->hard ? 0.5 : 0.3);
+    hop(p, PKG_PLATFORM, (p->hard ? 0.7 : 1.05) * p->t.jump, dz, 0, turn, p->t.rest_len, p->t.rest_width);
+    ground(p, 0);
+}
+
+static void draft_climb(Phrase* p, ClimbPhraseId id) {
+    Rng* r = &p->rng;
+    const Tune* t = &p->t;
+    const int hard = p->hard, expert = p->diff == PKG_HARD;
+    double a, b, turn;
+    int k;
+    WallRun w;
+    if (hard) { /* every jump here also has to gain height: a little less far, onto a little more */
+        p->t.dbl = dmin(p->t.dbl, 0.88);
+        if (expert) p->t.len += 0.6;
+        if (expert) p->t.width += 0.4;
+    }
+    switch (id) {
+    case CP_REST:
+        a = rrange(r, 0.4, 0.8);
+        climb_rest(p, a);
+        break;
+    case CP_STAIR: /* from step to step, single jumps first and double jumps from Easy on */
+        k = rint_in(r, 2, 3);
+        for (int i = 0; i < k; ++i) {
+            const int dbl = hard || (p->diff == PKG_EASY && i % 2 == 0);
+            a = dbl ? rrange(r, hard ? 1.6 : 1.4, hard ? 2.4 : 2.0) : rrange(r, 0.8, 1.2);
+            step_up(p, a, dbl, hard ? t->len + 0.5 : 0.9 * t->len, t->width);
+        }
+        break;
+    case CP_LEDGE:
+        a = rrange(r, 2.0, 2.8);
+        b = rrange(r, 2.3, 2.9);
+        ledge(p, a, b, t->len + 1.0, t->width + 0.8);
+        ground(p, 0);
+        a = rrange(r, 0.8, 1.2);
+        step_up(p, a, 0, t->len, t->width);
+        break;
+    case CP_WALL:
+        w = climb_wall(p, 0.4, 0.6);
+        climb_out(p, w);
+        break;
+    case CP_SHAFT: /* kicks from side to side, a storey with every one */
+        k = expert ? rint_in(r, 2, 3) : hard ? 2 : 1;
+        w = climb_wall(p, 0.32, 0.45);
+        for (int i = 0; i < 2 * k; ++i) w = climb_kick(p, w, 0, 0.32, 0.45);
+        climb_out(p, w);
+        break;
+    case CP_CURVE: /* around the outside, then in and out again and up */
+        w = climb_wall(p, 0.28, 0.36);
+        k = rint_in(r, 1, 3);
+        a = rrange(r, 8.0, 11.5);
+        b = rrange(r, 0.22, 0.28);
+        w = wall_curve(p, w, k, p->spin * a * PKG_DEG, b);
+        if (p->diff != PKG_VERY_EASY) {
+            w = climb_kick(p, w, 1, 0.32, 0.5);
+            w = climb_kick(p, w, 0, 0.32, 0.5);
+        }
+        climb_out(p, w);
+        break;
+    case CP_ZIG: /* a double jump with every kick */
+        w = climb_wall(p, 0.32, 0.5);
+        for (int i = 0; i < 2; ++i) w = climb_kick(p, w, 1, 0.32, 0.5);
+        climb_out(p, w);
+        break;
+    case CP_VAULT:
+        a = rrange(r, 3.6, 4.6);
+        b = rrange(r, hard ? 3.9 : 3.6, hard ? 4.5 : 4.2);
+        vault(p, a, b, t->len + 1.0, t->width + 0.6);
+        ground(p, 0);
+        a = rrange(r, hard ? 1.6 : 0.8, hard ? 2.2 : 1.2);
+        step_up(p, a, hard, t->len + (hard ? 0.5 : 0.0), t->width);
+        break;
+    case CP_G_PULL:
+        turn = steer(p, 12.0, 0.45);
+        a = rrange(r, 6.4, 9.0);
+        grapple_gap(p, turn, 14.0, 0.0, a, dmax(t->len + 1.0, 5.0), 1.4 * t->width, p->need);
+        ground(p, 0);
+        a = rrange(r, hard ? 1.6 : 0.8, hard ? 2.2 : 1.2);
+        step_up(p, a, hard, t->len + (hard ? 0.5 : 0.0), t->width);
+        break;
+    case CP_G_WALL:
+        turn = steer(p, 12.0, 0.45);
+        a = rrange(r, 6.2, 8.0);
+        grapple_gap(p, turn, 14.0, 0.0, a, dmax(t->len + 1.0, 5.0), 1.4 * t->width, p->need);
+        ground(p, 0);
+        w = climb_wall(p, 0.36, 0.5);
+        if (hard) {
+            w = climb_kick(p, w, 0, 0.32, 0.45);
+            w = climb_kick(p, w, 0, 0.32, 0.45);
+        }
+        climb_out(p, w);
+        break;
+    case CP_COUNT:
+        break;
+    }
+}
+
 /* ---- checking and committing ------------------------------------------------------------------------------- */
 
 static int slot_of(uint32_t id) { return (int)(id % PKG_MAX_PIECES); }
@@ -1314,8 +1500,43 @@ static int boxes_meet(const Draft* a, const Draft* b) {
 
 static int off_route(const Draft* d) { return d->optional || d->kind == PKG_ANCHOR; }
 
+/* A tower passes above itself: new pieces leave headroom over every old piece and over the ways between them, the next
+   target is never straight overhead */
+static int tower_fits(const PkgCourse* c, const Phrase* p) {
+    uint32_t id = c->next_id;
+    int recent = 0;
+    V3 next = c->pos;
+    for (int n = 0; n < CLIMB_HISTORY && id > 0; ++n) {
+        const int s = slot_of(--id);
+        const PkgPiece* q = &c->pieces[s];
+        const V3 from = c->exits[s];
+        Box room;
+        stored_box(c, id, &room);
+        if (q->kind != PKG_ANCHOR && recent++ < 3) { /* close behind: the ordinary checks look after these */
+            next = c->entries[s];
+            continue;
+        }
+        room.c.z += 0.5 * CLIMB_HEADROOM;
+        room.h[2] += 0.5 * CLIMB_HEADROOM;
+        for (int i = 0; i < p->n; ++i) {
+            if (boxes_touch(&p->d[i].box, &room, 1.0)) return 0;
+            for (int k = 0; k <= 8; ++k)
+                if (body_hits(&p->d[i].box, add(from, scale(sub(next, from), k / 8.0)), 1.0, CLIMB_HEADROOM)) return 0;
+        }
+        if (q->kind != PKG_ANCHOR) next = c->entries[s];
+    }
+    V3 at = c->pos;
+    for (int i = 0; i < p->n; ++i) {
+        const V3 to = sub(p->d[i].kind == PKG_ANCHOR ? p->d[i].c : p->d[i].in, v3(at.x, at.y, at.z + 1.6));
+        if (to.z > (p->d[i].kind == PKG_ANCHOR ? 2.1 : 1.0) * flat_len(to)) return 0;
+        if (p->d[i].kind != PKG_ANCHOR) at = p->d[i].out;
+    }
+    return 1;
+}
+
 static int phrase_fits(const PkgCourse* c, const Phrase* p) {
     if (!p->ok || p->n == 0 || p->np >= PATH_MAX_POINTS) return 0;
+    if (p->spin != 0.0 && !tower_fits(c, p)) return 0;
     Box old[HISTORY];
     int olds = 0, on_old = -1;
     uint32_t id = c->next_id;
@@ -1404,7 +1625,9 @@ static void commit(PkgCourse* c, const Phrase* p, int breather) {
         c->exits[s] = d->out;
         double here = dmin(d->in.z, d->out.z), next = here;
         if (i + 1 < p->n) next = dmin(p->d[i + 1].in.z, p->d[i + 1].out.z);
-        c->voids[s] = dmin(low, dmin(here, next)) - VOID_DROP;
+        c->voids[s] = dmin(low, dmin(here, next)) - (c->config.style == PKG_STYLE_CLIMB ? CLIMB_DROP : VOID_DROP);
+        c->top = dmax(c->top, dmax(d->in.z, d->out.z));
+        q->climbed = (float)c->top;
         low = here;
         place_float(c, s);
         if (c->count < PKG_MAX_PIECES) ++c->count;
@@ -1442,18 +1665,24 @@ static void begin_phrase(const PkgCourse* c, Phrase* p, int attempt) {
     p->charge = c->charge;
     p->refill_wait = c->refill_wait;
     p->since_grapple = c->since_grapple;
+    p->spin = c->spin;
+    if (p->spin != 0.0) p->heading -= floor(p->heading / (2.0 * PKG_PI) + 0.5) * (2.0 * PKG_PI);
     for (int i = c->count < 6 ? c->count : 6; i > 0; --i) {
         const PkgPiece* q = &c->pieces[slot_of(c->next_id - (uint32_t)i)];
         if (!q->optional && q->kind != PKG_ANCHOR) p->carry = carry_on(p->carry, q->move, (double)q->speed, p->hard);
     }
 }
 
-static int first_grapple(PkgCourseStyle style) { return style == PKG_STYLE_WALLS ? (int)WP_G_KICK : (int)PH_G_GAP; }
+static int first_grapple(PkgCourseStyle style) {
+    return style == PKG_STYLE_WALLS ? (int)WP_G_KICK : style == PKG_STYLE_CLIMB ? (int)CP_G_PULL : (int)PH_G_GAP;
+}
 
 static int pick_phrase(const PkgCourse* c, Rng* r) {
-    const int walls = c->config.style == PKG_STYLE_WALLS, hooks = first_grapple(c->config.style);
-    const int count = walls ? (int)WP_COUNT : (int)PH_COUNT;
-    const signed char* weight = walls ? k_wall_weight[c->config.difficulty] : k_weight[c->config.difficulty];
+    const PkgCourseStyle style = c->config.style;
+    const int hooks = first_grapple(style);
+    const int count = style == PKG_STYLE_WALLS ? (int)WP_COUNT : style == PKG_STYLE_CLIMB ? (int)CP_COUNT : (int)PH_COUNT;
+    const signed char* weight = style == PKG_STYLE_WALLS ? k_wall_weight[c->config.difficulty]
+                              : style == PKG_STYLE_CLIMB ? k_climb_weight[c->config.difficulty] : k_weight[c->config.difficulty];
     int w[24], total = 0;
     /* A grapple phrase comes as soon as the charge for it is certain */
     const int grapple = c->config.course_type == PKG_COURSE_GRAPPLE && c->distance > 60.0 &&
@@ -1476,7 +1705,8 @@ static void add_finish(PkgCourse* c) {
     Phrase p;
     for (int attempt = 0; attempt < TRIES; ++attempt) {
         begin_phrase(c, &p, attempt);
-        hop(&p, PKG_FINISH, 0.7 * p.t.jump, -0.3, 0, 0.0, 14.0, dmax(6.0, p.t.width));
+        if (p.spin != 0.0) hop(&p, PKG_FINISH, 0.7 * p.t.jump, dmax(0.3, (double)c->config.length + 0.1 - p.pos.z), 0, steer(&p, 7.0, 0.5), 12.0, dmax(6.0, p.t.width));
+        else hop(&p, PKG_FINISH, 0.7 * p.t.jump, -0.3, 0, 0.0, 14.0, dmax(6.0, p.t.width));
         if (phrase_fits(c, &p)) break;
     }
     commit(c, &p, 1);
@@ -1486,8 +1716,9 @@ static void add_finish(PkgCourse* c) {
 static void add_phrase(PkgCourse* c) {
     static const int k_hard_run[PKG_DIFFICULTY_COUNT] = { 1, 1, 3, 5 }; /* phrases between breathers */
     static const int k_wall_run[PKG_DIFFICULTY_COUNT] = { 2, 2, 4, 6 };
-    const int* hard_run = c->config.style == PKG_STYLE_WALLS ? k_wall_run : k_hard_run;
-    if (c->config.length > 0.0f && c->distance >= (double)c->config.length - 14.0) {
+    const int* hard_run = c->config.style != PKG_STYLE_MIXED ? k_wall_run : k_hard_run;
+    const int climb = c->config.style == PKG_STYLE_CLIMB;
+    if (c->config.length > 0.0f && (climb ? c->pos.z >= (double)c->config.length - 1.3 : c->distance >= (double)c->config.length - 14.0)) {
         add_finish(c);
         return;
     }
@@ -1498,10 +1729,12 @@ static void add_phrase(PkgCourse* c) {
         begin_phrase(c, &p, attempt);
         const int id = rest ? PH_REST : pick_phrase(c, &p.rng);
         if (c->config.style == PKG_STYLE_WALLS) draft_walls(&p, (WallPhraseId)id);
+        else if (climb) draft_climb(&p, (ClimbPhraseId)id);
         else draft_phrase(&p, (PhraseId)id, c->config.difficulty);
         if (!phrase_fits(c, &p)) continue;
         /* The long phrases of the hard tiers must not carry a fixed course far past its length */
-        if (p.hard && c->config.length > 0.0f && p.distance > (double)c->config.length + 30.0) continue;
+        if (climb ? c->config.length > 0.0f && p.pos.z > (double)c->config.length + 0.5
+                  : p.hard && c->config.length > 0.0f && p.distance > (double)c->config.length + 30.0) continue;
         if (!rest) {
             if (id >= first_grapple(c->config.style)) {
                 c->recent[2] = id; /* the last grapple phrase */
@@ -1516,8 +1749,12 @@ static void add_phrase(PkgCourse* c) {
     }
     /* Straight on always has room, because the route never doubles back */
     begin_phrase(c, &p, TRIES);
-    hop(&p, PKG_PLATFORM, 0.7 * p.t.jump, -0.5, 0, c->config.style == PKG_STYLE_MIXED ? 0.0 : -0.4 * p.heading, p.t.rest_len, p.t.rest_width);
-    ground(&p, 0);
+    if (climb) {
+        climb_rest(&p, 0.7);
+    } else {
+        hop(&p, PKG_PLATFORM, 0.7 * p.t.jump, -0.5, 0, c->config.style == PKG_STYLE_MIXED ? 0.0 : -0.4 * p.heading, p.t.rest_len, p.t.rest_width);
+        ground(&p, 0);
+    }
     commit(c, &p, 1);
     ++c->fallbacks;
     c->tension = 0;
@@ -1579,7 +1816,7 @@ const char* pkg_course_type_name(PkgCourseType type) {
 }
 
 const char* pkg_style_name(PkgCourseStyle style) {
-    return style == PKG_STYLE_WALLS ? "Walls" : "Mixed";
+    return style == PKG_STYLE_WALLS ? "Walls" : style == PKG_STYLE_CLIMB ? "Climb" : "Mixed";
 }
 
 const char* pkg_difficulty_name(PkgDifficulty difficulty) {
@@ -1627,6 +1864,7 @@ int pkg_init(PkgCourse* c, const PkgConfig* config) {
     c->charge = config->course_type == PKG_COURSE_GRAPPLE ? config->grapple.uses : 0;
     c->since_grapple = 100.0;
     c->speed = config->limits.run_speed;
+    if (config->style == PKG_STYLE_CLIMB) c->spin = (rng_mix(config->seed) & 1) ? 1.0 : -1.0;
     Phrase p;
     begin_phrase(c, &p, 0);
     Draft* d = push(&p, PKG_START, v3(0, 4.0, -0.5), 4.0, 6.0, 0.5, 0.0, 0.0);
@@ -1640,6 +1878,7 @@ int pkg_advance(PkgCourse* c, float player_distance) {
     if (!c || !isfinite(player_distance) || c->count == 0) return 0;
     const uint32_t before = c->next_id;
     const int live = c->count;
+    if (player_distance > c->reached) c->reached = player_distance;
     /* Retire first, so a full ring only ever drops pieces the player has passed */
     for (;;) {
         while (c->count > 1) {
@@ -1674,6 +1913,7 @@ static const PkgPiece* locate(const PkgCourse* c, const float feet[3], float* ou
     const PkgPiece* best = NULL;
     const PkgPiece* best_next = NULL;
     float best_d2 = 0.0f, best_s = 0.0f;
+    const int climb = c->config.style == PKG_STYLE_CLIMB;
     const PkgPiece* cur = NULL;
     const int n = pkg_piece_count(c);
     for (int i = 0; i <= n; ++i) {
@@ -1688,8 +1928,11 @@ static const PkgPiece* locate(const PkgCourse* c, const float feet[3], float* ou
                 const float dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy;
                 float t = len2 > 1e-8f ? ((feet[0] - a[0]) * dx + (feet[1] - a[1]) * dy) / len2 : 0.0f;
                 t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-                const float ex = a[0] + dx * t - feet[0], ey = a[1] + dy * t - feet[1], d2 = ex * ex + ey * ey;
-                if (!best || d2 < best_d2) {
+                const float ex = a[0] + dx * t - feet[0], ey = a[1] + dy * t - feet[1];
+                const float ez = climb ? a[2] + (b[2] - a[2]) * t - feet[2] : 0.0f, d2 = ex * ex + ey * ey + ez * ez;
+                /* On a tower the next turn passes overhead: it only counts for a player who is really there */
+                const int there = !climb || (s + sqrtf(len2) * t < c->reached + 45.0f ? s + sqrtf(len2) * t > c->reached - 45.0f : d2 < 4.0f);
+                if (there && (!best || d2 < best_d2)) {
                     best = cur;
                     best_next = next;
                     best_d2 = d2;
@@ -1714,9 +1957,33 @@ float pkg_progress(const PkgCourse* c, const float feet[3]) {
 
 float pkg_void_y(const PkgCourse* c, const float feet[3]) {
     const PkgPiece* next = NULL;
-    const PkgPiece* here = c && feet ? locate(c, feet, NULL, &next) : NULL;
+    const PkgPiece* here = NULL;
+    if (c && c->config.style == PKG_STYLE_CLIMB) { /* follows the player up, whatever is below by then */
+        for (int i = 0; i < pkg_piece_count(c); ++i) {
+            const PkgPiece* q = pkg_piece_at(c, i);
+            if (q->optional || q->kind == PKG_ANCHOR || (here && q->distance > c->reached + 0.05f)) continue;
+            here = q;
+        }
+        return here ? here->void_y : -1.0e9f;
+    }
+    here = c && feet ? locate(c, feet, NULL, &next) : NULL;
     if (!here) return -1.0e9f;
     return next && next->void_y < here->void_y ? next->void_y : here->void_y;
+}
+
+float pkg_score(const PkgCourse* c, float distance) {
+    if (!c || c->config.style != PKG_STYLE_CLIMB) return distance;
+    const PkgPiece* last = NULL;
+    for (int i = 0; i < pkg_piece_count(c); ++i) {
+        const PkgPiece* q = pkg_piece_at(c, i);
+        if (q->kind == PKG_ANCHOR) continue;
+        if (q->distance > distance) {
+            const float from = last ? last->distance : 0.0f, low = last ? last->climbed : 0.0f, gap = q->distance - from;
+            return gap > 1e-3f ? low + (q->climbed - low) * fmaxf(0.0f, distance - from) / gap : low;
+        }
+        last = q;
+    }
+    return last ? last->climbed : 0.0f;
 }
 
 int pkg_finish_distance(const PkgCourse* c, float* out) {

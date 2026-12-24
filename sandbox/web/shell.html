@@ -1170,7 +1170,7 @@
       };
 
       let totalDeps = 0;
-      // ?mode=parkour (or rope, gear, gear-course, pogo, tower, crown, prism) starts in that mode; parkour also takes &style=walls (or mixed)
+      // ?mode=parkour (or rope, gear, gear-course, pogo, tower, crown, prism) starts in that mode; parkour also takes &style=walls (or climb, mixed)
       const linkMode = (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase();
       const linkStyle = (new URLSearchParams(window.location.search).get('style') || '').toLowerCase();
 
