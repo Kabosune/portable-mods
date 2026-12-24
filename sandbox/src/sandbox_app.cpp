@@ -226,7 +226,7 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
     } else {
         apex_traversal_cfg.enabled = false;
         grapple_enabled            = false;
-        show_apex_hud              = false;
+        show_apex_hud              = (preset == QM_PRESET_TITANFALL2);
     }
     reset_apex_subsystems();
 }
@@ -249,6 +249,22 @@ void SandboxApp::enter_apex_playground(bool start_course) {
     apex_course.init(gym.apex_playground);
     apex_course.reset_run();
     teleport(start_course ? TeleportId::ApexCourseStart : TeleportId::ApexPlayground);
+}
+
+void SandboxApp::enter_pilot_course(bool yard) {
+    if (pogo.active) toggle_pogo_mode();
+    if (fpv_mode) toggle_fpv_mode();
+    if (drill.active()) stop_drill();
+    if (adv_trainer.active()) stop_adv_trainer();
+    if (duel.active()) stop_duel();
+    if (!pilot_preset_active()) set_qm_preset(QM_PRESET_TITANFALL2);
+    teleport(yard ? TeleportId::PilotYard : TeleportId::PilotCourse);
+}
+
+CameraBasis SandboxApp::view_basis() const {
+    const CameraBasis flat = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
+    const float roll_deg = qm_state.view_roll_deg * pilot_camera_tilt;
+    return roll_deg == 0.0f ? flat : camera_basis_rolled(flat, roll_deg * kDegToRad);
 }
 
 bool SandboxApp::is_in_apex_context() const {
@@ -372,7 +388,7 @@ Vec3 SandboxApp::eye_position() const {
 }
 
 Vec3 SandboxApp::current_shot_dir() const {
-    const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
+    const CameraBasis basis = view_basis();
     const float cf[3] = {basis.forward.x, basis.forward.y, basis.forward.z};
     const float cr[3] = {basis.right.x,   basis.right.y,   basis.right.z};
     const float cu[3] = {basis.up.x,      basis.up.y,      basis.up.z};
@@ -989,6 +1005,7 @@ SandboxSettings SandboxApp::capture_settings() const {
         s.weapon_ads_time[i] = weapons[i].ads_time;
     }
 
+    s.pilot_camera_tilt         = pilot_camera_tilt;
     s.apex_hud_enabled          = show_apex_hud;
     s.apex_practice_mode        = apex_practice_mode;
     s.apex_slowmo_scale         = slowmo_scale;
@@ -1210,6 +1227,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     update_range_lane_visibility();
 
     // Restore Apex traversal, Pathfinder grapple, HUD/Practice & Bindings after set_qm_preset()
+    pilot_camera_tilt                         = std::clamp(s.pilot_camera_tilt, 0.0f, 1.0f);
     show_apex_hud                             = s.apex_hud_enabled;
     apex_practice_mode                        = s.apex_practice_mode;
     slowmo_scale                              = std::clamp(s.apex_slowmo_scale, 0.10f, 1.0f);
@@ -1535,7 +1553,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
 void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec) {
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     const bool sprint_held = in.sprint_held ||
-        (input.bindings.auto_sprint_apex && qm_preset == QM_PRESET_APEX_LEGENDS &&
+        (input.bindings.auto_sprint_apex && (qm_preset == QM_PRESET_APEX_LEGENDS || pilot_preset_active()) &&
          in.move_forward > 0.1f && !in.crouch_held);
 
     // Sync solver position with Jolt CharacterVirtual
@@ -1742,7 +1760,8 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     // -----------------------------------------------------------------------
     // Step B: Apex Traversal (Wall Climb, Mantle, Ledge Boost, Mantle Jump, Superglide)
     // -----------------------------------------------------------------------
-    if (apex_traversal_cfg.enabled || apex_traversal.is_active()) {
+    const ApexTraversalConfig& traversal_cfg = active_traversal_cfg();
+    if (traversal_cfg.enabled || apex_traversal.is_active()) {
         TraversalInput tr_in{};
         tr_in.wish_forward     = in.move_forward;
         tr_in.wish_right       = in.move_right;
@@ -1758,7 +1777,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         tr_in.auto_mantle_hint = grapple_enabled && (gr_state.post_detach_mantle_timer > 0.0f);
 
         const TraversalStepResult tr_res = apex_traversal.step(
-            dt_sec, apex_traversal_cfg, physics, qm_state, qm_params, tr_in);
+            dt_sec, traversal_cfg, physics, qm_state, qm_params, tr_in);
         last_traversal_result = tr_res;
 
         const bool now_climb  = apex_traversal.is_climbing();
@@ -1887,9 +1906,20 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     qin.jump_pressed    = sub.jump_pressed ? 1 : 0;
     // Keep crouch locomotion consistent while physically trapped under a low tunnel ceiling
     qin.crouch_held     = (in.crouch_held || player_char.crouching) ? 1 : 0;
+    if (pilot_preset_active() && qm_state.sliding) {
+        // The slide itself keeps the capsule low; the solver needs the real button to see a release
+        qin.crouch_held = in.crouch_held ? 1 : 0;
+    }
+    qin.sprint_held     = sprint_held ? 1 : 0;
     qin.crouch_pressed  = sub.crouch_pressed ? 1 : 0;
     qin.dash_pressed    = sub.dash_pressed ? 1 : 0;
     qin.on_ground       = player_char.on_ground ? 1 : 0;
+    if (qm_state.wall_running && player_char.on_ground) {
+        // Trim and seams on a wall can register as ground contact; only a floor below ends the run
+        const Vec3 above = player_char.feet_pos + Vec3{0.0f, 0.0f, 0.25f};
+        const RaycastHit floor = physics.raycast_world(above, {0.0f, 0.0f, -1.0f}, 0.45f);
+        qin.on_ground = (floor.hit && floor.normal.z > 0.65f) ? 1 : 0;
+    }
     qin.slope_normal[0] = player_char.slope_normal.x;
     qin.slope_normal[1] = player_char.slope_normal.y;
     qin.slope_normal[2] = player_char.slope_normal.z;
@@ -1908,8 +1938,9 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
 
     const bool want_crouch   = in.crouch_held || (qm_state.sliding != 0);
     const bool jumping_up    = (qm_state.jumped != 0) || (qm_state.wall_bounced != 0) ||
+                               qm_state.wall_running != 0 || qm_state.wall_jumped != 0 || qm_state.air_jumped != 0 ||
                                (grapple_enabled && (gr_state.grapple_jumped != 0 || gr_state.release_ground != 0));
-    const bool disable_stick = jumping_up || (qm_state.sliding != 0 && qm_horiz_speed(qm_state.vel) > 6.0f);
+    const bool disable_stick = jumping_up || (qm_state.sliding != 0 && qm_horiz_speed(qm_state.vel) > 6.0f && !pilot_preset_active());
     player_char = physics.step_character(desired_vel, dt_sec, want_crouch, jumping_up, disable_stick);
 
     // Sync clipped velocity back from Jolt (unscaled horizontally) so hitting walls kills into-wall velocity
@@ -1962,6 +1993,19 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
         push_technique_toast("TAP STRAFE", det, 0xFF56D8FFu);
     }
+    if (qm_state.wall_run_started) {
+        char det[48] = "";
+        if (qm_state.wall_run_count > 1) std::snprintf(det, sizeof(det), "x%d", qm_state.wall_run_count);
+        push_technique_toast("WALL RUN", det, 0xFF5CB8FFu);
+    }
+    if (qm_state.wall_jumped) {
+        char det[48];
+        std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
+        push_technique_toast("WALL JUMP", det, 0xFFFFB454u);
+    }
+    if (qm_state.air_jumped) {
+        push_technique_toast("DOUBLE JUMP", "", 0xFFB8F07Cu);
+    }
     if (qm_state.wall_bounced) {
         char det[48];
         std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
@@ -1976,7 +2020,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
 
 void SandboxApp::fire_hitscan() {
     const Vec3 eye = eye_position();
-    const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
+    const CameraBasis basis = view_basis();
     const WeaponStats& w = weapon();
     // Hip-fire cone shrinks to the ADS cone as the host ADS blend rises.
     // Single-shot weapons fire dead-center (0 deg) when hip_fire_spread is OFF; Pump Shotgun keeps its pellet cone.
@@ -3327,7 +3371,7 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
             player_char.feet_pos.y,
             player_char.feet_pos.z + smoothed_eye_h,
         };
-        const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
+        const CameraBasis basis = view_basis();
         view = mat4_view_from_basis(eye, basis.right, basis.up, basis.forward);
         proj = mat4_perspective(current_world_fovy, aspect, 0.08f, 450.0f);
 

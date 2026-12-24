@@ -175,6 +175,9 @@ static void draw_apex_movement_hud(
         } else if (app.apex_traversal.is_climbing()) {
             state_str = "CLIMB";
             state_col = IM_COL32(138, 214, 255, 255);
+        } else if (app.qm_state.wall_running) {
+            state_str = app.qm_state.wall_weak ? "WALL RUN (WEAK)" : "WALL RUN";
+            state_col = IM_COL32(255, 180, 84, 255);
         } else if (app.qm_state.sliding) {
             state_str = "SLIDE";
             state_col = IM_COL32(95, 248, 152, 255);
@@ -185,7 +188,8 @@ static void draw_apex_movement_hud(
 
         const float card_w = 278.0f;
         const bool show_gr_line = app.grapple_enabled;
-        const float card_h = 18.0f + lh * (show_gr_line ? 4.0f : 3.0f) + 38.0f;
+        const bool pilot = app.pilot_preset_active();
+        const float card_h = 18.0f + lh * (show_gr_line || pilot ? 4.0f : 3.0f) + 38.0f;
         const ImVec2 p0(safe_l + 14.0f, h - safe_b - card_h - 14.0f);
         const ImVec2 p1(p0.x + card_w, p0.y + card_h);
         telemetry_right_x = p1.x;
@@ -199,7 +203,7 @@ static void draw_apex_movement_hud(
         const float x1 = p1.x - 10.0f;
 
         // Header: APEX HUD + State pill
-        dl->AddText(ImVec2(x0, cy), IM_COL32(162, 192, 220, 230), "APEX TELEMETRY");
+        dl->AddText(ImVec2(x0, cy), IM_COL32(162, 192, 220, 230), app.pilot_preset_active() ? "PILOT" : "APEX TELEMETRY");
         const ImVec2 st_sz = ImGui::CalcTextSize(state_str);
         const ImVec2 sp0(x1 - st_sz.x - 12.0f, cy - 2.0f);
         const ImVec2 sp1(x1, cy + lh + 2.0f);
@@ -240,14 +244,22 @@ static void draw_apex_movement_hud(
         const float m_prog = app.apex_traversal.is_mantling() ? app.apex_traversal.mantle_progress_01() : 0.0f;
         const float pull_s = std::max(1e-4f, app.apex_traversal_cfg.qt.pull_sec);
         const float win_start = std::clamp(1.0f - (app.apex_traversal_cfg.qt.window_sec / pull_s), 0.0f, 1.0f);
-        dl->AddText(ImVec2(x0, cy), IM_COL32(150, 185, 214, 220), "Mantle");
+        dl->AddText(ImVec2(x0, cy), IM_COL32(150, 185, 214, 220), pilot ? "Wall" : "Mantle");
         const ImVec2 mb0(x0 + 48.0f, cy + 3.0f);
         const ImVec2 mb1(x1, cy + 11.0f);
         dl->AddRectFilled(mb0, mb1, IM_COL32(28, 34, 46, 230), 3.0f);
         // Highlight Superglide / Ledge Boost eligible tail zone
         const float zone_x0 = mb0.x + (mb1.x - mb0.x) * win_start;
-        dl->AddRectFilled(ImVec2(zone_x0, mb0.y), mb1, IM_COL32(255, 208, 66, 95), 2.0f);
-        if (m_prog > 0.0f) {
+        if (!pilot) dl->AddRectFilled(ImVec2(zone_x0, mb0.y), mb1, IM_COL32(255, 208, 66, 95), 2.0f);
+        if (pilot) {
+            // Time left on the wall, turning red once grip starts to go
+            if (app.qm_state.wall_running) {
+                const float left = std::clamp(1.0f - app.qm_state.wall_run_sec / std::max(0.05f, app.qm_params.wall_run_time_limit), 0.0f, 1.0f);
+                const bool slipping = app.qm_state.wall_run_sec > app.qm_params.wall_run_slip_start;
+                dl->AddRectFilled(mb0, ImVec2(mb0.x + (mb1.x - mb0.x) * left, mb1.y),
+                                  slipping ? IM_COL32(255, 96, 82, 245) : IM_COL32(255, 180, 84, 240), 3.0f);
+            }
+        } else if (m_prog > 0.0f) {
             const bool in_sg = app.apex_traversal.in_superglide_window();
             dl->AddRectFilled(mb0, ImVec2(mb0.x + (mb1.x - mb0.x) * m_prog, mb1.y),
                               in_sg ? IM_COL32(100, 255, 140, 250) : IM_COL32(255, 212, 82, 230), 3.0f);
@@ -257,6 +269,18 @@ static void draw_apex_movement_hud(
             dl->AddRectFilled(mb0, ImVec2(mb0.x + (mb1.x - mb0.x) * mj_frac, mb1.y), IM_COL32(215, 130, 255, 240), 3.0f);
         }
         cy += 16.0f;
+
+        if (pilot) {
+            char pl[96];
+            const bool dj_ready = app.qm_state.air_jumps_used < app.qm_params.air_jump_count;
+            if (app.qm_state.slide_cooldown > 0.0f) {
+                std::snprintf(pl, sizeof(pl), "Double jump %s | Slide boost %.1fs", dj_ready ? "ready" : "used",
+                              app.qm_state.slide_cooldown);
+            } else {
+                std::snprintf(pl, sizeof(pl), "Double jump %s | Slide boost ready", dj_ready ? "ready" : "used");
+            }
+            dl->AddText(ImVec2(x0, cy), IM_COL32(255, 214, 150, 235), pl);
+        }
 
         // Grapple compact telemetry line
         if (show_gr_line) {
@@ -3150,7 +3174,11 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::Button("Apex Course", ImVec2(126, 0)))     app.enter_apex_playground(true);
             ImGui::PopStyleColor(3);
             ImGui::SameLine();
-            ImGui::Checkbox("Apex HUD", &app.show_apex_hud);
+            ImGui::Checkbox(app.pilot_preset_active() ? "Pilot HUD###apex_hud" : "Apex HUD###apex_hud", &app.show_apex_hud);
+            // Titanfall 2 wall-run course (switches to the Titanfall 2 preset)
+            if (ImGui::Button("Pilot Course", ImVec2(142, 0))) app.enter_pilot_course(false);
+            ImGui::SameLine();
+            if (ImGui::Button("Pilot Yard", ImVec2(126, 0)))   app.enter_pilot_course(true);
 
             if (ImGui::Button("Reset Player (R)"))          app.reset_player();
 #if SB_WITH_FPV
@@ -3264,9 +3292,68 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SliderFloat("Wall-Bounce Push",   &app.qm_params.wall_bounce_push, 2.0f, 14.0f);
                 ImGui::SliderFloat("Wall-Bounce Up",     &app.qm_params.wall_bounce_up, 2.0f, 12.0f);
             }
+            const ImGuiTreeNodeFlags pilot_open = app.pilot_preset_active() ? ImGuiTreeNodeFlags_DefaultOpen : 0;
+            if (ImGui::CollapsingHeader("Wall Run & Wall Jump (Titanfall 2)", pilot_open)) {
+                auto& q = app.qm_params;
+                bool wr = q.wall_run_enabled != 0;
+                if (ImGui::Checkbox("Wall Run Enabled", &wr)) {
+                    if (wr && q.wall_run_time_limit <= 0.0f) {
+                        // First use in another preset: take the pilot wall values, keep everything else
+                        qm_params_t t{};
+                        qm_preset_defaults(QM_PRESET_TITANFALL2, &t);
+#define SB_COPY_WALL(field) q.field = t.field
+                        SB_COPY_WALL(wall_run_probe_dist);   SB_COPY_WALL(wall_run_min_speed);
+                        SB_COPY_WALL(wall_run_min_air_sec);  SB_COPY_WALL(wall_run_time_limit);
+                        SB_COPY_WALL(wall_run_max_speed);    SB_COPY_WALL(wall_run_back_speed);
+                        SB_COPY_WALL(wall_run_accel);        SB_COPY_WALL(wall_run_friction);
+                        SB_COPY_WALL(wall_run_max_climb);    SB_COPY_WALL(wall_run_climb_accel);
+                        SB_COPY_WALL(wall_run_auto_climb);   SB_COPY_WALL(wall_run_up_boost);
+                        SB_COPY_WALL(wall_run_gravity_ramp); SB_COPY_WALL(wall_run_slip_start);
+                        SB_COPY_WALL(wall_run_slip_sec);     SB_COPY_WALL(wall_run_idle_slip);
+                        SB_COPY_WALL(wall_run_fall_push);    SB_COPY_WALL(wall_run_away_dot);
+                        SB_COPY_WALL(wall_run_away_sec);     SB_COPY_WALL(wall_run_turn_dot);
+                        SB_COPY_WALL(wall_run_same_wall_dot); SB_COPY_WALL(wall_run_top_decel);
+                        SB_COPY_WALL(wall_jump_out);         SB_COPY_WALL(wall_jump_up);
+                        SB_COPY_WALL(wall_jump_input);       SB_COPY_WALL(wall_jump_repel_sec);
+                        SB_COPY_WALL(wall_run_tilt_deg);     SB_COPY_WALL(wall_run_tilt_rate);
+                        SB_COPY_WALL(wall_run_tilt_lead_sec);
+#undef SB_COPY_WALL
+                    }
+                    q.wall_run_enabled = wr ? 1 : 0;
+                }
+                ImGui::SliderFloat("Wall Speed Cap (m/s)",   &q.wall_run_max_speed, 3.0f, 20.0f);
+                ImGui::SliderFloat("Wall Accel (m/s^2)",     &q.wall_run_accel, 5.0f, 80.0f);
+                ImGui::SliderFloat("Wall Friction",          &q.wall_run_friction, 0.0f, 8.0f);
+                ImGui::SliderFloat("Wall Time Limit (s)",    &q.wall_run_time_limit, 0.25f, 5.0f);
+                ImGui::SliderFloat("Gravity Fade-In (s)",    &q.wall_run_gravity_ramp, 0.0f, 3.0f);
+                ImGui::SliderFloat("Contact Lift (m/s)",     &q.wall_run_up_boost, 0.0f, 12.0f);
+                ImGui::SliderFloat("Attach Reach (m)",       &q.wall_run_probe_dist, 0.10f, 1.0f);
+                ImGui::SliderFloat("Attach Min Speed (m/s)", &q.wall_run_min_speed, 0.0f, 8.0f);
+                ImGui::SliderFloat("Wall Jump Out (m/s)",    &q.wall_jump_out, 0.0f, 14.0f);
+                ImGui::SliderFloat("Wall Jump Up (m/s)",     &q.wall_jump_up, 0.0f, 14.0f);
+                ImGui::SliderFloat("Wall Jump Speed Gain",   &q.wall_jump_input, 0.0f, 8.0f, "%.2f m/s");
+                ImGui::SliderFloat("Camera Tilt",            &app.pilot_camera_tilt, 0.0f, 1.0f, "%.2f");
+            }
+            if (ImGui::CollapsingHeader("Double Jump, Sprint & Mantle (Titanfall 2)", pilot_open)) {
+                auto& q = app.qm_params;
+                ImGui::SliderInt("Air Jumps",                 &q.air_jump_count, 0, 3);
+                ImGui::SliderFloat("Air Jump Speed (m/s)",    &q.air_jump_speed, 0.0f, 14.0f);
+                ImGui::SliderFloat("Air Jump Redirect (m/s)", &q.air_jump_redirect, 0.0f, 12.0f);
+                ImGui::SliderFloat("Sprint Speed (m/s)",      &q.sprint_speed, 0.0f, 14.0f, q.sprint_speed > 0.0f ? "%.2f" : "off");
+                if (app.pilot_preset_active()) {
+                    ImGui::SliderFloat("Air Accel (m/s^2)",       &q.air_accel_abs, 0.5f, 60.0f);
+                    ImGui::SliderFloat("Slide Decel (m/s^2)",     &q.slide_decel, 0.05f, 10.0f);
+                    ImGui::SliderFloat("Slide Speed Kept per s",  &q.slide_keep_per_sec, 0.1f, 1.0f);
+                    ImGui::SliderFloat("Slide Boost Cooldown (s)", &q.slide_cooldown_sec, 0.0f, 5.0f);
+                    ImGui::Checkbox("Auto Mantle##pilot",         &app.pilot_mantle_cfg.enabled);
+                    ImGui::SliderFloat("Mantle Reach (m)##pilot", &app.pilot_mantle_cfg.qt.max_rise, 0.5f, 4.0f);
+                    ImGui::SliderFloat("Mantle Climb (m/s)##pilot", &app.pilot_mantle_cfg.qt.climb_speed, 1.0f, 12.0f);
+                }
+            }
             ImGui::Spacing();
             if (ImGui::Button("Reset Quake Move Defaults")) {
                 qm_preset_defaults(app.qm_preset, &app.qm_params);
+                app.pilot_mantle_cfg = pilot_mantle_defaults();
             }
             ImGui::EndTabItem();
         }

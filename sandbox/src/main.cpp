@@ -1537,6 +1537,10 @@ int main(int argc, char** argv) {
                                          app.teleport(sb::TeleportId::DuelArena);
     else if (cli.teleport == "apex_playground" || cli.teleport == "apex")
                                          app.enter_apex_playground(false);
+    else if (cli.teleport == "pilot" || cli.teleport == "pilot_course")
+                                         app.enter_pilot_course(false);
+    else if (cli.teleport == "pilot_yard")
+                                         app.enter_pilot_course(true);
     else if (cli.teleport == "apex_course" || cli.teleport == "course")
                                          app.enter_apex_playground(true);
     else                                 app.teleport(sb::TeleportId::HubSpawn);

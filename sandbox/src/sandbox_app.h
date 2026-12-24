@@ -143,6 +143,8 @@ struct SandboxApp {
     gr_state_t          gr_state{};
     ApexTraversalConfig apex_traversal_cfg{};
     ApexTraversal       apex_traversal{};
+    ApexTraversalConfig pilot_mantle_cfg = pilot_mantle_defaults(); // used instead of apex_traversal_cfg by the Titanfall 2 preset
+    float               pilot_camera_tilt = 1.0f;                   // 0 = level camera, 1 = full lean
     TraversalStepResult last_traversal_result{};
     ApexCourse          apex_course{};
 
@@ -340,6 +342,12 @@ struct SandboxApp {
     void set_gr_preset(gr_preset_id_t preset);
     void enter_apex_playground(bool start_course = false);
     bool is_in_apex_context() const;
+    void enter_pilot_course(bool yard = false);
+    bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2; }
+    const ApexTraversalConfig& active_traversal_cfg() const {
+        return pilot_preset_active() ? pilot_mantle_cfg : apex_traversal_cfg;
+    }
+    CameraBasis view_basis() const; // FPS camera including the wall-run / slide lean
     void perform_apex_quick_reset();
     void reset_apex_subsystems();
     void push_technique_toast(const char* label, const char* detail, uint32_t color_rgba);

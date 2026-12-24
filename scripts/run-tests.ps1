@@ -66,6 +66,14 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
     },
     @{
+        Name    = 'test_qm_pilot'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\test_qm_pilot.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
+    },
+    @{
         Name    = 'test_grapple_physics'
         Sources = @(
             (Join-Path $RepoRoot 'mods\grapple\core\grapple_physics.c'),

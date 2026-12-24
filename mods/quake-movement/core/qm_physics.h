@@ -1,5 +1,5 @@
 /*
- * qm_physics.h - Decoupled pure-C11 Quake / Source / Apex / Deadlock movement solver.
+ * qm_physics.h - Decoupled pure-C11 Quake / Source / Apex / Deadlock / Titanfall 2 movement solver.
  *
  * Coordinate frame: right-handed Z-up in meters
  *   +X = Right (at cam_yaw_rad = 0)
@@ -29,14 +29,16 @@ typedef enum qm_preset_id {
     QM_PRESET_APEX_LEGENDS = 3,
     QM_PRESET_DEADLOCK     = 4,
     QM_PRESET_CUSTOM       = 5,
-    QM_PRESET_COUNT        = 6
+    QM_PRESET_TITANFALL2   = 6, /* after CUSTOM so saved preset numbers keep their meaning */
+    QM_PRESET_COUNT        = 7
 } qm_preset_id_t;
 
 typedef enum qm_move_mode {
     QM_MODE_GROUND = 0,
     QM_MODE_AIR    = 1,
     QM_MODE_SLIDE  = 2,
-    QM_MODE_DASH   = 3
+    QM_MODE_DASH   = 3,
+    QM_MODE_WALLRUN = 4
 } qm_move_mode_t;
 
 typedef struct qm_params {
@@ -95,6 +97,69 @@ typedef struct qm_params {
     float wall_bounce_cooldown;   /* Cooldown between wall-bounces (s) */
     float tap_strafe_retention; /* Speed fraction at 90 degrees, full strength */
     float tap_strafe_full_sec;  /* Then fade linearly to window end */
+
+    /* ---- Pilot kit (Titanfall 2). Every field below is inert at 0. ---- */
+
+    /* Walk / sprint / crouch speeds and fixed-rate acceleration (m/s, m/s^2) */
+    float sprint_speed;            /* Ground speed with sprint_held and forward input (0 = max_speed) */
+    float crouch_speed;            /* Ground speed while crouched, not sliding (0 = fraction of max_speed) */
+    float ground_accel_abs;        /* Replaces ground_accel * wishspeed */
+    float air_accel_abs;           /* Replaces the Quake air kernel; air_wish_cap still applies */
+    float air_turn_accel;          /* Extra push once past the air cap; bends the path, adds no speed */
+    float tap_strafe_max_delta;    /* >0: blend-and-renormalise lurch, velocity change limited to this */
+
+    /* Double jump */
+    int   air_jump_count;          /* Jumps available before touching ground or a wall */
+    float air_jump_speed;          /* Vertical launch (m/s) */
+    float air_jump_redirect;       /* Horizontal push toward input (m/s) */
+    float air_jump_min_fraction;   /* Jump height fraction still added while rising fast */
+
+    /* Slide extras on top of the slide_* fields above */
+    float slide_boost_cap;         /* Entry boost never lifts speed past this (0 = slide_max_speed) */
+    float slide_walk_min_speed;    /* Below slide_min_speed, a crouch slide without boost starts here */
+    float slide_decel;             /* Constant slowdown, replaces slide_friction (m/s^2) */
+    float slide_brake_decel;       /* Slowdown when pulling back or letting go of crouch (m/s^2) */
+    float slide_keep_per_sec;      /* Fraction of speed kept per second (0 or 1 = no loss) */
+    float slide_release_speed;     /* Letting go of crouch keeps braking in the slide above this speed */
+    int   slide_cooldown_on_start; /* 1 = every full slide restarts the boost cooldown, boosted or not */
+    float slide_jump_speed;        /* Vertical launch out of a slide (0 = jump_speed) */
+    float slide_jump_min_speed;    /* Slide jumps within 15% below this are raised to it */
+    float slide_boost_lock_sec;    /* Jumping before crouch has been held this long gives the boost back */
+
+    /* Wall run */
+    int   wall_run_enabled;
+    float wall_run_probe_dist;     /* Reach from the player's side to the wall (m) */
+    float wall_run_min_speed;      /* Speed along the wall needed to attach without pushing into it */
+    float wall_run_min_air_sec;    /* Time off the ground before a wall can be grabbed */
+    float wall_run_time_limit;     /* s */
+    float wall_run_max_speed;      /* Horizontal input cap (m/s); faster entries keep the excess, decaying */
+    float wall_run_back_speed;     /* Cap when running backwards */
+    float wall_run_accel;          /* m/s^2 */
+    float wall_run_friction;       /* 1/s, on the whole velocity */
+    float wall_run_max_climb;      /* m/s */
+    float wall_run_climb_accel;    /* m/s^2 */
+    float wall_run_auto_climb;     /* 0..1 upward input implied by running along the wall */
+    float wall_run_up_boost;       /* Vertical speed topped up on contact (m/s) */
+    float wall_run_gravity_ramp;   /* Seconds for gravity to fade in */
+    float wall_run_slip_start;     /* Seconds before grip starts to go */
+    float wall_run_slip_sec;       /* Fade duration */
+    float wall_run_idle_slip;      /* Minimum slip with no input, 0..1 */
+    float wall_run_fall_push;      /* Shove off the wall when letting go (m/s) */
+    float wall_run_away_dot;       /* Input this much away from the wall lets go */
+    float wall_run_away_sec;       /* ...after this long */
+    float wall_run_turn_dot;       /* Sharpest corner that can be followed (cosine) */
+    float wall_run_same_wall_dot;  /* Normals closer than this count as the same wall */
+    float wall_run_top_decel;      /* Climb braking at the wall top (m/s^2) */
+    float wall_jump_out;           /* Speed away from the wall (m/s) */
+    float wall_jump_up;            /* Vertical launch (m/s) */
+    float wall_jump_input;         /* Extra speed toward input; the source of chain speed (m/s) */
+    float wall_jump_repel_sec;     /* No re-attach to the same wall for this long */
+
+    /* Camera lean, reported through qm_state_t.view_roll_deg */
+    float wall_run_tilt_deg;
+    float wall_run_tilt_rate;      /* 1/s */
+    float wall_run_tilt_lead_sec;  /* Starts leaning this long before contact */
+    float slide_tilt_deg;
 } qm_params_t;
 
 typedef struct qm_wall_probe_result {
@@ -128,6 +193,7 @@ typedef struct qm_input {
     qm_wall_probe_fn_t wall_probe;
     void*              wall_probe_ctx;
     int move_press; /* 0 infer axis edges, +1 fresh combined wish, -1 suppress inference */
+    int sprint_held; /* Only used when params.sprint_speed > 0 */
 } qm_input_t;
 
 typedef struct qm_state {
@@ -166,6 +232,29 @@ typedef struct qm_state {
     int            dash_jumped;
     int            wall_bounced;
     unsigned move_mask; /* Camera-local directional history */
+
+    /* Pilot kit state (all zero unless the matching params are set) */
+    int   wall_running;
+    int   wall_weak;          /* Fell off a wall: no lift on the next one until a jump or landing */
+    int   wall_run_count;     /* Walls used since last on the ground */
+    float wall_run_sec;
+    float wall_normal[2];     /* Outward, valid while wall_running */
+    float wall_away_timer;
+    float wall_repel_timer;
+    int   has_last_wall;
+    float last_wall_normal[2];
+    float last_wall_z;
+    int   air_jumps_used;
+    float air_sec;
+    float duck_sec;
+    float slide_sec;
+    float slide_boost_given;
+    float view_roll_deg;      /* Camera lean for the host, + = clockwise */
+    /* Per-step events */
+    int   wall_run_started;
+    int   wall_run_ended;
+    int   wall_jumped;
+    int   air_jumped;
 } qm_state_t;
 
 /* Preset metadata & helpers */

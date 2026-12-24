@@ -45,7 +45,7 @@ Keep the mod strictly split into two layers:
 
 ## 3. Presets & Solver Execution Order
 
-The solver ships with 6 live-switchable presets:
+The solver ships with 7 live-switchable presets:
 
 | Preset | Key (`qm_preset_key`) | Key Mechanics |
 | :--- | :--- | :--- |
@@ -55,6 +55,7 @@ The solver ships with 6 live-switchable presets:
 | **Apex Legends** | `apex_legends` | Sprint-to-crouch flat slide boost (`+3.8 m/s`, cooldown `1.2s`), low-friction downhill slope surfing via `slope_normal`, slide-jump boost (`+1.8 m/s`), [fresh-press tap strafing and optional traversal](AIR_MOVEMENT.md) (`0.40s` lurch window), and wall-bounce hook. |
 | **Deadlock** | `deadlock` | Directional ground/air dash (`13.5 m/s`, 3 stamina pips, `5s` recharge, reduced air gravity during dash), timed dash-jump momentum burst (`+4.2 m/s` horizontal, `+1.0 m/s` vertical in `0.06â€“0.36s` window), crouch-slide, and wall-bounce. |
 | **Custom** | `custom` | Hybrid sandbox exposing all mechanics for live tuning via sliders or config file. |
+| **Titanfall 2** | `titanfall2` | Pilot kit: sprint, double jump, wall running and wall jumps, boosted sprint slide with fixed plus percentage decay, slide hops, camera lean output. See `TITANFALL_INTEGRATION.md` |
 
 ### Solver Execution Order per Tick (`qm_step`)
 1. Guard against non-finite inputs/state; return early without mutating velocity if `dt <= 0` or `dt` is NaN; clamp `dt` to `(0, 0.1]` s; normalize `slope_normal` (default `(0, 0, 1)`).
@@ -81,6 +82,7 @@ Inspect **[GAME]** / **[ENGINE]** first and report these 6 bindings before writi
 5. **Ground & Surface State (R):**
    - `on_ground` (floor contact boolean or grounded locomotion state)
    - `slope_normal` (optional floor normal `vec3` for Apex/Deadlock downhill sliding; fall back to `(0, 0, 1)` if unavailable)
+   - `sprint_held` and `wall_probe` for the `titanfall2` preset (host notes in `TITANFALL_INTEGRATION.md`)
    - Optional raycast/sweep wrapper for `qm_input_t.wall_probe` (may start as `NULL`).
 6. **Player Inputs (R, passive observation):**
    - Move stick X/Y or WASD -> `wish_right`, `wish_forward`

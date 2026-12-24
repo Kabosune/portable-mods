@@ -18,6 +18,10 @@ struct ApexTraversalConfig {
     float       mantle_jump_horiz_speed = 11.5f; // horizontal launch speed on mantle jump (m/s)
     float       mantle_jump_up_speed    = 9.2f;  // upward Z launch speed on mantle jump (m/s)
     bool        auto_mantle_on_forward  = true;  // initiate climb/mantle when moving/airborne into climbable wall
+    // Titanfall 2 mantling; the defaults leave Apex traversal unchanged.
+    bool        airborne_only           = false; // never start from the ground
+    float       max_push_angle_deg      = 0.0f;  // >0: only when pushing within this angle of the wall
+    bool        launches                = true;  // superglide / ledge boost / timing grades
 };
 
 enum class SuperglideGrade : int {
@@ -65,6 +69,9 @@ inline const char* traversal_technique_name(TraversalTechnique t) {
     default:                             return "None";
     }
 }
+
+// Mantle setup used by the Titanfall 2 preset (sources: mods/quake-movement/TITANFALL_INTEGRATION.md)
+ApexTraversalConfig pilot_mantle_defaults();
 
 struct TraversalInput {
     float wish_forward     = 0.0f;  // -1..+1 (W=+1, S=-1)

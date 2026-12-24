@@ -130,6 +130,7 @@ struct SandboxSettings {
 
     // Active presets & physics rate
     int   qm_preset       = static_cast<int>(QM_PRESET_QUAKE_VQ3);
+    float pilot_camera_tilt = 1.0f; // Titanfall 2 wall-run / slide camera lean, 0..1
     float tower_best = 0;
     int   pogo_preset     = 0;   // mods/pogo-action preset (0 = Prototype, 1 = Fixed)
     int   pogo_quirks     = 255; // quirk toggles as bits (Prototype = all on)

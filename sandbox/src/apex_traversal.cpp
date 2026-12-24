@@ -6,6 +6,18 @@
 
 namespace sb {
 
+ApexTraversalConfig pilot_mantle_defaults() {
+    ApexTraversalConfig c{};
+    c.qt.max_rise            = 80.0f * 0.0254f; // game data: automantle height
+    c.max_push_angle_deg     = 50.0f;           // game data: automantle push angle
+    c.qt.climb_speed         = 5.0f;            // tuned
+    c.qt.pull_sec            = 0.25f;           // tuned
+    c.airborne_only          = true;
+    c.launches               = false;
+    c.mantle_jump_window_sec = 0.0f;
+    return c;
+}
+
 void ApexTraversal::clear_climb_tracking() {
     assist_armed_          = false;
     jump_armed_time_sec_   = -1.0;
@@ -65,6 +77,7 @@ void ApexTraversal::apply_handoff_to_qm(
     qm_state.vel[2] = qt_.vel[2];
 
     qm_state.sliding           = 0;
+    qm_state.wall_running      = 0;
     qm_state.coyote_timer      = 0.0f;
     qm_state.jump_buffer_timer = 0.0f;
     qm_state.tap_strafe_timer  = 0.0f;
@@ -146,7 +159,7 @@ TraversalStepResult ApexTraversal::step(
             mantle_jump_timer_ = std::max(0.0f, mantle_jump_timer_ - dt);
         }
 
-        if (!cfg.enabled || regrab_cooldown_ > 0.0f) {
+        if (!cfg.enabled || regrab_cooldown_ > 0.0f || (cfg.airborne_only && in.on_ground)) {
             return res;
         }
 
@@ -181,6 +194,11 @@ TraversalStepResult ApexTraversal::step(
             return res;
         }
 
+        if (cfg.max_push_angle_deg > 0.0f &&
+            -dot(probe_dir, probe.wall_normal) < std::cos(cfg.max_push_angle_deg * kDegToRad)) {
+            return res;
+        }
+
         qt_path_t path{};
         path.start[0] = probe.start.x; path.start[1] = probe.start.y; path.start[2] = probe.start.z;
         path.lip[0]   = probe.lip.x;   path.lip[1]   = probe.lip.y;   path.lip[2]   = probe.lip.z;
@@ -208,9 +226,9 @@ TraversalStepResult ApexTraversal::step(
     const bool   was_strict_armed = (qt_.armed != 0);
 
     // On the initiation tick, ignore entry jump/crouch/boost edges so they don't pollute climb/superglide timing
-    const bool tick_jump_pressed   = just_started ? false : in.jump_pressed;
+    const bool tick_jump_pressed   = (just_started || !cfg.launches) ? false : in.jump_pressed;
     const bool tick_crouch_pressed = just_started ? false : in.crouch_pressed;
-    const bool tick_boost_pressed  = just_started ? false : in.boost_pressed;
+    const bool tick_boost_pressed  = (just_started || !cfg.launches) ? false : in.boost_pressed;
 
     // Determine whether this tick cancels climb/mantle (explicit cancel, disabled, S back-off, or crouch cancel)
     const bool external_cancel = !cfg.enabled || in.cancel_pressed;
@@ -268,7 +286,7 @@ TraversalStepResult ApexTraversal::step(
     }
 
     // Grade non-assisted timing errors during mantle pull before qt_step mutates state
-    if (in_pull && !was_strict_armed) {
+    if (cfg.launches && in_pull && !was_strict_armed) {
         if (eligible && tick_jump_pressed && tick_crouch_pressed) {
             res.sg_grade    = SuperglideGrade::SameTick;
             res.sg_delta_ms = 0.0f;
@@ -385,6 +403,7 @@ TraversalStepResult ApexTraversal::step(
     qm_state.vel[1] = qt_.vel[1];
     qm_state.vel[2] = qt_.vel[2];
     qm_state.sliding           = 0;
+    qm_state.wall_running      = 0;
     qm_state.coyote_timer      = 0.0f;
     qm_state.jump_buffer_timer = 0.0f;
     qm_state.tap_strafe_timer  = std::max(0.0f, qm_state.tap_strafe_timer - dt);

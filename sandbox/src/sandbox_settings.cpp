@@ -154,6 +154,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
 
     oss << "[presets]\n";
     oss << "qm_preset=" << s.qm_preset << "\n";
+    oss << "pilot_camera_tilt=" << s.pilot_camera_tilt << "\n";
     oss << "tower_best=" << s.tower_best << "\n";
     oss << "pogo_preset=" << s.pogo_preset << "\n";
     oss << "pogo_quirks=" << s.pogo_quirks << "\n";
@@ -449,6 +450,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "tower_best") { s.tower_best = parse_float(val,0,0,86400); parsed_keys++; }
         else if (key == "pogo_preset")               { s.pogo_preset = parse_int(val, s.pogo_preset, 0, 1); parsed_keys++; }
         else if (key == "pogo_quirks")               { s.pogo_quirks = parse_int(val, s.pogo_quirks, 0, 255); parsed_keys++; }
+        else if (key == "pilot_camera_tilt")         { s.pilot_camera_tilt = parse_float(val, s.pilot_camera_tilt, 0.0f, 1.0f); parsed_keys++; }
         else if (key == "physics_tick_hz") {
             const int hz = parse_int(val, s.physics_tick_hz, 60, 240);
             s.physics_tick_hz = (hz <= 90) ? 60 : (hz >= 180 ? 240 : 120);

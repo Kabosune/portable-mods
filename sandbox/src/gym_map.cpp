@@ -878,6 +878,81 @@ GymMap GymMap::build() {
         };
     }
 
+    // -----------------------------------------------------------------------
+    // 8. Pilot Course & Yard (X: +111 .. +173, Y: +101 .. +251): wall-run lanes, slide hill
+    // -----------------------------------------------------------------------
+    {
+        const PilotCourseLayout& pc = gym.pilot_course;
+        const Vec3 deck{0.36f, 0.40f, 0.46f};
+        const Vec3 deck_edge{0.96f, 0.62f, 0.20f};
+        const Vec3 run_wall{0.23f, 0.46f, 0.70f};
+        const Vec3 run_stripe{0.98f, 0.74f, 0.24f};
+        const Vec3 slope{0.28f, 0.66f, 0.62f};
+        const Vec3 border{0.20f, 0.23f, 0.29f};
+        const float cx = pc.lane_x;
+
+        m.add_box({142.0f, 176.0f, -0.5f}, {31.0f, 75.0f, 0.5f}, {0.25f, 0.28f, 0.34f}, 1.0f);
+        m.add_box({142.0f, 251.0f, 2.0f}, {31.0f, 0.4f, 2.0f}, border, 0.5f);
+        m.add_box({142.0f, 101.0f, 2.0f}, {31.0f, 0.4f, 2.0f}, border, 0.5f);
+        m.add_box({111.0f, 176.0f, 2.0f}, {0.4f, 75.0f, 2.0f}, border, 0.5f);
+        m.add_box({173.0f, 176.0f, 2.0f}, {0.4f, 75.0f, 2.0f}, border, 0.5f);
+
+        auto platform = [&](float x0, float x1, float y0, float y1, float top) {
+            m.add_box({(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, top * 0.5f},
+                      {(x1 - x0) * 0.5f, (y1 - y0) * 0.5f, top * 0.5f}, deck, 1.0f);
+            m.add_box({(x0 + x1) * 0.5f, y1 - 0.2f, top + 0.004f}, {(x1 - x0) * 0.5f, 0.2f, 0.004f}, deck_edge, 0.0f);
+        };
+        // Wall whose running face is at face_x; side = +1 puts the slab on the +X side of the face.
+        auto running_wall = [&](float face_x, float side, float y0, float y1, float z0, float z1) {
+            // Three flush bands: a raised stripe would catch the player
+            const float yc = (y0 + y1) * 0.5f, hy = (y1 - y0) * 0.5f, zs = z0 + (z1 - z0) * 0.45f;
+            auto band = [&](float a, float b, Vec3 col, float grid) {
+                m.add_box({face_x + side * 0.3f, yc, (a + b) * 0.5f}, {0.3f, hy, (b - a) * 0.5f}, col, grid);
+            };
+            band(z0, zs - 0.12f, run_wall, 1.0f);
+            band(zs - 0.12f, zs + 0.12f, run_stripe, 0.0f);
+            band(zs + 0.12f, z1, run_wall, 1.0f);
+        };
+
+        // Stage 1: slide down from the start deck onto the runway (recovery ramp on the right)
+        platform(cx - 4.0f, cx + 4.0f, 103.0f, 110.0f, 6.5f);
+        m.add_box({cx, 117.0f, 1.0f}, {4.0f, 7.0f, 1.0f}, deck, 1.0f);
+        m.add_ramp_oriented({cx, 124.0f, 2.0f}, 8.0f, 14.0f, 4.5f, kPi, slope, 1.0f);
+        platform(cx - 4.0f, cx + 9.0f, 124.0f, 134.0f, 2.0f);
+        m.add_ramp_oriented({cx + 6.5f, 114.0f, 0.0f}, 5.0f, 10.0f, 2.0f, 0.0f, deck * 1.15f, 1.0f);
+
+        // Stage 2: one long wall across a 20 m gap
+        running_wall(pc.single_wall_x, 1.0f, 135.0f, 153.0f, 0.5f, 10.0f);
+        platform(cx - 6.0f, cx + 6.0f, 154.0f, 162.0f, pc.stage2_deck.z);
+
+        // Stage 3: left, right, left across a 32 m gap
+        running_wall(cx - pc.chain_half_gap, -1.0f, 163.0f, 175.0f, 0.5f, 12.0f);
+        running_wall(cx + pc.chain_half_gap,  1.0f, 173.0f, 185.0f, 0.5f, 12.0f);
+        running_wall(cx - pc.chain_half_gap, -1.0f, 183.0f, 194.0f, 0.5f, 12.0f);
+        platform(cx - 6.0f, cx + 6.0f, 194.0f, 216.0f, pc.stage3_deck.z);
+
+        // Stage 4: climb between two facing walls, then mantle onto the tower deck
+        running_wall(cx - 1.8f, -1.0f, 204.0f, 216.0f, 2.0f, 13.0f);
+        running_wall(cx + 1.8f,  1.0f, 204.0f, 216.0f, 2.0f, 13.0f);
+        platform(cx - 4.0f, cx + 4.0f, 216.0f, 226.0f, pc.tower_deck.z);
+
+        // Stage 5: double-jump gap to the finish, with a ramp back to the floor
+        platform(cx - 4.0f, cx + 4.0f, 236.0f, 246.0f, pc.finish_deck.z);
+        m.add_ramp_oriented({cx - 14.0f, 241.0f, 0.0f}, 5.0f, 10.0f, pc.finish_deck.z, -kPi * 0.5f, deck * 1.15f, 1.0f);
+
+        // Yard: a long parallel pair, a round tower to run around, and a slide hill
+        running_wall(pc.yard_x - 2.2f, -1.0f, 112.0f, 172.0f, 0.0f, 12.0f);
+        running_wall(pc.yard_x + 2.2f,  1.0f, 112.0f, 172.0f, 0.0f, 12.0f);
+        for (int i = 0; i < 24; ++i) {
+            const float a = static_cast<float>(i) * (2.0f * kPi / 24.0f);
+            const float r = 7.0f;
+            m.add_box({pc.yard_x + r * std::cos(a), 199.0f + r * std::sin(a), 4.5f}, {0.3f, 0.965f, 4.5f},
+                      run_wall, 1.0f, a);
+        }
+        m.add_ramp_oriented({pc.yard_x, 233.0f, 0.0f}, 9.0f, 10.0f, pc.slide_hill_top.z, 0.0f, slope, 1.0f);
+        platform(pc.yard_x - 4.5f, pc.yard_x + 4.5f, 243.0f, 249.0f, pc.slide_hill_top.z);
+    }
+
     return gym;
 }
 
@@ -913,6 +988,10 @@ TeleportPoint GymMap::get_teleport(TeleportId id) {
         const float c1_h = 14.0f * std::tan(22.0f * kDegToRad);
         return {"Apex Course Start", {61.0f, 111.0f, c1_h + 0.05f}, 0.0f, -0.06f};
     }
+    case TeleportId::PilotCourse:
+        return PilotCourseLayout{}.course_spawn;
+    case TeleportId::PilotYard:
+        return PilotCourseLayout{}.yard_spawn;
     case TeleportId::HubSpawn:
     default:
         return {"Hub Spawn", {0.0f, -6.0f, 0.05f}, 0.0f, -0.04f};
