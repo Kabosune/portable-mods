@@ -177,7 +177,7 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
   - Click any keyboard action button and press any key (`Esc` cancels).
   - Choose `Mouse Wheel Up` / `Mouse Wheel Down` action (`None`, `Tap-Strafe (W)`, `Jump`, `Grapple`).
   - Toggle `Mouse4 Grapple` and `Auto-Sprint (Apex & Titanfall 2)`.
-  - Remap all 8 controller actions via dropdowns.
+  - Remap all 8 controller actions via dropdowns (also in **Sandbox -> Controller & Button Mapping**).
   - Click **Reset Bindings to Defaults** to restore factory defaults at any time.
 - Browser note: `sandbox/web/shell.html` attaches a non-passive `wheel` listener on `#canvas` calling `ev.preventDefault()` during gameplay so rapid `MWheelUp`/`MWheelDown` scrolling never scrolls or zooms the browser page.
 

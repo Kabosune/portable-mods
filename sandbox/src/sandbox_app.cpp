@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 
 namespace sb {
 
@@ -162,6 +163,8 @@ void SandboxApp::reset_apex_subsystems() {
     last_traversal_result = {};
     gr_state_init(&gr_state, &active_gr_params());
     edge_latch.clear();
+    touch.clear_crouch_toggle();
+    touch_crouch_release      = false;
     prev_tr_climbing          = false;
     prev_tr_mantling          = false;
     horiz_accel_mps2          = 0.0f;
@@ -901,6 +904,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.touch_scale              = touch.controls_scale();
     s.touch_opacity            = touch.opacity();
     s.touch_left_handed        = touch.left_handed();
+    s.touch_crouch_toggle      = touch.crouch_toggle();
     s.touch_ads_toggle         = touch.ads_toggle();
     s.touch_fire_drag_aim      = touch.fire_drag_aim();
     s.touch_one_tap_ads_fire   = touch.one_tap_ads_fire();
@@ -1054,6 +1058,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.apex_course_best_sec      = apex_course.best_time_sec;
 
     s.grapple_enabled           = grapple_enabled;
+    s.grapple_visuals           = show_grapple_visuals;
     s.grapple_extra             = grapple_extra;
     s.pilot_grapple_recharge    = pilot_gr_params.cooldown_scale;
     s.pilot_grapple_hold        = pilot_gr_params.hold_to_grapple != 0;
@@ -1121,6 +1126,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     touch.set_controls_scale(s.touch_scale);
     touch.set_opacity(s.touch_opacity);
     touch.set_left_handed(s.touch_left_handed);
+    touch.set_crouch_toggle(s.touch_crouch_toggle);
     touch.set_ads_toggle(s.touch_ads_toggle);
     touch.set_fire_drag_aim(s.touch_fire_drag_aim);
     touch.set_one_tap_ads_fire(s.touch_one_tap_ads_fire);
@@ -1281,6 +1287,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     apex_course.best_time_sec                 = std::max(0.0f, s.apex_course_best_sec);
 
     grapple_enabled = s.grapple_enabled;
+    show_grapple_visuals = s.grapple_visuals;
     grapple_extra   = s.grapple_extra;
     pilot_gr_params = pilot_grapple_defaults();
     pilot_gr_params.cooldown_scale  = std::clamp(s.pilot_grapple_recharge, 0.0f, 2.0f);
@@ -1405,6 +1412,42 @@ void SandboxApp::mark_player_prefs_persisted() {
     gyro_mode_persisted = static_cast<int>(wa_player.gyro_cfg.mode);
     flick_persisted     = wa_player.flick_cfg.enabled != 0;
     phone_gyro_persisted = phone_gyro_enabled;
+}
+
+// True once per player. The marker lives outside the settings file: the main and test sites share that file,
+// and a build that does not know a key drops it. On the web, localStorage also survives another open tab
+// writing its own copy of /persist back.
+static bool claim_default_movement_migration(const std::string& data_dir) {
+#if defined(__EMSCRIPTEN__)
+    (void)data_dir;
+    return EM_ASM_INT({
+        try {
+            if (localStorage.getItem('sb_default_movement') === 'titanfall2') return 0;
+            localStorage.setItem('sb_default_movement', 'titanfall2');
+            return 1;
+        } catch (e) {
+            return 0;
+        }
+    }) != 0;
+#else
+    const std::string path = data_dir + "default_movement.txt";
+    if (std::ifstream(path).good()) return false;
+    std::ofstream out(path, std::ios::trunc);
+    out << "titanfall2\n";
+    out.flush();
+    return out.good(); // a read-only folder must not switch the movement on every start
+#endif
+}
+
+void SandboxApp::migrate_default_movement() {
+    if (!claim_default_movement_migration(data_dir)) return;
+    SandboxSettings s{};
+    if (!load_sandbox_settings_file(settings_path, s)) return; // new player: Titanfall 2 is already the default
+    s.qm_preset              = QM_PRESET_TITANFALL2;
+    s.apex_hud_enabled       = true;
+    s.apex_traversal_enabled = false; // Apex climbing; the pilot has its own mantle
+    s.grapple_enabled        = true;
+    if (save_sandbox_settings_file(settings_path, s)) sync_persistent_storage();
 }
 
 bool SandboxApp::load_settings(bool apply_fullscreen) {
@@ -2483,6 +2526,7 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                           player_char.on_ground, dev);
                 if (dev.respawn_player) {
                     physics.teleport_player(dev.respawn_pos);
+                    touch.clear_crouch_toggle();
                     player_char = physics.query_character_state();
                     qm_state_init(&qm_state, &qm_params);
                     qm_state.pos[0] = player_char.feet_pos.x;
@@ -3104,6 +3148,12 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             in.jump_pressed   = in.jump_pressed   || touch_out.jump_pressed;
             in.crouch_held    = in.crouch_held    || touch_out.crouch_held;
             in.crouch_pressed = in.crouch_pressed || touch_out.crouch_pressed;
+            // Latched touch crouch ends with a jump. A tap that lets go of a wall, ledge or rope is only a tap.
+            if (touch_out.crouch_pressed) {
+                touch_crouch_release = qm_state.wall_running || apex_traversal.is_active() || gr_is_attached(&gr_state);
+            } else if (in.jump_pressed) {
+                touch_crouch_release = true;
+            }
             in.dash_pressed   = in.dash_pressed   || touch_out.dash_pressed;
             in.grapple_held    = in.grapple_held    || touch_out.grapple_held;
             in.grapple_pressed = in.grapple_pressed || touch_out.grapple_pressed;
@@ -3335,6 +3385,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             const double fixed_dt_d = 1.0 / static_cast<double>(std::clamp(physics_tick_hz, 60, 240));
             const float  fixed_dt   = static_cast<float>(fixed_dt_d);
             sim_accumulator = std::min(sim_accumulator + effective_dt, fixed_dt_d * 8.0);
+            const bool stepped = sim_accumulator + 1e-7 >= fixed_dt_d;
             while (sim_accumulator + 1e-7 >= fixed_dt_d) {
                 InputFrame sub_in = in;
                 LatchedSubstepEdges sub{};
@@ -3355,6 +3406,10 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                 }
                 step_fps_physics(sub_in, sub, fixed_dt);
                 sim_accumulator = std::max(0.0, sim_accumulator - fixed_dt_d);
+            }
+            if (stepped && (touch_crouch_release || apex_traversal.is_active())) {
+                touch.clear_crouch_toggle();
+                touch_crouch_release = false;
             }
         }
         recover_fallen_player();

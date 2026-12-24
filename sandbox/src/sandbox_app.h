@@ -157,6 +157,8 @@ struct SandboxApp {
     bool  apex_practice_mode         = false;
     bool  slowmo_active              = false;
     float slowmo_scale               = 0.5f; // 0.25f, 0.5f, 0.75f, 1.0f
+    bool  show_grapple_visuals       = true;  // aiming ring, range and look-angle arc; the rope always shows
+    bool  touch_crouch_release       = false; // stand up after the next physics step (see step_frame_impl)
     bool  show_grapple_debug_vectors = false;
     int   rebind_action_id           = -1;   // -1 = idle; >=0 = waiting for next keydown in Bindings UI
 
@@ -423,6 +425,7 @@ struct SandboxApp {
     void            persist_player_prefs_if_changed(); // write gyro mode / flick when the player changed them
     void            mark_player_prefs_persisted();     // current gyro mode / flick count as already saved
     bool            load_settings(bool apply_fullscreen = true);
+    void            migrate_default_movement(); // once per player, before loading: existing saves move to Titanfall 2
     void            reset_all_defaults();
 
     // Auto-save: every setting is written to the ini when the Tuning Panel closes and shortly

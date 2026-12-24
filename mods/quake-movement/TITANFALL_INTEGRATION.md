@@ -162,7 +162,7 @@ From the command line: `--teleport pilot`, `--teleport pilot_yard`, `--preset ti
 | --- | --- | --- | --- |
 | Move; hold toward or along a wall to run it | W A S D | Left stick | Left thumb |
 | Jump, double jump, wall jump | Space | A / Cross | Jump |
-| Slide, drop off a wall | Ctrl or C | B / Circle or R3 | Crouch |
+| Slide, drop off a wall | Ctrl or C | B / Circle or R3 | Crouch (tap on, tap off; can be set to Hold) |
 | Sprint (automatic by default) | Shift | L3 | automatic |
 | Mantle | look at the ledge and hold forward in the air | same | same |
 | Grapple; press again or crouch to let go | Q, F or Mouse 4 | LB / L1 | Grapple |

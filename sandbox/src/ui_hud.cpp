@@ -26,6 +26,12 @@ static ImU32 timing_grade_color(SandboxApp::TimingGradeKind g, float alpha = 1.0
     }
 }
 
+static void draw_grapple_visuals_switch(SandboxApp& app) {
+    ImGui::SameLine();
+    ImGui::Checkbox("Grapple Aim Visuals", &app.show_grapple_visuals);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ring, range and look-angle arc around the reticle. The rope and hook always show.");
+}
+
 // The Grapple switch, shared by every settings page that shows it
 static void draw_grapple_switch(SandboxApp& app) {
     if (app.grapple_in_preset()) {
@@ -40,7 +46,7 @@ static void draw_grapple_switch(SandboxApp& app) {
 }
 
 static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, float rx, float ry) {
-    if (!app.grapple_active()) return;
+    if (!app.grapple_active() || !app.show_grapple_visuals) return;
     const gr_state_t& gs = app.gr_state;
     const gr_params_t& gp = app.active_gr_params();
     const ImVec2 c(rx, ry);
@@ -2684,8 +2690,46 @@ static void draw_mouse_section(SandboxApp& app) {
     ImGui::Checkbox("Invert Y (mouse)", &app.mouse_invert_y);
 }
 
+// Shown in Sandbox > Controller and in Apex & Grapple > Bindings
+static void draw_pad_bindings(ControlBindings& b) {
+    static const struct { int btn; const char* name; } kPadBtns[] = {
+        {SDL_GAMEPAD_BUTTON_SOUTH,          "South (A / Cross)"},
+        {SDL_GAMEPAD_BUTTON_EAST,           "East (B / Circle)"},
+        {SDL_GAMEPAD_BUTTON_WEST,           "West (X / Square)"},
+        {SDL_GAMEPAD_BUTTON_NORTH,          "North (Y / Triangle)"},
+        {SDL_GAMEPAD_BUTTON_LEFT_STICK,     "Left Stick (L3)"},
+        {SDL_GAMEPAD_BUTTON_RIGHT_STICK,    "Right Stick (R3)"},
+        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,  "Left Shoulder (LB / L1)"},
+        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, "Right Shoulder (RB / R1)"},
+        {SDL_GAMEPAD_BUTTON_DPAD_UP,        "D-Pad Up"},
+        {SDL_GAMEPAD_BUTTON_DPAD_DOWN,      "D-Pad Down"},
+        {SDL_GAMEPAD_BUTTON_DPAD_LEFT,      "D-Pad Left"},
+        {SDL_GAMEPAD_BUTTON_DPAD_RIGHT,     "D-Pad Right"},
+    };
+    auto pad_combo = [&](const char* lbl, int& field) {
+        const char* preview = "Custom";
+        for (const auto& pb : kPadBtns) {
+            if (pb.btn == field) { preview = pb.name; break; }
+        }
+        if (ImGui::BeginCombo(lbl, preview)) {
+            for (const auto& pb : kPadBtns) {
+                if (ImGui::Selectable(pb.name, pb.btn == field)) field = pb.btn;
+            }
+            ImGui::EndCombo();
+        }
+    };
+    pad_combo("Pad Jump",        b.pad_jump);
+    pad_combo("Pad Crouch",      b.pad_crouch);
+    pad_combo("Pad Crouch (2nd button)", b.pad_crouch_alt); // R3 by default
+    pad_combo("Pad Sprint",      b.pad_sprint);
+    pad_combo("Pad Grapple",     b.pad_grapple);
+    pad_combo("Pad Ledge Boost", b.pad_ledge_boost);
+    pad_combo("Pad Quick Reset", b.pad_quick_reset);
+    pad_combo("Pad Slow-Mo",     b.pad_slowmo);
+}
+
 static void draw_controller_section(SandboxApp& app) {
-    if (!ImGui::CollapsingHeader("Controller")) return;
+    if (!ImGui::CollapsingHeader("Controller & Button Mapping", ImGuiTreeNodeFlags_DefaultOpen)) return;
     ImGui::Text("Active: %s", app.input.has_gamepad() ? app.input.gamepad_name().c_str() : "none");
     ImGui::Checkbox("Swap sticks (left stick looks, right stick moves)", &app.input.swap_sticks);
     ImGui::TextDisabled("Use if the browser / Steam Input reports the sticks the wrong way round.");
@@ -2698,6 +2742,20 @@ static void draw_controller_section(SandboxApp& app) {
                             "layout: switch this browser to a Gamepad layout in Steam.");
     }
     ImGui::PopTextWrapPos();
+    ImGui::TextDisabled("Crouch / slide is on two buttons: B / Circle and R3 unless changed here.");
+    draw_pad_bindings(app.input.bindings);
+    if (ImGui::Button("Reset Controller Buttons")) {
+        const ControlBindings def{};
+        ControlBindings& b = app.input.bindings;
+        b.pad_jump        = def.pad_jump;
+        b.pad_crouch      = def.pad_crouch;
+        b.pad_crouch_alt  = def.pad_crouch_alt;
+        b.pad_sprint      = def.pad_sprint;
+        b.pad_grapple     = def.pad_grapple;
+        b.pad_ledge_boost = def.pad_ledge_boost;
+        b.pad_quick_reset = def.pad_quick_reset;
+        b.pad_slowmo      = def.pad_slowmo;
+    }
     if (ImGui::TreeNode("Controller diagnostics")) {
         ImGui::TextDisabled("What the browser / OS sends for each pad. Move a stick or press a button to see it.");
         const std::string report = app.input.controller_report();
@@ -3152,6 +3210,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SetTooltip("While Tuning Panel is open, gamepad sticks, triggers, buttons & gyro\n"
                                   "continue controlling FPS/FPV live while mouse & keyboard drive UI.");
             }
+            draw_controller_section(app);
             ImGui::Checkbox("Touch Controls Overlay", &app.touch_controls_enabled);
 #if defined(__ANDROID__)
             const bool show_touch_section = true;
@@ -3197,6 +3256,16 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 if (ImGui::IsItemHovered()) {
                     ImGui::SetTooltip("Toggle (default): tap ADS to enter/exit (auto-exits on weapon swap/reset).\n"
                                       "Hold: hold ADS to aim down sights while dragging your thumb to track.");
+                }
+
+                const char* crouch_modes[] = {"Toggle", "Hold"};
+                int crouch_idx = app.touch.crouch_toggle() ? 0 : 1;
+                if (ImGui::Combo("Crouch##touch", &crouch_idx, crouch_modes, 2)) {
+                    app.touch.set_crouch_toggle(crouch_idx == 0);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Toggle (default): tap to crouch or slide, tap again (or jump) to stand up.\n"
+                                      "Hold: crouched only while your finger is on the button.");
                 }
 
                 bool rel_fire = app.touch.release_to_fire();
@@ -3331,7 +3400,6 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             draw_range_dummy_section(app);
             draw_range_disc_section(app);
             draw_drill_section(app);
-            draw_controller_section(app);
 
             ImGui::SeparatorText("Local Settings (sandbox_settings.ini)");
             if (ImGui::Button("Save Settings"))      app.save_settings();
@@ -3361,11 +3429,13 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // ===================================================================
         if (ImGui::BeginTabItem("Quake Move", nullptr, tab_flags(1))) {
             // The original port's values are an option of Apex Legends (Apex & Grapple tab), not a preset of their own
+            static constexpr qm_preset_id_t kPresetOrder[] = {
+                QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS, QM_PRESET_QUAKE_VQ3, QM_PRESET_QUAKE_CPMA,
+                QM_PRESET_HALF_LIFE,  QM_PRESET_DEADLOCK,     QM_PRESET_CUSTOM,
+            };
             const qm_preset_id_t shown = app.apex_preset_active() ? QM_PRESET_APEX_LEGENDS : app.qm_preset;
             if (ImGui::BeginCombo("Preset", qm_preset_name(shown))) {
-                for (int i = 0; i < QM_PRESET_COUNT; ++i) {
-                    if (i == QM_PRESET_APEX_CLASSIC) continue;
-                    const auto id = static_cast<qm_preset_id_t>(i);
+                for (const qm_preset_id_t id : kPresetOrder) {
                     const bool sel = (shown == id);
                     if (ImGui::Selectable(qm_preset_name(id), sel)) {
                         app.set_qm_preset(id == QM_PRESET_APEX_LEGENDS ? app.apex_preset() : id);
@@ -3376,6 +3446,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
 
             draw_grapple_switch(app);
+            draw_grapple_visuals_switch(app);
 
             // Physics tick rate selector (60 / 120 / 240 Hz)
             const char* ticks[] = {"60 Hz", "120 Hz", "240 Hz"};
@@ -4081,6 +4152,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             // --- Pathfinder Grapple ---
             if (ImGui::CollapsingHeader("Pathfinder Grapple", ImGuiTreeNodeFlags_DefaultOpen)) {
                 draw_grapple_switch(app);
+                draw_grapple_visuals_switch(app);
                 if (app.pilot_preset_active()) ImGui::TextDisabled("Titanfall 2 has its own grapple: see Quake Move.");
                 if (ImGui::BeginCombo("Grapple Preset", gr_preset_name(app.gr_preset))) {
                     for (int i = 0; i <= GR_PRESET_CUSTOM; ++i) {
@@ -4229,41 +4301,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 ImGui::Checkbox("Auto-Sprint (Apex & Titanfall 2)", &b.auto_sprint_apex);
 
-                ImGui::SeparatorText("Controller Bindings");
-                static const struct { int btn; const char* name; } kPadBtns[] = {
-                    {SDL_GAMEPAD_BUTTON_SOUTH,          "South (A / Cross)"},
-                    {SDL_GAMEPAD_BUTTON_EAST,           "East (B / Circle)"},
-                    {SDL_GAMEPAD_BUTTON_WEST,           "West (X / Square)"},
-                    {SDL_GAMEPAD_BUTTON_NORTH,          "North (Y / Triangle)"},
-                    {SDL_GAMEPAD_BUTTON_LEFT_STICK,     "Left Stick (L3)"},
-                    {SDL_GAMEPAD_BUTTON_RIGHT_STICK,    "Right Stick (R3)"},
-                    {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,  "Left Shoulder (LB / L1)"},
-                    {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, "Right Shoulder (RB / R1)"},
-                    {SDL_GAMEPAD_BUTTON_DPAD_UP,        "D-Pad Up"},
-                    {SDL_GAMEPAD_BUTTON_DPAD_DOWN,      "D-Pad Down"},
-                    {SDL_GAMEPAD_BUTTON_DPAD_LEFT,      "D-Pad Left"},
-                    {SDL_GAMEPAD_BUTTON_DPAD_RIGHT,     "D-Pad Right"},
-                };
-                auto pad_combo = [&](const char* lbl, int& field) {
-                    const char* preview = "Custom";
-                    for (const auto& pb : kPadBtns) {
-                        if (pb.btn == field) { preview = pb.name; break; }
-                    }
-                    if (ImGui::BeginCombo(lbl, preview)) {
-                        for (const auto& pb : kPadBtns) {
-                            if (ImGui::Selectable(pb.name, pb.btn == field)) field = pb.btn;
-                        }
-                        ImGui::EndCombo();
-                    }
-                };
-                pad_combo("Pad Jump",        b.pad_jump);
-                pad_combo("Pad Crouch",      b.pad_crouch);
-                pad_combo("Pad Crouch Alt",  b.pad_crouch_alt);
-                pad_combo("Pad Sprint",      b.pad_sprint);
-                pad_combo("Pad Grapple",     b.pad_grapple);
-                pad_combo("Pad Ledge Boost", b.pad_ledge_boost);
-                pad_combo("Pad Quick Reset", b.pad_quick_reset);
-                pad_combo("Pad Slow-Mo",     b.pad_slowmo);
+                ImGui::SeparatorText("Controller Buttons (also in Sandbox > Controller)");
+                draw_pad_bindings(b);
 
                 ImGui::Spacing();
                 if (ImGui::Button("Reset Bindings to Defaults")) {

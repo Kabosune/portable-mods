@@ -209,6 +209,9 @@ public:
     void  set_ads_toggle(bool toggle);          // Default true (Toggle ADS); false = Hold ADS (+ drag-to-aim)
     bool  ads_toggle() const { return ads_toggle_; }
     void  clear_ads_toggle();                   // Cleanly exits latched touch ADS (weapon swap, reset, etc.)
+    void  set_crouch_toggle(bool toggle);       // Default true: tap to crouch / slide, tap again to stand; false = hold
+    bool  crouch_toggle() const { return crouch_toggle_; }
+    void  clear_crouch_toggle();                // Stand up again (jump, mantle, reset, mode change)
     void  set_fire_drag_aim(bool enable);       // Primary Fire button drag-to-aim (default true)
     bool  fire_drag_aim() const { return fire_drag_aim_; }
     void  set_one_tap_ads_fire(bool enable);    // Primary Fire also holds ADS while firing (default false)
@@ -307,6 +310,7 @@ private:
     float opacity_               = 0.75f;
     bool  left_handed_           = false;
     bool  ads_toggle_            = true;
+    bool  crouch_toggle_         = true;
     bool  fire_drag_aim_         = true;
     bool  one_tap_ads_fire_      = false;
     bool  left_fire_button_      = false;
