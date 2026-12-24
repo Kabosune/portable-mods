@@ -9,6 +9,17 @@ Why Maneuver Gear works the way it does. The code is `core/maneuver_gear.c`.
 - **Speed is turned, not lost.** When a cable pulls tight, the part of the speed that pointed away from the hook has to go. A share (**Momentum kept**) is given back along the motion that is left, and never more than was lost, so a catch cannot create speed.
 - **A soft catch.** A tightening cable gives way for a moment (**Catch softness**), which spreads the pull over several frames.
 
+## Hauled, not carried
+
+The first Flow felt as if the cables carried the player around. Measured on a cable, they hardly pulled at all: at cruising speed the reel had reached its speed limit and faded out, while steering turned the flight as hard as the winch did, and hooks lasted half a second before the next one took over. Four settings change that, and **Glide** keeps them all neutral:
+
+- **Pull to the hook** splits the pull. The part along the flight still gives way to the speed limit, so nothing gets faster. The part across it stays, and brings you round to the hook at any speed.
+- **Reel bite** makes the pull strongest as the reel takes the load, and it swells over a few frames so that neither the body nor the camera jolts.
+- **Steering on a cable** leaves the stick a share of its air steering. It comes back in full when the stick asks for quite another way, or turning round would be a fight with your own cable.
+- **Long pulls** scores hooks further ahead and closer to the line of flight higher, and walls you would fly straight into lower.
+
+More gravity and air resistance than before make the pull and the flight after it something you can feel, and keep the average speed where it was.
+
 ## Keeping it flowing
 
 Reeling straight at a hook ends on the wall next to it. What makes the default preset flow:
@@ -42,13 +53,15 @@ Each hook searches its own side of the view. Surfaces are scored by angle, dista
 
 The stick is the whole intent. While it is held in flight, the hooks search where it points; released, they let go. Everything else follows from that:
 
-- **One side at a time**, left and right in turns, or the inner side of a turn. The second hook comes when the first is nearly passed, or while there is speed to gain.
+- **One side at a time**, left and right in turns, or the inner side of a turn.
+- **One place at a time.** With **Long pulls** it stays with a hook until about a third of a second before it, then flies free until it falls at a quarter of top speed or 0.9 s have passed. A sharp turn, a wall ahead, low ground or low speed ends that wait. Without long pulls the second hook comes when the first is nearly passed.
+- **A wall close ahead** switches long pulls off for that search, so a roof you steer at is not flown past.
 - **Letting go early.** A hook that can only pull back, up more steeply than asked, or away from the stick is dropped at once.
-- **Round walls.** A few rays along the stick find a wall across the way, and the search turns to the smallest way round it. Looking over a roof goes over it. With nothing in reach for a moment, it looks further round, but never behind.
+- **Round walls.** A few rays along the stick find a wall across the way, and the search turns to the smallest way round it. Looking over a roof goes over it. With nothing in reach for a moment, it looks further round, but never behind. Standing still it keeps looking there until the hook is out; it once lost sight of it again and hopped on the spot.
 - **The camera asks for height.** Its pitch, smoothed and with a neutral band, shifts which hooks are liked, how steep a climb is allowed and when to let go. Looking up moves the work of the winch to the bottom of the swing. Looking down turns the pull forward and waits for the drop.
 - **No free energy.** The camera only changes what the hooks and the winch do. Without a hook, looking up and down changes nothing; the tests compare the paths bit by bit.
 
-It raises some settings of the preset while it is on (at least 2.3 times gravity of reel power, for example), because a player who cannot time the reel needs a winch that climbs.
+It raises some settings of the preset while it is on (at least 1.2 times gravity of reel power, for example, and up to 2.1 times when nearly still), because a player who cannot time the reel needs a winch that climbs. The floor used to be 2.3 times, which made automatic Heavy as fast as Flow.
 
 ## Gas and the camera
 
@@ -61,5 +74,7 @@ Everything runs in steps of at most 1/240 s. The tests fly the same input at 30,
 ## Animation and effects
 
 The size of the body's swing comes from the flight: height gained under a pulling cable makes it bigger, with the legs driving through the bottom and a stretched body on the way up, and height given up makes it small and tucked. The camera adds a small, smoothed hint, so glancing around does not move the body.
+
+The cables are tied to the belt, so that is where the pull shows: the hips go first, the torso leans into the line, and the legs hang behind. It follows the load of the reel, so it is strongest at the bite and gone between hooks. The arms aim while a hook flies and then only rest near the line; arms held out along it looked as if they did the carrying.
 
 `anim/` and the sandbox effects read the state as `const`. The sandbox test flies the same 15 s with everything on and everything off and requires the exact same end point.
