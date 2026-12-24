@@ -1078,16 +1078,30 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     };
     float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.0f : 14.0f;
     std::snprintf(buf, sizeof(buf), "MANEUVER GEAR  %s", mg_preset_name(gear.preset));
-    centered(buf, y, IM_COL32(255, 214, 137, 255));
+    if (!gear.auto_hooks) {
+        centered(buf, y, IM_COL32(255, 214, 137, 255));
+    } else { // Always shown while it is on, right of the title
+        const char* tag = "AUTO HOOKS ON";
+        const ImVec2 size = ImGui::CalcTextSize(tag);
+        const float  title = ImGui::CalcTextSize(buf).x, x = cx + (title + 14.0f - size.x) * 0.5f;
+        dl->AddText(ImVec2(x - 14.0f - title, y), IM_COL32(255, 214, 137, 255), buf);
+        dl->AddRectFilled(ImVec2(x - 6.0f, y - 2.0f), ImVec2(x + size.x + 6.0f, y + size.y + 2.0f), IM_COL32(28, 120, 92, 235), 4.0f);
+        dl->AddText(ImVec2(x, y), IM_COL32_WHITE, tag);
+    }
     if (app.touch_controls_enabled && gear.caught < 4) {
-        centered(gear.touch_easy ? "Tap a hook to hold on, tap again to let go. Drag to look, hold Gas to boost."
+        centered(gear.auto_hooks ? "Steer and tap Jump: the hooks do the rest. Look up to climb, hold Gas to boost."
+                 : gear.touch_easy ? "Tap a hook to hold on, tap again to let go. Drag to look, hold Gas to boost."
                                  : "Hold a hook, hold Jump to reel, hold Gas to boost.",
                  y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
     }
     if (app.hud_expanded && !app.touch_controls_enabled) {
-        centered("LMB / Q left hook  |  RMB / E right hook  |  Space reel, jump  |  Shift gas  |  WASD steer  |  Ctrl / C let cable out, dive, slide  |  V view  |  R restart  |  M exit",
+        centered(gear.auto_hooks
+                     ? "WASD steer  |  Space jump, also off a cable  |  Shift gas  |  Look up or down for height  |  Ctrl / C let go, dive, slide  |  G auto off  |  V view  |  R restart  |  M exit"
+                     : "LMB / Q left hook  |  RMB / E right hook  |  F or middle mouse both  |  Space reel, jump  |  Shift gas  |  WASD steer  |  Ctrl / C let cable out, dive, slide  |  G auto  |  V view  |  R restart  |  M exit",
                  y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
-        centered("Pad: LT / RT hooks  |  RB or A reel  |  LB or X gas  |  B let cable out  |  D-pad Up exit", y + 2.0f * lh + 6.0f, IM_COL32(170, 190, 212, 225));
+        centered(gear.auto_hooks ? "Pad: A jump  |  LB or X gas  |  B let go, dive  |  D-pad Right auto off  |  D-pad Up exit"
+                                 : "Pad: LT / RT hooks  |  Y both  |  RB or A reel  |  LB or X gas  |  B let cable out  |  D-pad Right auto  |  D-pad Up exit",
+                 y + 2.0f * lh + 6.0f, IM_COL32(170, 190, 212, 225));
     }
 
     // One bracket per hook around the crosshair: dim = nothing in reach, outline = can hook, thick = hooked
@@ -4323,7 +4337,15 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 if (ImGui::Button("Restart (R)##gear")) app.reset_player();
             }
-            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side. Hold Space (RB) to reel in, Shift (LB) for gas. Let go to fly on with the speed you have.");
+            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, F or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. Let go to fly on with the speed you have.");
+            ImGui::Checkbox("Automatic hooks (G, D-pad Right)##gear", &gear.auto_hooks);
+            ImGui::SameLine();
+            draw_help_marker("The hooks fire, reel and let go by themselves, with any preset. You steer, jump and use gas. Jump while moving to start; let go of the stick to stop.");
+            if (gear.auto_hooks) {
+                ImGui::SliderFloat("Camera steers height##gear", &gear.auto_look, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SameLine();
+                draw_help_marker("Look up to climb and down to come lower. Small looks change nothing. 0 is off.");
+            }
             if (ImGui::BeginCombo("Preset##gear", mg_preset_name(gear.preset))) {
                 for (int i = 0; i < MG_PRESET_COUNT; ++i) {
                     const auto id = static_cast<mg_preset_id_t>(i);
@@ -4372,6 +4394,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 auto tp_zone = [&](const TeleportPoint& tp) {
                     if (!app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
                     if (app.rope.active) app.toggle_rope_mode();
+                    if (app.gear.active) app.toggle_gear_mode();
                     if (app.pogo.active) app.toggle_pogo_mode();
                     if (app.fpv_mode) app.toggle_fpv_mode();
                     app.last_teleport = TeleportId::ApexPlayground;

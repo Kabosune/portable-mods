@@ -17,7 +17,8 @@ namespace sb {
 //   - Contextual Dash button (enabled only when Dash is enabled & ready, or in Edit Mode).
 //   - Contextual Grapple button (enabled only while the movement has a grapple and it is switched on).
 //   - Rope Swing: a layout of its own (build_rope_layout), with its own slots for Swing, Jump and View.
-//   - Maneuver Gear: a layout of its own (build_gear_layout) with a hook beside each thumb.
+//   - Maneuver Gear: a layout of its own (build_gear_layout) with a hook beside each thumb;
+//     automatic hooks take the hook buttons away.
 //   - Release-to-Fire for Shotgun / Sniper (user-configurable, default ON).
 //   - Stable per-control layout override slots persisted via SandboxSettings.
 //   - Every control (and top utility pills) respects a 48dp minimum touch target.
@@ -39,6 +40,8 @@ const char* touch_fps_preset_name(TouchFpsPreset p);
 constexpr tc_action_t kTouchActionDash   = TC_ACTION_CUSTOM1;
 constexpr tc_action_t kTouchActionFpvCam = TC_ACTION_CUSTOM2;
 constexpr tc_action_t kTouchActionGrapple = TC_ACTION_USE;
+constexpr tc_action_t kTouchActionHookBoth = TC_ACTION_RELOAD;     // Maneuver Gear only
+constexpr tc_action_t kTouchActionGearAuto = TC_ACTION_AIM_TOGGLE; // Maneuver Gear only
 
 // Stable per-control slots for custom touch layout persistence & editing.
 enum class TouchControlSlot : int {
@@ -66,6 +69,8 @@ enum class TouchControlSlot : int {
     HookRight,     // Maneuver Gear: right hook
     Gas,           // Maneuver Gear: gas
     GearJump,      // Maneuver Gear: jump
+    HookBoth,      // Maneuver Gear: both hooks with one thumb
+    GearAuto,      // Maneuver Gear: automatic hooks on / off pill
     Count
 };
 constexpr int kTouchControlSlotCount = static_cast<int>(TouchControlSlot::Count);
@@ -144,6 +149,7 @@ struct TouchFrameOutput {
     bool ads_held    = false;
     bool gyro_held   = false;
     bool grapple_held = false;
+    bool hooks_both_held = false; // Maneuver Gear
 
     // One-frame rising edges
     bool jump_pressed        = false;
@@ -151,6 +157,7 @@ struct TouchFrameOutput {
     bool dash_pressed        = false;
     bool grapple_pressed     = false;
     bool view_pressed        = false; // Rope Swing, Maneuver Gear: first / third person
+    bool gear_auto_pressed   = false; // Maneuver Gear: automatic hooks on / off
     bool fire_pressed        = false;
     bool ads_pressed         = false;
     bool gyro_pressed        = false;
@@ -187,7 +194,7 @@ public:
     void set_pogo_mode(bool active, bool fpv_available, bool crown=false);
     void set_fpv_mode(bool fpv_mode);
     void set_rope_mode(bool active);            // Rope Swing layout; a change releases every finger
-    void set_gear_mode(bool active, bool left_on, bool right_on); // Maneuver Gear layout; on: that hook is out
+    void set_gear_mode(bool active, bool left_on, bool right_on, bool automatic = false); // Maneuver Gear layout; on: that hook is out
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
     void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
     void set_layout_edit_mode(bool edit_mode);  // Interactive Touch Layout Editor mode
@@ -311,6 +318,7 @@ private:
     bool rope_mode_ = false;
     bool gear_mode_ = false;
     bool hook_on_[2] = {false, false};
+    bool gear_auto_ = false;
     bool fpv_available_ = false;
     bool fpv_mode_               = false;
     bool ui_open_                = false;

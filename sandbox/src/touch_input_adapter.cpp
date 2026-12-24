@@ -72,6 +72,8 @@ const char* touch_control_slot_name(TouchControlSlot slot) {
     case TouchControlSlot::HookRight:  return "Right Hook";
     case TouchControlSlot::Gas:        return "Gas";
     case TouchControlSlot::GearJump:   return "Jump (Gear)";
+    case TouchControlSlot::HookBoth:   return "Both Hooks";
+    case TouchControlSlot::GearAuto:   return "Auto Hooks Pill";
     default:                           return "Control";
     }
 }
@@ -102,6 +104,8 @@ const char* touch_control_slot_key(TouchControlSlot slot) {
     case TouchControlSlot::HookRight:  return "hook_right";
     case TouchControlSlot::Gas:        return "gas";
     case TouchControlSlot::GearJump:   return "gear_jump";
+    case TouchControlSlot::HookBoth:   return "hook_both";
+    case TouchControlSlot::GearAuto:   return "gear_auto";
     default:                           return "";
     }
 }
@@ -248,7 +252,12 @@ void TouchInputAdapter::add_mode_pills(tc_layout_t& l) const {
         {kTouchActionFpvCam,    0.553f, 0.62f, "View"},
         {TC_ACTION_MENU,        0.660f, 0.86f, (ui_open_ || overlay_open_) ? "Close" : "Menu"},
     };
-    for (const auto& p : pills) add_rrect(l, p.action, portrait ? p.tall : p.wide, pill_y, 0.060f, 0.032f, p.label);
+    int i = 0;
+    for (const auto& p : pills) { // Maneuver Gear has a fifth
+        add_rrect(l, p.action, portrait ? (gear_mode_ ? 0.10f + 0.20f * static_cast<float>(i) : p.tall) : p.wide, pill_y, 0.060f, 0.032f, p.label);
+        ++i;
+    }
+    if (gear_mode_) add_rrect(l, kTouchActionGearAuto, portrait ? 0.90f : 0.767f, pill_y, 0.060f, 0.032f, gear_auto_ ? "Auto ON" : "Auto");
 }
 
 // Maneuver Gear. The same placing rules as Rope Swing: a hook beside each thumb, gas next to the right one.
@@ -268,7 +277,6 @@ void TouchInputAdapter::build_gear_layout(tc_layout_t& l) const {
 
     const float hook_r  = std::max(0.125f * fit, need_r);
     const float gas_r   = std::max(0.105f * fit, need_r);
-    const float jump_r  = std::max(0.075f * fit, need_r);
     const float stick_r = 0.150f * fit;
     // Mirrored with the rest of the layout, the hooks still belong to the side they are on
     const tc_action_t near_stick = left_handed_ ? TC_ACTION_ALT_FIRE : TC_ACTION_FIRE;
@@ -286,7 +294,13 @@ void TouchInputAdapter::build_gear_layout(tc_layout_t& l) const {
     const float side   = std::sqrt(std::max(0.0f, reach * reach - drop * drop));
     add_circle(l, near_look, hook_x / W, hook_y / H, hook_r, hook_label(near_look));
     add_circle(l, TC_ACTION_SPRINT, (hook_x - side) / W, (hook_y + drop) / H, gas_r, "Gas");
-    add_circle(l, TC_ACTION_JUMP, (W - in_r - edge - jump_r * k) / W, (hook_y - (hook_r + jump_r) * k - gap) / H, jump_r, "Jump");
+    float jump_r = std::max(0.075f * fit, need_r);
+    // Large controls on a small screen: smaller, so that it stays below the pills
+    const float pill_r = std::max(0.032f, need_r) * k, pill_low = std::max(0.052f, pill_r) + pill_r + 0.01f;
+    if (!portrait) jump_r = std::max(need_r, std::min(jump_r, 0.5f * ((hook_y - hook_r * k - gap) - pill_low) / k));
+    const float jump_x = W - in_r - edge - jump_r * k, jump_y = hook_y - (hook_r + jump_r) * k - gap;
+    if (gear_auto_) add_circle(l, TC_ACTION_JUMP, hook_x / W, hook_y / H, hook_r, "Jump"); // The hook buttons are gone
+    else            add_circle(l, TC_ACTION_JUMP, jump_x / W, jump_y / H, jump_r, "Jump");
 
     tc_stick_cfg_t& s = l.sticks[0];
     tc_stick_cfg_defaults(&s);
@@ -304,7 +318,32 @@ void TouchInputAdapter::build_gear_layout(tc_layout_t& l) const {
     const float rise  = portrait ? up : std::min(up * 0.80f, stick_y - pills);
     const float along = std::sqrt(std::max(0.0f, up * up - rise * rise));
     add_circle(l, near_stick, (stick_x + along) / W, (stick_y - rise) / H, hook_r, hook_label(near_stick));
-    for (int i = 0; i < 4; ++i) l.buttons[i].drag_look = 1;
+
+    // Both hooks at once: up and inward of the right hook, where the same thumb reaches it. Large controls push it further round
+    const float want_r = 0.095f * fit;
+    float both_x = hook_x, both_y = hook_y - 2.0f * reach, both_r = std::max(want_r, need_r);
+    const float top = (portrait ? safe_[2] * H + 0.21f : 0.052f) + std::max(0.032f, need_r) * k + 0.015f;
+    bool placed = false;
+    for (float far = 1.0f; far < 2.3f && !placed; far += 0.1f) {
+        for (float size = 1.0f; size > 0.55f && !placed; size -= 0.15f) {
+            for (float turn = 0.20f; turn < 1.5f && !placed; turn += 0.06f) {
+                const float r = std::max(want_r * size, need_r), d = ((hook_r + r) * k + gap) * far;
+                const float x = hook_x - d * std::cos(turn), y = hook_y - d * std::sin(turn);
+                auto clear = [&](float ox, float oy, float other) { return std::hypot(x - ox, y - oy) > (r + other) * k + 0.6f * gap; };
+                if (y - r * k < top || x - r * k < in_l + edge) continue;
+                if (!clear(jump_x, jump_y, jump_r) || !clear(hook_x - side, hook_y + drop, gas_r)) continue;
+                if (!clear(stick_x + along, stick_y - rise, hook_r) || !clear(stick_x, stick_y, stick_r)) continue;
+                both_x = x;
+                both_y = y;
+                both_r = r;
+                placed = true;
+            }
+        }
+    }
+    const bool both_out = hook_on_[0] && hook_on_[1];
+    add_circle(l, kTouchActionHookBoth, both_x / W, both_y / H, both_r, both_out ? "Let go" : "Both");
+    for (int i = 0; i < 5; ++i) l.buttons[i].drag_look = 1;
+    if (gear_auto_) l.buttons[0].enabled = l.buttons[3].enabled = l.buttons[4].enabled = 0;
 
     // Anything that is not a control looks around
     l.look.enabled = 1;
@@ -433,7 +472,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             b.radius = std::max(b.radius, need_r);
         } else {
             b.radius = std::max(b.radius, need_r);
-            if (is_top_bar_action(b.action) || (rope && b.action == kTouchActionFpvCam)) {
+            if (is_top_bar_action(b.action) || (rope && (b.action == kTouchActionFpvCam || b.action == kTouchActionGearAuto))) {
                 // Compact top pills capped so the 4-pill bar (0.106 spacing) never overlaps even at 48dp floor
                 const float cap = std::max(b.radius, 0.047f * sx / std::max(0.1f, scale_));
                 b.half_w = std::clamp(std::max(b.half_w, b.radius * 1.25f), b.radius, cap);
@@ -463,6 +502,8 @@ TouchControlSlot TouchInputAdapter::button_slot_for_index(int index) const {
         if (b.action == TC_ACTION_ALT_FIRE) return TouchControlSlot::HookRight;
         if (b.action == TC_ACTION_SPRINT) return TouchControlSlot::Gas;
         if (b.action == TC_ACTION_JUMP) return TouchControlSlot::GearJump;
+        if (b.action == kTouchActionHookBoth) return TouchControlSlot::HookBoth;
+        if (b.action == kTouchActionGearAuto) return TouchControlSlot::GearAuto;
         if (b.action == kTouchActionFpvCam) return TouchControlSlot::View;
     }
     switch (b.action) {
@@ -591,9 +632,11 @@ void TouchInputAdapter::set_rope_mode(bool active) {
     }
 }
 
-void TouchInputAdapter::set_gear_mode(bool active, bool left_on, bool right_on) {
+void TouchInputAdapter::set_gear_mode(bool active, bool left_on, bool right_on, bool automatic) {
     const bool changed = gear_mode_ != active;
-    if (!changed && hook_on_[0] == left_on && hook_on_[1] == right_on) return;
+    if (automatic) left_on = right_on = false; // No buttons to label
+    if (!changed && hook_on_[0] == left_on && hook_on_[1] == right_on && gear_auto_ == automatic) return;
+    gear_auto_  = automatic;
     gear_mode_  = active;
     hook_on_[0] = left_on;
     hook_on_[1] = right_on;
@@ -999,6 +1042,8 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
         }
         out.weapon_prev_pressed = o->just_pressed[TC_ACTION_WEAPON_PREV] != 0;
         out.view_pressed        = (rope_mode_ || gear_mode_) && o->just_pressed[kTouchActionFpvCam] != 0;
+        out.hooks_both_held     = gear_mode_ && o->held[kTouchActionHookBoth] != 0;
+        out.gear_auto_pressed   = gear_mode_ && o->just_pressed[kTouchActionGearAuto] != 0;
     } else {
         out.fpv_throttle = o->stick[0].y;
         out.fpv_yaw      = o->stick[0].x;

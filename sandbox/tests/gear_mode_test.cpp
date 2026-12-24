@@ -142,6 +142,20 @@ void test_controls(SandboxApp& app) {
     frames(app, in, 45);
     CHECK(app.gear.state.gas < app.gear.params.gas_tank - 0.5f && app.gear.state.speed > 20.0f, "LB burns gas (%.0f m/s, %.1f s left)",
           app.gear.state.speed, app.gear.state.gas);
+    // One button for both, mixed with a single hook
+    app.reset_player();
+    in = none;
+    in.gp_north = true;
+    frames(app, in, 20);
+    CHECK(hooked(app, 0) && hooked(app, 1), "Y fires both hooks");
+    in.left_trigger = 1.0f;
+    in.ads_held = true;
+    frames(app, in, 5);
+    in.gp_north = false;
+    frames(app, in, 2);
+    CHECK(app.gear.state.hook[0].phase != MG_HOOK_READY && app.gear.state.hook[1].phase == MG_HOOK_READY, "letting go of Y keeps the hook LT holds");
+    frames(app, none, 2);
+    CHECK(app.gear.state.hook[0].phase == MG_HOOK_READY, "and nothing stays stuck");
     CHECK(app.aim_stats.shots_fired == 0, "no shots fired");
 
     app.ui_open = true;
@@ -168,6 +182,69 @@ void test_controls(SandboxApp& app) {
         CHECK(h.aim_valid && off < 5.0f, "without aim help the hook lands where the crosshair points (%.1f deg off)", off);
     }
     app.gear.set_preset(MG_PRESET_FLOW);
+    app.toggle_gear_mode();
+}
+
+// Automatic hooks: stick, jump and gas only
+void test_auto(SandboxApp& app) {
+    const InputFrame none{};
+    if (!app.gear.active) app.toggle_gear_mode();
+    CHECK(!app.gear.auto_hooks, "automatic hooks are off by default");
+    app.gear.toggle_auto();
+    for (int p = 0; p < MG_PRESET_CUSTOM; ++p) {
+        app.gear.set_preset(static_cast<mg_preset_id_t>(p));
+        app.reset_player();
+        app.gear.caught = 0;
+        InputFrame in{};
+        in.fire_held = in.ads_held = in.gp_north = true; // The hook buttons do nothing now
+        frames(app, in, 60);
+        CHECK(app.gear.caught == 0 && app.gear.on_floor, "%s automatic: standing still stays still", mg_preset_name(app.gear.preset));
+        in = none;
+        in.move_forward = 1.0f;
+        frames(app, in, 20);
+        in.jump_held = in.jump_pressed = true;
+        frames(app, in, 1);
+        in.jump_held = in.jump_pressed = false;
+        float sum = 0.0f;
+        for (int i = 0; i < 480; ++i) {
+            frames(app, in, 1);
+            sum += app.gear.state.speed / 480.0f;
+        }
+        CHECK(app.gear.caught > 5 && sum > 0.5f * app.gear.params.top_speed, "%s automatic: a jump starts the flight (%.0f m/s, %d hooks)", mg_preset_name(app.gear.preset),
+              sum, app.gear.caught);
+        frames(app, none, 30);
+        const int caught = app.gear.caught;
+        frames(app, none, 60);
+        CHECK(app.gear.caught == caught && !app.gear.state.hook[0].wants && !app.gear.state.hook[1].wants, "%s automatic: no direction, no hooks", mg_preset_name(app.gear.preset));
+    }
+    // The course again, flown by the test pilot with only stick, jump and gas
+    for (float pitch : {-0.6f, 0.0f, 0.6f}) {
+        static const float course[8][2] = {{0, 200}, {-90, 270}, {-196, 180}, {-196, -160}, {-90, -270}, {90, -270}, {190, -120}, {60, 0}};
+        static float height[2];
+        app.gear.set_preset(MG_PRESET_FLOW);
+        app.reset_player();
+        int goal = 0;
+        float z = 0.0f, speed = 0.0f, slow = 0.0f;
+        for (int i = 0; i < 2400; ++i) {
+            const float dx = kGearTown.x + course[goal][0] - app.gear.feet.x, dy = kGearTown.y + course[goal][1] - app.gear.feet.y;
+            if (std::hypot(dx, dy) < 45.0f) goal = (goal + 1) % 8;
+            app.cam_yaw_rad += std::remainder(std::atan2(-dx, dy) - app.cam_yaw_rad, 2.0f * kPi) * 0.07f;
+            app.cam_pitch_rad = pitch;
+            InputFrame in{};
+            in.move_forward = 1.0f;
+            in.jump_held = in.jump_pressed = app.gear.on_floor && app.gear.state.phase == MG_GROUND;
+            frames(app, in, 1);
+            z += app.gear.feet.z / 2400.0f;
+            speed += app.gear.state.speed / 2400.0f;
+            slow += (i > 120 && app.gear.state.speed < 12.0f) / 2400.0f;
+        }
+        CHECK(speed > 35.0f && slow < 0.08f, "automatic course looking %+.0f degrees: %.0f m high, %.1f m/s, slow %.0f%%", pitch * kRadToDeg, z, speed, 100.0f * slow);
+        if (pitch < 0.0f) height[0] = z;
+        else if (pitch == 0.0f) height[1] = z;
+        else CHECK(height[0] < height[1] - 5.0f && z > height[1] + 5.0f, "looking down, level and up fly at %.0f, %.0f and %.0f m", height[0], height[1], z);
+    }
+    app.cam_pitch_rad = 0.0f;
+    app.gear.toggle_auto();
     app.toggle_gear_mode();
 }
 
@@ -247,6 +324,8 @@ void test_settings(SandboxApp& app) {
     const mg_params_t want = app.gear.params;
     app.gear.show_markers = false;
     app.gear.touch_easy = false;
+    app.gear.auto_hooks = true;
+    app.gear.auto_look = 0.35f;
     app.gear.style = GA_STYLE_CALM;
     app.gear.fx.show_smoke = false;
     app.gear.fx.wind_lines = 0.25f;
@@ -255,11 +334,17 @@ void test_settings(SandboxApp& app) {
     CHECK(app.save_settings(), "settings save");
     app.gear.set_preset(MG_PRESET_STORM);
     app.gear.show_markers = app.gear.touch_easy = true;
+    CHECK(app.gear.auto_hooks, "a preset leaves automatic hooks alone");
+    app.gear.auto_hooks = false;
+    app.gear.auto_look = 1.0f;
     app.gear.style = GA_STYLE_FULL;
     app.gear.fx.show_smoke = true;
     app.gear.fx.wind_lines = 0.5f;
     app.gear.fx.sound.set_volume(0.5f);
     CHECK(app.load_settings(false), "settings load");
+    CHECK(app.gear.auto_hooks && std::fabs(app.gear.auto_look - 0.35f) < 0.001f, "automatic hooks and the camera strength survive a restart");
+    app.gear.auto_hooks = false;
+    app.gear.auto_look = MG_AUTO_LOOK;
     CHECK(app.gear.style == GA_STYLE_CALM && !app.gear.fx.show_smoke && near({app.gear.fx.wind_lines, app.gear.fx.sound.volume(), 0.0f}, {0.25f, 0.75f, 0.0f}, 0.01f), "so do the looks");
     app.gear.style = GA_STYLE_FULL;
     app.gear.fx.show_smoke = true;
@@ -275,43 +360,49 @@ void test_settings(SandboxApp& app) {
 // Every pair of buttons, and the resting stick, must stay apart and on screen.
 void test_touch_layout() {
     const float screens[][2] = {{844, 390}, {390, 844}, {667, 375}, {375, 667}, {915, 412}, {412, 915}, {1024, 768}, {768, 1024}};
-    int bad = 0, layouts = 0, wrong_side = 0;
+    int bad = 0, layouts = 0, wrong_side = 0, wrong_set = 0;
     float smallest = 1e9f;
-    for (const auto& wh : screens) for (float scale : {0.7f, 1.0f, 1.25f, 1.5f}) for (int left = 0; left < 2; ++left) for (int notch = 0; notch < 2; ++notch) {
+    for (const auto& wh : screens) for (float scale : {0.7f, 1.0f, 1.25f, 1.5f}) for (int left = 0; left < 2; ++left) for (int notch = 0; notch < 2; ++notch) for (int automatic = 0; automatic < 2; ++automatic) {
         TouchInputAdapter t;
         const bool wide = wh[0] > wh[1];
         t.set_viewport(wh[0], wh[1]);
         t.set_controls_scale(scale);
         t.set_left_handed(left != 0);
         if (notch) wide ? t.set_safe_area(47.0f / wh[0], 47.0f / wh[0], 0, 21.0f / wh[1]) : t.set_safe_area(0, 0, 47.0f / wh[1], 34.0f / wh[1]);
-        t.set_gear_mode(true, false, false);
+        t.set_gear_mode(true, false, false, automatic != 0);
         tc_draw_list_t list{};
         t.build_draw_list(&list);
         ++layouts;
         float lx = 0, rx = 0, y = 0;
-        t.slot_screen_center(TouchControlSlot::HookLeft, lx, y);
-        t.slot_screen_center(TouchControlSlot::HookRight, rx, y);
-        wrong_side += lx >= rx;
+        const bool l = t.slot_screen_center(TouchControlSlot::HookLeft, lx, y), rr = t.slot_screen_center(TouchControlSlot::HookRight, rx, y);
+        const bool b = t.slot_screen_center(TouchControlSlot::HookBoth, y, y);
+        const bool rest = t.slot_screen_center(TouchControlSlot::GearJump, y, y) && t.slot_screen_center(TouchControlSlot::Gas, y, y) &&
+                          t.slot_screen_center(TouchControlSlot::GearAuto, y, y) && t.slot_screen_center(TouchControlSlot::MoveStick, y, y);
+        wrong_set += !rest || l != !automatic || rr != !automatic || b != !automatic;
+        wrong_side += l && lx >= rx;
         for (int i = 0; i < list.count; ++i) {
             const tc_draw_item_t& a = list.items[i];
             if (a.kind != TC_DRAW_BUTTON && a.kind != TC_DRAW_STICK_BASE) continue;
             if (a.kind == TC_DRAW_BUTTON) smallest = std::min(smallest, 2.0f * std::min(a.prx, a.pry));
+            const char* other = "the edge";
             bool ok = a.px - a.prx > -0.5f && a.px + a.prx < wh[0] + 0.5f && a.py - a.pry > -0.5f && a.py + a.pry < wh[1] + 0.5f;
-            for (int j = 0; j < i; ++j) {
+            for (int j = 0; ok && j < i; ++j) {
                 const tc_draw_item_t& b = list.items[j];
                 if (b.kind != TC_DRAW_BUTTON && b.kind != TC_DRAW_STICK_BASE) continue;
                 const float dx = std::fabs(a.px - b.px), dy = std::fabs(a.py - b.py);
                 const bool round = a.shape == TC_SHAPE_CIRCLE && b.shape == TC_SHAPE_CIRCLE;
                 ok = ok && (round ? std::hypot(dx, dy) > a.prx + b.prx : (dx > a.prx + b.prx - 0.5f || dy > a.pry + b.pry - 0.5f));
+                if (!ok) other = b.label[0] ? b.label : "stick";
             }
             if (!ok) {
                 ++bad;
-                std::printf("  %.0fx%.0f size %.2f left %d notch %d: %s at %.0f,%.0f\n", wh[0], wh[1], scale, left, notch, a.label, a.px, a.py);
+                std::printf("  %.0fx%.0f size %.2f left %d notch %d: auto %d, %s at %.0f,%.0f on %s\n", wh[0], wh[1], scale, left, notch, automatic, a.label, a.px, a.py, other);
             }
         }
     }
     CHECK(bad == 0, "%d touch layouts: nothing overlaps or leaves the screen", layouts);
     CHECK(wrong_side == 0, "the left hook is always on the left");
+    CHECK(wrong_set == 0, "automatic hooks take the three hook buttons away and leave the rest");
     CHECK(smallest >= 47.9f, "smallest button is %.0f dp", smallest);
 }
 
@@ -361,6 +452,31 @@ void test_touch(SandboxApp& app) {
     lift(6);
     frames(app, none, 2);
     CHECK(held && !app.gear.state.hook[0].wants, "a long press lets go with the thumb");
+    app.reset_player();
+    frames(app, none, 8);
+    CHECK(tap(TouchControlSlot::HookBoth, 8), "there is a button for both");
+    frames(app, none, 15);
+    CHECK(app.gear.state.hook[0].wants && app.gear.state.hook[1].wants, "one tap sends both out");
+    tap(TouchControlSlot::HookBoth, 8);
+    CHECK(!app.gear.state.hook[0].wants && !app.gear.state.hook[1].wants, "the next takes both in");
+    put(TouchControlSlot::HookBoth, 8);
+    frames(app, none, 40);
+    const bool two = app.gear.state.hook[0].wants && app.gear.state.hook[1].wants;
+    lift(8);
+    frames(app, none, 2);
+    CHECK(two && !app.gear.state.hook[0].wants && !app.gear.state.hook[1].wants, "a long press on it lets both go with the thumb");
+    app.reset_player();
+    app.touch.on_finger_down(9, 0.15f, 0.75f); // Steering goes on through the switch
+    app.touch.on_finger_motion(9, 0.15f, 0.45f);
+    tap(TouchControlSlot::GearAuto, 8);
+    CHECK(app.gear.auto_hooks && !app.touch.slot_screen_center(TouchControlSlot::HookRight, x, y), "Auto switches automatic hooks on and the hook buttons go");
+    tap(TouchControlSlot::GearJump, 8);
+    app.gear.caught = 0;
+    frames(app, none, 180);
+    CHECK(app.gear.caught > 2 && app.gear.state.speed > 20.0f, "stick and one tap on Jump fly (%.0f m/s, %d hooks)", app.gear.state.speed, app.gear.caught);
+    lift(9);
+    tap(TouchControlSlot::GearAuto, 8);
+    CHECK(!app.gear.auto_hooks && app.touch.slot_screen_center(TouchControlSlot::HookRight, x, y), "and back");
     const bool first = app.gear.first_person;
     tap(TouchControlSlot::View, 7);
     CHECK(app.gear.first_person != first, "View switches the camera");
@@ -399,6 +515,7 @@ int main() {
     test_touch_layout();
     test_flying(app);
     test_controls(app);
+    test_auto(app);
     test_touch(app);
     test_isolation(app);
     test_looks(app);

@@ -1087,6 +1087,8 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gear_params     = gear.params;
     s.gear_markers    = gear.show_markers;
     s.gear_touch_easy = gear.touch_easy;
+    s.gear_auto       = gear.auto_hooks;
+    s.gear_auto_look  = gear.auto_look;
     s.gear_anim       = static_cast<int>(gear.style);
     s.gear_fx_camera  = gear.fx.camera_strength;
     s.gear_fx_wind    = gear.fx.wind_lines;
@@ -1333,6 +1335,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gear.params       = s.gear_params;
     gear.show_markers = s.gear_markers;
     gear.touch_easy   = s.gear_touch_easy;
+    gear.auto_hooks   = s.gear_auto;
+    gear.auto_look    = s.gear_auto_look;
     gear.style              = static_cast<ga_style_t>(std::clamp(s.gear_anim, 0, 2));
     gear.fx.camera_strength = s.gear_fx_camera;
     gear.fx.wind_lines      = s.gear_fx_wind;
@@ -3112,7 +3116,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     }
     touch.set_pogo_mode(pogo.active, fpv.is_ready(),pogo.tower.active && pogo.tower.hard);
     touch.set_rope_mode(rope.active);
-    touch.set_gear_mode(gear.active, gear.state.hook[0].wants != 0, gear.state.hook[1].wants != 0);
+    touch.set_gear_mode(gear.active, gear.state.hook[0].wants != 0, gear.state.hook[1].wants != 0, gear.auto_hooks);
     touch.set_fpv_mode(fpv_mode);
     touch.set_layout_edit_mode(touch_editor.active);
     touch.set_ui_open(ui_open || adv_report_open || adv_trends_open || duel_summary_open);
@@ -3167,7 +3171,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             else if (fpv_mode || (pogo.active && fpv.is_ready())) toggle_fpv_mode();
             else toggle_pogo_mode();
             touch.set_rope_mode(rope.active);
-            touch.set_gear_mode(gear.active, false, false);
+            touch.set_gear_mode(gear.active, false, false, gear.auto_hooks);
             touch.set_pogo_mode(pogo.active, fpv.is_ready());
             touch.set_fpv_mode(fpv_mode);
             touch_out = {}; // Discard actions from the old layout.
@@ -3188,6 +3192,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         }
         if (touch_out.view_pressed && rope.active) rope.first_person = !rope.first_person;
         if (touch_out.view_pressed && gear.active) gear.first_person = !gear.first_person;
+        if (touch_out.gear_auto_pressed && gear.active) gear.toggle_auto();
         if (touch_out.fpv_cam_pressed && fpv_mode) {
             const int next_v = (static_cast<int>(fpv_cam_view) + 1) % 3;
             fpv_cam_view = static_cast<FpvCamView>(next_v);
@@ -3406,6 +3411,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         if (!pogo.active && !rope.active && !gear.active && !fpv_mode && r_now && !prev_gp_dpad_right) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
         }
+        if (gear.active && !modal_ui_open && r_now && !prev_gp_dpad_right) gear.toggle_auto();
         if (!pogo.active && !rope.active && !gear.active && !fpv_mode && l_now && !prev_gp_dpad_left) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
         }
@@ -3522,6 +3528,8 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             gin.hook[0] = in.left_trigger > 0.35f;
             gin.hook[1] = in.right_trigger > 0.45f;
         }
+        gin.both         = key(SDL_SCANCODE_F) || in.gp_north || (allow_touch_gameplay && touch_out.hooks_both_held) ||
+                           (routing.allow_kbm && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MMASK) != 0);
         gin.reel_held    = in.jump_held || in.gp_rb;
         gin.gas_held     = key(SDL_SCANCODE_LSHIFT) || in.gp_lb || in.gp_west || (allow_touch_gameplay && touch_out.sprint_held);
         gin.jump_pressed = in.jump_pressed;

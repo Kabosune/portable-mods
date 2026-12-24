@@ -26,6 +26,7 @@ struct GearFrameInput {
     float move_x       = 0.0f; // right +
     float move_y       = 0.0f; // forward +
     bool  hook[2]      = {};   // left, right
+    bool  both         = false; // both hooks with one button
     bool  reel_held    = false;
     bool  gas_held     = false;
     bool  jump_pressed = false;
@@ -43,6 +44,8 @@ public:
     bool           touch_easy   = true;  // the touch help above
     bool           show_markers = true;  // where each hook would land
     bool           first_person = false;
+    bool           auto_hooks   = false; // hooks fire, reel and let go by themselves; not part of a preset
+    float          auto_look    = MG_AUTO_LOOK; // how much looking up and down steers its height
     bool           autopilot    = false; // --gear-bot: flies by itself for captures and tests
 
     ga_style_t     style        = GA_STYLE_FULL; // mods/maneuver-gear/anim; Off: a simple figure
@@ -68,6 +71,7 @@ public:
     GearMode() { set_preset(MG_PRESET_FLOW); ga_init(&anim, 0x6EA2u); }
 
     void set_preset(mg_preset_id_t p); // Custom keeps the current values
+    void toggle_auto();
     void enter(PhysicsWorld& phys);
     void respawn(PhysicsWorld& phys);
     // Advances one rendered frame and adds camera help to cam_yaw_rad.
@@ -76,7 +80,7 @@ public:
     void camera(Vec3 forward, float base_fovy, Vec3& eye, float& fovy) const;
 
 private:
-    bool  reel_was_ = false, gas_was_ = false, hook_was_[2] = {};
+    bool  reel_was_ = false, gas_was_ = false, both_was_ = false, hook_was_[2] = {};
     Vec3  wall_lost_{};         // Speed the character shape lost on a wall in the last step
     Vec3  trail_{};             // The camera follows a little behind changes of speed
     float view_speed_ = 0.0f;   // Smoothed, for camera distance and field of view

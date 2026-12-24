@@ -169,7 +169,8 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         const rs_setting_t* all = rs_settings(&n);
         for (int i = 0; i < n; ++i) oss << "rope_" << all[i].key << "=" << rs_setting_get(&s.rope_params, &all[i]) << "\n";
     }
-    oss << "gear_preset=" << s.gear_preset << "\ngear_markers=" << (s.gear_markers ? 1 : 0) << "\ngear_touch_easy=" << (s.gear_touch_easy ? 1 : 0) << "\n";
+    oss << "gear_preset=" << s.gear_preset << "\ngear_markers=" << (s.gear_markers ? 1 : 0) << "\ngear_touch_easy=" << (s.gear_touch_easy ? 1 : 0)
+        << "\ngear_auto=" << (s.gear_auto ? 1 : 0) << "\ngear_auto_look=" << s.gear_auto_look << "\n";
     oss << "gear_anim=" << s.gear_anim << "\ngear_fx_smoke=" << (s.gear_fx_smoke ? 1 : 0) << "\ngear_fx_camera=" << s.gear_fx_camera
         << "\ngear_fx_wind=" << s.gear_fx_wind << "\ngear_fx_volume=" << s.gear_fx_volume << "\n";
     {
@@ -499,6 +500,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "gear_preset")               { s.gear_preset = parse_int(val, s.gear_preset, 0, MG_PRESET_COUNT - 1); parsed_keys++; }
         else if (key == "gear_markers")              { s.gear_markers = parse_int(val, s.gear_markers, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_touch_easy")           { s.gear_touch_easy = parse_int(val, s.gear_touch_easy, 0, 1) != 0; parsed_keys++; }
+        else if (key == "gear_auto")                 { s.gear_auto = parse_int(val, s.gear_auto, 0, 1) != 0; parsed_keys++; }
+        else if (key == "gear_auto_look")            { s.gear_auto_look = parse_float(val, s.gear_auto_look, 0.0f, 1.0f); parsed_keys++; }
         else if (key == "gear_anim")                 { s.gear_anim = parse_int(val, s.gear_anim, 0, 2); parsed_keys++; }
         else if (key == "gear_fx_smoke")             { s.gear_fx_smoke = parse_int(val, s.gear_fx_smoke, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_fx_camera")            { s.gear_fx_camera = parse_float(val, s.gear_fx_camera, 0.0f, 1.0f); parsed_keys++; }
