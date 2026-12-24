@@ -105,7 +105,8 @@ Capture headless/automated visual verification screenshots:
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
 - `--parkour-seed <text>` / `--parkour-at <m>` — With `--mode parkour`: start a run on this seed at once / stand this far along it (captures)
-- `--mode fps|fpv|parkour|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown or Prism mode, or in Parkour. The browser build takes `?mode=parkour` (or `pogo`, `tower`, `crown`, `prism`)
+- `--parkour-style mixed|walls` — With `--mode parkour`: choose this course style
+- `--mode fps|fpv|parkour|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown or Prism mode, or in Parkour. The browser build takes `?mode=parkour` (or `pogo`, `tower`, `crown`, `prism`), and with parkour also `&style=walls`
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
 - `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo|parkour` — Select a specific Tuning Panel tab on startup
@@ -146,11 +147,11 @@ Titanfall 2 movement on generated courses over a void (`mods/parkour-gen`). Ente
 | Pause and menu | Esc / Tab | Start | Menu pill |
 | Grapple | Grapple key or LMB | Grapple button or RT | Grapple |
 
-The menu sets the course type (Grapple or Grapple-free), difficulty, Endless or a 600 m course with a finish, and a random or fixed seed (a number or a word). Grapple cooldown is half the original by default; original, unlimited and custom are there too, and a change counts from the next run. Bests are kept per course type, difficulty and Endless or Course. A cooldown faster than half has its own "custom grapple" bests.
+The menu sets the style (Mixed: a bit of everything; Walls: wall to wall, floors are the exception), the course type (with grapple or grapple-free), difficulty, Endless or a 600 m course with a finish, and a random or fixed seed (a number or a word). Grapple cooldown is half the original by default; original, unlimited and custom are there too, and a change counts from the next run. Bests are kept per style, course type, difficulty and Endless or Course. A cooldown faster than half has its own "custom grapple" bests.
 
 White floors, orange walls to run on, teal slides, yellow ledges to climb, pink grapple targets, green finish. The arcs around the aim dot are the grapple uses. The clock starts on your first move and stops in the menu.
 
-The mode always plays the Titanfall 2 preset and its own grapple setting. Your movement settings are put aside, never overwritten, and come back when you leave. Choices and bests are saved in `parkour.txt` next to the settings: Endless keeps the best distance per course type and difficulty, Course also the best time on each exact course (the last 100).
+The mode always plays the Titanfall 2 preset and its own grapple setting. Your movement settings are put aside, never overwritten, and come back when you leave. Choices and bests are saved in `parkour.txt` next to the settings: Endless keeps the best distance per style, course type and difficulty, Course also the best time on each exact course (the last 100).
 
 Code: `src/parkour_mode` (run, bests), `parkour_app.cpp` (input, stepping, settings), `parkour_view` (drawing), `parkour_ui` (menu, HUD). Tests: build `parkour_mode_test` and `parkour_play_test` (the generator's bot in the real sandbox: every run without mistakes must clear, and with mistakes each tier must cost it more; one to two minutes) and run `ctest -R parkour`.
 

@@ -27,6 +27,24 @@ if (pkg_finished(&course, feet)) { /* fixed length only */ }
 - `PKG_ANCHOR` pieces are grapple targets. They come before the landing they serve, whose `anchor_id` names them.
 - Call `pkg_rebase` when the player is more than `PKG_REBASE_M` from the origin and subtract the shift from everything else.
 
+## Course styles
+
+`PkgConfig.style`; the same seed is another course in each.
+
+**Mixed** (0, the default) is a bit of everything.
+
+**Walls** goes from wall to wall, and ground is the exception. Its phrases: a long run and a kick across, a wall that bends
+around the player or away, linked kicks with changing gaps, a wall that ends with the next one lower down on the same
+side, a double jump up to a high wall, a corridor, wide crossings with a double jump each, a slide between two walls, and a
+pad between two walls. More than half of all pieces are walls on every tier (a little under half with the grapple, whose landings are floors).
+
+- The game gives a new wall run, and the double jump back, on any wall that does not face like the last one. A wall that does
+  is only taken from lower down than the last one was left. So walls alternate sides, or the next one is at least 0.5 m lower.
+- `PKG_MOVE_WALL_ON` means: keep running, no jump. A bent wall is several pieces that share the corner the route bends at; they
+  are one run on one grip time. Each piece's leading edge is buried in the one before it, because an edge level with the
+  surface catches the player's capsule and costs a third of the speed.
+- Very easy and Easy have floors that reach back towards the wall, so a slow kick still lands.
+
 ## Course types
 
 **Grapple-free** has no targets and never needs the grapple.
@@ -41,7 +59,7 @@ where two can follow each other.
 
 Fill `PkgGrappleLimits` from the active grapple: `recharge_sec = power_cost / power_regen * cooldown_scale`,
 `recharge_delay = power_regen_delay_sec`. A slower recharge spaces the grapples out. A faster one, unlimited included,
-keeps the default course. To tell courses apart, use seed, difficulty, length, type and `pkg_layout_recharge()`.
+keeps the default course. To tell courses apart, use seed, difficulty, length, type, style and `pkg_layout_recharge()`.
 
 ## How courses are built
 
@@ -84,6 +102,13 @@ of 500 m, presses up to 120 ms off and aim up to 8° off (24 seeds on the easy t
 | --- | --- | --- | --- | --- |
 | Grapple-free | 506 m, all finish | 507 m, all | 336 m, 20 | 180 m, 4 |
 | Grapple | 496 m, 23 of 24 | 481 m, 22 | 365 m, 29 | 235 m, 12 |
+
+Walls, the same test in the real sandbox (48 seeds):
+
+| | Very easy | Easy | Medium | Hard |
+| --- | --- | --- | --- | --- |
+| Grapple-free | 478 m | 483 m | 302 m | 213 m |
+| Grapple | 500 m | 469 m | 357 m | 257 m |
 
 Without mistakes it clears every tested course, also when it never lets go of the hook early, and always has a charge. At
 every grapple landing of those runs it also looks for a way across without the hook and must find none.

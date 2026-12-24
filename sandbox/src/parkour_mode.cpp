@@ -31,7 +31,7 @@ float ParkourOptions::recharge() const {
 }
 
 bool ParkourOptions::same_run_settings(const ParkourOptions& o) const {
-    return difficulty == o.difficulty && course == o.course && grapple_free == o.grapple_free &&
+    return style == o.style && difficulty == o.difficulty && course == o.course && grapple_free == o.grapple_free &&
            (grapple_free || recharge() == o.recharge()) && fixed_seed == o.fixed_seed &&
            (!fixed_seed || seed_text == o.seed_text);
 }
@@ -97,6 +97,7 @@ PkgConfig ParkourMode::config(const ParkourOptions& o, const std::string& seed) 
     gr_params_defaults(GR_PRESET_TITANFALL2, &gp);
     PkgConfig cfg{};
     cfg.seed        = parkour_seed_from_text(seed);
+    cfg.style       = static_cast<PkgCourseStyle>(o.style);
     cfg.difficulty  = static_cast<PkgDifficulty>(o.difficulty);
     cfg.length      = o.course ? kParkourCourseLength : 0.0f;
     cfg.limits      = pkg_titanfall2_limits();
@@ -109,7 +110,7 @@ PkgConfig ParkourMode::config(const ParkourOptions& o, const std::string& seed) 
 }
 
 static bool same_course(const PkgConfig& a, const PkgConfig& b) {
-    return a.seed == b.seed && a.difficulty == b.difficulty && a.length == b.length && a.course_type == b.course_type &&
+    return a.seed == b.seed && a.difficulty == b.difficulty && a.length == b.length && a.course_type == b.course_type && a.style == b.style &&
            pkg_layout_recharge(&a) == pkg_layout_recharge(&b);
 }
 
@@ -255,7 +256,8 @@ bool ParkourMode::load(const std::string& path) {
         int d = 0, b = 0;
         if (key == "boards")                { boards = static_cast<int>(num); continue; }
         if (key == "medium_start")          { medium_start = num > 0.5f; continue; }
-        if (key == "grapple_free")          options.grapple_free = num > 0.5f;
+        if (key == "style")                 options.style = std::clamp(static_cast<int>(num), 0, PKG_STYLE_COUNT - 1);
+        else if (key == "grapple_free")          options.grapple_free = num > 0.5f;
         else if (key == "difficulty")            options.difficulty = std::clamp(static_cast<int>(num), 0, PKG_DIFFICULTY_COUNT - 1);
         else if (key == "course")           options.course = num > 0.5f;
         else if (key == "fixed_seed")       options.fixed_seed = num > 0.5f;
@@ -268,8 +270,10 @@ bool ParkourMode::load(const std::string& path) {
             int type = 0;
             if (std::sscanf(val.c_str(), "%llu %d %d %f %f %d %f", &seed, &d, &type, &t.course.length, &t.course.grapple.recharge_sec,
                             &t.board, &t.sec) != 7 || d < 0 || d >= PKG_DIFFICULTY_COUNT || type < 0 || type >= PKG_COURSE_TYPE_COUNT ||
+                t.board < 0 || t.board >= kParkourBoardCount ||
                 !current(d) || !(t.sec > 0.0f) || course_times.size() >= kParkourMaxCourseTimes) continue;
             t.course.seed        = seed;
+            t.course.style       = static_cast<PkgCourseStyle>(t.board / kParkourBoardsPerStyle);
             t.course.difficulty  = static_cast<PkgDifficulty>(d);
             t.course.course_type = static_cast<PkgCourseType>(type);
             const bool known = std::any_of(course_times.begin(), course_times.end(), [&](const CourseTime& o) {
@@ -290,7 +294,7 @@ void ParkourMode::save() {
     if (save_path.empty()) return;
     std::ofstream out(save_path, std::ios::trunc);
     if (!out) return;
-    out << "medium_start=1\ngrapple_free=" << (options.grapple_free ? 1 : 0) << "\ndifficulty=" << options.difficulty << "\ncourse=" << (options.course ? 1 : 0)
+    out << "medium_start=1\nstyle=" << options.style << "\ngrapple_free=" << (options.grapple_free ? 1 : 0) << "\ndifficulty=" << options.difficulty << "\ncourse=" << (options.course ? 1 : 0)
         << "\nfixed_seed=" << (options.fixed_seed ? 1 : 0) << "\nseed=" << options.seed_text
         << "\ngrapple=" << static_cast<int>(options.grapple) << "\ngrapple_recharge=" << options.grapple_recharge << "\nboards=" << kBoards << "\n";
     for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {

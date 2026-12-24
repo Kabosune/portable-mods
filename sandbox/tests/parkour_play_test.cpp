@@ -79,6 +79,7 @@ void send(SandboxApp& a, const BotInput& in) {
 struct Result {
     float       distance = 0.0f;
     int         pieces = 0, hooks = 0, skipped = 0;
+    int         trips = 0; // times a bend in a wall cost speed: it must feel like one wall
     bool        ok = false;
     std::string why;
 };
@@ -88,10 +89,13 @@ const char* kind_name(int k) {
     return k >= 0 && k < 7 ? names[k] : "?";
 }
 
+int g_style = PKG_STYLE_MIXED;
+
 Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool verbose, BotError err = {0.0f, 0.0f}) {
     Result res;
     a.enter_parkour();
     a.parkour.options              = {};
+    a.parkour.options.style        = g_style;
     a.parkour.options.difficulty   = difficulty;
     a.parkour.options.grapple_free = type == PKG_COURSE_GRAPPLE_FREE;
     a.parkour.seed_text            = std::to_string(seed);
@@ -134,12 +138,13 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
         bool pulled = false;
         // The same mistakes as bot_play makes in the generator's own test
         const auto off = [&] { return static_cast<int>(std::lroundf(err.timing_sec * bot_rand(&g_run) / BOT_DT)); };
-        const int press  = std::max(1, jump + off());
+        const int press  = jump >= BOT_NO_JUMP ? jump : std::max(1, jump + off());
         const int second = dbl > 0 && !swing ? press + std::max(2, dbl + off()) : 0;
         BotPlan shot = plan;
         if (swing) shot.hook = std::max(1, plan.hook + off());
         if (swing && plan.hold > 0) shot.hold += off();
         float aim = 0.0f, shot_off = 0.0f;
+        int settled = 0;
         for (int t = 0; t < 420 && end == BOT_FLYING && a.parkour.phase != ParkourPhase::Falling; ++t) {
             if (verbose) { // the bot's own world, beside the sandbox
                 BotInput own = bot_drive(&shadow, at, &target, &plan, 0.0f);
@@ -156,7 +161,9 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
             else in.jump = t == press || (second > 0 && t == second);
             in.crouch = t <= press ? at->kind != PKG_WALL && bot_crouches(&plan, &s, t, press) : target.kind == PKG_SLIDE_RAMP;
             send(a, in);
+            const float was = s.q.wall_running && s.on >= 0 ? qm_horiz_speed(s.q.vel) : 0.0f;
             read_body(a, g_run, s.q.wall_running ? to : -1);
+            res.trips += target.move == PKG_MOVE_WALL_ON && s.q.wall_running && qm_horiz_speed(s.q.vel) < was - 0.8f;
             pulled = pulled || a.gr_state.phase == GR_PULLING;
             if (a.apex_traversal.is_active()) continue;
             // Touching the lip while still coming over it is not standing on it yet: walk on
@@ -164,6 +171,7 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
             float z;
             if (b.grounded && b.on == to && t < 400 && (b.q.vel[2] > 0.01f || !bot_floor_at(&g_run.world.b[to], b.q.pos[0], b.q.pos[1], &z))) continue;
             end = bot_check(&g_run, &g_run.body, from, to, &target, t - press);
+            if (target.move == PKG_MOVE_WALL_ON && end == BOT_REACHED && ++settled < 4) end = BOT_FLYING; // past the corner, not on it
             if (verbose && (t % 3 == 0 || end != BOT_FLYING)) {
                 const BotBody& n = g_run.body;
                 std::printf("    t%3d j%d on %2d g%d w%d m%d gr%d pos %.2f %.2f %.2f v %.1f %.1f\n", t, in.jump, n.on, n.grounded, n.q.wall_running,
@@ -178,6 +186,14 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
             ++res.skipped;
             here = after;
             continue;
+        }
+        // Among many walls a mistake often ends on another piece of the route: carry on from there, as the generator's test does
+        if (end == BOT_LOST && g_style != PKG_STYLE_MIXED && g_run.body.on >= 0 && ++again < 6) {
+            const PkgPiece* on = g_run.world.b[g_run.body.on].p;
+            if (!on->optional && on->kind != PKG_ANCHOR && (on->kind == PKG_WALL || g_run.body.grounded)) {
+                here = on->id;
+                continue;
+            }
         }
         if (end != BOT_REACHED) {
             int t = 0;
@@ -203,7 +219,7 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
 } // namespace
 
 // Mean distance out of `goal` with presses up to 120 ms off and aim up to 8 degrees off, one line per course type
-bool check_tiers(SandboxApp& app, int seeds, float goal, int only_type = -1) {
+bool check_tiers(SandboxApp& app, int seeds, float goal, int only_type = -1, int only_tier = -1) {
     bool ok = true;
     std::printf("presses up to 120 ms off, aim up to 8 degrees off: mean distance out of %.0f m (%d seeds)\n", goal, seeds);
     for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
@@ -211,6 +227,7 @@ bool check_tiers(SandboxApp& app, int seeds, float goal, int only_type = -1) {
         float mean[PKG_DIFFICULTY_COUNT] = {};
         std::string line;
         for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
+            if (only_tier >= 0 && d != only_tier) continue;
             int through = 0;
             for (int s = 0; s < seeds; ++s) {
                 const Result r = play(app, type, d, 5000 + s, goal, false, BotError{0.12f, 8.0f * 0.0174533f});
@@ -222,27 +239,37 @@ bool check_tiers(SandboxApp& app, int seeds, float goal, int only_type = -1) {
             line += part;
         }
         // As the generator's own check: from Easy on, every tier costs a fifth of the way
-        const bool pass = mean[2] <= 0.8f * mean[1] && mean[3] <= 0.8f * mean[2];
-        std::printf("[%s] %s:%s\n", pass ? "PASS" : "FAIL", pkg_course_type_name(static_cast<PkgCourseType>(type)), line.c_str());
+        const bool pass = only_tier >= 0 || (mean[2] <= 0.8f * mean[1] && mean[3] <= 0.8f * mean[2]);
+        std::printf("[%s] %s, %s:%s\n", pass ? "PASS" : "FAIL", pkg_style_name(static_cast<PkgCourseStyle>(g_style)), pkg_course_type_name(static_cast<PkgCourseType>(type)), line.c_str());
         std::fflush(stdout);
         ok = ok && pass;
     }
     return ok;
 }
 
-// parkour_play_test [seeds] [metres] [type] [first seed], parkour_play_test tiers [seeds] [type], or parkour_play_test one <type> <difficulty> <seed> [metres]
+// First argument mixed or walls picks the course style (default mixed); then:
+// parkour_play_test [seeds] [metres] [type] [first seed] [tier], parkour_play_test tiers [seeds] [type] [tier], or parkour_play_test one <type> <difficulty> <seed> [metres]
 int main(int argc, char** argv) {
     SandboxApp app{};
     if (!app.init_headless()) return 1;
     app.adv_persist_to_disk = false;
     app.physics_tick_hz     = 60; // the bot's clock
+    for (int i = 0; argc > 1 && i < PKG_STYLE_COUNT; ++i) {
+        std::string name = pkg_style_name(static_cast<PkgCourseStyle>(i));
+        name[0] = static_cast<char>(name[0] - 'A' + 'a');
+        if (name != argv[1]) continue;
+        g_style = i;
+        --argc;
+        ++argv;
+        break;
+    }
     if (argc > 4 && std::string(argv[1]) == "one") {
         const Result r = play(app, std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), argc > 5 ? static_cast<float>(std::atof(argv[5])) : 400.0f, true);
         std::printf("%.0f m, %d pieces: %s\n", r.distance, r.pieces, r.why.c_str());
         return r.ok ? 0 : 1;
     }
     if (argc > 1 && std::string(argv[1]) == "tiers") {
-        const bool ok = check_tiers(app, argc > 2 ? std::atoi(argv[2]) : 48, 500.0f, argc > 3 ? std::atoi(argv[3]) : -1);
+        const bool ok = check_tiers(app, argc > 2 ? std::atoi(argv[2]) : 48, 500.0f, argc > 3 ? std::atoi(argv[3]) : -1, argc > 4 ? std::atoi(argv[4]) : -1);
         app.shutdown();
         return ok ? 0 : 1;
     }
@@ -250,24 +277,28 @@ int main(int argc, char** argv) {
     const float goal  = argc > 2 ? static_cast<float>(std::atof(argv[2])) : 400.0f;
     const int   only  = argc > 3 ? std::atoi(argv[3]) : -1;
     const int   first = argc > 4 ? std::atoi(argv[4]) : 1;
+    const int   tier  = argc > 5 ? std::atoi(argv[5]) : -1;
     int failed = 0;
     for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
         if (only >= 0 && type != only) continue;
         for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
+            if (tier >= 0 && d != tier) continue;
             const auto t0 = std::chrono::steady_clock::now();
-            int ok = 0, hooks = 0, skipped = 0;
+            int ok = 0, hooks = 0, skipped = 0, trips = 0;
             for (int seed = first; seed < first + seeds; ++seed) {
                 const Result r = play(app, type, d, seed, goal, false);
                 ok += r.ok;
                 hooks += r.hooks;
                 skipped += r.skipped;
+                trips += r.trips;
                 if (!r.ok) std::printf("  seed %d fell at %.0f m: %s\n", seed, r.distance, r.why.c_str());
             }
             if (type == PKG_COURSE_GRAPPLE && hooks == 0) { std::printf("  no grapple was used\n"); ok = 0; }
-            const bool pass = ok == seeds;
+            if (trips > 0) std::printf("  %d bumps in curved walls\n", trips);
+            const bool pass = ok == seeds && trips * 4 <= seeds;
             failed += !pass;
-            std::printf("[%s] %s, %s: %d of %d runs reach %.0f m, %d grapples, %d pieces flown over (%.1f s)\n", pass ? "PASS" : "FAIL",
-                        pkg_course_type_name(static_cast<PkgCourseType>(type)), pkg_difficulty_name(static_cast<PkgDifficulty>(d)), ok, seeds, goal, hooks, skipped,
+            std::printf("[%s] %s, %s, %s: %d of %d runs reach %.0f m, %d grapples, %d pieces flown over (%.1f s)\n", pass ? "PASS" : "FAIL",
+                        pkg_style_name(static_cast<PkgCourseStyle>(g_style)), pkg_course_type_name(static_cast<PkgCourseType>(type)), pkg_difficulty_name(static_cast<PkgDifficulty>(d)), ok, seeds, goal, hooks, skipped,
                         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
             std::fflush(stdout);
         }

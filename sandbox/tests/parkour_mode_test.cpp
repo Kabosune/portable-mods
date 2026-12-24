@@ -594,6 +594,7 @@ void test_controller(SandboxApp& a) {
     a.enter_parkour();
     frames(10);
     CHECK(a.controller_ui_focus, "the controller drives the menu at once");
+    press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Style
     press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Course type
     press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Difficulty (Very easy)
     press(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); // Easy, the current one
@@ -730,6 +731,37 @@ void test_long_run(SandboxApp& a) {
     CHECK(a.player_char.on_ground, "the gym is solid again");
 }
 
+// The style is part of the course and of its bests; files from before there were styles stay Mixed
+void test_styles(SandboxApp& a, const std::string& file) {
+    ParkourOptions walls = with_grapple();
+    walls.style = PKG_STYLE_WALLS;
+    begin(a, walls, "5");
+    size_t count = 0;
+    for (const auto& item : a.parkour.pieces) count += item.piece.kind == PKG_WALL;
+    CHECK_F(count * 2 > a.parkour.pieces.size() - 6, "walls courses are made of walls (%zu of %zu)", count, a.parkour.pieces.size());
+    a.leave_parkour();
+
+    ParkourMode pk;
+    std::ofstream(file, std::ios::trunc) << "medium_start=1\ndifficulty=1\nboards=4\nbest_distance_1_0=321\ncourse_time=5 1 1 600.0 8.33 0 44.5\n";
+    pk.load(file);
+    ParkourOptions mixed = with_grapple();
+    mixed.difficulty = walls.difficulty = PKG_EASY;
+    mixed.course = walls.course = true;
+    CHECK(pk.options.style == PKG_STYLE_MIXED && pk.best_distance[PKG_EASY][mixed.board()] == 321.0f && pk.course_time(mixed, "5") == 44.5f,
+          "bests from before the styles belong to Mixed");
+    CHECK(pk.best_distance[PKG_EASY][walls.board()] == 0.0f && pk.course_time(walls, "5") == 0.0f, "and to no other style");
+    CHECK(!mixed.same_run_settings(walls), "another style is another run");
+    pk.options.style = PKG_STYLE_WALLS;
+    pk.best_distance[PKG_EASY][walls.board()] = 123.0f;
+    pk.course_times.push_back({ParkourMode::config(walls, "5"), walls.board(), 50.5f});
+    pk.save();
+    ParkourMode again;
+    again.load(file);
+    CHECK(again.options.style == PKG_STYLE_WALLS && again.best_distance[PKG_EASY][walls.board()] == 123.0f && again.course_time(walls, "5") == 50.5f &&
+          again.best_distance[PKG_EASY][mixed.board()] == 321.0f && again.course_time(mixed, "5") == 44.5f, "both styles are saved side by side");
+    std::remove(file.c_str());
+}
+
 } // namespace
 
 int main() {
@@ -741,6 +773,7 @@ int main() {
     app.adv_persist_to_disk = false;
     test_loss_and_restart(app);
     test_finish_and_bests(app, (std::filesystem::temp_directory_path() / "parkour_mode_test.txt").string());
+    test_styles(app, (std::filesystem::temp_directory_path() / "parkour_style_test.txt").string());
     test_grapple_numbers();
     test_seed_replay(app);
     test_pause(app);

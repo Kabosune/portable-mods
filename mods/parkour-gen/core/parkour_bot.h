@@ -24,6 +24,7 @@
 #define BOT_BOXES   24
 #define BOT_JUMPS   48
 #define BOT_DOUBLES 24
+#define BOT_NO_JUMP 100000 /* plan->jump for PKG_MOVE_WALL_ON: just keep running */
 #define BOT_DSTEP   4  /* ticks between tried double-jump moments */
 
 typedef struct BotBox { float c[3], r[3], f[3], u[3], h[3], rad; const PkgPiece* p; } BotBox;
@@ -362,6 +363,8 @@ typedef struct BotRun {
     int       pieces;
     int       air_streak, max_air_streak; /* walls in a row without ground */
     int       ticks;
+    uint32_t  landed;      /* the piece another one was missed for */
+    int       recovered;
     /* failure report */
     PkgPiece  from, to;
     int       no_plan;
@@ -583,6 +586,21 @@ static int bot_search_grapple(BotRun* b, const BotBody* start, int from_box, int
 /* Tries every take-off and a grid of double jumps. Returns 1 and the most forgiving plan. */
 static int bot_search_lines(BotRun* b, const BotBody* start, int from_box, int to_box, const BotPlan* skip, int skips, int any, BotPlan* best) {
     const PkgPiece *from = b->world.b[from_box].p, *to = b->world.b[to_box].p;
+    if (to->move == PKG_MOVE_WALL_ON) {
+        BotBody s = *start;
+        BotEnd end = BOT_FLYING;
+        BotPlan on;
+        memset(&on, 0, sizeof(on));
+        on.jump = BOT_NO_JUMP;
+        on.window = on.works = 1;
+        s.scraped = s.bumped = 0;
+        for (int t = 0; t < 200 && end == BOT_FLYING; ++t) {
+            bot_tick(&b->world, &b->prm, b->gp, &s, bot_drive(&s, from, to, &on, 0.0f));
+            end = bot_check(b, &s, from_box, to_box, to, -1);
+        }
+        if (best) *best = on;
+        return skips == 0 && end == BOT_REACHED && bot_clean(b, &s, to);
+    }
     if (to->move == PKG_MOVE_GRAPPLE && !b->no_hook) return skips == 0 && bot_search_grapple(b, start, from_box, to_box, any, best);
     static unsigned char ok[BOT_JUMPS][BOT_DOUBLES];
     static const float biases[3] = { 0.0f, 0.7f, -0.7f };
@@ -709,7 +727,7 @@ static float bot_rand(BotRun* b) { /* -1 .. 1 */
     return (float)((b->rng >> 40) & 0xFFFFFF) / 8388607.5f - 1.0f;
 }
 
-/* Plays one plan for real. Returns 1 when the target was reached, 2 when it came down where it took off. */
+/* Plays one plan for real. Returns 1 when the target was reached, 2 when it came down where it took off, 3 on `landed`. */
 static int bot_play(BotRun* b, BotBody* s, int from_box, int to_box, const BotPlan* plan, BotError err, int* ticks) {
     const PkgPiece *from = b->world.b[from_box].p, *to = b->world.b[to_box].p;
     float aim = 0.0f; /* wanders: a new error four times a second */
@@ -738,6 +756,13 @@ static int bot_play(BotRun* b, BotBody* s, int from_box, int to_box, const BotPl
         end = bot_check(b, s, from_box, to_box, to, t - jump);
     }
     if (end == BOT_LOST && s->grounded && s->on == from_box) return 2;
+    /* Among many walls a mistake often ends on another piece of the route: carry on from there */
+    b->landed = 0;
+    if (end == BOT_LOST && s->on >= 0 && b->course->config.style != PKG_STYLE_MIXED && !b->world.b[s->on].p->optional &&
+        b->world.b[s->on].p->kind != PKG_ANCHOR && (b->world.b[s->on].p->kind == PKG_WALL || s->grounded)) {
+        b->landed = b->world.b[s->on].p->id;
+        return 3;
+    }
     return end == BOT_REACHED;
 }
 
@@ -824,6 +849,13 @@ static int bot_run(BotRun* b, float goal, BotError err, BotStat stat, void* ctx)
         if (stat) stat(ctx, &b->from, &b->to, &plan, &b->body);
         const int result = bot_play(b, &b->body, from_box, to_box, &plan, err, &b->ticks);
         if (result == 2 && ++again < 4) continue; /* still standing: have another go */
+        if (result == 3 && ++again < 6) {
+            here = b->landed;
+            ++b->recovered;
+            const float at = bot_by_id(b->course, here)->distance;
+            if (at > b->distance) b->distance = at;
+            continue;
+        }
         if (result != 1) return 0;
         again = 0;
         ++b->pieces;
