@@ -951,6 +951,22 @@ GymMap GymMap::build() {
         }
         m.add_ramp_oriented({pc.yard_x, 233.0f, 0.0f}, 9.0f, 10.0f, pc.slide_hill_top.z, 0.0f, slope, 1.0f);
         platform(pc.yard_x - 4.5f, pc.yard_x + 4.5f, 243.0f, 249.0f, pc.slide_hill_top.z);
+
+        // Yard grapple line: three beams to swing under, then a tall block to pull up and mantle
+        const Vec3 grapple_mark{0.14f, 0.84f, 0.94f};
+        for (const Vec3& b : pc.grapple_beams) {
+            m.add_box(b, {3.5f, 0.4f, 0.4f}, grapple_mark, 0.0f);
+            for (float side : {-1.0f, 1.0f}) {
+                m.add_box({b.x + side * 3.75f, b.y, (b.z + 0.4f) * 0.5f}, {0.25f, 0.4f, (b.z + 0.4f) * 0.5f}, border, 0.5f);
+            }
+        }
+        // Flush bands again: a raised marker would catch a player going up the side
+        auto deck_band = [&](float z0, float z1, Vec3 col, float grid) {
+            m.add_box({pc.grapple_deck.x, pc.grapple_deck.y, (z0 + z1) * 0.5f}, {4.0f, 4.0f, (z1 - z0) * 0.5f}, col, grid);
+        };
+        deck_band(0.0f, pc.grapple_deck.z - 1.4f, deck, 1.0f);
+        deck_band(pc.grapple_deck.z - 1.4f, pc.grapple_deck.z - 0.6f, grapple_mark, 0.0f);
+        deck_band(pc.grapple_deck.z - 0.6f, pc.grapple_deck.z, deck, 1.0f);
     }
 
     return gym;

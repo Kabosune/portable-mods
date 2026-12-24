@@ -15,6 +15,7 @@ namespace sb {
 // policy on top:
 //   - FPS preset (Two-Thumb or Claw, user-selectable) vs automatic FPV Mode-2.
 //   - Contextual Dash button (enabled only when Dash is enabled & ready, or in Edit Mode).
+//   - Contextual Grapple button (enabled only while the movement has a grapple and it is switched on).
 //   - Release-to-Fire for Shotgun / Sniper (user-configurable, default ON).
 //   - Stable per-control layout override slots persisted via SandboxSettings.
 //   - Every control (and top utility pills) respects a 48dp minimum touch target.
@@ -35,6 +36,7 @@ const char* touch_fps_preset_name(TouchFpsPreset p);
 // Sandbox action aliases for host-defined tc actions
 constexpr tc_action_t kTouchActionDash   = TC_ACTION_CUSTOM1;
 constexpr tc_action_t kTouchActionFpvCam = TC_ACTION_CUSTOM2;
+constexpr tc_action_t kTouchActionGrapple = TC_ACTION_USE;
 
 // Stable per-control slots for custom touch layout persistence & editing.
 enum class TouchControlSlot : int {
@@ -53,6 +55,7 @@ enum class TouchControlSlot : int {
     Hud,           // HUD +/- pill
     Mode,          // Mode (FPS/FPV) pill
     Reload,        // Reload (extensible)
+    Grapple,       // Contextual Grapple
     Count
 };
 constexpr int kTouchControlSlotCount = static_cast<int>(TouchControlSlot::Count);
@@ -130,11 +133,13 @@ struct TouchFrameOutput {
     bool fire_armed  = false; // Release-to-Fire armed (holding Shotgun/Sniper fire button to aim)
     bool ads_held    = false;
     bool gyro_held   = false;
+    bool grapple_held = false;
 
     // One-frame rising edges
     bool jump_pressed        = false;
     bool crouch_pressed      = false;
     bool dash_pressed        = false;
+    bool grapple_pressed     = false;
     bool fire_pressed        = false;
     bool ads_pressed         = false;
     bool gyro_pressed        = false;
@@ -177,6 +182,7 @@ public:
     void set_weapon_label(const char* short_name); // Syncs "Wpn: <short_name>" pill label
     void set_gyro_pill(bool visible, bool active, const char* label); // Syncs optional Gyro button pill
     void set_dash_available(bool available);    // Contextual Dash: shown only when enabled & ready (or Edit Mode)
+    void set_grapple_available(bool available); // Contextual Grapple: same rules as Dash
     void set_release_to_fire_weapon(bool weapon_uses_release); // True for Shotgun / Sniper
     void cancel_armed_fire();                   // Cancels armed release-to-fire shot cleanly without firing
 
@@ -292,6 +298,7 @@ private:
     bool gyro_pill_active_       = true;
     char gyro_pill_label_[TC_LABEL_LEN] = "Gyro";
     bool dash_available_         = false;
+    bool grapple_available_      = false;
     bool release_to_fire_weapon_ = false;
 
     TouchFpsPreset fps_preset_   = TouchFpsPreset::TwoThumb;

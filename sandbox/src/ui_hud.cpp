@@ -26,10 +26,23 @@ static ImU32 timing_grade_color(SandboxApp::TimingGradeKind g, float alpha = 1.0
     }
 }
 
+// The Grapple switch, shared by every settings page that shows it
+static void draw_grapple_switch(SandboxApp& app) {
+    if (app.grapple_in_preset()) {
+        ImGui::Checkbox("Grapple", &app.grapple_enabled);
+        return;
+    }
+    bool on = app.grapple_active();
+    if (ImGui::Checkbox("Pathfinder Grapple", &on)) {
+        app.grapple_extra = on;
+        if (on) app.grapple_enabled = true;
+    }
+}
+
 static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, float rx, float ry) {
-    if (!app.grapple_enabled) return;
+    if (!app.grapple_active()) return;
     const gr_state_t& gs = app.gr_state;
-    const gr_params_t& gp = app.gr_params;
+    const gr_params_t& gp = app.active_gr_params();
     const ImVec2 c(rx, ry);
 
     const bool on_cd   = (gs.phase == GR_IDLE && gs.cooldown_remaining_sec > 0.01f);
@@ -83,8 +96,20 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
         dl->AddText(ImVec2(rx - ts.x * 0.5f, ry + ring_r + 5.0f), IM_COL32(255, 196, 86, 245), cd_txt);
     }
 
+    // One dot per use, filled while it is ready
+    const int max_charges = gr_max_charges(&gp);
+    if (max_charges > 1 && !on_cd) {
+        const int left = gr_charges(&gp, &gs);
+        for (int i = 0; i < max_charges; ++i) {
+            const ImVec2 dot(rx + (static_cast<float>(i) - 0.5f * static_cast<float>(max_charges - 1)) * 10.0f, ry + ring_r + 9.0f);
+            dl->AddCircleFilled(dot, 4.2f, IM_COL32(0, 0, 0, 150), 16);
+            if (i < left) dl->AddCircleFilled(dot, 3.0f, IM_COL32(110, 226, 255, 245), 16);
+            else dl->AddCircle(dot, 2.6f, IM_COL32(170, 186, 204, 210), 16, 1.2f);
+        }
+    }
+
     // Look-angle arc while attached (0..break_angle_deg) with 45-80 deg slingshot sweet spot & 80-90 deg break zone
-    if (attached && gp.break_angle_deg > 10.0f) {
+    if (attached && gp.solver == GR_SOLVER_ROPE && gp.break_angle_deg > 10.0f) {
         const float arc_r = 28.0f;
         const float max_ang = std::min(180.0f, gp.break_angle_deg);
         const float a_start = -kPi * 0.85f;
@@ -135,7 +160,7 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
 static const char* movement_hud_state(const SandboxApp& app, ImU32& state_col) {
     const char* state_str = "AIR";
     state_col = IM_COL32(115, 205, 255, 255);
-    if (app.grapple_enabled && gr_is_attached(&app.gr_state)) {
+    if (app.grapple_active() && gr_is_attached(&app.gr_state)) {
         if (app.gr_state.phase == GR_ATTACHED_DELAY) {
             state_str = "GRAPPLE DELAY";
             state_col = IM_COL32(255, 212, 92, 255);
@@ -179,7 +204,7 @@ static void draw_movement_touch_card(const SandboxApp& app, ImDrawList* dl, floa
         std::snprintf(line, sizeof(line), "Double jump %s | Slide %s", dj_ready ? "ready" : "used", slide);
     } else {
         char grapple[24] = "ready";
-        if (!app.grapple_enabled) std::snprintf(grapple, sizeof(grapple), "off");
+        if (!app.grapple_active()) std::snprintf(grapple, sizeof(grapple), "off");
         else if (app.gr_state.cooldown_remaining_sec > 0.0f) std::snprintf(grapple, sizeof(grapple), "%.1fs", app.gr_state.cooldown_remaining_sec);
         else if (app.gr_state.phase != GR_IDLE) std::snprintf(grapple, sizeof(grapple), "in use");
         std::snprintf(line, sizeof(line), "Grapple %s | Slide %s", grapple, slide);
@@ -259,9 +284,9 @@ static void draw_apex_movement_hud(
         const char* state_str = movement_hud_state(app, state_col);
 
         const float card_w = 278.0f;
-        const bool show_gr_line = app.grapple_enabled;
+        const bool show_gr_line = app.grapple_active();
         const bool pilot = app.pilot_preset_active();
-        const float card_h = 18.0f + lh * (show_gr_line || pilot ? 4.0f : 3.0f) + 38.0f;
+        const float card_h = 18.0f + lh * (3.0f + (show_gr_line ? 1.0f : 0.0f) + (pilot ? 1.0f : 0.0f)) + 38.0f;
         const ImVec2 p0(safe_l + 14.0f, h - safe_b - card_h - 14.0f);
         const ImVec2 p1(p0.x + card_w, p0.y + card_h);
         telemetry_right_x = p1.x;
@@ -353,15 +378,29 @@ static void draw_apex_movement_hud(
                 std::snprintf(pl, sizeof(pl), "Double jump %s | Slide boost ready", dj_ready ? "ready" : "used");
             }
             dl->AddText(ImVec2(x0, cy), IM_COL32(255, 214, 150, 235), pl);
+            cy += lh;
         }
 
         // Grapple compact telemetry line
         if (show_gr_line) {
             char gl[96];
-            std::snprintf(gl, sizeof(gl), "Grapple: 2D %.1fm | EqCD %.1fs | %s",
-                          app.gr_state.travel_2d_m,
-                          app.gr_state.apex_cd_equiv_sec,
-                          gr_detach_reason_name(app.gr_state.last_detach_reason));
+            if (pilot) {
+                const gr_params_t& gp = app.active_gr_params();
+                const int left = gr_charges(&gp, &app.gr_state), full = gr_max_charges(&gp);
+                if (left < full) {
+                    const float next = (gp.power_cost * static_cast<float>(left + 1) - app.gr_state.power) /
+                                           std::max(0.01f, gp.power_regen) * gp.cooldown_scale +
+                                       std::max(0.0f, gp.power_regen_delay_sec - app.gr_state.since_pull_sec);
+                    std::snprintf(gl, sizeof(gl), "Grapple %d/%d | next in %.0fs", left, full, std::ceil(next));
+                } else {
+                    std::snprintf(gl, sizeof(gl), "Grapple %d/%d", left, full);
+                }
+            } else {
+                std::snprintf(gl, sizeof(gl), "Grapple: 2D %.1fm | EqCD %.1fs | %s",
+                              app.gr_state.travel_2d_m,
+                              app.gr_state.apex_cd_equiv_sec,
+                              gr_detach_reason_name(app.gr_state.last_detach_reason));
+            }
             dl->PushClipRect(p0, p1, true);
             dl->AddText(ImVec2(x0, cy), IM_COL32(142, 224, 245, 230), gl);
             dl->PopClipRect();
@@ -1179,7 +1218,9 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           "Tab/Esc/Start: Menu  |  Q: Grapple  |  G: Bookmark  |  T: Slow-Mo  |  R: Reset  |  H: Compact  |  F1: HUD");
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  H: Compact  |  F1: HUD");
+                          app.grapple_active()
+                              ? "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  Q/F: Grapple  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD"
+                              : "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  H: Compact  |  F1: HUD");
         }
 #else
         else if (app.is_in_apex_context()) {
@@ -1187,7 +1228,9 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           "Tab/Esc/Start: Menu  |  Q: Grapple  |  G: Bookmark  |  T: Slow-Mo  |  R: Reset  |  H: Compact  |  F1: HUD");
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD");
+                          app.grapple_active()
+                              ? "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  Q/F: Grapple  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD"
+                              : "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD");
         }
 #endif
         const float box_w = std::min(w - 28.0f, std::max(ImGui::CalcTextSize(line1).x, ImGui::CalcTextSize(line2).x) + 24.0f);
@@ -1393,7 +1436,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         if (app.weapon().has_cycle_feedback() && app.reticle.shot_ready_indicator) {
             draw_bolt_cycle_indicator(dl, rx, ry, w, h, scoped, app.bolt);
         }
-        if (!scoped && app.grapple_enabled) {
+        if (!scoped && app.grapple_active()) {
             draw_grapple_reticle_hud(app, dl, rx, ry);
         }
 
@@ -3258,6 +3301,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::PopStyleColor(3);
             ImGui::SameLine();
             ImGui::Checkbox(app.pilot_preset_active() ? "Pilot HUD###apex_hud" : "Apex HUD###apex_hud", &app.show_apex_hud);
+            ImGui::SameLine();
+            draw_grapple_switch(app);
             // Titanfall 2 wall-run course (switches to the Titanfall 2 preset)
             if (ImGui::Button("Pilot Course", ImVec2(142, 0))) app.enter_pilot_course(false);
             ImGui::SameLine();
@@ -3267,7 +3312,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 #if SB_WITH_FPV
             ImGui::SameLine();
             if (ImGui::Button("Reset Drone Position (R in FPV)")) app.fpv.reset_drone();
-            if (ImGui::Button(app.fpv_mode ? "Switch to FPS Mode (F)" : "Switch to FPV Drone (F)")) {
+            if (ImGui::Button(app.fpv_mode ? "Switch to FPS Mode (F)" : app.grapple_active() ? "Switch to FPV Drone" : "Switch to FPV Drone (F)")) {
                 app.toggle_fpv_mode();
             }
 #endif
@@ -3328,6 +3373,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::EndCombo();
             }
 
+            draw_grapple_switch(app);
+
             // Physics tick rate selector (60 / 120 / 240 Hz)
             const char* ticks[] = {"60 Hz", "120 Hz", "240 Hz"};
             int tick_idx = (app.physics_tick_hz == 60) ? 0 : (app.physics_tick_hz == 240) ? 2 : 1;
@@ -3376,6 +3423,13 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SliderFloat("Wall-Bounce Up",     &app.qm_params.wall_bounce_up, 2.0f, 12.0f);
             }
             const ImGuiTreeNodeFlags pilot_open = app.pilot_preset_active() ? ImGuiTreeNodeFlags_DefaultOpen : 0;
+            if (app.pilot_preset_active() && ImGui::CollapsingHeader("Grapple (Titanfall 2)", pilot_open)) {
+                gr_params_t& gp = app.pilot_gr_params;
+                bool hold = gp.hold_to_grapple != 0;
+                if (ImGui::Checkbox("Hold to Grapple (off = press again to let go)", &hold)) gp.hold_to_grapple = hold ? 1 : 0;
+                ImGui::SliderFloat("Recharge Time##pilot_gr", &gp.cooldown_scale, 0.0f, 2.0f,
+                                   gp.cooldown_scale > 0.0f ? "%.2fx" : "unlimited uses");
+            }
             if (ImGui::CollapsingHeader("Wall Run & Wall Jump (Titanfall 2)", pilot_open)) {
                 auto& q = app.qm_params;
                 bool wr = q.wall_run_enabled != 0;
@@ -3416,6 +3470,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SliderFloat("Wall Jump Up (m/s)",     &q.wall_jump_up, 0.0f, 14.0f);
                 ImGui::SliderFloat("Wall Jump Speed Gain",   &q.wall_jump_input, 0.0f, 8.0f, "%.2f m/s");
                 ImGui::SliderFloat("Camera Tilt",            &app.pilot_camera_tilt, 0.0f, 1.0f, "%.2f");
+                ImGui::SliderFloat("Slide Camera Tilt",      &app.pilot_slide_tilt, 0.0f, 1.0f, "%.2f");
             }
             if (ImGui::CollapsingHeader("Double Jump, Sprint & Mantle (Titanfall 2, Apex)", pilot_open)) {
                 auto& q = app.qm_params;
@@ -3676,7 +3731,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (!app.fpv.is_ready()) {
                 ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "libfpv failed to initialize.");
             } else {
-                if (ImGui::Button(app.fpv_mode ? "Return to FPS Mode (F)" : "Enter FPV Drone Mode (F)")) {
+                if (ImGui::Button(app.fpv_mode ? "Return to FPS Mode (F)" : app.grapple_active() ? "Enter FPV Drone Mode" : "Enter FPV Drone Mode (F)")) {
                     app.toggle_fpv_mode();
                 }
                 ImGui::SameLine();
@@ -4023,9 +4078,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             // --- Pathfinder Grapple ---
             if (ImGui::CollapsingHeader("Pathfinder Grapple", ImGuiTreeNodeFlags_DefaultOpen)) {
-                ImGui::Checkbox("Grapple Enabled", &app.grapple_enabled);
+                draw_grapple_switch(app);
+                if (app.pilot_preset_active()) ImGui::TextDisabled("Titanfall 2 has its own grapple: see Quake Move.");
                 if (ImGui::BeginCombo("Grapple Preset", gr_preset_name(app.gr_preset))) {
-                    for (int i = 0; i < GR_PRESET_COUNT; ++i) {
+                    for (int i = 0; i <= GR_PRESET_CUSTOM; ++i) {
                         const auto pid = static_cast<gr_preset_id_t>(i);
                         if (ImGui::Selectable(gr_preset_name(pid), app.gr_preset == pid)) {
                             app.set_gr_preset(pid);

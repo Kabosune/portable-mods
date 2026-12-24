@@ -195,6 +195,8 @@ struct PilotCourseLayout {
     Vec3  tower_deck{150.0f, 221.0f, 7.5f};
     Vec3  finish_deck{150.0f, 241.0f, 5.0f};
     Vec3  slide_hill_top{124.0f, 246.0f, 5.0f};
+    Vec3  grapple_beams[3]{{134.0f, 128.0f, 12.0f}, {134.0f, 148.0f, 13.0f}, {134.0f, 168.0f, 14.0f}}; // Yard swing line
+    Vec3  grapple_deck{137.0f, 191.0f, 14.0f};  // Tall block to grapple and mantle
 
     bool contains(Vec3 p) const {
         return p.x >= min_x && p.x <= max_x && p.y >= min_y && p.y <= max_y;

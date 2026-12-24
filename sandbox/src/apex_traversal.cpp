@@ -10,6 +10,24 @@ namespace {
 constexpr float kUnit             = 0.0254f;        // one game unit in metres
 constexpr float kApexMantleAngle  = 50.0f;          // game data: automantle push / view angle
 constexpr float kApexJumpHeight   = 56.0f * kUnit;  // game data
+
+// Titanfall 2 preset, wall run or mantle: where the player looks decides (all tuned)
+constexpr float kPilotSquareAngle = 20.0f;          // looking this squarely at the wall, any sideways speed may mantle
+constexpr float kPilotSideSpeed   = 12.0f;          // allowed sideways speed just outside that angle, m/s
+constexpr float kPilotRunMargin   = 5.0f;           // a wall run in progress needs the view this much squarer
+constexpr float kPilotPushDot     = 0.4f;           // the stick must point at the wall, within 66 degrees
+
+// True when a pilot near a ledge wants to climb it rather than run along the wall.
+bool pilot_wants_mantle(const ApexTraversalConfig& cfg, const Vec3& n, const float view[2], const Vec3& push,
+                        const float vel[3], bool wall_running) {
+    if (-dot(push, n) < kPilotPushDot) return false;
+    const float facing = std::clamp(-(view[0] * n.x + view[1] * n.y), -1.0f, 1.0f);
+    const float angle  = std::acos(facing) * kRadToDeg + (wall_running ? kPilotRunMargin : 0.0f);
+    if (angle > cfg.max_push_angle_deg) return false;
+    if (angle <= kPilotSquareAngle || cfg.max_side_speed <= 0.0f) return true;
+    const float t = (angle - kPilotSquareAngle) / std::max(cfg.max_push_angle_deg - kPilotSquareAngle, 1.0f);
+    return std::fabs(vel[1] * n.x - vel[0] * n.y) <= kPilotSideSpeed + (cfg.max_side_speed - kPilotSideSpeed) * t;
+}
 } // namespace
 
 qt_params_t apex_game_climb(qt_params_t base) {
@@ -34,7 +52,7 @@ ApexTraversalConfig pilot_mantle_defaults() {
     ApexTraversalConfig c{};
     c.qt.max_rise            = 80.0f * 0.0254f; // game data: automantle height
     c.max_push_angle_deg     = 35.0f;           // tuned: the game allows 50, which took 45 degree wall runs
-    c.max_side_speed         = 3.0f;            // tuned: faster than this along the wall is a wall run
+    c.max_side_speed         = 3.0f;            // tuned: allowed along the wall at that angle
     c.qt.climb_speed         = 5.0f;            // tuned
     c.qt.pull_sec            = 0.25f;           // tuned
     c.airborne_only          = true;
@@ -221,24 +239,21 @@ TraversalStepResult ApexTraversal::step(
             return res;
         }
 
-        const Vec3 probe_dir = (wish_len > 0.1f)
+        const bool look_first = cfg.max_push_angle_deg > 0.0f;
+        const Vec3 view_dir{fwd[0], fwd[1], 0.0f};
+        const Vec3 push_dir = (wish_len > 0.1f)
             ? Vec3{wish_world_x / wish_len, wish_world_y / wish_len, 0.0f}
-            : Vec3{fwd[0], fwd[1], 0.0f};
+            : view_dir;
+        const Vec3& probe_dir = look_first ? view_dir : push_dir;
 
         LedgeProbeResult probe{};
         if (!world.probe_ledge(feet_pos, probe_dir, qt.max_rise, probe)) {
             return res;
         }
 
-        if (cfg.max_push_angle_deg > 0.0f) {
-            // Titanfall 2: wall running wins unless the player clearly faces and pushes into the wall
-            const Vec3& n = probe.wall_normal;
-            const float min_facing = std::cos(cfg.max_push_angle_deg * kDegToRad);
-            const float side_speed = std::fabs(qm_state.vel[1] * n.x - qm_state.vel[0] * n.y);
-            if (wish_len <= 0.1f || -dot(probe_dir, n) < min_facing || -(fwd[0] * n.x + fwd[1] * n.y) < min_facing ||
-                (cfg.max_side_speed > 0.0f && side_speed > cfg.max_side_speed)) {
-                return res;
-            }
+        if (look_first &&
+            (wish_len <= 0.1f || !pilot_wants_mantle(cfg, probe.wall_normal, fwd, push_dir, qm_state.vel, qm_state.wall_running != 0))) {
+            return res;
         }
 
         if (cfg.game_climb && !in.auto_mantle_hint && wish_len > 0.1f) {

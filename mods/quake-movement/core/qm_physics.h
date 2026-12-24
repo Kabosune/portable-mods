@@ -160,7 +160,7 @@ typedef struct qm_params {
     float wall_run_tilt_deg;
     float wall_run_tilt_rate;      /* 1/s */
     float wall_run_tilt_lead_sec;  /* Starts leaning this long before contact */
-    float slide_tilt_deg;
+    float slide_tilt_deg;          /* Full lean when looking across a fast slide */
 
     /* ---- Apex Legends game data. Every field below is inert at 0. ---- */
 
@@ -213,6 +213,7 @@ typedef struct qm_input {
     void*              wall_probe_ctx;
     int move_press; /* 0 infer axis edges, +1 fresh combined wish, -1 suppress inference */
     int sprint_held; /* Only used when params.sprint_speed > 0 */
+    int   leave_wall;         /* 1 = something else (a grapple) pulls the player off: ends a wall run, blocks a new one */
 } qm_input_t;
 
 typedef struct qm_state {
@@ -269,6 +270,8 @@ typedef struct qm_state {
     float slide_sec;
     float slide_boost_given;
     float view_roll_deg;      /* Camera lean for the host, + = clockwise */
+    float slide_roll_deg;     /* The part of view_roll_deg that comes from sliding */
+    float slide_lean[2];      /* Eased, world space: across the slide direction, length 0..1 */
     /* Per-step events */
     int   wall_run_started;
     int   wall_run_ended;

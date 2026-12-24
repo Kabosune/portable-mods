@@ -20,8 +20,8 @@ struct ApexTraversalConfig {
     bool        auto_mantle_on_forward  = true;  // initiate climb/mantle when moving/airborne into climbable wall
     // Titanfall 2 mantling; the defaults leave Apex traversal unchanged.
     bool        airborne_only           = false; // never start from the ground
-    float       max_push_angle_deg      = 0.0f;  // >0: only when looking and pushing within this angle of the wall
-    float       max_side_speed          = 0.0f;  // >0: never while moving along the wall faster than this (m/s)
+    float       max_push_angle_deg      = 0.0f;  // >0: only when looking within this angle of straight at the wall
+    float       max_side_speed          = 0.0f;  // >0: speed along the wall allowed at that angle (m/s); grows as the view gets squarer
     bool        launches                = true;  // superglide / ledge boost / timing grades
     // Apex preset: climb height, climb speed and mantle time come from game data instead of the qt sliders.
     bool        game_climb              = false;

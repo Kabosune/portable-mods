@@ -1064,6 +1064,200 @@ static void test_grapple_slingshot_to_qm_slide_jump_tap_strafe_chain(void) {
           "Full grapple->slide->slide-jump->tap-strafe chain maintains >17 m/s speed");
 }
 
+/* ---- Titanfall 2 reel ---------------------------------------------------- */
+
+#define HU 0.0254f
+
+typedef struct reel_player {
+    gr_params_t p;
+    gr_state_t  st;
+    gr_input_t  in;
+    float       t;
+} reel_player_t;
+
+static void reel_setup(reel_player_t* r, mock_world_t* world, float hz) {
+    memset(r, 0, sizeof(*r));
+    gr_params_defaults(GR_PRESET_TITANFALL2, &r->p);
+    gr_state_init(&r->st, &r->p);
+    r->in.dt_sec = 1.0f / hz;
+    r->in.eye_height_m = 1.524f;
+    r->in.raycast = mock_raycast;
+    r->in.raycast_ctx = world;
+}
+
+/* Grapple, then the host's part: scaled gravity and position (no air control) */
+static void reel_tick(reel_player_t* r) {
+    const float g = 600.0f * HU, dt = r->in.dt_sec;
+    gr_step(&r->p, &r->in, &r->st, &r->st);
+    memcpy(r->in.vel, r->st.vel, sizeof(r->in.vel));
+    if (r->st.release_ground) {
+        r->in.on_ground = 0;
+    }
+    if (!r->in.on_ground) {
+        const float gz = g * (gr_is_reeling(&r->p, &r->st) ? r->st.gravity_frac : 1.0f);
+        r->in.pos[2] += r->in.vel[2] * dt - 0.5f * gz * dt * dt;
+        r->in.vel[2] -= gz * dt;
+    }
+    r->in.pos[0] += r->in.vel[0] * dt;
+    r->in.pos[1] += r->in.vel[1] * dt;
+    r->in.grapple_pressed = 0;
+    r->in.crouch_pressed = 0;
+    r->t += dt;
+}
+
+static int reel_fire_and_pull(reel_player_t* r) {
+    r->in.grapple_pressed = 1;
+    for (int i = 0; i < 400; ++i) {
+        reel_tick(r);
+        if (gr_is_reeling(&r->p, &r->st)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void test_reel_titanfall2(void) {
+    const float rates[4] = { 30.0f, 60.0f, 120.0f, 240.0f };
+    float ref_speed[2] = { 0.0f, 0.0f }, ref_pos = 0.0f, ref_side = 0.0f;
+    gr_preset_id_t id = GR_PRESET_CUSTOM;
+    CHECK(gr_preset_from_name("titanfall2", &id) && id == GR_PRESET_TITANFALL2, "Titanfall 2 preset has a name");
+
+    for (int k = 3; k >= 0; --k) {
+        const float hz = rates[k];
+        mock_world_t world;
+        memset(&world, 0, sizeof(world));
+        world.wall_enabled = 1;
+        world.wall_y = 24.0f;
+        reel_player_t r;
+
+        /* Straight pull from a stand: timing, build-up, arrival with a hop */
+        reel_setup(&r, &world, hz);
+        r.in.on_ground = 1;
+        r.in.cam_pitch_rad = 0.35f;
+        CHECK(gr_max_charges(&r.p) == 2 && gr_charges(&r.p, &r.st) == 2, "Reel starts with two uses");
+        r.in.grapple_pressed = 1;
+        while (!gr_is_attached(&r.st) && r.t < 2.0f) {
+            reel_tick(&r);
+        }
+        const float hit_at = r.st.shoot_elapsed_sec;
+        CHECK(fabsf(hit_at - 24.0f / cosf(0.35f) / (3000.0f * HU)) < 0.01f, "Hook flies at 3000 units/s");
+        CHECK(r.in.on_ground && vec3_len(r.in.vel) == 0.0f && gr_charges(&r.p, &r.st) == 2,
+              "Nothing happens to the player until the pull starts");
+        while (!gr_is_reeling(&r.p, &r.st) && r.t < 2.0f) {
+            reel_tick(&r);
+        }
+        CHECK(fabsf(r.t - hit_at - 0.2f) < 1.6f / hz, "Pull starts 0.2 s after the hit");
+        CHECK(!r.in.on_ground && gr_charges(&r.p, &r.st) == 1, "Pull lifts off the floor and uses one charge");
+        while (r.st.pull_elapsed_sec < 0.75f && gr_is_reeling(&r.p, &r.st)) {
+            reel_tick(&r);
+        }
+        const float mid = vec3_len(r.in.vel);
+        CHECK(mid > 400.0f * HU && mid < 480.0f * HU, "Half way up the ramp the pull is about 425 units/s");
+        const float mid_y = r.in.pos[1];
+        while (gr_is_attached(&r.st) && r.t < 5.0f) {
+            reel_tick(&r);
+        }
+        CHECK(r.st.last_detach_reason == GR_DETACH_ARRIVAL, "Pull ends at the hook");
+        CHECK(vec3_len(r.st.vel) > 459.0f * HU, "Letting go never costs speed below 460 units/s");
+
+        /* Swing: looking to the side keeps the sideways speed that looking at the hook damps away */
+        float side_speed[2];
+        for (int look = 0; look < 2; ++look) {
+            reel_player_t s;
+            reel_setup(&s, &world, hz);
+            s.in.pos[2] = 8.0f;
+            CHECK(reel_fire_and_pull(&s), "Pull starts in the air");
+            s.in.vel[0] = 9.0f;
+            s.in.cam_yaw_rad = look ? -0.5f * GR_TEST_PI : 0.0f;
+            const float end = s.t + 0.4f;
+            while (s.t < end - 0.001f) {
+                reel_tick(&s);
+            }
+            CHECK(gr_is_reeling(&s.p, &s.st), "Looking aside keeps the hook");
+            side_speed[look] = s.in.vel[0];
+        }
+        CHECK(side_speed[1] > 8.0f && side_speed[0] < side_speed[1] - 3.0f, "Look direction steers the swing");
+
+        /* Release: re-press at speed costs 300 units/s, never going below 460 */
+        reel_setup(&r, &world, hz);
+        r.in.pos[2] = 8.0f;
+        CHECK(reel_fire_and_pull(&r), "Pull starts before release");
+        r.in.vel[1] = 900.0f * HU;
+        r.in.vel[0] = r.in.vel[2] = 0.0f;
+        r.in.grapple_pressed = 1;
+        gr_step(&r.p, &r.in, &r.st, &r.st);
+        CHECK(r.st.last_detach_reason == GR_DETACH_REPRESS && fabsf(vec3_len(r.st.vel) - 600.0f * HU) < 0.05f,
+              "Release takes 300 units/s");
+
+        /* Recharge: 3 s wait, then 3 power a second, so 50 power is back after 19.7 s */
+        reel_setup(&r, &world, hz);
+        r.in.pos[2] = 8.0f;
+        CHECK(reel_fire_and_pull(&r), "Pull starts before recharge");
+        gr_cancel(&r.p, &r.st);
+        CHECK(!gr_is_attached(&r.st), "Cancel lets go");
+        r.st.power = 0.0f;
+        int waited = 0;
+        while (gr_charges(&r.p, &r.st) < 1 && waited < 30 * (int)hz) {
+            r.in.vel[0] = r.in.vel[1] = r.in.vel[2] = 0.0f;
+            gr_step(&r.p, &r.in, &r.st, &r.st);
+            ++waited;
+        }
+        CHECK(fabsf((float)waited / hz - (3.0f + 50.0f / 3.0f)) < 0.1f, "A use comes back after 19.7 s");
+        r.st.power = 0.0f;
+        gr_step(&r.p, &r.in, &r.st, &r.st);
+        r.in.grapple_pressed = 1;
+        gr_step(&r.p, &r.in, &r.st, &r.st);
+        CHECK(r.st.phase != GR_SHOOTING && r.st.cooldown_remaining_sec > 1.0f, "No charge, no hook");
+        r.p.cooldown_scale = 0.0f;
+        r.in.grapple_pressed = 1;
+        gr_step(&r.p, &r.in, &r.st, &r.st);
+        CHECK(r.st.phase == GR_SHOOTING, "Recharge scale 0 means unlimited uses");
+
+        /* A miss costs nothing */
+        mock_world_t empty;
+        memset(&empty, 0, sizeof(empty));
+        reel_setup(&r, &empty, hz);
+        r.in.grapple_pressed = 1;
+        int fired = 0;
+        for (int i = 0; i < (int)hz; ++i) {
+            reel_tick(&r);
+            fired |= r.st.just_fired;
+        }
+        CHECK(fired && r.st.phase == GR_IDLE && gr_charges(&r.p, &r.st) == 2, "A miss flies out, returns, costs nothing");
+
+        /* Stuck against something: lets go by itself, soonest on the ground */
+        for (int mode = 0; mode < 3; ++mode) {
+            reel_setup(&r, &world, hz);
+            r.in.pos[2] = 8.0f;
+            CHECK(reel_fire_and_pull(&r), "Pull starts before stall");
+            r.in.wall_running = mode == 1;
+            r.in.on_ground = mode == 2;
+            float held = 0.0f;
+            while (gr_is_attached(&r.st) && held < 3.0f) {
+                r.in.vel[0] = r.in.vel[1] = r.in.vel[2] = 0.0f;
+                gr_step(&r.p, &r.in, &r.st, &r.st);
+                held += r.in.dt_sec;
+            }
+            const float limit = mode == 0 ? 1.5f : mode == 1 ? 1.2f : 0.7f;
+            CHECK(r.st.last_detach_reason == GR_DETACH_LOW_SPEED && fabsf(held - limit) < 2.5f / hz,
+                  "A stalled pull lets go after 1.5 / 1.2 / 0.7 s");
+        }
+
+        if (k == 3) {
+            ref_speed[0] = mid;
+            ref_speed[1] = side_speed[0];
+            ref_side = side_speed[1];
+            ref_pos = mid_y;
+        }
+        CHECK(fabsf(mid - ref_speed[0]) < 0.5f, "Pull speed agrees across tick rates");
+        CHECK(fabsf(mid_y - ref_pos) < 0.6f, "Pull distance agrees across tick rates");
+        CHECK(fabsf(side_speed[0] - ref_speed[1]) < 0.5f && fabsf(side_speed[1] - ref_side) < 0.5f,
+              "Swing agrees across tick rates");
+        printf("  reel %3.0f Hz: 0.75 s in: %.2f m/s, %.2f m; sideways after 0.4 s: %.2f looking at the hook, %.2f looking aside\n",
+               hz, mid, mid_y, side_speed[0], side_speed[1]);
+    }
+}
+
 int main(void) {
     printf("Running grapple_physics tests...\n");
     test_presets_names_and_safety();
@@ -1075,11 +1269,12 @@ int main(void) {
     test_cooldown_grace_and_post_tracking();
     test_tick_rate_independence_30_60_120_144_240();
     test_grapple_slingshot_to_qm_slide_jump_tap_strafe_chain();
+    test_reel_titanfall2();
 
     if (g_failures > 0) {
         fprintf(stderr, "grapple_physics tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("grapple_physics tests: ALL PASSED (9 suites)\n");
+    printf("grapple_physics tests: ALL PASSED (10 suites)\n");
     return 0;
 }

@@ -31,7 +31,7 @@ All physics run inside zero-dependency pure-C11 cores compiled directly into bot
 3. **Over-Cap Slide Momentum Preservation (`qm_physics.c`):**
    Landing from a high-speed Grapple Slingshot (`~20 m/s`) or Superglide (`~13 m/s`) into a crouch-slide never hard-clamps pre-existing speed down to `slide_max_speed` (`17.0 m/s`); instead, `slide_boost` and `slide_slope_accel` only add speed below the cap while `slide_friction` gently decays excess momentum.
 4. **Clean Mode Isolation:**
-   Entering `Apex Playground` or `Apex Course` activates `QM_PRESET_APEX_LEGENDS` (or keeps `QM_PRESET_APEX_CLASSIC` when that is selected), Traversal, Grapple, and Apex HUD automatically. Switching back to Quake VQ3, CPMA, Aiming Range, Advanced Trainer, 1v1 Duel, or Pogo restores normal behavior without interference.
+   Entering `Apex Playground` or `Apex Course` activates `QM_PRESET_APEX_LEGENDS` (or keeps `QM_PRESET_APEX_CLASSIC` when that is selected), Traversal, and Apex HUD automatically. The grapple follows the saved **Grapple** switch (on by default). Switching back to Quake VQ3, CPMA, Aiming Range, Advanced Trainer, 1v1 Duel, or Pogo restores normal behavior without interference.
 
 ---
 
@@ -85,7 +85,7 @@ No game files, scripts or code are included in this repo; the behaviour is reimp
 | Slide: slope acceleration, ceiling | 22 m/s², 17 m/s | gravity along the slope, 17 m/s | T |
 | Slide jump | 268 u/s up, +71 u/s (1.8 m/s) forward | 273.9 u/s up (50 u high), no gain; speeds from 85 % of 350 u/s are raised to it | G |
 | Slide jump inside 0.4 s | keeps the boost | gives the boost back | G |
-| Slide camera lean | none | 15° at 400 u/s | G value; direction and rate T |
+| Slide camera lean | none | 15° at 400 u/s | G angle; direction and easing as in Titanfall 2 |
 | Wall bounce: out, up | 256, 244 u/s (6.5, 6.2 m/s) | 188, 204.9 u/s (28 u high) | G |
 | Wall bounce: reach, cooldown | 0.90 m, 0.35 s | 0.90 m, 0.35 s | T |
 | Climb: speed | 157 u/s (4 m/s) | 200 u/s, slowing to 50 u/s over 100 u | G |
@@ -138,7 +138,7 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
 | **Tap-Strafe Forward Pulse** | `W` (fresh key taps) | `MWheelUp` (`Tap-Strafe (W)`) | — (or rebind) |
 | **Crouch / Slide / Grapple Cancel** | `Left Ctrl` or `C` *(browser: prefer `C` to avoid `Ctrl+W`)* | — | East (`B` / `Circle`) or Right Stick (`R3`) |
 | **Sprint (Superglide prerequisite)** | `Left Shift` *(Auto-Sprint ON by default in Apex and Titanfall 2)* | — | Left Stick (`L3`) |
-| **Pathfinder Grapple** | `Q` or `F` *(overrides FPV toggle while grapple enabled)* | `Mouse4` (Side Back) | Left Shoulder (`LB` / `L1`) |
+| **Pathfinder Grapple** | `Q` or `F` *(overrides FPV toggle while grapple enabled)* | `Mouse4` (Side Back) | Left Shoulder (`LB` / `L1`) *(touch: `Grapple`)* |
 | **Ledge Boost (Optional Mantle Boost)** | `V` | — | Right Shoulder (`RB` / `R1`) |
 | **Quick Reset (Bookmark / Checkpoint / Spawn)** | `R` | — | D-Pad Up |
 | **Toggle Slow-Motion (`0.25x / 0.50x / 0.75x / 1.00x`)** | `T` | — | D-Pad Down |

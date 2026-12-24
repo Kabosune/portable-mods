@@ -64,9 +64,10 @@ included in this repo; the behaviour is reimplemented.
 | Wall jump: out, up, toward input | 205, 230, 80 u/s | G |
 | Wall repel after a jump | 0.2 s | G (the game then fades it to 0.4 s) |
 | Camera lean: angle, rate, lead time | 15°, 6 /s, 0.25 s | G |
-| Slide camera lean | 15° at 400 u/s | G value; direction and rate T |
+| Slide camera lean: angle, speed range, ease in and out | 15°, 125 to 400 u/s, 5 /s in and 2.5 /s out | G |
 | Mantle: height | 80 u | G |
-| Mantle: facing and push angle, speed along the wall | 35°, 3 m/s | T (the game allows 50°) |
+| Mantle: facing angle, speed along the wall | any speed up to 20° off square, then 12 m/s falling to 3 m/s at 35° | T (the game allows 50°) |
+| Mantle: extra squareness needed during a wall run, push angle | 5°, 66° | T |
 | Mantle: climb speed, pull time | 5 m/s, 0.25 s | T |
 
 ## How it behaves
@@ -87,19 +88,57 @@ facing another way is free, which is what makes chaining work.
 **Speed.** Each wall jump adds 80 u/s toward the input. Short contacts keep more of it: jumping between walls 3.6 m apart
 after 0.2 s settles at about 12.1 m/s along the wall, against 9.5 m/s for one long run.
 
-**Wall run or mantle.** Moving along a wall always gives a wall run. A mantle needs all of: looking and pushing within
-35° of straight into the wall, moving no faster than 3 m/s along it, and a lip at most 80 u above the feet. Turning to face
-the wall during a run therefore mantles once the sideways speed has dropped. The game's 50° took every 45° approach here.
+**Wall run or mantle.** The view decides. Looking within 20° of straight at the wall while pushing forward mantles as soon
+as the lip is within 80 u of the feet, whatever the sideways speed and even during a wall run. From 20° to 35° less and less
+sideways speed is allowed, and beyond 35° it is always a wall run. A run that has started needs the view 5° squarer, so the
+choice does not flicker. The game's 50° took every 45° approach here.
+
+**Slide camera.** The camera is level when looking along the slide and leans up to 15° when looking across it, toward the
+side the player looks. It follows the slide's direction and speed, not the stick, and eases in over 0.2 s and out over 0.4 s.
 
 **Slides.** A sprint slide gets the boost. Below 200 u/s a crouch slide starts without one and leaves it ready. Landing
 with crouch held slides at landing speed. Slide jumps keep their speed.
+
+### Grapple
+
+The pilot grapple is a mode of `mods/grapple` (`GR_PRESET_TITANFALL2`, `GR_SOLVER_REEL`). It only changes the velocity, so
+wall runs, double jumps, slides and mantles keep working while attached.
+
+| Setting | Value | Source |
+| --- | --- | --- |
+| Range, extra length before it lets go, closest hook | 1100, 50, 33 u | G |
+| Hook speed out, back after a miss, back after letting go | 3000, 6000, 3000 u/s | G |
+| Delay between the hit and the pull | 0.2 s | G |
+| Pull start: closing speed | adds 350 u/s, up to 50 u/s | G |
+| Pull start: upward speed kept, hop off the floor | 0.4, 50 u/s | G |
+| Pull speed, build-up time, acceleration | 50 to 800 u/s, 1.5 s, 1000 u/s² | G |
+| Sideways damping, except falling and speed along the view | 425 u/s² | G |
+| Pull aims above the hook | 25 u | G |
+| Gravity while pulled; when steering away or pushing below the hook | 0.25, up to 0.7 | G |
+| Gravity when the hook is well below (cosine 0.8) | normal | G |
+| Air control while pulled: speed, acceleration | 420 u/s, 650 u/s² | G |
+| Lets go near the hook | 33 u, up to 50 u at speed | G |
+| Upward boost on arrival; when flying past | 300, 200 u/s | G |
+| Lets go when moving away faster than | 500 u/s | G |
+| Lets go below 250 u/s for | 1.5 s in the air, 1.2 s on a wall, 0.7 s on the ground | G |
+| Speed lost on letting go, never below | 300, 460 u/s | G |
+| Power: full, per use, refill, wait after a use | 100, 50, 3 /s, 3 s | G |
+| Two uses when full, one back about 20 s after the last | from the power values | inferred |
+| Blocked rope lets go after | 0.35 s | T (the game bends the rope around corners) |
+| Hook direction away from the wall that ends a wall run | cosine 0.15 | T |
+| Arriving at the hook ends a wall run | | T |
+
+Fire at a surface in range. The pull builds up speed, and looking past the hook swings that way. Press again or crouch to
+let go. Jumping on the rope is a normal double jump and does not let go. A hook further along the same wall keeps the wall
+run; one in the open pulls the player off it. Reaching a ledge hops up, and holding forward mantles it. A miss costs nothing.
 
 ### Known differences from the game
 
 - The view pitch does not steer the wall run up or down; pushing into the wall climbs instead.
 - Walls must be within about 20° of vertical. The game also accepts surfaces that slope away more.
 - After a wall jump, the repel is a plain 0.2 s block on the same wall instead of a soft push.
-- Hanging on a wall while aiming, grapple, stim, phase shift and titans are left out.
+- The grapple rope does not wrap around corners, and grappling other players, titans and pickups is left out.
+- Hanging on a wall while aiming, stim, phase shift and titans are left out.
 - `Wall Run Enabled` can be switched on in other presets from the tuning panel; it is off by default.
 
 ## Host notes
@@ -109,6 +148,9 @@ with crouch held slides at landing speed. Slide jumps keep their speed.
 3. While `wall_running`, `wall_jumped` or `air_jumped` is set, do not snap the character to the floor.
 4. Roll the camera by `view_roll_deg` (positive = clockwise). Keep the aim direction unrolled.
 5. Clear `wall_running` when something else takes over the player, such as a mantle.
+6. Grapple: call `gr_step` first and copy its velocity when `vel_modified` is set, then run `qm_step`. While `gr_is_reeling`,
+   use gravity × `gravity_frac` and the `reel_air_*` air control. Set `leave_wall` when the hook pulls off a wall, and
+   `on_ground = 0` on `release_ground`. Call `gr_cancel` when a mantle starts.
 
 ## Sandbox
 
@@ -122,12 +164,19 @@ From the command line: `--teleport pilot`, `--teleport pilot_yard`, `--preset ti
 | Jump, double jump, wall jump | Space | A / Cross | Jump |
 | Slide, drop off a wall | Ctrl or C | B / Circle or R3 | Crouch |
 | Sprint (automatic by default) | Shift | L3 | automatic |
-| Mantle | hold forward in the air at a ledge | same | same |
+| Mantle | look at the ledge and hold forward in the air | same | same |
+| Grapple; press again or crouch to let go | Q, F or Mouse 4 | LB / L1 | Grapple |
 | Reset | R | | |
 
 **Pilot Course**: slide ramp, a single wall over a 20 m gap, a left-right-left chain over 32 m, a climb between two walls
-with a mantle, and a double-jump gap. **Pilot Yard**: a 60 m parallel pair 4.4 m apart, a round tower and a slide hill.
+with a mantle, and a double-jump gap. **Pilot Yard**: a 60 m parallel pair 4.4 m apart, a round tower, a slide hill,
+and a grapple line to the right of the pair: three beams to swing under and a 14 m block to pull up and mantle.
 The existing wall-bounce corridor (6 m wide, 5.5 m tall) is short on height for a chain, so these are new.
 
 Tunables are under **Quake Move**: *Wall Run & Wall Jump* and *Double Jump, Sprint & Mantle*. Like the other movement
-sliders they reset with the preset; the preset choice and the camera tilt are saved.
+sliders they reset with the preset; the preset choice, *Camera Tilt* and *Slide Camera Tilt* are saved.
+
+**Grapple** (under the preset in *Quake Move*, and in the Sandbox tab) switches the grapple off for Titanfall 2 and both Apex presets. It is on
+by default, saved, and nothing but the player changes it. While it is off, `F` switches to the FPV drone again, and L1 switches
+Force Original Aim. Under *Grapple (Titanfall 2)*, *Recharge Time* goes down to unlimited uses, and *Hold to Grapple* lets go with the button. The ring
+around the crosshair turns green in range, and the dots under it are the uses left.

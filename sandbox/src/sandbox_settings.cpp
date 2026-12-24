@@ -155,6 +155,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "[presets]\n";
     oss << "qm_preset=" << s.qm_preset << "\n";
     oss << "pilot_camera_tilt=" << s.pilot_camera_tilt << "\n";
+    oss << "pilot_slide_tilt=" << s.pilot_slide_tilt << "\n";
     oss << "tower_best=" << s.tower_best << "\n";
     oss << "pogo_preset=" << s.pogo_preset << "\n";
     oss << "pogo_quirks=" << s.pogo_quirks << "\n";
@@ -247,7 +248,10 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "apex_course_best_sec=" << s.apex_course_best_sec << "\n\n";
 
     oss << "[grapple]\n";
-    oss << "grapple_enabled=" << (s.grapple_enabled ? 1 : 0) << "\n";
+    oss << "grapple_switch=" << (s.grapple_enabled ? 1 : 0) << "\n";
+    oss << "grapple_extra=" << (s.grapple_extra ? 1 : 0) << "\n";
+    oss << "pilot_grapple_recharge=" << s.pilot_grapple_recharge << "\n";
+    oss << "pilot_grapple_hold=" << (s.pilot_grapple_hold ? 1 : 0) << "\n";
     oss << "grapple_preset=" << s.grapple_preset << "\n";
     oss << "grapple_max_length_m=" << s.grapple_max_length_m << "\n";
     oss << "grapple_instant_attach=" << (s.grapple_instant_attach ? 1 : 0) << "\n";
@@ -347,6 +351,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     bool saw_phone_gyro = false;
     bool saw_qm_preset = false;
     bool saw_movement_hud = false;
+    bool saw_grapple_switch = false;
+    int  old_grapple_enabled = -1;
 
     while (std::getline(iss, line)) {
         // Strip inline comments
@@ -453,6 +459,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "pogo_preset")               { s.pogo_preset = parse_int(val, s.pogo_preset, 0, 1); parsed_keys++; }
         else if (key == "pogo_quirks")               { s.pogo_quirks = parse_int(val, s.pogo_quirks, 0, 255); parsed_keys++; }
         else if (key == "pilot_camera_tilt")         { s.pilot_camera_tilt = parse_float(val, s.pilot_camera_tilt, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "pilot_slide_tilt")          { s.pilot_slide_tilt = parse_float(val, s.pilot_slide_tilt, 0.0f, 1.0f); parsed_keys++; }
         else if (key == "physics_tick_hz") {
             const int hz = parse_int(val, s.physics_tick_hz, 60, 240);
             s.physics_tick_hz = (hz <= 90) ? 60 : (hz >= 180 ? 240 : 120);
@@ -531,8 +538,12 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "apex_mantle_jump_up")       { s.apex_mantle_jump_up = parse_float(val, s.apex_mantle_jump_up, 2.0f, 18.0f); parsed_keys++; }
         else if (key == "apex_auto_mantle")          { s.apex_auto_mantle = parse_bool(val, s.apex_auto_mantle); parsed_keys++; }
         else if (key == "apex_course_best_sec")      { s.apex_course_best_sec = parse_float(val, s.apex_course_best_sec, 0.0f, 86400.0f); parsed_keys++; }
-        else if (key == "grapple_enabled")           { s.grapple_enabled = parse_bool(val, s.grapple_enabled); parsed_keys++; }
-        else if (key == "grapple_preset")            { s.grapple_preset = parse_int(val, s.grapple_preset, 0, GR_PRESET_COUNT - 1); parsed_keys++; }
+        else if (key == "grapple_switch")            { s.grapple_enabled = parse_bool(val, s.grapple_enabled); saw_grapple_switch = true; parsed_keys++; }
+        else if (key == "grapple_enabled")           { old_grapple_enabled = parse_bool(val, false) ? 1 : 0; parsed_keys++; }
+        else if (key == "grapple_extra")             { s.grapple_extra = parse_bool(val, s.grapple_extra); parsed_keys++; }
+        else if (key == "pilot_grapple_recharge")    { s.pilot_grapple_recharge = parse_float(val, s.pilot_grapple_recharge, 0.0f, 2.0f); parsed_keys++; }
+        else if (key == "pilot_grapple_hold")        { s.pilot_grapple_hold = parse_bool(val, s.pilot_grapple_hold); parsed_keys++; }
+        else if (key == "grapple_preset")            { s.grapple_preset = parse_int(val, s.grapple_preset, 0, GR_PRESET_CUSTOM); parsed_keys++; }
         else if (key == "grapple_max_length_m")      { s.grapple_max_length_m = parse_float(val, s.grapple_max_length_m, 6.0f, 60.0f); parsed_keys++; }
         else if (key == "grapple_instant_attach")    { s.grapple_instant_attach = parse_bool(val, s.grapple_instant_attach); parsed_keys++; }
         else if (key == "grapple_hold_to_grapple")   { s.grapple_hold_to_grapple = parse_bool(val, s.grapple_hold_to_grapple); parsed_keys++; }
@@ -635,6 +646,13 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     if (saw_qm_preset && !saw_movement_hud) {
         s.apex_hud_enabled = s.qm_preset == QM_PRESET_APEX_LEGENDS || s.qm_preset == QM_PRESET_APEX_CLASSIC ||
                              s.qm_preset == QM_PRESET_TITANFALL2;
+    }
+
+    // The older key followed the movement preset: off was a choice only in Apex, and on only elsewhere.
+    if (!saw_grapple_switch && old_grapple_enabled >= 0) {
+        const bool apex = s.qm_preset == QM_PRESET_APEX_LEGENDS || s.qm_preset == QM_PRESET_APEX_CLASSIC;
+        s.grapple_enabled = !apex || old_grapple_enabled == 1;
+        s.grapple_extra   = !apex && old_grapple_enabled == 1 && s.qm_preset != QM_PRESET_TITANFALL2;
     }
 
     out = s;

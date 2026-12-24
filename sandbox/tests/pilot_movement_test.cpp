@@ -71,7 +71,8 @@ bool pilot_defaults_on(const SandboxApp& a) {
     qm_preset_defaults(QM_PRESET_TITANFALL2, &want);
     return a.pilot_preset_active() && std::memcmp(&a.qm_params, &want, sizeof(want)) == 0 && a.qm_params.wall_run_enabled &&
            a.show_apex_hud && a.active_traversal_cfg().enabled && a.active_traversal_cfg().airborne_only &&
-           a.pilot_camera_tilt == 1.0f && a.input.bindings.auto_sprint_apex && !a.grapple_enabled;
+           a.pilot_camera_tilt == 1.0f && a.input.bindings.auto_sprint_apex && a.grapple_active() &&
+           a.active_gr_params().solver == GR_SOLVER_REEL && gr_charges(&a.active_gr_params(), &a.gr_state) == 2;
 }
 
 // Must run first: it looks at the app exactly as a new player gets it.
@@ -162,7 +163,7 @@ void test_default_in_spawn_area_and_modes(SandboxApp& a) {
     CHECK(pogo_on && !a.pogo.active && pilot_defaults_on(a), "Pogo hands back the same movement");
 
     a.enter_apex_playground(false);
-    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS && a.grapple_enabled && a.apex_traversal_cfg.enabled,
+    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS && a.grapple_active() && a.apex_traversal_cfg.enabled,
           "Apex Playground still switches to Apex");
     a.reset_all_defaults();
     a.enter_apex_playground(true);
@@ -175,20 +176,25 @@ void test_preset_and_settings(SandboxApp& a) {
     a.set_qm_preset(QM_PRESET_APEX_LEGENDS);
     const float apex_rise = a.apex_traversal_cfg.qt.max_rise;
     a.set_qm_preset(QM_PRESET_TITANFALL2);
-    CHECK(!a.grapple_enabled && a.active_traversal_cfg().airborne_only, "preset uses its own mantle, no grapple");
+    CHECK(a.grapple_active() && a.active_gr_params().solver == GR_SOLVER_REEL && a.active_traversal_cfg().airborne_only,
+          "preset uses its own mantle and grapple");
     a.pilot_camera_tilt = 0.4f;
+    a.pilot_slide_tilt = 0.3f;
     SandboxSettings out{};
     CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), out) &&
-              out.qm_preset == QM_PRESET_TITANFALL2 && std::fabs(out.pilot_camera_tilt - 0.4f) < 1e-4f,
-          "preset and camera tilt survive a settings round trip");
+              out.qm_preset == QM_PRESET_TITANFALL2 && std::fabs(out.pilot_camera_tilt - 0.4f) < 1e-4f &&
+              std::fabs(out.pilot_slide_tilt - 0.3f) < 1e-4f,
+          "preset, camera tilt and slide tilt survive a settings round trip");
     a.pilot_camera_tilt = 1.0f;
+    a.pilot_slide_tilt = 1.0f;
     a.set_qm_preset(QM_PRESET_APEX_LEGENDS);
-    CHECK(a.grapple_enabled && a.apex_traversal_cfg.enabled && a.apex_traversal_cfg.qt.max_rise == apex_rise &&
+    CHECK(a.grapple_active() && a.active_gr_params().solver == GR_SOLVER_ROPE && a.apex_traversal_cfg.enabled &&
+              a.apex_traversal_cfg.qt.max_rise == apex_rise &&
               !a.active_traversal_cfg().airborne_only,
           "Apex preset comes back unchanged");
     CHECK(a.apex_traversal_cfg.game_climb && a.detailed_slide_active(), "Apex uses the game's climb and slide handling");
     a.set_qm_preset(QM_PRESET_APEX_CLASSIC);
-    CHECK(a.grapple_enabled && a.apex_traversal_cfg.enabled && a.show_apex_hud && !a.apex_traversal_cfg.game_climb &&
+    CHECK(a.grapple_active() && a.apex_traversal_cfg.enabled && a.show_apex_hud && !a.apex_traversal_cfg.game_climb &&
               !a.detailed_slide_active() && a.apex_traversal_cfg.qt.max_rise == apex_rise,
           "Apex (classic) keeps grapple, HUD and its own climb");
     CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), out) &&
@@ -235,6 +241,295 @@ void test_wall_run_in_world(SandboxApp& a) {
         a.cam_yaw_rad = yaw; // look along the wall
     }
     CHECK_F(turned > 0.9f, "runs %.0f degrees around the tower", turned * kRadToDeg);
+}
+
+// ---- Grapple --------------------------------------------------------------------------------
+
+constexpr float kUnit = 0.0254f;
+
+void look_at(SandboxApp& a, Vec3 target) {
+    const Vec3 eye = a.eye_position();
+    const Vec3 d = target - eye;
+    a.cam_yaw_rad = std::atan2(-d.x, d.y);
+    a.cam_pitch_rad = std::atan2(d.z, std::hypot(d.x, d.y));
+}
+
+InputFrame grapple_press(float fwd = 0.0f, float right = 0.0f) {
+    InputFrame in = drive(fwd, right);
+    in.grapple_pressed = in.grapple_held = true;
+    return in;
+}
+
+bool reeling(const SandboxApp& a) { return gr_is_reeling(&a.active_gr_params(), &a.gr_state) != 0; }
+
+// Fires at the target and waits for the pull, holding the given move input
+bool fire_and_pull(SandboxApp& a, Vec3 target, const InputFrame& hold, float dt) {
+    look_at(a, target);
+    a.step_frame(grapple_press(hold.move_forward, hold.move_right), dt);
+    for (int i = 0; i < static_cast<int>(1.0f / dt) && !reeling(a); ++i) a.step_frame(hold, dt);
+    return reeling(a);
+}
+
+void test_pilot_grapple(SandboxApp& a) {
+    a.reset_all_defaults();
+    a.enter_pilot_course(true);
+    const PilotCourseLayout& pc = a.gym.pilot_course;
+    const Vec3 beam = pc.grapple_beams[0];
+    float ref_top = 0.0f, ref_y = 0.0f, ref_lip = 0.0f;
+    for (float fps : {240.0f, 120.0f, 60.0f, 30.0f}) {
+        const float dt = 1.0f / fps;
+        a.physics_tick_hz = std::max(60, static_cast<int>(fps)); // the app's own tick rates; 30 FPS runs on 60
+        // From a stand to a beam 12 m up: lifts off, passes the hook, speed kept
+        place(a, {beam.x, beam.y - 16.0f, 0.05f}, 0.0f);
+        run(a, drive(0.0f), 0.3f, dt);
+        const bool aimed = (look_at(a, beam), run(a, drive(0.0f), 0.05f, dt), a.gr_state.preview_in_range != 0);
+        CHECK(fire_and_pull(a, beam, drive(1.0f), dt) && aimed, "beam shows in range and the pull starts");
+        float top = 0.0f, t = 0.0f;
+        while (gr_is_attached(&a.gr_state) && t < 4.0f) {
+            a.step_frame(drive(1.0f), dt);
+            top = std::max(top, length(Vec3{a.qm_state.vel[0], a.qm_state.vel[1], a.qm_state.vel[2]}));
+            t += dt;
+        }
+        const Vec3 at = a.player_char.feet_pos;
+        CHECK_F(t < 2.5f && at.z > 7.0f && top > 9.0f && top < 25.0f && gr_charges(&a.active_gr_params(), &a.gr_state) == 1,
+                "%.0f FPS: reached the beam in %.2f s (%s), %.1f m up, top %.1f m/s, one use left", fps, t,
+                gr_detach_reason_name(a.gr_state.last_detach_reason), at.z, top);
+
+        // Up the tall block: the pull ends on top through a mantle
+        const Vec3 lip{pc.grapple_deck.x, pc.grapple_deck.y - 4.0f, pc.grapple_deck.z - 0.5f};
+        place(a, {lip.x, lip.y - 12.0f, 0.05f}, 0.0f);
+        run(a, drive(0.0f), 0.2f, dt);
+        CHECK(fire_and_pull(a, lip, drive(1.0f), dt), "pull to the tall block starts");
+        t = 0.0f;
+        while (!(a.player_char.on_ground && a.player_char.feet_pos.z > pc.grapple_deck.z - 0.2f) && t < 5.0f) {
+            a.step_frame(drive(1.0f), dt);
+            t += dt;
+        }
+        CHECK_F(t < 4.0f && !gr_is_attached(&a.gr_state), "%.0f FPS: grapple up and onto a 14 m block in %.2f s", fps, t);
+        if (ref_top == 0.0f) { ref_top = top; ref_y = at.y; ref_lip = t; }
+        CHECK_F(std::fabs(top - ref_top) < 1.0f && std::fabs(at.y - ref_y) < 1.0f && std::fabs(t - ref_lip) < 0.25f,
+                "%.0f FPS matches 240 (top %.1f / %.1f, y %.1f / %.1f, block %.2f / %.2f s)", fps, top, ref_top, at.y, ref_y, t, ref_lip);
+
+        // Swing: looking to the side while attached carries the player that way
+        float end_x[2];
+        for (int look = 0; look < 2; ++look) {
+            place(a, {beam.x, beam.y - 20.0f, 4.0f}, 0.0f, {0.0f, 8.0f, 0.0f});
+            CHECK(fire_and_pull(a, beam, drive(1.0f), dt), "swing pull starts");
+            for (int i = 0; i < static_cast<int>(0.7f * fps) && gr_is_attached(&a.gr_state); ++i) {
+                if (look) a.cam_yaw_rad = -1.0f;
+                else look_at(a, beam);
+                a.step_frame(drive(1.0f), dt);
+            }
+            end_x[look] = a.player_char.feet_pos.x - beam.x;
+        }
+        CHECK_F(std::fabs(end_x[0]) < 0.3f && end_x[1] > 0.8f, "%.0f FPS: looking right swings right (%.2f m, straight %.2f m)", fps,
+                end_x[1], end_x[0]);
+    }
+
+    a.physics_tick_hz = 120;
+    const float dt = 1.0f / 120.0f;
+    const gr_params_t& gp = a.active_gr_params();
+
+    // Leaving a wall run: a hook across the lane pulls the player off the wall
+    const float face = pc.yard_x + 2.2f;
+    place(a, {face - 0.55f, 118.0f, 2.0f}, 0.0f, {1.5f, 6.6f, 2.0f});
+    run(a, drive(1.0f), 0.4f);
+    const bool on_wall = a.qm_state.wall_running != 0;
+    const bool off = fire_and_pull(a, {pc.yard_x - 2.2f, 134.0f, 6.0f}, drive(1.0f), dt);
+    run(a, drive(1.0f), 0.6f);
+    CHECK_F(on_wall && off && face - a.player_char.feet_pos.x > 0.8f, "grapple pulls off a wall run (%.1f m from the wall)",
+            face - a.player_char.feet_pos.x);
+    // A hook further along the same wall speeds the run up instead
+    place(a, {face - 0.55f, 118.0f, 2.0f}, 0.0f, {1.5f, 6.6f, 2.0f});
+    run(a, drive(1.0f), 0.4f);
+    const bool pulled = fire_and_pull(a, {face, 143.0f, 5.0f}, drive(1.0f), dt);
+    a.cam_yaw_rad = a.cam_pitch_rad = 0.0f;
+    run(a, drive(1.0f), 0.5f);
+    CHECK_F(pulled && a.qm_state.wall_running && gr_is_attached(&a.gr_state) && hspeed(a) > 8.0f,
+            "grapple along the wall keeps the wall run (%.1f m/s)", hspeed(a));
+
+    // Double jump works on the rope and does not let go
+    place(a, {beam.x, beam.y - 22.0f, 3.0f}, 0.0f, {0.0f, 4.0f, 0.0f});
+    CHECK(fire_and_pull(a, beam, drive(1.0f), dt), "pull before the double jump starts");
+    const float vz = a.qm_state.vel[2];
+    a.step_frame(drive(1.0f, 0.0f, true), dt);
+    CHECK_F(a.qm_state.air_jumped && gr_is_attached(&a.gr_state) && a.qm_state.vel[2] > vz + 1.0f,
+            "double jump on the rope: rise %.1f to %.1f m/s, still attached", vz, a.qm_state.vel[2]);
+
+    // Crouch lets go in the air and the landing slides
+    InputFrame crouch = drive(1.0f, 0.0f, false, true);
+    crouch.crouch_pressed = true;
+    run(a, drive(1.0f), 0.3f);
+    a.step_frame(crouch, dt);
+    const bool released = !gr_is_attached(&a.gr_state) && a.gr_state.last_detach_reason == GR_DETACH_CROUCH;
+    crouch.crouch_pressed = false;
+    a.cam_pitch_rad = 0.0f;
+    bool slid = false;
+    for (int i = 0; i < 360 && !slid; ++i) {
+        a.step_frame(crouch, dt);
+        slid = a.qm_state.sliding != 0;
+    }
+    CHECK(released && slid, "crouch lets go, then slides on landing");
+
+    // Misses are free, both uses spend, and an empty grapple does nothing until a reset
+    place(a, {beam.x, beam.y - 16.0f, 0.05f}, 0.0f);
+    a.cam_pitch_rad = 1.5f;
+    a.step_frame(grapple_press(), dt);
+    const bool flew = a.gr_state.phase == GR_SHOOTING;
+    run(a, drive(0.0f), 1.0f);
+    CHECK(flew && gr_charges(&gp, &a.gr_state) == 2, "a miss costs nothing");
+    for (int i = 0; i < 2; ++i) {
+        CHECK(fire_and_pull(a, beam, drive(0.0f), dt), "grapple use");
+        a.step_frame(grapple_press(), dt);
+        run(a, drive(0.0f), 0.3f);
+    }
+    look_at(a, beam);
+    a.step_frame(grapple_press(), dt);
+    CHECK(gr_charges(&gp, &a.gr_state) == 0 && a.gr_state.phase != GR_SHOOTING, "third use has to wait");
+    a.reset_player();
+    CHECK(gr_charges(&gp, &a.gr_state) == 2, "reset refills the grapple");
+}
+
+void test_grapple_switch(SandboxApp& a) {
+    const std::string saved_path = a.settings_path;
+    const std::string ini = "pilot_grapple_test.ini";
+    a.settings_path = ini;
+    a.reset_all_defaults();
+    auto dead = [&](const char* where) {
+        a.step_frame(grapple_press(), 1.0f / 120.0f);
+        run(a, drive(0.0f), 0.1f);
+        CHECK_F(!a.grapple_enabled && !a.grapple_active() && a.gr_state.phase == GR_IDLE && !a.gr_state.preview_in_range,
+                "grapple stays off: %s", where);
+    };
+    // Switching off while attached lets go at once
+    a.enter_pilot_course(true);
+    const Vec3 beam = a.gym.pilot_course.grapple_beams[0];
+    place(a, {beam.x, beam.y - 16.0f, 0.05f}, 0.0f);
+    CHECK(fire_and_pull(a, beam, drive(0.0f), 1.0f / 120.0f), "attached before switching off");
+    a.grapple_enabled = false;
+    dead("switched off on the rope");
+    a.reset_player();
+    dead("run reset");
+    a.enter_pilot_course(false);
+    dead("teleport to the Pilot Course");
+    for (qm_preset_id_t p : {QM_PRESET_APEX_LEGENDS, QM_PRESET_APEX_CLASSIC, QM_PRESET_QUAKE_VQ3, QM_PRESET_TITANFALL2}) {
+        a.set_qm_preset(p);
+        dead(qm_preset_name(p));
+    }
+    a.enter_apex_playground(false);
+    dead("Apex Playground");
+    a.enter_apex_playground(true);
+    dead("Apex Course");
+    a.perform_apex_quick_reset();
+    dead("Apex quick reset");
+    a.toggle_pogo_mode();
+    a.toggle_pogo_mode();
+    dead("back from Pogo");
+    CHECK(a.save_settings(), "saved with the grapple off");
+    a.reset_all_defaults();
+    CHECK(a.grapple_active() && a.load_settings(false), "defaults are on, then the file loads");
+    dead("restart");
+    a.grapple_enabled = true;
+    CHECK(a.grapple_active(), "switching on works right away");
+
+    // Neither preset touches the other's grapple settings
+    a.set_qm_preset(QM_PRESET_APEX_LEGENDS);
+    a.set_gr_preset(GR_PRESET_APEX_AUTHENTIC);
+    const gr_params_t apex = a.gr_params;
+    a.set_qm_preset(QM_PRESET_TITANFALL2);
+    a.pilot_gr_params.cooldown_scale = 0.5f;
+    a.pilot_gr_params.hold_to_grapple = 1;
+    CHECK(a.save_settings(), "saved");
+    a.reset_all_defaults();
+    CHECK(a.load_settings(false) && a.pilot_gr_params.cooldown_scale == 0.5f && a.pilot_gr_params.hold_to_grapple == 1 &&
+              a.gr_preset == GR_PRESET_APEX_AUTHENTIC && std::fabs(a.gr_params.pull_accel - apex.pull_accel) < 1e-3f &&
+              a.gr_params.solver == GR_SOLVER_ROPE,
+          "both grapples keep their own settings");
+
+    // Files from before the switch: off meant something only in Apex
+    struct { int preset, old_value; bool on, extra; } old_files[] = {
+        {QM_PRESET_TITANFALL2, 0, true, false},   {QM_PRESET_QUAKE_VQ3, 0, true, false}, {QM_PRESET_QUAKE_VQ3, 1, true, true},
+        {QM_PRESET_APEX_LEGENDS, 0, false, false}, {QM_PRESET_APEX_LEGENDS, 1, true, false}, {QM_PRESET_APEX_CLASSIC, 0, false, false}};
+    for (const auto& f : old_files) {
+        a.reset_all_defaults();
+        write_file(ini, "settings_rev=14\nqm_preset=" + std::to_string(f.preset) + "\ngrapple_enabled=" + std::to_string(f.old_value) + "\n");
+        CHECK_F(a.load_settings(false) && a.grapple_enabled == f.on && a.grapple_extra == f.extra, "older file, %s with grapple %d: %s",
+                qm_preset_name(static_cast<qm_preset_id_t>(f.preset)), f.old_value, a.grapple_active() ? "on" : "off");
+    }
+    std::remove(ini.c_str());
+    a.settings_path = saved_path;
+    a.reset_all_defaults();
+}
+
+// Touch: the Grapple button is there only while the grapple can be used
+void test_grapple_touch_button(SandboxApp& a) {
+    TouchInputAdapter t;
+    t.set_viewport(1280.0f, 720.0f);
+    for (TouchFpsPreset p : {TouchFpsPreset::TwoThumb, TouchFpsPreset::Claw}) {
+        t.set_fps_preset(p);
+        float x = 0.0f, y = 0.0f;
+        t.set_grapple_available(false);
+        const bool hidden = !t.slot_screen_center(TouchControlSlot::Grapple, x, y);
+        t.set_grapple_available(true);
+        const bool shown = t.slot_screen_center(TouchControlSlot::Grapple, x, y);
+        t.on_finger_down(1, x, y);
+        const TouchFrameOutput down = t.sample_and_consume();
+        const TouchFrameOutput held = t.sample_and_consume();
+        t.on_finger_up(1);
+        const TouchFrameOutput up = t.sample_and_consume();
+        CHECK_F(hidden && shown && down.grapple_pressed && !held.grapple_pressed && held.grapple_held && !up.grapple_held,
+                "%s Grapple button", touch_fps_preset_name(p));
+    }
+    (void)a;
+}
+
+// Slide camera: leans with the view across the slide, eases in and out, and has its own strength.
+void test_slide_camera(SandboxApp& a) {
+    a.enter_pilot_course(true);
+    const int normal_hz = a.physics_tick_hz;
+    for (int hz : {30, 60, 120, 240}) {
+        a.physics_tick_hz = hz;
+        const float dt = 1.0f / 240.0f;
+        a.teleport(TeleportId::HubSpawn);
+        const Vec3 at = a.player_char.feet_pos;
+        place(a, at, 0.0f, {0.0f, 10.5f, 0.0f});
+        float worst_step = 0.0f, last = 0.0f, straight = 0.0f, left = 0.0f, right = 0.0f;
+        const auto slide = [&](float yaw, float sec) {
+            const float from = a.cam_yaw_rad;
+            const int n = static_cast<int>(sec / dt);
+            for (int i = 0; i < n; ++i) {
+                a.cam_yaw_rad = from + (yaw - from) * std::min(1.0f, static_cast<float>(i + 1) / (0.3f / dt));
+                a.step_frame(drive(0.0f, 0.0f, false, true), dt);
+                worst_step = std::max(worst_step, std::fabs(a.slide_roll_deg() - last));
+                last = a.slide_roll_deg();
+            }
+        };
+        slide(0.0f, 0.3f);
+        const bool sliding = a.qm_state.sliding != 0;
+        straight = a.slide_roll_deg();
+        slide(0.8f, 0.35f);
+        left = a.slide_roll_deg();
+        slide(-0.8f, 0.4f);
+        right = a.slide_roll_deg();
+        const bool still = a.qm_state.sliding != 0;
+        const float end = a.slide_roll_deg();
+        a.pilot_slide_tilt = 0.0f;
+        const float off = a.slide_roll_deg();
+        a.pilot_slide_tilt = 1.0f;
+        a.pilot_camera_tilt = 0.0f;
+        const float all_off = a.slide_roll_deg();
+        a.pilot_camera_tilt = 1.0f;
+        for (int i = 0; i < 180; ++i) { // stand up: ease back to level
+            a.step_frame(drive(0.0f), dt);
+            worst_step = std::max(worst_step, std::fabs(a.slide_roll_deg() - last));
+            last = a.slide_roll_deg();
+        }
+        CHECK_F(sliding && still && std::fabs(straight) < 0.2f && left < -4.0f && right > 4.0f, "%d Hz: slide camera %.1f looking ahead, %.1f left, %.1f right",
+                hz, straight, left, right);
+        CHECK_F(worst_step < 1.0f && std::fabs(last) < 0.1f, "%d Hz: no jump in the slide camera (largest step %.2f) and it ends level", hz, worst_step);
+        CHECK_F(std::fabs(end) > 1.0f && off == 0.0f && all_off == 0.0f, "%d Hz: slide camera and camera tilt settings both turn it off", hz);
+    }
+    a.physics_tick_hz = normal_hz;
 }
 
 void test_slides_in_world(SandboxApp& a) {
@@ -317,6 +612,38 @@ WallTry try_wall(SandboxApp& a, float face_x, float y, float lip_z, int side, fl
     return r;
 }
 
+// The player looks off_deg away from straight at a wall and pushes forward while still carrying side_speed
+// along it. running: they are already in a wall run when they turn to face it.
+struct SquareTry {
+    float mantle_sec = -1.0f; // time from facing the wall to the mantle, -1 = never
+    bool  was_running = false;
+};
+
+SquareTry try_square(SandboxApp& a, float face_x, float y, float lip_z, int side, float off_deg, float side_speed,
+                     float rise, bool running, float strafe = 0.0f) {
+    const float s = static_cast<float>(side);
+    const float dt = 1.0f / 240.0f;
+    const float square_yaw = -s * kPi * 0.5f;
+    SquareTry r{};
+    if (running) {
+        place(a, {face_x - s * 0.45f, y - 1.5f, lip_z - rise - 0.4f}, -s * 0.35f, {s * 1.0f, 7.0f, 1.0f});
+        for (int i = 0; i < 40; ++i) a.step_frame(drive(1.0f), dt);
+        r.was_running = a.qm_state.wall_running != 0;
+        a.qm_state.vel[1] = side_speed;
+        a.cam_yaw_rad = square_yaw + s * off_deg * kDegToRad;
+    } else {
+        place(a, {face_x - s * 0.6f, y, lip_z - rise}, square_yaw + s * off_deg * kDegToRad, {s * 2.0f, side_speed, 0.5f});
+    }
+    for (int i = 0; i < 120; ++i) {
+        a.step_frame(drive(1.0f, strafe), dt);
+        if (a.apex_traversal.is_active()) {
+            r.mantle_sec = static_cast<float>(i + 1) * dt;
+            break;
+        }
+    }
+    return r;
+}
+
 void test_wall_run_beats_mantle(SandboxApp& a, bool verbose) {
     a.enter_pilot_course(true);
     const float yard = a.gym.pilot_course.yard_x;
@@ -354,6 +681,50 @@ void test_wall_run_beats_mantle(SandboxApp& a, bool verbose) {
         CHECK_F(no_run == 0, "%d Hz: %d approaches with room to wall run did not start one", hz, no_run);
         CHECK_F(flicker == 0, "%d Hz: %d approaches restarted the wall run", hz, flicker);
         CHECK_F(missed == 0, "%d Hz: %d of %d square approaches failed to mantle", hz, missed, square);
+
+        // Looking at the wall and pushing forward mantles at once, whatever speed is left along it
+        int slow = 0, not_running = 0, grid = 0;
+        float worst = 0.0f;
+        for (int side : {-1, 1}) {
+            const float face = yard + 2.2f * static_cast<float>(side);
+            for (bool running : {false, true}) {
+                for (float off : {-15.0f, -5.0f, 0.0f, 5.0f, 15.0f}) {
+                    for (float along : {0.0f, 2.0f, 4.0f, 6.0f, 9.0f, 11.0f}) {
+                        for (float rise : {0.8f, 1.2f, 1.6f, 1.9f}) {
+                            for (float strafe : {0.0f, 1.0f, -1.0f}) {
+                                const SquareTry q = try_square(a, face, 125.0f, 12.0f, side, off, along, rise, running, strafe);
+                                ++grid;
+                                not_running += running && !q.was_running && rise > 1.0f; // head over the lip: no run there
+                                const bool late = q.mantle_sec < 0.0f || q.mantle_sec > 0.1f;
+                                slow += late;
+                                worst = std::max(worst, q.mantle_sec);
+                                if (verbose && late) std::printf("    %d Hz side %d running %d off %.0f along %.0f rise %.1f strafe %.0f: %.2f s\n",
+                                                                 hz, side, running, off, along, rise, strafe, q.mantle_sec);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        CHECK_F(slow == 0 && not_running == 0, "%d Hz: %d of %d square views did not mantle at once (slowest %.2f s)", hz, slow, grid, worst);
+
+        // In between, slower sideways speed mantles and running speed keeps running
+        const SquareTry drift = try_square(a, yard + 2.2f, 125.0f, 12.0f, 1, 25.0f, 5.0f, 1.8f, true);
+        const SquareTry fast = try_square(a, yard + 2.2f, 125.0f, 12.0f, 1, 32.0f, 9.0f, 1.8f, true);
+        CHECK_F(drift.mantle_sec > 0.0f && fast.mantle_sec < 0.0f, "%d Hz: 25 degrees off mantles while drifting, 32 degrees off keeps running", hz);
+
+        // A view wobbling around the limit must not switch back and forth
+        try_wall(a, yard + 2.2f, 118.0f, 12.0f, 1, 40.0f, 1.9f, 8.0f, 0.0f, 0.2f);
+        int changes = 0;
+        bool was = a.apex_traversal.is_active();
+        for (int i = 0; i < 240; ++i) {
+            a.cam_yaw_rad = -(58.0f + 3.0f * std::sin(static_cast<float>(i) * 0.4f)) * kDegToRad;
+            a.step_frame(drive(1.0f), 1.0f / 240.0f);
+            const bool now = a.apex_traversal.is_active();
+            changes += now != was;
+            was = now;
+        }
+        CHECK_F(changes <= 2, "%d Hz: a wobbling view at the limit changes state %d times", hz, changes);
 
         // Running just under the top, both sides: forward held must not end the run
         for (int side : {-1, 1}) {
@@ -508,6 +879,10 @@ int main(int argc, char** argv) {
     test_preset_and_settings(app);
     test_wall_run_in_world(app);
     test_slides_in_world(app);
+    test_slide_camera(app);
+    test_pilot_grapple(app);
+    test_grapple_switch(app);
+    test_grapple_touch_button(app);
     test_mantle(app);
     test_wall_run_beats_mantle(app, verbose);
     test_course(app, verbose);

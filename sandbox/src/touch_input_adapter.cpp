@@ -63,6 +63,7 @@ const char* touch_control_slot_name(TouchControlSlot slot) {
     case TouchControlSlot::Hud:        return "HUD Pill";
     case TouchControlSlot::Mode:       return "Mode Pill";
     case TouchControlSlot::Reload:     return "Reload";
+    case TouchControlSlot::Grapple:    return "Grapple";
     default:                           return "Control";
     }
 }
@@ -84,6 +85,7 @@ const char* touch_control_slot_key(TouchControlSlot slot) {
     case TouchControlSlot::Hud:        return "hud";
     case TouchControlSlot::Mode:       return "mode";
     case TouchControlSlot::Reload:     return "reload";
+    case TouchControlSlot::Grapple:    return "grapple";
     default:                           return "";
     }
 }
@@ -170,6 +172,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
     if (preset == TC_PRESET_FPS_TWO_THUMB) {
         add_circle(l, kTouchActionDash, 0.675f, 0.86f, 0.065f,
                    (layout_edit_mode_ && !dash_available_) ? "Dash (auto)" : "Dash");
+        add_circle(l, kTouchActionGrapple, 0.665f, 0.60f, 0.065f, "Grapple");
         if (left_fire_button_) {
             // Optional stationary left hipfire button clear of center sightline and move stick rest center
             add_circle(l, TC_ACTION_FIRE, 0.09f, 0.34f, 0.072f, "Fire");
@@ -177,6 +180,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
     } else if (preset == TC_PRESET_FPS_CLAW) {
         add_circle(l, kTouchActionDash, 0.70f, 0.24f, 0.06f,
                    (layout_edit_mode_ && !dash_available_) ? "Dash (auto)" : "Dash");
+        add_circle(l, kTouchActionGrapple, 0.68f, 0.40f, 0.06f, "Grapple");
     } else if (preset == TC_PRESET_FPV_MODE_2) {
         add_rrect(l, kTouchActionFpvCam, 0.92f, 0.20f, 0.07f, 0.035f, "Cam");
     }
@@ -216,6 +220,10 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
         // Contextual Dash button: hidden and inert when disabled/unavailable in gameplay; visible in Edit Mode
         if (b.action == kTouchActionDash) {
             b.enabled = (pogo_mode_ || dash_available_ || layout_edit_mode_) ? 1 : 0;
+        }
+
+        if (b.action == kTouchActionGrapple) {
+            b.enabled = ((grapple_available_ && !pogo_mode_) || layout_edit_mode_) ? 1 : 0;
         }
 
         // Touch ADS mode (owned by mods/touch-controls): Toggle by default; Hold enables drag-to-aim
@@ -291,6 +299,7 @@ TouchControlSlot TouchInputAdapter::button_slot_for_index(int index) const {
     case TC_ACTION_JUMP:        return TouchControlSlot::Jump;
     case TC_ACTION_CROUCH:      return TouchControlSlot::Crouch;
     case kTouchActionDash:      return TouchControlSlot::Dash;
+    case kTouchActionGrapple:   return TouchControlSlot::Grapple;
     case TC_ACTION_WEAPON_NEXT: return TouchControlSlot::Weapon;
     case TC_ACTION_GYRO_TOGGLE: return TouchControlSlot::Gyro;
     case TC_ACTION_MENU:        return TouchControlSlot::Menu;
@@ -456,6 +465,13 @@ void TouchInputAdapter::set_gyro_pill(bool visible, bool active, const char* lab
 void TouchInputAdapter::set_dash_available(bool available) {
     if (dash_available_ != available) {
         dash_available_ = available;
+        if (!fpv_mode_) refresh_layout(false);
+    }
+}
+
+void TouchInputAdapter::set_grapple_available(bool available) {
+    if (grapple_available_ != available) {
+        grapple_available_ = available;
         if (!fpv_mode_) refresh_layout(false);
     }
 }
@@ -643,6 +659,7 @@ bool TouchInputAdapter::slot_screen_center(TouchControlSlot slot, float& out_nx,
 
 bool TouchInputAdapter::slot_is_auto_hidden(TouchControlSlot slot) const {
     if (slot == TouchControlSlot::Dash) return !dash_available_;
+    if (slot == TouchControlSlot::Grapple) return !grapple_available_;
     if (slot == TouchControlSlot::Gyro) return !show_gyro_pill_;
     return false;
 }
@@ -764,6 +781,8 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
         out.jump_pressed        = o->just_pressed[TC_ACTION_JUMP] != 0;
         out.crouch_pressed      = o->just_pressed[TC_ACTION_CROUCH] != 0;
         out.dash_pressed        = o->just_pressed[kTouchActionDash] != 0;
+        out.grapple_held        = o->held[kTouchActionGrapple] != 0;
+        out.grapple_pressed     = o->just_pressed[kTouchActionGrapple] != 0;
         out.fire_pressed        = o->just_pressed[TC_ACTION_FIRE] != 0;
         out.ads_pressed         = o->just_pressed[TC_ACTION_ALT_FIRE] != 0;
         out.gyro_pressed        = o->just_pressed[TC_ACTION_GYRO_TOGGLE] != 0;
