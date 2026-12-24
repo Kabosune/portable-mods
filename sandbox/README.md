@@ -154,7 +154,7 @@ White floors, orange walls to run on, teal slides, yellow ledges to climb, pink 
 
 The mode always plays the Titanfall 2 preset and its own grapple setting. Your movement settings are put aside, never overwritten, and come back when you leave. Choices and bests are saved in `parkour.txt` next to the settings: Endless keeps the best distance per course type and difficulty, Course also the best time on each exact course (the last 100).
 
-Code: `src/parkour_mode` (run, bests), `parkour_app.cpp` (input, stepping, settings), `parkour_view` (drawing), `parkour_ui` (menu, HUD). Tests: build `parkour_mode_test` and `parkour_play_test` (the generator's bot in the real sandbox, about 20 s) and run `ctest -R parkour`.
+Code: `src/parkour_mode` (run, bests), `parkour_app.cpp` (input, stepping, settings), `parkour_view` (drawing), `parkour_ui` (menu, HUD). Tests: build `parkour_mode_test` and `parkour_play_test` (the generator's bot in the real sandbox: every run without mistakes must clear, and with mistakes each tier must cost it more; one to two minutes) and run `ctest -R parkour`.
 
 ## Pogo Tower
 

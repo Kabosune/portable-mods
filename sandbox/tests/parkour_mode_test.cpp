@@ -212,6 +212,32 @@ void test_finish_and_bests(SandboxApp& a, const std::string& file) {
     ParkourMode later;
     later.load(file);
     CHECK(later.best_distance[2][0] == 100.0f, "and only once");
+
+    // A file from before Medium and Hard were rebuilt: Very easy and Easy keep every best
+    {
+        std::ofstream out(file, std::ios::trunc);
+        out << "difficulty=3\nboards=3\n";
+        for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
+            for (int b = 0; b < kParkourBoardCount; ++b) out << "best_distance_" << d << "_" << b << "=" << 100 * (d + 1) + b << "\nbest_time_" << d << "_" << b << "=" << 50 + b << "\n";
+            out << "course_time=77 " << d << " 0 600.0 8.00 2 " << 40 + d << "\n";
+        }
+    }
+    ParkourMode rebuilt;
+    rebuilt.load(file);
+    bool kept = rebuilt.options.difficulty == PKG_HARD && rebuilt.course_times.size() == 2, reset = true;
+    for (int b = 0; b < kParkourBoardCount; ++b) {
+        for (int d = PKG_VERY_EASY; d <= PKG_EASY; ++d)
+            kept = kept && rebuilt.best_distance[d][b] == static_cast<float>(100 * (d + 1) + b) && rebuilt.best_time[d][b] == static_cast<float>(50 + b);
+        for (int d = PKG_MEDIUM; d <= PKG_HARD; ++d) reset = reset && rebuilt.best_distance[d][b] == 0.0f && rebuilt.best_time[d][b] == 0.0f;
+    }
+    for (const auto& t : rebuilt.course_times) kept = kept && t.course.difficulty <= PKG_EASY;
+    CHECK(kept, "unchanged courses keep their bests");
+    CHECK(reset, "Medium and Hard start afresh");
+    rebuilt.best_time[PKG_HARD][kParkourBoardFree] = 61.0f;
+    rebuilt.save();
+    ParkourMode next;
+    next.load(file);
+    CHECK(next.best_time[PKG_HARD][kParkourBoardFree] == 61.0f && next.best_distance[PKG_EASY][0] == 200.0f && next.course_times.size() == 2, "and nothing is lost after that");
     pk.options = with_grapple();
     pk.save_path.clear();
     std::filesystem::remove(file);

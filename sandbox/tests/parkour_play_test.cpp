@@ -78,7 +78,7 @@ void send(SandboxApp& a, const BotInput& in) {
 
 struct Result {
     float       distance = 0.0f;
-    int         pieces = 0, hooks = 0;
+    int         pieces = 0, hooks = 0, skipped = 0;
     bool        ok = false;
     std::string why;
 };
@@ -88,7 +88,7 @@ const char* kind_name(int k) {
     return k >= 0 && k < 7 ? names[k] : "?";
 }
 
-Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool verbose) {
+Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool verbose, BotError err = {0.0f, 0.0f}) {
     Result res;
     a.enter_parkour();
     a.parkour.options              = {};
@@ -117,20 +117,8 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
         const BotBody start = g_run.body;
         const PkgPiece target = *g_run.world.b[to].p;
 
-        // As bot_run: the most forgiving plan whose landing leads on
-        BotPlan tried[6], plan{}, ahead;
-        int  tries = 0;
-        bool found = false;
-        for (; tries < 6; ++tries) {
-            if (!bot_search(&g_run, &start, from, to, tried, tries, 0, &plan)) break;
-            found = true;
-            BotBody ghost = start;
-            int t = 0;
-            if (bot_play(&g_run, &ghost, from, to, &plan, BotError{0, 0}, &t) == 1 &&
-                bot_search(&g_run, &ghost, to, then, nullptr, 0, 1, &ahead)) break;
-            tried[tries] = plan;
-        }
-        if (found && tries > 0 && (tries == 6 || std::memcmp(&plan, &tried[tries - 1], sizeof(plan)) == 0)) plan = tried[0];
+        BotPlan plan{};
+        const bool found = bot_choose(&g_run, &start, from, to, then, &plan) != 0;
         if (!found) {
             std::snprintf(why, sizeof(why), "no plan from %s %u to %s %u (move %d) at %.1f m/s", kind_name(at->kind), here,
                           kind_name(target.kind), next, target.move, qm_horiz_speed(start.q.vel));
@@ -144,6 +132,14 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
         BotBody shadow = start;
         const int jump = std::max(1, plan.jump), dbl = plan.dbl;
         bool pulled = false;
+        // The same mistakes as bot_play makes in the generator's own test
+        const auto off = [&] { return static_cast<int>(std::lroundf(err.timing_sec * bot_rand(&g_run) / BOT_DT)); };
+        const int press  = std::max(1, jump + off());
+        const int second = dbl > 0 && !swing ? press + std::max(2, dbl + off()) : 0;
+        BotPlan shot = plan;
+        if (swing) shot.hook = std::max(1, plan.hook + off());
+        if (swing && plan.hold > 0) shot.hold += off();
+        float aim = 0.0f, shot_off = 0.0f;
         for (int t = 0; t < 420 && end == BOT_FLYING && a.parkour.phase != ParkourPhase::Falling; ++t) {
             if (verbose) { // the bot's own world, beside the sandbox
                 BotInput own = bot_drive(&shadow, at, &target, &plan, 0.0f);
@@ -153,10 +149,12 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
                 bot_tick(&g_run.world, &g_run.prm, g_run.gp, &shadow, own);
             }
             const BotBody& s = g_run.body;
-            BotInput in = bot_drive(&s, at, &target, &plan, 0.0f);
-            if (swing && t >= jump) in = bot_swing(&g_run, &s, at, &target, &plan, t - jump, 0.0f, 0.0f);
-            else in.jump = t == jump || (!swing && dbl > 0 && t == jump + dbl);
-            in.crouch = t <= jump ? at->kind != PKG_WALL && bot_crouches(&plan, &s, t, jump) : target.kind == PKG_SLIDE_RAMP;
+            if (t % 15 == 0) aim = err.aim_rad * bot_rand(&g_run);
+            if (t % 12 == 0) shot_off = 0.25f * err.aim_rad * bot_rand(&g_run);
+            BotInput in = bot_drive(&s, at, &target, &plan, aim);
+            if (swing && t >= press) in = bot_swing(&g_run, &s, at, &target, &shot, t - press, 0.25f * aim, shot_off);
+            else in.jump = t == press || (second > 0 && t == second);
+            in.crouch = t <= press ? at->kind != PKG_WALL && bot_crouches(&plan, &s, t, press) : target.kind == PKG_SLIDE_RAMP;
             send(a, in);
             read_body(a, g_run, s.q.wall_running ? to : -1);
             pulled = pulled || a.gr_state.phase == GR_PULLING;
@@ -165,7 +163,7 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
             const BotBody& b = g_run.body;
             float z;
             if (b.grounded && b.on == to && t < 400 && (b.q.vel[2] > 0.01f || !bot_floor_at(&g_run.world.b[to], b.q.pos[0], b.q.pos[1], &z))) continue;
-            end = bot_check(&g_run, &g_run.body, from, to, &target, t - jump);
+            end = bot_check(&g_run, &g_run.body, from, to, &target, t - press);
             if (verbose && (t % 3 == 0 || end != BOT_FLYING)) {
                 const BotBody& n = g_run.body;
                 std::printf("    t%3d j%d on %2d g%d w%d m%d gr%d pos %.2f %.2f %.2f v %.1f %.1f\n", t, in.jump, n.on, n.grounded, n.q.wall_running,
@@ -175,6 +173,12 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
             }
         }
         if (end == BOT_LOST && g_run.body.grounded && g_run.body.on == from && ++again < 4) continue;
+        if (end != BOT_REACHED && g_run.body.grounded && g_run.body.on == then) { // flew over it, onto the piece after
+            again = 0;
+            ++res.skipped;
+            here = after;
+            continue;
+        }
         if (end != BOT_REACHED) {
             int t = 0;
             const int bot = bot_play(&g_run, &ghost, from, to, &plan, BotError{0, 0}, &t);
@@ -198,7 +202,35 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
 
 } // namespace
 
-// parkour_play_test [seeds] [metres], or parkour_play_test one <type> <difficulty> <seed> [metres]
+// Mean distance out of `goal` with presses up to 120 ms off and aim up to 8 degrees off, one line per course type
+bool check_tiers(SandboxApp& app, int seeds, float goal, int only_type = -1) {
+    bool ok = true;
+    std::printf("presses up to 120 ms off, aim up to 8 degrees off: mean distance out of %.0f m (%d seeds)\n", goal, seeds);
+    for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
+        if (only_type >= 0 && type != only_type) continue;
+        float mean[PKG_DIFFICULTY_COUNT] = {};
+        std::string line;
+        for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
+            int through = 0;
+            for (int s = 0; s < seeds; ++s) {
+                const Result r = play(app, type, d, 5000 + s, goal, false, BotError{0.12f, 8.0f * 0.0174533f});
+                mean[d] += std::min(r.distance, goal) / static_cast<float>(seeds);
+                through += r.ok;
+            }
+            char part[64];
+            std::snprintf(part, sizeof(part), "  %s %.0f (%d/%d)", pkg_difficulty_name(static_cast<PkgDifficulty>(d)), mean[d], through, seeds);
+            line += part;
+        }
+        // As the generator's own check: from Easy on, every tier costs a fifth of the way
+        const bool pass = mean[2] <= 0.8f * mean[1] && mean[3] <= 0.8f * mean[2];
+        std::printf("[%s] %s:%s\n", pass ? "PASS" : "FAIL", pkg_course_type_name(static_cast<PkgCourseType>(type)), line.c_str());
+        std::fflush(stdout);
+        ok = ok && pass;
+    }
+    return ok;
+}
+
+// parkour_play_test [seeds] [metres] [type] [first seed], parkour_play_test tiers [seeds] [type], or parkour_play_test one <type> <difficulty> <seed> [metres]
 int main(int argc, char** argv) {
     SandboxApp app{};
     if (!app.init_headless()) return 1;
@@ -209,29 +241,38 @@ int main(int argc, char** argv) {
         std::printf("%.0f m, %d pieces: %s\n", r.distance, r.pieces, r.why.c_str());
         return r.ok ? 0 : 1;
     }
+    if (argc > 1 && std::string(argv[1]) == "tiers") {
+        const bool ok = check_tiers(app, argc > 2 ? std::atoi(argv[2]) : 48, 500.0f, argc > 3 ? std::atoi(argv[3]) : -1);
+        app.shutdown();
+        return ok ? 0 : 1;
+    }
     const int   seeds = argc > 1 ? std::atoi(argv[1]) : 8;
     const float goal  = argc > 2 ? static_cast<float>(std::atof(argv[2])) : 400.0f;
+    const int   only  = argc > 3 ? std::atoi(argv[3]) : -1;
+    const int   first = argc > 4 ? std::atoi(argv[4]) : 1;
     int failed = 0;
     for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
+        if (only >= 0 && type != only) continue;
         for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
             const auto t0 = std::chrono::steady_clock::now();
-            int ok = 0, hooks = 0;
-            for (int seed = 1; seed <= seeds; ++seed) {
+            int ok = 0, hooks = 0, skipped = 0;
+            for (int seed = first; seed < first + seeds; ++seed) {
                 const Result r = play(app, type, d, seed, goal, false);
                 ok += r.ok;
                 hooks += r.hooks;
+                skipped += r.skipped;
                 if (!r.ok) std::printf("  seed %d fell at %.0f m: %s\n", seed, r.distance, r.why.c_str());
             }
             if (type == PKG_COURSE_GRAPPLE && hooks == 0) { std::printf("  no grapple was used\n"); ok = 0; }
-            // The plans are the bot's own, so a centimetre at the top of a wall can still end a run on Hard
-            const bool pass = d == PKG_HARD ? ok * 4 >= seeds * 3 && ok > 0 : ok == seeds;
+            const bool pass = ok == seeds;
             failed += !pass;
-            std::printf("[%s] %s, %s: %d of %d runs reach %.0f m, %d grapples (%.1f s)\n", pass ? "PASS" : "FAIL",
-                        pkg_course_type_name(static_cast<PkgCourseType>(type)), pkg_difficulty_name(static_cast<PkgDifficulty>(d)), ok, seeds, goal, hooks,
+            std::printf("[%s] %s, %s: %d of %d runs reach %.0f m, %d grapples, %d pieces flown over (%.1f s)\n", pass ? "PASS" : "FAIL",
+                        pkg_course_type_name(static_cast<PkgCourseType>(type)), pkg_difficulty_name(static_cast<PkgDifficulty>(d)), ok, seeds, goal, hooks, skipped,
                         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
             std::fflush(stdout);
         }
     }
+    if (only < 0) failed += !check_tiers(app, 48, 500.0f);
     app.shutdown();
     return failed == 0 ? 0 : 1;
 }

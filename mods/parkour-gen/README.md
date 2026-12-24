@@ -48,17 +48,20 @@ keeps the default course. To tell courses apart, use seed, difficulty, length, t
 One planned point runs through the course with a position, heading and speed. Each move starts from the state the last one
 left, and the piece is placed where the point will be, so a wall kick's drift is the next platform's direction. Moves come
 in phrases (stairs, slide into jump, wall chain, wall to slide, slide into walls, ledge, grapple). A phrase never follows
-itself, and a breather comes after every phrase on the easy tiers, two on Medium and three on Hard.
+itself, and a breather comes after every phrase on the easy tiers, after three on Medium and five on Hard. On those two a
+chain of walls ends on a small platform to slide through, so the speed goes on over the next gap. Any plain landing after that
+is long enough for someone who still has all of it.
 
 A phrase is kept only if nothing overlaps, the planned flight is clear, and the next spot is in view on arriving at the one
 before it. Headings stay within 58° of +Y, so the course cannot cross itself.
 
 | | Very easy | Easy | Medium | Hard |
 | --- | --- | --- | --- | --- |
-| Gap, share of the longest jump possible | 36 to 52 % | 50 to 64 % | 77 to 85 % | 87 to 94 % |
-| Landing width | 7.0 to 5.6 m | 5.0 to 4.0 m | 2.1 to 1.7 m | 1.2 to 0.9 m |
-| Walls | extras beside the route | one at a time | chains of 2 to 3 | chains of 3 to 7 |
-| New in this tier | jumps, wide ramps | slides, double jumps, wall runs, ledges, one per phrase | kicks, kept speed | few places to stop |
+| Gap, share of the longest jump possible | 36 to 52 % | 50 to 64 % | 82 to 91 % | 90 to 95 % |
+| Landing width | 7.0 to 5.6 m | 5.0 to 4.0 m | 1.5 to 1.3 m | 0.9 to 0.8 m |
+| Landing length | 8.5 to 7.0 m | 7.0 to 6.0 m | 2.3 to 2.0 m | 1.5 to 1.3 m |
+| Walls | extras beside the route | one at a time | chains of 3 to 5 | chains of 3 to 7 |
+| New in this tier | jumps, wide ramps | slides, double jumps, wall runs, ledges, one per phrase | kicks, kept speed | two slides in a row, few places to stop |
 
 The first 60 m use shorter gaps and wider landings. After that the numbers move from the first value towards the second:
 halfway after about 1 km, never past it.
@@ -70,19 +73,21 @@ pins a hash per tier and type. Changing it changes every shared seed and best ti
 
 ## Tests
 
-`scripts/run-tests.ps1` runs them in two to three minutes. `test_parkour_gen --no-bot` skips the playing and takes a second.
+`scripts/run-tests.ps1` runs them in two to three minutes. `test_parkour_gen --no-bot` skips the playing and takes a second;
+`test_parkour_gen "differ without"` runs the tests with that in their name, so the slow ones can go side by side.
 
 The bot tries take-off, double-jump and hook moments in the real solver at 60 Hz with simple box collision and a mantle like
 the sandbox's. `sandbox/tests/parkour_play_test.cpp` plays the same plans through the real sandbox and Jolt. The bot then plays the most forgiving choice, optionally with mistimed presses and wandering aim. Mean distance out
-of 500 m over 24 seeds, presses up to 120 ms off and aim up to 8° off:
+of 500 m, presses up to 120 ms off and aim up to 8° off (24 seeds on the easy tiers, 64 on the others):
 
 | | Very easy | Easy | Medium | Hard |
 | --- | --- | --- | --- | --- |
-| Grapple-free | 506 m, 24 finish | 489 m, 23 | 502 m, 23 | 372 m, 11 |
-| Grapple | 495 m, 22 | 501 m, 23 | 391 m, 15 | 300 m, 6 |
+| Grapple-free | 506 m, all finish | 507 m, all | 336 m, 20 | 180 m, 4 |
+| Grapple | 496 m, 23 of 24 | 481 m, 22 | 365 m, 29 | 235 m, 12 |
 
 Without mistakes it clears every tested course, also when it never lets go of the hook early, and always has a charge. At
 every grapple landing of those runs it also looks for a way across without the hook and must find none.
 
 The bot is steadier than a person: it plans each move exactly and only its hands are unreliable. The table compares tiers;
-it does not predict how far people get. It hardly notices Medium without the grapple, so judge that tier by playing it.
+it does not predict how far people get. The test wants each tier from Easy on to cost it at least a fifth of its way;
+`parkour_play_test tiers` asks the same in the real sandbox. Use many seeds: with 24 the mean is off by 30 m either way.

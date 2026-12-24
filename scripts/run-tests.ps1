@@ -197,7 +197,8 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\pogo-action\core')
     },
     @{
-        Name    = 'test_parkour_gen' # two to three minutes: a bot plays the courses
+        Name    = 'test_parkour_gen' # a bot plays the courses: two to three minutes, with the slow parts side by side
+        Parts   = @('--no-bot', 'rebase', 'beatable without', 'beatable with the', 'forgive', 'differ without', 'differ with the')
         Sources = @(
             (Join-Path $RepoRoot 'mods\parkour-gen\core\parkour_gen.c'),
             (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
@@ -270,6 +271,22 @@ try {
         }
 
         Write-Host "=== Running $($t.Name) ==="
+        if ($t.Parts) {
+            $runs = @(foreach ($part in $t.Parts) {
+                $log = Join-Path $TempDir ($t.Name + '-' + ($part -replace '\W', '_') + '.txt')
+                $p = Start-Process -FilePath $exePath -ArgumentList "`"$part`"" -NoNewWindow -PassThru -RedirectStandardOutput $log
+                $null = $p.Handle # keeps the exit code readable afterwards
+                @{ Process = $p; Log = $log; Part = $part }
+            })
+            $failed = @()
+            foreach ($r in $runs) {
+                $r.Process.WaitForExit()
+                Get-Content $r.Log | Write-Host
+                if ($r.Process.ExitCode -ne 0) { $failed += $r.Part }
+            }
+            if ($failed) { throw "Test failed for $($t.Name): $($failed -join ', ')" }
+            continue
+        }
         & $exePath
         if ($LASTEXITCODE -ne 0) {
             throw "Test failed for $($t.Name) (exit code $LASTEXITCODE)"
