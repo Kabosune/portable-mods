@@ -162,6 +162,8 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
 }
 
 #ifndef FL_PILOT_ONLY
+static int fl_blocking; /* cable_blocking of every flight here */
+
 typedef struct fl_result {
     float to_speed;   /* s until 30 m/s, 99 = never */
     float height;     /* average, m */
@@ -171,6 +173,9 @@ typedef struct fl_result {
     int   crashes;    /* wall hits above 12 m/s */
     int   caught, inside, finite;
     int   refired;    /* hooks fired by a button that had already had its cable */
+    float wall;       /* share of time touching a wall */
+    float through;    /* share of time with a cable through a building */
+    int   ended[6];   /* cables by mg_release_t */
 } fl_result_t;
 
 static fl_result_t fl_fly_with(const fl_world_t* w, const mg_params_t* p, fl_style_t style, float seconds, float fps, float pitch_deg, float steer) {
@@ -195,6 +200,7 @@ static fl_result_t fl_fly_with(const fl_world_t* w, const mg_params_t* p, fl_sty
     in.raycast = fl_ray;
     in.raycast_ctx = (void*)w;
     in.on_ground = -1;
+    in.cable_blocking = fl_blocking;
     for (i = 0; i < n; ++i) {
         float body[3];
         memcpy(in.pos, s.pos, sizeof(in.pos));
@@ -213,6 +219,9 @@ static fl_result_t fl_fly_with(const fl_world_t* w, const mg_params_t* p, fl_sty
             if (s.hook[k].events & MG_HOOK_FIRED) r.refired += had[k];
             if (s.hook[k].events & MG_HOOK_CAUGHT) had[k] = 1;
         }
+        for (k = 0; k < 2; ++k) r.ended[s.hook[k].release] += (s.hook[k].events & MG_HOOK_RELEASED) != 0;
+        r.wall += s.wall_near > 0.0f && !s.on_ground ? 1.0f / (float)n : 0.0f;
+        r.through += s.hook[0].through || s.hook[1].through ? 1.0f / (float)n : 0.0f;
         for (k = 0; k < 2; ++k) r.caught += (s.hook[k].events & MG_HOOK_CAUGHT) != 0;
         if ((s.events & MG_EVENT_WALL_HIT) && s.wall_speed > 12.0f) r.crashes++;
         if (s.speed >= 30.0f && r.to_speed > 98.0f) r.to_speed = (float)i * dt;

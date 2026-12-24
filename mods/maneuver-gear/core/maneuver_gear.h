@@ -138,6 +138,7 @@ typedef struct mg_input {
     int   auto_hooks;       /* 1 = hooks fire, reel and let go by themselves; the hook and reel buttons do nothing */
     float auto_look;        /* 0..1: how much looking up and down asks auto_hooks for height. MG_AUTO_LOOK is a good value */
     float hook_steer;       /* 0..1: how far a catching hook bends the flight toward where you look and steer. Adds no speed. 0 = off */
+    int   cable_blocking;   /* 0 = a cable passes through whatever comes between player and hook. 1 = that ends it after a moment */
     int   reel_held;
     int   gas_held;
     int   gas_pressed;      /* Rising edge */
@@ -158,7 +159,7 @@ typedef enum mg_release {
     MG_RELEASE_NONE    = 0,
     MG_RELEASE_BUTTON  = 1,
     MG_RELEASE_PASSED  = 2, /* Reeled past the hook (auto_release) */
-    MG_RELEASE_BLOCKED = 3, /* Something stayed between player and hook */
+    MG_RELEASE_BLOCKED = 3, /* Something stayed between player and hook, with cable_blocking */
     MG_RELEASE_GONE    = 4, /* The surface is no longer there */
     MG_RELEASE_ABORT   = 5
 } mg_release_t;
@@ -180,6 +181,7 @@ typedef struct mg_hook {
     float           tension;     /* m/s^2 the cable pulled with, smoothed, winch included */
     int             taut;
     int             reeling;     /* The winch pulled in this step */
+    int             through;     /* Something is between player and hook, and the cable passes through it */
     float           time;        /* s in this phase */
 
     /* Where it would land right now; only looked for while the hook is ready */
@@ -188,7 +190,7 @@ typedef struct mg_hook {
 
     /* Internal */
     int   wants, was_held, latched, missed, ahead, passed;
-    float held_time, wait, blocked, check, search, rate, load; /* load: s the winch has been pulling */
+    float held_time, wait, blocked, check, search, rate, load, around; /* load: s the winch has been pulling. around: rad flown round the hook */
 } mg_hook_t;
 
 typedef enum mg_event {
@@ -230,6 +232,9 @@ typedef struct mg_state {
     int   ready, on_ground, both_was, both_on, auto_was, auto_side, auto_started, auto_glide, auto_hooked;
     float auto_idle, auto_wait, auto_air, auto_pull, auto_probe, auto_turn, auto_detour, auto_lost, auto_yaw, auto_free, auto_wall;
     float steer_dir[3], steer_left, steer_rate, steer_used; /* hook_steer: goal, turn still to come (rad), its speed (rad/s), allowance spent (rad) */
+    float pressed; /* s held against a building by a cable that goes through it */
+    int   slipping;
+    float slip[3], slip_wall[3], slip_time; /* The way along it, the wall, s in this part of the way */
     float gas_idle, gas_wait, coyote, jump_buffer, ground_lock, kick_wait, look_idle, wall_event_wait, fall_speed;
 } mg_state_t;
 

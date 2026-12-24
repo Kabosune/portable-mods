@@ -25,6 +25,9 @@
 #define MG_AIM_PERIOD  (1.0f / 15.0f)
 #define MG_CHECK_TIME  (1.0f / 60.0f)
 #define MG_GRACE       0.35f   /* Blocked cables are forgiven this long (s) */
+enum { MG_SLIP_NONE = 0, MG_SLIP_UP, MG_SLIP_OUT, MG_SLIP_OVER }; /* Up a wall, out from under a roof, up past its edge */
+#define MG_PRESSED     0.15f   /* Held against a wall by a cable through it for this long, the winch pulls along the wall (s) */
+#define MG_AROUND      6.28f   /* Once all the way round a hook is having passed it (rad) */
 #define MG_REHOOK      0.10f   /* Before a held button hooks again (s) */
 #define MG_LATCH_WAIT  1.5f    /* A latched hook gives up after this long with nothing in range (s) */
 #define MG_AUTO_HOP    0.45f   /* Automatic hooks wait this long after a jump off the cables (s) */
@@ -369,8 +372,8 @@ static void mg_let_go(mg_hook_t* h, mg_release_t why, float wait) {
     h->release = why;
     h->time = 0.0f;
     h->wait = wait;
-    h->taut = h->reeling = 0;
-    h->rate = h->load = 0.0f;
+    h->taut = h->reeling = h->through = 0;
+    h->rate = h->load = h->around = 0.0f;
     h->search = 0.0f;
     h->aim_valid = 0;
 }
@@ -457,6 +460,29 @@ static void mg_check_cable(const mg_params_t* p, const mg_input_t* in, mg_state_
     h->check += MG_CHECK_TIME;
     d = mg_toward(body, h->anchor, dir);
     if (d < 0.8f) return;
+    if (!in->cable_blocking) { /* Only the surface the hook sits in counts, looked at from close by */
+        const int seen = mg_ray(in, body, dir, d + 0.7f, &hit);
+        h->through = seen && hit.distance_m < d - 0.7f;
+        if (seen && !h->through) {
+            h->blocked = 0.0f;
+        } else {
+            const float back[3] = {-h->normal[0], -h->normal[1], -h->normal[2]};
+            float from[3];
+            int there;
+            mg_copy(from, h->anchor);
+            mg_add(from, h->normal, 0.5f);
+            there = mg_ray(in, from, back, 1.2f, &hit);
+            if (!there) {
+                mg_copy(from, h->anchor);
+                mg_add(from, dir, -0.7f);
+                there = mg_ray(in, from, dir, 1.4f, &hit);
+            }
+            h->blocked = there ? 0.0f : h->blocked + MG_CHECK_TIME;
+            if (h->blocked > MG_GRACE) mg_end_cable(p, s, h, MG_RELEASE_GONE);
+        }
+        return;
+    }
+    h->through = 0;
     if (!mg_ray(in, body, dir, d + 0.7f, &hit)) {
         h->blocked += MG_CHECK_TIME;
         if (h->blocked > MG_GRACE) mg_end_cable(p, s, h, MG_RELEASE_GONE);
@@ -606,6 +632,9 @@ static void mg_auto(mg_params_t* p, const mg_input_t* in, mg_state_t* s, mg_inpu
             --out;
         } else if (h->time > 0.15f && ((h->ahead && along < passed) || (climb > steep + 0.25f * p->long_pulls && s->speed > 0.4f * p->top_speed))) { /* All it can still do is pull back, or higher than asked */
             mg_let_go(h, MG_RELEASE_PASSED, MG_REHOOK);
+            --out;
+        } else if (h->through && s->pressed > MG_PRESSED && h->time > 0.3f) { /* Pulled against a wall in between: look for another way */
+            mg_let_go(h, MG_RELEASE_PASSED, 0.2f);
             --out;
         } else if (h->time > 0.7f && s->speed < 7.0f) { /* Hanging still: try another one */
             mg_let_go(h, MG_RELEASE_PASSED, 0.4f);
@@ -782,6 +811,13 @@ static void mg_winch(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, 
             continue;
         }
         if (p->auto_release && h->ahead && along < 0.0f) h->passed = 1;
+        if (!in->cable_blocking && p->auto_release) { /* Whirling round a hook never passes it, and no building cuts that short */
+            h->around += s->speed * sqrtf(fmaxf(1.0f - along * along, 0.0f)) * h_sec / fmaxf(d, 1.0f);
+            if (h->around > MG_AROUND) {
+                mg_end_cable(p, s, h, MG_RELEASE_PASSED);
+                continue;
+            }
+        }
         if (h->passed) {
             if (along > 0.2f) h->passed = 0;
             else if (along < -0.3f) mg_end_cable(p, s, h, MG_RELEASE_PASSED);
@@ -834,6 +870,78 @@ static void mg_winch(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, 
 }
 
 /* Lengths before the move: take in what the winch won, let out what crouch asks for, pay out while catching. */
+/* A cable that goes through a building can hold the player against it. Then the winch works along the surface instead: up a
+   wall, out from under a roof, and to the side the stick asks for, until the way is free. pull: what the winch did in this step. */
+static void mg_slip_along(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3], const float pull[3], float acc[3], float h_sec) {
+    static const float up[3] = {0.0f, 0.0f, 1.0f};
+    const float size = mg_len(pull);
+    float to[3] = {0.0f, 0.0f, 0.0f}, wish[3], way[3], amount, rise;
+    mg_ray_hit_t hit;
+    int i, any = 0, wall, roof = 0;
+    for (i = 0; i < 2; ++i) {
+        float dir[3];
+        if (s->hook[i].phase != MG_HOOK_ATTACHED || !s->hook[i].through) continue;
+        mg_toward(body, s->hook[i].anchor, dir);
+        mg_add(to, dir, 1.0f);
+        any = 1;
+    }
+    if (!any || s->on_ground || size < 1.0f || (s->slipping == MG_SLIP_NONE && (mg_unit(to) < 0.05f || mg_dot(s->vel, to) > 4.0f))) {
+        s->pressed = fmaxf(0.0f, s->pressed - 2.0f * h_sec);
+        s->slipping = MG_SLIP_NONE;
+        return;
+    }
+    wall = s->wall_near > 0.0f && fabsf(s->wall_normal[2]) < MG_FLOOR_NZ;
+    if (s->slipping != MG_SLIP_NONE && !wall) { /* A little off it still counts */
+        const float back[3] = {-s->slip_wall[0], -s->slip_wall[1], 0.0f};
+        wall = mg_ray(in, body, back, 1.5f, &hit) && fabsf(hit.normal[2]) < MG_FLOOR_NZ;
+        if (wall) mg_copy(s->slip_wall, hit.normal);
+    } else if (wall) {
+        mg_copy(s->slip_wall, s->wall_normal);
+    }
+    roof = mg_ray(in, body, up, s->slipping == MG_SLIP_OUT ? 4.0f : MG_HEAD_ROOM + 0.4f, &hit) && hit.normal[2] < -0.5f;
+    s->slip_time += h_sec;
+    if (s->slipping == MG_SLIP_NONE) {
+        if ((wall && mg_dot(to, s->slip_wall) < -0.15f) || (roof && to[2] > 0.15f)) s->pressed += h_sec;
+        else s->pressed = fmaxf(0.0f, s->pressed - 2.0f * h_sec);
+        if (s->pressed < MG_PRESSED) return;
+    }
+    if (roof && s->slipping != MG_SLIP_OUT) { /* Away from the wall, or where the cable goes when there is none */
+        mg_set(s->slip, to[0], to[1], 0.0f);
+        if (wall) mg_set(s->slip, s->slip_wall[0], s->slip_wall[1], 0.0f);
+        if (mg_unit(s->slip) < 0.05f) mg_look(in->cam_yaw_rad, 0.0f, s->slip);
+        s->slipping = MG_SLIP_OUT;
+    } else if (s->slipping == MG_SLIP_OUT && !roof) { /* Clear of it: up past its edge */
+        mg_set(s->slip_wall, s->slip[0], s->slip[1], 0.0f);
+        s->slipping = MG_SLIP_OVER;
+        s->slip_time = 0.0f;
+    } else if (!roof && wall && s->slipping != MG_SLIP_OUT && s->slipping != MG_SLIP_OVER) {
+        s->slipping = MG_SLIP_UP;
+    } else if (s->slipping == MG_SLIP_UP || (s->slipping == MG_SLIP_OVER && s->slip_time > 0.6f)) { /* The way is free */
+        s->slipping = MG_SLIP_NONE;
+        s->pressed = 0.0f;
+        return;
+    }
+    if (s->slipping == MG_SLIP_NONE) return;
+    if (s->slipping == MG_SLIP_OUT) {
+        if (mg_ray(in, body, s->slip, 1.0f, &hit)) mg_set(s->slip, hit.normal[0], hit.normal[1], 0.0f);
+        mg_unit(s->slip);
+        mg_copy(way, s->slip);
+    } else {
+        mg_wish(in, wish, &amount);
+        mg_add(wish, s->slip_wall, -mg_dot(wish, s->slip_wall));
+        mg_copy(way, up);
+        mg_add(way, s->slip_wall, -s->slip_wall[2]);
+        mg_add(way, wish, 0.8f * amount);
+        mg_unit(way);
+    }
+    rise = mg_clamp((0.4f * p->reel_speed - mg_dot(s->vel, way)) / 4.0f, 0.0f, 1.0f);
+    mg_add(acc, pull, -1.0f);
+    mg_add(acc, way, fmaxf(size, 1.8f * p->gravity) * rise + p->gravity * fmaxf(0.0f, way[2]) * (1.0f - rise));
+    if (s->slipping == MG_SLIP_UP) mg_add(acc, s->slip_wall, -0.15f * size);
+    if (s->slipping == MG_SLIP_OVER) mg_add(acc, s->slip_wall, -5.0f * fmaxf(0.0f, mg_dot(s->vel, s->slip_wall))); /* Close by its edge */
+    if (s->slipping == MG_SLIP_OUT) acc[2] += p->gravity + mg_clamp(-6.0f * s->vel[2], -p->gravity, p->gravity); /* Keeps its height until it is out */
+}
+
 static void mg_cable_lengths(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3], float h_sec) {
     int i;
     for (i = 0; i < 2; ++i) {
@@ -842,7 +950,10 @@ static void mg_cable_lengths(const mg_params_t* p, const mg_input_t* in, mg_stat
         if (h->phase != MG_HOOK_ATTACHED) continue;
         d = mg_toward(h->anchor, body, n);
         out = mg_dot(s->vel, n);
-        if (h->passed || s->on_ground) {
+        if (h->through && s->slipping) {
+            h->length = fmaxf(h->length, d + 1.0f); /* Loose enough to get out of there */
+            h->rate = 0.0f;
+        } else if (h->passed || s->on_ground) {
             h->length = fmaxf(h->length, d);
             h->rate = 0.0f;
         } else if (h->reeling) {
@@ -893,7 +1004,7 @@ static void mg_cable_position(mg_state_t* s, float body[3]) {
 }
 
 /* No speed away from a tight cable. The energy goes into the swing. */
-static void mg_cable_velocity(const mg_params_t* p, mg_state_t* s, const float body[3], float h_sec) {
+static void mg_cable_velocity(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3], float h_sec) {
     const float s0 = mg_len(s->vel);
     float n[2][3] = {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
     int i, k, any = 0;
@@ -916,6 +1027,12 @@ static void mg_cable_velocity(const mg_params_t* p, mg_state_t* s, const float b
         }
     }
     mg_give_back(s->vel, s0, p->momentum_kept);
+    if (!in->cable_blocking && s->hook[0].taut && s->hook[1].taut && s->hook[0].phase == MG_HOOK_ATTACHED && s->hook[1].phase == MG_HOOK_ATTACHED) {
+        /* Two short cables from opposite sides ask for the impossible, and a building between them no longer ends one:
+           they may hold the player, but not fling them */
+        const float now = mg_len(s->vel), most = fmaxf(s0 + 60.0f * h_sec, MG_TAKE_IN);
+        if (now > most) mg_set(s->vel, s->vel[0] * most / now, s->vel[1] * most / now, s->vel[2] * most / now);
+    }
 }
 
 /* ---- Walls and ground -------------------------------------------------------------------- */
@@ -1191,7 +1308,7 @@ static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* 
     mg_cable_position(s, body);
     mg_move(p, in, s, body);
     mg_body(s, body);
-    if (!s->on_ground) mg_cable_velocity(p, s, body, h_sec);
+    if (!s->on_ground) mg_cable_velocity(p, in, s, body, h_sec);
 }
 
 static void mg_help_camera(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float h_sec) {
@@ -1312,7 +1429,14 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
         mg_try_jump(&now, &in, &s);
         mg_gas(&now, &in, &s, acc, h_sec, k == 0);
         mg_body(&s, body);
-        mg_winch(&now, &in, &s, body, acc, h_sec);
+        if (in.cable_blocking) {
+            mg_winch(&now, &in, &s, body, acc, h_sec);
+        } else {
+            float pull[3] = {0.0f, 0.0f, 0.0f};
+            mg_winch(&now, &in, &s, body, pull, h_sec);
+            mg_add(acc, pull, 1.0f);
+            mg_slip_along(&now, &in, &s, body, pull, acc, h_sec);
+        }
         if (s.on_ground && (s.hook[0].reeling || s.hook[1].reeling) && (acc[2] > 0.0f || hypotf(acc[0], acc[1]) > 10.0f)) {
             s.on_ground = 0; /* The winch lifts off with a small hop, so feet never drag, also toward a hook lower down */
             s.vel[2] = fmaxf(s.vel[2], 5.0f);
