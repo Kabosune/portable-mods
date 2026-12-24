@@ -57,21 +57,23 @@ static GLuint link_program(const char* vs_body, const char* fs_body) {
     return p;
 }
 
-void Renderer::GpuMesh::upload(const MeshData& data) {
-    destroy();
+void Renderer::GpuMesh::upload(const MeshData& data, GLenum usage) {
+    if (usage != GL_STREAM_DRAW) destroy();
     if (data.vertices.empty() || data.indices.empty()) return;
 
-    glGenVertexArrays(1, &vao);
-    glGenBuffers(1, &vbo);
-    glGenBuffers(1, &ebo);
+    if (!vao) {
+        glGenVertexArrays(1, &vao);
+        glGenBuffers(1, &vbo);
+        glGenBuffers(1, &ebo);
+    }
 
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(data.vertices.size() * sizeof(GymVertex)),
-                 data.vertices.data(), GL_STATIC_DRAW);
+                 data.vertices.data(), usage);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(data.indices.size() * sizeof(uint32_t)),
-                 data.indices.data(), GL_STATIC_DRAW);
+                 data.indices.data(), usage);
 
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(GymVertex), reinterpret_cast<void*>(offsetof(GymVertex, pos)));
@@ -387,6 +389,7 @@ void Renderer::shutdown() {
     drone_body_mesh_.destroy();
     drone_prop_mesh_.destroy();
     player_mesh_.destroy();
+    moving_gpu_.destroy();
 
     if (fbo_)       glDeleteFramebuffers(1, &fbo_);
     if (fbo_tex_)   glDeleteTextures(1, &fbo_tex_);
@@ -541,6 +544,15 @@ void Renderer::render_world(
         glBindBuffer(GL_ARRAY_BUFFER,player_mesh_.vbo);
         glBufferData(GL_ARRAY_BUFFER,vertices.size()*sizeof(GymVertex),vertices.data(),GL_STREAM_DRAW);
         player_mesh_.draw();
+    }
+
+    // 2b3. Character that is built anew every frame
+    if (moving_mesh && !moving_mesh->indices.empty()) {
+        glUniformMatrix4fv(loc_model, 1, GL_FALSE, ident.m);
+        glUniform3f(loc_tint, 1.0f, 1.0f, 1.0f);
+        glUniform1f(loc_emis, 0.0f);
+        moving_gpu_.upload(*moving_mesh, GL_STREAM_DRAW);
+        moving_gpu_.draw();
     }
 
     // 2c. Clay discs: flat round discs turned to face the shooter (hit test = disc radius)

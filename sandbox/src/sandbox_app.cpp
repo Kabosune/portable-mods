@@ -15,13 +15,14 @@
 namespace sb {
 
 void SDLCALL SandboxApp::weapon_audio_callback(void* userdata, SDL_AudioStream* stream, int additional, int) {
-    auto* synth = static_cast<WeaponAudioSynth*>(userdata);
-    if (!synth || !stream) return;
+    auto* app = static_cast<SandboxApp*>(userdata);
+    if (!app || !stream) return;
     static thread_local std::vector<float> pcm;
     const int frames = additional / static_cast<int>(WeaponAudioSynth::kChannels * sizeof(float));
     if (frames <= 0) return;
     pcm.resize(static_cast<size_t>(frames) * WeaponAudioSynth::kChannels);
-    synth->render_stereo(pcm.data(), frames);
+    app->weapon_audio.render_stereo(pcm.data(), frames);
+    app->rope.fx.sound.mix(pcm.data(), frames, WeaponAudioSynth::kSampleRate);
     SDL_PutAudioStreamData(stream, pcm.data(), frames * WeaponAudioSynth::kChannels * static_cast<int>(sizeof(float)));
 }
 
@@ -80,7 +81,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     // Open procedural weapon & hit-confirm SDL3 audio stream (coexists safely with libfpv's stream)
     SDL_AudioSpec weapon_spec{SDL_AUDIO_F32, WeaponAudioSynth::kChannels, WeaponAudioSynth::kSampleRate};
     weapon_audio_stream = SDL_OpenAudioDeviceStream(
-        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &weapon_spec, weapon_audio_callback, &weapon_audio);
+        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &weapon_spec, weapon_audio_callback, this);
     if (weapon_audio_stream) {
         SDL_ResumeAudioStreamDevice(weapon_audio_stream);
     } else {
@@ -284,6 +285,7 @@ bool SandboxApp::is_in_apex_context() const {
 }
 
 void SandboxApp::perform_apex_quick_reset() {
+    if (rope.active) toggle_rope_mode();
     Vec3 pos{};
     float yaw = 0.0f;
     float pitch = 0.0f;
@@ -309,6 +311,7 @@ void SandboxApp::perform_apex_quick_reset() {
 }
 
 void SandboxApp::teleport(TeleportId id) {
+    rope.active   = false; // Every teleport leaves the rope district
     last_teleport = id;
     const TeleportPoint tp = GymMap::get_teleport(id);
     physics.teleport_player(tp.position);
@@ -334,6 +337,13 @@ void SandboxApp::teleport(TeleportId id) {
 }
 
 void SandboxApp::reset_player() {
+    if (rope.active) {
+        rope.respawn(physics);
+        player_char   = physics.query_character_state();
+        cam_yaw_rad   = 0.0f;
+        cam_pitch_rad = 0.0f;
+        return;
+    }
     teleport(last_teleport);
     if (pogo.active) pogo.enter(physics, cam_yaw_rad);
 }
@@ -743,7 +753,43 @@ void SandboxApp::set_drone_spawn_at_player() {
     fpv.reset_drone();
 }
 
+void SandboxApp::toggle_rope_mode() {
+    if (!rope.active) {
+        if (pogo.active) toggle_pogo_mode();
+        if (fpv_mode) toggle_fpv_mode();
+        if (drill.active()) stop_drill();
+        if (adv_trainer.active()) stop_adv_trainer();
+        if (duel.active()) stop_duel();
+        rope.return_feet  = player_char.feet_pos;
+        rope.return_yaw   = cam_yaw_rad;
+        rope.return_pitch = cam_pitch_rad;
+        rope.enter(physics);
+        cam_yaw_rad = cam_pitch_rad = 0.0f;
+        touch.clear_ads_toggle();
+    } else {
+        // Back to FPS exactly where the player left it
+        rope.active = false;
+        physics.teleport_player(rope.return_feet);
+        cam_yaw_rad   = rope.return_yaw;
+        cam_pitch_rad = rope.return_pitch;
+    }
+    player_char = physics.query_character_state();
+    qm_state_init(&qm_state, &qm_params);
+    qm_state.pos[0] = player_char.feet_pos.x;
+    qm_state.pos[1] = player_char.feet_pos.y;
+    qm_state.pos[2] = player_char.feet_pos.z;
+    smoothed_eye_h  = player_char.eye_height;
+    last_on_ground  = player_char.on_ground;
+    sim_accumulator = 0.0;
+    ads_toggled_on  = false;
+    host_ads        = {};
+    ads_amount      = 0.0f;
+    fa_reset_state(&fa_state);
+    reset_apex_subsystems();
+}
+
 void SandboxApp::toggle_pogo_mode() {
+    if (rope.active) toggle_rope_mode();
     if (fpv_mode) toggle_fpv_mode();
     reset_apex_subsystems();
     if (!pogo.active) {
@@ -769,6 +815,7 @@ void SandboxApp::toggle_pogo_mode() {
 
 void SandboxApp::toggle_fpv_mode() {
     if (!fpv.is_ready()) return;
+    if (rope.active) toggle_rope_mode();
     if (!fpv_mode && pogo.active) toggle_pogo_mode();
     fpv_mode = !fpv_mode;
     reset_apex_subsystems();
@@ -978,6 +1025,15 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.tower_best = pogo.tower.best;
     s.pogo_preset     = static_cast<int>(pogo.preset);
     s.pogo_quirks     = pogo.quirk_mask();
+    s.rope_preset     = static_cast<int>(rope.preset);
+    s.rope_params     = rope.params;
+    s.rope_fx_camera  = rope.fx.camera_strength;
+    s.rope_fx_wind    = rope.fx.wind_lines;
+    s.rope_fx_volume  = rope.fx.sound.volume();
+    s.rope_anim       = static_cast<int>(rope.body.style);
+    s.rope_fx_line    = rope.fx.show_line;
+    s.rope_fx_dust    = rope.fx.show_dust;
+    s.rope_fx_marker  = rope.show_marker;
     s.physics_tick_hz = physics_tick_hz;
     s.fa_preset       = static_cast<int>(fa_bank.cfg.preset);
     s.fa_force_original_aim = fa_force_original_aim;
@@ -1207,6 +1263,15 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     pogo.tower.best = s.tower_best;
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
     pogo.apply_quirk_mask(std::clamp(s.pogo_quirks, 0, 255));
+    rope.params = s.rope_params;
+    rope.fx.camera_strength = s.rope_fx_camera;
+    rope.fx.wind_lines      = s.rope_fx_wind;
+    rope.fx.sound.set_volume(s.rope_fx_volume);
+    rope.body.style   = static_cast<ra_style_t>(std::clamp(s.rope_anim, 0, 2));
+    rope.fx.show_line = s.rope_fx_line;
+    rope.fx.show_dust = s.rope_fx_dust;
+    rope.show_marker  = s.rope_fx_marker;
+    rope.set_preset(static_cast<rs_preset_id_t>(std::clamp(s.rope_preset, 0, RS_PRESET_COUNT - 1)));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
     fa_profile_apply_preset(&fa_bank, static_cast<fa_preset_t>(std::clamp(s.fa_preset, 0, FA_PRESET_COUNT - 1)));
     fa_force_original_aim = s.fa_force_original_aim;
@@ -2979,6 +3044,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         controller_ui_focus = false;
     }
     touch.set_pogo_mode(pogo.active, fpv.is_ready(),pogo.tower.active && pogo.tower.hard);
+    touch.set_rope_mode(rope.active);
     touch.set_fpv_mode(fpv_mode);
     touch.set_layout_edit_mode(touch_editor.active);
     touch.set_ui_open(ui_open || adv_report_open || adv_trends_open || duel_summary_open);
@@ -3028,8 +3094,10 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             touch.set_overlay_open(fpv.overlay_is_open());
         }
         if (touch_out.toggle_mode_pressed) {
-            if (fpv_mode || (pogo.active && fpv.is_ready())) toggle_fpv_mode();
+            if (rope.active) toggle_rope_mode();
+            else if (fpv_mode || (pogo.active && fpv.is_ready())) toggle_fpv_mode();
             else toggle_pogo_mode();
+            touch.set_rope_mode(rope.active);
             touch.set_pogo_mode(pogo.active, fpv.is_ready());
             touch.set_fpv_mode(fpv_mode);
             touch_out = {}; // Discard actions from the old layout.
@@ -3048,6 +3116,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                 reset_player();
             }
         }
+        if (touch_out.view_pressed && rope.active) rope.first_person = !rope.first_person;
         if (touch_out.fpv_cam_pressed && fpv_mode) {
             const int next_v = (static_cast<int>(fpv_cam_view) + 1) % 3;
             fpv_cam_view = static_cast<FpvCamView>(next_v);
@@ -3099,7 +3168,9 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
 
     const bool up = input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_UP);
     if (routing.allow_gamepad && !modal_ui_open && !fpv_mode && up && !prev_gp_dpad_up) {
-        toggle_pogo_mode();
+        // L3 + Up starts Rope Swing; Up leaves it, and otherwise switches Pogo as before
+        if (rope.active || (!pogo.active && input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_STICK))) toggle_rope_mode();
+        else toggle_pogo_mode();
         touch_out = {};
     }
     prev_gp_dpad_up = up;
@@ -3136,7 +3207,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                              !(grapple_active() && input.bindings.pad_grapple == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
         int force = fa_force_original_aim ? 1 : 0;
         if (fa_toggle_button_step(&fa_toggle_btn, input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) ? 1 : 0,
-                                  (routing.allow_gamepad && !pogo.active && !fpv_mode && l1_free) ? 1 : 0, &force)) {
+                                  (routing.allow_gamepad && !pogo.active && !rope.active && !fpv_mode && l1_free) ? 1 : 0, &force)) {
             fa_force_original_aim = force != 0;
             fa_toggle_toast_timer = kToggleToastTotalS;
         }
@@ -3253,10 +3324,10 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     {
         const bool r_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
         const bool l_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
-        if (!pogo.active && !fpv_mode && r_now && !prev_gp_dpad_right) {
+        if (!pogo.active && !rope.active && !fpv_mode && r_now && !prev_gp_dpad_right) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
         }
-        if (!pogo.active && !fpv_mode && l_now && !prev_gp_dpad_left) {
+        if (!pogo.active && !rope.active && !fpv_mode && l_now && !prev_gp_dpad_left) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
         }
         if (pogo.active && l_now && !prev_gp_dpad_left) {
@@ -3326,6 +3397,29 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         if (pogo.tower.active && previous != pogo.pogo_total) {
             constexpr float notes[] = {.25f,.281f,.315f,.375f,.42f,.5f,.562f,.63f};
             weapon_audio.trigger_headshot_confirm(notes[std::clamp(pogo.tower.streak-1,0,7)]);
+        }
+        player_char = physics.query_character_state();
+        edge_latch.clear();
+        step_range_sim(dt, in, 0.0f, 0.0f, false);
+    } else if (rope.active && !fpv_mode) {
+        // Rope Swing: look through the normal aim path, then let mods/rope-swing move the player
+        const bool playing = routing.allow_kbm || routing.allow_gamepad;
+        InputFrame look = in;
+        look.ads_held = look.touch_ads_held = false; // The aim buttons swing here
+        ads_toggled_on = false;
+        step_fps_aim(look, dt, playing, touch_look_dx, touch_look_dy);
+
+        RopeFrameInput rin{};
+        rin.move_x       = in.move_right;
+        rin.move_y       = in.move_forward;
+        rin.jump_held    = in.jump_held;
+        rin.jump_pressed = in.jump_pressed;
+        rin.swing_held   = in.fire_held || in.ads_held || in.grapple_held || in.touch_ads_held;
+        rin.looking      = std::fabs(in.mouse_dx) + std::fabs(in.mouse_dy) > 0.5f || last_look_stick_mag > 0.12f ||
+                           std::fabs(touch_look_dx) + std::fabs(touch_look_dy) > 0.05f;
+        // An open menu pauses the flight, unless a controller is live-testing settings
+        if (rope.autopilot || !modal_ui_open || (routing.allow_gamepad && input.has_gamepad())) {
+            rope.step(physics, rin, dt, cam_yaw_rad, cam_pitch_rad);
         }
         player_char = physics.query_character_state();
         edge_latch.clear();
@@ -3515,6 +3609,20 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         else renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &boxes,
                                    &range_disc_items);
         renderer.actor.visible = false;
+        if (ascii) renderer.render_ascii_to_screen(fb_w, fb_h, ascii_cell, ascii_edges);
+    } else if (rope.active && !fpv_mode) {
+        const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
+        float fovy = base_world_fovy_deg;
+        rope.camera(physics, basis.forward, basis.right, base_world_fovy_deg, eye, fovy);
+        view = mat4_view_from_basis(eye, basis.right, basis.up, basis.forward);
+        proj = mat4_perspective(fovy, aspect, 0.08f, 450.0f);
+        std::vector<RenderBox>    boxes;
+        std::vector<OrientedBeam> beams;
+        rope.append_visuals(boxes, beams, rope_character_, cam_yaw_rad);
+        renderer.moving_mesh = &rope_character_;
+        glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
+        renderer.render_world(view, proj, eye, {}, {}, {}, fb_w, fb_h, &boxes, nullptr, false, &beams);
+        renderer.moving_mesh = nullptr;
         if (ascii) renderer.render_ascii_to_screen(fb_w, fb_h, ascii_cell, ascii_edges);
     } else if (!fpv_mode) {
         eye = {

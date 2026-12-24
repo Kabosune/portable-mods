@@ -16,6 +16,7 @@ namespace sb {
 //   - FPS preset (Two-Thumb or Claw, user-selectable) vs automatic FPV Mode-2.
 //   - Contextual Dash button (enabled only when Dash is enabled & ready, or in Edit Mode).
 //   - Contextual Grapple button (enabled only while the movement has a grapple and it is switched on).
+//   - Rope Swing: a layout of its own (build_rope_layout), with its own slots for Swing, Jump and View.
 //   - Release-to-Fire for Shotgun / Sniper (user-configurable, default ON).
 //   - Stable per-control layout override slots persisted via SandboxSettings.
 //   - Every control (and top utility pills) respects a 48dp minimum touch target.
@@ -56,6 +57,10 @@ enum class TouchControlSlot : int {
     Mode,          // Mode (FPS/FPV) pill
     Reload,        // Reload (extensible)
     Grapple,       // Contextual Grapple
+    Swing,         // Rope Swing: hold to swing
+    SwingJump,     // Rope Swing: jump beside Swing
+    SwingJumpLeft, // Rope Swing: jump for the steering thumb
+    View,          // Rope Swing: first / third person pill
     Count
 };
 constexpr int kTouchControlSlotCount = static_cast<int>(TouchControlSlot::Count);
@@ -140,6 +145,7 @@ struct TouchFrameOutput {
     bool crouch_pressed      = false;
     bool dash_pressed        = false;
     bool grapple_pressed     = false;
+    bool view_pressed        = false; // Rope Swing: first / third person
     bool fire_pressed        = false;
     bool ads_pressed         = false;
     bool gyro_pressed        = false;
@@ -175,6 +181,7 @@ public:
     // Mode / UI / contextual gating
     void set_pogo_mode(bool active, bool fpv_available, bool crown=false);
     void set_fpv_mode(bool fpv_mode);
+    void set_rope_mode(bool active);            // Rope Swing layout; a change releases every finger
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
     void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
     void set_layout_edit_mode(bool edit_mode);  // Interactive Touch Layout Editor mode
@@ -190,6 +197,7 @@ public:
     bool gyro_pill_active() const { return gyro_pill_active_; }
     bool dash_available() const { return dash_available_; }
     bool fpv_mode() const { return fpv_mode_; }
+    bool rope_mode() const { return rope_mode_; }
     bool ui_open() const { return ui_open_; }
     bool overlay_open() const { return overlay_open_; }
     bool layout_edit_mode() const { return layout_edit_mode_; }
@@ -220,7 +228,7 @@ public:
     bool  left_fire_button() const { return left_fire_button_; }
     void  set_release_to_fire(bool enable);     // Release-to-Fire for Shotgun / Sniper (default true)
     bool  release_to_fire() const { return release_to_fire_; }
-    bool  release_to_fire_active() const { return release_to_fire_ && release_to_fire_weapon_ && !fpv_mode_ && !pogo_mode_; }
+    bool  release_to_fire_active() const { return release_to_fire_ && release_to_fire_weapon_ && !fpv_mode_ && !pogo_mode_ && !rope_mode_; }
     void  set_floating_stick(bool floating);    // Floating (dynamic) vs Fixed left move stick (default true)
     bool  floating_stick() const { return floating_stick_; }
     void  set_look_accel(const TouchLookAccel& accel); // Clamped to the UI ranges
@@ -274,6 +282,7 @@ public:
 private:
     tc_preset_t wanted_preset() const;
     void build_layout(tc_layout_t& out) const;
+    void build_rope_layout(tc_layout_t& out) const;
     void apply_overrides_to_ctx();
     void refresh_layout(bool hard_reset);
     void apply_settings();
@@ -290,6 +299,7 @@ private:
 
     bool crown_=false;
     bool pogo_mode_ = false;
+    bool rope_mode_ = false;
     bool fpv_available_ = false;
     bool fpv_mode_               = false;
     bool ui_open_                = false;

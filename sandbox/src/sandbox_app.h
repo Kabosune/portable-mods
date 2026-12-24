@@ -18,6 +18,7 @@
 #include "range_discs.h"
 #include "range_dummy.h"
 #include "renderer.h"
+#include "rope_mode.h"
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
 #include "weapon_audio.h"
@@ -65,7 +66,7 @@ struct SandboxApp {
 #endif
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
     bool       fullscreen_persisted     = true;  // last fullscreen choice written to the ini (F11 persistence)
@@ -205,6 +206,10 @@ struct SandboxApp {
 
     // Pogo Action: third-person pogo-bounce platformer mode (mods/pogo-action)
     PogoMode pogo;
+
+    // Rope Swing: third-person line swinging mode (mods/rope-swing)
+    RopeMode rope;
+    MeshData rope_character_; // Rebuilt per frame; kept for its memory
 
     // 2. weighty-aim state
     wa_player_t wa_player{};
@@ -381,6 +386,7 @@ struct SandboxApp {
     void push_timing_feedback(const char* text, float delta_ms, TimingGradeKind grade);
     void toggle_fpv_mode();
     void toggle_pogo_mode();
+    void toggle_rope_mode();
     void toggle_csv_logging(bool enable);
     void set_audio_paused(bool paused);
     void resume_audio_on_gesture();

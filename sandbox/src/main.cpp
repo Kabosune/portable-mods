@@ -34,6 +34,8 @@ struct CliOptions {
     std::string mode          = "fps";      // fps | fpv
     std::string fpv_view      = "fpv";      // fpv | chase | los
     std::string teleport      = "hub";      // hub | movement | aim | fpv | trainer | duel | apex_playground | apex_course
+    bool        rope_bot      = false;      // --rope-bot PRESET: rope-swing mode that swings by itself
+    std::string rope_preset;
     std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
@@ -104,6 +106,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--smoke-frames")  o.smoke_frames = std::max(0, std::atoi(next().c_str()));
         else if (a == "--screenshot")    o.screenshot_path = next();
         else if (a == "--mode")          o.mode = next();
+        else if (a == "--rope-bot")      { o.mode = "rope"; o.rope_bot = true; o.rope_preset = next(); }
         else if (a == "--fpv-view")      o.fpv_view = next();
         else if (a == "--teleport")      o.teleport = next();
         else if (a == "--preset")        o.preset = next();
@@ -188,6 +191,7 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "trainer" || name == "adv" || name == "advanced") return 5;
     if (name == "pogo" || name == "pogo-action") return 6;
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
+    if (name == "rope" || name == "rope-swing") return 8;
     return -1;
 }
 
@@ -584,6 +588,8 @@ struct MainLoopState {
 
     // Release every held key / button. Browsers drop keyup events while focus is elsewhere (beforeunload
     // prompt, Alt+Tab, pointer-lock exit), so anything held then would otherwise stay down in SDL.
+    float web_safe[4] = {}; // Notch and rounded-corner insets in CSS pixels: left, top, right, bottom
+
     void reset_web_input() {
         SDL_ResetKeyboard();
         app.input.clear_transient_state();
@@ -647,6 +653,13 @@ struct MainLoopState {
             app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open);
             app.touch.set_layout_edit_mode(app.touch_editor.active);
             app.touch.set_overlay_open(app.fpv.overlay_is_open());
+#if defined(__EMSCRIPTEN__)
+            // SDL does not know the insets in a browser; the page reads them from CSS
+            if (cur_win_w > 0 && cur_win_h > 0) {
+                const float fw = static_cast<float>(cur_win_w), fh = static_cast<float>(cur_win_h);
+                app.touch.set_safe_area(web_safe[0] / fw, web_safe[2] / fw, web_safe[1] / fh, web_safe[3] / fh);
+            }
+#else
             // Display cutout / rounded-corner safe area -> tc_settings_t safe_* fractions
             SDL_Rect safe{};
             if (cur_win_w > 0 && cur_win_h > 0 && SDL_GetWindowSafeArea(window, &safe) && safe.w > 0 && safe.h > 0) {
@@ -657,6 +670,7 @@ struct MainLoopState {
                                         static_cast<float>(safe.y) / fh,
                                         static_cast<float>(cur_win_h - safe.y - safe.h) / fh);
             }
+#endif
             app.input.set_display_orientation(
                 SDL_GetNaturalDisplayOrientation(disp_id),
                 SDL_GetCurrentDisplayOrientation(disp_id));
@@ -930,6 +944,15 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
+                    if (key == SDLK_O) {
+                        app.toggle_rope_mode();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.rope.active && key == SDLK_V) {
+                        app.rope.first_person = !app.rope.first_person;
+                        continue;
+                    }
                     if (app.pogo.active && key == SDLK_K) {
                         app.pogo.start_spar();
                         continue;
@@ -949,7 +972,7 @@ struct MainLoopState {
                         else app.pogo.retry();
                         continue;
                     }
-                    if (key == SDLK_R && (app.fpv_mode || app.pogo.active || !app.is_in_apex_context())) {
+                    if (key == SDLK_R && (app.fpv_mode || app.pogo.active || app.rope.active || !app.is_in_apex_context())) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
@@ -958,11 +981,11 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active) {
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.rope.active) {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (key == SDLK_G && !app.fpv_mode && !app.pogo.active && !app.is_in_apex_context()) {
+                    if (key == SDLK_G && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
                     }
@@ -1155,6 +1178,12 @@ EMSCRIPTEN_KEEPALIVE void sb_web_set_canvas_size(int css_w, int css_h) {
     g_web_state->app.touch.set_viewport(static_cast<float>(w), static_cast<float>(h));
 }
 
+EMSCRIPTEN_KEEPALIVE void sb_web_set_safe_area(float left, float top, float right, float bottom) {
+    if (!g_web_state) return;
+    const float v[4] = {left, top, right, bottom};
+    for (int i = 0; i < 4; ++i) g_web_state->web_safe[i] = std::isfinite(v[i]) ? std::max(0.0f, v[i]) : 0.0f;
+}
+
 EMSCRIPTEN_KEEPALIVE void sb_web_on_visibility_change(int hidden) {
     if (!g_web_state) return;
     const bool is_hidden = (hidden != 0);
@@ -1176,6 +1205,7 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_window_focus_change(int focused) {
     if (!g_web_state) return;
     g_web_state->web_window_focused = (focused != 0);
     g_web_state->reset_web_input();
+    if (!focused) g_web_state->app.touch.clear_all(); // The lift may never reach the page
     g_web_state->sync_mouse_capture(false);
     g_web_state->notify_web_ui_state();
 }
@@ -1228,6 +1258,14 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 65: return st.app.slowmo_active ? st.app.slowmo_scale : 1.0f;
     case 66: return static_cast<float>(st.app.qm_preset);
     case 67: return st.app.grapple_active() ? 1.0f : 0.0f;
+    case 70: return st.app.rope.active ? 1.0f : 0.0f;
+    case 71: return static_cast<float>(st.app.rope.state.phase);
+    case 72: return st.app.rope.state.speed;
+    case 73: return static_cast<float>(st.app.rope.swings);
+    case 74: return st.app.rope.top_speed_seen;
+    case 75: return st.app.rope.first_person ? 1.0f : 0.0f;
+    case 76: return static_cast<float>(st.app.touch.active_finger_count());
+    case 77: return st.app.rope.state.vel[2];
     default: return 0.0f;
     }
 }
@@ -1568,6 +1606,12 @@ int main(int argc, char** argv) {
     if (cli.mode == "crown") app.pogo.start_tower(false,true);
     if (cli.mode == "prism") app.pogo.start_spar();
     if (cli.mode == "tower") app.pogo.start_tower(false);
+    if (cli.mode == "rope") {
+        app.toggle_rope_mode();
+        app.rope.autopilot = cli.rope_bot;
+        rs_preset_id_t id = app.rope.preset;
+        if (rs_preset_from_name(cli.rope_preset.c_str(), &id)) app.rope.set_preset(id);
+    }
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;
     if (cli.ascii_mode > 0) {

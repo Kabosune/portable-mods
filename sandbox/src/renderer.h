@@ -106,6 +106,8 @@ public:
     bool has_player_model() const { return player_mesh_.index_count > 0; }
     // Drawn by the next render_world when visible (set per frame).
     ActorPose actor{};
+    // World-space mesh that changes every frame (Rope Swing character). Drawn when set (per frame).
+    const MeshData* moving_mesh = nullptr;
 
 private:
     struct GpuMesh {
@@ -114,7 +116,7 @@ private:
         GLuint   ebo = 0;
         uint32_t index_count = 0;
 
-        void upload(const MeshData& data);
+        void upload(const MeshData& data, GLenum usage = GL_STATIC_DRAW);
         void draw() const;
         void destroy();
     };
@@ -149,6 +151,7 @@ private:
     GpuMesh drone_body_mesh_;
     GpuMesh drone_prop_mesh_;
     GpuMesh player_mesh_;
+    GpuMesh moving_gpu_;
     PlayerRig player_rig_;
 };
 
