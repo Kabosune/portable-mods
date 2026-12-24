@@ -78,6 +78,15 @@ $tests = @(
         )
     },
     @{
+        Name    = 'test_rope_swing'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\rope-swing\core\rope_line.c'),
+            (Join-Path $RepoRoot 'mods\rope-swing\core\rope_swing.c'),
+            (Join-Path $RepoRoot 'mods\rope-swing\core\test_rope_swing.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\rope-swing\core')
+    },
+    @{
         Name    = 'test_weighty_aim'
         Sources = @(
             (Join-Path $RepoRoot 'mods\weighty-aim\core\weighty_aim.c'),

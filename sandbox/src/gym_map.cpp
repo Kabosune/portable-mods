@@ -1,5 +1,6 @@
 #include "gym_map.h"
 #include "range_discs.h"
+#include "rope_mode.h"
 
 #include <cmath>
 
@@ -878,6 +879,7 @@ GymMap GymMap::build() {
         };
     }
 
+    add_rope_district(m);
     return gym;
 }
 

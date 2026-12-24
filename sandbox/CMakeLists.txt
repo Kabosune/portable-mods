@@ -188,6 +188,8 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/trackpad-aim/core/trackpad_aim.c"
   "${MODS_DIR}/aim-analytics/core/aim_analytics.c"
   "${MODS_DIR}/pogo-action/core/pogo_action.c"
+  "${MODS_DIR}/rope-swing/core/rope_line.c"
+  "${MODS_DIR}/rope-swing/core/rope_swing.c"
 )
 target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/quake-movement/core"
@@ -199,6 +201,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/zoom-sens/core"
   "${MODS_DIR}/aim-analytics/core"
   "${MODS_DIR}/pogo-action/core"
+  "${MODS_DIR}/rope-swing/core"
 )
 if(NOT MSVC)
   target_compile_options(portable_mod_cores PRIVATE -Wall -Wextra)
@@ -227,6 +230,7 @@ add_library(sandbox_sim STATIC
   src/apex_traversal.cpp
   src/apex_course.cpp
   src/pogo_mode.cpp
+  src/rope_mode.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
   src/touch_input_adapter.cpp
@@ -420,4 +424,45 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     target_compile_options(apex_movement_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
   endif()
   add_test(NAME apex_movement_test COMMAND apex_movement_test)
+
+  set(ROPE_TEST_SOURCES
+    tests/rope_mode_test.cpp
+    src/sandbox_app.cpp
+    src/input_manager.cpp
+    src/renderer.cpp
+  )
+  if(SANDBOX_WITH_FPV)
+    list(APPEND ROPE_TEST_SOURCES src/fpv_bridge.cpp)
+  endif()
+  add_executable(rope_mode_test ${ROPE_TEST_SOURCES})
+  target_include_directories(rope_mode_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${MODS_DIR}/touch-controls/core"
+  )
+  if(SANDBOX_WITH_FPV)
+    target_include_directories(rope_mode_test PRIVATE "${LIBFPV_DIR}/docs/renderers")
+  endif()
+  target_link_libraries(rope_mode_test PRIVATE
+    sandbox_sim
+    ${SANDBOX_SDL_TARGET}
+  )
+  if(SANDBOX_WITH_FPV)
+    target_link_libraries(rope_mode_test PRIVATE libfpv::fpv)
+  endif()
+  if(WIN32)
+    target_link_libraries(rope_mode_test PRIVATE opengl32)
+    if(MINGW)
+      target_link_options(rope_mode_test PRIVATE -static-libgcc -static-libstdc++ -static)
+    endif()
+    if(SANDBOX_WITH_FPV)
+      add_custom_command(TARGET rope_mode_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fpv> $<TARGET_FILE_DIR:rope_mode_test>
+        VERBATIM
+      )
+    endif()
+  endif()
+  if(NOT MSVC)
+    target_compile_options(rope_mode_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  endif()
+  add_test(NAME rope_mode_test COMMAND rope_mode_test)
 endif()

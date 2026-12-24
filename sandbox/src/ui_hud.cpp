@@ -917,6 +917,79 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     }
 }
 
+// Rope Swing HUD: controls, speed and short release notes.
+static void draw_rope_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int win_h) {
+    const RopeMode& rope = app.rope;
+    const rs_state_t& st = rope.state;
+    const float lh = ImGui::GetTextLineHeight();
+    const float cx = static_cast<float>(win_w) * 0.5f;
+    char buf[160];
+    auto centered = [&](const char* text, float y, ImU32 col) {
+        const float x = cx - ImGui::CalcTextSize(text).x * 0.5f;
+        dl->AddText(ImVec2(x + 1.0f, y + 1.0f), IM_COL32(0, 0, 0, 190), text);
+        dl->AddText(ImVec2(x, y), col, text);
+    };
+    float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.0f : 14.0f;
+    std::snprintf(buf, sizeof(buf), "ROPE SWING  %s", rs_preset_name(rope.preset));
+    centered(buf, y, IM_COL32(255, 214, 137, 255));
+    if (app.hud_expanded && !app.touch_controls_enabled) {
+        centered("Hold LMB / RMB / Q to swing, let go on the way up  |  WASD steer  |  Space jump  |  V view  |  R restart  |  O exit",
+                 y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
+        centered("Pad: hold RT / LT / LB to swing  |  A jump  |  D-pad Up exit", y + 2.0f * lh + 6.0f, IM_COL32(170, 190, 212, 225));
+    }
+    // Speed bar: full at the top speed setting
+    const float w = std::min(260.0f, static_cast<float>(win_w) * 0.4f);
+    const float by = static_cast<float>(win_h) - 34.0f;
+    const float share = std::clamp(st.speed / std::max(1.0f, rope.params.top_speed), 0.0f, 1.25f) / 1.25f;
+    dl->AddRectFilled(ImVec2(cx - w * 0.5f, by), ImVec2(cx + w * 0.5f, by + 6.0f), IM_COL32(14, 18, 24, 190), 3.0f);
+    dl->AddRectFilled(ImVec2(cx - w * 0.5f, by), ImVec2(cx - w * 0.5f + w * share, by + 6.0f), IM_COL32(86, 246, 214, 235), 3.0f);
+    std::snprintf(buf, sizeof(buf), "%.0f m/s   %s   best %.0f", st.speed, rs_phase_name(st.phase), rope.top_speed_seen);
+    centered(buf, by - lh - 6.0f, IM_COL32_WHITE);
+    if (rope.note_timer > 0.0f) {
+        const int a = static_cast<int>(255.0f * std::clamp(rope.note_timer / 0.4f, 0.0f, 1.0f));
+        centered(rope.note.c_str(), static_cast<float>(win_h) * 0.30f, IM_COL32(255, 236, 160, a));
+    }
+    dl->AddCircle(ImVec2(cx, static_cast<float>(win_h) * 0.5f), 3.0f, IM_COL32(255, 255, 255, 150));
+}
+
+static void draw_help_marker(const char* text);
+
+// One menu row per entry in the module's settings table.
+static void draw_rope_settings(RopeMode& rope, rs_setting_group_t group) {
+    int n = 0;
+    const rs_setting_t* all = rs_settings(&n);
+    for (int i = 0; i < n; ++i) {
+        const rs_setting_t& s = all[i];
+        if (s.group != group) continue;
+        float v = rs_setting_get(&rope.params, &s);
+        bool changed = false;
+        char label[96];
+        std::snprintf(label, sizeof(label), "%s##rope_%s", s.label, s.key);
+        if (s.kind == RS_SETTING_FLOAT) {
+            char fmt[32];
+            std::snprintf(fmt, sizeof(fmt), "%s %s", s.max_value <= 1.0f ? "%.2f" : "%.1f", s.unit);
+            changed = ImGui::SliderFloat(label, &v, s.min_value, s.max_value, fmt, ImGuiSliderFlags_AlwaysClamp);
+        } else if (s.kind == RS_SETTING_TOGGLE) {
+            bool on = v > 0.5f;
+            changed = ImGui::Checkbox(label, &on);
+            v = on ? 1.0f : 0.0f;
+        } else {
+            int pick = static_cast<int>(v);
+            std::string items(s.choices);
+            std::replace(items.begin(), items.end(), '|', '\0');
+            items.push_back('\0');
+            changed = ImGui::Combo(label, &pick, items.c_str());
+            v = static_cast<float>(pick);
+        }
+        ImGui::SameLine();
+        draw_help_marker(s.help);
+        if (changed) {
+            rs_setting_set(&rope.params, &s, v);
+            rope.preset = RS_PRESET_CUSTOM;
+        }
+    }
+}
+
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
     if (!app.show_hud) return;
 
@@ -925,6 +998,10 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     ImDrawList* dl = any_ui_modal ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
     if (app.pogo.active && !app.fpv_mode) {
         draw_pogo_hud(app, dl, win_w, win_h);
+        return;
+    }
+    if (app.rope.active && !app.fpv_mode) {
+        draw_rope_hud(app, dl, win_w, win_h);
         return;
     }
     const float w = static_cast<float>(win_w);
@@ -3754,6 +3831,35 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         }
 
         // ===================================================================
+        // Rope Swing (mods/rope-swing)
+        // ===================================================================
+        if (ImGui::BeginTabItem("Rope Swing", nullptr, tab_flags(8))) {
+            RopeMode& rope = app.rope;
+            if (ImGui::Button(rope.active ? "Return to FPS Mode (O)" : "Enter Rope Swing Mode (O)")) app.toggle_rope_mode();
+            if (rope.active) {
+                ImGui::SameLine();
+                if (ImGui::Button("Restart (R)")) app.reset_player();
+            }
+            ImGui::TextWrapped("Hold LMB, RMB or Q (RT, LT or LB) to swing from a building ahead. Fall into the swing, let go on the way up.");
+            if (ImGui::BeginCombo("Preset##rope", rs_preset_name(rope.preset))) {
+                for (int i = 0; i < RS_PRESET_COUNT; ++i) {
+                    const auto id = static_cast<rs_preset_id_t>(i);
+                    if (ImGui::Selectable(rs_preset_name(id), rope.preset == id)) rope.set_preset(id);
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::TextDisabled("%s", rs_preset_help(rope.preset));
+            if (ImGui::Button("Reset to Relaxed##rope")) rope.set_preset(RS_PRESET_RELAXED);
+            ImGui::SeparatorText("Main");
+            draw_rope_settings(rope, RS_GROUP_MAIN);
+            if (ImGui::CollapsingHeader("Advanced: line and anchors")) draw_rope_settings(rope, RS_GROUP_LINE);
+            if (ImGui::CollapsingHeader("Advanced: air, ground and camera")) draw_rope_settings(rope, RS_GROUP_BODY);
+            ImGui::Checkbox("Show where the line will catch##rope", &rope.show_marker);
+            ImGui::Checkbox("First person view (V)##rope", &rope.first_person);
+            ImGui::EndTabItem();
+        }
+
+        // ===================================================================
         // TAB 8: Apex & Grapple (Traversal, Pathfinder Grapple, Practice & Bindings)
         // ===================================================================
         if (ImGui::BeginTabItem("Apex & Grapple", nullptr, tab_flags(7))) {
@@ -3769,6 +3875,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::TreeNode("Apex Playground Zones")) {
                 auto tp_zone = [&](const TeleportPoint& tp) {
                     if (app.qm_preset != QM_PRESET_APEX_LEGENDS) app.set_qm_preset(QM_PRESET_APEX_LEGENDS);
+                    if (app.rope.active) app.toggle_rope_mode();
                     if (app.pogo.active) app.toggle_pogo_mode();
                     if (app.fpv_mode) app.toggle_fpv_mode();
                     app.last_teleport = TeleportId::ApexPlayground;
