@@ -36,13 +36,22 @@ typedef enum PkgDifficulty {
     PKG_DIFFICULTY_COUNT
 } PkgDifficulty;
 
+/* Same seed, other type: another course. Courses are unique by seed, difficulty, length, type and, for the grapple
+ * type, pkg_layout_recharge(). */
+typedef enum PkgCourseType {
+    PKG_COURSE_GRAPPLE_FREE = 0, /* pure movement, nothing to hook */
+    PKG_COURSE_GRAPPLE,          /* some gaps need the grapple; a charge is always ready for them */
+    PKG_COURSE_TYPE_COUNT
+} PkgCourseType;
+
 typedef enum PkgPieceKind {
     PKG_START = 0,
     PKG_PLATFORM,
     PKG_SLIDE_RAMP, /* downhill, pitch < 0 */
     PKG_WALL,       /* run along it; its long side faces the route */
     PKG_LEDGE,      /* top is out of jump reach: jump at its front and mantle */
-    PKG_FINISH      /* landing on it ends a fixed-length course; put the gate here */
+    PKG_FINISH,     /* landing on it ends a fixed-length course; put the gate here */
+    PKG_ANCHOR      /* grapple target above or beside a gap; never stood on. Colour it and show it early */
 } PkgPieceKind;
 
 /* How the route reaches a piece. For hints and guide lines; ignoring it is fine. */
@@ -53,7 +62,8 @@ typedef enum PkgMove {
     PKG_MOVE_SLIDE_JUMP,  /* slide on the piece before, then jump (and double jump when double_jump is set) */
     PKG_MOVE_WALL_RUN,    /* jump onto this wall */
     PKG_MOVE_WALL_KICK,   /* jump off the wall before */
-    PKG_MOVE_MANTLE
+    PKG_MOVE_MANTLE,
+    PKG_MOVE_GRAPPLE      /* over a gap that needs the grapple; the target is the piece with id `anchor_id` */
 } PkgMove;
 
 /* The movement the course is planned for. All positive, m, s, m/s, m/s^2. */
@@ -79,11 +89,27 @@ typedef struct PkgMoveLimits {
     float hull_height;
 } PkgMoveLimits;
 
+/* The grapple the course is planned for; only read for PKG_COURSE_GRAPPLE. */
+typedef struct PkgGrappleLimits {
+    float range;             /* longest hook distance from the eye */
+    float hook_speed;        /* flight of the hook */
+    float pull_delay;        /* s between the hit and the pull */
+    float pull_speed_min;    /* pull speed when it starts... */
+    float pull_speed_max;    /* ...and after pull_ramp_sec */
+    float pull_ramp_sec;
+    float pull_gravity;      /* share of gravity left while pulled */
+    float arrive_boost;      /* upward speed given on reaching the hook */
+    int   uses;              /* uses when full */
+    float recharge_sec;      /* for one use; 0 = unlimited */
+} PkgGrappleLimits;
+
 typedef struct PkgConfig {
-    uint64_t      seed;
-    PkgDifficulty difficulty;
-    float         length;    /* metres to the finish; 0 = endless */
-    PkgMoveLimits limits;
+    uint64_t         seed;
+    PkgDifficulty    difficulty;
+    float            length;      /* metres to the finish; 0 = endless */
+    PkgMoveLimits    limits;
+    PkgCourseType    course_type;
+    PkgGrappleLimits grapple;
 } PkgConfig;
 
 typedef struct PkgPiece {
@@ -100,6 +126,7 @@ typedef struct PkgPiece {
     PkgMove      move;
     int          double_jump; /* 1 = the way here is planned with a double jump */
     int          optional;    /* 1 = an extra beside the route, never needed */
+    uint32_t     anchor_id;   /* for PKG_MOVE_GRAPPLE: the PKG_ANCHOR to hook, always generated before this piece */
     int          breather;    /* 1 = part of a rest phrase */
     float        entry[3];    /* planned feet position on arrival; joining entry and exit draws the route */
     float        exit[3];     /* planned feet position on leaving */
@@ -117,7 +144,7 @@ typedef struct PkgCourse {
     PkgVec3d  entries[PKG_MAX_PIECES];
     PkgVec3d  exits[PKG_MAX_PIECES];
     double    voids[PKG_MAX_PIECES];
-    int       head, count;
+    int       count;         /* live pieces; the newest is next_id - 1, a piece sits in slot id % PKG_MAX_PIECES */
     PkgVec3d  origin;
 
     /* Generator: where the route has got to, always independent of the player */
@@ -129,13 +156,21 @@ typedef struct PkgCourse {
     uint32_t  section;
     int       recent[3];
     int       tension;       /* hard phrases since the last breather */
-    int       turn_sign;
+    double    slide_clock;   /* planned seconds since the last slide boost */
+    double    clock;         /* planned seconds since the start, for a slow player */
+    double    grapple_free_at; /* clock from which the next grapple may be needed */
+    uint32_t  fallbacks;     /* phrases replaced by a plain hop because nothing else fitted; stays near 0 */
     int       done;
 } PkgCourse;
 
 /* Titanfall 2 preset numbers, with the sandbox's player size. */
 PkgMoveLimits pkg_titanfall2_limits(void);
+PkgGrappleLimits pkg_titanfall2_grapple(void); /* two uses, 10 s each: half the game's cooldown */
+/* The recharge time the layout is planned for. Anything faster than the default, unlimited included, gives the default
+ * spacing. Use this value, not the raw setting, to tell grapple courses (and their best times) apart. */
+float         pkg_layout_recharge(const PkgConfig* config);
 const char*   pkg_difficulty_name(PkgDifficulty difficulty);
+const char*   pkg_course_type_name(PkgCourseType type);
 
 /* Builds the start and the first PKG_AHEAD_M metres. Returns 0 and leaves an empty course on unusable input. */
 int  pkg_init(PkgCourse* course, const PkgConfig* config);
