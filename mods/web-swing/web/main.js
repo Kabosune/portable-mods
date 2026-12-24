@@ -23,7 +23,11 @@ const SETTINGS = [
   { name: 'Swing strength', number: [100, 25, 300, 5, '%', 100] },
   { name: 'Gravity', number: [100, 25, 200, 5, '%', 100] },
   { name: 'Wait between webs', number: [15, 0, 50, 1, 's', 15], show: (v) => (v / 10).toFixed(1) + ' s' },
-  { name: 'Swing camera', toggle: 1 },
+  { name: 'Top speed', number: [100, 25, 575, 5, 'm/s', 100], group: 'Speed', show: (v) => (v >= 575 ? 'no limit' : Math.round(v * 0.21) + ' m/s') },
+  { name: 'Acceleration', number: [100, 25, 500, 5, '%', 100] },
+  { name: 'Air resistance', number: [0, 0, 100, 1, '%', 100], show: (v) => (v ? v + ' %' : 'none') },
+  { name: 'Speed kept above the top', number: [0, 0, 100, 5, '%', 100], show: (v) => (v ? v + ' %' : 'none') },
+  { name: 'Swing camera', toggle: 1, group: 'Camera' },
   { name: 'Swing camera strength', number: [100, 10, 200, 10, '%', 100] },
   { name: 'Sound volume', number: [100, 0, 200, 10, '%', 100], group: 'Sound' },
   { name: 'Webs', toggle: 1, group: 'Picture' },
@@ -34,6 +38,12 @@ const SETTINGS = [
   { name: 'Look speed', number: [100, 20, 300, 10, '%', 100], group: 'Mouse and controller' },
   { name: 'Look up and down reversed', toggle: 0 },
 ];
+const PRESETS = { // every setting of the swing, so Classic is exactly 0.1.1; core/test_web_swing_speed.c measures the same numbers
+  Classic: {},
+  Fast: { 'Web range': 120, 'Wait between webs': 10, 'Top speed': 170, 'Acceleration': 150, 'Speed kept above the top': 50 },
+  Blazing: { 'Web range': 150, 'Gravity': 130, 'Wait between webs': 6, 'Top speed': 300, 'Acceleration': 200, 'Air resistance': 3, 'Speed kept above the top': 70 },
+};
+const TUNED = 9; // the first settings, which a preset sets
 const STORE = 'web-swing-settings';
 
 const $ = (id) => document.getElementById(id);
@@ -334,6 +344,17 @@ function settingsPanel(c) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { /* no storage: they last as long as the page */ }
   const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch (e) { /* the same */ } };
+  const presets = Object.entries(PRESETS).map(([name, values]) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: name });
+    b.addEventListener('click', () => { all.slice(0, TUNED).forEach((s) => s.set(values[s.name] ?? s.start)); keep(); });
+    $('presets').append(b);
+    return { b, values };
+  });
+  function mark() { // which preset the values are
+    for (const { b, values } of presets) {
+      b.setAttribute('aria-pressed', String(SETTINGS.slice(0, TUNED).every((s) => (saved[s.name] ?? s.number[0]) === (values[s.name] ?? s.number[0]))));
+    }
+  }
   const all = SETTINGS.map((s, i) => {
     if (s.group) rows.append(Object.assign(document.createElement('h3'), { textContent: s.group }));
     const row = document.createElement('label');
@@ -362,13 +383,14 @@ function settingsPanel(c) {
       if (s.number) text.textContent = s.show ? s.show(v) : v + ' ' + s.number[4];
       c.page_set(i, s.number ? v / s.number[5] : v);
       if (v === start) delete saved[s.name]; else saved[s.name] = v;
+      mark();
     };
     const set = (v) => { if (s.toggle !== undefined) input.checked = !!v; else input.value = v; apply(); };
     input.addEventListener('input', () => { apply(); keep(); });
     const old = saved[s.name];
     const fits = s.number ? old >= s.number[1] && old <= s.number[2] : s.choice ? Number.isInteger(old) && !!s.choice[old] : old === 0 || old === 1;
     set(typeof old === 'number' && fits ? old : start);
-    return { set, start, input };
+    return { name: s.name, set, start, input };
   });
   $('defaults').addEventListener('click', () => { all.forEach((s) => s.set(s.start)); keep(); });
   $('wear').addEventListener('click', () => { c.page_wear(); show(false); });
@@ -379,19 +401,22 @@ function settingsPanel(c) {
   function show(open) {
     panel.hidden = !open;
     $('tools').hidden = open;
-    if (open) { if (document.pointerLockElement) document.exitPointerLock(); all[0].input.focus(); } else if (document.activeElement) document.activeElement.blur();
+    if (open) { if (document.pointerLockElement) document.exitPointerLock(); presets[0].b.focus(); } else if (document.activeElement) document.activeElement.blur();
   }
   return {
     show,
     get open() { return !panel.hidden; },
     pad(v) { // the controller walks through the panel
-      const stops = [...all.map((s) => s.input), $('wear'), $('defaults'), $('close')];
+      const stops = [...presets.map((p) => p.b), ...all.map((s) => s.input), $('wear'), $('defaults'), $('close')];
       const here = stops.indexOf(document.activeElement);
       const e = stops[here], go = v.padNav & 8 ? 1 : v.padNav & 4 ? -1 : 0;
       if (v.padNav & 3) stops[(here + (v.padNav & 2 ? 1 : stops.length - 1)) % stops.length].focus();
       else if (go && e && e.type === 'range') { e.value = Number(e.value) + go * Number(e.step); e.dispatchEvent(new Event('input')); }
       else if (go && e && e.tagName === 'SELECT') { e.value = Math.min(e.length - 1, Math.max(0, Number(e.value) + go)); e.dispatchEvent(new Event('input')); }
-      else if (go && e && e.type === 'button') stops[here + go >= stops.length ? all.length : here + go].focus();
+      else if (go && e && e.type === 'button') {
+        const [first, count] = here < presets.length ? [0, presets.length] : [stops.length - 3, 3];
+        stops[first + (here - first + go + count) % count].focus();
+      }
       else if ((v.padConfirm || go) && e && e.type === 'checkbox') { e.checked = !e.checked; e.dispatchEvent(new Event('input')); }
       else if (v.padConfirm && e && e.type === 'button') e.click();
       const now = document.activeElement;
@@ -470,7 +495,7 @@ async function start() {
   });
 
   // ---- a frame ----
-  let padId = '', last = 0;
+  let padId = '', last = 0, fast = 0;
   const givePad = (dt) => {
     const pad = WebSwingPads.read(dt), at = c.page_pad(), head = new Int32Array(c.memory.buffer, at, 5), numbers = new Float32Array(c.memory.buffer, at + 20, 32);
     head.fill(0);
@@ -511,7 +536,10 @@ async function start() {
       puffs: new Float32Array(memory, c.page_puffs(), v.puffs * 5),
     });
     const bytes = new Uint8Array(memory, c.page_clip(), 16), clip = String.fromCharCode(...bytes.subarray(0, bytes.indexOf(0)));
-    hud.textContent = `${MODES[v.mode]}   ${v.speed.toFixed(1)} m/s   ${Math.round(v.height) || 0} m up   swing camera ${v.camOn ? 'on' : 'off'}${clip ? '   pose ' + clip : ''}`;
+    fast = v.speed > fast ? v.speed : fast + (v.speed - fast) * 0.004;
+    $('speed').firstChild.data = Math.round(v.speed);
+    $('best').textContent = ` m/s, lately up to ${Math.round(fast)}`;
+    hud.textContent = `${MODES[v.mode]}   ${Math.round(v.height) || 0} m up   swing camera ${v.camOn ? 'on' : 'off'}${clip ? '   pose ' + clip : ''}`;
     window.webSwing = { mode: MODES[v.mode], speed: v.speed, pos: v.pos, web: v.webOn ? v.webTo : null, aim: !!v.aimOk, clip, clipTime: v.clipTime,
       events: v.events, parts: v.parts, puffs: v.puffs, pad: !!v.padOn, padId, fwd: v.fwd, sound: sound.state, peak: sound.peak, page: c }; // for looking in from the console
   };

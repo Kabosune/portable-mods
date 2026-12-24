@@ -132,7 +132,24 @@ wsf_step(NULL, &in, &swing, &out, body.web_hand, &fx, &scene);
 
 ## 6. Settings
 
-`ws_params_t`, all `1` = 0.1.1. Keep these defaults. `scale` changes only while the player is on foot.
+`ws_params_defaults()` = 0.1.1. Keep these defaults. `scale` changes only while the player is on foot.
+
+The last four fields are not from 0.1.1. Zero means "as in 0.1.1" for each, so a host that fills only the first six keeps its feel. It does have to be recompiled, since the struct has grown.
+
+| Field | Range | Default | Meaning |
+|---|---|---|---|
+| `top_speed` | 0.25 to `WS_NO_TOP_SPEED` (5.71) | 1 | The level speed steering can reach, 1 = 21 m/s. Steering on a web fades later by the same factor. The top value means no limit but the ceiling, `WS_MAX_SPEED` = 120 m/s |
+| `accel` | 0.25 to 5 | 1 | How hard the stick pushes, on a web and in the air. Multiplies with `strength`, but leaves the reel alone |
+| `drag` | 0 to 1 | 0 | Air resistance, growing with the square of the speed. At 21 m/s it takes this share of the speed a second |
+| `carry` | 0 to 1 | 0 | What happens to speed a swing brings above `top_speed`. 0 cuts it off at once, 0.5 halves the excess every 0.17 s, 1 keeps it |
+
+Values outside the range are clamped. NaN, and for `top_speed` and `accel` anything from 0 down, gives the default. All speeds here multiply with `scale`.
+
+For fast settings:
+- Answer rays up to twice as long as before. Webs reach that far at speed.
+- Load the world early enough: 60 m/s is a 100 m block in under two seconds.
+- Check that your own player movement does not clamp the velocity you hand back, or the speed is lost there.
+- `README.md` has the test page's presets with their measured speeds.
 
 ## 7. Check it
 
