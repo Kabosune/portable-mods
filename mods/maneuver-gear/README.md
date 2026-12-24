@@ -4,7 +4,7 @@ Two hooks on cables, one from each hip, a winch and a bottle of gas. Fire left a
 
 - **Two real cables:** each side fires, holds, reels and lets go on its own. A cable can only pull.
 - **Speed you keep:** reeling and gas add speed, and letting go keeps all of it.
-- **Easy by default:** hold both hooks and the reel, and the gear picks good spots, lets go once you are past them and hooks the next ones.
+- **Easy by default:** hold both hooks and the reel, and the gear picks good spots and lets go once you are past them. Press again for the next ones.
 - **Automatic hooks, if you want them:** you steer, jump and use gas, and the gear fires, reels and lets go.
 - **Clear aim:** a mark per side shows where that hook would land. No mark means nothing is in reach on that side.
 - **Walls and ground are soft:** flight bends along them, and a jump kicks off a wall.
@@ -33,13 +33,15 @@ Run the [sandbox](../../sandbox/README.md) and press `M`, or start it with `--mo
 | Restart | `R` | — | Restart |
 | Enter / leave | `M` | `L3` + D-pad Down / D-pad Up | Menu, Play Maneuver Gear / Exit |
 
+**One press, one hook.** After a cable has ended, for whatever reason, that hook stays in until you press again. A button held with nothing in reach waits for the first spot; a tap into nothing is over. **Re-hook while held**, off by default, makes a held button hook the next spot by itself.
+
 The hook buttons mix freely: a hook stays out while its own button or the one for both holds it. If only one side has something in reach, Both fires that one.
 
 Gas pushes where you steer. Looking far up or down tilts it; around the usual view it pushes level.
 
 On touch, a tap on a hook stays hooked until the next tap, and a longer press lets go with the thumb. Turn off **Easy touch controls** in the menu to use the settings below instead.
 
-**First flight:** run off the roof, hold both hooks and `Space`, and steer with the mouse. Then try letting go as you climb.
+**First flight:** run off the roof, hold both hooks and `Space`, and steer with the mouse. Press again when a cable lets go, then try letting go yourself as you climb.
 
 ## Presets
 
@@ -50,29 +52,35 @@ On touch, a tap on a hook stays hooked until the next tap, and a longer press le
 | **Storm** | Very fast: long cables, a violent winch, plenty of gas |
 | **Custom** | Your own values, starting from Flow. Changing any setting switches to it |
 
-Scripted players flying the practice town for 60 s at 60 fps:
+Scripted players flying the practice town for 60 s at 60 fps. Those that never press twice need re-hook; "presses again" takes 0.2 s to do so:
 
 | Preset | Player | To 30 m/s | Average | Peak | Under 12 m/s | On foot | Crashes |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Flow | Holds both, reels | 0.6 s | 46 m/s | 60 m/s | 2% | 0% | 0 |
-| Flow | Left, right, left | 0.7 s | 43 m/s | 58 m/s | 0% | 1% | 0 |
-| Flow | One hook | 0.6 s | 46 m/s | 58 m/s | 0% | 0% | 0 |
-| Flow | Both and gas | 0.6 s | 48 m/s | 61 m/s | 0% | 0% | 0 |
-| Flow | No reel, no gas | 1.7 s | 27 m/s | 50 m/s | 10% | 1% | 0 |
+| Flow | Holds both, reels, re-hook on | 0.6 s | 46 m/s | 60 m/s | 2% | 0% | 0 |
+| Flow | Left, right, left | 0.7 s | 44 m/s | 56 m/s | 0% | 1% | 0 |
+| Flow | One hook, re-hook on | 0.6 s | 46 m/s | 58 m/s | 0% | 0% | 0 |
+| Flow | Both and gas, re-hook on | 0.6 s | 48 m/s | 61 m/s | 0% | 0% | 0 |
+| Flow | No reel, no gas | 1.7 s | 26 m/s | 45 m/s | 2% | 1% | 0 |
+| Flow | Presses both again | 0.8 s | 47 m/s | 58 m/s | 0% | 0% | 0 |
+| Flow | Plays well | 0.6 s | 47 m/s | 58 m/s | 0% | 0% | 0 |
 | Flow | Automatic | 0.9 s | 43 m/s | 59 m/s | 2% | 0% | 0 |
 | Flow | Automatic and gas | 0.8 s | 49 m/s | 58 m/s | 0% | 0% | 0 |
-| Heavy | Holds both, reels | 1.0 s | 30 m/s | 53 m/s | 14% | 3% | 0 |
+| Heavy | Holds both, reels, re-hook on | 1.0 s | 30 m/s | 53 m/s | 14% | 3% | 0 |
 | Heavy | Left, right, left | 1.0 s | 29 m/s | 51 m/s | 16% | 4% | 0 |
-| Heavy | One hook | 1.0 s | 27 m/s | 52 m/s | 14% | 4% | 0 |
-| Heavy | Both and gas | 1.0 s | 18 m/s | 53 m/s | 57% | 3% | 0 |
-| Heavy | No reel, no gas | 1.5 s | 12 m/s | 44 m/s | 73% | 77% | 0 |
+| Heavy | One hook, re-hook on | 1.0 s | 27 m/s | 52 m/s | 14% | 4% | 0 |
+| Heavy | Both and gas, re-hook on | 1.0 s | 18 m/s | 53 m/s | 57% | 3% | 0 |
+| Heavy | No reel, no gas | 1.5 s | 12 m/s | 44 m/s | 72% | 73% | 0 |
+| Heavy | Presses both again | 1.2 s | 26 m/s | 51 m/s | 25% | 1% | 0 |
+| Heavy | Plays well | 1.1 s | 31 m/s | 51 m/s | 15% | 3% | 0 |
 | Heavy | Automatic | 0.9 s | 43 m/s | 55 m/s | 0% | 2% | 0 |
 | Heavy | Automatic and gas | 1.0 s | 44 m/s | 56 m/s | 0% | 3% | 0 |
-| Storm | Holds both, reels | 0.4 s | 79 m/s | 102 m/s | 0% | 0% | 0 |
-| Storm | Left, right, left | 0.4 s | 75 m/s | 99 m/s | 0% | 0% | 0 |
-| Storm | One hook | 0.4 s | 76 m/s | 101 m/s | 0% | 0% | 0 |
-| Storm | Both and gas | 0.4 s | 79 m/s | 97 m/s | 0% | 0% | 0 |
-| Storm | No reel, no gas | 1.3 s | 43 m/s | 78 m/s | 5% | 3% | 0 |
+| Storm | Holds both, reels, re-hook on | 0.4 s | 79 m/s | 102 m/s | 0% | 0% | 0 |
+| Storm | Left, right, left | 0.4 s | 74 m/s | 95 m/s | 0% | 0% | 0 |
+| Storm | One hook, re-hook on | 0.4 s | 76 m/s | 101 m/s | 0% | 0% | 0 |
+| Storm | Both and gas, re-hook on | 0.4 s | 79 m/s | 97 m/s | 0% | 0% | 0 |
+| Storm | No reel, no gas | 1.3 s | 36 m/s | 67 m/s | 0% | 1% | 0 |
+| Storm | Presses both again | 0.6 s | 78 m/s | 98 m/s | 0% | 0% | 0 |
+| Storm | Plays well | 0.4 s | 81 m/s | 98 m/s | 0% | 0% | 0 |
 | Storm | Automatic | 0.7 s | 78 m/s | 100 m/s | 0% | 0% | 0 |
 | Storm | Automatic and gas | 0.6 s | 79 m/s | 98 m/s | 0% | 0% | 0 |
 
@@ -124,6 +132,15 @@ Height is paid for with speed. The same moments of level flight, 3 s later:
 | Storm | 35 degrees up | 91 m | 54.6 m/s | 65.5 m/s |
 | Storm | 3 s up, then 5 s down | 58 m | 58.3 m/s | 70.2 m/s |
 
+## Hook steers momentum
+
+A slider above the presets, 0 by default. Each hook that catches bends your flight toward where you look, or halfway between that and the stick when you steer.
+
+- It only turns your speed and never adds any.
+- One hook turns you by up to 50 degrees at full strength, 25 at half, eased over about 0.3 s. Hooks in quick succession share that allowance, which comes back at 60 degrees per second.
+- It never turns you round to straight behind, into a wall, or away from the cable that caught.
+- It works by hand and with automatic hooks, with every preset. **0.5** is a good first value.
+
 ## Settings
 
 | Main | Range | Flow | Heavy | Storm | What it does |
@@ -150,7 +167,7 @@ Height is paid for with speed. The same moments of level flight, 3 s later:
 | Passing distance | 0–12 m | 5 | 1.5 | 6.5 | Reeling flies past a hook this far from its wall. 0 pulls straight at it. |
 | Search width | 10–85 deg | 60 | 50 | 60 | How far to its own side each hook looks at full aim assist. |
 | Let go when past | on / off | on | off | on | A cable you are reeling lets go once you have flown past its hook. |
-| Hook again while held | on / off | on | off | on | A held button finds the next spot after the cable let go by itself. |
+| Re-hook while held | on / off | off | off | off | Off: one press, one hook. On: a held button hooks the next spot after a cable ended by itself. |
 
 | Body and camera | Range | Flow | Heavy | Storm | What it does |
 | :--- | :--- | ---: | ---: | ---: | :--- |

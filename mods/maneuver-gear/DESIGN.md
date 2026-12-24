@@ -15,12 +15,20 @@ Reeling straight at a hook ends on the wall next to it. What makes the default p
 
 - **Passing distance** aims the winch beside the hook, away from its wall.
 - **Let go when past** releases a reeled cable once the hook is behind you. Until then a passed cable slips, or it would turn into an orbit.
-- **Hook again while held** lets a held button find the next spot.
+- Automatic hooks, or **Re-hook while held**, find the next spot without a press.
 - With one hook ahead and one behind, the one behind lets go; otherwise the winches work against each other.
 - Without reeling, a swing takes in just enough cable to clear the ground.
 - Facing a wall with nothing else in reach, the search looks up it, so there is a way out.
 
 **Heavy** turns the first group mostly off, for players who want to do it themselves.
+
+## One press, one hook
+
+A held button once hooked again a tenth of a second after its cable had ended, and a tapped one did so with no finger down. That flew by itself, which is what automatic hooks are for. Now a cable that ends takes its press with it. The shared button then adds what is missing instead of taking the other cable in, so one press is enough to go on.
+
+## Hook steers momentum
+
+The catch sets a goal and an angle; the turn then eases in and out like a damped spring. Turning a velocity cannot change its size, so chaining hooks cannot gain speed from it. The allowance is shared by both hooks and refills slowly: otherwise two hooks at once, or mashing, would turn on the spot. The goal is flattened along any wall ahead and never points away from the new cable, because either would only turn the speed into a hard pull. The cables and walls are solved after it, as always.
 
 ## Walls and ground
 
