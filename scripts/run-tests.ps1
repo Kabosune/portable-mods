@@ -138,6 +138,25 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\pogo-action\core')
     },
     @{
+        Name    = 'test_swing_poses'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\swing-poses\core\swing_poses.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\sp_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\test_swing_poses.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\swing-poses\core')
+    },
+    @{
+        Name    = 'test_courier'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\swing-poses\core\swing_poses.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\sp_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\courier\courier.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\courier\test_courier.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\swing-poses\courier')
+    },
+    @{
         Name    = 'test_brush_stroke'
         Sources = @(
             (Join-Path $RepoRoot 'sandbox\src\brush_stroke.c'),
