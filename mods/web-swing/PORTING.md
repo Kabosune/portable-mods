@@ -8,6 +8,14 @@ You are adding web swinging to **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CON
 
 Compile `core/web_swing.c` with `core/web_swing.h` and `core/ws_math.h`. It needs C11 and `sqrtf`. Do not build it with `-ffast-math`: that breaks the NaN checks and the exact match with 0.1.1. `fixtures/` is for the tests only.
 
+Add only the layers you want. Each needs the core, and none needs another:
+
+| For | Compile |
+|---|---|
+| Poses | `anim/web_swing_anim.c`, `anim/wsa_clips_data.c` (166 KB of data) |
+| Webs, dust, marker, sound volumes | `fx/web_swing_fx.c` |
+| Sounds | `fx/web_swing_sound.c` |
+
 ## 2. Axes and units
 
 Right-handed, **Z-up, meters, seconds, radians**: `+X` right, `+Y` forward, `+Z` up, as in `quake-movement` and `grapple`. The player's position is at the **feet**. Convert at your boundary, never inside the core.
@@ -75,12 +83,52 @@ While it holds the player:
 
 **Moving actors.** Put a stable, non-zero id into `hit.actor`. `actor_to_world` must return 0 once the actor is gone; never let an id be used again for another one.
 
+Give an id only to things that really move. Many engines report an actor for ordinary map pieces too, and a map piece that is unloaded or has no usable transform drops the web. Use `0` for everything that stands still.
+
 ## 5. Showing it
+
+Without the layers:
 
 - **Web:** a line from `web_from` (or your model's hand, `web_hand` says which) to `web_anchor` while `web_on`. It visibly arrives with `WS_EV_ATTACH`.
 - **Aim marker:** at `aim` while `aim_ok`.
 - **Animation:** `mode`, `arc_deg` (-90 start, 0 bottom, 90 end), `ground_m` and `last_release` tell the parts apart.
 - **Sound and dust:** `events`, `event_pos`, `event_normal`.
+
+### With the layers
+
+Call them right after `ws_step()`, with the same input, state and output. They change nothing in the swing.
+
+```c
+static wsa_state_t anim;  static wsf_state_t fx;      /* wsa_state_init(), wsf_state_init() at start */
+wsa_output_t body;  wsf_scene_t scene;                /* the scene is about 2 KB */
+
+wsa_input_t a = {0};
+a.swing_input = &in;  a.swing_state = &swing;  a.swing = &out;
+a.host = &game_pose;                                  /* the game's own animation this frame, or NULL */
+/* a.pos, a.fwd: where the player is drawn */
+wsa_step(NULL, &a, &anim, &body);
+wsf_step(NULL, &in, &swing, &out, body.web_hand, &fx, &scene);
+```
+
+`in` has to be what `ws_step()` got: do not write the new position into it before these two calls.
+
+**The skeleton.** Hips (the root), Spine, Chest, Neck, Head, Pelvis, and left and right Clavicle, UpperArm, Forearm, Hand, Thigh, Shin, Foot. At rest the body stands in a T facing `+Y`, with straight arms to the sides, palms down and straight legs. In that pose every joint's axes are `+X` right, `+Y` forward, `+Z` up, and every rotation is the identity.
+
+**Retargeting.** Your rig's bones are probably turned differently at rest. For each bone, once:
+
+1. Put your rig into the same T pose, facing the same way, and convert to this frame. Store each bone's world rotation `B`.
+2. Each frame take `world_rot[j]` from `wsa_output_t`. The bone's world rotation is `world_rot[j] * B`.
+3. Turn that into a rotation relative to the parent bone the way your engine wants it. Move only the hips, to `body.hips`.
+
+- A rig with one spine bone takes Chest, one with three can put the middle one halfway between Spine and Chest. A rig without a Pelvis bone hangs its legs on the Hips and still uses the thighs' world rotations.
+- Fill `wsa_skeleton_t.offset` with your character's own bone lengths, or hands miss the web and feet the floor. Check `heel` and `toe` against the shoes, and `head_radius` against hair and hats.
+- `grip` goes from an open hand (0) to a fist (1). Roll your finger bones in with it.
+- For `host`, do the same backwards: `rot` is each joint relative to its parent, starting from the T pose. With `NULL` the layer blends to a plain standing pose.
+- `upper` and `lower` say how much of the pose is the layer's. While both are 0 (`active` is 0), leave the game's pose alone.
+
+**Webs.** `wsf_strand_lines()` and `wsf_splat_lines()` turn the scene into tapered lines. Draw them as thin round or camera-facing strips. Take the hand's place from the pose you really draw, or the web trails behind it.
+
+**Sounds.** Call `wss_events()` with `out.events` after each step, `wss_loops()` with `scene.loop`, and `wss_render()` for samples. All three belong on one thread. While the game is paused, stop rendering.
 
 ## 6. Settings
 
@@ -91,4 +139,5 @@ While it holds the player:
 1. Build and run `core/test_web_swing.c` with **[GAME]**'s compiler.
 2. Log positions with writing switched off, and check the axes: an anchor to the right must have a larger `X`.
 3. Play at 30, 60 and 120 fps, pause on a web, walk through a door on a web, die on a web.
-4. Swing at walls, under ceilings, up slopes, over a bottomless edge.
+4. With the animation layer: put your character into the identity pose first. It must stand in the T, facing forward. Then compare a swing with the test page.
+5. Swing at walls, under ceilings, up slopes, over a bottomless edge.

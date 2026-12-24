@@ -7,32 +7,71 @@
 <title>Web swing test</title>
 <link rel="icon" href="data:,">
 <style>
-  html, body { margin: 0; height: 100%; background: #a8c4e0; font: 14px/1.45 system-ui, sans-serif; color: #fff; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #a8c4e0; font: 14px/1.5 system-ui, sans-serif; color: #fff; overflow: hidden; }
   #view { display: block; width: 100%; height: 100%; cursor: crosshair; }
-  .panel { position: fixed; left: 12px; background: rgba(16, 22, 32, .78); border-radius: 6px; padding: 8px 12px; max-width: min(30rem, calc(100vw - 48px)); }
-  #help { top: 12px; pointer-events: none; }
+  .panel { position: fixed; background: rgba(16, 22, 32, .78); border-radius: 6px; padding: 8px 12px; max-width: min(30rem, calc(100vw - 48px)); }
+  #help { left: 12px; top: 12px; }
   #help b { font-weight: 600; }
+  #help .pad, body.pad #help .keys { display: none; }
+  body.pad #help .pad { display: block; }
   #hud { font-variant-numeric: tabular-nums; white-space: pre-wrap; margin-top: 4px; }
-  #legal { bottom: 12px; font-size: 12px; }
-  #message { top: 40%; background: #7a1f1f; }
+  #legal { left: 12px; bottom: 12px; font-size: 12px; }
+  #message { left: 12px; top: 40%; background: #7a1f1f; }
+  #toast { left: 50%; bottom: 76px; transform: translateX(-50%); }
   a { color: #9fd0ff; }
-  kbd { font: inherit; font-weight: 600; }
+  kbd { font: inherit; font-weight: 600; padding: 0 5px; border-radius: 4px; background: rgba(255, 255, 255, .16); }
+  button { font: inherit; color: #fff; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .3); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+  button:hover { background: rgba(255, 255, 255, .24); }
+  #open { position: fixed; right: 12px; top: 12px; background: rgba(16, 22, 32, .78); }
+  #settings { right: 12px; top: 12px; width: 25rem; max-height: calc(100vh - 40px); overflow-y: auto; box-sizing: border-box; background: rgba(16, 22, 32, .93); }
+  #settings h2 { font-size: 15px; margin: 2px 0 6px; }
+  #settings h3 { font-size: 12px; font-weight: 600; margin: 10px 0 2px; opacity: .7; }
+  #settings .row { display: grid; grid-template-columns: 1fr 8.5rem 3.4rem; align-items: center; gap: 8px; min-height: 28px; padding: 0 6px; margin: 0 -6px; border-radius: 4px; }
+  #settings .row:focus-within { background: rgba(120, 180, 255, .2); }
+  #settings input[type=range] { width: 100%; }
+  #settings input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
+  #settings select { font: inherit; grid-column: 2 / 4; }
+  #settings output { text-align: right; font-variant-numeric: tabular-nums; }
+  #settings .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+  #settings p { font-size: 12px; opacity: .8; margin: 6px 0 2px; }
+  :focus-visible { outline: 2px solid #9fd0ff; outline-offset: 1px; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
 <div id="help" class="panel">
-  <b>Web swing test</b><br>
-  Hold the <kbd>left mouse button</kbd> to swing, let go to fly off. A quick tap throws you up.<br>
-  <kbd>Mouse</kbd> look, <kbd>W A S D</kbd> steer, <kbd>Space</kbd> jump, <kbd>R</kbd> start again,
-  <kbd>E</kbd> web shooters on / off, <kbd>C</kbd> swing camera, <kbd>Esc</kbd> frees the mouse.
+  <b>Web swing test</b>
+  <div class="keys">
+    Hold the <kbd>left mouse button</kbd> to swing, let go to fly off. A quick tap throws you up.<br>
+    <kbd>Mouse</kbd> look, <kbd>W A S D</kbd> steer, <kbd>Space</kbd> jump, <kbd>R</kbd> start again,
+    <kbd>E</kbd> web shooters on / off, <kbd>C</kbd> swing camera, <kbd>Tab</kbd> settings, <kbd>Esc</kbd> frees the mouse.
+  </div>
+  <div class="pad">
+    Hold <kbd data-pad="shoot"></kbd> to swing, let go to fly off. A quick tap throws you up.<br>
+    <kbd>Right stick</kbd> look, <kbd>Left stick</kbd> steer, <kbd data-pad="jump"></kbd> jump, <kbd data-pad="restart"></kbd> start again,
+    <kbd data-pad="l"></kbd> + <kbd>D-pad right</kbd> web shooters on / off, <kbd data-pad="l"></kbd> + <kbd>D-pad left</kbd> swing camera,
+    <kbd data-pad="menu"></kbd> settings.
+  </div>
   <div id="hud"></div>
 </div>
+<button id="open" type="button">Settings</button>
+<form id="settings" class="panel" hidden>
+  <h2>Settings</h2>
+  <div id="rows"></div>
+  <div class="buttons">
+    <button id="wear" type="button">Put on / take off now</button>
+    <button id="defaults" type="button">Defaults</button>
+    <button id="close" type="button">Close</button>
+  </div>
+  <p>The game waits while this is open. All values start as they do in Web Shooters.</p>
+</form>
+<div id="toast" class="panel" role="status" hidden></div>
 <div id="message" class="panel" hidden></div>
 <div id="legal" class="panel">
   Free software under the <a href="LICENSE">GNU GPL, version 3</a>, without any warranty.
   The swing is ported from <a href="https://github.com/dreddsy/GTA-6-Webshooters">GTA-6-Webshooters by dreddsy</a> (GPL-3.0),
-  by way of Web Shooters 0.1.1.
+  by way of Web Shooters.
   <a href="https://github.com/Kabosune/portable-mods/tree/@COMMIT@/mods/web-swing">Source of this page (@SHORT@)</a>
 </div>
 <script src="main.js"></script>
