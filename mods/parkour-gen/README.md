@@ -123,6 +123,13 @@ Walls, the same test in the real sandbox (48 seeds):
 | Grapple-free | 478 m | 483 m | 302 m | 213 m |
 | Grapple | 500 m | 469 m | 357 m | 257 m |
 
+Climb, the same test in the real sandbox (48 seeds), metres up out of 100:
+
+| | Very easy | Easy | Medium | Hard |
+| --- | --- | --- | --- | --- |
+| Grapple-free | 94 m | 94 m | 65 m | 41 m |
+| Grapple | 93 m | 92 m | 74 m | 60 m |
+
 Without mistakes it clears every tested course, also when it never lets go of the hook early, and always has a charge. At
 every grapple landing of those runs it also looks for a way across without the hook and must find none.
 
