@@ -77,6 +77,7 @@ void ga_cut(ga_state_t* a) {
     a->place = 0.5f;
     a->since_flip = 0.0f;
     a->hold[0] = a->hold[1] = 0.0f;
+    a->effort = a->climb = a->arc = a->drive = 0.0f;
 }
 
 const char* ga_mode_name(ga_mode_t m) {
@@ -263,7 +264,7 @@ static void turn_body(ga_state_t* a, ga_style_t style, const mg_params_t* p, con
         }
         unit(pull, 0.0f, 0.0f, 0.0f);
         copy(way, s->vel);
-        way[2] = fmaxf(way[2], -0.25f * flat); /* Never head first by accident: that is the dive */
+        way[2] = fmaxf(way[2], -(0.25f + 0.35f * fmaxf(-a->effort, 0.0f)) * flat); /* Never head first by accident: that is the dive */
         unit(way, 0.0f, 0.0f, 1.0f);
         const float rush = ease(6.0f, 38.0f, s->speed);
         if (a->mode == GA_REEL || a->mode == GA_CATCH) {
@@ -287,6 +288,64 @@ static void turn_body(ga_state_t* a, ga_style_t style, const mg_params_t* p, con
     unit(up, 0.0f, 0.0f, 1.0f);
     toward(a->up, up, follow(a->mode >= GA_WALL_HIT ? 16.0f : 9.0f, dt));
     unit(a->up, 0.0f, 0.0f, 1.0f);
+}
+
+/* How big the body swings. It follows what the flight does: a height that keeps growing under a pulling cable, or that is
+   given up. The camera only adds a little, so a glance does not move the body. */
+static void feel_effort(ga_state_t* a, const mg_params_t* p, const mg_state_t* s, float dt) {
+    float pull = 0.0f, want = 0.0f, part = 0.0f;
+    for (int k = 0; k < 2; k++) if (s->hook[k].phase == MG_HOOK_ATTACHED) pull = fmaxf(pull, s->hook[k].tension / fmaxf(p->reel_power, 1.0f));
+    a->climb += (clampf(s->vel[2], -30.0f, 30.0f) - a->climb) * follow(1.5f, dt);
+    if (!s->on_ground) {
+        want = clampf(a->climb / 9.0f, -1.0f, 1.0f);
+        if (want > 0.0f) want *= 0.65f + 0.35f * clampf(pull, 0.0f, 1.0f);
+        want = clampf(0.9f * want + (s->auto_flying ? 0.2f : 0.08f) * clampf(isfinite(s->look_climb) ? s->look_climb : 0.0f, -1.0f, 1.0f), -1.0f, 1.0f);
+    }
+    a->effort += (want - a->effort) * follow(4.0f, dt);
+    if (a->mode == GA_REEL || a->mode == GA_SWING) part = 1.0f;
+    else if (a->mode == GA_RISE || a->mode == GA_FLOAT || a->mode == GA_FALL || (a->mode == GA_GAS && a->clip == SP_AIR_RISE)) part = 0.6f;
+    part *= 1.0f - fmaxf(a->point[0], a->point[1]); /* An arm that aims needs a steady body */
+    a->drive += (part * 0.8f * ease(0.12f, 0.85f, fabsf(a->effort)) - a->drive) * follow(6.0f, dt);
+    const float arc = clampf(atan2f(s->vel[2], fmaxf(hypotf(s->vel[0], s->vel[1]), 4.0f)), -0.9f, 0.9f);
+    a->arc += (arc - a->arc) * follow(7.0f, dt);
+    a->lead += ((a->side ? 1.0f : 0.0f) - a->lead) * follow(5.0f, dt);
+}
+
+static void bend(sp_pose_t* q, int joint, float angle) { set(q->rot[joint], sinf(0.5f * angle), 0.0f, 0.0f); q->rot[joint][3] = cosf(0.5f * angle); }
+
+/* Mixes our legs and back into the pose under the clips and makes room for it. Climbing: the legs hang back on the way
+   down, drive through the bottom, and trail behind a stretched body on the way up. Descending: tucked and still. */
+static void swing_body(const ga_state_t* a, ga_style_t style, sp_layer_t layer[SP_TRACK_LAYERS], sp_pose_t* base) {
+    /*                               thigh: lead, other   shin: lead, other   back    foot */
+    static const float back[6]  = { -0.35f, -0.60f,      -0.70f, -0.95f,      0.10f, -0.5f };
+    static const float drive[6] = {  1.25f,  0.75f,      -0.85f, -0.35f,     -0.16f, -0.2f };
+    static const float open[6]  = { -0.10f, -0.50f,      -0.15f, -0.45f,      0.17f, -0.6f };
+    static const float tuck[6]  = {  1.40f,  1.20f,      -2.05f, -2.15f,     -0.20f, -0.6f };
+    const float mine = a->drive * (style == GA_STYLE_FULL ? 1.0f : 0.65f);
+    float weight = 0.0f, q[6];
+    sp_pose_t own;
+    if (mine < 0.002f || !a->track.count) return;
+    for (int i = 0; i < a->track.count; i++) weight += layer[i].weight;
+    if (weight < 0.01f) return;
+    const float through = ease(-0.40f, 0.02f, a->arc), up = ease(0.12f, 0.62f, a->arc), down = ease(0.15f, -0.15f, a->effort);
+    for (int i = 0; i < 6; i++) {
+        const float big = (back[i] + (drive[i] - back[i]) * through) * (1.0f - up) + open[i] * up;
+        q[i] = big + (tuck[i] - big) * down;
+    }
+    sp_clip_sample(layer[0].clip, layer[0].time, layer[0].mirrored, &own); /* The arms stay those of the clip */
+    for (int k = 0; k < 2; k++) {
+        const float front = k ? a->lead : 1.0f - a->lead;
+        bend(&own, SP_THIGH_L + k, q[1] + (q[0] - q[1]) * front);
+        bend(&own, SP_SHIN_L + k, q[3] + (q[2] - q[3]) * front);
+    }
+    bend(&own, SP_SPINE, q[4]);
+    bend(&own, SP_CHEST, q[4]);
+    bend(&own, SP_FOOT_L, q[5]);
+    bend(&own, SP_FOOT_R, q[5]);
+    /* The layers keep 1 - mine of their weight; what they leave is the base, ours and the old one in the right shares */
+    const float all = fminf(weight, 1.0f), rest = 1.0f - all * (1.0f - mine);
+    sp_pose_blend(base, &own, clampf(all * mine / fmaxf(rest, 1e-4f), 0.0f, 1.0f));
+    for (int i = 0; i < a->track.count; i++) layer[i].weight *= all / weight * (1.0f - mine);
 }
 
 /* The arm on a hook's side points while it flies, then the hand comes down to steady the cable beside the hip. */
@@ -374,6 +433,7 @@ void ga_step(ga_style_t style, const mg_params_t* p, const mg_state_t* s, const 
     sp_params_t feel;
     sp_skeleton_t k;
     sp_pose_t foot;
+    sp_layer_t layer[SP_TRACK_LAYERS];
     float hips[3], forward[3], moved[3], room[3] = { 0.0f, 0.0f, 0.0f };
     int crowded = 0;
     if (!p || !s || !a || !isfinite(dt) || dt <= 0.0f || !isfinite(len(s->pos)) || !isfinite(len(s->vel))) return;
@@ -386,6 +446,7 @@ void ga_step(ga_style_t style, const mg_params_t* p, const mg_state_t* s, const 
     a->since_flip += dt;
 
     choose(a, style, s);
+    feel_effort(a, p, s, dt);
     turn_body(a, style, p, s, aim_yaw, dt, forward);
     if (a->mode == GA_SWING) { /* Sweeps follow the arc: down, along, up */
         const float climb = atan2f(s->vel[2], fmaxf(hypotf(s->vel[0], s->vel[1]), 1.0f));
@@ -399,12 +460,14 @@ void ga_step(ga_style_t style, const mg_params_t* p, const mg_state_t* s, const 
 
     sp_skeleton_default(&k, 1.8f);
     memset(&in, 0, sizeof in);
-    in.layer = a->track.layer;
+    memcpy(layer, a->track.layer, sizeof layer);
+    in.layer = layer;
     in.layers = a->track.count;
     float walk[3];
     copy(walk, s->vel);
     if (a->mode == GA_SLIDE || a->mode == GA_LAND) walk[0] = walk[1] = 0.0f;
     courier_pose(&a->courier, &k, walk, s->on_ground, s->on_ground ? 0.0f : clampf(s->ground_gap, 0.0f, 100.0f), dt, &foot);
+    swing_body(a, style, layer, &foot);
     in.base = &foot;
     copy(in.forward, forward);
     copy(in.up, a->up);
@@ -430,7 +493,7 @@ void ga_step(ga_style_t style, const mg_params_t* p, const mg_state_t* s, const 
     feel.turn_rate = a->mode == GA_FLIP ? 21.0f : 14.0f;
     const float loose = a->mode == GA_FOOT ? 1.0f - 0.95f * ease(1.0f, 6.0f, s->speed) : 1.0f; /* Quick steps leave the joints no time to lag */
     a->loose = a->ready ? a->loose + (loose - a->loose) * follow(9.0f, dt) : loose;
-    feel.looseness = (style == GA_STYLE_FULL ? 1.0f : 0.6f) * a->loose;
+    feel.looseness = (style == GA_STYLE_FULL ? 1.0f : 0.6f) * a->loose * (1.0f - 0.5f * fmaxf(-a->effort, 0.0f));
     feel.joint_rate = 17.0f + 23.0f * (1.0f - a->loose);
     sp_step(&feel, &k, &in, dt, &a->pose, &a->body);
     courier_scarf(&a->courier, &a->body, s->vel, dt);
