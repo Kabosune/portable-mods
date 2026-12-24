@@ -76,9 +76,12 @@ void web_log(const char* fmt, ...) {
     keep_word(g_extra.back, line, "back on foot (");
 }
 
+int original_clip_count(void) { return WEB_CLIP_COUNT; }
+
 void original_reset(void) {
     memset(&g_extra, 0, sizeof g_extra);
     started = false; /* as on a cold start: swing camera wanted */
+    W.seed = 0; /* the choice of tricks starts from the same number as well */
     web_core_reset();
 }
 
@@ -145,5 +148,29 @@ void original_step(const ws_params_t* tune, const ws_input_t* in, ws_output_t* o
     g_extra.gone = W.web.gone;
     g_extra.actor = W.web.actor;
     g_extra.now = W.now;
+
+    static const char* const CLIP[] = {
+#define X(id, seconds, loops) #id,
+        WEB_CLIPS(X)
+#undef X
+    };
+    g_extra.clip = o.clip;
+    g_extra.clip_name = o.clip >= 0 ? CLIP[o.clip] : "";
+    g_extra.clip_loop = o.clip_loop;
+    g_extra.clip_phase = o.clip_phase;
+    g_extra.clip_time = o.clip_time;
+    g_extra.clip_blend = o.clip_blend;
+    g_extra.loose_on = o.strand[1].on;
+    g_extra.loose_hand = o.strand[1].hand;
+    g_extra.loose_age = o.strand[1].age;
+    out3(g_extra.loose_from, o.strand[1].from);
+    out3(g_extra.loose_to, o.strand[1].to);
+    out3(g_extra.loose_normal, o.strand[1].normal);
+    g_extra.loops[0] = o.loop_vertical;
+    g_extra.loops[1] = o.loop_horizontal;
+    g_extra.loops[2] = o.loop_rope;
+    g_extra.loops[3] = o.loop_speed;
+    g_extra.loops[4] = o.loop_lowest;
+    g_extra.loops[5] = o.loop_skid;
     *extra = g_extra;
 }

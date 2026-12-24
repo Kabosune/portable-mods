@@ -172,6 +172,20 @@ typedef struct ws_output {
     float cam_fov_offset_rad;
 } ws_output_t;
 
+/* One step's happenings for ws_state_t.show. */
+typedef enum ws_cue {
+    WS_CUE_EQUIP,   /* put on, on foot */
+    WS_CUE_HOLSTER, /* taken off, on foot */
+    WS_CUE_DROP,    /* taken off on a web: the web is gone */
+    WS_CUE_THROW,
+    WS_CUE_WALL,
+    WS_CUE_SKID,    /* a landing that turns into a skid */
+    WS_CUE_JUMP,    /* off the skid */
+    WS_CUE_RELEASE,
+    WS_CUE_BACK     /* given back to the host */
+} ws_cue_t;
+#define WS_MAX_CUES 16
+
 /* Solver-frame vector (Y-up, meters / scale). */
 typedef struct ws_vec3 {
     float x, y, z;
@@ -231,6 +245,24 @@ typedef struct ws_state {
     ws_vec3_t ev_pos, ev_normal;
     ws_release_reason_t last_release;
     ws_return_reason_t  last_return;
+
+    /*
+     * For the layers that show the swing (anim/, fx/): what happened in the last step, and a few numbers it
+     * was decided by. The solver writes this and never reads it, so nothing here can change the movement.
+     */
+    struct {
+        uint8_t   cue[WS_MAX_CUES];  /* ws_cue_t, in the order they happened */
+        int       cues;
+        int       ran, blocked;      /* 0: paused, no time passed; 1: the player was not free, or there is no camera */
+        float     roll, lean;        /* degrees: the web to the side (right > 0), the web from straight up */
+        float     steer;             /* 0..1, how far the stick is pushed */
+        float     throw_rise, throw_ground, throw_speed; /* the last throw: anchor above the player, ground below, level speed */
+        int       throw_flying;      /* thrown while flying or skidding */
+        float     arc;               /* the last release: place on the arc in degrees */
+        int       over_edge, plain, hand;
+        ws_vec3_t from, to, vel, normal; /* the strand that came loose, and the speed its free end had */
+        double    released;
+    } show;
 } ws_state_t;
 
 void ws_params_defaults(ws_params_t* out_params);

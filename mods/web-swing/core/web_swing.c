@@ -145,6 +145,11 @@ typedef struct ws_ctx {
 /* ---- helpers ---- */
 
 static float since(const ws_state_t* s, double t) { return (float)(s->now - t); }
+static void cue(ws_state_t* s, ws_cue_t what) {
+    if (s->show.cues < WS_MAX_CUES) {
+        s->show.cue[s->show.cues++] = (uint8_t)what;
+    }
+}
 static ws_vec3_t to_core(const ws_state_t* s, ws_vec3_t a) { return ws_mul(a, 1 / s->scale); }
 static ws_vec3_t to_game(const ws_state_t* s, ws_vec3_t a) { return ws_mul(a, s->scale); }
 
@@ -252,6 +257,7 @@ static void give_back(ws_state_t* s, ws_return_reason_t why) {
     s->safe = 1;
     s->safe_until = s->now + 1.5; /* a moment without fall damage */
     s->last_return = why;
+    cue(s, WS_CUE_BACK);
 }
 
 /* ---- aiming: a straight line first, then a 3 m and a 6 m wide sweep around it ---- */
@@ -386,6 +392,9 @@ static void attach(ws_ctx_t* c, const ws_cam_t* cam, ws_aim_t at) {
     /* the first jump: the longer and flatter the web, the higher */
     ws_vec3_t to = ws_sub(at.p, s->p);
     float g = s->ground = ground_below(c, s->p, 0);
+    s->show.throw_rise = to.y;
+    s->show.throw_ground = g;
+    s->show.throw_flying = swinging;
     if (!tow && (!swinging || g < 1)) {
         float jump = ws_01((ws_len(to) - to.y - F_JUMP_GROUND * ws_min(g, 10)) / F_JUMP_LEN) * F_JUMP_MAX;
         if (jump > s->v.y) {
@@ -411,6 +420,8 @@ static void attach(ws_ctx_t* c, const ws_cam_t* cam, ws_aim_t at) {
         s->v = ws_mad(s->v, d, F_ATTACH_SPEED - ws_max(speed, 0));
     }
     boost(s, 1.6f, -1.8f);
+    s->show.throw_speed = ws_len(ws_flat(s->v));
+    cue(s, WS_CUE_THROW);
 }
 
 /* A wall right in front when letting go: up and over its edge. */
@@ -454,6 +465,7 @@ static void release(ws_ctx_t* c, const ws_cam_t* cam, ws_release_reason_t why, i
     ws_vec3_t to = ws_sub(s->web.p, s->p);
     float len = ws_max(ws_len(to), 0.01f);
     ws_vec3_t d = ws_mul(to, 1 / len);
+    s->show.over_edge = 0;
     if (!plain) {
         float g = ws_min(ground_below(c, s->p, 0), 99), k = 0.5f + 0.1f * ws_01((g - 1) / 5);
         float along = ws_dot(d, s->v) * ws_max(len, 2.5f);
@@ -465,6 +477,7 @@ static void release(ws_ctx_t* c, const ws_cam_t* cam, ws_release_reason_t why, i
             e = ws_mul(ws_unit(e, UP), 20);
             if (e.y > o.y) {
                 o = e;
+                s->show.over_edge = 1;
             }
         }
         s->v = o;
@@ -476,6 +489,15 @@ static void release(ws_ctx_t* c, const ws_cam_t* cam, ws_release_reason_t why, i
     s->rot_t = 0;
     s->last_release = why;
     boost(s, 2.4f, -2.2f);
+    s->show.arc = s->deg;
+    s->show.plain = plain;
+    s->show.hand = s->web.hand;
+    s->show.from = ws_mad(s->p, s->up, B_HAND * s->body_k);
+    s->show.to = s->web.p;
+    s->show.vel = s->v;
+    s->show.normal = s->web.n;
+    s->show.released = s->now;
+    cue(s, WS_CUE_RELEASE);
     event(s, WS_EV_RELEASE, 0, ws_mad(s->p, s->up, B_HAND * s->body_k), s->up);
 }
 
@@ -573,6 +595,7 @@ static int wall_hit(ws_state_t* s, ws_vec3_t n) {
     }
     s->hit_known = 1;
     s->hit_t = s->now;
+    cue(s, WS_CUE_WALL);
     event(s, WS_EV_HIT, 3, ws_mad(s->p, n, -0.45f * s->body_k), n);
     return 1;
 }
@@ -770,6 +793,7 @@ static int step(ws_ctx_t* c, float dt, ws_vec3_t ip) {
                 return WHY_LANDED;
             }
             s->mode = WS_SKID;
+            cue(s, WS_CUE_SKID);
         }
     } else if (s->mode == WS_SKID) {
         if (g > 0.8f) {
@@ -782,6 +806,7 @@ static int step(ws_ctx_t* c, float dt, ws_vec3_t ip) {
             s->mode = WS_AIR;
             s->v.y = F_SKID_JUMP;
             s->p.y += 0.12f;
+            cue(s, WS_CUE_JUMP);
         }
         if (ws_len(s->v) < F_SKID_END) {
             s->ground = g;
@@ -833,6 +858,8 @@ static void arc_angle(ws_state_t* s) {
     ws_vec3_t to = ws_sub(s->web.c, s->p);
     ws_vec3_t f = ws_len(ws_flat(s->v)) > 5 ? ws_unit(ws_flat(s->v), s->fwd) : ws_unit(ws_flat(s->fwd), FORWARD);
     s->deg = WS_DEG * ws_atan2(-ws_dot(to, f), to.y);
+    s->show.roll = WS_DEG * ws_atan2(ws_dot(to, ws_right(f)), ws_max(ws_abs(to.y), 0.1f));
+    s->show.lean = WS_DEG * ws_acos(to.y / ws_max(ws_len(to), 0.01f));
 }
 
 /* ---- the swing camera. It also moves the place aiming starts from, so it is part of the feel ---- */
@@ -1053,13 +1080,16 @@ static void toggle(ws_state_t* s) {
         event(s, WS_EV_UNEQUIP, 0, s->p, UP);
         if (!s->held) {
             s->mode = WS_OFF;
+            cue(s, WS_CUE_HOLSTER);
         } else if (s->mode == WS_SWING) {
             s->web_on = 0;
             s->mode = WS_AIR;
+            cue(s, WS_CUE_DROP);
         }
     } else {
         if (!s->held) {
             s->mode = WS_READY;
+            cue(s, WS_CUE_EQUIP);
         }
         event(s, WS_EV_EQUIP, 0, s->p, UP);
     }
@@ -1072,6 +1102,7 @@ static void frame(ws_ctx_t* c, float dt) {
     const ws_frame_in_t* in = &c->in;
     int fire = in->fire_held && s->on, press = fire && !s->fire_was;
     ws_cam_t cam;
+    s->show.ran = 1;
     s->now += (double)dt;
     if (s->safe && s->now > s->safe_until) {
         s->safe = 0;
@@ -1096,6 +1127,7 @@ static void frame(ws_ctx_t* c, float dt) {
         if (s->held) {
             give_back(s, WS_RETURN_NOT_ALLOWED);
         }
+        s->show.blocked = 1;
         camera_off(s);
         s->aim_ok = 0;
         if (fire) {
@@ -1139,7 +1171,9 @@ static void frame(ws_ctx_t* c, float dt) {
     s->fire_was = fire;
 
     if (s->held) {
-        fly(c, &cam, steering(c, &cam), dt, fire);
+        ws_vec3_t ip = steering(c, &cam);
+        s->show.steer = ws_len(ip);
+        fly(c, &cam, ip, dt, fire);
     }
     camera(c, dt, &cam, pos);
     if (s->web_on && !s->web.hit && since(s, s->web.t) >= 0.09f) {
@@ -1252,6 +1286,8 @@ void ws_step(const ws_params_t* params, const ws_input_t* input, ws_state_t* s, 
     set_body(s, input->body_height_m);
     s->events = 0;
     s->ev_rank = -1;
+    s->show.cues = 0;
+    s->show.ran = s->show.blocked = 0;
 
     ws_frame_in_t* in = &c.in;
     in->pos = ws_from_host(input->pos);

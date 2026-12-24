@@ -7,8 +7,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?output folder}
 commit=${2:-$(git -C "$here" rev-parse HEAD)}
 mkdir -p "$out"
-emcc -std=c11 -O2 -Wall -Wextra -Werror "$here/page.c" "$here/../core/web_swing.c" \
+emcc -std=c11 -O2 -Wall -Wextra -Werror "$here/page.c" "$here/courier.c" "$here/pad.c" "$here/../core/web_swing.c" \
+  "$here/../anim/web_swing_anim.c" "$here/../anim/wsa_clips_data.c" "$here/../fx/web_swing_fx.c" "$here/../fx/web_swing_sound.c" \
   --no-entry -sSTANDALONE_WASM -o "$out/web_swing.wasm"
 short=$(printf %.7s "$commit")
 sed -e "s/@COMMIT@/$commit/g" -e "s/@SHORT@/$short/g" "$here/index.html" > "$out/index.html"
-cp "$here/main.js" "$here/../LICENSE" "$out/"
+cp "$here/main.js" "$here/audio.js" "$here/../LICENSE" "$out/"

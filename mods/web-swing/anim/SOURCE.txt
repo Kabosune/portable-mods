@@ -1,0 +1,34 @@
+Where the layers in anim/ and fx/ come from. The movement's sources are in ../README.md and ../fixtures/SOURCE.txt.
+
+Repository: https://github.com/Kabosune/oot-remake-modding, folder mods/web-shooters
+Commit:     234086086255ac0b47c965fb80eeedba7b712bca (draft pull request #33, 23 December 2026; still being worked on there)
+Licence:    GPL-3.0-only, the same text as ../LICENSE
+Before it:  GTA-6-Webshooters by dreddsy (https://github.com/dreddsy/GTA-6-Webshooters, commit
+            59bf974eae3ba79d773db172b80ae48ead9f6e52, GPL-3.0): which clip plays when, the look of the web, what sounds when.
+            Its clips and sound files are not used, here or there.
+
+Git blob at that commit                                          here
+  81f323770002569b8e78e5093c4abb1ac2f37e7c  tools/anim/poses.py  tools/poses.py, unchanged
+  7c38f6e6516f41f456a9c53e51ed32c4420de792  tools/anim/rig.py    tools/rig.py: the same angles, on this module's own skeleton
+  bff29ffdf475a3deb5c0ec1ce81b66e8c93fbb9a  tools/anim/bake.py   tools/bake.py, without the tables fitted to the game's character
+  69e7648808181e36fe96814336ff6fdbfb73786a  src/clips.h          wsa_clips.h
+  b812dbee29e168c6e952a8d36d91584c00c414fa  src/anim.c           web_swing_anim.c
+  (0.1.1's swing.c, see ../fixtures)                             web_swing_anim.c (which clip), ../fx/web_swing_fx.c (loops)
+  ffb1ab567fc5072d34ca7bbb7b33d6d33f60450d  src/strand.c         ../fx/web_swing_fx.c
+  d3c0e31e08a10d8cff3def8288accc757604e621  src/sound.c          ../fx/web_swing_sound.c, the synthesiser only
+
+wsa_clips_data.c is generated from tools/poses.py. Nothing in it was read from a game: every pose is typed in as angles.
+
+Not taken, because it was measured on the game's character: how his bones are turned at rest, the head and shoe sizes, the reach of
+his arms, the child's own numbers. The skeleton here is made from common body proportions instead.
+
+Taking over newer animations
+  1. Clone oot-remake-modding somewhere else and check out the commit you want.
+  2. Copy tools/anim/poses.py over tools/poses.py. If src/clips.h changed, change wsa_clips.h the same way.
+  3. python tools/bake.py
+     python tools/bake.py --check <clone>/mods/web-shooters/src/clips_data.c
+     Turns and fists must be equal. Hip heights of clips on the ground differ a little: the legs have other lengths.
+  4. git diff <old commit> <new commit> -- mods/web-shooters/src/anim.c mods/web-shooters/src/strand.c mods/web-shooters/src/sound.c
+     and make the same changes here. web_swing_anim.c keeps the original's order of functions.
+  5. python tools/compare_player.py <clone>       runs the original's anim.c next to web_swing_anim.c
+  6. scripts/run-tests.ps1, then write the new commit and blobs into this file.

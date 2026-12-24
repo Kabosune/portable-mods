@@ -4,10 +4,17 @@
  *
  * Parity is exact: after every step all outputs, the rope and every ray both cores asked for must have the same
  * bits. Each core flies its own player from its own output, so a difference could only grow.
+ *
+ * anim/test_parity_with_layers.c builds this file again with WS_TEST_LAYERS: then the animation, web and sound
+ * layers run after every step of the new core, and what they choose is compared with the original too.
  */
 
 #include "web_swing.h"
 #include "../fixtures/original_host.h"
+#ifdef WS_TEST_LAYERS
+#include "../anim/web_swing_anim.h"
+#include "../fx/web_swing_fx.h"
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -46,6 +53,8 @@ enum { RAYS_OK, RAYS_NEVER_HIT, RAYS_SOMETIMES_MISS, RAYS_BAD_NUMBERS };
 static int      g_ray_mode;
 static long     g_ray_count[2]; /* asked for in this step, by player */
 static uint32_t g_ray_hash[2];
+static long     g_layer_rays; /* asked for by the animation layer, not by a core */
+static int      g_in_layer;
 
 static float dot3(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static float len3(const float a[3]) { return sqrtf(dot3(a, a)); }
@@ -126,8 +135,12 @@ int world_ray(int player, const float from[3], const float to[3], int kind, ws_r
         h = (h ^ u) * 16777619u;
     }
     h = (h ^ (uint32_t)kind) * 16777619u;
-    g_ray_count[player]++;
-    g_ray_hash[player] = g_ray_hash[player] * 31 + h;
+    if (g_in_layer) {
+        g_layer_rays++;
+    } else {
+        g_ray_count[player]++;
+        g_ray_hash[player] = g_ray_hash[player] * 31 + h;
+    }
     uint32_t n = h >> 8; /* a fault belongs to the ray, not to how many were asked before it */
     if (g_ray_mode == RAYS_NEVER_HIT || (g_ray_mode == RAYS_SOMETIMES_MISS && n % 5 == 0)) {
         return 0;
@@ -309,6 +322,9 @@ static void host_moves(player_t* p, float dt) {
     p->was_held = p->out.holds_player;
 }
 
+#ifdef WS_TEST_LAYERS
+static void layers_reset(void);
+#endif
 static void start(float x, float y, float z, float body_h) {
     ws_params_defaults(&g_tune);
     memset(g_p, 0, sizeof g_p);
@@ -328,6 +344,9 @@ static void start(float x, float y, float z, float body_h) {
     g_time = 0;
     original_reset();
     ws_state_init(&g_s);
+#ifdef WS_TEST_LAYERS
+    layers_reset();
+#endif
 }
 
 /* Bits, not values; only -0 and 0 count as the same. */
@@ -376,6 +395,11 @@ static int compare(void) {
     if (b->events & WS_EV_RELEASE) { /* the original looks at the ground once more, only to pick an animation: 1 ray, or 9 with the feet */
         long more = g_ray_count[0] - g_ray_count[1];
         if (more != 1 && more != 9) return differs("the rays of a release");
+#ifdef WS_TEST_LAYERS
+        if (more != g_layer_rays) return differs("the animation layer's rays of a release");
+    } else if (g_layer_rays) {
+        return differs("the animation layer casts rays without need");
+#endif
     } else if (g_ray_count[0] != g_ray_count[1] || g_ray_hash[0] != g_ray_hash[1]) return differs("the rays asked for");
     return 1;
 }
@@ -390,6 +414,92 @@ static void sane(void) {
     CHECK(o->web_on == (o->mode == WS_SWING), "web_on fits the mode");
 }
 
+#ifdef WS_TEST_LAYERS
+/* ---- the layers that show the swing ---- */
+
+static wsa_state_t g_anim;
+static wsf_state_t g_fx;
+static int  g_style = WSA_FULL;
+static int  g_clip_seen[80];
+static long g_clip_steps;
+
+#ifdef WS_COMPARE_PLAYER /* tools/compare_player.py: the original's own player next to ours */
+void compare_player_reset(void);
+void compare_player(const ws_input_t* in, const ws_output_t* out, int clip, const wsa_output_t* pose, int style, int ran);
+#endif
+static void layers_reset(void) {
+#ifdef WS_COMPARE_PLAYER
+    compare_player_reset();
+#endif
+    wsa_state_init(&g_anim);
+    wsf_state_init(&g_fx);
+    g_style = WSA_FULL;
+}
+static void layers_step(void) {
+    static ws_state_t  swing;
+    static ws_output_t out;
+    wsa_params_t style = { (wsa_style_t)g_style, 1 };
+    wsa_input_t in;
+    wsa_output_t pose;
+    wsf_scene_t scene;
+    memcpy(&swing, &g_s, sizeof swing);
+    memcpy(&out, &g_p[1].out, sizeof out);
+    memset(&in, 0, sizeof in);
+    in.swing_input = &g_p[1].in;
+    in.swing_state = &g_s;
+    in.swing = &g_p[1].out;
+    memcpy(in.pos, g_p[1].out.pos, sizeof in.pos);
+    memcpy(in.fwd, g_p[1].out.fwd, sizeof in.fwd);
+    in.eye = g_p[1].in.cam_pos;
+    g_in_layer = 1;
+    wsa_step(&style, &in, &g_anim, &pose);
+    wsf_step(0, &g_p[1].in, &g_s, &g_p[1].out, (const float (*)[3])pose.web_hand, &g_fx, &scene);
+    g_in_layer = 0;
+    CHECK(memcmp(&swing, &g_s, sizeof swing) == 0 && memcmp(&out, &g_p[1].out, sizeof out) == 0, "the layers do not touch the swing");
+    g_checks++;
+
+    /* the clip the original would play, bit for bit; the minimal style replaces it afterwards */
+    const char* name = g_anim.pick.shown >= 0 ? g_x.clip_name : "";
+    if (g_anim.pick.shown != g_x.clip) {
+        differs("the clip");
+        return;
+    }
+    if (g_x.clip >= 0) {
+        g_clip_steps++;
+        g_clip_seen[g_x.clip] = 1;
+        if (g_style == WSA_FULL && g_s.show.ran && !g_anim.missed && strcmp(name, pose.clip_name) != 0) differs("the clip's name");
+        if (!same(&g_x.clip_time, &pose.clip_time, 1) || !same(&g_x.clip_phase, &pose.clip_phase, 1) || !same(&g_x.clip_blend, &pose.clip_blend, 1) ||
+            g_x.clip_loop != pose.clip_loops) differs("the clip's place, fade or loop");
+    }
+    if (g_x.loose_on != scene.strand[1].on) {
+        differs("the loose web");
+    } else if (g_x.loose_on && (!same(g_x.loose_from, scene.strand[1].p[0], 3) || !same(g_x.loose_to, scene.strand[1].p[WSF_POINTS - 1], 3))) {
+        differs("the ends of the loose web");
+    }
+    if (!same(g_x.loops, scene.loop, 6)) differs("the loop volumes");
+
+    int whole = finite3(pose.hips) && finite3(pose.web_hand[0]) && finite3(pose.web_hand[1]) && isfinite(pose.eye_yaw), unit = 1;
+    for (int j = 0; j < WSA_JOINTS; j++) {
+        float a = 0, b = 0;
+        whole &= finite3(pose.world_pos[j]);
+        for (int k = 0; k < 4; k++) {
+            a += pose.rot[j][k] * pose.rot[j][k];
+            b += pose.world_rot[j][k] * pose.world_rot[j][k];
+        }
+        unit &= fabsf(a - 1) < 1e-4f && fabsf(b - 1) < 1e-4f;
+    }
+    for (int i = 0; i < 2; i++) {
+        for (int k = 0; k < WSF_POINTS && scene.strand[i].on; k++) {
+            whole &= finite3(scene.strand[i].p[k]);
+        }
+    }
+    CHECK(whole && unit, "poses and webs are finite, rotations have length 1");
+#ifdef WS_COMPARE_PLAYER
+    compare_player(&g_p[1].in, &g_p[1].out, g_anim.pick.shown, &pose, g_style, g_s.show.ran);
+#endif
+}
+#endif
+
 static int step_both(float dt) {
     static ws_return_reason_t last_return;
     for (int k = 0; k < 2; k++) {
@@ -398,8 +508,12 @@ static int step_both(float dt) {
     }
     memset(g_ray_count, 0, sizeof g_ray_count);
     memset(g_ray_hash, 0, sizeof g_ray_hash);
+    g_layer_rays = 0;
     original_step(&g_tune, &g_p[0].in, &g_p[0].out, &g_x);
     ws_step(&g_tune, &g_p[1].in, &g_s, &g_p[1].out);
+#ifdef WS_TEST_LAYERS
+    layers_step();
+#endif
     int ok = compare();
     sane();
     const ws_output_t* o = &g_p[1].out;
@@ -598,6 +712,11 @@ static void test_parity_fuzz(int first, int runs) {
                 BOTH(stick_right, rnd01() * 2.4f - 1.2f);
                 BOTH(stick_forward, rnd01() * 2.4f - 1.2f);
             }
+#ifdef WS_TEST_LAYERS
+            if (run % 5 == 2 && i % 97 == 0) {
+                g_style = (g_style + 1) % 3; /* changed in mid flight */
+            }
+#endif
             int jump = rnd() % 30 == 0, tog = rnd() % 700 == 0, cam = rnd() % 400 == 0, allow = rnd() % 500 != 0;
             BOTH(jump_pressed, jump);
             BOTH(toggle_pressed, tog);
@@ -733,6 +852,36 @@ static void test_parity_rare_ways(void) {
     CHECK(g_p[1].out.last_return == WS_RETURN_MOVED_BY_HOST && !g_p[1].out.web_on, "the host's own move wins");
 }
 
+#ifdef WS_TEST_LAYERS
+static int g_clips(void) { return original_clip_count(); }
+#endif
+/* Fast landings with the camera turned every way, steering or not, tall and short: every direction of a skid. */
+static void test_parity_skids(void) {
+    const float dt = 1 / 60.0f;
+    for (int i = 0; i < 24; i++) {
+        g_scene = "skids in every direction";
+        build(STREET);
+        start(0, 0, 0, i < 12 ? 1.8f : 1.3f);
+        put_on(dt);
+        g_yaw = 0.2f;
+        g_pitch = 0.4f;
+        run_for(0.2f, dt);
+        BOTH(stick_forward, 1);
+        BOTH(fire_held, 1);
+        run_for(1, dt);
+        BOTH(fire_held, 0);
+        g_yaw = 0;
+        for (int k = 0; k < 600 && g_p[1].out.holds_player && g_p[1].out.ground_m > 1.5f; k++) {
+            step_both(dt);
+        }
+        g_yaw = (float)(i % 6) * 1.0471976f;
+        BOTH(stick_forward, 0);
+        BOTH(stick_right, i % 12 < 6 ? 1.0f : 0.0f);
+        run_for(2, dt);
+    }
+    CHECK(g_seen.modes[WS_SKID] > 200, "skids were compared");
+}
+
 static void test_parity_covered_everything(void) {
     for (int k = 0; k < 5; k++) {
         CHECK(g_seen.modes[k] > 0, "every mode was compared");
@@ -753,6 +902,17 @@ static void test_parity_covered_everything(void) {
     CHECK(g_seen.towing > 0 && g_seen.cam > 0, "towing and the swing camera were compared");
     printf("  parity: %ld steps, %ld of them held (swing %ld, air %ld, skid %ld, towed %ld), all bits equal\n", g_seen.steps, g_seen.held,
            g_seen.modes[WS_SWING], g_seen.modes[WS_AIR], g_seen.modes[WS_SKID], g_seen.towing);
+#ifdef WS_TEST_LAYERS
+    int clips = 0;
+    for (int k = 0; k < g_clips(); k++) {
+        clips += g_clip_seen[k];
+        if (!g_clip_seen[k]) {
+            fprintf(stderr, "  not reached: clip %d\n", k);
+        }
+    }
+    printf("  layers: %ld steps with a clip, %d of the original's %d clips; clip, place, fade, loose web and loop volumes: all bits equal\n", g_clip_steps, clips, g_clips());
+    CHECK(clips >= g_clips() - 3 || g_seen.steps < 250000, "nearly every clip was compared"); /* a short run reaches fewer */
+#endif
     printf("  releases: let go %ld, tap %ld, actor gone %ld, wall %ld, too long %ld, on ground %ld\n", g_seen.releases[1], g_seen.releases[2],
            g_seen.releases[3], g_seen.releases[4], g_seen.releases[5], g_seen.releases[6]);
 }
@@ -976,6 +1136,7 @@ int main(int argc, char** argv) {
     test_parity_scripted();
     test_parity_fuzz(first, runs);
     test_parity_rare_ways();
+    test_parity_skids();
     test_parity_covered_everything();
     test_axes();
     test_frame_rates();
@@ -988,6 +1149,6 @@ int main(int argc, char** argv) {
         fprintf(stderr, "web_swing tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("web_swing tests: ALL PASSED (10 suites, %ld checks)\n", g_checks);
+    printf("web_swing tests: ALL PASSED (11 suites, %ld checks)\n", g_checks);
     return 0;
 }
