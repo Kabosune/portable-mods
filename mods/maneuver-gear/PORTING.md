@@ -1,0 +1,98 @@
+# Porting Guide: Maneuver Gear (`maneuver_gear`)
+
+You are porting a standalone, toggleable two-cable movement mode into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) first.
+
+## 1. Two layers
+
+1. **Core** (`core/maneuver_gear.*`): pure C11. Compile it as is; do not edit it to match one game's axes or units.
+2. **[GAME] adapter** (you write this): converts units, axes and input, answers raycasts, moves the player and draws the cables. `sandbox/src/gear_mode.cpp` is a complete example.
+
+## 2. Axes and units
+
+Right-handed **Z-up meters**, seconds and radians, the same as `rope-swing` and `quake-movement`:
+
+- `cam_yaw_rad = 0` faces `+Y`, positive turns counter-clockwise: `forward = (-sin yaw, cos yaw, 0)`, `right = (cos yaw, sin yaw, 0)`.
+- `cam_pitch_rad` is positive looking up.
+- `pos` is the **feet**. The cables pull on a point `MG_BODY_HEIGHT` (1.0 m) above them.
+- Every pair is left, right.
+
+Convert with one scale constant and one axis remap, in one place. Scale the world so that the character is about 1.8 m to the core.
+
+## 3. Bindings to find first
+
+1. A per-tick hook that can replace the native movement step.
+2. Player position and velocity, read and write (or a "move and collide" call).
+3. Camera yaw and pitch, with yaw writable if you want camera help.
+4. A raycast against solid world geometry that returns point, normal and distance, and ignores the player.
+5. Two hook buttons, reel, gas, jump, crouch and move input, and an on-ground flag.
+6. States that must cancel it: death, vehicles, cutscenes, menus, loading, ladders, mode switches.
+
+## 4. Per tick
+
+```c
+mg_params_t params;  mg_params_defaults(MG_PRESET_FLOW, &params);
+mg_state_t  state;   mg_state_init(&state);
+
+/* every tick */
+mg_input_t in = {0};
+in.dt_sec = dt;
+/* pos, vel, wish_forward, wish_right, cam_yaw_rad, cam_pitch_rad, hook_held[2], reel_held, gas_held, jump_pressed, crouch_held */
+in.on_ground = host_on_ground;   /* or -1: the core finds the floor by raycast */
+in.looking = camera_input_active;
+in.raycast = my_raycast;  in.raycast_ctx = world;
+mg_step(&params, &in, &state, &state);
+
+/* move by state.move_delta with your own collision, then feed back pos and vel next tick */
+camera_yaw += state.camera_yaw_delta_rad;
+```
+
+- **Turn off native gravity, friction and air control** while the mode is active, and never run it together with another movement mod.
+- **Collision:** the core stops at anything its movement ray meets, but that ray is not a full character shape. Sweep your own shape by `move_delta` and keep whatever speed it took away. Pass that speed and the wall's normal in `wall_speed` and `wall_normal` on the next step, so that the core can bend the flight along the wall. Compare against `state.vel`, not `move_delta / dt`.
+- **One button for reel and jump** is fine: with a hook out, `jump_pressed` never jumps.
+- **Large steps:** the core splits time to 1/240 s by itself, and treats anything above 0.1 s as 0.1 s.
+- **Cancel** with `in.safety_abort = 1` for one tick. It drops both cables and changes neither position nor velocity.
+- **Moving geometry:** hooks stay where they landed. Release them yourself when the thing they hold moves away.
+- **Rays:** each ready hook searches its side 15 times a second, so use a query against static geometry.
+
+## 5. Drawing, sound and feedback
+
+For each hook, draw from that hip to `hook[k].tip` while `phase` is not `MG_HOOK_READY`. While it is ready and `aim_valid`, `aim_point` is where it would land: show a mark there, and something that says "nothing in reach" otherwise.
+
+| Event | Use |
+| :--- | :--- |
+| `hook[k].events`: `MG_HOOK_FIRED`, `MG_HOOK_CAUGHT` | Shot, impact at `anchor` with `normal` |
+| `MG_HOOK_RELEASED` | `release` says why |
+| `MG_HOOK_MISSED` | Nothing in reach, once per press |
+| `events`: `MG_EVENT_JUMPED`, `MG_EVENT_WALL_KICK` | Jump sounds and poses |
+| `MG_EVENT_LANDED`, `MG_EVENT_WALL_HIT` | `impact_speed`; `wall_speed`, `wall_normal` |
+| `MG_EVENT_GAS_BURST`, `MG_EVENT_GAS_EMPTY` | A puff along `gas_dir`; an empty click |
+
+`gas_on`, `gas`, `hook[k].taut`, `tension` and `reeling` drive trails, meters and rumble. If you call `mg_step` several times a frame, collect the events of every call.
+
+### The ready-made character
+
+`anim/gear_anim` chooses and places clips of [`mods/swing-poses`](../swing-poses/README.md). Add `gear_anim.c`, `swing_poses.c`, `sp_clips_data.c` and `courier.c` to the build. Once per rendered frame, after the last `mg_step()`:
+
+```c
+ga_near_t around;
+ga_look_around(my_raycast, world, &state, &around); /* six short rays */
+ga_step(GA_STYLE_FULL, &params, &state, &around, camera_yaw, dt, &anim);
+/* anim.body: joints. anim.hip[2]: draw the cables from here. anim.back: the gas comes out here. */
+```
+
+- `GA_STYLE_CALM` leaves out the flips. For Off, do not call `ga_step` and draw your own figure.
+- Every movement argument is `const`. Call `ga_init()` once, and `ga_cut()` after a teleport.
+- `ga_gear_parts()` gives the shape of the gear, to draw with `courier_parts()`.
+
+## 6. Menu and settings
+
+`mg_settings()` lists every field with key, label, unit, range, help text and group: build the menu and the config file from it. Call `mg_params_sanitize()` on values from a file. Keep the player's values for Custom yourself.
+
+## 7. Check it
+
+- [ ] Each hook button fires, holds and lets go only its own side.
+- [ ] Letting go keeps the speed; reeling adds to it.
+- [ ] The same flight at 30, 60 and 144 fps feels the same.
+- [ ] Flying at a wall at full speed never goes through it, also in a corner.
+- [ ] Death, menus and mode switches drop the cables.
+- [ ] Without the mod, native movement is exactly as before.
