@@ -21,9 +21,17 @@ typedef struct original_extra {
     int      calm, tow, gone;
     uint64_t actor;
     double   now;
+    /* what its animation, web and sound parts get */
+    int         clip, clip_loop;     /* -1 = none */
+    const char* clip_name;
+    float       clip_phase, clip_time, clip_blend;
+    int         loose_on, loose_hand;
+    float       loose_from[3], loose_to[3], loose_normal[3], loose_age;
+    float       loops[6];            /* vertical, horizontal, rope, speed, lowest, skid */
     char     release[32], back[32]; /* the words of its last log lines about it */
 } original_extra_t;
 
+int  original_clip_count(void);
 void original_reset(void);
 void original_step(const ws_params_t* tune, const ws_input_t* in, ws_output_t* out, original_extra_t* extra);
 
