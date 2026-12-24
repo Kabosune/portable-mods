@@ -4,16 +4,15 @@
  * that a newer version can be compared line by line (SOURCE.txt):
  *   "which clip"          swing.c of Web Shooters 0.1.1: play .. choose_clip, and the choices in attach and release
  *   "how it plays", "the pose"   anim.c of Web Shooters: advance and put_pose with what they call
+ * What Animations: Full has beyond Web Shooters is in wsa_motion.c, called from the places marked "Full:".
  *
  * Inside, places are in the solver's Y-up world. A body's own axes are x = its left, y = up, z = forward.
  */
 #include "web_swing_anim.h"
 
-#include "../core/ws_math.h"
+#include "wsa_math.h"
 #include "wsa_clips.h"
-
-typedef wsa_quat_t quat;
-typedef ws_vec3_t  vec;
+#include "wsa_motion.h"
 
 enum {
     J_ROOT = WSA_HIPS, J_SPINE1 = WSA_SPINE, J_SPINE2 = WSA_CHEST, J_NECK = WSA_NECK, J_HEAD = WSA_HEAD, J_WAIST = WSA_PELVIS,
@@ -22,67 +21,6 @@ enum {
     J_LEG2_L = WSA_SHIN_L, J_LEG2_R = WSA_SHIN_R, J_ANKLE_L = WSA_FOOT_L, ARM = 6, NO_CLIP = -1, SIDE_UNSET = 2
 };
 static const int PARENT[WSA_JOINTS] = { -1, 0, 1, 2, 3, 0, 2, 2, 6, 7, 8, 9, 10, 11, 5, 5, 14, 15, 16, 17 };
-
-/* ---- numbers ---- */
-
-static const quat ONE = { 0, 0, 0, 1 };
-static const vec X = { 1, 0, 0 }, Y = { 0, 1, 0 }, Z = { 0, 0, 1 }, NONE = { 0, 0, 0 }, FORWARD = { 0, 0, -1 };
-
-static float mix(float a, float b, float t) { return a + (b - a) * t; }
-static float smooth(float t) { return t * t * (3 - 2 * t); }
-static float ramp(float t) { return smooth(ws_01(t)); }
-static float toward(float x, float goal, float step) {
-    return x < goal ? (x + step > goal ? goal : x + step) : (x - step < goal ? goal : x - step);
-}
-static quat q4(float x, float y, float z, float w) { quat q = { x, y, z, w }; return q; }
-static quat qmul(quat a, quat b) {
-    return q4(a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-              a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z);
-}
-static quat qconj(quat q) { return q4(-q.x, -q.y, -q.z, q.w); }
-static float qdot(quat a, quat b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
-static quat qunit(quat q) {
-    float l = ws_sqrt(qdot(q, q));
-    return l > 1e-6f ? q4(q.x / l, q.y / l, q.z / l, q.w / l) : ONE;
-}
-static vec qrot(quat q, vec v) {
-    vec u = ws_v3(q.x, q.y, q.z), t = ws_mul(ws_cross(u, v), 2);
-    return ws_add(ws_add(v, ws_mul(t, q.w)), ws_cross(u, t));
-}
-static quat qmix(quat a, quat b, float t) { /* the short way */
-    if (t <= 0) {
-        return a;
-    }
-    if (t >= 1) {
-        return b;
-    }
-    float s = qdot(a, b) < 0 ? -t : t, r = 1 - t;
-    return qunit(q4(a.x * r + b.x * s, a.y * r + b.y * s, a.z * r + b.z * s, a.w * r + b.w * s));
-}
-static quat axes(vec x, vec y, vec z) { /* the turn that puts a body's axes there */
-    float tr = x.x + y.y + z.z;
-    quat q;
-    if (tr > 0) {
-        q = q4(y.z - z.y, z.x - x.z, x.y - y.x, 1 + tr);
-    } else if (x.x > y.y && x.x > z.z) {
-        q = q4(1 + x.x - y.y - z.z, y.x + x.y, z.x + x.z, y.z - z.y);
-    } else if (y.y > z.z) {
-        q = q4(y.x + x.y, 1 + y.y - x.x - z.z, z.y + y.z, z.x - x.z);
-    } else {
-        q = q4(z.x + x.z, z.y + y.z, 1 + z.z - x.x - y.y, x.y - y.x);
-    }
-    return qunit(q);
-}
-static quat between(vec a, vec b) { /* the shortest turn from one direction to the other */
-    vec x = ws_unit(a, Y), y = ws_unit(b, Y), c = ws_cross(x, y);
-    return qunit(q4(c.x, c.y, c.z, 1 + ws_dot(x, y) + 1e-6f));
-}
-static quat turn_about(vec axis, float a) {
-    float s, c;
-    ws_sincos(a / 2, &s, &c);
-    return q4(axis.x * s, axis.y * s, axis.z * s, c);
-}
-static float angle_of(float s, float c) { return s == 0 && c == 0 ? 0 : ws_atan2(s, c); }
 
 /* ---- which clip: the choices of the original's swing core, made from what the solver reports ---- */
 
@@ -351,10 +289,9 @@ static void pick_clip(wsa_state_t* a, const ws_input_t* in, const ws_state_t* w)
 static quat key_turn(const int16_t* k, int j) { return q4(k[j * 4], k[j * 4 + 1], k[j * 4 + 2], k[j * 4 + 3]); }
 
 /* The clip's pose t seconds in: a smooth curve through the keys. A clip that doesn't loop stays on its last pose. */
-static void clip_pose(int clip, float t, wsa_body_t* p) {
-    const wsa_clip_data_t* c = &wsa_clip_data[clip];
+static void clip_pose(int clip, float t, wsa_body_t* p) { wsa_key_pose(&wsa_clip_data[clip], wsa_clip_key, t / CLIP_LEN[clip], p); }
+void wsa_key_pose(const wsa_clip_data_t* c, const int16_t (*key)[WSA_KEY_VALUES], float x, wsa_body_t* p) {
     int n = c->keys, spans = c->loops ? n : n - 1;
-    float x = t / CLIP_LEN[clip];
     x = c->loops ? x - ws_floor(x) : ws_01(x);
     x *= (float)spans;
     int i = (int)x;
@@ -366,7 +303,7 @@ static void clip_pose(int clip, float t, wsa_body_t* p) {
     for (int d = 0; d < 4; d++) {
         int at = i + d - 1;
         at = c->loops ? (at + n) % n : at < 0 ? 0 : at >= n ? n - 1 : at;
-        k[d] = wsa_clip_key[c->first + at];
+        k[d] = key[c->first + at];
     }
     float x2 = x * x, x3 = x2 * x;
     const float w[4] = { (-x3 + 2 * x2 - x) / 2, (3 * x3 - 5 * x2 + 2) / 2, (-3 * x3 + 4 * x2 + x) / 2, (x3 - x2) / 2 };
@@ -394,7 +331,9 @@ static void clip_pose(int clip, float t, wsa_body_t* p) {
 
 /* What the player part of the original reads from its swing core. */
 typedef struct swing_view {
-    int   holds, on, hand, clip;
+    const ws_state_t* state;
+    const ws_output_t* out;
+    int   holds, on, hand, clip, full, move; /* Full: the move that plays instead of the clip */
     float phase, time, blend;
     vec   pos, vel, fwd, up, to;
     uint32_t events;
@@ -403,20 +342,6 @@ typedef struct swing_view {
 /* The swing may turn the player round from one frame to the next (letting go, a wall). A body has weight: it follows like a
  * damped spring, about 1 / LEAN s behind. Turns are twice the sine of half the angle here. */
 #define LEAN 26.f
-static vec way_from(quat to, quat from) { /* the turn from `to` to `from` */
-    quat d = qmul(from, qconj(to));
-    return ws_mul(ws_v3(d.x, d.y, d.z), d.w < 0 ? -2.f : 2.f);
-}
-static quat way_on(vec e, quat to) {
-    float l = ws_len(e);
-    if (l > 1.99f) {
-        e = ws_mul(e, 1.99f / l);
-        l = 1.99f;
-    }
-    return qunit(qmul(q4(e.x / 2, e.y / 2, e.z / 2, ws_sqrt(1 - l * l / 4)), to));
-}
-static float damp(float x) { return 1 / (1 + x + .48f * x * x + .235f * x * x * x); }
-
 static void lean_on(wsa_state_t* a, float dt) {
     quat before = a->f.lean;
     vec up = ws_unit(a->f.up, Y), side = ws_unit(ws_cross(up, a->f.fwd), qrot(a->f.lean, X)), ahead = ws_cross(side, up);
@@ -438,8 +363,8 @@ static void lean_on(wsa_state_t* a, float dt) {
     vec e = way_from(to, a->f.lean), t = ws_mul(ws_add(a->lean_v, ws_mul(e, LEAN)), dt);
     a->lean_v = ws_mul(ws_sub(a->lean_v, ws_mul(t, LEAN)), k);
     a->f.lean = way_on(ws_mul(ws_add(e, t), k), to);
-    if (a->minimal || a->settle > 0) { /* calmly, whatever happens: never more than about 6 degrees in 1/60 s */
-        float far_ = ws_len(way_from(a->f.lean, before)), step = 6 * dt;
+    if (a->minimal || a->settle > 0 || a->m.on) { /* calmly, whatever happens: never more than about 6 degrees in 1/60 s (Full: 11) */
+        float far_ = ws_len(way_from(a->f.lean, before)), step = (a->minimal || a->settle > 0 ? 6 : 11.5f) * dt;
         if (far_ > step) {
             a->f.lean = qmix(before, a->f.lean, step / far_);
         }
@@ -563,26 +488,30 @@ static void sway_on(wsa_state_t* a, const swing_view_t* v, int clip, float dt) {
 }
 
 static int sliding(int clip) { return clip == WSA_CLIP_castskid || (clip >= WSA_CLIP_m_fast && clip <= WSA_CLIP_f_rightt); }
-static float spring(float x, float* v, float to, float w, float dt) { /* critically damped; the same whatever the frame rate */
-    float k = damp(w * dt), e = x - to, t = (*v + w * e) * dt;
-    *v = (*v - w * t) * k;
-    return to + (e + t) * k;
-}
-
 /* Coming down has weight: the harder the landing, the deeper hips and knees give way, and up again. `fall`: the speed one frame ago. */
 static void land_on(wsa_state_t* a, const swing_view_t* v, int clip, float fall, float dt) {
     int skid = sliding(clip) && v->holds;
     if (v->events & WS_EV_LAND) {
-        a->dip_v += ws_clamp(fall * .018f, .05f, .24f) * (a->minimal ? .45f : 1) * 2.718f * 12;
+        a->dip_v += ws_clamp(fall * .018f, .05f, .24f) * (a->minimal ? .45f : wsm_on_ground(v->move) ? .1f : 1) * 2.718f * 12;
         a->f.floor = ws_max(a->f.floor, .01f);
     }
-    a->f.dip = spring(a->f.dip, &a->dip_v, 0, 12, dt);
+    if (v->full) { /* Full: the knees give over a few frames, not at once */
+        a->m.dip = spring(a->m.dip, &a->dip_v, 0, 12, dt);
+        a->f.dip = toward(a->f.dip, a->m.dip, 2.2f * dt);
+    } else {
+        a->f.dip = spring(a->f.dip, &a->dip_v, 0, 12, dt);
+    }
     if (a->f.dip < .0005f && a->dip_v < .01f) {
         a->f.dip = a->dip_v = 0;
     }
     a->f.dip = ws_min(a->f.dip, .3f);
     int down = a->f.floor > 0 && (skid || a->f.dip > .02f); /* only after a real landing */
     a->f.floor = toward(a->f.floor, (float)down, dt / (down ? .1f : .3f));
+    if (wsm_on_ground(v->move)) { /* Full: a roll has other things on the floor than feet, and its own way down */
+        int up = v->move == WSM_g_roll && a->m.age > .6f; /* on the feet again */
+        a->f.floor = toward(ws_max(a->f.floor, up ? .01f : 0), up ? 1.f : 0.f, dt / .08f);
+        a->dip_v = a->m.dip = 0;
+    }
     if (v->holds && !skid) {
         a->f.floor = a->minimal ? toward(a->f.floor, 0, dt / .15f) : 0; /* in the air there is none */
     }
@@ -623,7 +552,8 @@ static int hinge(int j) { return (j >= J_ARM2_L && j <= J_ARM2_R) || (j >= J_LEG
 static void advance(wsa_state_t* a, const swing_view_t* v, const vec* eye, float hip, int minimal, float dt) {
     int clip = v->clip;
     float blend = v->blend > .02f ? v->blend : clip < 0 ? .25f : .1f, phase = v->phase, time = v->time;
-    const int shown = a->upper > 0 || a->lower > 0, asked = clip;
+    /* a millionth left over by rounding is no pose to fade from: it once made 12 cm out of nothing, next to the original */
+    const int shown = a->upper > 1e-4f || a->lower > 1e-4f, asked = clip;
     if (minimal) { /* one pose for everything, on its own clock: so there is nothing to fade between */
         if (clip == WSA_CLIP_equip && !v->holds) {
             clip = -1;
@@ -645,6 +575,7 @@ static void advance(wsa_state_t* a, const swing_view_t* v, const vec* eye, float
         clip = WSA_CLIP_fallloop;
         phase = time / CLIP_LEN[clip];
     }
+    const int move = a->missed && v->full ? WSM_AIR : v->move, before = a->m.playing;
     if (minimal != a->minimal) { /* changed in mid swing: over to the other without hurry */
         a->minimal = minimal;
         a->settle = .6f;
@@ -655,8 +586,13 @@ static void advance(wsa_state_t* a, const swing_view_t* v, const vec* eye, float
     }
     if (clip >= 0) {
         wsa_body_t next;
-        clip_pose(clip, phase * CLIP_LEN[clip], &next);
-        if (clip != a->clip || time < a->clip_time - .001f) { /* another clip, or the same one again */
+        if (move >= 0) { /* Full: its own move */
+            wsm_pose(a, move, &next);
+            blend = shown ? a->m.blend : ws_max(a->m.blend, .11f);
+        } else {
+            clip_pose(clip, phase * CLIP_LEN[clip], &next);
+        }
+        if (move >= 0 ? move != before || a->m.age < a->m.time - .001f : before >= 0 || clip != a->clip || time < a->clip_time - .001f) { /* another clip, or the same one again */
             if (shown) {
                 for (int j = 0; j < WSA_JOINTS; j++) {
                     a->off.j[j] = qmul(a->now.j[j], qconj(next.j[j]));
@@ -688,6 +624,8 @@ static void advance(wsa_state_t* a, const swing_view_t* v, const vec* eye, float
         a->clip_time = time;
     }
     a->clip = clip;
+    a->m.playing = clip >= 0 ? move : WSM_NONE;
+    a->m.time = a->m.age;
     a->upper = toward(a->upper, clip >= 0 ? 1.f : 0.f, dt / blend);
     a->lower = toward(a->lower, clip >= 0 && !wsa_clip_data[clip].upper ? 1.f : 0.f, dt / blend);
     if (v->holds) {
@@ -696,10 +634,13 @@ static void advance(wsa_state_t* a, const swing_view_t* v, const vec* eye, float
         if (minimal) {
             upright(a, v, dt);
         }
+        if (v->full) { /* Full: by the forces too */
+            a->f.up = wsm_up(a, v->state, a->f.up);
+        }
         lean_on(a, dt);
     }
     a->tilt = toward(a->tilt, clip >= 0 && v->holds ? 1.f : 0.f, dt / .2f);
-    int on = clip >= 0 && v->on, two = !minimal && (two_hands(clip) || v->hand == 1); /* hand 1: both hold it, the right one is the upper one */
+    int on = clip >= 0 && v->on, two = !minimal && ((two_hands(clip) && !v->full) || v->hand == 1); /* hand 1: both hold it, the right one is the upper one */
     a->slip_left = a->slip_left > dt ? a->slip_left - dt : 0;
     if (on) {
         vec to = v->to;
@@ -746,6 +687,13 @@ static void advance(wsa_state_t* a, const swing_view_t* v, const vec* eye, float
     look_on(a, v, eye, clip, !two, dt);
     float fall = -a->vel.y;
     sway_on(a, v, clip, dt);
+    if (v->full) {
+        a->f.sway = NONE; /* Full: wsm_follow() does it for every joint */
+        wsm_follow(a, v->state, v->out, clip, dt);
+        wsm_look(a, v->state, v->out, dt);
+    } else {
+        a->f.stretch = 1;
+    }
     land_on(a, v, asked, fall, dt);
     twist_on(a, v, hip, on, dt);
     a->f.dt = dt;
@@ -758,7 +706,6 @@ typedef struct fit { /* the skeleton in the body's own axes */
     vec   offset[WSA_JOINTS], hold[2], sole[2];
     float hip, head_r, head_top, back;
 } fit_t;
-typedef struct chain { quat q[WSA_JOINTS], lq[WSA_JOINTS], q0; vec p[WSA_JOINTS], lp[WSA_JOINTS], p0; } chain_t;
 
 static void chain_from(chain_t* c, int from) {
     for (int j = from; j < WSA_JOINTS; j++) {
@@ -856,6 +803,59 @@ static void arms_on(wsa_state_t* a, chain_t* c, const float how[2]) {
     chain_from(c, J_ARM1_L);
 }
 
+/* One leg bent or stretched until the ankle is at `goal`; the foot stays turned like `foot`, the knee goes on pointing where it did,
+ * or, with `off`, along a wall with this normal. */
+static void leg_to(chain_t* c, int s, vec goal, quat foot, vec off) {
+    int j1 = J_LEG1_L + s, j2 = J_LEG2_L + s, j3 = J_ANKLE_L + s;
+    vec h = c->p[j1], k = c->p[j2], at = c->p[j3], to = ws_sub(goal, h);
+    float la = ws_len(ws_sub(k, h)), lb = ws_len(ws_sub(at, k)), d = ws_clamp(ws_len(to), ws_abs(la - lb) + .01f * la, (la + lb) * .999f);
+    if (la < 1e-4f || lb < 1e-4f) {
+        return;
+    }
+    vec dir = ws_unit(to, ws_v3(0, -1, 0)), was = ws_unit(ws_sub(at, h), dir), knee = ws_sub(k, h), out = ws_sub(knee, ws_mul(was, ws_dot(knee, was)));
+    vec ahead = qrot(c->q[J_ROOT], ws_v3(0, 0, .02f * la)); /* a straight leg bends ahead */
+    out = ws_add(out, ahead);
+    float in = ws_dot(out, off);
+    if (in < 0) {
+        out = ws_add(ws_sub(out, ws_mul(off, in)), qrot(c->q[J_ROOT], ws_v3(s ? in : -in, 0, 0)));
+    }
+    out = ws_unit(ws_sub(out, ws_mul(dir, ws_dot(out, dir))), ahead);
+    float along = (la * la - lb * lb + d * d) / (2 * d), high = ws_sqrt(la * la - along * along);
+    vec bent = ws_add(ws_mul(dir, along), ws_mul(out, high));
+    quat q1 = qmul(between(knee, bent), c->q[j1]), q2 = qmul(between(ws_sub(at, k), ws_sub(ws_mul(dir, d), bent)), c->q[j2]);
+    c->lq[j1] = qunit(qmul(qconj(c->q[PARENT[j1]]), q1));
+    c->lq[j2] = qunit(qmul(qconj(q1), q2));
+    c->lq[j3] = qunit(qmul(qconj(q2), foot));
+}
+
+/* Full: at a wall. What would be inside it, a foot, a knee or a free hand, is on it. */
+static void off_wall(const wsa_state_t* a, chain_t* c, const fit_t* fit, const float used[2]) {
+    vec n = a->m.brick_n;
+    float w = smooth(a->m.at_wall), hip = fit->hip;
+    if (w <= 0) {
+        return;
+    }
+    for (int s = 0; s < 2; s++) {
+        vec foot = c->p[J_ANKLE_L + s];
+        float in = ws_dot(ws_sub(foot, a->m.brick), n) - .07f * hip, knee = ws_dot(ws_sub(c->p[J_LEG2_L + s], a->m.brick), n) - .07f * hip;
+        for (int i = 0; i < 2; i++) {
+            vec at = ws_add(foot, qrot(c->q[J_ANKLE_L + s], ws_mul(fit->sole[i], hip)));
+            in = ws_min(in, ws_dot(ws_sub(at, a->m.brick), n));
+        }
+        if (in < 0 || knee < 0) {
+            float much = w * ws_01(-ws_min(in, knee) / (.06f * hip));
+            leg_to(c, s, ws_add(foot, ws_mul(n, -ws_min(in, 0) * w)), c->q[J_ANKLE_L + s], ws_mul(n, much));
+        }
+        chain_from(c, J_LEG1_L);
+        vec hand = c->p[J_WRIST_L + s];
+        float deep = ws_dot(ws_sub(hand, a->m.brick), n) - .05f * hip;
+        if (deep < 0 && used[!s] <= 0) {
+            vec elbow = ws_add(ws_mul(n, .4f), ws_add(ws_mul(Y, -.6f), qrot(c->q[J_SPINE2], ws_v3(s ? -1.f : 1.f, 0, 0))));
+            reach(c, s, ws_add(hand, ws_mul(n, -deep)), elbow, Y, w * ws_01(-deep / (.08f * hip)));
+        }
+    }
+}
+
 /* Hips down by the dip, the lowest foot on the floor, and the legs bent to match: the feet turn as they did, and don't slide. */
 static void legs_on(const wsa_state_t* a, chain_t* c, const fit_t* fit, float ground) {
     float hip = fit->hip, low = 9, sink = a->f.dip * hip;
@@ -889,22 +889,7 @@ static void legs_on(const wsa_state_t* a, chain_t* c, const fit_t* fit, float gr
         return;
     }
     for (int s = 0; s < 2; s++) {
-        int j1 = J_LEG1_L + s, j2 = J_LEG2_L + s, j3 = J_ANKLE_L + s;
-        vec h = c->p[j1], k = c->p[j2], at = c->p[j3], to = ws_sub(goal[s], h);
-        float la = ws_len(ws_sub(k, h)), lb = ws_len(ws_sub(at, k)), d = ws_clamp(ws_len(to), ws_abs(la - lb) + .01f * la, (la + lb) * .999f);
-        if (la < 1e-4f || lb < 1e-4f) {
-            continue;
-        }
-        vec dir = ws_unit(to, ws_v3(0, -1, 0)), was = ws_unit(ws_sub(at, h), dir), knee = ws_sub(k, h), out = ws_sub(knee, ws_mul(was, ws_dot(knee, was)));
-        vec ahead = qrot(c->q[J_ROOT], ws_v3(0, 0, .02f * la)); /* a straight leg bends ahead */
-        out = ws_add(out, ahead);
-        out = ws_unit(ws_sub(out, ws_mul(dir, ws_dot(out, dir))), ahead);
-        float along = (la * la - lb * lb + d * d) / (2 * d), high = ws_sqrt(la * la - along * along);
-        vec bent = ws_add(ws_mul(dir, along), ws_mul(out, high));
-        quat q1 = qmul(between(knee, bent), c->q[j1]), q2 = qmul(between(ws_sub(at, k), ws_sub(ws_mul(dir, d), bent)), c->q[j2]);
-        c->lq[j1] = qunit(qmul(qconj(c->q[PARENT[j1]]), q1));
-        c->lq[j2] = qunit(qmul(qconj(q1), q2));
-        c->lq[j3] = qunit(qmul(qconj(q2), foot[s]));
+        leg_to(c, s, goal[s], foot[s], NONE);
     }
     chain_from(c, J_LEG1_L);
 }
@@ -933,6 +918,29 @@ static void turn_head(const wsa_state_t* a, chain_t* c, const look_share_t* l) {
     quat neck = qmix(ONE, turn, .42f);
     c->lq[J_NECK] = qmix(c->lq[J_NECK], qunit(neck), w);
     c->lq[J_HEAD] = qmix(c->lq[J_HEAD], qunit(qmul(qconj(neck), turn)), w);
+    chain_from(c, J_NECK);
+}
+
+/* Full: whatever the floor, a wall or a look wants of them, neck and legs are never faster than a body's. */
+static void steady(wsa_state_t* a, chain_t* c) {
+    static const int J[8] = { J_NECK, J_HEAD, J_LEG1_L, J_LEG1_R, J_LEG2_L, J_LEG2_R, J_ANKLE_L, J_ANKLE_L + 1 };
+    if (a->m.shown.number != a->f.number) {
+        a->m.shown.set = a->m.shown.set && a->f.number - a->m.shown.number == 1;
+        memcpy(a->m.shown.was, a->m.shown.now, sizeof a->m.shown.was);
+        a->m.shown.number = a->f.number;
+    }
+    float ground = a->f.reach[0] > 0 ? 0 : a->f.dip > 0 ? 1 : a->f.floor; /* only a landing may fold the knees at once */
+    for (int i = 0; i < 8; i++) {
+        quat to = c->lq[J[i]];
+        if (a->m.shown.set) {
+            float l = ws_len(way_from(to, a->m.shown.was[i])), most = (i < 2 ? 11.f : 19 + 9 * ground * (1 - .8f * a->m.at_wall)) * a->f.dt;
+            if (l > most) {
+                to = qmix(a->m.shown.was[i], to, most / l);
+            }
+        }
+        c->lq[J[i]] = a->m.shown.now[i] = to;
+    }
+    a->m.shown.set = 1;
     chain_from(c, J_NECK);
 }
 
@@ -978,6 +986,9 @@ static void put_pose(wsa_state_t* a, const fit_t* fit, const wsa_body_t* host, v
     if (a->f.look[0] > 0 || a->f.look[1] > 0) {
         turn_head(a, c, l);
     }
+    if (a->m.on) { /* Full: it looks where it goes, unless it looks at the camera */
+        wsm_head(a, c, 1 - a->f.look[1]);
+    }
 
     float hand_w[2] = { a->f.reach[0] * a->f.upper, a->f.reach[1] * a->f.upper }, used[2] = { 0, 0 }, hip = fit->hip; /* right, left */
     quat chest = c->q[J_SPINE2], out_of = qconj(chest);
@@ -995,7 +1006,7 @@ static void put_pose(wsa_state_t* a, const fit_t* fit, const wsa_body_t* host, v
             continue;
         }
         vec dir = ws_mul(to, 1 / far_), line = qrot(out_of, dir), at = c->p[J_HEAD];
-        vec one = ws_mul(qrot(out_of, ws_sub(ws_add(s, ws_mul(dir, arm * .97f)), at)), 1 / hip);
+        vec one = ws_mul(qrot(out_of, ws_sub(ws_add(s, ws_mul(dir, arm * .97f * a->f.stretch)), at)), 1 / hip);
         one.x += side * .16f * a->f.rest * ramp((-.45f - line.y) / .4f); /* straight down: beside the hip, not in it */
         float one_how = how;
         one = clear_of_head(fit, one, side * .97f, .22f, &one_how);
@@ -1025,6 +1036,10 @@ static void put_pose(wsa_state_t* a, const fit_t* fit, const wsa_body_t* host, v
         }
         reach(c, right, ws_add(at, qrot(chest, ws_mul(goal, hip))), qrot(chest, elbow), dir, how);
         used[k] = how;
+    }
+    if (a->m.on) {
+        off_wall(a, c, fit, used);
+        steady(a, c);
     }
     arms_on(a, c, used);
 }
@@ -1092,6 +1107,12 @@ void wsa_state_init(wsa_state_t* a) {
     a->pick.seed = 0x5eb5eb;
     a->look.wait = 3;
     a->look.cut = 1;
+    a->f.stretch = 1;
+    a->m.move = a->m.playing = WSM_NONE;
+    a->m.seed = 0x51de5;
+    a->m.last[0] = a->m.last[1] = a->m.last[2] = WSM_NONE;
+    a->m.felt = Y;
+    a->m.gaze = FORWARD;
     a->f.lean = a->lean_to = ONE;
     a->f.up = Y;
     a->f.fwd = FORWARD;
@@ -1173,7 +1194,9 @@ void wsa_step(const wsa_params_t* params, const wsa_input_t* in, wsa_state_t* a,
     }
     swing_view_t v;
     memset(&v, 0, sizeof v);
-    v.clip = NO_CLIP;
+    v.clip = v.move = NO_CLIP;
+    v.state = w;
+    v.out = o;
     v.pos = ws_from_host(o->pos);
     v.vel = ws_from_host(o->vel);
     v.fwd = ws_from_host(o->fwd);
@@ -1189,10 +1212,22 @@ void wsa_step(const wsa_params_t* params, const wsa_input_t* in, wsa_state_t* a,
         v.to = ws_from_host(o->web_anchor);
         v.events = o->events;
     }
-    vec eye = in->eye && p.look_at_camera && p.style == WSA_FULL ? ws_from_host(in->eye) : v.pos;
-    int see = in->eye && p.look_at_camera && p.style == WSA_FULL && ws_usable(eye);
+    int looks = in->eye && p.look_at_camera && (p.style == WSA_FULL || p.style == WSA_CLASSIC);
+    vec eye = looks ? ws_from_host(in->eye) : v.pos;
+    int see = looks && ws_usable(eye);
     float dt = in->swing_input->dt_sec;
     dt = ws_finite(dt) ? ws_clamp(dt, 0, .1f) : 0;
+    v.full = p.style == WSA_FULL;
+    if (!v.full) {
+        wsm_off(a);
+    } else {
+        fit.hold[0] = ws_v3(-.07f, .43f, .09f); /* both hands on it: high, one above the other, the face free */
+        fit.hold[1] = ws_v3(.05f, .20f, .17f);
+        v.move = dt > 0 ? wsm_choose(a, w, o, shown, dt) : a->m.move;
+        if (v.move >= 0 && v.clip < 0) {
+            v.clip = WSA_CLIP_m_fast; /* a landing goes on after the swing is over: something on the ground */
+        }
+    }
     if (dt > 0) { /* else nothing moves on: the last pose stays, at the player's place */
         advance(a, &v, see ? &eye : 0, fit.hip, p.style == WSA_MINIMAL, dt);
     }
@@ -1231,11 +1266,14 @@ void wsa_step(const wsa_params_t* params, const wsa_input_t* in, wsa_state_t* a,
         ws_to_host(out->web_hand[h], ws_add(c.p[J_WRIST_L + right], ws_mul(along, fit.hip)));
         out->grip[h] = mix(host.grip[right], a->f.pose.grip[right], a->f.upper);
     }
+    wsm_hands(a, out->grip, out);
+    out->load = a->m.on ? a->m.load : 0;
+    out->move_name = a->m.on && a->m.playing >= 0 ? a->m.playing < WSM_COUNT ? wsm_move_data[a->m.playing].name : "air" : "";
     out->eye_yaw = look.eyes * a->f.look[0];
     out->eye_up = chin(a) * a->f.look[0];
     out->upper = a->f.upper;
     out->lower = a->f.lower;
-    out->clip = p.style == WSA_OFF ? NO_CLIP : a->clip;
+    out->clip = p.style == WSA_OFF ? NO_CLIP : shown < 0 && v.full ? NO_CLIP : a->clip;
     out->clip_name = out->clip >= 0 ? CLIP_NAME[out->clip] : "";
     out->clip_time = age;
     out->clip_phase = phase;

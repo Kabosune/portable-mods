@@ -2,6 +2,8 @@
 """Runs the original's own animation player (src/anim.c of Web Shooters) next to web_swing_anim.c and measures how far the joints are
 apart. For re-syncing; nothing of the original is copied into this repository.
 
+Full plays its own moves above the ported ones, so here Classic, which does not, stands in for it.
+
     python compare_player.py <clone of oot-remake-modding at the commit in ../SOURCE.txt> [random flights] [first]
 
 Both get this module's skeleton. In a temporary copy of anim.c, its two tables that were measured on that game's character (HEAD, SOLE)
@@ -52,7 +54,7 @@ def main():
         subprocess.run([cc, *flags, f"-I{t}", f'-DHARNESS="{(t / "harness.c").as_posix()}"', "-Dweb_log=theirs_log", "-c", str(ANIM / "tools/compare_player.c"), "-o", str(t / "a.o")], check=True)
         subprocess.run([cc, *flags, f"-I{t}", "-c", str(t / "data.c"), "-o", str(t / "b.o")], check=True)
         exe = t / "compare.exe"
-        ours = [MOD / f for f in ("core/web_swing.c", "anim/web_swing_anim.c", "anim/wsa_clips_data.c", "fx/web_swing_fx.c", "fixtures/original_host.c", "anim/test_parity_with_layers.c")]
+        ours = [MOD / f for f in ("core/web_swing.c", "anim/web_swing_anim.c", "anim/wsa_clips_data.c", "anim/wsa_motion.c", "anim/wsa_moves_data.c", "fx/web_swing_fx.c", "fixtures/original_host.c", "anim/test_parity_with_layers.c")]
         subprocess.run([cc, *flags, "-DWS_COMPARE_PLAYER", f"-I{MOD / 'core'}", *map(str, ours), str(t / "a.o"), str(t / "b.o"), "-lm", "-o", str(exe)], check=True)
         sys.exit(subprocess.run([str(exe), *(sys.argv[2:] or ["60"])]).returncode)
 

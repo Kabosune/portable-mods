@@ -34,7 +34,7 @@ const SETTINGS = [
   { name: 'Aim marker', toggle: 1 },
   { name: 'Dust', toggle: 1 },
   { name: 'Cuffs on the wrists', toggle: 0 },
-  { name: 'Animations', choice: ['Off', 'Full', 'Minimal'], start: 1 },
+  { name: 'Animations', choice: ['Off', 'Full', 'Minimal', 'Classic'], start: 1 },
   { name: 'Look speed', number: [100, 20, 300, 10, '%', 100], group: 'Mouse and controller' },
   { name: 'Look up and down reversed', toggle: 0 },
 ];
@@ -535,12 +535,13 @@ async function start() {
       parts: new Float32Array(memory, c.page_parts(), v.parts * 16),
       puffs: new Float32Array(memory, c.page_puffs(), v.puffs * 5),
     });
-    const bytes = new Uint8Array(memory, c.page_clip(), 16), clip = String.fromCharCode(...bytes.subarray(0, bytes.indexOf(0)));
+    const text = (at) => { const b = new Uint8Array(memory, at, 16); return String.fromCharCode(...b.subarray(0, b.indexOf(0))); };
+    const clip = text(c.page_clip()), move = text(c.page_move());
     fast = v.speed > fast ? v.speed : fast + (v.speed - fast) * 0.004;
     $('speed').firstChild.data = Math.round(v.speed);
     $('best').textContent = ` m/s, lately up to ${Math.round(fast)}`;
-    hud.textContent = `${MODES[v.mode]}   ${Math.round(v.height) || 0} m up   swing camera ${v.camOn ? 'on' : 'off'}${clip ? '   pose ' + clip : ''}`;
-    window.webSwing = { mode: MODES[v.mode], speed: v.speed, pos: v.pos, web: v.webOn ? v.webTo : null, aim: !!v.aimOk, clip, clipTime: v.clipTime,
+    hud.textContent = `${MODES[v.mode]}   ${Math.round(v.height) || 0} m up   swing camera ${v.camOn ? 'on' : 'off'}${move || clip ? '   pose ' + (move || clip) : ''}`;
+    window.webSwing = { mode: MODES[v.mode], speed: v.speed, pos: v.pos, web: v.webOn ? v.webTo : null, aim: !!v.aimOk, clip, move, clipTime: v.clipTime,
       events: v.events, parts: v.parts, puffs: v.puffs, pad: !!v.padOn, padId, fwd: v.fwd, sound: sound.state, peak: sound.peak, page: c }; // for looking in from the console
   };
   requestAnimationFrame(frame);

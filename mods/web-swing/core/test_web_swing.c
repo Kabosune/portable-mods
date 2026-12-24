@@ -438,7 +438,11 @@ static void layers_reset(void) {
 static void layers_step(void) {
     static ws_state_t  swing;
     static ws_output_t out;
+#ifdef WS_COMPARE_PLAYER /* next to the original's player: only what is ported */
+    wsa_params_t style = { g_style == WSA_FULL ? WSA_CLASSIC : (wsa_style_t)g_style, 1 };
+#else
     wsa_params_t style = { (wsa_style_t)g_style, 1 };
+#endif
     wsa_input_t in;
     wsa_output_t pose;
     wsf_scene_t scene;
@@ -467,7 +471,7 @@ static void layers_step(void) {
     if (g_x.clip >= 0) {
         g_clip_steps++;
         g_clip_seen[g_x.clip] = 1;
-        if (g_style == WSA_FULL && g_s.show.ran && !g_anim.missed && strcmp(name, pose.clip_name) != 0) differs("the clip's name");
+        if ((g_style == WSA_FULL || g_style == WSA_CLASSIC) && g_s.show.ran && !g_anim.missed && strcmp(name, pose.clip_name) != 0) differs("the clip's name");
         if (!same(&g_x.clip_time, &pose.clip_time, 1) || !same(&g_x.clip_phase, &pose.clip_phase, 1) || !same(&g_x.clip_blend, &pose.clip_blend, 1) ||
             g_x.clip_loop != pose.clip_loops) differs("the clip's place, fade or loop");
     }
@@ -714,7 +718,11 @@ static void test_parity_fuzz(int first, int runs) {
             }
 #ifdef WS_TEST_LAYERS
             if (run % 5 == 2 && i % 97 == 0) {
+#ifdef WS_COMPARE_PLAYER
                 g_style = (g_style + 1) % 3; /* changed in mid flight */
+#else
+                g_style = (g_style + 1) % 4;
+#endif
             }
 #endif
             int jump = rnd() % 30 == 0, tog = rnd() % 700 == 0, cam = rnd() % 400 == 0, allow = rnd() % 500 != 0;

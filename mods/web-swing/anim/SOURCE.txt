@@ -17,6 +17,11 @@ Git blob at that commit                                          here
   ffb1ab567fc5072d34ca7bbb7b33d6d33f60450d  src/strand.c         ../fx/web_swing_fx.c
   d3c0e31e08a10d8cff3def8288accc757604e621  src/sound.c          ../fx/web_swing_sound.c, the synthesiser only
 
+New here, not from that repository: Full's own moves and motion. tools/moves.py (typed in as angles, like poses.py), wsa_moves.h and
+wsa_moves_data.c (generated from it), wsa_motion.c/.h, tools/film.c/.py. No clip, capture, model or pose of any game or film was used.
+wsa_math.h is the part "numbers" of anim.c, moved out of web_swing_anim.c so that both files can use it.
+In web_swing_anim.c everything for Full is marked "Full". The style Classic takes none of it: that is the original's Full.
+
 wsa_clips_data.c is generated from tools/poses.py. Nothing in it was read from a game: every pose is typed in as angles.
 
 Not taken, because it was measured on the game's character: how his bones are turned at rest, the head and shoe sizes, the reach of
@@ -30,5 +35,5 @@ Taking over newer animations
      Turns and fists must be equal. Hip heights of clips on the ground differ a little: the legs have other lengths.
   4. git diff <old commit> <new commit> -- mods/web-shooters/src/anim.c mods/web-shooters/src/strand.c mods/web-shooters/src/sound.c
      and make the same changes here. web_swing_anim.c keeps the original's order of functions.
-  5. python tools/compare_player.py <clone>       runs the original's anim.c next to web_swing_anim.c
+  5. python tools/compare_player.py <clone>       runs the original's anim.c next to web_swing_anim.c, in Classic and Minimal
   6. scripts/run-tests.ps1, then write the new commit and blobs into this file.

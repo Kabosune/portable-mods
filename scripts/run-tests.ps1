@@ -163,6 +163,8 @@ $tests = @(
             (Join-Path $RepoRoot 'mods\web-swing\core\web_swing.c'),
             (Join-Path $RepoRoot 'mods\web-swing\anim\web_swing_anim.c'),
             (Join-Path $RepoRoot 'mods\web-swing\anim\wsa_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\anim\wsa_motion.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\anim\wsa_moves_data.c'),
             (Join-Path $RepoRoot 'mods\web-swing\fx\web_swing_fx.c'),
             (Join-Path $RepoRoot 'mods\web-swing\fixtures\original_host.c'),
             (Join-Path $RepoRoot 'mods\web-swing\anim\test_parity_with_layers.c')
@@ -175,6 +177,8 @@ $tests = @(
             (Join-Path $RepoRoot 'mods\web-swing\core\web_swing.c'),
             (Join-Path $RepoRoot 'mods\web-swing\anim\web_swing_anim.c'),
             (Join-Path $RepoRoot 'mods\web-swing\anim\wsa_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\anim\wsa_motion.c'),
+            (Join-Path $RepoRoot 'mods\web-swing\anim\wsa_moves_data.c'),
             (Join-Path $RepoRoot 'mods\web-swing\anim\test_web_swing_anim.c')
         )
         Include = (Join-Path $RepoRoot 'mods\web-swing\core')
