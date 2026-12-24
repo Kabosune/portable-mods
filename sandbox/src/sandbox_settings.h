@@ -40,6 +40,8 @@ struct SandboxSettings {
     float gun_audio_volume     = 0.70f;
     bool  gun_audio_muted      = false;
     bool  hit_confirm_sound    = true;
+    float movement_volume      = 0.70f;
+    bool  movement_muted       = false;
 
     // Display & Camera
     bool  fullscreen           = true;   // desktop launches borderless fullscreen; F11 choice persists (no-op on Android)

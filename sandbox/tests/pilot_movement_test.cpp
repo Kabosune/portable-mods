@@ -1032,6 +1032,44 @@ void test_map_edges(SandboxApp& a) {
     a.teleport(TeleportId::HubSpawn);
 }
 
+// Runs last: the tests above made every move for real, so each one must have asked for its sound.
+void test_movement_sounds(SandboxApp& a) {
+    const MovementAudio& s = a.movement.audio;
+    const struct { MoveSound id; const char* name; } moves[] = {
+        {MoveSound::Jump, "jump"}, {MoveSound::DoubleJump, "double jump"}, {MoveSound::WallRunStart, "wall run"},
+        {MoveSound::WallStep, "wall steps"}, {MoveSound::WallJump, "wall jump"}, {MoveSound::SlideStart, "slide"},
+        {MoveSound::Land, "landing"}, {MoveSound::GrappleFire, "grapple fire"}, {MoveSound::GrappleAttach, "grapple attach"},
+        {MoveSound::GrappleRelease, "grapple release"}, {MoveSound::Mantle, "mantle"}};
+    for (const auto& m : moves) CHECK_F(s.play_count(m.id) > 0, "sound for %s: %d", m.name, s.play_count(m.id));
+
+    const auto slide = [&a] {
+        a.enter_pilot_course(true);
+        run(a, drive(1.0f), 1.0f);
+        run(a, drive(1.0f, 0.0f, false, true), 0.2f);
+        return a.qm_state.sliding && a.movement.audio.loop_level(MoveLoop::Slide) > 0.3f;
+    };
+    CHECK(slide(), "the slide loop plays while sliding");
+    a.step_frame(drive(0.0f), 1.0f / 120.0f, false);
+    CHECK(s.loop_level(MoveLoop::Slide) == 0.0f, "losing focus stops it");
+    const bool again = slide();
+    a.reset_player();
+    CHECK(again && s.loop_level(MoveLoop::Slide) == 0.0f, "a reset stops it");
+    const bool third = slide();
+    a.toggle_pogo_mode();
+    CHECK(third && s.loop_level(MoveLoop::Slide) == 0.0f, "changing mode stops it");
+    run(a, drive(0.0f, 0.0f, true), 0.5f);
+    a.toggle_pogo_mode();
+
+    a.movement.audio.set_volume(0.35f);
+    a.set_movement_muted(true);
+    const std::string text = serialize_sandbox_settings_ini(a.capture_settings());
+    a.reset_all_defaults();
+    CHECK(!s.muted() && s.volume() == MovementAudio::kDefaultVolume, "movement sounds are on by default");
+    SandboxSettings saved{};
+    CHECK(deserialize_sandbox_settings_ini(text, saved) && saved.movement_muted && std::fabs(saved.movement_volume - 0.35f) < 1e-4f,
+          "movement volume and mute are saved");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1057,6 +1095,7 @@ int main(int argc, char** argv) {
     test_wall_run_beats_mantle(app, verbose);
     test_course(app, verbose);
     test_map_edges(app);
+    test_movement_sounds(app);
     app.shutdown();
     std::printf("\n=== Pilot Movement: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
