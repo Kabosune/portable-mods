@@ -281,7 +281,9 @@ static void show(const ws_input_t* given, float dt) {
     wsa_params_t look;
     wsa_input_t in;
     wsa_skeleton_default(&bones, given->body_height_m);
-    courier_pose(&g_courier, &bones, g_out.holds_player ? (const float[3]){ 0, 0, 0 } : g_in.vel, g_on_ground, dt, &host);
+    ws_raycast_hit_t below;
+    const float above[3] = { g_in.pos[0], g_in.pos[1], g_in.pos[2] + 0.5f }, deep[3] = { above[0], above[1], above[2] - 60 };
+    courier_pose(&g_courier, &bones, g_out.holds_player ? (const float[3]){ 0, 0, 0 } : g_in.vel, g_on_ground, trace(above, deep, &below) ? g_in.pos[2] - below.point[2] : 60, dt, &host);
     wsa_params_defaults(&look);
     look.style = (wsa_style_t)g_set[SET_STYLE];
     memset(&in, 0, sizeof in);
@@ -516,6 +518,7 @@ EXPORT("page_sound") const void* page_sound(int frames) { /* interleaved stereo,
 EXPORT("page_pad") void* page_pad(void) { return &g_report; } /* pad_report_t: main.js writes it before a step */
 EXPORT("page_parts") const void* page_parts(void) { return g_part; }
 EXPORT("page_puffs") const void* page_puffs(void) { return g_scene.puff; }
+EXPORT("page_move") const char* page_move(void) { return g_body.move_name ? g_body.move_name : ""; } /* what Full plays instead of the clip */
 EXPORT("page_clip") const char* page_clip(void) { return g_body.clip_name ? g_body.clip_name : ""; }
 EXPORT("page_joints") const void* page_joints(void) { return g_body.world_pos; } /* for tests */
 EXPORT("page_view") const void* page_view(void) { return &g_view; }

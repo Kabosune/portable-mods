@@ -15,16 +15,17 @@ typedef struct part {
     float color[3], glow;
 } part_t;
 
-enum { COURIER_PARTS = 48, SCARF_POINTS = 6 };
+enum { COURIER_PARTS = 128, SCARF_POINTS = 8, SCARVES = 2 };
 
 typedef struct courier {
-    double phase;
-    float  speed, air, breath;
-    int    scarf_ready;
-    float  scarf[SCARF_POINTS][3], scarf_v[SCARF_POINTS][3];
+    double phase;              /* of the walk, 0..1 */
+    float  speed, air, breath, still, fall, dip, dip_v, lean, lean_v, flutter, fly;
+    int    down, scarf_ready;
+    float  scarf[SCARVES][SCARF_POINTS][3], scarf_v[SCARVES][SCARF_POINTS][3];
+    float  bag[3], bag_v[3], chest[3], chest_v[3];
 } courier_t;
 
-void courier_pose(courier_t* c, const wsa_skeleton_t* k, const float vel[3], int on_ground, float dt, wsa_host_pose_t* out);
+void courier_pose(courier_t* c, const wsa_skeleton_t* k, const float vel[3], int on_ground, float ground, float dt, wsa_host_pose_t* out); /* ground: how far below, m */
 void courier_scarf(courier_t* c, const wsa_output_t* body, const float vel[3], float dt);
 int  courier_parts(const courier_t* c, const wsa_output_t* body, part_t* out); /* at most COURIER_PARTS */
 

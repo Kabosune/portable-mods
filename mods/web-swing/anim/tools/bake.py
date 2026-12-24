@@ -2,12 +2,13 @@
 """poses.py -> ../wsa_clips_data.c: every clip as evenly spaced keys, turns from the T pose. From tools/anim/bake.py of Web Shooters
 (see ../SOURCE.txt), without the tables that fit the clips to that game's character.
 
-    python bake.py                       after changing or updating poses.py
+    python bake.py                       after changing or updating poses.py, or moves.py (-> ../wsa_moves_data.c, with ../wsa_moves.h)
     python bake.py --check <clips_data.c>   compares every turn with the ones Web Shooters baked (only the file's own numbers are read)"""
 import re
 import sys
 from pathlib import Path
 
+import moves
 import poses
 import rig
 from rig import JOINTS
@@ -20,12 +21,16 @@ def listed():
     return [(a, float(b), c == "1") for a, b, c in re.findall(r"X\((\w+), ([\d.]+)f, ([01])\)", (ANIM / "wsa_clips.h").read_text())]
 
 
+ALL = (("Crown", -.02), ("Head", .11), ("Neck", .09), ("Chest", .13), ("Spine", .12), ("Hips", .12), ("UpperArm_L", .065), ("UpperArm_R", .065),
+       ("Forearm_L", .045), ("Forearm_R", .045), ("Hand_L", .035), ("Hand_R", .035))     # rolling over the floor
+
+
 def frame(clip, t):
     """The solved pose at t: ({joint: turn}, hips' offset, fists)"""
     J, move, grip = rig.solve(clip.at(t))
     if clip.ground:             # the floor: the lowest of feet, hands and knees touches it
         P = rig.fk(J, move)
-        low = min(P[k][1] - r for k, r in (("Toe_L", .025), ("Toe_R", .025), ("Foot_L", .08), ("Foot_R", .08), ("Fingers_L", .025), ("Fingers_R", .025), ("Shin_L", .06), ("Shin_R", .06)))
+        low = min(P[k][1] - r for k, r in (("Toe_L", .025), ("Toe_R", .025), ("Foot_L", .08), ("Foot_R", .08), ("Fingers_L", .025), ("Fingers_R", .025), ("Shin_L", .06), ("Shin_R", .06), *(ALL if clip.ground == "all" else ())))
         move = (move[0], move[1] - low / rig.HIP, move[2])
     return J, move, grip
 
@@ -68,9 +73,55 @@ def check(path):
     return worst
 
 
+def write_moves():
+    """moves.py -> ../wsa_moves.h and ../wsa_moves_data.c"""
+    rows, table, ids, at = [], [], [], 0
+    for name, c in moves.MOVES.items():
+        keys = [[round(x * 32767) for j in JOINTS for x in J[j]] + [round(x * 8192) for x in move] + [round(g * 8192) for g in grip] for J, move, grip in bake(c)]
+        rows.append(f"    /* {name} */")
+        rows += ["    {" + ",".join(map(str, v)) + "}," for v in keys]
+        table.append(f"    {{ {{ {at}, {len(keys)}, {int(c.loop)}, 0 }}, {c.seconds}f, \"{name}\" }},")
+        ids.append(f"    WSM_{name},")
+        at += len(keys)
+    (ANIM / "wsa_moves.h").write_text(f"""// SPDX-License-Identifier: GPL-3.0-only
+/* Made by tools/bake.py from tools/moves.py (written by hand for this module). Don't edit. Private: wsa_motion.c plays them. */
+#ifndef WSA_MOVES_H
+#define WSA_MOVES_H
+
+#include "wsa_clips.h"
+
+typedef enum wsm_move {{
+{chr(10).join(ids)}
+    WSM_COUNT
+}} wsm_move_t;
+
+typedef struct wsm_move_data {{ wsa_clip_data_t keys; float seconds; const char* name; }} wsm_move_data_t;
+
+extern const wsm_move_data_t wsm_move_data[WSM_COUNT];
+extern const int16_t wsm_move_key[][WSA_KEY_VALUES];
+
+#endif /* WSA_MOVES_H */
+""", newline="\n")
+    (ANIM / "wsa_moves_data.c").write_text(f"""// SPDX-License-Identifier: GPL-3.0-only
+/* Made by tools/bake.py from tools/moves.py (written by hand for this module). Don't edit. */
+#include "wsa_moves.h"
+
+/* first key, keys, loops, 0; seconds; name */
+const wsm_move_data_t wsm_move_data[WSM_COUNT] = {{
+{chr(10).join(table)}
+}};
+
+const int16_t wsm_move_key[{at}][WSA_KEY_VALUES] = {{
+{chr(10).join(rows)}
+}};
+""", newline="\n")
+    print(f"{len(ids)} moves, {at} keys, {at * (len(JOINTS) * 4 + 5) * 2 // 1024} KB")
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--check":
         sys.exit(check(sys.argv[2]) > 1)
+    write_moves()
     rows, table, at = [], [], 0
     for name, loops, upper, keys in baked():
         rows.append(f"    /* {name} */")
