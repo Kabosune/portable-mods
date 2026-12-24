@@ -217,6 +217,7 @@ struct SandboxSettings {
     float apex_mantle_jump_horiz     = 11.5f;
     float apex_mantle_jump_up        = 9.2f;
     bool  apex_auto_mantle           = true;
+    bool  apex_original_values       = false; // first port's estimated values instead of game data
 
     bool  grapple_enabled            = true;  // ini key grapple_switch; the older key grapple_enabled is only read
     bool  grapple_extra              = false; // Pathfinder grapple on movements that have none of their own

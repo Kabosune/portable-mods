@@ -218,6 +218,7 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
 
     apex_traversal_cfg.game_climb = (preset == QM_PRESET_APEX_LEGENDS);
     if (apex_preset_active()) {
+        apex_original_values       = (preset == QM_PRESET_APEX_CLASSIC);
         apex_traversal_cfg.enabled = true;
         show_apex_hud              = true;
         if (gr_preset != GR_PRESET_CUSTOM) {
@@ -244,7 +245,7 @@ void SandboxApp::enter_apex_playground(bool start_course) {
     if (drill.active()) stop_drill();
     if (adv_trainer.active()) stop_adv_trainer();
     if (duel.active()) stop_duel();
-    set_qm_preset(qm_preset == QM_PRESET_APEX_CLASSIC ? QM_PRESET_APEX_CLASSIC : QM_PRESET_APEX_LEGENDS);
+    set_qm_preset(apex_preset());
     apex_course.init(gym.apex_playground);
     apex_course.reset_run();
     teleport(start_course ? TeleportId::ApexCourseStart : TeleportId::ApexPlayground);
@@ -330,6 +331,30 @@ void SandboxApp::teleport(TeleportId id) {
 void SandboxApp::reset_player() {
     teleport(last_teleport);
     if (pogo.active) pogo.enter(physics, cam_yaw_rad);
+}
+
+// No wall can hold every movement (a grapple or a double jump off a tall block clears any of them),
+// so whoever goes over the edge returns to a start in the part of the map they last stood in.
+void SandboxApp::recover_fallen_player() {
+    constexpr float kFallResetZ = -8.0f; // the lowest floor is at 0
+    if (player_char.on_ground) last_ground_pos = player_char.feet_pos;
+    if (fpv_mode || player_char.feet_pos.z > kFallResetZ || (pogo.active && pogo.tower.active)) return;
+    const Vec3 p = last_ground_pos;
+
+    constexpr float kNorthY = 100.0f; // Apex Playground and Pilot Course lie north of this line
+    if (pogo.active) {
+        reset_player();
+    } else if (p.y < kNorthY) {
+        const bool on_main_floor = GymMap::get_teleport(last_teleport).position.y < kNorthY;
+        teleport(on_main_floor ? last_teleport : TeleportId::HubSpawn);
+    } else if (p.x > gym.apex_playground.max_x) {
+        teleport(last_teleport == TeleportId::PilotCourse ? TeleportId::PilotCourse : TeleportId::PilotYard);
+    } else if (apex_course.active) {
+        perform_apex_quick_reset();
+    } else {
+        teleport(TeleportId::ApexPlayground);
+    }
+    push_technique_toast("BACK ON THE MAP", "fell off the edge", 0xFF42DCFFu);
 }
 
 void SandboxApp::reset_aim_stats() {
@@ -943,6 +968,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.wa_flick_snap             = static_cast<int>(wa_player.flick_cfg.snap);
 
     s.qm_preset       = static_cast<int>(qm_preset);
+    s.apex_original_values = apex_original_values;
     s.tower_best = pogo.tower.best;
     s.pogo_preset     = static_cast<int>(pogo.preset);
     s.pogo_quirks     = pogo.quirk_mask();
@@ -1168,6 +1194,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_player.flick_cfg.snap          = static_cast<wa_flick_snap_t>(std::clamp(s.wa_flick_snap, 0, WA_FLICK_SNAP_COUNT - 1));
     wa_flick_state_init(&wa_player.flick_state);
 
+    apex_original_values = s.apex_original_values;
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
     pogo.tower.best = s.tower_best;
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
@@ -3330,6 +3357,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                 sim_accumulator = std::max(0.0, sim_accumulator - fixed_dt_d);
             }
         }
+        recover_fallen_player();
 
         // 3. Advance range simulation (discs, dummies, drill, trainer, duel) to Frame N+1 before hitscan firing
         step_range_sim(dt, in, touch_look_dx, touch_look_dy, active_fps);

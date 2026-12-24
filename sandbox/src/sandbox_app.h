@@ -143,6 +143,7 @@ struct SandboxApp {
     gr_params_t         gr_params{};                                // Pathfinder grapple
     gr_params_t         pilot_gr_params = pilot_grapple_defaults(); // used instead of gr_params by the Titanfall 2 preset
     gr_state_t          gr_state{};
+    bool                apex_original_values = false; // Apex option: first port's estimated values instead of game data
     ApexTraversalConfig apex_traversal_cfg{};
     ApexTraversal       apex_traversal{};
     ApexTraversalConfig pilot_mantle_cfg = pilot_mantle_defaults(); // used instead of apex_traversal_cfg by the Titanfall 2 preset
@@ -348,6 +349,8 @@ struct SandboxApp {
     void enter_pilot_course(bool yard = false);
     bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2; }
     bool apex_preset_active() const { return qm_preset == QM_PRESET_APEX_LEGENDS || qm_preset == QM_PRESET_APEX_CLASSIC; }
+    // The Apex preset with the chosen movement values
+    qm_preset_id_t apex_preset() const { return apex_original_values ? QM_PRESET_APEX_CLASSIC : QM_PRESET_APEX_LEGENDS; }
     // Touch: these presets use a small HUD card in the free top corner, away from the move stick
     bool movement_touch_card() const { return touch_controls_enabled && (pilot_preset_active() || apex_preset_active()); }
     // Movements with a grapple of their own: the pilot's in Titanfall 2, Pathfinder's in both Apex presets
@@ -366,6 +369,8 @@ struct SandboxApp {
     CameraBasis view_basis() const; // FPS camera including the wall-run / slide lean
     float       slide_roll_deg() const; // slide part of that lean as shown
     void perform_apex_quick_reset();
+    void recover_fallen_player(); // call once per frame: off the map, back to a start near where the player last stood
+    Vec3 last_ground_pos{};
     void reset_apex_subsystems();
     void push_technique_toast(const char* label, const char* detail, uint32_t color_rgba);
     void push_timing_feedback(const char* text, float delta_ms, TimingGradeKind grade);

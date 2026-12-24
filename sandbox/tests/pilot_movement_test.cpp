@@ -167,7 +167,7 @@ void test_default_in_spawn_area_and_modes(SandboxApp& a) {
           "Apex Playground still switches to Apex");
     a.reset_all_defaults();
     a.enter_apex_playground(true);
-    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS && a.grapple_enabled, "Apex Course still switches to Apex");
+    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS && a.grapple_active(), "Apex Course still switches to Apex");
     a.reset_all_defaults();
     a.teleport(TeleportId::HubSpawn);
 }
@@ -196,14 +196,44 @@ void test_preset_and_settings(SandboxApp& a) {
     a.set_qm_preset(QM_PRESET_APEX_CLASSIC);
     CHECK(a.grapple_active() && a.apex_traversal_cfg.enabled && a.show_apex_hud && !a.apex_traversal_cfg.game_climb &&
               !a.detailed_slide_active() && a.apex_traversal_cfg.qt.max_rise == apex_rise,
-          "Apex (classic) keeps grapple, HUD and its own climb");
+          "the original port values keep grapple, HUD and their own climb");
     CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), out) &&
-              out.qm_preset == 7, "Apex (classic) survives a settings round trip");
+              out.qm_preset == 7 && out.apex_original_values, "the original port choice survives a settings round trip");
     a.enter_apex_playground(false);
-    CHECK(a.qm_preset == QM_PRESET_APEX_CLASSIC, "the playground keeps Apex (classic) when it is chosen");
+    CHECK(a.qm_preset == QM_PRESET_APEX_CLASSIC, "the playground keeps the original port values when they are chosen");
+    // The choice belongs to Apex, so it outlasts a visit to another preset and a restart there
+    a.set_qm_preset(QM_PRESET_QUAKE_VQ3);
+    const SandboxSettings other = a.capture_settings();
+    a.apex_original_values = false;
+    a.apply_settings(other);
+    CHECK(a.qm_preset == QM_PRESET_QUAKE_VQ3 && a.apex_preset() == QM_PRESET_APEX_CLASSIC, "the choice is saved while another preset is on");
+    a.enter_apex_playground(false);
+    CHECK(a.qm_preset == QM_PRESET_APEX_CLASSIC, "and comes back with Apex");
+    a.set_qm_preset(QM_PRESET_APEX_LEGENDS);
     a.set_qm_preset(QM_PRESET_QUAKE_VQ3);
     a.enter_apex_playground(false);
-    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS, "and picks Apex Legends otherwise");
+    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS, "the playground uses game data otherwise");
+    // Files from before the choice had its own setting
+    SandboxSettings old{};
+    CHECK(deserialize_sandbox_settings_ini("settings_rev=14\nqm_preset=7\n", old), "an older file with preset 7 loads");
+    a.apply_settings(old);
+    CHECK(a.qm_preset == QM_PRESET_APEX_CLASSIC && a.apex_original_values, "and opens Apex with the original port values");
+    a.reset_all_defaults();
+    CHECK(!a.apex_original_values && a.apex_preset() == QM_PRESET_APEX_LEGENDS, "defaults go back to game data");
+
+    // Climbing a wall with no ledge in reach belongs to the game-data preset only
+    for (qm_preset_id_t id : {QM_PRESET_APEX_LEGENDS, QM_PRESET_APEX_CLASSIC, QM_PRESET_TITANFALL2, QM_PRESET_QUAKE_CPMA}) {
+        a.set_qm_preset(id);
+        place(a, a.gym.apex_playground.tall_climb_walls[1].approach_pos + Vec3{0.0f, 1.0f, 0.0f}, 0.0f, {0.0f, 4.0f, 0.0f});
+        bool climbed = false;
+        for (int i = 0; i < 240; ++i) {
+            InputFrame in = drive(1.0f);
+            in.jump_pressed = in.jump_held = (i == 10);
+            a.step_frame(in, 1.0f / 120.0f);
+            climbed |= a.apex_traversal.is_climbing();
+        }
+        CHECK_F(climbed == (id == QM_PRESET_APEX_LEGENDS), "%s: tall wall %s", qm_preset_name(id), climbed ? "is climbed" : "is not climbed");
+    }
 }
 
 void test_wall_run_in_world(SandboxApp& a) {
@@ -863,6 +893,79 @@ void test_course(SandboxApp& a, bool verbose) {
     }
 }
 
+// Anyone who gets over a border lands back in the same part of the map
+void test_map_edges(SandboxApp& a) {
+    struct Edge { const char* name; Vec3 top; float yaw; TeleportId from, back; };
+    const float east = -1.5707963f, west = 1.5707963f, south = 3.1415927f;
+    const Edge edges[] = {
+        {"pilot east",      {173.0f, 176.0f, 8.1f},  east,  TeleportId::PilotYard,      TeleportId::PilotYard},
+        {"pilot north",     {142.0f, 251.0f, 8.1f},  0.0f,  TeleportId::PilotCourse,    TeleportId::PilotCourse},
+        {"pilot south",     {150.0f, 101.0f, 8.1f},  south, TeleportId::PilotYard,      TeleportId::PilotYard},
+        {"playground north",{-10.0f, 250.0f, 8.1f},  0.0f,  TeleportId::ApexPlayground, TeleportId::ApexPlayground},
+        {"playground west", {-130.0f, 175.0f, 8.1f}, west,  TeleportId::PilotYard,      TeleportId::ApexPlayground},
+        {"range east",      {120.0f, -5.0f, 8.1f},   east,  TeleportId::AimingRange,    TeleportId::AimingRange},
+        {"arena south",     {30.0f, -110.0f, 8.1f},  south, TeleportId::ApexPlayground, TeleportId::HubSpawn},
+    };
+    a.reset_all_defaults();
+    for (int p = 0; p < QM_PRESET_COUNT; ++p) {
+        a.set_qm_preset(static_cast<qm_preset_id_t>(p));
+        for (const Edge& e : edges) {
+            a.teleport(e.from);
+            place(a, e.top, e.yaw);
+            float lowest = 0.0f;
+            bool left = false, back = false;
+            for (int i = 0; i < 120 * 6 && !back; ++i) {
+                a.step_frame(drive(1.0f), 1.0f / 120.0f);
+                lowest = std::min(lowest, a.player_char.feet_pos.z);
+                left = left || a.player_char.feet_pos.z < -1.0f;
+                back = left && a.player_char.feet_pos.z > -0.5f;
+            }
+            const Vec3 want = GymMap::get_teleport(e.back).position;
+            const float off = length(a.player_char.feet_pos - want);
+            const float speed = hspeed(a);
+            run(a, drive(0.0f), 0.5f);
+            CHECK_F(left && back && off < 1.0f && lowest > -10.0f && speed < 1.0f && a.player_char.on_ground && a.qm_preset == p,
+                    "%s, over the %s border: back %.1f m from the start, lowest %.1f", qm_preset_name(static_cast<qm_preset_id_t>(p)),
+                    e.name, off, lowest);
+        }
+    }
+
+    // Random grappling, jumping and turning: always inside the map or on the way back to it
+    unsigned seed = 7;
+    auto rnd = [&seed]() { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 16) / 65535.0f; };
+    for (qm_preset_id_t p : {QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS, QM_PRESET_APEX_CLASSIC}) {
+        a.set_qm_preset(p);
+        a.pilot_gr_params.cooldown_scale = 0.0f;
+        a.gr_params.cooldown_scale = 0.0f;
+        for (TeleportId id : {TeleportId::PilotYard, TeleportId::ApexPlayground}) {
+            a.teleport(id);
+            int resets = 0;
+            float low = 0.0f, high = 0.0f, stray = 0.0f, prev_z = 0.0f;
+            InputFrame in{};
+            for (int i = 0; i < 60 * 120; ++i) {
+                if (i % 30 == 0) {
+                    in = drive(1.0f, rnd() * 2.0f - 1.0f, rnd() < 0.4f, rnd() < 0.15f);
+                    in.grapple_held = in.grapple_pressed = rnd() < 0.5f;
+                    a.cam_yaw_rad += (rnd() - 0.5f) * 1.6f;
+                    a.cam_pitch_rad = rnd() * 0.9f;
+                }
+                a.step_frame(in, 1.0f / 60.0f);
+                in.jump_pressed = in.grapple_pressed = false;
+                const Vec3 f = a.player_char.feet_pos;
+                if (prev_z < -4.0f && f.z > -0.5f) ++resets;
+                prev_z = f.z;
+                low = std::min(low, f.z);
+                high = std::max(high, f.z);
+                stray = std::max({stray, -131.0f - f.x, f.x - 174.0f, -111.0f - f.y, f.y - 252.0f});
+            }
+            CHECK_F(low > -10.0f && high > 3.0f && stray < 60.0f, "%s from %s, 2 min of random grappling: %d falls recovered, z %.1f..%.1f, %.0f m out",
+                    qm_preset_name(p), GymMap::get_teleport(id).name, resets, low, high, stray);
+        }
+    }
+    a.reset_all_defaults();
+    a.teleport(TeleportId::HubSpawn);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -886,6 +989,7 @@ int main(int argc, char** argv) {
     test_mantle(app);
     test_wall_run_beats_mantle(app, verbose);
     test_course(app, verbose);
+    test_map_edges(app);
     app.shutdown();
     std::printf("\n=== Pilot Movement: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

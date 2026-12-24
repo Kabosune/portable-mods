@@ -378,11 +378,11 @@ GymMap GymMap::build() {
         m.add_box({0.0f, cy, 0.01f}, {21.5f, 21.5f, 0.01f}, arena_floor, 1.0f);
         m.add_box({0.0f, cy, 0.022f}, {21.2f, 0.14f, 0.012f}, mid_gold, 0.0f);
 
-        // 4 Perimeter enclosure walls (4.8 m high)
-        m.add_box({-22.0f, cy,     2.4f}, { 0.45f, 22.45f, 2.4f}, arena_wall, 0.5f);
-        m.add_box({ 22.0f, cy,     2.4f}, { 0.45f, 22.45f, 2.4f}, arena_wall, 0.5f);
-        m.add_box({  0.0f, -60.0f, 2.4f}, {22.45f,  0.45f, 2.4f}, arena_wall, 0.5f);
-        m.add_box({  0.0f, -104.0f,2.4f}, {22.45f,  0.45f, 2.4f}, arena_wall, 0.5f);
+        // 4 Perimeter enclosure walls (7.4 m high, above the highest Apex climb)
+        m.add_box({-22.0f, cy,     3.7f}, { 0.45f, 22.45f, 3.7f}, arena_wall, 0.5f);
+        m.add_box({ 22.0f, cy,     3.7f}, { 0.45f, 22.45f, 3.7f}, arena_wall, 0.5f);
+        m.add_box({  0.0f, -60.0f, 3.7f}, {22.45f,  0.45f, 3.7f}, arena_wall, 0.5f);
+        m.add_box({  0.0f, -104.0f,3.7f}, {22.45f,  0.45f, 3.7f}, arena_wall, 0.5f);
 
         // Side orientation trim strips (North cyan, South crimson-orange)
         m.add_box({  0.0f,  -60.52f, 2.8f}, {21.2f, 0.06f, 0.10f}, north_accent, 0.0f);
@@ -492,10 +492,10 @@ GymMap GymMap::build() {
         // Contiguous North Expansion Floor (top at exact Z = 0.0, X: [-130, +110], Y: [+100, +250])
         m.add_box({-10.0f, 175.0f, -0.5f}, {120.0f, 75.0f, 0.5f}, slate_deck, 1.0f);
 
-        // Playground Perimeter Walls (6 m tall, plus SW connector matching main wall at Y=100)
-        m.add_box({ -10.0f, 250.0f, 3.0f}, {120.5f,  0.5f, 3.0f}, slate_wall, 0.5f);
-        m.add_box({-130.0f, 175.0f, 3.0f}, {  0.5f, 75.0f, 3.0f}, slate_wall, 0.5f);
-        m.add_box({ 110.0f, 175.0f, 3.0f}, {  0.5f, 75.0f, 3.0f}, slate_wall, 0.5f);
+        // Playground Perimeter Walls (8 m tall, above the highest Apex climb; plus SW connector matching main wall at Y=100)
+        m.add_box({ -10.0f, 250.0f, 4.0f}, {120.5f,  0.5f, 4.0f}, slate_wall, 0.5f);
+        m.add_box({-130.0f, 175.0f, 4.0f}, {  0.5f, 75.0f, 4.0f}, slate_wall, 0.5f);
+        m.add_box({ 110.0f, 175.0f, 4.0f}, {  0.5f, 75.0f, 4.0f}, slate_wall, 0.5f);
         m.add_box({-110.0f, 100.0f, 4.0f}, { 20.0f,  0.5f, 4.0f}, wall_col,   0.5f);
 
         // Central Spawn Plaza at (-48, 110, 0) & color-coded floor guide strips to every zone
@@ -509,7 +509,8 @@ GymMap GymMap::build() {
 
         // -------------------------------------------------------------------
         // Zone 1 — Wall Climb & Mantle Gallery (X: -32 .. -10, Y: 115 .. 136)
-        //   4 climbable blocks (1.0, 1.6, 2.2, 2.8m <= max_rise 3.0m) + 3.6m boundary block
+        //   Blocks of 1.0, 1.6, 2.2, 2.8 and 3.6m; the original port values stop at 3.0m
+        //   West of them: 5.2m (Apex Legends reaches it with a jump first) and 7.5m (climb, then fall off)
         // -------------------------------------------------------------------
         ap.zone1_climb_spawn = {"Zone 1: Wall Climb & Mantle", {-21.0f, 116.0f, 0.05f}, 0.0f, -0.02f};
         m.add_box({-21.0f, 116.0f, 0.010f}, {9.5f, 1.8f, 0.010f}, amber_ledge * 0.35f, 1.0f);
@@ -522,7 +523,7 @@ GymMap GymMap::build() {
             const float cx = -30.0f + static_cast<float>(i) * 4.5f;
             const float h  = climb_heights[i];
             const bool within_limit = (h <= 3.0f);
-            const Vec3 cap_col = within_limit ? amber_ledge : coral_wall;
+            const Vec3 cap_col = amber_ledge;
             add_capped_block(cx, climb_y0 + climb_depth * 0.5f, 0.0f,
                              climb_width * 0.5f, climb_depth * 0.5f, h,
                              block_body, cap_col, 0.12f);
@@ -536,6 +537,21 @@ GymMap GymMap::build() {
             spec.top_center   = {cx, climb_y0 + climb_depth * 0.5f, h};
             spec.within_climb_limit = within_limit;
             ap.climb_walls.push_back(spec);
+        }
+        for (int i = 0; i < 2; ++i) {
+            const float cx = -34.5f - static_cast<float>(i) * 4.5f;
+            const float h  = i == 0 ? 5.2f : 7.5f;
+            const Vec3 cap_col = i == 0 ? cyan_grapple : coral_wall;
+            add_capped_block(cx, climb_y0 + climb_depth * 0.5f, 0.0f,
+                             climb_width * 0.5f, climb_depth * 0.5f, h, block_body, cap_col, 0.12f);
+            m.add_box({cx, climb_y0 - 2.2f, 0.010f}, {1.4f, 0.6f, 0.010f}, cap_col * 0.78f, 0.0f);
+
+            ApexClimbWallSpec spec{};
+            spec.height_m     = h;
+            spec.approach_pos = {cx, climb_y0 - 2.0f, 0.05f};
+            spec.lip_center   = {cx, climb_y0, h};
+            spec.top_center   = {cx, climb_y0 + climb_depth * 0.5f, h};
+            ap.tall_climb_walls.push_back(spec);
         }
         // Return ramp behind the 2.8m block (Y=127..135, slopes down to Z=0 along +Y)
         m.add_ramp_oriented({-16.5f, 135.0f, 0.0f}, 3.5f, 8.0f, 2.8f, kPi, slate_deck * 1.45f, 1.0f);
@@ -892,10 +908,11 @@ GymMap GymMap::build() {
         const float cx = pc.lane_x;
 
         m.add_box({142.0f, 176.0f, -0.5f}, {31.0f, 75.0f, 0.5f}, {0.25f, 0.28f, 0.34f}, 1.0f);
-        m.add_box({142.0f, 251.0f, 2.0f}, {31.0f, 0.4f, 2.0f}, border, 0.5f);
-        m.add_box({142.0f, 101.0f, 2.0f}, {31.0f, 0.4f, 2.0f}, border, 0.5f);
-        m.add_box({111.0f, 176.0f, 2.0f}, {0.4f, 75.0f, 2.0f}, border, 0.5f);
-        m.add_box({173.0f, 176.0f, 2.0f}, {0.4f, 75.0f, 2.0f}, border, 0.5f);
+        // 8 m tall like the playground walls, above the highest climb of any movement
+        m.add_box({142.0f, 251.0f, 4.0f}, {31.0f, 0.4f, 4.0f}, border, 0.5f);
+        m.add_box({142.0f, 101.0f, 4.0f}, {31.0f, 0.4f, 4.0f}, border, 0.5f);
+        m.add_box({111.0f, 176.0f, 4.0f}, {0.4f, 75.0f, 4.0f}, border, 0.5f);
+        m.add_box({173.0f, 176.0f, 4.0f}, {0.4f, 75.0f, 4.0f}, border, 0.5f);
 
         auto platform = [&](float x0, float x1, float y0, float y1, float top) {
             m.add_box({(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, top * 0.5f},

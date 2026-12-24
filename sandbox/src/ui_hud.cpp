@@ -3360,13 +3360,15 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // TAB 2: quake-movement
         // ===================================================================
         if (ImGui::BeginTabItem("Quake Move", nullptr, tab_flags(1))) {
-            int p_idx = static_cast<int>(app.qm_preset);
-            if (ImGui::BeginCombo("Preset", qm_preset_name(app.qm_preset))) {
+            // The original port's values are an option of Apex Legends (Apex & Grapple tab), not a preset of their own
+            const qm_preset_id_t shown = app.apex_preset_active() ? QM_PRESET_APEX_LEGENDS : app.qm_preset;
+            if (ImGui::BeginCombo("Preset", qm_preset_name(shown))) {
                 for (int i = 0; i < QM_PRESET_COUNT; ++i) {
+                    if (i == QM_PRESET_APEX_CLASSIC) continue;
                     const auto id = static_cast<qm_preset_id_t>(i);
-                    const bool sel = (p_idx == i);
+                    const bool sel = (shown == id);
                     if (ImGui::Selectable(qm_preset_name(id), sel)) {
-                        app.set_qm_preset(id);
+                        app.set_qm_preset(id == QM_PRESET_APEX_LEGENDS ? app.apex_preset() : id);
                     }
                     if (sel) ImGui::SetItemDefaultFocus();
                 }
@@ -4000,7 +4002,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             // Quick Zone Teleports inside the Apex Playground
             if (ImGui::TreeNode("Apex Playground Zones")) {
                 auto tp_zone = [&](const TeleportPoint& tp) {
-                    if (!app.apex_preset_active()) app.set_qm_preset(QM_PRESET_APEX_LEGENDS);
+                    if (!app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
                     if (app.pogo.active) app.toggle_pogo_mode();
                     if (app.fpv_mode) app.toggle_fpv_mode();
                     app.last_teleport = TeleportId::ApexPlayground;
@@ -4142,6 +4144,15 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Checkbox("Traversal Enabled", &tc.enabled);
                 ImGui::SameLine();
                 ImGui::Checkbox("Auto-Mantle on Forward", &tc.auto_mantle_on_forward);
+                if (app.ui_scroll_to == "traversal") ImGui::SetScrollHereY(0.0f);
+                int values = app.apex_original_values ? 1 : 0;
+                if (ImGui::Combo("Movement Values", &values, "Game data (default)\0Original port (estimated)\0")) {
+                    app.apex_original_values = (values == 1);
+                    if (app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Original port: our first Apex numbers, estimated and tuned by feel. Not an older version of Apex.");
+                }
                 if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
                     ImGui::Checkbox("Game Climb & Mantle Timing", &tc.game_climb);
                 }

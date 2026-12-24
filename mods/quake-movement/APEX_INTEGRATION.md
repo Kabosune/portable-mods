@@ -31,19 +31,21 @@ All physics run inside zero-dependency pure-C11 cores compiled directly into bot
 3. **Over-Cap Slide Momentum Preservation (`qm_physics.c`):**
    Landing from a high-speed Grapple Slingshot (`~20 m/s`) or Superglide (`~13 m/s`) into a crouch-slide never hard-clamps pre-existing speed down to `slide_max_speed` (`17.0 m/s`); instead, `slide_boost` and `slide_slope_accel` only add speed below the cap while `slide_friction` gently decays excess momentum.
 4. **Clean Mode Isolation:**
-   Entering `Apex Playground` or `Apex Course` activates `QM_PRESET_APEX_LEGENDS` (or keeps `QM_PRESET_APEX_CLASSIC` when that is selected), Traversal, and Apex HUD automatically. The grapple follows the saved **Grapple** switch (on by default). Switching back to Quake VQ3, CPMA, Aiming Range, Advanced Trainer, 1v1 Duel, or Pogo restores normal behavior without interference.
+   Entering `Apex Playground` or `Apex Course` activates the Apex preset with the chosen movement values (section 2), Traversal, and Apex HUD automatically. The grapple follows the saved **Grapple** switch (on by default). Switching back to Quake VQ3, CPMA, Aiming Range, Advanced Trainer, 1v1 Duel, or Pogo restores normal behavior without interference.
 
 ---
 
 ## 2. Preset values
 
-Two presets share the playground, grapple, HUD and techniques:
+The preset list has one **Apex Legends** entry. **Apex & Grapple -> Apex Traversal -> Movement Values** picks its numbers:
 
-- **Apex Legends** (`apex`, preset 3): values of a stock legend, read from the game's data.
-- **Apex (classic)** (`apex_classic`, preset 7): the first Apex preset, unchanged. The numbers and frame-rate tables in the
+- **Game data (default)** (`--preset apex`, preset 3): values of a stock legend, read from the game's data.
+- **Original port (estimated)** (`--preset apex_classic`, preset 7): our first Apex port. Its numbers were estimated, taken
+  from community sources and tuned by feel. They are not an older version of Apex. The numbers and frame-rate tables in the
   later sections of this document were measured with it unless they say otherwise.
 
-Preset numbers in saved settings keep their meaning: 3 is still Apex Legends, 7 is new.
+The choice is saved (`apex_original_values`), also while another preset is on. Saved files with preset 7 still open Apex with
+the original port values.
 
 1 unit (u) = 0.0254 m; the preset writes game numbers as `QM_HU(260.0f)`.
 
@@ -56,7 +58,7 @@ Preset numbers in saved settings keep their meaning: 3 is still Apex Legends, 7 
 
 No game files, scripts or code are included in this repo; the behaviour is reimplemented.
 
-| Mechanic | Apex (classic), all C or T | Apex Legends | Source |
+| Mechanic | Original port, all C or T | Game data | Source |
 | --- | --- | --- | --- |
 | Walk speed | 295 u/s (7.5 m/s), one speed | 173.5 u/s (4.4 m/s) | G |
 | Sprint speed | same as walk | 260 u/s (6.6 m/s), weapon out | G (300 u/s with weapons holstered) |
@@ -85,11 +87,11 @@ No game files, scripts or code are included in this repo; the behaviour is reimp
 | Slide: slope acceleration, ceiling | 22 m/s², 17 m/s | gravity along the slope, 17 m/s | T |
 | Slide jump | 268 u/s up, +71 u/s (1.8 m/s) forward | 273.9 u/s up (50 u high), no gain; speeds from 85 % of 350 u/s are raised to it | G |
 | Slide jump inside 0.4 s | keeps the boost | gives the boost back | G |
-| Slide camera lean | none | 15° at 400 u/s | G angle; direction and easing as in Titanfall 2 |
+| Slide camera lean | none | 15°, 125 to 400 u/s, 5 /s in and 2.5 /s out | G; the client code matches Titanfall 2, direction included |
 | Wall bounce: out, up | 256, 244 u/s (6.5, 6.2 m/s) | 188, 204.9 u/s (28 u high) | G |
 | Wall bounce: reach, cooldown | 0.90 m, 0.35 s | 0.90 m, 0.35 s | T |
 | Climb: speed | 157 u/s (4 m/s) | 200 u/s, slowing to 50 u/s over 100 u | G |
-| Climb and mantle: highest ledge | 118 u (3.0 m) | 180 u (4.57 m) from the ground: 100 u climb + 80 u mantle | G values, their sum is inferred |
+| Climb and mantle: highest ledge | 118 u (3.0 m) | 180 u (4.57 m) from the ground, 227 u (5.77 m) with a jump first, about 270 u with the last hop | G values, their sum is inferred |
 | Mantle time | climb, then 0.30 s | 0.35 / 0.50 / 0.60 / 0.70 s from low to high ledges | G |
 | Mantle: lift and pull share of that time | | half each | T |
 | Mantle: facing and push angle | any | 50° | G |
@@ -99,27 +101,50 @@ No game files, scripts or code are included in this repo; the behaviour is reimp
 
 ### What the values change in the playground
 
-- The course is unchanged and can be finished with both presets. With Apex Legends the 4.5 m wall in stage 4 can also be
+- The course is unchanged and can be finished with both sets of values. With game data the 4.5 m wall in stage 4 can also be
   climbed, so the grapple there is the fast way instead of the only way.
-- The 3.6 m wall in zone 1, marked as too high, can be climbed with Apex Legends. It is still too high for Apex (classic).
+- Zone 1: every wall up to 3.6 m can be climbed (the original port stops at 3.0 m). The 5.2 m wall with the cyan edge needs a
+  jump first. The 7.5 m wall with the coral edge is too high: climb it and fall off.
+- The playground's outer walls are 8 m and the duel arena's 7.4 m, so a climb does not lead out of them.
 - A lurch changes the velocity by at most 182 u/s (4.6 m/s), so tap strafes turn less at grapple speeds. Four taps turn a
   20.6 m/s slide jump by 59° and leave 14.9 m/s; at 11 m/s they still turn a full 90°.
 - Superglides, ledge boosts and mantle jumps launch as before, and lead into a lurch the same way.
 
-On touch, both presets use the small HUD card in the free top corner: movement state, grapple and slide boost readiness, and
+On touch, both use the small HUD card in the free top corner: movement state, grapple and slide boost readiness, and
 one bar for the lurch window, mantle progress or mantle-jump window. The full card would cover the move stick.
+
+### Wall climb
+
+Game data only. It works on any near-vertical wall, also when no ledge is in reach. Walls with a ledge in reach climb and
+mantle as one move, as before, and that also starts from a run.
+
+- **Start:** jump at the wall and hold forward. It begins once the jump rises slower than 100 u/s, with the wall within 17 u and
+  the view within 45.6° of it (G). Looking further along the wall never climbs, so a glancing touch does nothing. Running into
+  a tall wall without a jump does nothing either.
+- **Up:** 200 u/s fading to 50 u/s over 100 u, gaining 500 u/s² and losing 300 u/s² (G). Pushing at an angle climbs slower
+  and moves sideways at up to 100 u/s, gained at 100 u/s² and lost at 500 u/s² (G).
+- **Height:** the climb is measured from where it started, but at most 47 u above the last floor (G: 175 u total gain minus the
+  28 u hop and the 100 u climb). At the top the player hops off: 204.9 u/s up on top of the climb speed, 70 u/s away (G).
+- **Again:** every climb or wall bounce takes 128 u off the floor height used above, until the next landing (G). In practice a
+  second climb needs a landing. A re-climb of under 20 u is skipped (T).
+- **Ledge:** a ledge within 80 u of the feet is mantled.
+- **Let go:** crouch, looking away, pulling back for 0.05 s, the wall ending or bending by more than 37°, or no longer rising
+  after 1 s (G). With no direction held the player slips down at 0.7 of gravity (value G, use inferred).
+- **Jump** during a climb is the normal wall bounce, 188 u/s out and 204.9 u/s up, the same numbers the game uses there (G).
+- Closing the last gap to the wall at 2.5 m/s is T. The game also treats wall ends, moving walls and the first half second after
+  leaving the ground without a jump in ways that are not reproduced here.
 
 ### Tests
 
 - `core/test_qm_apex.c`: ground speeds, slides, slide jumps, landing penalties, lurch, wall bounce and climb timing at
-  30/60/120/240 Hz, plus a check that Apex (classic) holds exactly the old values.
-- `apex_movement_test` runs the sandbox tests with Apex (classic), and `apex_movement_test game` with Apex Legends, including
-  a scripted run of the whole course at 30/60/120/240 FPS.
+  30/60/120/240 Hz, plus a check that the original port holds exactly its old values.
+- `apex_movement_test` runs the sandbox tests with the original port values, and `apex_movement_test game` with game data,
+  including a scripted run of the whole course at 30/60/120/240 FPS and the wall climb rules at 30/60/120/240 Hz.
 
 ### Known differences from the game
 
 - Superglide, ledge boost and mantle jump come from animation timing in the game. They have no single value in the data, so
-  they stay as they were in both presets.
+  they are the same for both sets of values.
 - The weapon-out sprint speed is used at all times, because the sandbox always shows a weapon.
 - Hard landings (falls of 300 to 800 u) do not slow the player, and stairs do not slow a slide.
 - A slide can start in any direction. The game only allows it roughly forward.
@@ -162,7 +187,7 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
 
 ### Implemented Mechanics
 
-Numbers here are for Apex (classic); section 2 has the Apex Legends values.
+Numbers here are for the original port; section 2 has the game data.
 
 | Mechanic | How to Execute | Key Physics Behavior |
 | --- | --- | --- |
@@ -182,7 +207,7 @@ Numbers here are for Apex (classic); section 2 has the Apex Legends values.
 
 Access via **Tab -> Sandbox -> Apex Playground / Apex Course** or **Tab -> Apex & Grapple -> Apex Playground Zones**:
 
-1. **Zone 1 — Wall Climb & Mantle Wall (`Z1 Climb`):** Graded step/wall heights (`1.2 m` to `3.0 m`) with color-coded height bands for climb, auto-mantle, and wall-bounce practice.
+1. **Zone 1 — Wall Climb & Mantle Wall (`Z1 Climb`):** Walls of `1.0`, `1.6`, `2.2`, `2.8` and `3.6 m` (amber edge), `5.2 m` (cyan, jump first) and `7.5 m` (coral, too high: climb and fall off).
 2. **Zone 2 — Superglide Terrace & Mantle Jump Shaft (`Z2 Superglide`, `Z2 Mantle Jump`):** Three `0.9 m`-thick climb ledges facing progressive chasms (`7.5 m` Ledge Boost lane, `10.5 m` Superglide lane, `13.5 m` Superglide + Tap-Strafe lane), plus a dedicated `2.2 m` Mantle Jump shaft.
 3. **Zone 3 — Slide & Tap-Strafe Arena (`Z3 Slide/Strafe`):** Elevated `22 deg` downhill slide ramps, 90-degree & 180-degree corner pillars, and wall-bounce corridors.
 4. **Zone 4 — Pathfinder Grapple Yard (`Z4a`–`Z4d`):**
@@ -196,7 +221,7 @@ Access via **Tab -> Sandbox -> Apex Playground / Apex Course** or **Tab -> Apex 
 
 ## 5. Verified R5 Behavior vs Approximations & Remaining Accuracy Limitations
 
-Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__2025_11_04_12_17_PM`) scripts and `r5apex.exe` (v0.7.0.8) ConVar / symbol inspection (see also `mods/quake-movement/AIR_MOVEMENT.md`). The first two rows describe Apex (classic); the Apex Legends preset has since moved to the game data in section 2.
+Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__2025_11_04_12_17_PM`) scripts and `r5apex.exe` (v0.7.0.8) ConVar / symbol inspection (see also `mods/quake-movement/AIR_MOVEMENT.md`). The first two rows describe the original port; the default values have since moved to the game data in section 2.
 
 | Feature / Parameter | Verified R5 Evidence | Community-Informed / Original Approximation | Remaining Accuracy Limitations |
 | --- | --- | --- | --- |
