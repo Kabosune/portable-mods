@@ -149,7 +149,7 @@ void test_finish_and_bests(SandboxApp& a, const std::string& file) {
     CHECK(pk.course_time(other, "5") == 0.0f, "a slower grapple makes another course");
     other.grapple = ParkourGrapple::Unlimited;
     CHECK(pk.course_time(other, "5") == 0.0f, "a faster grapple does not share its time");
-    CHECK_F(times[1] < times[0] && pk.best_time[PKG_EASY][0] == times[1], "the faster lap is the best (%.2f, %.2f)", times[0], times[1]);
+    CHECK_F(times[1] < times[0] && pk.best_time[o.difficulty][0] == times[1], "the faster lap is the best (%.2f, %.2f)", times[0], times[1]);
 
     // Each board on its own
     auto fall = [&](int difficulty, bool free, ParkourGrapple g, float recharge) {
@@ -224,7 +224,7 @@ void test_finish_and_bests(SandboxApp& a, const std::string& file) {
     }
     ParkourMode rebuilt;
     rebuilt.load(file);
-    bool kept = rebuilt.options.difficulty == PKG_HARD && rebuilt.course_times.size() == 2, reset = true;
+    bool kept = rebuilt.options.difficulty == PKG_MEDIUM && rebuilt.course_times.size() == 2, reset = true;
     for (int b = 0; b < kParkourBoardCount; ++b) {
         for (int d = PKG_VERY_EASY; d <= PKG_EASY; ++d)
             kept = kept && rebuilt.best_distance[d][b] == static_cast<float>(100 * (d + 1) + b) && rebuilt.best_time[d][b] == static_cast<float>(50 + b);
@@ -233,11 +233,14 @@ void test_finish_and_bests(SandboxApp& a, const std::string& file) {
     for (const auto& t : rebuilt.course_times) kept = kept && t.course.difficulty <= PKG_EASY;
     CHECK(kept, "unchanged courses keep their bests");
     CHECK(reset, "Medium and Hard start afresh");
+    CHECK(ParkourMode{}.options.difficulty == PKG_MEDIUM, "Medium is the starting difficulty");
+    rebuilt.options.difficulty = PKG_EASY;
     rebuilt.best_time[PKG_HARD][kParkourBoardFree] = 61.0f;
     rebuilt.save();
     ParkourMode next;
     next.load(file);
     CHECK(next.best_time[PKG_HARD][kParkourBoardFree] == 61.0f && next.best_distance[PKG_EASY][0] == 200.0f && next.course_times.size() == 2, "and nothing is lost after that");
+    CHECK(next.options.difficulty == PKG_EASY, "an old choice moves to Medium once; what is picked after that stays");
     pk.options = with_grapple();
     pk.save_path.clear();
     std::filesystem::remove(file);
@@ -587,6 +590,7 @@ void test_controller(SandboxApp& a) {
     };
 
     a.parkour.options = with_grapple();
+    a.parkour.options.difficulty = PKG_EASY;
     a.enter_parkour();
     frames(10);
     CHECK(a.controller_ui_focus, "the controller drives the menu at once");

@@ -241,6 +241,7 @@ bool ParkourMode::load(const std::string& path) {
     std::ifstream in(path);
     if (!in) return false;
     std::string line;
+    bool medium_start = false; // files from when Easy was the starting difficulty move to Medium once
     int boards = 0; // times and distances on another generation of courses do not compare
     const auto current = [&](int tier) { return boards >= kBoardsSince[tier] && boards <= kBoards; };
     while (std::getline(in, line)) {
@@ -253,6 +254,7 @@ bool ParkourMode::load(const std::string& path) {
         if (!std::isfinite(num)) continue;
         int d = 0, b = 0;
         if (key == "boards")                { boards = static_cast<int>(num); continue; }
+        if (key == "medium_start")          { medium_start = num > 0.5f; continue; }
         if (key == "grapple_free")          options.grapple_free = num > 0.5f;
         else if (key == "difficulty")            options.difficulty = std::clamp(static_cast<int>(num), 0, PKG_DIFFICULTY_COUNT - 1);
         else if (key == "course")           options.course = num > 0.5f;
@@ -280,6 +282,7 @@ bool ParkourMode::load(const std::string& path) {
         else if (std::sscanf(key.c_str(), "best_time_%d_%d", &d, &b) == 2 && d >= 0 && d < PKG_DIFFICULTY_COUNT && b >= 0 && b < kParkourBoardCount)
             { if (current(d) && num > 0.0f && (best_time[d][b] <= 0.0f || num < best_time[d][b])) best_time[d][b] = num; }
     }
+    if (!medium_start) options.difficulty = PKG_MEDIUM;
     return true;
 }
 
@@ -287,7 +290,7 @@ void ParkourMode::save() {
     if (save_path.empty()) return;
     std::ofstream out(save_path, std::ios::trunc);
     if (!out) return;
-    out << "grapple_free=" << (options.grapple_free ? 1 : 0) << "\ndifficulty=" << options.difficulty << "\ncourse=" << (options.course ? 1 : 0)
+    out << "medium_start=1\ngrapple_free=" << (options.grapple_free ? 1 : 0) << "\ndifficulty=" << options.difficulty << "\ncourse=" << (options.course ? 1 : 0)
         << "\nfixed_seed=" << (options.fixed_seed ? 1 : 0) << "\nseed=" << options.seed_text
         << "\ngrapple=" << static_cast<int>(options.grapple) << "\ngrapple_recharge=" << options.grapple_recharge << "\nboards=" << kBoards << "\n";
     for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
