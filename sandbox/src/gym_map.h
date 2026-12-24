@@ -206,6 +206,7 @@ struct PilotCourseLayout {
 
 struct GymMap {
     MeshData                   static_mesh;
+    size_t                     gear_town_index = SIZE_MAX; // First index of the gear town, which is a physics body of its own
     std::vector<RangeTarget>   targets;
     Vec3                       drone_spawn{38.0f, -6.0f, 0.15f};
     Vec3                       ramp30_sample_xy{-24.0f, 14.0f, 0.0f}; // Known 30-deg surf ramp test point

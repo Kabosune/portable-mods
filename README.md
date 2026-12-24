@@ -37,6 +37,7 @@ Release notes and older builds: [all sandbox releases](https://github.com/Kabosu
 | **`pogo-action`** | Pure C11 (`pogo_action.h` / `.c`) | Third-person pogo-bounce action-platformer feel: fall/low-jump/jump-cut gravity, coyote time, sprint burst and air-stall, dash, dive, pogo bounce with hold boost, hit-stop time scale, 3-hit lunge combo, auto-turn / auto-pitch orbit camera, and lock-on, in Y-up meters. `Prototype` preset keeps the source prototype's feel (quirks included); `Fixed` corrects them. | [mods/pogo-action/PORTING.md](mods/pogo-action/PORTING.md) |
 | **`rope-swing`** | Pure C11 (`rope_swing.h` / `.c`, `rope_line.h` / `.c`) | Swing from buildings, walls and ledges on a line: automatic or aimed anchors, soft catch, deep weighty arcs, timed release boost, jumps off the line and off walls, a read-only motion layer and an optional animated character, ground clearance, soft top speed, 5 presets from Relaxed to Rocket plus Custom, a settings table for menus, events, and hooks for your own anchors, in Z-up meters. | [mods/rope-swing/PORTING.md](mods/rope-swing/PORTING.md) |
 | **`parkour-gen`** | Pure C11 (`parkour_gen.h` / `.c`) | Parkour course generator for the Titanfall 2 movement: endless or fixed length, four difficulties, grapple-free courses and courses that need the grapple. Same seed, same course on every platform; fixed memory, no allocation. A test bot plays the courses through the real movement solver. | [mods/parkour-gen/README.md](mods/parkour-gen/README.md) |
+| **`maneuver-gear`** | Pure C11 (`maneuver_gear.h` / `.c`) | Fly between buildings on two hooks: a separate cable from each hip, a winch and gas boost, momentum that survives releases, forgiving aim per side with a clear mark, walls that bend the flight instead of ending it, 3 presets from Flow to Storm plus Custom, a settings table for menus, events, and an optional animated character, in Z-up meters. | [mods/maneuver-gear/PORTING.md](mods/maneuver-gear/PORTING.md) |
 | **`aim-analytics`** | Pure C11 (`aim_analytics.h` / `.c`) | Engine-agnostic FPS aim & 1v1 duel analytics: Fitts' Law throughput, 8-octant overshoot/undershoot bias, tracking smoothness/lead-lag/reversal latency, click timing, movement aiming, duel TTK/crosshair placement, worst-engagement path replay, 6-axis radar, A/B settings comparison, coaching tips, and JSON/CSV export. | [mods/aim-analytics/README.md](mods/aim-analytics/README.md) |
 | **`swing-poses`** | Pure C11 (`swing_poses.h` / `.c`) | 53 original clips of a body that hangs, flies, flips, falls and lands, with a player for them: blending, springs, wind and load on loose limbs, hands on a line, feet and palms on surfaces, fingers, look-at, plus a ready-made courier character with a scarf and a bag, in Z-up meters. | [mods/swing-poses/PORTING.md](mods/swing-poses/PORTING.md) |
 
@@ -84,7 +85,7 @@ A standalone **SDL3 + OpenGL 3.3 Core / OpenGL ES 3.0 + Dear ImGui + Jolt Physic
 
 ## Running Core Unit Tests
 
-The pure-C11 core libraries (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, `parkour-gen`, `rope-swing`, and `swing-poses`) have zero OS or third-party dependencies.
+The pure-C11 core libraries (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, `parkour-gen`, `rope-swing`, `maneuver-gear`, and `swing-poses`) have zero OS or third-party dependencies.
 
 On Windows (PowerShell), auto-detects `clang`, `gcc` (including MSYS2 MinGW64/UCRT64), `zig cc`, or MSVC `cl.exe`:
 
@@ -105,6 +106,7 @@ gcc -std=c11 -Wall -Wextra -Werror mods/aim-analytics/core/aim_analytics.c mods/
 gcc -std=c11 -Wall -Wextra -Werror mods/pogo-action/core/pogo_action.c mods/pogo-action/core/test_pogo_action.c -lm -o test_pogo_action && ./test_pogo_action
 gcc -std=c11 -Wall -Wextra -Werror mods/rope-swing/core/rope_line.c mods/rope-swing/core/rope_swing.c mods/rope-swing/core/rope_motion.c mods/rope-swing/core/test_rope_swing.c -lm -o test_rope_swing && ./test_rope_swing
 gcc -std=c11 -O2 -Wall -Wextra -Werror -Imods/quake-movement/core -Imods/grapple/core mods/parkour-gen/core/parkour_gen.c mods/quake-movement/core/qm_physics.c mods/grapple/core/grapple_physics.c mods/parkour-gen/core/test_parkour_gen.c -lm -o test_parkour_gen && ./test_parkour_gen
+gcc -std=c11 -Wall -Wextra -Werror mods/maneuver-gear/core/maneuver_gear.c mods/maneuver-gear/core/test_maneuver_gear.c -lm -o test_maneuver_gear && ./test_maneuver_gear
 ```
 
 ---

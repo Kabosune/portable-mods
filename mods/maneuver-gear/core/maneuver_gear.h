@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: MIT
+/*
+ * maneuver_gear.h - Two hooks on cables, a winch and gas: fly between tall things at speed.
+ *
+ * Coordinate frame: right-handed Z-up in meters (the same as rope_swing.h and qm_physics.h)
+ *   +X = Right (at cam_yaw_rad = 0)
+ *   +Y = Forward (at cam_yaw_rad = 0)
+ *   +Z = Up
+ *   cam_yaw_rad = 0 faces +Y; positive yaw rotates counter-clockwise around +Z.
+ *   cam_pitch_rad is positive looking up.
+ * Pairs: [0] is left, [1] is right.
+ *
+ * The host supplies raycasts, input, delta time and player state, and receives movement and
+ * events. Zero OS or third-party dependencies, no allocation, no globals. C11.
+ */
+
+#ifndef MANEUVER_GEAR_H
+#define MANEUVER_GEAR_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- Settings -------------------------------------------------------------------------- */
+
+typedef enum mg_preset_id {
+    MG_PRESET_FLOW   = 0, /* Default: quick, forgiving, keeps going */
+    MG_PRESET_HEAVY  = 1, /* Physical: cables hold until you let go, gas runs out, walls hurt */
+    MG_PRESET_STORM  = 2, /* Very fast */
+    MG_PRESET_CUSTOM = 3, /* Starts from Flow; the host keeps the player's values */
+    MG_PRESET_COUNT  = 4
+} mg_preset_id_t;
+
+typedef enum mg_hook_mode {
+    MG_HOOKS_HOLD   = 0, /* Hooked while the button is down */
+    MG_HOOKS_TOGGLE = 1, /* Press to hook, press again to let go */
+    MG_HOOKS_EITHER = 2  /* A tap stays hooked until the next tap, a longer press lets go with the button */
+} mg_hook_mode_t;
+
+/* Every field is listed with label, unit, range and help text in mg_settings(). */
+typedef struct mg_params {
+    /* Main */
+    float top_speed;       /* m/s: gas fades out here and extra air drag fades in above */
+    float reel_power;      /* m/s^2 */
+    float reel_speed;      /* m/s: the winch adds nothing beyond this */
+    float gas_power;       /* m/s^2 */
+    float gas_burst;       /* m/s added at once by a press */
+    float gas_tank;        /* s of holding the button */
+    float gas_refill;      /* s of gas regained per second in the air; four times that on the ground */
+    int   gas_unlimited;
+    float gravity;         /* m/s^2 */
+    float cable_reach;     /* m */
+    float aim_assist;      /* 0 = where you point .. 1 = searches the whole side */
+    int   hook_mode;       /* mg_hook_mode_t */
+    int   auto_reel;       /* 1 = hooked cables reel in by themselves */
+
+    /* Cables */
+    float hook_speed;      /* m/s the hook flies at */
+    float catch_time;      /* s: how softly a cable pulls tight */
+    float momentum_kept;   /* 0..1: share of the caught speed that turns into swing speed */
+    float pass_width;      /* m: reeling flies past the hook at this distance instead of into it */
+    float search_width;    /* deg to the side each hook looks at full aim_assist */
+    int   auto_release;    /* 1 = a cable that is being reeled lets go once you have flown past it */
+    int   keep_hooking;    /* 1 = a held button hooks again after the cable let go by itself */
+
+    /* Body */
+    float air_steering;    /* deg/s the flight turns toward the move stick; costs no speed */
+    float air_push;        /* m/s^2 from the move stick in the air */
+    float air_resistance;  /* 0..1: share of speed lost per second at top speed */
+    float run_speed;       /* m/s */
+    float jump_speed;      /* m/s */
+    float wall_kick;       /* m/s away from a wall for jumping off it, 0 = off */
+    float wall_help;       /* 0..1: how much flight bends along a wall or the ground instead of hitting it */
+    float slide_friction;  /* m/s^2 lost while sliding after a fast landing */
+    float camera_help;     /* 0..1: how strongly the camera drifts toward the travel direction */
+} mg_params_t;
+
+typedef enum mg_setting_kind  { MG_SETTING_FLOAT = 0, MG_SETTING_TOGGLE = 1, MG_SETTING_CHOICE = 2 } mg_setting_kind_t;
+typedef enum mg_setting_group { MG_GROUP_MAIN = 0, MG_GROUP_CABLE = 1, MG_GROUP_BODY = 2, MG_GROUP_COUNT = 3 } mg_setting_group_t;
+
+/* One menu row. Hosts can build the whole menu, config file and range tests from this table. */
+typedef struct mg_setting {
+    const char*        key;     /* Stable config key */
+    const char*        label;
+    const char*        unit;    /* "" when the value has none */
+    const char*        help;    /* One line */
+    mg_setting_kind_t  kind;
+    mg_setting_group_t group;
+    size_t             offset;  /* Into mg_params_t: float, or int for toggles and choices */
+    float              min_value;
+    float              max_value;
+    const char*        choices; /* MG_SETTING_CHOICE: names separated by '|' */
+} mg_setting_t;
+
+const mg_setting_t* mg_settings(int* out_count);
+float mg_setting_get(const mg_params_t* params, const mg_setting_t* setting);
+void  mg_setting_set(mg_params_t* params, const mg_setting_t* setting, float value); /* Clamps */
+
+const char* mg_preset_name(mg_preset_id_t preset);
+const char* mg_preset_help(mg_preset_id_t preset);
+int         mg_preset_from_name(const char* name, mg_preset_id_t* out_preset); /* Any case */
+void        mg_params_defaults(mg_preset_id_t preset, mg_params_t* out_params);
+void        mg_params_sanitize(mg_params_t* params); /* Clamps; non-finite values become the Flow value */
+
+/* ---- Host callback --------------------------------------------------------------------- */
+
+typedef struct mg_ray_hit {
+    float point[3];
+    float normal[3];
+    float distance_m;
+} mg_ray_hit_t;
+
+/* Solid world geometry only, never the player. `dir` is unit length. Return nonzero and fill `out_hit` on a hit. */
+typedef int (*mg_raycast_fn_t)(const float origin[3], const float dir[3], float max_dist_m, mg_ray_hit_t* out_hit, void* user_ctx);
+
+/* ---- Step ------------------------------------------------------------------------------ */
+
+typedef struct mg_input {
+    float dt_sec;
+    float pos[3];           /* Player feet position */
+    float vel[3];           /* Player velocity after the host's own collision */
+    float wish_forward;     /* -1..+1 */
+    float wish_right;       /* -1..+1 */
+    float cam_yaw_rad;
+    float cam_pitch_rad;
+    int   hook_held[2];
+    int   hook_pressed[2];  /* Rising edge, for taps shorter than a frame */
+    int   reel_held;
+    int   gas_held;
+    int   gas_pressed;      /* Rising edge */
+    int   jump_pressed;     /* Rising edge. May be the reel button: with a hook out it never jumps */
+    int   crouch_held;      /* Slide on the ground, let cable out when hooked, dive in free air */
+    int   looking;          /* Player is moving the camera: camera help waits */
+    int   on_ground;        /* 1/0 from the host, or -1 to let the core find the floor by raycast */
+    float wall_speed;       /* Optional: speed the host's own collision took out against a wall since the last */
+    float wall_normal[3];   /* step (m/s), and that wall's normal. 0 = none. vel is without it */
+    int   safety_abort;     /* Death, vehicle, cutscene, mode switch: drop both cables, change nothing else */
+    mg_raycast_fn_t raycast;
+    void*           raycast_ctx;
+} mg_input_t;
+
+typedef enum mg_hook_phase { MG_HOOK_READY = 0, MG_HOOK_FLYING = 1, MG_HOOK_ATTACHED = 2 } mg_hook_phase_t;
+
+typedef enum mg_release {
+    MG_RELEASE_NONE    = 0,
+    MG_RELEASE_BUTTON  = 1,
+    MG_RELEASE_PASSED  = 2, /* Reeled past the hook (auto_release) */
+    MG_RELEASE_BLOCKED = 3, /* Something stayed between player and hook */
+    MG_RELEASE_GONE    = 4, /* The surface is no longer there */
+    MG_RELEASE_ABORT   = 5
+} mg_release_t;
+
+typedef enum mg_hook_event {
+    MG_HOOK_FIRED    = 1 << 0,
+    MG_HOOK_CAUGHT   = 1 << 1,
+    MG_HOOK_RELEASED = 1 << 2, /* release says why */
+    MG_HOOK_MISSED   = 1 << 3  /* Nothing in reach on this side. Once per press */
+} mg_hook_event_t;
+
+typedef struct mg_hook {
+    mg_hook_phase_t phase;
+    uint32_t        events;      /* mg_hook_event_t bits of this mg_step */
+    mg_release_t    release;     /* Why it last let go */
+    float           anchor[3], normal[3];
+    float           tip[3];      /* The hook itself while flying; the anchor when attached */
+    float           length;      /* m of cable out */
+    float           tension;     /* m/s^2 the cable pulled with, smoothed, winch included */
+    int             taut;
+    int             reeling;     /* The winch pulled in this step */
+    float           time;        /* s in this phase */
+
+    /* Where it would land right now; only looked for while the hook is ready */
+    int             aim_valid;
+    float           aim_point[3], aim_normal[3];
+
+    /* Internal */
+    int   wants, was_held, latched, missed, ahead, passed;
+    float held_time, wait, blocked, check, search, rate;
+} mg_hook_t;
+
+typedef enum mg_event {
+    MG_EVENT_JUMPED    = 1 << 0,
+    MG_EVENT_WALL_KICK = 1 << 1,
+    MG_EVENT_LANDED    = 1 << 2, /* impact_speed */
+    MG_EVENT_WALL_HIT  = 1 << 3, /* wall_speed, wall_normal */
+    MG_EVENT_GAS_BURST = 1 << 4, /* gas_dir */
+    MG_EVENT_GAS_EMPTY = 1 << 5
+} mg_event_t;
+
+typedef enum mg_phase { MG_GROUND = 0, MG_SLIDE = 1, MG_AIR = 2, MG_CABLE = 3 } mg_phase_t;
+
+/* Plain data without pointers. */
+typedef struct mg_state {
+    /* Output: move the player by move_delta (or to pos), then keep vel */
+    float pos[3];
+    float vel[3];
+    float move_delta[3];
+    float camera_yaw_delta_rad; /* Add to the camera yaw */
+    mg_phase_t phase;
+    mg_hook_t  hook[2];
+
+    uint32_t events;            /* mg_event_t bits of this mg_step */
+    float    impact_speed;      /* Last landing: downward speed */
+    float    wall_speed;        /* Last wall hit: speed straight into it */
+    float    wall_normal[3];
+    float    wall_near;         /* > 0 while touching a wall, with a little grace (s) */
+    float    speed;
+    float    gas;               /* s of gas left */
+    int      gas_on;
+    float    gas_dir[3];
+    float    ground_gap;        /* m below the feet, large when nothing is near */
+
+    /* Internal */
+    int   ready, on_ground;
+    float gas_idle, gas_wait, coyote, jump_buffer, ground_lock, kick_wait, look_idle, wall_event_wait, fall_speed;
+} mg_state_t;
+
+void        mg_state_init(mg_state_t* state);
+const char* mg_phase_name(mg_phase_t phase);
+const char* mg_release_name(mg_release_t release);
+
+/*
+ * Advance one frame. Split internally into steps of at most 1/240 s, so 30, 60 and 144 fps give
+ * the same motion. dt <= 0 or non-finite changes nothing; dt above 0.1 s is treated as 0.1 s.
+ * `in_state` and `out_state` may alias.
+ */
+void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_t* in_state, mg_state_t* out_state);
+
+/* Body point the cables pull on, above the feet (m) */
+#define MG_BODY_HEIGHT 1.0f
+#define MG_BODY_RADIUS 0.35f
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* MANEUVER_GEAR_H */

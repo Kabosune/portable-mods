@@ -70,6 +70,7 @@ void SandboxApp::force_parkour_movement() {
 void SandboxApp::enter_parkour() {
     if (parkour.active) return;
     if (rope.active) toggle_rope_mode();
+    if (gear.active) toggle_gear_mode();
     if (pogo.active) toggle_pogo_mode();
     if (fpv_mode) toggle_fpv_mode();
     if (drill.active()) stop_drill();

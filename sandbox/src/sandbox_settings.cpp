@@ -169,6 +169,14 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         const rs_setting_t* all = rs_settings(&n);
         for (int i = 0; i < n; ++i) oss << "rope_" << all[i].key << "=" << rs_setting_get(&s.rope_params, &all[i]) << "\n";
     }
+    oss << "gear_preset=" << s.gear_preset << "\ngear_markers=" << (s.gear_markers ? 1 : 0) << "\ngear_touch_easy=" << (s.gear_touch_easy ? 1 : 0) << "\n";
+    oss << "gear_anim=" << s.gear_anim << "\ngear_fx_smoke=" << (s.gear_fx_smoke ? 1 : 0) << "\ngear_fx_camera=" << s.gear_fx_camera
+        << "\ngear_fx_wind=" << s.gear_fx_wind << "\ngear_fx_volume=" << s.gear_fx_volume << "\n";
+    {
+        int n = 0;
+        const mg_setting_t* all = mg_settings(&n);
+        for (int i = 0; i < n; ++i) oss << "gear_" << all[i].key << "=" << mg_setting_get(&s.gear_params, &all[i]) << "\n";
+    }
     oss << "physics_tick_hz=" << s.physics_tick_hz << "\n";
     oss << "fa_preset=" << s.fa_preset << "\n";
     oss << "fa_force_original_aim=" << (s.fa_force_original_aim ? 1 : 0) << "\n";
@@ -484,6 +492,24 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
             for (int i = 0; i < n; ++i) {
                 if (key.compare(5, std::string::npos, all[i].key) != 0) continue;
                 rs_setting_set(&s.rope_params, &all[i], parse_float(val, rs_setting_get(&s.rope_params, &all[i]),
+                                                                    all[i].min_value, all[i].max_value));
+                parsed_keys++;
+            }
+        }
+        else if (key == "gear_preset")               { s.gear_preset = parse_int(val, s.gear_preset, 0, MG_PRESET_COUNT - 1); parsed_keys++; }
+        else if (key == "gear_markers")              { s.gear_markers = parse_int(val, s.gear_markers, 0, 1) != 0; parsed_keys++; }
+        else if (key == "gear_touch_easy")           { s.gear_touch_easy = parse_int(val, s.gear_touch_easy, 0, 1) != 0; parsed_keys++; }
+        else if (key == "gear_anim")                 { s.gear_anim = parse_int(val, s.gear_anim, 0, 2); parsed_keys++; }
+        else if (key == "gear_fx_smoke")             { s.gear_fx_smoke = parse_int(val, s.gear_fx_smoke, 0, 1) != 0; parsed_keys++; }
+        else if (key == "gear_fx_camera")            { s.gear_fx_camera = parse_float(val, s.gear_fx_camera, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "gear_fx_wind")              { s.gear_fx_wind = parse_float(val, s.gear_fx_wind, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "gear_fx_volume")            { s.gear_fx_volume = parse_float(val, s.gear_fx_volume, 0.0f, 1.0f); parsed_keys++; }
+        else if (key.rfind("gear_", 0) == 0) {
+            int n = 0;
+            const mg_setting_t* all = mg_settings(&n);
+            for (int i = 0; i < n; ++i) {
+                if (key.compare(5, std::string::npos, all[i].key) != 0) continue;
+                mg_setting_set(&s.gear_params, &all[i], parse_float(val, mg_setting_get(&s.gear_params, &all[i]),
                                                                     all[i].min_value, all[i].max_value));
                 parsed_keys++;
             }

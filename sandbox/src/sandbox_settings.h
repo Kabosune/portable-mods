@@ -5,6 +5,7 @@
 #include "grapple_physics.h"
 #include "qm_physics.h"
 #include "qm_traversal.h"
+#include "maneuver_gear.h"
 #include "rope_swing.h"
 #include "touch_input_adapter.h"
 #include "trackpad_aim.h"
@@ -149,6 +150,15 @@ struct SandboxSettings {
     bool  rope_fx_line   = true;
     bool  rope_fx_dust   = true;
     bool  rope_fx_marker = true;
+    int   gear_preset     = 0;   // mods/maneuver-gear preset (mg_preset_id_t)
+    mg_params_t gear_params = [] { mg_params_t p; mg_params_defaults(MG_PRESET_FLOW, &p); return p; }();
+    bool  gear_markers    = true;
+    bool  gear_touch_easy = true;
+    int   gear_anim       = 2;    // ga_style_t: 0 off, 1 calm, 2 full
+    bool  gear_fx_smoke   = true;
+    float gear_fx_camera  = 0.5f;
+    float gear_fx_wind    = 0.5f;
+    float gear_fx_volume  = 0.5f;
     int   physics_tick_hz = 120;
     int   fa_preset       = static_cast<int>(FA_PRESET_WEIGHTY);
     bool  fa_force_original_aim = true; // free-aim Force Original Aim (bypass free-aim; L1 toggles in play)
