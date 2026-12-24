@@ -27,6 +27,9 @@ constexpr float kAdsVmOffsetMinZ     = -0.15f;
 constexpr float kAdsVmOffsetMaxZ     =  0.15f;
 
 // Serializable subset of sandbox preferences saved to plain-text INI (`sandbox_settings.ini`).
+// Movement a player starts with, until they pick (and save) another preset.
+constexpr qm_preset_id_t kSandboxDefaultQmPreset = QM_PRESET_TITANFALL2;
+
 struct SandboxSettings {
     // Weapon & Audio
     bool  auto_fire            = true;   // legacy keys = Auto Rifle fire mode / RPM (kept for old ini files)
@@ -129,7 +132,7 @@ struct SandboxSettings {
     int   wa_flick_snap             = static_cast<int>(WA_FLICK_SNAP_NONE); // None / 4-Way / 8-Way
 
     // Active presets & physics rate
-    int   qm_preset       = static_cast<int>(QM_PRESET_QUAKE_VQ3);
+    int   qm_preset       = static_cast<int>(kSandboxDefaultQmPreset);
     float pilot_camera_tilt = 1.0f; // Titanfall 2 wall-run / slide camera lean, 0..1
     float tower_best = 0;
     int   pogo_preset     = 0;   // mods/pogo-action preset (0 = Prototype, 1 = Fixed)
@@ -198,7 +201,7 @@ struct SandboxSettings {
     float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f, 0.22f};
 
     // Apex Legends traversal, Pathfinder grapple, HUD / Practice Mode & Bindings
-    bool  apex_hud_enabled           = false;
+    bool  apex_hud_enabled           = true;  // movement HUD: on with the default Titanfall 2 preset
     bool  apex_practice_mode         = false;
     float apex_slowmo_scale          = 0.50f;
     bool  apex_traversal_enabled     = false;

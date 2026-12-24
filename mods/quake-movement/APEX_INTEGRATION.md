@@ -134,7 +134,7 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
 | **Jump / Bhop / Grapple Jump** | `Space` | `MWheelDown` (`Jump`) | South (`A` / `Cross`) |
 | **Tap-Strafe Forward Pulse** | `W` (fresh key taps) | `MWheelUp` (`Tap-Strafe (W)`) | — (or rebind) |
 | **Crouch / Slide / Grapple Cancel** | `Left Ctrl` or `C` *(browser: prefer `C` to avoid `Ctrl+W`)* | — | East (`B` / `Circle`) or Right Stick (`R3`) |
-| **Sprint (Superglide prerequisite)** | `Left Shift` *(Auto-Sprint ON by default in Apex)* | — | Left Stick (`L3`) |
+| **Sprint (Superglide prerequisite)** | `Left Shift` *(Auto-Sprint ON by default in Apex and Titanfall 2)* | — | Left Stick (`L3`) |
 | **Pathfinder Grapple** | `Q` or `F` *(overrides FPV toggle while grapple enabled)* | `Mouse4` (Side Back) | Left Shoulder (`LB` / `L1`) |
 | **Ledge Boost (Optional Mantle Boost)** | `V` | — | Right Shoulder (`RB` / `R1`) |
 | **Quick Reset (Bookmark / Checkpoint / Spawn)** | `R` | — | D-Pad Up |
@@ -148,7 +148,7 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
 - Open **Tab -> Apex & Grapple -> Bindings**:
   - Click any keyboard action button and press any key (`Esc` cancels).
   - Choose `Mouse Wheel Up` / `Mouse Wheel Down` action (`None`, `Tap-Strafe (W)`, `Jump`, `Grapple`).
-  - Toggle `Mouse4 Grapple` and `Auto-Sprint (Apex)`.
+  - Toggle `Mouse4 Grapple` and `Auto-Sprint (Apex & Titanfall 2)`.
   - Remap all 8 controller actions via dropdowns.
   - Click **Reset Bindings to Defaults** to restore factory defaults at any time.
 - Browser note: `sandbox/web/shell.html` attaches a non-passive `wheel` listener on `#canvas` calling `ev.preventDefault()` during gameplay so rapid `MWheelUp`/`MWheelDown` scrolling never scrolls or zooms the browser page.

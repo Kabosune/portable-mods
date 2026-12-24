@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <fstream>
 #include <string>
 
 namespace {
@@ -58,6 +60,115 @@ InputFrame drive(float fwd, float right = 0.0f, bool jump = false, bool crouch =
 
 void run(SandboxApp& a, const InputFrame& in, float sec, float dt = 1.0f / 120.0f) {
     for (int i = 0; i < static_cast<int>(sec / dt + 0.5f); ++i) a.step_frame(in, dt);
+}
+
+void write_file(const std::string& path, const std::string& text) {
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
+}
+
+bool pilot_defaults_on(const SandboxApp& a) {
+    qm_params_t want{};
+    qm_preset_defaults(QM_PRESET_TITANFALL2, &want);
+    return a.pilot_preset_active() && std::memcmp(&a.qm_params, &want, sizeof(want)) == 0 && a.qm_params.wall_run_enabled &&
+           a.show_apex_hud && a.active_traversal_cfg().enabled && a.active_traversal_cfg().airborne_only &&
+           a.pilot_camera_tilt == 1.0f && a.input.bindings.auto_sprint_apex && !a.grapple_enabled;
+}
+
+// Must run first: it looks at the app exactly as a new player gets it.
+void test_default_movement(SandboxApp& a) {
+    const std::string saved_path = a.settings_path;
+    const std::string ini = "pilot_default_test.ini";
+    a.settings_path = ini;
+    std::remove(ini.c_str());
+
+    CHECK(pilot_defaults_on(a), "a fresh start is Titanfall 2 with wall run, mantle, camera tilt, HUD and auto-sprint");
+    CHECK(!a.load_settings(false) && pilot_defaults_on(a), "no settings file keeps the fresh start");
+
+    // The first quick choice (gyro, flick, fullscreen) writes a whole file; the next launch must match
+    CHECK(a.persist_player_prefs(), "quick choice saved");
+    a.set_qm_preset(QM_PRESET_QUAKE_VQ3);
+    CHECK(a.load_settings(false) && pilot_defaults_on(a), "a file written by a quick choice still starts in Titanfall 2");
+
+    // Every saved preset and HUD choice survives a restart
+    for (int p = 0; p < QM_PRESET_COUNT; ++p) {
+        for (int hud = 0; hud <= 1; ++hud) {
+            a.set_qm_preset(static_cast<qm_preset_id_t>(p));
+            a.show_apex_hud = hud != 0;
+            const bool grapple = a.grapple_enabled, traversal = a.apex_traversal_cfg.enabled;
+            const bool saved = a.save_settings();
+            a.set_qm_preset(p == QM_PRESET_TITANFALL2 ? QM_PRESET_APEX_LEGENDS : QM_PRESET_TITANFALL2);
+            const bool loaded = a.load_settings(false);
+            CHECK_F(saved && loaded && a.qm_preset == p && a.show_apex_hud == (hud != 0) && a.grapple_enabled == grapple &&
+                        a.apex_traversal_cfg.enabled == traversal,
+                    "saved %s with HUD %s is kept", qm_preset_name(static_cast<qm_preset_id_t>(p)), hud ? "on" : "off");
+        }
+    }
+
+    // Files from before the HUD existed, and files that never named a preset
+    a.reset_all_defaults();
+    write_file(ini, "settings_rev=13\nqm_preset=0\n");
+    CHECK(a.load_settings(false) && a.qm_preset == QM_PRESET_QUAKE_VQ3 && !a.show_apex_hud,
+          "an older file with Quake VQ3 stays on it, without the pilot HUD");
+    a.reset_all_defaults();
+    write_file(ini, "settings_rev=14\nfire_rpm=500\n");
+    CHECK(a.load_settings(false) && pilot_defaults_on(a), "a file with no preset uses the default");
+
+    a.set_qm_preset(QM_PRESET_APEX_LEGENDS);
+    a.input.bindings.auto_sprint_apex = false;
+    a.pilot_camera_tilt = 0.0f;
+    a.reset_all_defaults();
+    CHECK(pilot_defaults_on(a), "Reset All Defaults leads back to Titanfall 2");
+
+    std::remove(ini.c_str());
+    a.settings_path = saved_path;
+}
+
+void test_default_in_spawn_area_and_modes(SandboxApp& a) {
+    a.reset_all_defaults();
+    a.teleport(TeleportId::HubSpawn);
+    run(a, drive(0.0f), 0.3f);
+    CHECK(a.player_char.on_ground && hspeed(a) < 0.05f, "stands still at the spawn");
+    for (int dir = 0; dir < 4; ++dir) {
+        a.teleport(TeleportId::HubSpawn);
+        const Vec3 from = a.player_char.feet_pos;
+        run(a, drive(dir == 0 ? 1.0f : dir == 1 ? -1.0f : 0.0f, dir == 2 ? 1.0f : dir == 3 ? -1.0f : 0.0f), 0.6f);
+        CHECK_F(length(a.player_char.feet_pos - from) > 1.5f && a.player_char.on_ground, "walks out of the spawn, direction %d: %.1f m",
+                dir, length(a.player_char.feet_pos - from));
+    }
+    a.teleport(TeleportId::HubSpawn);
+    a.step_frame(drive(0.0f, 0.0f, true), 1.0f / 120.0f);
+    run(a, drive(0.0f), 0.3f);
+    const bool rose = a.player_char.feet_pos.z > 0.5f;
+    run(a, drive(0.0f), 2.0f);
+    CHECK(rose && a.player_char.on_ground, "jumps and lands at the spawn");
+
+    // Modes that do not choose a movement leave the player's preset alone
+    a.start_drill();
+    run(a, drive(0.0f), 0.5f);
+    CHECK(a.drill.active() && a.pilot_preset_active(), "aim drill starts with the current movement");
+    a.stop_drill();
+    a.start_adv_trainer();
+    run(a, drive(0.0f), 0.5f);
+    CHECK(a.adv_trainer.active() && a.pilot_preset_active(), "aim trainer starts with the current movement");
+    a.stop_adv_trainer();
+    a.start_duel();
+    run(a, drive(1.0f), 4.0f);
+    CHECK(a.duel.active() && a.pilot_preset_active() && a.player_char.feet_pos.z > -0.1f, "duel runs with the current movement");
+    a.stop_duel();
+    a.toggle_pogo_mode();
+    run(a, drive(1.0f), 0.5f);
+    const bool pogo_on = a.pogo.active;
+    a.toggle_pogo_mode();
+    CHECK(pogo_on && !a.pogo.active && pilot_defaults_on(a), "Pogo hands back the same movement");
+
+    a.enter_apex_playground(false);
+    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS && a.grapple_enabled && a.apex_traversal_cfg.enabled,
+          "Apex Playground still switches to Apex");
+    a.reset_all_defaults();
+    a.enter_apex_playground(true);
+    CHECK(a.qm_preset == QM_PRESET_APEX_LEGENDS && a.grapple_enabled, "Apex Course still switches to Apex");
+    a.reset_all_defaults();
+    a.teleport(TeleportId::HubSpawn);
 }
 
 void test_preset_and_settings(SandboxApp& a) {
@@ -390,6 +501,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "init_headless failed\n");
         return 1;
     }
+    app.adv_persist_to_disk = false;
+    test_default_movement(app);
+    test_default_in_spawn_area_and_modes(app);
     app.fa_force_original_aim = true;
     test_preset_and_settings(app);
     test_wall_run_in_world(app);

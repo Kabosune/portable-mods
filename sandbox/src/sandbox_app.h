@@ -131,7 +131,7 @@ struct SandboxApp {
     ControllerUiFocusRouter ui_focus_router{};
 
     // 1. quake-movement state
-    qm_preset_id_t qm_preset      = QM_PRESET_QUAKE_VQ3;
+    qm_preset_id_t qm_preset      = kSandboxDefaultQmPreset;
     qm_params_t    qm_params{};
     qm_state_t     qm_state{};
     float          qm_speed_scale = 1.0f;
