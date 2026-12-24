@@ -1,8 +1,8 @@
 #include "ui_hud.h"
 
 #include "imgui.h"
-#include "parkour_ui.h"
 #include "imgui_touch.h"
+#include "parkour_ui.h"
 #include "trainer_ui.h"
 
 #include <algorithm>
@@ -3368,19 +3368,19 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     ImGui::PushItemWidth(compact_mobile ? -std::min(190.0f * s, panel_w * 0.36f) : -185.0f);
 
     static constexpr UiTabItem kSandboxTabs[] = {
-        {0, "Sandbox"},
-        {1, "Quake Move"},
-        {2, "Weighty Aim"},
-        {3, "Free-Aim"},
+        {0,  "Sandbox"},
+        {1,  "Quake Move"},
+        {2,  "Weighty Aim"},
+        {3,  "Free-Aim"},
 #if SB_WITH_FPV
-        {4, "FPV Drone"},
+        {4,  "FPV Drone"},
 #endif
-        {5, "Trainer"},
-        {9, "Parkour"},
-        {6, "Pogo Action"},
-        {8, "Rope Swing"},
+        {5,  "Trainer"},
+        {9,  "Parkour"},
+        {6,  "Pogo Action"},
+        {8,  "Rope Swing"},
         {10, "Maneuver Gear"},
-        {7, "Apex & Grapple"},
+        {7,  "Apex & Grapple"},
     };
     static constexpr int kSandboxTabCount = static_cast<int>(sizeof(kSandboxTabs) / sizeof(kSandboxTabs[0]));
 
