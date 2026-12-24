@@ -405,10 +405,11 @@ static void test_ground_and_walls(void) {
 
 static void test_frame_rates(void) {
     static const float rates[5] = {20.0f, 30.0f, 60.0f, 144.0f, 0.0f}; /* 0: uneven */
-    float end[5][3];
-    int i, k;
-    for (i = 0; i < 5; ++i) {
-        rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 40);
+    enum { TRIES = 7 };
+    static float end[TRIES][5][3];
+    int i, k, n, m;
+    for (n = 0; n < TRIES; ++n) for (i = 0; i < 5; ++i) {
+        rig_t* r = rig(MG_PRESET_FLOW, 0, 5.0f * (float)n, 40);
         float t = 0.0f;
         unsigned seed = 7;
         street(r);
@@ -428,12 +429,22 @@ static void test_frame_rates(void) {
             tick(r, dt);
             t += dt;
         }
-        memcpy(end[i], r->s.pos, sizeof(end[i]));
+        memcpy(end[n][i], r->s.pos, sizeof(end[n][i]));
     }
-    for (i = 0; i < 5; ++i) {
-        float d[3];
-        for (k = 0; k < 3; ++k) d[k] = end[i][k] - end[3][k];
-        CHECK(end[i][1] > 60.0f && len3(d) < 4.5f, "%.0f fps ends %.2f m from 144 fps after %.0f m", rates[i], len3(d), end[3][1]);
+    for (i = 0; i < 5; ++i) { /* Two places can be equally good, then a hair decides: the middle of the seven flights counts */
+        float off[TRIES], middle = 0.0f;
+        for (n = 0; n < TRIES; ++n) {
+            float d[3];
+            for (k = 0; k < 3; ++k) d[k] = end[n][i][k] - end[n][3][k];
+            off[n] = len3(d);
+            CHECK(end[n][i][1] > 60.0f, "%.0f fps gets on (%.0f m)", rates[i], end[n][i][1]);
+        }
+        for (n = 0; n < TRIES; ++n) {
+            int below = 0;
+            for (m = 0; m < TRIES; ++m) below += off[m] < off[n] || (off[m] == off[n] && m < n);
+            if (below == TRIES / 2) middle = off[n];
+        }
+        CHECK(middle < 1.5f, "%.0f fps ends %.2f m from 144 fps", rates[i], middle);
     }
 }
 
@@ -603,7 +614,7 @@ static void test_both_button(void) {
             tick(r, 1.0f / 60.0f);
             misses += (r->s.hook[!side].events & MG_HOOK_MISSED) != 0;
         }
-        CHECK(r->s.hook[side].phase == MG_HOOK_ATTACHED && r->s.hook[!side].phase == MG_HOOK_READY, "only the side with a target fires");
+        CHECK(hooks_out(r) == 2 && r->s.hook[0].anchor[0] * (side ? 1.0f : -1.0f) > 10.0f && r->s.hook[1].anchor[0] * (side ? 1.0f : -1.0f) > 10.0f, "both on the one wall");
         CHECK(misses <= 1, "no string of misses (%d)", misses);
         r->in.both_held = 0;
         run(r, 0.1f, 60);
@@ -1680,6 +1691,295 @@ static void report(void) {
     }
 }
 
+/* ---- Two hooks, two places ---- */
+
+static float spread_deg(const rig_t* r, const float a[3], const float b[3], float* order) { /* As the player sees them. *order > 0: a is left of b */
+    float u[3], v[3];
+    int k;
+    for (k = 0; k < 3; ++k) {
+        u[k] = a[k] - r->s.pos[k] - (k == 2 ? MG_BODY_HEIGHT : 0.0f);
+        v[k] = b[k] - r->s.pos[k] - (k == 2 ? MG_BODY_HEIGHT : 0.0f);
+    }
+    if (order) *order = v[0] * u[1] - v[1] * u[0];
+    return 57.29578f * acosf(fmaxf(-1.0f, fminf(1.0f, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / fmaxf(len3(u) * len3(v), 1e-6f))));
+}
+
+typedef enum way_to_press { WAY_BOTH, WAY_TOGETHER, WAY_LEFT_FIRST, WAY_RIGHT_FIRST, WAYS } way_to_press_t;
+
+static void press_two(rig_t* r, way_to_press_t way, float fps) {
+    run(r, 0.1f, fps);
+    if (way == WAY_BOTH) r->in.both_held = 1;
+    if (way == WAY_TOGETHER || way == WAY_LEFT_FIRST) r->in.hook_held[0] = 1;
+    if (way == WAY_TOGETHER || way == WAY_RIGHT_FIRST) r->in.hook_held[1] = 1;
+    if (way >= WAY_LEFT_FIRST) {
+        run(r, 0.25f, fps);
+        r->in.hook_held[0] = r->in.hook_held[1] = 1;
+    }
+    run(r, 2.0f / fps, fps);
+}
+
+static void test_spread_places(void) {
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    static const char* const ways[WAYS] = {"both button", "left and right", "left, then right", "right, then left"};
+    int preset, way, i, k, scene;
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) for (way = 0; way < WAYS; ++way) for (scene = 0; scene < 2; ++scene) for (i = 0; i < 3; ++i) {
+        rig_t* r = rig((mg_preset_id_t)preset, 0, 0, 30);
+        float order, deg;
+        if (scene && preset != MG_PRESET_NIMBLE) street(r); /* Down a street: one on each side */
+        else if (scene) for (k = 0; k < 4; ++k) add_box(r, k % 2 ? 15.0f : -15.0f, 20.0f + 40.0f * (float)(k / 2), 40.0f, 10.0f, 10.0f, 80.0f); /* An alley */
+        else add_box(r, 0.0f, preset == MG_PRESET_NIMBLE ? 22.0f : 60.0f, 40.0f, 60.0f, 5.0f, 60.0f); /* One wall: two places on it */
+        press_two(r, (way_to_press_t)way, rates[i]);
+        deg = spread_deg(r, r->s.hook[0].anchor, r->s.hook[1].anchor, &order);
+        CHECK(hooks_out(r) == 2 && order > 0.0f && deg > 0.6f * r->p.hook_spread, "%s, %s, %s, %.0f fps: %d out, %.0f deg apart, order %.0f",
+              mg_preset_name((mg_preset_id_t)preset), scene ? "street" : "wall", ways[way], rates[i], hooks_out(r), deg, order);
+        if (scene)
+            CHECK(r->s.hook[0].anchor[0] < -4.5f && r->s.hook[1].anchor[0] > 4.5f, "%s, %s: one on each side of the street (%.0f, %.0f)",
+                  mg_preset_name((mg_preset_id_t)preset), ways[way], r->s.hook[0].anchor[0], r->s.hook[1].anchor[0]);
+    }
+}
+
+static void test_one_place(void) { /* A thin post and nothing else */
+    int preset, i, side;
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) {
+        rig_t* r = rig((mg_preset_id_t)preset, 0, 0, 30);
+        int misses = 0, fired = 0, shared = 0;
+        r->p.gravity = 0.0f;
+        add_box(r, 0.0f, 15.0f, 32.0f, 0.4f, 0.4f, 1.5f);
+        for (i = 0; i < 20; ++i) {
+            tick(r, 1.0f / 60.0f);
+            shared += r->s.hook[0].aim_shared + r->s.hook[1].aim_shared;
+        }
+        CHECK(shared > 15 && r->s.hook[0].aim_shared + r->s.hook[1].aim_shared == 1, "%s: the markers say there is one place (%d)", mg_preset_name((mg_preset_id_t)preset), shared);
+        r->in.both_held = 1;
+        for (i = 0; i < 12; ++i) {
+            tick(r, 1.0f / 60.0f);
+            for (side = 0; side < 2; ++side) {
+                misses += (r->s.hook[side].events & MG_HOOK_MISSED) != 0;
+                fired += (r->s.hook[side].events & MG_HOOK_FIRED) != 0;
+            }
+        }
+        CHECK(fired == 1 && hooks_out(r) == 1 && misses == 0, "%s: the shared button fires one hook at a post (%d) and does not complain (%d)", mg_preset_name((mg_preset_id_t)preset), fired, misses);
+
+        for (side = 0; side < 2; ++side) { /* A second press on purpose: it says so, waits, and goes as soon as there is a place */
+            r = rig((mg_preset_id_t)preset, 0, 0, 30);
+            r->p.gravity = 0.0f;
+            add_box(r, 0.0f, 15.0f, 32.0f, 0.4f, 0.4f, 1.5f);
+            misses = 0;
+            r->in.hook_held[side] = 1;
+            run(r, 0.3f, 60);
+            CHECK(hooks_out(r) == 1, "%s: the first takes the post", mg_preset_name((mg_preset_id_t)preset));
+            r->in.hook_held[!side] = 1;
+            for (i = 0; i < 12; ++i) {
+                tick(r, 1.0f / 60.0f);
+                misses += (r->s.hook[!side].events & MG_HOOK_MISSED) != 0;
+            }
+            CHECK(hooks_out(r) == 1 && misses == 1, "%s: the second does not double up and says so once (%d)", mg_preset_name((mg_preset_id_t)preset), misses);
+            add_box(r, side ? -12.0f : 12.0f, 15.0f, 32.0f, 4.0f, 4.0f, 8.0f);
+            run(r, 0.15f, 60);
+            CHECK(hooks_out(r) == 2, "%s: still held, it takes the first place that turns up", mg_preset_name((mg_preset_id_t)preset));
+        }
+    }
+}
+
+static void test_spread_markers(void) {
+    int preset, i, k, scene;
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) for (scene = 0; scene < 3; ++scene) { /* Standing, looking round, flying on */
+        rig_t* r = rig((mg_preset_id_t)preset, 0, 0, 30);
+        float was[2][3];
+        int moves = 0, swaps = 0, both = 0, gone = 0;
+        r->p.gravity = 0.0f;
+        for (i = 0; i < 9; ++i) add_box(r, i % 3 * 18.0f - 18.0f, 30.0f + 18.0f * (float)(i / 3), 34.0f, 5.0f, 5.0f, 12.0f + 3.0f * (float)(i % 4));
+        run(r, 0.3f, 60);
+        memset(was, 0, sizeof(was));
+        for (i = 0; i < 240; ++i) {
+            if (scene == 1) r->in.cam_yaw_rad = 0.25f * sinf((float)i / 60.0f);
+            if (scene == 2) r->s.vel[1] = 5.0f, r->s.vel[0] = r->s.vel[2] = 0.0f;
+            else memset(r->s.vel, 0, sizeof(r->s.vel));
+            tick(r, 1.0f / 60.0f);
+            for (k = 0; k < 2; ++k) {
+                float d[3];
+                const mg_hook_t* h = &r->s.hook[k];
+                int c;
+                for (c = 0; c < 3; ++c) d[c] = h->aim_point[c] - was[k][c];
+                moves += i > 0 && len3(d) > 0.5f;
+                memcpy(was[k], h->aim_point, sizeof(was[k]));
+                gone += !h->aim_valid;
+            }
+            if (r->s.hook[0].aim_valid && r->s.hook[1].aim_valid && !r->s.hook[0].aim_shared && !r->s.hook[1].aim_shared) {
+                float order, deg = spread_deg(r, r->s.hook[0].aim_point, r->s.hook[1].aim_point, &order);
+                ++both;
+                swaps += order <= 0.0f || deg < 0.5f * r->p.hook_spread;
+            }
+        }
+        CHECK(both > 200 && swaps == 0 && gone < 20, "%s, scene %d: two places shown in %d of 240 frames, %d on the wrong side, %d gone", mg_preset_name((mg_preset_id_t)preset), scene, both, swaps, gone);
+        CHECK(scene ? moves <= 40 : moves == 0, "%s, scene %d: the markers jump %d times in 4 s", mg_preset_name((mg_preset_id_t)preset), scene, moves);
+    }
+}
+
+static void test_single_nimble(void) { /* One hook at a time goes where the crosshair is, to the bit as without a spread */
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    int f, i;
+    for (f = 0; f < 3; ++f) {
+        static rig_t a, b;
+        int same = 1, caught = 0;
+        a = *rig(MG_PRESET_NIMBLE, 0, 0, 30);
+        street(&a);
+        for (i = 0; i < 6; ++i) add_box(&a, i % 2 ? 9.0f : -9.0f, 15.0f + 15.0f * (float)i, 36.0f, 2.0f, 2.0f, 10.0f);
+        b = a;
+        a.in.raycast_ctx = &a.w;
+        b.in.raycast_ctx = &b.w;
+        b.p.hook_spread = 0.0f;
+        for (i = 0; i < (int)(6.0f * rates[f]); ++i) {
+            const float t = (float)i / rates[f];
+            const int turn = (int)t & 1;
+            rig_t* r;
+            for (r = &a; r; r = r == &a ? &b : NULL) {
+                r->in.cam_yaw_rad = 0.3f * sinf(2.0f * t);
+                r->in.cam_pitch_rad = 0.2f * sinf(3.0f * t);
+                r->in.wish_forward = r->in.reel_held = 1;
+                r->in.hook_held[turn] = t - (float)(int)t < 0.7f;
+                r->in.hook_held[!turn] = 0;
+                tick(r, 1.0f / rates[f]);
+            }
+            same &= !memcmp(a.s.pos, b.s.pos, sizeof(a.s.pos)) && !memcmp(a.s.vel, b.s.vel, sizeof(a.s.vel));
+            caught += (a.s.hook[0].events | a.s.hook[1].events) & MG_HOOK_CAUGHT ? 1 : 0;
+        }
+        CHECK(same && caught >= 3, "Nimble at %.0f fps, one hook at a time: as without the spread (%d hooks)", rates[f], caught);
+    }
+    for (i = 0; i < 2; ++i) { /* And a marker shows that place beside the two of the pair. No aim assist means the same in every preset */
+        rig_t* r = rig(i ? MG_PRESET_FLOW : MG_PRESET_NIMBLE, 0, 0, 30);
+        float at[3];
+        if (i) r->p.aim_assist = 0.0f;
+        add_box(r, 0.0f, 22.0f, 40.0f, 60.0f, 5.0f, 60.0f);
+        run(r, 0.2f, 60);
+        CHECK(r->s.hook[0].solo_valid && r->s.hook[1].solo_valid && fabsf(r->s.hook[0].solo_point[0]) < 0.3f, "the exact place is known before (%.2f m off)", r->s.hook[0].solo_point[0]);
+        CHECK(r->s.hook[0].aim_point[0] < -1.0f && r->s.hook[1].aim_point[0] > 1.0f, "and so are the two of the pair");
+        memcpy(at, r->s.hook[0].solo_point, sizeof(at));
+        r->in.hook_held[0] = 1;
+        tick(r, 1.0f / 60.0f);
+        CHECK(fabsf(r->s.hook[0].anchor[0] - at[0]) < 0.3f && fabsf(r->s.hook[0].anchor[2] - at[2]) < 0.5f, "pressed alone the hook goes there");
+    }
+}
+
+static void test_spread_off(void) { /* 0: the hooks know nothing of each other */
+    int preset, k;
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) {
+        float alone[2][3];
+        rig_t* r;
+        for (k = 0; k < 3; ++k) {
+            r = rig((mg_preset_id_t)preset, 0, 0, 30);
+            r->p.hook_spread = 0.0f;
+            add_box(r, 0.0f, 22.0f, 40.0f, 60.0f, 5.0f, 60.0f);
+            run(r, 0.1f, 60);
+            if (k < 2) r->in.hook_held[k] = 1;
+            else r->in.both_held = 1;
+            tick(r, 1.0f / 60.0f);
+            if (k < 2) memcpy(alone[k], r->s.hook[k].anchor, sizeof(alone[k]));
+        }
+        CHECK(!memcmp(alone[0], r->s.hook[0].anchor, sizeof(alone[0])) && !memcmp(alone[1], r->s.hook[1].anchor, sizeof(alone[1])), "%s without a spread: each hook where it goes alone", mg_preset_name((mg_preset_id_t)preset));
+        CHECK(!r->s.hook[0].aim_shared && !r->s.hook[1].aim_shared && !r->s.hook[0].solo_valid, "%s without a spread: nothing shared", mg_preset_name((mg_preset_id_t)preset));
+    }
+}
+
+/* Between two hooks far apart: held in the middle, or to either side with the stick or by letting one go */
+static void test_between_two(void) {
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    enum { MIDDLE, STICK_LEFT, STICK_RIGHT, LET_GO_RIGHT, LET_GO_LEFT, HOWS };
+    float x[3][HOWS];
+    int f, how;
+    for (f = 0; f < 3; ++f) for (how = 0; how < HOWS; ++how) {
+        rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 40);
+        int kept;
+        street(r);
+        r->s.vel[1] = 20.0f;
+        hang(r, 0, -15.0f, 60.0f, 60.0f);
+        hang(r, 1, 15.0f, 60.0f, 60.0f);
+        r->in.reel_held = 1;
+        r->in.wish_right = how == STICK_LEFT ? -1.0f : how == STICK_RIGHT ? 1.0f : 0.0f;
+        run(r, 0.4f, rates[f]);
+        kept = r->s.hook[0].phase == MG_HOOK_ATTACHED && r->s.hook[1].phase == MG_HOOK_ATTACHED;
+        CHECK(kept, "%.0f fps, %d: neither cable is dropped at once", rates[f], how);
+        if (how == LET_GO_RIGHT) r->in.hook_held[1] = 0;
+        if (how == LET_GO_LEFT) r->in.hook_held[0] = 0;
+        run(r, 0.4f, rates[f]);
+        x[f][how] = r->s.pos[0];
+    }
+    for (f = 0; f < 3; ++f) {
+        CHECK(fabsf(x[f][MIDDLE]) < 0.5f, "%.0f fps: through the middle (%.1f m off)", rates[f], x[f][MIDDLE]);
+        CHECK(x[f][STICK_LEFT] < -3.0f && x[f][STICK_RIGHT] > 3.0f, "%.0f fps: the stick picks a side (%.1f, %.1f m)", rates[f], x[f][STICK_LEFT], x[f][STICK_RIGHT]);
+        CHECK(x[f][LET_GO_RIGHT] < -1.0f && x[f][LET_GO_LEFT] > 1.0f, "%.0f fps: and so does letting one go (%.1f, %.1f m)", rates[f], x[f][LET_GO_RIGHT], x[f][LET_GO_LEFT]);
+        for (how = 0; how < HOWS; ++how) CHECK(fabsf(x[f][how] - x[2][how]) < 1.0f, "%.0f fps, %d: %.1f m, %.1f m at 144", rates[f], how, x[f][how], x[2][how]);
+    }
+}
+
+/* Long flights: with the shared button, and automatic */
+static void test_spread_flights(void) {
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    static fl_world_t town;
+    int preset, f, k, way;
+    town.count = pt_build(town.box);
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) for (way = 0; way < 2; ++way) {
+        float two = 0.0f, near = 0.0f, crossed = 0.0f, speed[2] = {0.0f, 0.0f};
+        int chained = 0, same = 0, off;
+        for (off = 0; off < 2; ++off) for (f = 0; f < 6; ++f) { /* off: without the spread, for the speed */
+            rig_t* r = rig((mg_preset_id_t)preset, PT_START_X + 3.0f * (float)f, PT_START_Y + 8.0f, PT_START_Z + 0.05f);
+            const float dt = 1.0f / rates[f % 3];
+            fl_pilot_t pilot;
+            float last[3] = {0.0f, 0.0f, 0.0f}, since = 9.0f, t, up = 1.0f, down = 0.0f;
+            memset(&pilot, 0, sizeof(pilot));
+            pilot.style = FL_AUTO;
+            r->w = town;
+            if (preset == MG_PRESET_NIMBLE && !way) { /* The avenue is too wide for it: a narrow street with gaps */
+                memset(&r->w, 0, sizeof(r->w));
+                for (k = 0; k < 24; ++k) add_box(r, k % 2 ? 11.0f : -11.0f, 20.0f + 36.0f * (float)(k / 2) + (k % 2 ? 9.0f : 0.0f), 20.0f, 6.0f, 12.0f, 20.0f);
+                r->s.pos[0] = (float)f - 2.5f;
+                r->s.pos[1] = r->s.pos[2] = 0.0f;
+            }
+            if (off) r->p.hook_spread = 0.0f;
+            r->in.cam_yaw_rad = 0.3f * (float)f;
+            for (t = 0.0f; t < 20.0f; t += dt) {
+                float order, deg;
+                fl_steer(&pilot, &r->p, &r->s, dt, &r->in);
+                if (!way) { /* Holds the shared button until both are gone, then presses again */
+                    r->in.auto_hooks = 0;
+                    r->in.reel_held = 1;
+                    r->in.jump_pressed = r->s.on_ground;
+                    r->in.cam_pitch_rad = r->s.pos[2] < 18.0f ? 0.25f : r->s.pos[2] > 70.0f ? -0.2f : 0.05f;
+                    if (down > 0.0f && ((down > 0.05f && !r->s.hook[0].wants && !r->s.hook[1].wants) || down > 1.4f || (down > 0.5f && hooks_out(r) == 0))) down = up = 0.0f;
+                    else if (down > 0.0f) down += dt;
+                    else if ((up += dt) > 0.2f) down = dt;
+                    r->in.both_held = down > 0.0f;
+                }
+                tick(r, dt);
+                speed[off] += r->s.speed * dt / 120.0f;
+                since += dt;
+                if (off) continue;
+                for (k = 0; k < 2; ++k) if (r->s.hook[k].events & MG_HOOK_CAUGHT && since < 1.2f) {
+                    ++chained;
+                    same += spread_deg(r, r->s.hook[k].anchor, last, NULL) < 10.0f;
+                }
+                for (k = 0; k < 2; ++k) if (r->s.hook[k].phase == MG_HOOK_ATTACHED) {
+                    memcpy(last, r->s.hook[k].anchor, sizeof(last));
+                    since = 0.0f;
+                }
+                if (r->s.hook[0].phase != MG_HOOK_ATTACHED || r->s.hook[1].phase != MG_HOOK_ATTACHED) continue;
+                deg = spread_deg(r, r->s.hook[0].anchor, r->s.hook[1].anchor, &order);
+                two += dt;
+                near += deg < 10.0f ? dt : 0.0f;
+                for (k = 0; k < 2; ++k) if (-sinf(r->in.cam_yaw_rad) * (r->s.hook[k].anchor[0] - r->s.pos[0]) + cosf(r->in.cam_yaw_rad) * (r->s.hook[k].anchor[1] - r->s.pos[1]) < 0.0f) order = 1.0f;
+                crossed += order < 0.0f ? dt : 0.0f;
+            }
+        }
+        if (!way) {
+            CHECK(two > 15.0f && near < 0.03f * two, "%s: %.1f s on both, close together %.1f s", mg_preset_name((mg_preset_id_t)preset), two, near);
+            CHECK(crossed < 0.1f * two, "%s: %.1f s on both, crossed %.1f s", mg_preset_name((mg_preset_id_t)preset), two, crossed);
+        } else {
+            CHECK(chained >= 10 && same * 10 <= chained, "%s automatic: %d of %d hooks to where the last one was", mg_preset_name((mg_preset_id_t)preset), same, chained);
+        }
+        CHECK(speed[0] < 1.06f * speed[1], "%s %s: no faster than without the spread (%.1f, %.1f m/s)", mg_preset_name((mg_preset_id_t)preset), way ? "automatic" : "on both", speed[0], speed[1]);
+    }
+}
+
 /* ---- The obstacle course ---- */
 
 typedef struct course_sum { int done, runs, falls, inside, hooks; float time, off, slid, corner, still, split[PC_SPOTS], fell[PC_SPOTS]; } course_sum_t;
@@ -1854,6 +2154,13 @@ int main(int argc, char** argv) {
     test_auto_flights();
     test_look();
     test_look_trade();
+    test_spread_places();
+    test_one_place();
+    test_spread_markers();
+    test_single_nimble();
+    test_spread_off();
+    test_between_two();
+    test_spread_flights();
     test_course();
     printf("maneuver_gear: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

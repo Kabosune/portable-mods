@@ -15,6 +15,7 @@
 #  include <emscripten/html5.h>
 #endif
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
 
@@ -1399,6 +1400,14 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 107: return st.app.gear.state.vel[2];
     case 108: return st.app.gear.state.wall_near > 0.0f ? std::atan2(st.app.gear.state.wall_normal[1], st.app.gear.state.wall_normal[0]) : -10.0f;
     case 109: return st.app.gear.on_floor ? 1.0f : 0.0f;
+    case 110: case 111: case 112: return st.app.gear.state.hook[0].anchor[field - 110];
+    case 113: case 114: case 115: return st.app.gear.state.hook[1].anchor[field - 113];
+    case 116: return static_cast<float>(st.app.active_ui_tab);
+    case 117: {
+        const ImGuiWindow* panel = ImGui::FindWindowByName("Portable Mods Testing Sandbox - Tuning Panel");
+        return panel ? panel->Scroll.y : -1.0f;
+    }
+    case 118: return st.app.gear.params.hook_spread;
     default: return 0.0f;
     }
 }

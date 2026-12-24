@@ -52,6 +52,7 @@ camera_yaw += state.camera_yaw_delta_rad;
 - **One button for both hooks** (optional): set `both_held`. It follows `hook_mode` and mixes with the two single buttons, so do not OR it into them yourself.
 - **Automatic hooks** (optional): set `auto_hooks`, and `auto_look` from 0 to 1 (`MG_AUTO_LOOK` is a good value) for how much the camera pitch steers the height. Both are inputs, not settings, so they work with every preset; store them yourself. The hook and reel buttons are ignored while it is on, and `jump_pressed` lets go with a hop. `state.auto_flying` tells when it is at work.
 - **Presets are stored by number.** `MG_PRESET_GLIDE` and `MG_PRESET_NIMBLE` come last so that older numbers keep their meaning. `precision` is 0 in all but Nimble; settings saved before it existed should get 0. If you load settings saved before `reel_bite`, `reel_grip`, `cable_steering` and `long_pulls` existed, start from the Glide values so that they stay neutral.
+- **Two hooks, two places:** `hook_spread` keeps the hooks apart; it is in the settings table like the others. Give settings saved before it existed the value of a preset, or 0 to keep the old targeting. Draw a mark at each ready hook's `aim_point` when `aim_valid`. If one of them has `aim_shared`, there is only one place: draw one mark, in a neutral colour. If `solo_valid`, a hook pressed alone goes to `solo_point` instead; mark that too. Let the marks slide to a new place over about a tenth of a second.
 - **Cables and buildings:** by default nothing between the player and a hook ends a cable. Set `cable_blocking = 1` to have buildings cut it. It is an input, so store it yourself and keep it apart from the presets. `state.hook[i].through` tells that something is in between. Draw the cable as a straight line and let the depth buffer hide it. Do not add a line-of-sight check of your own.
 - **Hooks that steer momentum** (optional): set `hook_steer` from 0 to 1, 0.5 to start with. It is an input too, so store it yourself.
 - **One press, one hook:** feed the real button state. After a cable has ended by itself, the hook waits for a new press unless `rehook` is set. Give analog triggers a lower threshold for letting go than for pressing, or a resting finger counts as many presses.
@@ -101,6 +102,7 @@ ga_step(GA_STYLE_FULL, &params, &state, &around, camera_yaw, dt, &anim);
 - [ ] Each hook button fires, holds and lets go only its own side.
 - [ ] Hold a hook button until its cable ends: nothing fires until the next press.
 - [ ] The button for both hooks leaves nothing hooked when it and the single buttons are up.
+- [ ] Aim both hooks at one wall: two marks, two places, the left one on the left. At a thin post, Both fires one hook.
 - [ ] Automatic hooks: standing still and looking around fire nothing, and letting go of the stick stops the pull.
 - [ ] Letting go keeps the speed; reeling adds to it.
 - [ ] The same flight at 30, 60 and 144 fps feels the same.

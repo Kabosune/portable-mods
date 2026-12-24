@@ -81,6 +81,11 @@ public:
     std::string note;
     float       note_timer     = 0.0f;
 
+    // Where the markers are drawn: left, right, then in white the one place there is when no second is found, or with
+    // Precision (or hardly any aim assist) where a hook goes that is pressed alone (twice if the sides differ)
+    struct Mark { Vec3 at{}; bool on = false; };
+    Mark marks[4];
+
     GearMode() { set_preset(MG_PRESET_FLOW); ga_init(&anim, 0x6EA2u); }
 
     void set_preset(mg_preset_id_t p); // Custom keeps the current values
@@ -105,6 +110,7 @@ private:
     void bot(GearFrameInput& in, float dt, float& cam_yaw_rad, float& cam_pitch_rad);
     void outlets(float cam_yaw_rad, Vec3 hip[2], Vec3& back) const; // Where the cables and the gas come from
     void say(const char* text);
+    void step_marks(float dt);
 };
 
 } // namespace sb

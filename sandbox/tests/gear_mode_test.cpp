@@ -185,8 +185,8 @@ void test_controls(SandboxApp& app) {
         Vec3 eye{};
         float fovy = 0.0f;
         app.gear.camera(b.forward, 90.0f, eye, fovy);
-        const float off = std::acos(std::clamp(dot(normalize(Vec3{h.aim_point[0], h.aim_point[1], h.aim_point[2]} - eye), b.forward), -1.0f, 1.0f)) * kRadToDeg;
-        CHECK(h.aim_valid && off < 5.0f, "without aim help the hook lands where the crosshair points (%.1f deg off)", off);
+        const float off = std::acos(std::clamp(dot(normalize(Vec3{h.solo_point[0], h.solo_point[1], h.solo_point[2]} - eye), b.forward), -1.0f, 1.0f)) * kRadToDeg;
+        CHECK(h.solo_valid && off < 5.0f, "without aim help the hook lands where the crosshair points (%.1f deg off)", off);
     }
     app.gear.set_preset(MG_PRESET_FLOW);
     app.toggle_gear_mode();
@@ -401,6 +401,40 @@ void test_looks(SandboxApp& app) {
     app.gear.fx.camera_strength = app.gear.fx.wind_lines = 0.5f;
 }
 
+// The markers: two places, the left one on the left, sliding instead of jumping
+void test_marks(SandboxApp& app) {
+    const mg_preset_id_t presets[] = {MG_PRESET_FLOW, MG_PRESET_NIMBLE};
+    for (mg_preset_id_t id : presets) {
+        app.gear.set_preset(id);
+        app.toggle_gear_mode();
+        const bool nimble = id == MG_PRESET_NIMBLE;
+        if (nimble) app.gear.course = true, app.gear.respawn(app.physics);
+        int pairs = 0, swapped = 0, jumps = 0, whites = 0;
+        const float yaw = app.cam_yaw_rad;
+        Vec3 was[2];
+        bool had[2] = {};
+        for (int i = 0; i < 240; ++i) {
+            app.cam_yaw_rad = yaw + 0.3f * std::sin(static_cast<float>(i) / 40.0f);
+            app.cam_pitch_rad = 0.1f;
+            frames(app, InputFrame{}, 1);
+            const auto& m = app.gear.marks;
+            const Vec3 body = app.gear.feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}, a = m[0].at - body, b = m[1].at - body;
+            if (m[0].on && m[1].on) ++pairs, swapped += b.x * a.y - b.y * a.x <= 0.0f;
+            whites += m[2].on;
+            for (int k = 0; k < 2; ++k) {
+                jumps += had[k] && m[k].on && length(m[k].at - was[k]) > 1.0f + 0.35f * length(Vec3{app.gear.state.hook[k].aim_point[0], app.gear.state.hook[k].aim_point[1], app.gear.state.hook[k].aim_point[2]} - was[k]);
+                was[k] = m[k].at;
+                had[k] = m[k].on;
+            }
+        }
+        CHECK(pairs > 120 && swapped == 0 && jumps == 0, "%s: two markers in %d of 240 frames, %d swapped, %d jumps", mg_preset_name(id), pairs, swapped, jumps);
+        if (nimble) CHECK(whites > 120, "Nimble also marks where one hook goes alone (%d)", whites);
+        app.gear.course = false;
+        app.toggle_gear_mode();
+    }
+    app.gear.set_preset(MG_PRESET_FLOW);
+}
+
 void test_settings(SandboxApp& app) {
     int n = 0;
     const mg_setting_t* all = mg_settings(&n);
@@ -452,7 +486,7 @@ void test_settings(SandboxApp& app) {
         {
             std::ifstream file(app.settings_path);
             for (std::string line; std::getline(file, line);)
-                if (line.rfind("gear_reel_bite", 0) && line.rfind("gear_reel_grip", 0) && line.rfind("gear_cable_steering", 0) && line.rfind("gear_long_pulls", 0) && line.rfind("gear_cables_pass", 0)) old << line << "\n";
+                if (line.rfind("gear_reel_bite", 0) && line.rfind("gear_reel_grip", 0) && line.rfind("gear_cable_steering", 0) && line.rfind("gear_long_pulls", 0) && line.rfind("gear_cables_pass", 0) && line.rfind("gear_hook_spread", 0)) old << line << "\n";
         }
         std::ofstream(app.settings_path) << old.str();
         app.gear.set_preset(MG_PRESET_FLOW);
@@ -462,6 +496,7 @@ void test_settings(SandboxApp& app) {
         const mg_params_t& p = app.gear.params;
         CHECK(app.gear.preset == MG_PRESET_CUSTOM && p.reel_bite == 0.0f && p.reel_grip == 0.0f && p.cable_steering == 1.0f && p.long_pulls == 0.0f && std::fabs(p.reel_power - want.reel_power) < 0.01f,
               "an older Custom flies as it did");
+        CHECK(p.hook_spread > 20.0f, "but its two hooks look for two places (%.0f degrees)", p.hook_spread);
     }
     std::remove(app.settings_path.c_str());
     app.gear.set_preset(MG_PRESET_FLOW);
@@ -558,7 +593,7 @@ void test_touch(SandboxApp& app) {
     app.reset_player();
     frames(app, none, 8);
     tap(TouchControlSlot::HookLeft, 5);
-    frames(app, none, 8);
+    frames(app, none, 16);
     CHECK(hooked(app, 0) && app.gear.caught == 3, "the next tap hooks again");
     tap(TouchControlSlot::HookLeft, 5);
     CHECK(!app.gear.state.hook[0].wants, "tapping again lets go");
@@ -747,6 +782,7 @@ int main() {
     test_touch(app);
     test_isolation(app);
     test_looks(app);
+    test_marks(app);
     test_settings(app);
     test_course(app);
     std::printf("Gear mode: %d passed, %d failed\n", g_pass, g_fail);
