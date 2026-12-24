@@ -132,12 +132,7 @@ void SandboxApp::parkour_restart(bool new_seed) {
     }
     Vec3  feet{};
     float yaw = 0.0f;
-    // The course is planned for the grapple this run will have
-    const gr_params_t gp = pilot_grapple_defaults();
-    PkgGrappleLimits  grapple = pkg_titanfall2_grapple();
-    grapple.uses         = gr_max_charges(&gp);
-    grapple.recharge_sec = gp.power_cost / gp.power_regen * parkour.options.recharge();
-    if (!parkour.start(physics, new_seed, pkg_titanfall2_limits(), grapple, feet, yaw)) return;
+    if (!parkour.start(physics, new_seed, feet, yaw)) return;
     force_parkour_movement();
     place_player(feet, yaw, 0.0f);
     parkour_wait_release = true;

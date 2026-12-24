@@ -48,7 +48,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     update_range_lane_visibility();
 
     // Initialize quake-movement, Pathfinder grapple, Apex traversal & Apex course
-    gr_params_defaults(gr_preset, &gr_params);
+    gr_params = grapple_defaults(gr_preset);
     gr_state_init(&gr_state, &gr_params);
     apex_traversal_cfg = ApexTraversalConfig{};
     apex_traversal_cfg.enabled = false;
@@ -111,7 +111,7 @@ bool SandboxApp::init_headless() {
     update_range_lane_visibility();
 
     // Initialize quake-movement, Pathfinder grapple, Apex traversal & Apex course
-    gr_params_defaults(gr_preset, &gr_params);
+    gr_params = grapple_defaults(gr_preset);
     gr_state_init(&gr_state, &gr_params);
     apex_traversal_cfg = ApexTraversalConfig{};
     apex_traversal_cfg.enabled = false;
@@ -228,7 +228,9 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
         apex_traversal_cfg.enabled = true;
         show_apex_hud              = true;
         if (gr_preset != GR_PRESET_CUSTOM) {
-            gr_params_defaults(gr_preset, &gr_params);
+            const float cooldown = gr_params.cooldown_scale; // the player's choice, not the movement's
+            gr_params = grapple_defaults(gr_preset);
+            gr_params.cooldown_scale = cooldown;
         }
     } else {
         apex_traversal_cfg.enabled = false;
@@ -240,7 +242,7 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
 void SandboxApp::set_gr_preset(gr_preset_id_t preset) {
     gr_preset = preset;
     if (preset != GR_PRESET_CUSTOM) {
-        gr_params_defaults(preset, &gr_params);
+        gr_params = grapple_defaults(preset);
     }
     gr_state_init(&gr_state, &active_gr_params());
 }
@@ -1380,7 +1382,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     pilot_gr_params.cooldown_scale  = std::clamp(s.pilot_grapple_recharge, 0.0f, 2.0f);
     pilot_gr_params.hold_to_grapple = s.pilot_grapple_hold ? 1 : 0;
     gr_preset = static_cast<gr_preset_id_t>(std::clamp(s.grapple_preset, 0, static_cast<int>(GR_PRESET_CUSTOM)));
-    gr_params_defaults(gr_preset == GR_PRESET_CUSTOM ? GR_PRESET_APEX_PLAYGROUND : gr_preset, &gr_params);
+    gr_params = grapple_defaults(gr_preset == GR_PRESET_CUSTOM ? GR_PRESET_APEX_PLAYGROUND : gr_preset);
     gr_params.max_length_m                = std::clamp(s.grapple_max_length_m, 6.0f, 60.0f);
     gr_params.instant_attach              = s.grapple_instant_attach ? 1 : 0;
     gr_params.hold_to_grapple             = s.grapple_hold_to_grapple ? 1 : 0;
@@ -1507,33 +1509,35 @@ void SandboxApp::mark_player_prefs_persisted() {
     phone_gyro_persisted = phone_gyro_enabled;
 }
 
-// True once per player. The marker lives outside the settings file: the main and test sites share that file,
+// True once per player for each name. The marker lives outside the settings file: the main and test sites share that file,
 // and a build that does not know a key drops it. On the web, localStorage also survives another open tab
 // writing its own copy of /persist back.
-static bool claim_default_movement_migration(const std::string& data_dir) {
+static bool claim_migration(const std::string& data_dir, const char* name, const char* value) {
 #if defined(__EMSCRIPTEN__)
     (void)data_dir;
     return EM_ASM_INT({
         try {
-            if (localStorage.getItem('sb_default_movement') === 'titanfall2') return 0;
-            localStorage.setItem('sb_default_movement', 'titanfall2');
+            const key = 'sb_' + UTF8ToString($0);
+            const value = UTF8ToString($1);
+            if (localStorage.getItem(key) === value) return 0;
+            localStorage.setItem(key, value);
             return 1;
         } catch (e) {
             return 0;
         }
-    }) != 0;
+    }, name, value) != 0;
 #else
-    const std::string path = data_dir + "default_movement.txt";
+    const std::string path = data_dir + name + ".txt";
     if (std::ifstream(path).good()) return false;
     std::ofstream out(path, std::ios::trunc);
-    out << "titanfall2\n";
+    out << value << "\n";
     out.flush();
-    return out.good(); // a read-only folder must not switch the movement on every start
+    return out.good(); // a read-only folder must not repeat this on every start
 #endif
 }
 
 void SandboxApp::migrate_default_movement() {
-    if (!claim_default_movement_migration(data_dir)) return;
+    if (!claim_migration(data_dir, "default_movement", "titanfall2")) return;
     SandboxSettings s{};
     if (!load_sandbox_settings_file(settings_path, s)) return; // new player: Titanfall 2 is already the default
     s.qm_preset              = QM_PRESET_TITANFALL2;
@@ -1541,6 +1545,19 @@ void SandboxApp::migrate_default_movement() {
     s.apex_traversal_enabled = false; // Apex climbing; the pilot has its own mantle
     s.grapple_enabled        = true;
     if (save_sandbox_settings_file(settings_path, s)) sync_persistent_storage();
+}
+
+void SandboxApp::migrate_grapple_cooldown() {
+    if (!claim_migration(data_dir, "default_grapple_cooldown", "none")) return;
+    SandboxSettings s{};
+    if (!load_sandbox_settings_file(settings_path, s)) return; // new player: no cooldown is already the default
+    bool changed = false;
+    for (float* scale : {&s.pilot_grapple_recharge, &s.grapple_cooldown_scale}) {
+        if (std::fabs(*scale - 1.0f) > 1e-3f) continue; // the player's own value
+        *scale  = 0.0f;
+        changed = true;
+    }
+    if (changed && save_sandbox_settings_file(settings_path, s)) sync_persistent_storage();
 }
 
 bool SandboxApp::load_settings(bool apply_fullscreen) {

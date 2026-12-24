@@ -302,6 +302,7 @@ bool fire_and_pull(SandboxApp& a, Vec3 target, const InputFrame& hold, float dt)
 
 void test_pilot_grapple(SandboxApp& a) {
     a.reset_all_defaults();
+    a.pilot_gr_params.cooldown_scale = 1.0f; // the game's two uses and recharge
     a.enter_pilot_course(true);
     const PilotCourseLayout& pc = a.gym.pilot_course;
     const Vec3 beam = pc.grapple_beams[0];
@@ -418,6 +419,71 @@ void test_pilot_grapple(SandboxApp& a) {
     CHECK(gr_charges(&gp, &a.gr_state) == 0 && a.gr_state.phase != GR_SHOOTING, "third use has to wait");
     a.reset_player();
     CHECK(gr_charges(&gp, &a.gr_state) == 2, "reset refills the grapple");
+}
+
+// No cooldown unless the player asks for one, and saves with the old default are moved exactly once
+void test_no_grapple_cooldown(SandboxApp& a) {
+    const auto none = [&a]() { return a.pilot_gr_params.cooldown_scale == 0.0f && a.gr_params.cooldown_scale == 0.0f; };
+    a.reset_all_defaults();
+    CHECK(none(), "Reset All Defaults: no cooldown");
+    a.enter_pilot_course(true);
+    const Vec3 beam = a.gym.pilot_course.grapple_beams[0];
+    place(a, {beam.x, beam.y - 16.0f, 0.05f}, 0.0f);
+    int uses = 0;
+    for (int i = 0; i < 5; ++i) {
+        uses += fire_and_pull(a, beam, drive(0.0f), 1.0f / 120.0f) ? 1 : 0;
+        a.step_frame(grapple_press(), 1.0f / 120.0f);
+        run(a, drive(0.0f), 0.3f);
+    }
+    CHECK_F(uses == 5, "Titanfall 2: %d of 5 grapples in a row", uses);
+
+    for (int g = 0; g < GR_PRESET_CUSTOM; ++g) {
+        if (g == GR_PRESET_TITANFALL2) continue;
+        a.set_gr_preset(static_cast<gr_preset_id_t>(g));
+        for (int p = 0; p < QM_PRESET_COUNT; ++p) a.set_qm_preset(static_cast<qm_preset_id_t>(p));
+        a.enter_apex_playground(true);
+        CHECK_F(none(), "%s: none after every movement preset and the course", gr_preset_name(static_cast<gr_preset_id_t>(g)));
+    }
+    a.pilot_gr_params.cooldown_scale = a.gr_params.cooldown_scale = 1.0f;
+    for (int p = 0; p < QM_PRESET_COUNT; ++p) a.set_qm_preset(static_cast<qm_preset_id_t>(p));
+    a.teleport(TeleportId::PilotYard);
+    CHECK(a.pilot_gr_params.cooldown_scale == 1.0f && a.gr_params.cooldown_scale == 1.0f, "a chosen cooldown survives presets and teleports");
+
+    const std::string saved_path = a.settings_path, saved_dir = a.data_dir;
+    const std::string ini = "pilot_cooldown_test.ini";
+    a.settings_path = ini;
+    a.data_dir = "pilot_cooldown_test_"; // a prefix for the marker files
+    const std::string cooldown_marker = a.data_dir + "default_grapple_cooldown.txt", movement_marker = a.data_dir + "default_movement.txt";
+    const auto migrate = [&](float pilot, float apex, bool fresh) {
+        if (fresh) std::remove(cooldown_marker.c_str());
+        SandboxSettings s{};
+        s.qm_preset = QM_PRESET_QUAKE_VQ3;
+        s.grapple_preset = GR_PRESET_APEX_AUTHENTIC;
+        s.pilot_grapple_recharge = pilot;
+        s.grapple_cooldown_scale = apex;
+        s.fire_rpm = 432.0f;
+        save_sandbox_settings_file(ini, s);
+        a.migrate_grapple_cooldown();
+        a.load_settings(false);
+    };
+    std::remove(movement_marker.c_str());
+    migrate(1.0f, 1.0f, true);
+    CHECK(none() && a.qm_preset == QM_PRESET_QUAKE_VQ3 && a.gr_preset == GR_PRESET_APEX_AUTHENTIC && a.capture_settings().fire_rpm == 432.0f,
+          "a save with the old default has no cooldown, and nothing else changes");
+    migrate(1.0f, 1.0f, false);
+    CHECK(a.pilot_gr_params.cooldown_scale == 1.0f && a.gr_params.cooldown_scale == 1.0f, "picking 1 later is kept");
+    a.migrate_default_movement();
+    a.load_settings(false);
+    CHECK(a.pilot_preset_active() && a.pilot_gr_params.cooldown_scale == 1.0f, "the Titanfall 2 switch still runs by itself");
+    migrate(0.5f, 0.25f, true);
+    CHECK(a.pilot_gr_params.cooldown_scale == 0.5f && a.gr_params.cooldown_scale == 0.25f && a.qm_preset == QM_PRESET_QUAKE_VQ3,
+          "other values are left alone, and so is the movement");
+    std::remove(cooldown_marker.c_str());
+    std::remove(movement_marker.c_str());
+    std::remove(ini.c_str());
+    a.settings_path = saved_path;
+    a.data_dir = saved_dir;
+    a.reset_all_defaults();
 }
 
 void test_grapple_switch(SandboxApp& a) {
@@ -984,6 +1050,7 @@ int main(int argc, char** argv) {
     test_slides_in_world(app);
     test_slide_camera(app);
     test_pilot_grapple(app);
+    test_no_grapple_cooldown(app);
     test_grapple_switch(app);
     test_grapple_touch_button(app);
     test_mantle(app);

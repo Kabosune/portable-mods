@@ -1,5 +1,7 @@
 #include "parkour_mode.h"
 
+#include "grapple_physics.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -89,18 +91,40 @@ void ParkourMode::clear(PhysicsWorld& physics) {
     ++pieces_version;
 }
 
-bool ParkourMode::start(PhysicsWorld& physics, bool new_seed, const PkgMoveLimits& limits, const PkgGrappleLimits& grapple,
-                        Vec3& out_feet, float& out_yaw) {
+// The parkour_app.cpp grapple is the same preset with the same recharge.
+PkgConfig ParkourMode::config(const ParkourOptions& o, const std::string& seed) {
+    gr_params_t gp{};
+    gr_params_defaults(GR_PRESET_TITANFALL2, &gp);
+    PkgConfig cfg{};
+    cfg.seed        = parkour_seed_from_text(seed);
+    cfg.difficulty  = static_cast<PkgDifficulty>(o.difficulty);
+    cfg.length      = o.course ? kParkourCourseLength : 0.0f;
+    cfg.limits      = pkg_titanfall2_limits();
+    cfg.course_type = o.grapple_free ? PKG_COURSE_GRAPPLE_FREE : PKG_COURSE_GRAPPLE;
+    cfg.grapple     = pkg_titanfall2_grapple();
+    cfg.grapple.uses           = gr_max_charges(&gp);
+    cfg.grapple.recharge_sec   = gp.power_cost / gp.power_regen * o.recharge();
+    cfg.grapple.recharge_delay = gp.power_regen_delay_sec;
+    return cfg;
+}
+
+static bool same_course(const PkgConfig& a, const PkgConfig& b) {
+    return a.seed == b.seed && a.difficulty == b.difficulty && a.length == b.length && a.course_type == b.course_type &&
+           pkg_layout_recharge(&a) == pkg_layout_recharge(&b);
+}
+
+float ParkourMode::course_time(const ParkourOptions& o, const std::string& seed) const {
+    const PkgConfig c = config(o, seed);
+    for (const CourseTime& t : course_times)
+        if (t.board == o.board() && same_course(t.course, c)) return t.sec; // the custom grapple stays apart here too
+    return 0.0f;
+}
+
+bool ParkourMode::start(PhysicsWorld& physics, bool new_seed, Vec3& out_feet, float& out_yaw) {
     if (new_seed) seed_text = parkour_random_seed_text();
     run = options;
 
-    PkgConfig cfg{};
-    cfg.seed       = parkour_seed_from_text(seed_text);
-    cfg.difficulty = static_cast<PkgDifficulty>(run.difficulty);
-    cfg.length     = run.course ? kParkourCourseLength : 0.0f;
-    cfg.limits     = limits;
-    cfg.course_type = run.grapple_free ? PKG_COURSE_GRAPPLE_FREE : PKG_COURSE_GRAPPLE;
-    cfg.grapple     = grapple;
+    const PkgConfig cfg = config(run, seed_text);
     clear(physics);
     if (!pkg_init(&course_, &cfg)) return false;
     clock = 0.0;
@@ -110,6 +134,8 @@ bool ParkourMode::start(PhysicsWorld& physics, bool new_seed, const PkgMoveLimit
     distance = time_sec = speed = top_speed = 0.0f;
     new_best    = false;
     best_before = current_best();
+    new_course_best    = false;
+    course_best_before = course_time(run, seed_text);
     set_phase(ParkourPhase::Ready);
 
     float feet[3];
@@ -153,12 +179,19 @@ void ParkourMode::finish_run(bool reached_gate) {
         float& best = best_time[d][b];
         new_best = reached_gate && (best <= 0.0f || time_sec < best);
         if (new_best) best = time_sec;
+        if (reached_gate) {
+            new_course_best = course_best_before <= 0.0f || time_sec < course_best_before;
+            const PkgConfig c = config(run, seed_text);
+            std::erase_if(course_times, [&](const CourseTime& t) { return t.board == b && same_course(t.course, c); });
+            course_times.push_back({c, b, new_course_best ? time_sec : course_best_before});
+            if (course_times.size() > kParkourMaxCourseTimes) course_times.erase(course_times.begin());
+        }
     } else {
         float& best = best_distance[d][b];
         new_best = distance > best;
         if (new_best) best = distance;
     }
-    if (new_best) save();
+    if (new_best || (run.course && reached_gate)) save();
     set_phase(reached_gate ? ParkourPhase::Finished : ParkourPhase::Falling);
 }
 
@@ -198,11 +231,15 @@ float ParkourMode::current_best() const {
 }
 
 // A small file of its own: the settings file is shared by builds that drop keys they do not know.
+// Raise when the generator changes what a seed builds: bests start afresh, choices stay.
+static constexpr int kBoards = 2;
+
 bool ParkourMode::load(const std::string& path) {
     save_path = path;
     std::ifstream in(path);
     if (!in) return false;
     std::string line;
+    bool current = false; // times and distances on another generation of courses do not compare
     while (std::getline(in, line)) {
         const size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
@@ -212,6 +249,8 @@ bool ParkourMode::load(const std::string& path) {
         const float num = std::strtof(val.c_str(), nullptr);
         if (!std::isfinite(num)) continue;
         int d = 0, b = 0;
+        if (key == "boards")                { current = static_cast<int>(num) == kBoards; continue; }
+        if (!current && (key.starts_with("best_") || key == "course_time")) continue;
         if (key == "grapple_free")          options.grapple_free = num > 0.5f;
         else if (key == "difficulty")            options.difficulty = std::clamp(static_cast<int>(num), 0, PKG_DIFFICULTY_COUNT - 1);
         else if (key == "course")           options.course = num > 0.5f;
@@ -219,6 +258,21 @@ bool ParkourMode::load(const std::string& path) {
         else if (key == "seed")             { if (!val.empty()) options.seed_text = val.substr(0, 24); }
         else if (key == "grapple")          options.grapple = static_cast<ParkourGrapple>(std::clamp(static_cast<int>(num), 0, static_cast<int>(ParkourGrapple::Count) - 1));
         else if (key == "grapple_recharge") options.grapple_recharge = std::clamp(num, 0.0f, 2.0f);
+        else if (key == "course_time") {
+            CourseTime t;
+            unsigned long long seed = 0;
+            int type = 0;
+            if (std::sscanf(val.c_str(), "%llu %d %d %f %f %d %f", &seed, &d, &type, &t.course.length, &t.course.grapple.recharge_sec,
+                            &t.board, &t.sec) != 7 || d < 0 || d >= PKG_DIFFICULTY_COUNT || type < 0 || type >= PKG_COURSE_TYPE_COUNT ||
+                !(t.sec > 0.0f) || course_times.size() >= kParkourMaxCourseTimes) continue;
+            t.course.seed        = seed;
+            t.course.difficulty  = static_cast<PkgDifficulty>(d);
+            t.course.course_type = static_cast<PkgCourseType>(type);
+            const bool known = std::any_of(course_times.begin(), course_times.end(), [&](const CourseTime& o) {
+                return o.board == t.board && same_course(o.course, t.course);
+            });
+            if (!known) course_times.push_back(t);
+        }
         else if (std::sscanf(key.c_str(), "best_distance_%d_%d", &d, &b) == 2 && d >= 0 && d < PKG_DIFFICULTY_COUNT && b >= 0 && b < kParkourBoardCount)
             best_distance[d][b] = std::max(best_distance[d][b], num);
         else if (std::sscanf(key.c_str(), "best_time_%d_%d", &d, &b) == 2 && d >= 0 && d < PKG_DIFFICULTY_COUNT && b >= 0 && b < kParkourBoardCount)
@@ -233,12 +287,19 @@ void ParkourMode::save() {
     if (!out) return;
     out << "grapple_free=" << (options.grapple_free ? 1 : 0) << "\ndifficulty=" << options.difficulty << "\ncourse=" << (options.course ? 1 : 0)
         << "\nfixed_seed=" << (options.fixed_seed ? 1 : 0) << "\nseed=" << options.seed_text
-        << "\ngrapple=" << static_cast<int>(options.grapple) << "\ngrapple_recharge=" << options.grapple_recharge << "\n";
+        << "\ngrapple=" << static_cast<int>(options.grapple) << "\ngrapple_recharge=" << options.grapple_recharge << "\nboards=" << kBoards << "\n";
     for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
         for (int b = 0; b < kParkourBoardCount; ++b) {
             if (best_distance[d][b] > 0.0f) out << "best_distance_" << d << "_" << b << "=" << best_distance[d][b] << "\n";
             if (best_time[d][b] > 0.0f)     out << "best_time_" << d << "_" << b << "=" << best_time[d][b] << "\n";
         }
+    }
+    for (const CourseTime& t : course_times) {
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "course_time=%llu %d %d %.1f %.2f %d %.4f\n", static_cast<unsigned long long>(t.course.seed),
+                      static_cast<int>(t.course.difficulty), static_cast<int>(t.course.course_type), t.course.length,
+                      pkg_layout_recharge(&t.course), t.board, t.sec);
+        out << buf;
     }
     save_dirty = true;
 }

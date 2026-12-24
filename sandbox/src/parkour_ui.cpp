@@ -90,8 +90,26 @@ void draw_result(const SandboxApp& app, const Pen& pen, float w, float h) {
 
     float y = std::max(h * 0.20f, app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 8.0f : 0.0f);
     y = pen.centered(gate ? "FINISHED" : "INTO THE VOID", cx, y, 1.3f, gate ? IM_COL32(130, 245, 165, 255) : kSoft) + pen.unit * 0.3f;
-    y = pen.centered(big, cx, y, 4.0f, pk.new_best ? kGold : kInk) + pen.unit * 0.4f;
-    if (pk.new_best) {
+    y = pen.centered(big, cx, y, 4.0f, pk.new_best || (pk.new_course_best && pk.course_best_before > 0.0f) ? kGold : kInk) + pen.unit * 0.4f;
+    // Endless: the furthest on this board. Course: this exact course first, then the best over all seeds
+    const char* const tier = pkg_difficulty_name(static_cast<PkgDifficulty>(pk.run.difficulty));
+    if (pk.run.course) {
+        if (gate && pk.new_course_best && pk.course_best_before > 0.0f) {
+            format_time(best, sizeof(best), pk.course_best_before);
+            std::snprintf(line, sizeof(line), "New best on this course, was %s", best);
+        } else if (pk.course_best_before > 0.0f) {
+            format_time(best, sizeof(best), pk.course_best_before);
+            std::snprintf(line, sizeof(line), "Best on this course %s", best);
+        } else {
+            std::snprintf(line, sizeof(line), gate ? "First time on this course" : "No time on this course yet");
+        }
+        y = pen.centered(line, cx, y, 1.3f, gate && pk.new_course_best ? kGold : kSoft) + pen.unit * 0.2f;
+        if (pk.current_best() > 0.0f) {
+            format_time(best, sizeof(best), pk.current_best());
+            std::snprintf(line, sizeof(line), pk.new_best ? "Fastest %s course so far" : "Fastest %s course %s", tier, best);
+            y = pen.centered(line, cx, y, 1.0f, pk.new_best ? kGold : kSoft);
+        }
+    } else if (pk.new_best) {
         if (pk.best_before > 0.0f) {
             format_best(best, sizeof(best), pk.run.course, pk.best_before);
             std::snprintf(line, sizeof(line), "New best, was %s", best);
@@ -186,7 +204,7 @@ void draw_parkour_hud(const SandboxApp& app, int win_w, int win_h) {
 
     char buf[96], best[32];
     float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 4.0f : 14.0f;
-    const float record = pk.current_best();
+    const float record = pk.run.course ? pk.course_best_before : pk.current_best(); // on a course: this very course
     if (pk.run.course) {
         format_time(buf, sizeof(buf), pk.time_sec);
         y = pen.centered(buf, cx, y, 2.2f, kInk);
@@ -318,6 +336,16 @@ void draw_parkour_menu(SandboxApp& app, int win_w, int win_h) {
                        : o.board() == kParkourBoardCustom       ? "Faster than half has its own bests."
                        : o.grapple == ParkourGrapple::Half      ? "Two uses, back in half the original time."
                                                                 : "Recharge Time 1 is the original.";
+    if (o.course) {
+        // The course that Play or Same course would start again, when it is known
+        const float here = paused || o.fixed_seed ? pk.course_time(o, o.fixed_seed ? o.seed_text : pk.seed_text) : 0.0f;
+        if (here > 0.0f) {
+            char mine[32];
+            format_time(mine, sizeof(mine), here);
+            ImGui::Text("This course: %s", mine);
+            ImGui::SameLine();
+        }
+    }
     ImGui::Text("Best%s: %s", o.board() == kParkourBoardCustom ? " (custom grapple)" : "", best);
     ImGui::SameLine();
     ImGui::TextDisabled("%s", changed ? "Changes count from the next run." : note);

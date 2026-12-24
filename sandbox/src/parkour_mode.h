@@ -29,6 +29,7 @@ const char* parkour_grapple_name(ParkourGrapple g);
 
 inline constexpr float kParkourGrappleHalf    = 0.5f;   // Recharge Time; 1 = the real game, 0 = no wait
 inline constexpr float kParkourCourseLength   = 600.0f; // m, about a minute
+inline constexpr size_t kParkourMaxCourseTimes = 100;
 inline constexpr float kParkourFallSec        = 0.45f;  // from losing to the result
 inline constexpr float kParkourResultGuardSec = 0.25f;  // a jump still being mashed must not skip the result
 
@@ -36,7 +37,7 @@ enum { kParkourBoardGrapple = 0, kParkourBoardCustom, kParkourBoardFree, kParkou
 
 // Set to true (or delete, with its two uses) once parkour-gen builds grapple targets. Until then the menu says so on
 // Grapple, and Grapple-free is the starting choice.
-inline constexpr bool kParkourGrappleSpotsReady = false;
+inline constexpr bool kParkourGrappleSpotsReady = true;
 
 struct ParkourOptions {
     int            difficulty       = PKG_EASY;
@@ -80,6 +81,18 @@ struct ParkourMode {
     // [difficulty][board]; metres and seconds, 0 = none
     float best_distance[PKG_DIFFICULTY_COUNT][kParkourBoardCount] = {};
     float best_time[PKG_DIFFICULTY_COUNT][kParkourBoardCount]     = {};
+    // A time only compares fairly on the same course, so each course played to its finish keeps its own.
+    // Newest last; the oldest goes when the list is full.
+    struct CourseTime {
+        PkgConfig course{};
+        int       board = 0;
+        float     sec   = 0.0f;
+    };
+    std::vector<CourseTime> course_times;
+    float course_time(const ParkourOptions& o, const std::string& seed) const; // 0 = none
+    bool  new_course_best    = false;
+    float course_best_before = 0.0f;
+
     std::string save_path; // empty = nothing is written
     bool        save_dirty = false; // written since the last persistent-storage sync
 
@@ -96,7 +109,7 @@ struct ParkourMode {
     bool has_result() const { return phase == ParkourPhase::Lost || phase == ParkourPhase::Finished; }
 
     // Builds the course and puts the player on the start.
-    bool start(PhysicsWorld& physics, bool new_seed, const PkgMoveLimits& limits, const PkgGrappleLimits& grapple, Vec3& out_feet, float& out_yaw);
+    bool start(PhysicsWorld& physics, bool new_seed, Vec3& out_feet, float& out_yaw);
     void clear(PhysicsWorld& physics);
     // After every physics tick. `moved` = the player has given input. Returns true when the phase changed.
     bool after_tick(PhysicsWorld& physics, float dt, Vec3 feet, float speed_mps, bool moved);
@@ -106,6 +119,9 @@ struct ParkourMode {
     float void_height(Vec3 feet) const;
     float finish_distance() const; // metres to the gate, 0 when endless
     float current_best() const;    // of the board this run counts for
+    const PkgCourse& course() const { return course_; }
+    // The course these options make: planned for the grapple the run will have
+    static PkgConfig config(const ParkourOptions& o, const std::string& seed);
 
     bool load(const std::string& path);
     void save();

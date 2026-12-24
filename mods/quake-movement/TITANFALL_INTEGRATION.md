@@ -123,7 +123,7 @@ wall runs, double jumps, slides and mantles keep working while attached.
 | Lets go below 250 u/s for | 1.5 s in the air, 1.2 s on a wall, 0.7 s on the ground | G |
 | Speed lost on letting go, never below | 300, 460 u/s | G |
 | Power: full, per use, refill, wait after a use | 100, 50, 3 /s, 3 s | G |
-| Two uses when full, one back about 20 s after the last | from the power values | inferred |
+| Two uses when full, one back about 20 s after the last (*Recharge Time* 1; the sandbox starts at 0, unlimited) | from the power values | inferred |
 | Blocked rope lets go after | 0.35 s | T (the game bends the rope around corners) |
 | Hook direction away from the wall that ends a wall run | cosine 0.15 | T |
 | Arriving at the hook ends a wall run | | T |
@@ -178,5 +178,6 @@ sliders they reset with the preset; the preset choice, *Camera Tilt* and *Slide 
 
 **Grapple** (under the preset in *Quake Move*, and in the Sandbox tab) switches the grapple off for Titanfall 2 and both Apex presets. It is on
 by default, saved, and nothing but the player changes it. While it is off, `F` switches to the FPV drone again, and L1 switches
-Force Original Aim. Under *Grapple (Titanfall 2)*, *Recharge Time* goes down to unlimited uses, and *Hold to Grapple* lets go with the button. The ring
-around the crosshair turns green in range, and the dots under it are the uses left.
+Force Original Aim. Under *Grapple (Titanfall 2)*, *Recharge Time* is 0 by default: unlimited uses. 1 is the real game's cooldown. *Hold to Grapple* lets go with the
+button. The ring around the crosshair turns green in range; with a cooldown, the dots under it are the uses left. Saves from when 1 was the default
+are moved to 0 once.

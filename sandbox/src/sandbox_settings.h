@@ -232,7 +232,7 @@ struct SandboxSettings {
 
     bool  grapple_enabled            = true;  // ini key grapple_switch; the older key grapple_enabled is only read
     bool  grapple_extra              = false; // Pathfinder grapple on movements that have none of their own
-    float pilot_grapple_recharge     = 1.0f;  // Titanfall 2 grapple recharge time scale, 0 = unlimited uses
+    float pilot_grapple_recharge     = 0.0f;  // Titanfall 2 grapple recharge time scale: 0 = unlimited uses, 1 = as in the game
     bool  pilot_grapple_hold         = false;
     int   grapple_preset             = static_cast<int>(GR_PRESET_APEX_PLAYGROUND);
     float grapple_max_length_m       = 21.6f;
@@ -241,7 +241,7 @@ struct SandboxSettings {
     bool  grapple_detach_lurch       = false;
     bool  grapple_visuals            = true;  // Aiming ring, range, look-angle arc (never the rope)
     bool  grapple_debug_vectors      = false;
-    float grapple_cooldown_scale     = 0.0f;
+    float grapple_cooldown_scale     = 0.0f;  // 0 = no cooldown, 1 = as in the game
     float grapple_pull_accel         = 34.0f;
     float grapple_steer_accel        = 20.0f;
     float grapple_break_angle_deg    = 90.0f;
