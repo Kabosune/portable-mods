@@ -36,6 +36,8 @@ typedef struct BotBody {
     float slope[3];
     int   grounded;
     int   on;       /* box index stood on, or run along; -1 in the air */
+    int   scraped;  /* came against an edge in the air, or landed with only part of the foot on */
+    int   bumped;   /* ran head-on into something, or pulled itself up over an edge */
 } BotBody;
 
 typedef struct BotInput { float yaw, strafe, let_go; int jump, crouch; float pitch; int hook, unhook; } BotInput;
@@ -136,6 +138,8 @@ static void bot_push_out(const BotWorld* w, BotBody* s) {
         const float below = neck < lo ? lo - neck : shin > hi ? hi - shin : 0.0f; /* < 0: above it */
         float nx = x - qx, ny = y - qy, nz = 0.0f, push;
         const float d = sqrtf(nx * nx + ny * ny + below * below);
+        const int edge = below != 0.0f ? nx != 0.0f || ny != 0.0f : nx != 0.0f && ny != 0.0f; /* level, or upright */
+        if (edge && !s->grounded && !s->q.wall_running && d < BOT_R + 0.08f) s->scraped = 1;
         if (d >= BOT_R || (below < 0.0f && hypotf(nx, ny) <= BOT_FOOT)) continue; /* standing is the floor's job */
         if (d > 1e-5f) {
             nx /= d; ny /= d; nz = -below / d; push = BOT_R - d;
@@ -182,6 +186,7 @@ static void bot_try_mantle(const BotWorld* w, BotBody* s, float yaw) {
         if (qt_begin(&s->qt, &p, path)) {
             s->q.wall_running = 0;
             s->gr.phase = GR_IDLE;
+            s->bumped = 1;
             return;
         }
     }
@@ -288,6 +293,7 @@ static void bot_tick(BotWorld* w, const qm_params_t* prm, const gr_params_t* gp,
         qm_params_t reeling;
         const qm_params_t* use = gp ? bot_grapple(w, prm, gp, s, in, &q, &reeling) : prm;
         const int was_running = s->q.wall_running, was_on = s->on;
+        const float was_fast = hypotf(s->q.vel[0], s->q.vel[1]);
         qm_step(use, &q, &s->q, &s->q);
         if (s->q.wall_running) {
             if (!was_running || w->wall_hit >= 0) s->on = w->wall_hit;
@@ -296,6 +302,7 @@ static void bot_tick(BotWorld* w, const qm_params_t* prm, const gr_params_t* gp,
             s->on = -1;
         }
         bot_push_out(w, s);
+        if (!s->grounded && !was_running && !s->q.wall_running && use == prm && hypotf(s->q.vel[0], s->q.vel[1]) < was_fast - 1.0f) s->bumped = 1;
         if (!s->grounded && !s->q.wall_running && !in.crouch) bot_try_mantle(w, s, in.yaw);
         if (s->qt.active) return;
     }
@@ -312,9 +319,13 @@ static void bot_tick(BotWorld* w, const qm_params_t* prm, const gr_params_t* gp,
         s->q.pos[2] = z;
         s->grounded = 1;
         s->on = i;
+        float top;
+        /* Landed past the edge, or rolling off it: the real ground lets go, or holds on, a little later than this one */
+        if (!bot_top_at(&w->b[i], s->q.pos[0], s->q.pos[1], &top) && (!held || w->b[i].c[2] + w->b[i].h[2] - z > 0.02f)) s->scraped = 1;
         for (int k = 0; k < 3; ++k) s->slope[k] = w->b[i].u[k];
         return;
     }
+    if (held) s->scraped = 1; /* walked off: a jump from here on hangs on when exactly the ground let go */
 }
 
 /* ---- playing ----------------------------------------------------------------------------------------------- */
@@ -342,6 +353,7 @@ typedef struct BotRun {
     BotBody   body;
     uint32_t  target;      /* id of the next route piece */
     int       only_jump;   /* newcomer: no slide, no double jump */
+    int       any_line;    /* searching: 0 = clean lines only, see bot_clean */
     int       hold_on;     /* never lets go of the hook early */
     int       look;        /* while pulled: 0 = level, 1 = down at the landing (pulls lower, as in the game), 2 = at the hook, 3 = 6 degrees down */
     int       no_hook;     /* looks for a way over grapple gaps without the hook */
@@ -448,6 +460,17 @@ static BotEnd bot_check(const BotRun* b, const BotBody* s, int from_box, int to_
     return s->on < 0 && s->q.pos[2] < low - 4.0f ? BOT_LOST : BOT_FLYING;
 }
 
+/* Nobody picks a line that clips the top or the near end of a wall, runs into it, lands on half a foot or saves a short jump by its
+   fingertips while a better one exists: a centimetre decides those */
+static int bot_clean(const BotRun* b, const BotBody* s, const PkgPiece* to) {
+    if (b->any_line) return 1;
+    if (to->kind == PKG_WALL && s->on >= 0) {
+        const BotBox* w = &b->world.b[s->on];
+        if ((s->q.pos[0] - w->c[0]) * w->f[0] + (s->q.pos[1] - w->c[1]) * w->f[1] < 0.6f - w->h[1]) return 0;
+    }
+    return !s->scraped && (!s->bumped || to->move == PKG_MOVE_MANTLE);
+}
+
 static BotEnd bot_fly(BotRun* b, BotBody* s, int from_box, int to_box, const BotPlan* plan, int air_tick, int stop_tick) {
     const PkgPiece *from = b->world.b[from_box].p, *to = b->world.b[to_box].p;
     BotEnd end = BOT_FLYING;
@@ -492,6 +515,7 @@ static int bot_search_grapple(BotRun* b, const BotBody* start, int from_box, int
     const PkgPiece *from = b->world.b[from_box].p, *to = b->world.b[to_box].p;
     float best_score = -100.0f;
     BotBody s = *start;
+    s.scraped = s.bumped = 0;
     BotPlan plan;
     memset(&plan, 0, sizeof(plan));
     int last = 0;
@@ -503,6 +527,7 @@ static int bot_search_grapple(BotRun* b, const BotBody* start, int from_box, int
     static BotBody at[20];
     int rows = 0, total = 0;
     s = *start;
+    s.scraped = s.bumped = 0;
     for (int t = 0; rows < 20 && t <= last + 2; ++t) {
         if (t >= first && (t - first) % 3 == 0) at[rows++] = s;
         bot_tick(&b->world, &b->prm, b->gp, &s, bot_drive(&s, from, to, &plan, 0.0f));
@@ -528,7 +553,7 @@ static int bot_search_grapple(BotRun* b, const BotBody* start, int from_box, int
                                 bot_tick(&b->world, &b->prm, b->gp, &f, bot_swing(b, &f, from, to, &late, air, 0.0f, 0.0f));
                                 end = bot_check(b, &f, from_box, to_box, to, air);
                             }
-                            good = end == BOT_REACHED;
+                            good = end == BOT_REACHED && bot_clean(b, &f, to);
                         }
                     }
                     if (good) {
@@ -556,7 +581,7 @@ static int bot_search_grapple(BotRun* b, const BotBody* start, int from_box, int
 }
 
 /* Tries every take-off and a grid of double jumps. Returns 1 and the most forgiving plan. */
-static int bot_search(BotRun* b, const BotBody* start, int from_box, int to_box, const BotPlan* skip, int skips, int any, BotPlan* best) {
+static int bot_search_lines(BotRun* b, const BotBody* start, int from_box, int to_box, const BotPlan* skip, int skips, int any, BotPlan* best) {
     const PkgPiece *from = b->world.b[from_box].p, *to = b->world.b[to_box].p;
     if (to->move == PKG_MOVE_GRAPPLE && !b->no_hook) return skips == 0 && bot_search_grapple(b, start, from_box, to_box, any, best);
     static unsigned char ok[BOT_JUMPS][BOT_DOUBLES];
@@ -587,10 +612,11 @@ static int bot_search(BotRun* b, const BotBody* start, int from_box, int to_box,
             memset(ok, 0, sizeof(ok));
             int rows = 0;
             s = *start;
+            s.scraped = s.bumped = 0;
             int tick = 0;
             for (int j = first; j <= last + 6 && rows < BOT_JUMPS; j += 2, ++rows) {
                 BotBody a;
-                if (plan.crouch == 2) { s = *start; tick = 0; } /* the slide starts relative to the jump */
+                if (plan.crouch == 2) { s = *start; s.scraped = s.bumped = tick = 0; } /* the slide starts relative to the jump */
                 for (; tick < j; ++tick) {
                     BotInput in = bot_drive(&s, from, to, &plan, 0.0f);
                     in.crouch = from->kind != PKG_WALL && bot_crouches(&plan, &s, tick, j);
@@ -598,6 +624,10 @@ static int bot_search(BotRun* b, const BotBody* start, int from_box, int to_box,
                 }
                 if (s.on >= 0 && s.on != from_box) break;
                 a = s;
+                /* On the last step before the edge the real ground may already be gone */
+                float z;
+                if (from->kind != PKG_WALL && s.grounded &&
+                    !bot_top_at(&b->world.b[from_box], s.q.pos[0] + 1.5f * BOT_DT * s.q.vel[0], s.q.pos[1] + 1.5f * BOT_DT * s.q.vel[1], &z)) a.scraped = 1;
                 BotInput in = bot_drive(&a, from, to, &plan, 0.0f);
                 in.jump = 1;
                 in.crouch = from->kind != PKG_WALL && bot_crouches(&plan, &a, j, j);
@@ -611,7 +641,8 @@ static int bot_search(BotRun* b, const BotBody* start, int from_box, int to_box,
                     BotBody f = a;
                     if (d == 0) {
                         if (any && rows % 2) continue;
-                        ok[rows][0] = end == BOT_REACHED || (end == BOT_FLYING && bot_fly(b, &f, from_box, to_box, &plan, air, 200) == BOT_REACHED);
+                        const BotEnd one = end == BOT_FLYING ? bot_fly(b, &f, from_box, to_box, &plan, air, 200) : end;
+                        ok[rows][0] = one == BOT_REACHED && bot_clean(b, &f, to);
                         continue;
                     }
                     if (end != BOT_FLYING) break;
@@ -622,7 +653,7 @@ static int bot_search(BotRun* b, const BotBody* start, int from_box, int to_box,
                     if (end != BOT_FLYING || a.q.wall_running) break;
                     if (any && (rows % 2 || d % 3)) continue;
                     f = a;
-                    ok[rows][d] = bot_fly(b, &f, from_box, to_box, &plan, air, 220) == BOT_REACHED;
+                    ok[rows][d] = bot_fly(b, &f, from_box, to_box, &plan, air, 220) == BOT_REACHED && bot_clean(b, &f, to);
                 }
             }
             if (any) {
@@ -664,6 +695,13 @@ static int bot_search(BotRun* b, const BotBody* start, int from_box, int to_box,
     }
     if (total > 0) best->works = total;
     return best_score > -100.0f;
+}
+
+static int bot_search(BotRun* b, const BotBody* start, int from_box, int to_box, const BotPlan* skip, int skips, int any, BotPlan* best) {
+    b->any_line = 0;
+    if (bot_search_lines(b, start, from_box, to_box, skip, skips, any, best)) return 1;
+    b->any_line = 1;
+    return bot_search_lines(b, start, from_box, to_box, skip, skips, any, best);
 }
 
 static float bot_rand(BotRun* b) { /* -1 .. 1 */
@@ -720,6 +758,33 @@ static void bot_start(BotRun* b, PkgCourse* course, const qm_params_t* prm, uint
     b->body.on = 0;
 }
 
+/* The most forgiving plan whose landing leads on: best to a clean line, else to any. after_box < 0: nothing comes after. */
+static int bot_choose(BotRun* b, const BotBody* start, int from_box, int to_box, int after_box, BotPlan* plan) {
+    const BotError none = { 0, 0 };
+    BotPlan tried[6], then, rough;
+    int have_rough = 0;
+    for (int tries = 0; tries < 6; ++tries) {
+        if (!bot_search(b, start, from_box, to_box, tried, tries, 0, &tried[tries])) {
+            if (tries == 0) return 0;
+            break;
+        }
+        *plan = tried[tries];
+        if (after_box < 0) return 1;
+        BotBody ghost = *start;
+        int t = 0;
+        if (bot_play(b, &ghost, from_box, to_box, plan, none, &t) != 1) continue;
+        b->any_line = 0;
+        if (bot_search_lines(b, &ghost, to_box, after_box, NULL, 0, 1, &then)) return 1;
+        b->any_line = 1;
+        if (!have_rough && bot_search_lines(b, &ghost, to_box, after_box, NULL, 0, 1, &then)) {
+            rough = *plan;
+            have_rough = 1;
+        }
+    }
+    *plan = have_rough ? rough : tried[0];
+    return 1;
+}
+
 typedef void (*BotStat)(void* ctx, const PkgPiece* from, const PkgPiece* to, const BotPlan* plan, const BotBody* before);
 
 /* Plays until `goal` metres, the finish (goal reached early) or a fall. Returns 1 on success. */
@@ -742,22 +807,8 @@ static int bot_run(BotRun* b, float goal, BotError err, BotStat stat, void* ctx)
         bot_load_world(b, next);
         const int from_box = bot_box_of(&b->world, here), to_box = bot_box_of(&b->world, next);
         const int after_box = after ? bot_box_of(&b->world, after) : -1;
-        BotPlan tried[6], plan;
-        int found = 0, tries = 0;
-        for (; tries < 6; ++tries) {
-            if (!bot_search(b, &b->body, from_box, to_box, tried, tries, 0, &plan)) break;
-            found = 1;
-            if (after_box < 0) break;
-            /* Look one move further, so a landing that leads nowhere is not chosen */
-            BotBody ghost = b->body;
-            BotPlan then;
-            int t = 0;
-            const BotError none = { 0, 0 };
-            if (bot_play(b, &ghost, from_box, to_box, &plan, none, &t) == 1 &&
-                bot_search(b, &ghost, to_box, after_box, NULL, 0, 1, &then)) break;
-            tried[tries] = plan;
-        }
-        if (found && tries > 0 && (tries == 6 || memcmp(&plan, &tried[tries - 1], sizeof(plan)) == 0)) plan = tried[0];
+        BotPlan plan;
+        const int found = bot_choose(b, &b->body, from_box, to_box, after_box, &plan);
         b->from = *from;
         b->to = *b->world.b[to_box].p;
         if (!found) {

@@ -231,15 +231,18 @@ float ParkourMode::current_best() const {
 }
 
 // A small file of its own: the settings file is shared by builds that drop keys they do not know.
-// Raise when the generator changes what a seed builds: bests start afresh, choices stay.
-static constexpr int kBoards = 3;
+// When the generator changes what a seed builds, raise kBoards and set it for the tiers that changed: only their bests
+// start afresh, and the menu choices always stay.
+static constexpr int kBoards = 4;
+static constexpr int kBoardsSince[PKG_DIFFICULTY_COUNT] = {3, 3, 4, 4};
 
 bool ParkourMode::load(const std::string& path) {
     save_path = path;
     std::ifstream in(path);
     if (!in) return false;
     std::string line;
-    bool current = false; // times and distances on another generation of courses do not compare
+    int boards = 0; // times and distances on another generation of courses do not compare
+    const auto current = [&](int tier) { return boards >= kBoardsSince[tier] && boards <= kBoards; };
     while (std::getline(in, line)) {
         const size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
@@ -249,8 +252,7 @@ bool ParkourMode::load(const std::string& path) {
         const float num = std::strtof(val.c_str(), nullptr);
         if (!std::isfinite(num)) continue;
         int d = 0, b = 0;
-        if (key == "boards")                { current = static_cast<int>(num) == kBoards; continue; }
-        if (!current && (key.starts_with("best_") || key == "course_time")) continue;
+        if (key == "boards")                { boards = static_cast<int>(num); continue; }
         if (key == "grapple_free")          options.grapple_free = num > 0.5f;
         else if (key == "difficulty")            options.difficulty = std::clamp(static_cast<int>(num), 0, PKG_DIFFICULTY_COUNT - 1);
         else if (key == "course")           options.course = num > 0.5f;
@@ -264,7 +266,7 @@ bool ParkourMode::load(const std::string& path) {
             int type = 0;
             if (std::sscanf(val.c_str(), "%llu %d %d %f %f %d %f", &seed, &d, &type, &t.course.length, &t.course.grapple.recharge_sec,
                             &t.board, &t.sec) != 7 || d < 0 || d >= PKG_DIFFICULTY_COUNT || type < 0 || type >= PKG_COURSE_TYPE_COUNT ||
-                !(t.sec > 0.0f) || course_times.size() >= kParkourMaxCourseTimes) continue;
+                !current(d) || !(t.sec > 0.0f) || course_times.size() >= kParkourMaxCourseTimes) continue;
             t.course.seed        = seed;
             t.course.difficulty  = static_cast<PkgDifficulty>(d);
             t.course.course_type = static_cast<PkgCourseType>(type);
@@ -274,9 +276,9 @@ bool ParkourMode::load(const std::string& path) {
             if (!known) course_times.push_back(t);
         }
         else if (std::sscanf(key.c_str(), "best_distance_%d_%d", &d, &b) == 2 && d >= 0 && d < PKG_DIFFICULTY_COUNT && b >= 0 && b < kParkourBoardCount)
-            best_distance[d][b] = std::max(best_distance[d][b], num);
+            { if (current(d)) best_distance[d][b] = std::max(best_distance[d][b], num); }
         else if (std::sscanf(key.c_str(), "best_time_%d_%d", &d, &b) == 2 && d >= 0 && d < PKG_DIFFICULTY_COUNT && b >= 0 && b < kParkourBoardCount)
-            { if (num > 0.0f && (best_time[d][b] <= 0.0f || num < best_time[d][b])) best_time[d][b] = num; }
+            { if (current(d) && num > 0.0f && (best_time[d][b] <= 0.0f || num < best_time[d][b])) best_time[d][b] = num; }
     }
     return true;
 }

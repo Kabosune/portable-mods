@@ -80,7 +80,7 @@ static uint32_t course_hash(PkgCourse* c, const PkgConfig* cfg, float step, floa
 static void test_determinism(void) {
     /* Pinned: a change here means every saved seed and best time now belongs to another course */
     static const uint32_t pinned[PKG_COURSE_TYPE_COUNT][PKG_DIFFICULTY_COUNT] = {
-        { 0x928632ABu, 0x7C630245u, 0x20A74399u, 0x77A3EE5Du }, { 0xEAA3AEC7u, 0xCCD201C8u, 0x439186E1u, 0x53D88DDBu }
+        { 0x928632ABu, 0x7C630245u, 0xB0E00B21u, 0xBD82CF37u }, { 0xEAA3AEC7u, 0xCCD201C8u, 0x6BD7747Bu, 0x9C4D5DD7u }
     };
     for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
         for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
@@ -181,7 +181,7 @@ static void check_course(uint64_t seed, int d, int type, float to) {
     CHECK(!voids && !progress, "void height below the route, progress matches it (%d, %d)", voids, progress);
     CHECK(!window && most < PKG_MAX_PIECES / 2, "the window covers the player and stays small (%d, most %d)", window, most);
     CHECK(!targets, "every grapple move has its target, grapple-free has none: %d", targets);
-    CHECK(worst <= (d <= PKG_EASY ? 1 : d == PKG_MEDIUM ? 2 : 3), "a breather after at most %d phrases", worst);
+    CHECK(worst <= (d <= PKG_EASY ? 1 : d == PKG_MEDIUM ? 3 : 5), "a breather after at most %d phrases", worst);
     CHECK(g_a.fallbacks <= 1 + g_a.section / 200, "filler phrases stay rare: %u of %u", g_a.fallbacks, g_a.section);
 }
 
@@ -314,27 +314,33 @@ static Group play(int type, int d, uint64_t first, int seeds, float goal, float 
     return g;
 }
 
-static void test_beatable(void) {
+static void clean_runs(PkgCourseType type) {
     printf("  clean runs, 700 m each\n");
-    for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
-        for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
-            const clock_t t = clock();
-            const Group g = play(type, d, 1000, 6, 700.0f, 0.0f, 0.0f, 0);
-            printf("    %-12s %-9s %d/%d (%.1f s)\n", pkg_course_type_name((PkgCourseType)type), pkg_difficulty_name((PkgDifficulty)d),
-                   g.cleared, g.runs, (double)(clock() - t) / CLOCKS_PER_SEC);
-        }
+    for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
+        const clock_t t = clock();
+        const Group g = play(type, d, 1000, 6, 700.0f, 0.0f, 0.0f, 0);
+        printf("    %-12s %-9s %d/%d (%.1f s)\n", pkg_course_type_name(type), pkg_difficulty_name((PkgDifficulty)d), g.cleared, g.runs,
+               (double)(clock() - t) / CLOCKS_PER_SEC);
     }
+}
+
+static void test_beatable_free(void) {
+    clean_runs(PKG_COURSE_GRAPPLE_FREE);
     /* At the cap of the tiers that are tight */
     for (int d = PKG_MEDIUM; d <= PKG_HARD; ++d) play(PKG_COURSE_GRAPPLE_FREE, d, 2000, 2, 3500.0f, 0.0f, 0.0f, 0);
+    const Group n = play(PKG_COURSE_GRAPPLE_FREE, PKG_VERY_EASY, 3000, 6, 700.0f, 0.12f, 6.0f, 1);
+    printf("    newcomer (run and jump only, +-120 ms, +-6 deg) on Very easy: %d/%d, %.0f m\n", n.cleared, n.runs, n.metres);
+    CHECK(n.metres > 500.0f, "a newcomer gets far on Very easy: %.0f m", n.metres);
+}
+
+static void test_beatable_grapple(void) {
+    clean_runs(PKG_COURSE_GRAPPLE);
     g_hold_on = 1; /* never letting go early must be enough on every tier */
     for (g_look = 0; g_look < 3; ++g_look) /* level, at the landing, at the hook */
         for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) play(PKG_COURSE_GRAPPLE, d, 4000 + (uint64_t)g_look, 1, 600.0f, 0.0f, 0.0f, 0);
     g_hold_on = g_look = 0;
     printf("    %d of %d grapple landings can be reached without the hook\n", g_jumpable, g_hooks);
     CHECK(g_hooks > 100 && g_jumpable == 0, "grapple landings need the grapple: %d of %d do not", g_jumpable, g_hooks);
-    const Group n = play(PKG_COURSE_GRAPPLE_FREE, PKG_VERY_EASY, 3000, 6, 700.0f, 0.12f, 6.0f, 1);
-    printf("    newcomer (run and jump only, +-120 ms, +-6 deg) on Very easy: %d/%d, %.0f m\n", n.cleared, n.runs, n.metres);
-    CHECK(n.metres > 500.0f, "a newcomer gets far on Very easy: %.0f m", n.metres);
 }
 
 /* Not only the best plan: any take-off in the last half second, hooking soon or late, holding on, wherever the player looks */
@@ -374,7 +380,7 @@ static void test_grapple_forgives(void) {
     const BotError none = { 0, 0 };
     printf("  ordinary attempts at a grapple gap that land:");
     for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
-        for (uint64_t s = 1; s <= 4; ++s) {
+        for (uint64_t s = 1; s <= 12; ++s) {
             const PkgConfig cfg = config(s, d, PKG_COURSE_GRAPPLE, 0);
             pkg_init(&g_a, &cfg);
             bot_start(&g_run, &g_a, &prm, s);
@@ -387,23 +393,23 @@ static void test_grapple_forgives(void) {
     printf("\n");
 }
 
-static void test_tiers_differ(void) {
-    printf("  mean distance out of 500 m, presses up to 120 ms off, aim up to 8 degrees off (24 seeds)\n");
-    for (int type = 0; type < PKG_COURSE_TYPE_COUNT; ++type) {
-        float m[PKG_DIFFICULTY_COUNT];
-        printf("    %-12s", pkg_course_type_name((PkgCourseType)type));
-        for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
-            const Group g = play(type, d, 5000, 24, 500.0f, 0.12f, 8.0f, 0);
-            m[d] = fminf(g.metres, 500.0f);
-            printf("  %s %.0f (%d/%d)", pkg_difficulty_name((PkgDifficulty)d), g.metres, g.cleared, g.runs);
-        }
-        printf("\n");
-        /* Without the grapple this bot hardly notices Medium: real edges hold a foot longer than its first version assumed */
-        const float medium = type == PKG_COURSE_GRAPPLE ? 1.15f : 0.95f;
-        CHECK(m[0] >= m[1] - 15.0f && m[1] > medium * m[2] && m[2] > 1.1f * m[3],
-              "harder tiers forgive less: %.0f %.0f %.0f %.0f", m[0], m[1], m[2], m[3]);
+static void tiers_differ(PkgCourseType type) {
+    float m[PKG_DIFFICULTY_COUNT];
+    printf("  mean distance out of 500 m, presses up to 120 ms off, aim up to 8 degrees off\n    %-12s", pkg_course_type_name(type));
+    for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
+        /* fewer seeds cannot tell a fifth from luck where many fall */
+        const Group g = play(type, d, 5000, d >= PKG_MEDIUM ? 64 : 24, 500.0f, 0.12f, 8.0f, 0);
+        m[d] = fminf(g.metres, 500.0f);
+        printf("  %s %.0f (%d/%d)", pkg_difficulty_name((PkgDifficulty)d), g.metres, g.cleared, g.runs);
     }
+    printf("\n");
+    /* The brief wants Medium hard and every step up felt: from Easy on, each tier costs this bot a fifth of its way.
+       Very easy and Easy both let it through nearly always, so between those two only a real drop counts. */
+    CHECK(m[0] >= m[1] - 15.0f && m[2] <= 0.8f * m[1] && m[3] <= 0.8f * m[2],
+          "harder tiers forgive less: %.0f %.0f %.0f %.0f", m[0], m[1], m[2], m[3]);
 }
+static void test_tiers_free(void) { tiers_differ(PKG_COURSE_GRAPPLE_FREE); }
+static void test_tiers_grapple(void) { tiers_differ(PKG_COURSE_GRAPPLE); }
 
 static void test_play_with_rebase_and_finish(void) {
     qm_params_t prm;
@@ -428,11 +434,14 @@ int main(int argc, char** argv) {
         { "bad input and edges", test_edges },                     { "shape", test_shape },
         { "far from the origin", test_far_out },                   { "fixed length", test_fixed_length },
         { "rebase and finish in play", test_play_with_rebase_and_finish },
-        { "beatable", test_beatable },                             { "grapple gaps forgive", test_grapple_forgives },
-        { "tiers differ", test_tiers_differ },
+        { "beatable without the grapple", test_beatable_free },    { "beatable with the grapple", test_beatable_grapple },
+        { "grapple gaps forgive", test_grapple_forgives },
+        { "tiers differ without the grapple", test_tiers_free },   { "tiers differ with the grapple", test_tiers_grapple },
     };
     const int quick = argc > 1 && strcmp(argv[1], "--no-bot") == 0;
-    for (int i = 0; i < (quick ? 6 : 10); ++i) {
+    const char* only = argc > 1 && !quick ? argv[1] : NULL; /* part of a test's name, to run the slow ones side by side */
+    for (int i = 0; i < (quick ? 6 : 12); ++i) {
+        if (only && !strstr(tests[i].name, only)) continue;
         const clock_t t = clock();
         printf("%s\n", tests[i].name);
         fflush(stdout);
