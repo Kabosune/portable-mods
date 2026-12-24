@@ -100,7 +100,8 @@ typedef struct PkgGrappleLimits {
     float pull_gravity;      /* share of gravity left while pulled */
     float arrive_boost;      /* upward speed given on reaching the hook */
     int   uses;              /* uses when full */
-    float recharge_sec;      /* for one use; 0 = unlimited */
+    float recharge_sec;      /* refill time of one use (gr_params: power_cost / power_regen * cooldown_scale); 0 = unlimited */
+    float recharge_delay;    /* refilling pauses this long after each use (gr_params: power_regen_delay_sec) */
 } PkgGrappleLimits;
 
 typedef struct PkgConfig {
@@ -157,15 +158,16 @@ typedef struct PkgCourse {
     int       recent[3];
     int       tension;       /* hard phrases since the last breather */
     double    slide_clock;   /* planned seconds since the last slide boost */
-    double    clock;         /* planned seconds since the start, for a slow player */
-    double    grapple_free_at; /* clock from which the next grapple may be needed */
+    double    charge;        /* grapple uses a fast player has left here */
+    double    refill_wait;
+    double    since_grapple;
     uint32_t  fallbacks;     /* phrases replaced by a plain hop because nothing else fitted; stays near 0 */
     int       done;
 } PkgCourse;
 
 /* Titanfall 2 preset numbers, with the sandbox's player size. */
 PkgMoveLimits pkg_titanfall2_limits(void);
-PkgGrappleLimits pkg_titanfall2_grapple(void); /* two uses, 10 s each: half the game's cooldown */
+PkgGrappleLimits pkg_titanfall2_grapple(void); /* two uses at half the game's cooldown: 8.3 s each after a 3 s pause */
 /* The recharge time the layout is planned for. Anything faster than the default, unlimited included, gives the default
  * spacing. Use this value, not the raw setting, to tell grapple courses (and their best times) apart. */
 float         pkg_layout_recharge(const PkgConfig* config);
