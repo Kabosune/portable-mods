@@ -1,0 +1,17 @@
+web-shooters-0.1.1/ holds unmodified files of Web Shooters 0.1.1, used by the tests only. Never part of a build of the module.
+
+Repository: https://github.com/Kabosune/oot-remake-modding, folder mods/web-shooters/src
+Commit:     81885133b8abc252167b4d24b04c0bef093a9b8e (merge of pull request #29, "Web Shooters 0.1.1: swinging for Link")
+            swing.c was last changed in 216a0d39afb6d296c51651ea788e70f43eadb6b7
+Licence:    GPL-3.0-only, the same text as ../LICENSE
+
+Git blob of each file (compare with `git ls-tree HEAD mods/web-swing/fixtures/web-shooters-0.1.1/`):
+  2a975eb561084a139378c9031aa6477446abaae3  swing.c   the swing core
+  a1fbc7c4619a0ad8122255bd6b05aada99eb4f6f  web.h     its interface
+  3042f2bd9927505282bc57ac26fae52e5ca15a6e  wmath.h   its maths
+  fe4392b9f55766c2eaf7223b7d1c9f6276f207e9  clips.h   names and lengths of animation clips; swing.c does not compile without them
+
+It is a port of GTA-6-Webshooters by dreddsy (https://github.com/dreddsy/GTA-6-Webshooters, commit
+59bf974eae3ba79d773db172b80ae48ead9f6e52, GPL-3.0).
+
+original_host.c / .h are new: the stub host that compiles and runs swing.c on a PC.
