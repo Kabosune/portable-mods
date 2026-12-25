@@ -5,6 +5,7 @@
 #include "gl_loader.h"
 #include "sandbox_app.h"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -82,8 +83,8 @@ void test_player_height(SandboxApp& a) {
     const PlayerBody def = a.physics.player_body();
     CHECK_F(near(def.height, 1.60f) && near(def.eye, 1.50f) && near(a.smoothed_eye_h, 1.50f) && def.crouch < 1.0f && def.crouch_eye < def.crouch,
             "default body %.2f m, eyes %.2f, crouched %.2f / %.2f", def.height, def.eye, def.crouch, def.crouch_eye);
-    const PlayerBody low = PlayerBody::of_height(0.2f), high = PlayerBody::of_height(9.0f);
-    CHECK(near(low.height, 1.4f) && near(high.height, 2.0f) && near(PlayerBody::of_height(NAN).height, 1.6f), "height stays in range");
+    const PlayerBody low = PlayerBody::of_height(0.5f), high = PlayerBody::of_height(9.0f);
+    CHECK(near(PlayerBody::of_height(-1.0f).height, 0.0f) && near(high.height, 4.0f) && near(PlayerBody::of_height(NAN).height, 1.6f), "height stays in range");
     CHECK(near(low.crouch / low.height, high.crouch / high.height) && near(low.eye / low.height, high.eye / high.height), "crouch and eyes keep their proportion");
 
     SandboxSettings s{};
@@ -150,6 +151,134 @@ void test_player_height(SandboxApp& a) {
     a.toggle_rope_mode();
     CHECK(near(pogo, 1.8f) && near(rope, 1.8f) && near(back_fps, 1.5f) && near(a.player_char.eye_height, 1.5f), "Pogo and Rope Swing keep their own body");
     a.teleport(TeleportId::HubSpawn);
+}
+
+// Random play from every start point at the current height; counts what went wrong.
+struct Romp { int bad = 0, falls = 0; float path = 0.0f, top = 0.0f; };
+Romp romp(SandboxApp& a, float sec, bool change_height = false) {
+    Romp r{};
+    unsigned seed = 11;
+    const auto pick = [&](unsigned n) { seed = seed * 1664525u + 1013904223u; return (seed >> 16) % n; };
+    for (const TeleportId t : {TeleportId::HubSpawn, TeleportId::MovementWing, TeleportId::ApexPlayground, TeleportId::PilotCourse, TeleportId::PilotYard}) {
+        a.teleport(t);
+        InputFrame in{};
+        for (int i = 0; i < static_cast<int>(sec * 60.0f); ++i) {
+            if (i % 20 == 0) {
+                if (change_height && pick(2)) a.player_height_m = std::array{0.0f, 4.0f, 0.02f, 1.6f}[pick(4)];
+                in = drive(pick(4) ? 1.0f : -1.0f, static_cast<float>(pick(3)) - 1.0f, pick(3) == 0, pick(4) == 0);
+                in.sprint_held = true;
+                a.cam_yaw_rad += static_cast<float>(pick(100)) * 0.02f - 1.0f;
+            } else {
+                in.jump_pressed = false;
+            }
+            const Vec3 was = a.player_char.feet_pos;
+            a.step_frame(in, 1.0f / 60.0f);
+            const Vec3 p = a.player_char.feet_pos, v = a.player_char.velocity, e = a.eye_position();
+            const bool finite = std::isfinite(p.x + p.y + p.z + v.x + v.y + v.z + e.z + a.qm_state.vel[0] + a.qm_state.vel[2]);
+            const float moved = length(p - was);
+            const bool reset = moved > 3.0f;
+            r.falls += reset;
+            if (!reset) r.path += moved;
+            r.top = std::max(r.top, length(v));
+            r.bad += !finite || length(v) > 80.0f || std::fabs(p.x) > 400.0f || std::fabs(p.y) > 600.0f || e.z < p.z;
+            if (!finite) return r;
+        }
+    }
+    return r;
+}
+
+void test_extreme_heights(SandboxApp& a) {
+    const PlayerBody zero = PlayerBody::of_height(0.0f), normal = PlayerBody::of_height(1.4f), giant = PlayerBody::of_height(4.0f);
+    CHECK_F(zero.height == 0.0f && zero.eye == PlayerBody::kMinEye && zero.crouch_eye == PlayerBody::kMinEye && zero.radius < 0.01f && zero.radius > 0.0f && normal.radius == 0.35f && giant.radius == 0.35f,
+            "0 m is tiny in width too (radius %.4f m); from 1.4 m up the width is the usual one", zero.radius);
+
+    int usual_falls = 0; // the random route runs off the map edge at any height
+    for (const float h : {1.6f, 0.0f, 0.02f, 4.0f}) {
+        a.teleport(TeleportId::HubSpawn);
+        a.player_height_m = h;
+        run(a, drive(0.0f), 1.0f);
+        const bool applied = a.physics.player_body().height == h && a.player_char.on_ground && std::fabs(a.eye_position().z - a.player_char.feet_pos.z - std::max(0.02f, h * 0.9375f)) < 0.01f;
+        const Vec3 at = a.eye_position();
+        const float eye = a.physics.raycast_world(at, {0.0f, 0.0f, -1.0f}, 9.0f).distance;
+        const Romp r = romp(a, 5.0f);
+        if (h == 1.6f) usual_falls = r.falls;
+        CHECK_F(applied && r.bad == 0 && r.falls <= usual_falls && r.path > 80.0f, "%.2f m: eyes %.2f m above the floor, random play stays sound (%.0f m travelled, %d bad, %d falls)",
+                h, eye, r.path, r.bad, r.falls);
+        SandboxSettings s{};
+        CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), s) && s.player_height_m == h, "and is saved exactly");
+        a.player_height_m = 1.6f;
+        a.apply_settings(s);
+        a.step_frame(drive(0.0f), 1.0f / 60.0f);
+        CHECK(a.player_height_m == h, "and loads again");
+    }
+    const Romp mix = romp(a, 8.0f, true);
+    CHECK_F(mix.bad == 0 && mix.falls == 0, "jumping between the extremes in play stays sound (%d bad, %d falls)", mix.bad, mix.falls);
+    SandboxSettings broken{};
+    CHECK(deserialize_sandbox_settings_ini("player_height_m=nan\n", broken) && broken.player_height_m == 1.6f &&
+          deserialize_sandbox_settings_ini("player_height_m=1e9\n", broken) && broken.player_height_m == 4.0f, "a damaged save still gives a usable height");
+
+    // Tiny in the corner of a room, then normal and giant again without walking away first; a low roof still waits
+    PhysicsWorld w;
+    MeshData room;
+    room.add_box({0, 0, -0.5f}, {5, 5, 0.5f}, {1, 1, 1}, 1.0f);
+    room.add_box({3, 0, 3}, {1, 5, 3}, {1, 1, 1}, 1.0f);
+    room.add_box({0, 3, 3}, {5, 1, 3}, {1, 1, 1}, 1.0f);
+    room.add_box({-3, -3, 2.5f}, {1, 1, 0.5f}, {1, 1, 1}, 1.0f); // underside at 2 m
+    w.set_player_body(zero);
+    w.init(room, {1.97f, 1.97f, 0.02f});
+    const bool grew = w.set_player_body(PlayerBody::of_height(1.6f)) && w.set_player_body(giant);
+    const Vec3 p = w.query_character_state().feet_pos;
+    CHECK_F(grew && p.x < 1.7f && p.y < 1.7f && p.x > 0.5f && p.y > 0.5f, "growing in a corner steps aside (%.2f, %.2f)", p.x, p.y);
+    w.set_player_body(zero);
+    w.teleport_player({-3.0f, -3.0f, 0.02f});
+    const bool waits = w.set_player_body(PlayerBody::of_height(1.6f)) && !w.set_player_body(giant) && w.player_body().height == 1.6f;
+    w.teleport_player({0.0f, 0.0f, 0.02f});
+    CHECK(waits && w.set_player_body(giant), "4 m waits under a low roof");
+
+    // The camera stays clear of the floor and of a wall the tiny player leans on (the near plane is 8 mm there)
+    a.player_height_m = 0.0f;
+    a.enter_pilot_course(true);
+    place(a, {a.gym.pilot_course.yard_x + 1.5f, 125.0f, 0.02f}, -kPi * 0.5f);
+    run(a, drive(1.0f), 1.0f);
+    const float wall = a.physics.raycast_world(a.eye_position(), {1.0f, 0.0f, 0.0f}, 5.0f).distance;
+    const float ground = a.physics.raycast_world(a.eye_position(), {0.0f, 0.0f, -1.0f}, 5.0f).distance;
+    CHECK_F(wall > 0.018f && wall < 0.05f && ground > 0.018f && ground < 0.05f, "0 m: the eye is %.3f m from a wall it leans on and %.3f m above the floor", wall, ground);
+
+    // For the notes: what changes at the extremes
+    for (const float h : {0.0f, 1.6f, 4.0f}) {
+        a.player_height_m = h;
+        a.teleport(TeleportId::PilotYard);
+        int runs = 0, mantles = 0, spawns = 0;
+        for (int t = 0; t < static_cast<int>(TeleportId::Count); ++t) {
+            a.teleport(static_cast<TeleportId>(t));
+            run(a, drive(0.0f), 0.3f);
+            const Vec3 at = a.player_char.feet_pos;
+            run(a, drive(1.0f), 0.5f);
+            spawns += a.physics.player_body().height == h && length(a.player_char.feet_pos - at) > 0.5f;
+        }
+        unsigned seed = 3;
+        for (const TeleportId t : {TeleportId::PilotCourse, TeleportId::PilotYard, TeleportId::ApexPlayground}) {
+            a.teleport(t);
+            bool was_run = false, was_mantle = false;
+            for (int i = 0; i < 3600; ++i) {
+                seed = seed * 1664525u + 1013904223u;
+                if (i % 60 == 0) a.cam_yaw_rad += static_cast<float>(seed >> 16 & 255) / 255.0f - 0.5f;
+                InputFrame in = drive(1.0f, 0.0f, i % 40 == 0);
+                in.sprint_held = true;
+                a.step_frame(in, 1.0f / 60.0f);
+                const bool wr = a.qm_state.wall_running != 0, mt = a.apex_traversal.is_active();
+                runs += wr && !was_run;
+                mantles += mt && !was_mantle;
+                was_run = wr;
+                was_mantle = mt;
+            }
+        }
+        std::printf("       %.1f m: %d of %d start points playable, %d wall runs, %d mantles in three minutes of blind running\n", h, spawns, static_cast<int>(TeleportId::Count), runs, mantles);
+    }
+    a.player_height_m = PlayerBody::kDefaultHeight;
+    a.teleport(TeleportId::HubSpawn);
+    run(a, drive(0.0f), 0.3f);
+    CHECK(a.physics.player_body().height == 1.6f && a.player_char.on_ground && std::fabs(a.eye_position().z - 1.52f) < 0.03f, "back to 1.6 m");
 }
 
 // Must run first: it looks at the app exactly as a new player gets it.
@@ -1307,6 +1436,7 @@ int main(int argc, char** argv) {
         test_course(app, verbose);
     }
     test_map_edges(app);
+    test_extreme_heights(app);
     test_controller_lurch(app);
     test_slide_boost_setting(app);
     test_movement_sounds(app);

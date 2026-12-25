@@ -163,7 +163,9 @@ void SandboxApp::shutdown() {
 void SandboxApp::sync_player_body() {
     const bool own_character = pogo.active || rope.active;
     physics.set_player_body(own_character ? PlayerBody{} : PlayerBody::of_height(player_height_m));
-    duel.player_scale = physics.player_body().height / PlayerBody{}.height;
+    const PlayerBody& body = physics.player_body();
+    duel.player_scale = std::max(body.height, PlayerBody::kMinSolid) / PlayerBody{}.height;
+    duel.player_width = body.radius / PlayerBody{}.radius;
 }
 
 void SandboxApp::set_movement_muted(bool muted) {
@@ -3717,7 +3719,10 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         };
         const CameraBasis basis = view_basis();
         view = mat4_view_from_basis(eye, basis.right, basis.up, basis.forward);
-        proj = mat4_perspective(current_world_fovy, aspect, 0.08f, 450.0f);
+        // A tiny player's eye is closer to the floor and walls than the usual near plane
+        const PlayerBody& body = physics.player_body();
+        const float near_z = std::clamp(std::min(0.4f * body.crouch_eye, 0.4f * (body.radius + 0.02f)), 0.005f, 0.08f);
+        proj = mat4_perspective(current_world_fovy, aspect, near_z, 450.0f);
 
         std::vector<RenderBox> fps_boxes = range_boxes;
         build_grapple_visuals(eye, basis, fps_boxes, grapple_beams);

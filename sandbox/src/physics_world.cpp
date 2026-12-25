@@ -126,16 +126,18 @@ PlayerBody PlayerBody::of_height(float meters) {
     b.height     = std::isfinite(meters) ? std::clamp(meters, kMinHeight, kMaxHeight) : kDefaultHeight;
     b.crouch     = b.height * base.crouch / base.height;
     b.eye        = b.height * 0.9375f; // 1.50 m at 1.60 m
-    b.crouch_eye = b.crouch - (b.height - b.eye);
+    b.crouch_eye = std::max(kMinEye, b.crouch - (b.height - b.eye));
+    b.eye        = std::max(kMinEye, b.eye);
+    b.radius     = std::min(base.radius, std::max(b.height, kMinSolid) * 0.25f);
     return b;
 }
 
 // Upright capsule whose local origin is at the player's feet (y = 0)
-static JPH::RefConst<JPH::Shape> make_capsule(float height) {
-    const float r = PhysicsWorld::kPlayerRadius;
+static JPH::RefConst<JPH::Shape> make_capsule(float height, float r) {
+    height = std::max(height, 2.2f * r);
     return JPH::RotatedTranslatedShapeSettings(
         JPH::Vec3(0.0f, height * 0.5f, 0.0f), JPH::Quat::sIdentity(),
-        new JPH::CapsuleShape(std::max(0.05f, (height - 2.0f * r) * 0.5f), r)).Create().Get();
+        new JPH::CapsuleShape((height - 2.0f * r) * 0.5f, r)).Create().Get();
 }
 
 bool PhysicsWorld::init(const MeshData& gym_mesh, Vec3 spawn_feet_pos) {
@@ -188,8 +190,8 @@ bool PhysicsWorld::init(const MeshData& gym_mesh, Vec3 spawn_feet_pos) {
     impl_->gym_body_id = body_if.CreateAndAddBody(gym_body_settings, JPH::EActivation::DontActivate);
     impl_->physics_system->OptimizeBroadPhase();
 
-    impl_->stand_shape  = make_capsule(body_.height);
-    impl_->crouch_shape = make_capsule(body_.crouch);
+    impl_->stand_shape  = make_capsule(body_.height, body_.radius);
+    impl_->crouch_shape = make_capsule(body_.crouch, body_.radius);
 
     JPH::CharacterVirtualSettings char_settings{};
     char_settings.mMaxSlopeAngle     = 48.0f * kDegToRad; // Supports 20/25/30/35 deg surf ramps cleanly
@@ -244,16 +246,32 @@ bool PhysicsWorld::set_player_body(const PlayerBody& body) {
         return true;
     }
     if (impl_->initialized) {
-        const JPH::RefConst<JPH::Shape> stand  = make_capsule(body.height);
-        const JPH::RefConst<JPH::Shape> crouch = make_capsule(body.crouch);
+        const JPH::RefConst<JPH::Shape> stand  = make_capsule(body.height, body.radius);
+        const JPH::RefConst<JPH::Shape> crouch = make_capsule(body.crouch, body.radius);
         JPH::DefaultBroadPhaseLayerFilter bp_filter(impl_->obj_vs_bp_filter, Layers::MOVING);
         JPH::DefaultObjectLayerFilter     obj_filter(impl_->obj_pair_filter, Layers::MOVING);
         JPH::BodyFilter                   body_filter;
         JPH::ShapeFilter                  shape_filter;
-        if (!impl_->character->SetShape(impl_->is_crouching ? crouch : stand, 0.05f, bp_filter, obj_filter, body_filter,
-                                        shape_filter, *impl_->temp_alloc)) {
-            return false;
+        const auto fits = [&] {
+            return impl_->character->SetShape(impl_->is_crouching ? crouch : stand, 0.05f, bp_filter, obj_filter, body_filter,
+                                              shape_filter, *impl_->temp_alloc);
+        };
+        bool ok = fits();
+        if (!ok && body.radius > body_.radius) {
+            // Growing wider beside a wall: step aside to where there is room, if nothing is in the way
+            const JPH::RVec3 at = impl_->character->GetPosition();
+            const Vec3 from = from_jph_r(at) + Vec3{0.0f, 0.0f, 0.5f * std::max(body_.height, PlayerBody::kMinSolid)};
+            const float aside = 1.5f * (body.radius - body_.radius);
+            for (int i = 0; i < 8 && !ok; ++i) {
+                const float a = static_cast<float>(i) * 0.785398f;
+                const Vec3 dir{std::cos(a), std::sin(a), 0.0f};
+                if (raycast_world(from, dir, aside).hit) continue;
+                impl_->character->SetPosition(at + to_jph(dir * aside));
+                ok = fits();
+            }
+            if (!ok) impl_->character->SetPosition(at);
         }
+        if (!ok) return false;
         impl_->stand_shape  = stand;
         impl_->crouch_shape = crouch;
     }
@@ -726,7 +744,7 @@ bool PhysicsWorld::probe_wall(Vec3 player_feet_pos, Vec3 probe_dir, float max_di
 
     // Probe from torso height so walls at chest level trigger wall-bounce cleanly
     const Vec3 origin = {player_feet_pos.x, player_feet_pos.y, player_feet_pos.z + 0.95f};
-    const RaycastHit rh = raycast_world(origin, dir, max_dist + kPlayerRadius);
+    const RaycastHit rh = raycast_world(origin, dir, max_dist + body_.radius);
     if (!rh.hit) return false;
 
     // Reject floors and ceilings; require a mostly vertical wall surface
@@ -736,7 +754,7 @@ bool PhysicsWorld::probe_wall(Vec3 player_feet_pos, Vec3 probe_dir, float max_di
     out_hit->normal[0] = rh.normal.x;
     out_hit->normal[1] = rh.normal.y;
     out_hit->normal[2] = rh.normal.z;
-    out_hit->distance_m = std::max(0.0f, rh.distance - kPlayerRadius);
+    out_hit->distance_m = std::max(0.0f, rh.distance - body_.radius);
     return true;
 }
 
