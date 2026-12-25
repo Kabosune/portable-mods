@@ -949,6 +949,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gun_audio_volume         = weapon_audio.volume();
     s.gun_audio_muted          = weapon_audio.muted();
     s.hit_confirm_sound        = weapon_audio.hit_confirm_enabled();
+    s.slide_boost_classic      = slide_boost_classic;
     s.player_height_m          = player_height_m;
     s.movement_volume          = movement.audio.volume();
     s.movement_muted           = movement.audio.muted();
@@ -1173,6 +1174,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     weapon_audio.set_volume(s.gun_audio_volume);
     weapon_audio.set_muted(s.gun_audio_muted);
     weapon_audio.set_hit_confirm_enabled(s.hit_confirm_sound);
+    slide_boost_classic = s.slide_boost_classic;
     player_height_m = PlayerBody::of_height(s.player_height_m).height;
     movement.audio.set_volume(s.movement_volume);
     set_movement_muted(s.movement_muted);
@@ -1761,6 +1763,7 @@ void SandboxApp::step_movement_sounds(float dt_sec, bool audible) {
         m.wall_run_started = q.wall_run_started != 0;
         m.wall_running     = q.wall_running != 0;
         m.sliding          = q.sliding != 0;
+        m.slide_boosted    = q.slide_started != 0 && q.slide_boost_given > 0.0f;
         // The wall is opposite its normal; camera right is (cos, sin) of the yaw
         if (q.wall_running) m.wall_pan = -(q.wall_normal[0] * std::cos(cam_yaw_rad) + q.wall_normal[1] * std::sin(cam_yaw_rad));
     }
@@ -1785,6 +1788,7 @@ void SandboxApp::step_movement_sounds(float dt_sec, bool audible) {
 
 void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec) {
     qm_stepped_ = false;
+    qm_params.slide_no_cooldown = slide_boost_classic ? 0 : 1; // The player's choice, whatever preset is loaded
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     const bool sprint_held = in.sprint_held ||
         (input.bindings.auto_sprint_apex && (apex_preset_active() || pilot_preset_active()) &&

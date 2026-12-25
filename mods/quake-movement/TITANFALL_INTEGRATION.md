@@ -71,6 +71,8 @@ included in this repo; the behaviour is reimplemented.
 | Mantle: extra squareness needed during a wall run, push angle | 5°, 66° | T |
 | Mantle: climb speed, pull time | 5 m/s, 0.25 s | T |
 
+**Slide boost without a cooldown (host option):** the presets keep the 2 s cooldown. `slide_no_cooldown = 1` lets every fresh slide boost instead: a new crouch press or a real landing, never a held crouch or a bump. A boost taken inside the 2 s may not lift the speed past one boost on top of a sprint, or past the boost cap if that is lower. The sandbox switches this on by default (**Slide Boost** in the `Quake Move` tab).
+
 ## How it behaves
 
 **Attach.** In the air, not crouched, moving or pushing into a wall within reach that is upright (within about 20°) and

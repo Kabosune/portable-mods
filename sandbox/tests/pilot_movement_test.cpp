@@ -69,6 +69,7 @@ void write_file(const std::string& path, const std::string& text) {
 bool pilot_defaults_on(const SandboxApp& a) {
     qm_params_t want{};
     qm_preset_defaults(QM_PRESET_TITANFALL2, &want);
+    want.slide_no_cooldown = a.qm_params.slide_no_cooldown; // the player's choice, not the preset's
     return a.pilot_preset_active() && std::memcmp(&a.qm_params, &want, sizeof(want)) == 0 && a.qm_params.wall_run_enabled &&
            a.show_apex_hud && a.active_traversal_cfg().enabled && a.active_traversal_cfg().airborne_only &&
            a.pilot_camera_tilt == 1.0f && a.input.bindings.auto_sprint_apex && a.grapple_active() &&
@@ -1146,6 +1147,46 @@ void test_map_edges(SandboxApp& a) {
     a.teleport(TeleportId::HubSpawn);
 }
 
+// Slide, stand up and slide again right away. Returns the boosts and the slide sounds.
+struct SlideTwice { int boosts = 0, sounds = 0; };
+SlideTwice slide_twice(SandboxApp& a) {
+    a.reset_player();
+    place(a, {a.gym.pilot_course.yard_x, 116.0f, 0.02f}, 0.0f);
+    InputFrame sprint = drive(1.0f);
+    sprint.sprint_held = true;
+    run(a, sprint, 0.8f);
+    SlideTwice r{};
+    const int before = a.movement.audio.play_count(MoveSound::SlideStart);
+    for (int n = 0; n < 2; ++n) {
+        for (int i = 0; i < 24; ++i) {
+            a.step_frame(drive(1.0f, 0.0f, false, true), 1.0f / 120.0f);
+            r.boosts += a.qm_state.slide_started && a.qm_state.slide_boost_given > 0.2f;
+        }
+        for (int i = 0; i < 120 && a.qm_state.sliding; ++i) a.step_frame(sprint, 1.0f / 120.0f);
+        run(a, sprint, 0.1f);
+    }
+    r.sounds = a.movement.audio.play_count(MoveSound::SlideStart) - before;
+    return r;
+}
+
+void test_slide_boost_setting(SandboxApp& a) {
+    CHECK(!a.slide_boost_classic, "slide boosts have no cooldown by default");
+    for (const qm_preset_id_t p : {QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS}) {
+        a.set_qm_preset(p);
+        a.slide_boost_classic = false;
+        const SlideTwice free = slide_twice(a);
+        a.slide_boost_classic = true;
+        const SlideTwice classic = slide_twice(a);
+        CHECK_F(free.boosts == 2 && free.sounds == 2 && classic.boosts == 1, "%s: %d boosts and %d sounds without cooldown, %d in Classic",
+                qm_preset_name(p), free.boosts, free.sounds, classic.boosts);
+    }
+    SandboxSettings s{}, old{};
+    CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), s) && s.slide_boost_classic, "Classic is saved");
+    CHECK(deserialize_sandbox_settings_ini("gun_audio_volume=0.5\n", old) && !old.slide_boost_classic, "an old save gets no cooldown");
+    a.reset_all_defaults();
+    a.teleport(TeleportId::HubSpawn);
+}
+
 // Runs last: the tests above made every move for real, so each one must have asked for its sound.
 void test_movement_sounds(SandboxApp& a) {
     const MovementAudio& s = a.movement.audio;
@@ -1214,6 +1255,7 @@ int main(int argc, char** argv) {
         test_course(app, verbose);
     }
     test_map_edges(app);
+    test_slide_boost_setting(app);
     test_movement_sounds(app);
     app.shutdown();
     std::printf("\n=== Pilot Movement: %d passed, %d failed ===\n", g_pass, g_fail);
