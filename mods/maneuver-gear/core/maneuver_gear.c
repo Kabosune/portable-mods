@@ -34,6 +34,10 @@ enum { MG_SLIP_NONE = 0, MG_SLIP_UP, MG_SLIP_OUT, MG_SLIP_OVER }; /* Up a wall, 
 #define MG_REHOOK      0.10f   /* Before a held button hooks again (s) */
 #define MG_LATCH_WAIT  1.5f    /* A latched hook gives up after this long with nothing in range (s) */
 #define MG_AUTO_HOP    0.45f   /* Automatic hooks wait this long after a jump off the cables (s) */
+#define MG_BRAKE_TIME  0.15f /* fall_brake: s it takes */
+#define MG_BRAKE_FALL  3.0f  /* m/s: a slower fall is left alone */
+#define MG_BRAKE_REST  1.5f  /* s until it has its full strength again */
+#define MG_BRAKE_NONE  0.3f  /* s of that without any */
 #define MG_STEER_TURN  (50.0f * MG_DEG) /* hook_steer: the most one hook turns the flight, at full strength */
 #define MG_STEER_EASE  18.0f   /* How quickly (1/s): in and out again within about 0.3 s */
 #define MG_STEER_REST  (60.0f * MG_DEG) /* Allowance regained per second: two hooks at once or many in a row share it */
@@ -171,27 +175,27 @@ static const mg_setting_t k_settings[] = {
 typedef struct mg_preset { const char* name; const char* help; mg_params_t p; } mg_preset_t;
 
 #define MG_FLOW_VALUES \
-    46.0f, 56.0f, 48.0f, 34.0f, 7.0f, 5.0f, 0.9f, 0, 20.0f, 95.0f, 0.75f, MG_HOOKS_HOLD, 0, \
+    46.0f, 56.0f, 48.0f, 34.0f, 7.0f, 8.0f, 1.0f, 0, 20.0f, 95.0f, 0.75f, MG_HOOKS_HOLD, 0, \
     340.0f, 0.12f, 0.95f, 4.0f, 55.0f, 1, 1.2f, 0.8f, 0.35f, 1.0f, 0, \
     65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 26.0f
 
 static const mg_preset_t k_presets[MG_PRESET_COUNT] = {
     {"Flow", "Hooks bite and haul you to them, then you fly on your own speed. Bends around walls.", {MG_FLOW_VALUES}},
     {"Heavy", "Physical. Cables hold until you let go, gas is short, and swings and timing make the speed.",
-     {44.0f, 34.0f, 31.0f, 22.0f, 5.0f, 2.6f, 0.4f, 0, 25.0f, 70.0f, 0.45f, MG_HOOKS_HOLD, 0,
+     {44.0f, 34.0f, 31.0f, 22.0f, 5.0f, 4.5f, 0.5f, 0, 25.0f, 70.0f, 0.45f, MG_HOOKS_HOLD, 0,
       200.0f, 0.10f, 0.80f, 1.5f, 50.0f, 0, 1.2f, 0.8f, 0.3f, 1.0f, 0,
       40.0f, 7.0f, 0.07f, 8.0f, 8.5f, 8.0f, 0.35f, 9.0f, 0.2f, 0.0f, 26.0f}},
     {"Storm", "Long cables, a violent winch and plenty of gas.",
-     {78.0f, 84.0f, 76.0f, 60.0f, 12.0f, 7.0f, 1.5f, 0, 20.0f, 120.0f, 0.85f, MG_HOOKS_HOLD, 0,
+     {78.0f, 84.0f, 76.0f, 60.0f, 12.0f, 10.0f, 1.7f, 0, 20.0f, 120.0f, 0.85f, MG_HOOKS_HOLD, 0,
       600.0f, 0.10f, 0.97f, 5.5f, 55.0f, 1, 1.2f, 0.8f, 0.35f, 1.0f, 0,
       95.0f, 14.0f, 0.09f, 11.0f, 11.0f, 14.0f, 0.95f, 6.0f, 0.3f, 0.0f, 26.0f}},
     {"Custom", "Your own values.", {MG_FLOW_VALUES}},
     {"Glide", "Light and even, steered mostly by the stick, with many short hooks. The Flow of earlier versions.",
-     {46.0f, 44.0f, 42.0f, 34.0f, 7.0f, 5.0f, 0.9f, 0, 17.0f, 80.0f, 0.75f, MG_HOOKS_HOLD, 0,
+     {46.0f, 44.0f, 42.0f, 34.0f, 7.0f, 8.0f, 1.0f, 0, 17.0f, 80.0f, 0.75f, MG_HOOKS_HOLD, 0,
       340.0f, 0.14f, 0.95f, 5.0f, 60.0f, 1, 0.0f, 0.0f, 1.0f, 0.0f, 0,
       80.0f, 11.0f, 0.05f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 28.0f}},
     {"Nimble", "For tight courses: short, exact hooks, quick tugs, strong brakes, and good legs.",
-     {26.0f, 62.0f, 22.0f, 8.0f, 4.0f, 0.5f, 0.15f, 0, 22.0f, 34.0f, 0.25f, MG_HOOKS_HOLD, 0,
+     {26.0f, 62.0f, 22.0f, 8.0f, 4.0f, 1.5f, 0.35f, 0, 22.0f, 34.0f, 0.25f, MG_HOOKS_HOLD, 0,
       400.0f, 0.06f, 0.90f, 1.2f, 35.0f, 1, 1.0f, 0.8f, 0.7f, 0.0f, 0,
       170.0f, 26.0f, 0.15f, 10.0f, 10.0f, 10.0f, 0.25f, 22.0f, 0.1f, 1.0f, 18.0f}},
 };
@@ -1128,11 +1132,47 @@ static void mg_step_hooks(const mg_params_t* p, const mg_input_t* in, mg_state_t
     }
 }
 
+/* fall_brake: a hook that catches takes a share out of the fall. Only the downward speed gets smaller, by the same factor
+   whatever adds to it meanwhile, so at the end exactly that share is gone and nothing has been turned into anything else.
+   A second catch meanwhile changes nothing, and soon after it does little: tapping hooks does not hover. */
+static float mg_brake_left(const mg_state_t* s) { /* What is left of the fall by now */
+    return 1.0f - s->brake_share * mg_smooth(0.0f, 1.0f, 1.0f - s->brake_time / MG_BRAKE_TIME);
+}
+
+static void mg_break_fall(const mg_input_t* in, mg_state_t* s, float h_sec) {
+    int i;
+    s->brake_wait = fmaxf(0.0f, s->brake_wait - h_sec);
+    if (s->on_ground) s->brake_wait = 0.0f;
+    if (in->fall_brake <= 0.0f || in->crouch_held || s->on_ground) { /* A dive is on purpose */
+        s->brake_time = 0.0f;
+        return;
+    }
+    for (i = 0; i < 2 && s->brake_time <= 0.0f; ++i) {
+        const float rested = 1.0f - s->brake_wait / (MG_BRAKE_REST - MG_BRAKE_NONE); /* Nothing for the first moment */
+        if (s->hook[i].phase != MG_HOOK_ATTACHED || s->hook[i].time > 0.0f || s->vel[2] > -MG_BRAKE_FALL || rested <= 0.0f) continue;
+        s->brake_share = in->fall_brake * rested;
+        s->brake_time = MG_BRAKE_TIME;
+        s->brake_wait = MG_BRAKE_REST;
+    }
+    if (s->brake_time > 0.0f) {
+        const float was = mg_brake_left(s);
+        s->brake_time -= h_sec;
+        if (s->brake_time < 1e-5f) s->brake_time = 0.0f;
+        if (s->vel[2] < 0.0f) s->vel[2] *= mg_brake_left(s) / was;
+        s->speed = mg_len(s->vel);
+    }
+}
+
 /* hook_steer: a hook that catches bends the flight toward where the camera looks, or halfway between that and the stick.
    It only turns: the speed stays what it was. The turn is a share of the way there, never more than MG_STEER_TURN. */
 static void mg_steer_momentum(const mg_input_t* in, mg_state_t* s, float h_sec) {
-    float body[3], dir[3], turn;
+    float body[3], dir[3], turn, v[3], speed = s->speed;
     int i;
+    mg_copy(v, s->vel);
+    if (s->brake_time > 0.0f && v[2] < 0.0f) { /* The fall is broken first; only what is left of the flight then turns */
+        v[2] *= (1.0f - s->brake_share) / mg_brake_left(s);
+        speed = mg_len(v);
+    }
     s->steer_used = fmaxf(0.0f, s->steer_used - MG_STEER_REST * h_sec);
     if (in->hook_steer <= 0.0f || (s->hook[0].phase != MG_HOOK_ATTACHED && s->hook[1].phase != MG_HOOK_ATTACHED)) {
         s->steer_left = s->steer_rate = 0.0f;
@@ -1145,25 +1185,25 @@ static void mg_steer_momentum(const mg_input_t* in, mg_state_t* s, float h_sec) 
         mg_ray_hit_t hit;
         if (h->phase != MG_HOOK_ATTACHED || h->time > 0.0f) continue; /* Only at the catch */
         s->steer_left = 0.0f; /* The newest hook decides; a turn that is under way flows into it */
-        if (s->speed < 3.0f) continue;
+        if (speed < 3.0f) continue;
         mg_wish(in, wish, &amount);
         mg_look(in->cam_yaw_rad, in->cam_pitch_rad, goal);
         mg_set(goal, goal[0] * (1.0f - 0.5f * amount), goal[1] * (1.0f - 0.5f * amount), goal[2] * (1.0f - 0.5f * amount));
         mg_add(goal, wish, 0.5f * amount);
         size = mg_unit(goal); /* Small when look and stick disagree: then there is no clear way to go */
-        behind = acosf(mg_clamp(mg_dot(goal, s->vel) / s->speed, -1.0f, 1.0f)); /* No way round to there */
+        behind = acosf(mg_clamp(mg_dot(goal, v) / speed, -1.0f, 1.0f)); /* No way round to there */
         /* Never into a wall or the ground, nor away from the cable that just caught */
-        if (mg_ray(in, body, goal, 0.8f * s->speed + 2.0f, &hit)) mg_add(goal, hit.normal, -mg_dot(goal, hit.normal));
+        if (mg_ray(in, body, goal, 0.8f * speed + 2.0f, &hit)) mg_add(goal, hit.normal, -mg_dot(goal, hit.normal));
         mg_toward(body, h->anchor, dir);
         pull = mg_dot(goal, dir);
         if (pull < 0.0f) mg_add(goal, dir, -pull);
         if (mg_unit(goal) < 0.2f) continue;
-        angle = acosf(mg_clamp(mg_dot(goal, s->vel) / s->speed, -1.0f, 1.0f));
+        angle = acosf(mg_clamp(mg_dot(goal, v) / speed, -1.0f, 1.0f));
         angle = fminf(angle, MG_STEER_TURN) * (1.0f - mg_smooth(120.0f * MG_DEG, 170.0f * MG_DEG, behind));
         s->steer_left = fminf(in->hook_steer * angle * mg_smooth(0.1f, 0.6f, size), MG_STEER_TURN - s->steer_used);
         mg_copy(s->steer_dir, goal);
     }
-    if (s->on_ground) return;
+    if (s->on_ground || s->brake_time > 0.0f) return;
     s->steer_rate += (s->steer_left * MG_STEER_EASE - 2.0f * s->steer_rate) * MG_STEER_EASE * h_sec;
     turn = mg_clamp(s->steer_rate * h_sec, 0.0f, fminf(s->steer_left, MG_STEER_TURN - s->steer_used));
     s->steer_left -= turn;
@@ -1843,6 +1883,7 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
     if (!isfinite(in.cam_yaw_rad)) in.cam_yaw_rad = 0.0f;
     in.cam_pitch_rad = isfinite(in.cam_pitch_rad) ? mg_clamp(in.cam_pitch_rad, -1.55f, 1.55f) : 0.0f;
     in.hook_steer = isfinite(in.hook_steer) ? mg_clamp(in.hook_steer, 0.0f, 1.0f) : 0.0f;
+    in.fall_brake = isfinite(in.fall_brake) ? mg_clamp(in.fall_brake, 0.0f, 1.0f) : 0.0f;
     mg_copy(from, s.pos);
     s.gas = isfinite(s.gas) ? mg_clamp(s.gas, 0.0f, p.gas_tank) : p.gas_tank;
     s.speed = mg_len(s.vel);
@@ -1905,6 +1946,7 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
         } else {
             mg_step_hooks(&now, &in, &s, h_sec);
         }
+        mg_break_fall(&in, &s, h_sec);
         mg_steer_momentum(&in, &s, h_sec);
         mg_try_jump(&now, &in, &s);
         mg_ledge(&now, &in, &s, h_sec);

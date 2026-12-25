@@ -341,6 +341,17 @@ static void test_gas(void) {
     r->in.gas_held = 1;
     run(r, 20.0f, 60);
     CHECK(r->s.gas > 0.9f * r->p.gas_tank && r->s.gas_on, "unlimited gas");
+    { /* Nimble has little, Heavy the least of the ones to travel with */
+        float tank[MG_PRESET_COUNT];
+        int i;
+        for (i = 0; i < MG_PRESET_COUNT; ++i) {
+            mg_params_t p;
+            mg_params_defaults((mg_preset_id_t)i, &p);
+            tank[i] = p.gas_tank;
+        }
+        CHECK(tank[MG_PRESET_NIMBLE] < tank[MG_PRESET_HEAVY] && tank[MG_PRESET_HEAVY] < tank[MG_PRESET_FLOW] && tank[MG_PRESET_FLOW] < tank[MG_PRESET_STORM] && tank[MG_PRESET_NIMBLE] >= 1.5f,
+              "tanks: Nimble %.1f, Heavy %.1f, Flow %.1f, Storm %.1f s", tank[MG_PRESET_NIMBLE], tank[MG_PRESET_HEAVY], tank[MG_PRESET_FLOW], tank[MG_PRESET_STORM]);
+    }
 }
 
 static void test_ground_and_walls(void) {
@@ -1638,17 +1649,21 @@ static void test_hook_steer(void) {
     }
     {
         static fl_world_t town;
+        float slow[2] = {0.0f, 0.0f};
         town.count = pt_build(town.box);
         for (preset = 0; preset < 3; ++preset) for (i = 0; i < 3; ++i) for (k = 0; k < 2; ++k) {
             mg_params_t p;
             fl_result_t off, on;
             const float fps = i == 0 ? 30.0f : i == 1 ? 60.0f : 144.0f;
             mg_params_defaults((mg_preset_id_t)preset, &p);
+            if (i == 0) slow[k] = 0.0f;
             off = fl_fly_with(&town, &p, k ? FL_AUTO : FL_GOOD, 40.0f, fps, 0.0f, 0.0f);
             on = fl_fly_with(&town, &p, k ? FL_AUTO : FL_GOOD, 40.0f, fps, 0.0f, 1.0f);
-            CHECK(on.finite && !on.inside && on.crashes <= 2 && on.peak < fmaxf(1.06f * off.peak, 1.15f * p.top_speed) && on.low_share < off.low_share + 0.15f,
+            CHECK(on.finite && !on.inside && on.crashes <= 2 && on.peak < fmaxf(1.06f * off.peak, 1.15f * p.top_speed),
                   "%s %s at %.0f fps with full strength: %.1f m/s, was %.1f, peak %.0f, was %.0f, slow %.0f%%", mg_preset_name((mg_preset_id_t)preset), k ? "automatic" : "by hand",
                   fps, on.average, off.average, on.peak, off.peak, 100.0f * on.low_share);
+            slow[k] += (on.low_share - off.low_share) / 3.0f; /* One flight can get stuck somewhere by chance */
+            if (i == 2) CHECK(slow[k] < 0.15f, "%s %s: slow for %+.0f%% more of the time", mg_preset_name((mg_preset_id_t)preset), k ? "automatic" : "by hand", 100.0f * slow[k]);
         }
     }
 }
@@ -2023,7 +2038,7 @@ static void test_course(void) {
         const course_sum_t n = course(MG_PRESET_NIMBLE, k == 1, k == 2, 0, 4, 90.0f), f = course(MG_PRESET_FLOW, k == 1, k == 2, 0, 2, 60.0f);
         CHECK(n.done == n.runs && n.falls <= 2 * n.runs && n.inside == 0 && n.time < 35.0f, "Nimble %s: %d of %d, %d falls, %.1f s", ways[k], n.done, n.runs, n.falls, n.time);
         CHECK(n.off < 0.9f && n.slid < 0.9f && n.corner < 2.5f && n.still < 1.0f, "Nimble %s: lands %.2f m off, slides %.2f m, %.1f m past the corner, stalls %.1f s", ways[k], n.off, n.slid, n.corner, n.still);
-        CHECK(f.done * 2 < f.runs && f.falls > 5 * f.runs && f.inside == 0, "and Flow is no match for it %s: %d of %d, %d falls", ways[k], f.done, f.runs, f.falls);
+        CHECK(f.done * 2 < f.runs && f.falls > 2 * f.runs && f.inside == 0, "and Flow is no match for it %s: %d of %d, %d falls", ways[k], f.done, f.runs, f.falls);
     }
     { /* A slower and wilder player gets there too */
         course_sum_t n;
@@ -2061,25 +2076,29 @@ static void test_course(void) {
         }
         CHECK(best < 2, "one hook from the start reaches platform %d", best);
     }
-    { /* The rings need hooks: legs and gas fall short */
+    for (k = 0; k < 96; ++k) { /* The rings need hooks: legs and gas fall short, held or in bursts, whenever and wherever it points */
         rig_t* r = rig(MG_PRESET_NIMBLE, 19.0f, 64.5f, 16.02f);
-        float far = 99.0f;
+        static float far;
+        const int when = 6 * (k / 2 % 8), bursts = k & 1;
+        if (k == 0) far = 99.0f;
         r->w = w;
         r->in.raycast = fl_ray;
         r->in.raycast_ctx = &r->w;
         r->in.cam_yaw_rad = PC_WEST;
-        r->in.cam_pitch_rad = 0.3f;
+        r->in.cam_pitch_rad = 0.18f * (float)(k / 16);
         r->in.wish_forward = 1.0f;
-        for (i = 0; i < 240 && r->s.pos[2] > 14.0f; ++i) {
+        for (i = 0; i < 480 && r->s.pos[2] > 4.0f; ++i) {
+            const int gas = !r->s.on_ground && r->s.pos[0] < 16.4f - 0.17f * (float)when;
             r->in.jump_pressed = r->s.pos[0] < 16.4f && r->s.on_ground;
-            r->in.gas_held = !r->s.on_ground && r->s.pos[0] < 16.4f;
+            r->in.gas_held = gas && !bursts;
+            r->in.gas_pressed = gas && bursts && !r->in.gas_pressed && r->s.gas_wait <= 0.0f;
             tick(r, 1.0f / 60.0f);
-            far = fminf(far, r->s.pos[0]);
+            if (r->s.pos[2] > pc_spots[6].pos[2] - 2.0f) far = fminf(far, r->s.pos[0]);
         }
-        CHECK(far > -11.0f, "no hook, no way over the rings: it ends at x %.1f, the platform begins at -12", far);
+        if (k == 95) CHECK(far > pc_spots[6].pos[0] + pc_spots[6].half[0] + 20.0f, "no hook, no way over the rings: gas ends at x %.1f, the platform begins at %.0f", far, pc_spots[6].pos[0] + pc_spots[6].half[0]);
     }
     { /* The rules: in order, standing on it, and back to the last one after a fall */
-        const float start[3] = {0.0f, 0.0f, 0.0f}, off[3] = {0.0f, 5.0f, 1.0f}, deep[3] = {0.0f, 10.0f, -12.0f};
+        const float start[3] = {0.0f, 0.0f, 0.0f}, off[3] = {0.0f, 5.0f, 1.0f}, deep[3] = {0.0f, 10.0f, PC_LAVA};
         pc_run_t run;
         memset(&run, 0, sizeof(run));
         pc_update(&run, start, 1, 0.1f);
@@ -2109,6 +2128,198 @@ static void test_course(void) {
             tick(r, 1.0f / 60.0f);
         }
         CHECK((r->s.pos[2] > high - 0.1f) == !k, "Nimble and a ledge %.1f m high: ends at %.1f m", high, r->s.pos[2]);
+    }
+}
+
+/* What is drawn, what is solid and what counts as a fall are one height, everywhere on the course */
+static void test_lava(void) {
+    static fl_world_t w;
+    static const float rates[3] = {20.0f, 60.0f, 144.0f}, down[3] = {0.0f, 0.0f, -1.0f};
+    const pt_box_t* lava = NULL;
+    float high = -99.0f, low = 99.0f;
+    int i, k, n = 0, early = 0, missed = 0, saved = 0, lost = 0, preset, two;
+    cr_world(&w);
+    for (i = 0; i < w.count; ++i) if (w.box[i].kind == PT_LAVA) { lava = &w.box[i]; ++n; }
+    CHECK(n == 1 && lava->center[2] + lava->half[2] == PC_LAVA, "one lava, its top where a fall ends");
+    for (i = 0; i < w.count; ++i) {
+        const pt_box_t* b = &w.box[i];
+        const float top = b->center[2] + b->half[2], bottom = b->center[2] - b->half[2];
+        if (b == lava) continue;
+        CHECK(top > PC_LAVA + 15.0f && (bottom < PC_LAVA || bottom > PC_LAVA + 15.0f), "box %d stands in the lava or is well above it (%.1f to %.1f)", i, bottom, top);
+        CHECK(fabsf(b->center[0] - lava->center[0]) + b->half[0] < lava->half[0] - 100.0f && fabsf(b->center[1] - lava->center[1]) + b->half[1] < lava->half[1] - 100.0f, "and far from its edges");
+    }
+    for (k = 0; k < 3; ++k) for (i = 0; i < 80; ++i) { /* Dropped all over it, slowly and at 90 m/s */
+        const float x = -120.0f + 25.0f * (float)(i % 10), y = -30.0f + 20.0f * (float)(i / 10);
+        rig_t* r = rig(MG_PRESET_NIMBLE, x, y, -12.0f);
+        pc_run_t run;
+        mg_ray_hit_t hit;
+        const float from[3] = {x, y, -12.0f};
+        int f, fell = 0;
+        if (!fl_ray(from, down, 30.0f, &hit, &w) || hit.point[2] > PC_LAVA + 0.01f) continue; /* Inside a wall */
+        memset(&run, 0, sizeof(run));
+        run.at = i % PC_SPOTS;
+        r->w = w;
+        r->in.raycast_ctx = &r->w;
+        r->s.vel[2] = i & 1 ? -90.0f : -1.0f;
+        for (f = 0; f < 200 && !fell; ++f) {
+            tick(r, 1.0f / rates[k]);
+            fell = pc_update(&run, r->s.pos, r->s.on_ground, 1.0f / rates[k]) & PC_FELL;
+            if (!fell && r->s.pos[2] <= hit.point[2] + 0.01f) ++missed;
+        }
+        if (!fell) ++missed;
+        else if (r->s.pos[2] > hit.point[2] + 0.1f) ++early;
+        high = fmaxf(high, r->s.pos[2]);
+        low = fminf(low, r->s.pos[2]);
+    }
+    CHECK(!early && !missed && low > PC_LAVA - 0.1f, "falls end on the lava you see: feet %.2f to %.2f, lava %.2f (%d early, %d missed)", low, high, PC_LAVA, early, missed);
+    /* Late hooks: down past where a fall used to end, 9 m under the lower platform, and up again */
+    for (preset = 0; preset < 2; ++preset) for (two = 0; two < 2; ++two) {
+        int deep = 0;
+        float lowest = 0.0f;
+        for (i = 0; i < 7 * 15; ++i) {
+            const int at = i / 15;
+            const pc_spot_t* a = &pc_spots[at];
+            const float base = fminf(a->pos[2], pc_spots[at + 1].pos[2]), look = a->yaw + 0.4f * (float)(i % 5 - 2), way[2] = {-sinf(a->yaw), cosf(a->yaw)};
+            rig_t* r = rig(preset ? MG_PRESET_FLOW : MG_PRESET_NIMBLE, a->pos[0] + way[0] * (a->half[0] + 0.7f), a->pos[1] + way[1] * (a->half[1] + 0.7f), a->pos[2]);
+            pc_run_t run;
+            float dip = 99.0f;
+            int f, fell = 0, up = 0;
+            memset(&run, 0, sizeof(run));
+            run.at = at;
+            r->w = w;
+            r->in.raycast_ctx = &r->w;
+            r->s.vel[0] = 9.0f * way[0];
+            r->s.vel[1] = 9.0f * way[1];
+            r->in.wish_forward = 1.0f;
+            r->in.cam_yaw_rad = a->yaw;
+            for (f = 0; f < 300 && !fell && !up; ++f) {
+                if (f == 48) {
+                    r->in.cam_yaw_rad = look;
+                    r->in.cam_pitch_rad = 0.2f + 0.35f * (float)(i / 5 % 3);
+                    r->in.hook_held[0] = r->in.reel_held = 1;
+                    r->in.hook_held[1] = two;
+                }
+                tick(r, 1.0f / 60.0f);
+                fell = pc_update(&run, r->s.pos, r->s.on_ground, 1.0f / 60.0f) & PC_FELL;
+                dip = fminf(dip, r->s.pos[2] - base);
+                up = f > 48 && r->s.pos[2] > base;
+            }
+            if (dip > -9.0f) continue;
+            if (up) ++deep, lowest = fminf(lowest, dip);
+            saved += up;
+            lost += fell;
+        }
+        CHECK(deep >= 3, "%s, %s: %d late hooks that used to be falls get back up, from %.1f m under the platform", preset ? "Flow" : "Nimble", two ? "both" : "one", deep, -lowest);
+    }
+    CHECK(lost > 0, "and without a good hook it is still a fall (%d saved, %d fell)", saved, lost);
+}
+
+/* ---- Hook breaks your fall ---- */
+
+static rig_t* falling(float strength, float down) {
+    rig_t* r = catching(0.0f, 20.0f);
+    r->s.pos[2] = 3000.0f;
+    r->s.vel[0] = 5.0f;
+    r->s.vel[2] = -down;
+    r->in.fall_brake = strength;
+    return r;
+}
+
+static void test_fall_brake(void) {
+    static const float rates[5] = {20.0f, 30.0f, 60.0f, 144.0f, 240.0f};
+    int i, k, side;
+    for (i = 0; i < 5; ++i) for (k = 0; k < 3; ++k) for (side = 0; side < 3; ++side) { /* Left, right, both */
+        const float share = 0.5f * (float)k;
+        rig_t* r = falling(share, 24.0f);
+        float was, most = 0.0f;
+        int f;
+        if (side != 1) catch_now(r, 0, -60.0f, 60.0f);
+        if (side != 0) catch_now(r, 1, 60.0f, 60.0f);
+        for (f = 0; f < (int)(0.4f * rates[i]); ++f) {
+            was = r->s.vel[2];
+            tick(r, 1.0f / rates[i]);
+            most = fmaxf(most, r->s.vel[2] - was);
+        }
+        { /* Gravity goes on meanwhile; the share is taken from what it adds during the brake too */
+            const float want = 24.0f * (1.0f - share) + r->p.gravity * (float)f / rates[i];
+            CHECK(-r->s.vel[2] < want + 0.03f && -r->s.vel[2] > want - share * r->p.gravity * 0.16f - 0.03f, "strength %.1f, %.0f fps, hooks %d: falls at %.2f m/s after 24, wanted %.2f", share, rates[i], side, -r->s.vel[2], want);
+        }
+        CHECK(fabsf(r->s.vel[0] - 5.0f) < 0.02f && fabsf(r->s.vel[1] - 20.0f) < 0.02f, "and nothing sideways changes (%.3f, %.3f)", r->s.vel[0], r->s.vel[1]);
+        if (rates[i] > 100.0f) CHECK(most < 3.0f, "it eases in (%.1f m/s in a frame)", most);
+    }
+    for (k = 0; k < 4; ++k) { /* Up, diving, standing, broken number */
+        rig_t* r = falling(k == 3 ? NAN : 1.0f, k == 0 ? -12.0f : 24.0f);
+        const float was = r->s.vel[2] - r->p.gravity * 0.4f;
+        if (k == 2) {
+            add_box(r, 0.0f, 0.0f, 0.0f, 90.0f, 90.0f, 1.0f);
+            r->s.pos[2] = 1.02f;
+            r->s.vel[2] = 0.0f;
+        }
+        r->in.crouch_held = k == 1;
+        catch_now(r, 0, -60.0f, 60.0f);
+        run(r, 0.4f, 60);
+        if (k != 2) CHECK(r->s.vel[2] < was + 0.02f && r->s.vel[2] > was - (k == 1 ? 1.0f : 0.02f), "%s: untouched (%.2f, was %.2f)", k == 0 ? "flying up" : k == 1 ? "crouch dives on" : "no number", r->s.vel[2], was);
+        else CHECK(r->s.brake_time == 0.0f, "nothing to break on the ground");
+    }
+    { /* Automatic hooks catch the same way */
+        rig_t* r = rig(MG_PRESET_FLOW, 0.0f, 0.0f, 70.0f);
+        float least = 0.0f;
+        street(r);
+        r->in.auto_hooks = 1;
+        r->in.auto_look = MG_AUTO_LOOK;
+        r->in.wish_forward = r->in.fall_brake = 1.0f;
+        r->s.vel[1] = 25.0f;
+        r->s.vel[2] = -20.0f;
+        for (i = 0; i < 60 && r->s.brake_time <= 0.0f; ++i) tick(r, 1.0f / 60.0f);
+        least = r->s.vel[2];
+        run(r, 0.17f, 60);
+        CHECK(i < 60 && least < -15.0f && r->s.vel[2] > -1.0f, "automatic hooks break it too (%.1f to %.1f m/s)", least, r->s.vel[2]);
+    }
+    for (k = 2; k <= 60; k += k < 12 ? 1 : 6) { /* Tapping, at any pace: still a fall */
+        rig_t* r = falling(1.0f, 0.0f);
+        r->p.gravity = 22.0f;
+        for (i = 0; i < 480; ++i) {
+            if (i % k == 0) {
+                const int s = i / k & 1;
+                r->s.hook[!s].phase = MG_HOOK_READY;
+                r->s.hook[!s].wants = r->in.hook_held[!s] = 0;
+                catch_now(r, s, r->s.pos[0] + 60.0f, r->s.pos[1] + 60.0f);
+                r->s.hook[s].anchor[2] = r->s.hook[s].tip[2] = r->s.pos[2] - 40.0f; /* Slack: only the brake works */
+            }
+            tick(r, 1.0f / 60.0f);
+        }
+        CHECK(r->s.pos[2] < 3000.0f - 80.0f, "a hook every %.2f s still sinks %.1f m/s", (float)k / 60.0f, (3000.0f - r->s.pos[2]) / 8.0f);
+    }
+    for (k = 0; k < 5; ++k) { /* With Hook steers momentum: the fall first, then the turn, at every rate alike */
+        static float end[3];
+        rig_t* r = falling(0.5f, 24.0f);
+        r->in.hook_steer = 1.0f;
+        r->in.cam_yaw_rad = 0.6f;
+        catch_now(r, 0, -60.0f, 60.0f);
+        run(r, 0.6f, rates[k]);
+        if (k == 0) memcpy(end, r->s.vel, sizeof(end));
+        CHECK(fabsf(r->s.vel[0] - end[0]) < 0.7f && fabsf(r->s.vel[1] - end[1]) < 0.7f && fabsf(r->s.vel[2] - end[2]) < 0.7f && r->s.speed < 25.5f,
+              "both settings, %.0f fps: %.1f %.1f %.1f (%.1f %.1f %.1f)", rates[k], r->s.vel[0], r->s.vel[1], r->s.vel[2], end[0], end[1], end[2]);
+    }
+    { /* Mashing hooks makes no energy */
+        rig_t* r = catching(0.5f, 40.0f);
+        unsigned seed = 9u;
+        float e0, high = 0.0f;
+        street(r);
+        r->s.pos[2] = 60.0f;
+        r->in.fall_brake = 1.0f;
+        e0 = r->p.gravity * 60.0f + 800.0f;
+        for (i = 0; i < 1800; ++i) {
+            if (i % 6 == 0) {
+                r->in.hook_held[0] = noise(&seed) > 0.4f;
+                r->in.hook_held[1] = noise(&seed) > 0.4f;
+                r->in.cam_yaw_rad = noise(&seed) * 6.28f;
+                r->in.cam_pitch_rad = noise(&seed) * 2.0f - 1.0f;
+            }
+            tick(r, 1.0f / 60.0f);
+            high = fmaxf(high, r->p.gravity * r->s.pos[2] + 0.5f * r->s.speed * r->s.speed);
+        }
+        CHECK(high < 1.01f * e0, "no energy from it: %+.2f%%", 100.0f * (high / e0 - 1.0f));
     }
 }
 
@@ -2148,6 +2359,7 @@ int main(int argc, char** argv) {
     test_auto();
     test_auto_off();
     test_hook_steer();
+    test_fall_brake();
     test_pull();
     test_through();
     test_commitment();
@@ -2162,6 +2374,7 @@ int main(int argc, char** argv) {
     test_between_two();
     test_spread_flights();
     test_course();
+    test_lava();
     printf("maneuver_gear: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

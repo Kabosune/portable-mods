@@ -77,7 +77,7 @@ void ga_cut(ga_state_t* a) {
     a->place = 0.5f;
     a->since_flip = 0.0f;
     a->hold[0] = a->hold[1] = 0.0f;
-    a->effort = a->climb = a->arc = a->drive = a->tug = 0.0f;
+    a->effort = a->climb = a->arc = a->drive = a->tug = a->brace = 0.0f;
 }
 
 const char* ga_mode_name(ga_mode_t m) {
@@ -308,6 +308,12 @@ static void feel_effort(ga_state_t* a, const mg_params_t* p, const mg_state_t* s
         if (h->phase == MG_HOOK_ATTACHED && h->reeling && !s->on_ground) tug = fmaxf(tug, clampf(h->tension / fmaxf(p->reel_power, 1.0f), 0.0f, 1.0f) * (0.3f + 0.7f * expf(-h->load / 0.35f)));
     }
     a->tug += (tug - a->tug) * follow(tug > a->tug ? 14.0f : 7.0f, dt);
+    float brace = 0.0f; /* While the line comes tight: gathered for a moment, before the haul stretches it out */
+    for (int k = 0; k < 2; k++) {
+        const mg_hook_t* h = &s->hook[k];
+        if (h->phase == MG_HOOK_ATTACHED && h->reeling && !s->on_ground) brace = fmaxf(brace, clampf(1.5f * h->tension / fmaxf(p->reel_power, 1.0f), 0.0f, 1.0f) * (1.0f - ease(0.10f, 0.20f, h->load)));
+    }
+    a->brace += (brace - a->brace) * follow(brace > a->brace ? 26.0f : 9.0f, dt);
     if (a->mode == GA_REEL || a->mode == GA_SWING) part = 1.0f;
     else if (a->mode == GA_RISE || a->mode == GA_FLOAT || a->mode == GA_FALL || (a->mode == GA_GAS && a->clip == SP_AIR_RISE)) part = 0.6f;
     part *= 1.0f - fmaxf(a->point[0], a->point[1]); /* An arm that aims needs a steady body */
@@ -327,9 +333,11 @@ static void swing_body(const ga_state_t* a, ga_style_t style, sp_layer_t layer[S
     static const float drive[6] = {  1.25f,  0.75f,      -0.85f, -0.35f,     -0.16f, -0.2f };
     static const float open[6]  = { -0.10f, -0.50f,      -0.15f, -0.45f,      0.17f, -0.6f };
     static const float haul[6]  = { -0.40f, -0.65f,      -0.45f, -0.80f,      0.14f, -0.6f }; /* The belt goes first, the rest hangs behind it */
+    static const float ready[6] = {  0.85f,  0.55f,      -1.25f, -1.10f,     -0.15f, -0.3f }; /* Knees up, back round */
     static const float tuck[6]  = {  1.40f,  1.20f,      -2.05f, -2.15f,     -0.20f, -0.6f };
     const float hauled = a->mode == GA_REEL || a->mode == GA_CATCH ? a->tug * (1.0f - fmaxf(a->point[0], a->point[1])) * (1.0f - clampf(1.5f * fabsf(a->effort), 0.0f, 1.0f)) : 0.0f; /* Climbing and dropping have their own shapes */
-    const float mine = fmaxf(a->drive, 0.75f * hauled) * (style == GA_STYLE_FULL ? 1.0f : 0.65f);
+    const float braced = a->mode == GA_REEL || a->mode == GA_CATCH ? a->brace : 0.0f;
+    const float mine = fmaxf(a->drive, 0.75f * fmaxf(hauled, braced)) * (style == GA_STYLE_FULL ? 1.0f : 0.65f);
     float weight = 0.0f, q[6];
     sp_pose_t own;
     if (mine < 0.002f || !a->track.count) return;
@@ -340,6 +348,7 @@ static void swing_body(const ga_state_t* a, ga_style_t style, sp_layer_t layer[S
         const float big = (back[i] + (drive[i] - back[i]) * through) * (1.0f - up) + open[i] * up;
         q[i] = big + (tuck[i] - big) * down;
         q[i] += (haul[i] - q[i]) * 0.7f * hauled;
+        q[i] += (ready[i] - q[i]) * 0.8f * braced;
     }
     sp_clip_sample(layer[0].clip, layer[0].time, layer[0].mirrored, &own); /* The arms stay those of the clip */
     for (int k = 0; k < 2; k++) {
