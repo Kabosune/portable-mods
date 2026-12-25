@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-typedef enum pt_kind { PT_GROUND, PT_START, PT_TOWER, PT_TRIM, PT_BRIDGE, PT_HALL, PT_FRAME, PT_MAST, PT_KINDS } pt_kind_t;
+typedef enum pt_kind { PT_GROUND, PT_START, PT_TOWER, PT_TRIM, PT_BRIDGE, PT_HALL, PT_FRAME, PT_MAST, PT_LAVA, PT_KINDS } pt_kind_t;
 
 typedef struct pt_box {
     float     center[3], half[3];

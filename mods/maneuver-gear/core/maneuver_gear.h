@@ -142,6 +142,7 @@ typedef struct mg_input {
     int   auto_hooks;       /* 1 = hooks fire, reel and let go by themselves; the hook and reel buttons do nothing */
     float auto_look;        /* 0..1: how much looking up and down asks auto_hooks for height. MG_AUTO_LOOK is a good value */
     float hook_steer;       /* 0..1: how far a catching hook bends the flight toward where you look and steer. Adds no speed. 0 = off */
+    float fall_brake;       /* 0..1: how much of its downward speed a flight loses when a hook catches. Nothing else changes. 0 = off */
     int   cable_blocking;   /* 0 = a cable passes through whatever comes between player and hook. 1 = that ends it after a moment */
     int   reel_held;
     int   gas_held;
@@ -239,6 +240,7 @@ typedef struct mg_state {
     int   ready, on_ground, both_was, both_on, auto_was, auto_side, auto_started, auto_glide, auto_hooked;
     float auto_idle, auto_wait, auto_air, auto_pull, auto_probe, auto_turn, auto_detour, auto_lost, auto_yaw, auto_free, auto_wall;
     float steer_dir[3], steer_left, steer_rate, steer_used; /* hook_steer: goal, turn still to come (rad), its speed (rad/s), allowance spent (rad) */
+    float brake_time, brake_share, brake_wait; /* fall_brake: s still to go, share it takes, s until it is back at full strength */
     float foot_z, close_wait, close_probe, ledge_wait; /* Automatic hooks with precision: height last stood on, s until the next hook may come */
     int   close_lands, close_short, close_tries; /* Hooks in a row that got it nowhere */
     float close_best[3];             /* Where it was at the last one that did */

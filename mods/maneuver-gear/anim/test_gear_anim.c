@@ -173,6 +173,35 @@ static void test_swing_size(void) {
     }
 }
 
+/* The line comes tight: the body gathers for a moment, then the haul takes over. The same at every frame rate, and nothing without load */
+static void test_brace(void) {
+    static const float rates[3] = { 30.0f, 60.0f, 144.0f };
+    for (int preset = 0; preset < MG_PRESET_COUNT; preset++) for (int r = 0; r < 3; r++) for (int pulled = 0; pulled < 2; pulled++) {
+        mg_params_t p;
+        mg_state_t s;
+        ga_state_t a;
+        float most = 0.0f, when = 0.0f, hauled = 0.0f;
+        mg_params_defaults((mg_preset_id_t)preset, &p);
+        mg_state_init(&s);
+        ga_init(&a, 5);
+        s.phase = MG_CABLE;
+        s.pos[2] = s.ground_gap = 100.0f;
+        s.vel[1] = s.speed = 20.0f;
+        s.hook[0].phase = MG_HOOK_ATTACHED;
+        s.hook[0].reeling = s.hook[0].taut = 1;
+        s.hook[0].anchor[1] = 30.0f;
+        s.hook[0].anchor[2] = 124.0f;
+        for (int f = 0; f < (int)(0.5f * rates[r]); f++) {
+            s.hook[0].load = s.hook[0].time = (float)(f + 1) / rates[r];
+            s.hook[0].tension = pulled ? p.reel_power * fminf(1.0f, s.hook[0].load / 0.06f) : 0.0f;
+            ga_step(GA_STYLE_FULL, &p, &s, NULL, 0.0f, 1.0f / rates[r], &a);
+            if (a.brace > most) { most = a.brace; when = s.hook[0].load; }
+            hauled = a.tug;
+        }
+        CHECK(pulled ? most > 0.5f && when < 0.2f && a.brace < 0.15f && hauled > 0.35f : most == 0.0f, "preset %d, %.0f fps: gathers %.2f at %.2f s, %.2f left as it hauls (%.2f)", preset, rates[r], most, when, a.brace, hauled);
+    }
+}
+
 /* The belt is pulled, so the body lies along the line while the reel bites, and hangs loose again afterwards */
 static void test_hauled(void) {
     for (int preset = 0; preset < MG_PRESET_COUNT; preset++) for (int style = GA_STYLE_CALM; style <= GA_STYLE_FULL; style++) {
@@ -249,6 +278,7 @@ int main(int argc, char** argv) {
     if (report) for (int m = 0; m < GA_MODES; m++) printf("%-11s %6.1f s\n", ga_mode_name((ga_mode_t)m), all.seconds[m]);
     test_swing_size();
     test_hauled();
+    test_brace();
     CHECK(all.flips > 3, "%d flips", all.flips);
     { /* These all come up in ordinary flights */
         static const ga_mode_t often[] = { GA_FOOT, GA_CATCH, GA_REEL, GA_SWING, GA_GAS, GA_RISE, GA_FLOAT, GA_FALL, GA_LEGS_DOWN, GA_WALL_RUN, GA_WALL_CLIMB };

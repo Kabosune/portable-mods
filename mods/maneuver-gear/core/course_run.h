@@ -34,11 +34,11 @@ static const cr_node_t cr_line_a[] = {
     {4, CR_JUMP, {45.0f, 57.7f, 2.0f}, 1.6f, {0}},
     {4, CR_HOOK, {45.0f, 64.5f, 16.0f}, 2.5f, {45.0f, 60.4f, 22.0f}},
     {5, CR_KICK, {18.0f, 64.5f, 16.0f}, 2.0f, {0}},
-    {6, CR_HOOK, {-14.0f, 64.5f, 14.0f}, 2.0f, {8.4f, 66.4f, 27.0f}},
-    {7, CR_JUMP, {-17.0f, 55.5f, 12.0f}, 1.1f, {0}},
-    {7, CR_JUMP, {-12.0f, 48.0f, 9.5f}, 1.1f, {0}},
-    {7, CR_JUMP, {-16.0f, 41.0f, 7.0f}, 1.1f, {0}},
-    {7, CR_JUMP, {-14.0f, 34.0f, 5.0f}, 2.5f, {0}},
+    {6, CR_HOOK, {-81.0f, 64.5f, 18.0f}, 2.0f, {6.4f, 66.4f, 30.0f}},
+    {7, CR_JUMP, {-84.0f, 55.5f, 16.0f}, 1.1f, {0}},
+    {7, CR_JUMP, {-79.0f, 48.0f, 13.5f}, 1.1f, {0}},
+    {7, CR_JUMP, {-83.0f, 41.0f, 11.0f}, 1.1f, {0}},
+    {7, CR_JUMP, {-81.0f, 34.0f, 9.0f}, 2.5f, {0}},
 };
 static const cr_node_t cr_line_b[] = {
     {1, CR_HOOK, {0.0f, 12.0f, 0.0f}, 1.3f, {-6.0f, 19.0f, 10.5f}},
@@ -49,9 +49,9 @@ static const cr_node_t cr_line_b[] = {
     {4, CR_JUMP, {45.0f, 57.7f, 2.0f}, 1.6f, {0}},
     {4, CR_KICK, {45.0f, 64.5f, 16.0f}, 2.5f, {0}}, /* Legs only */
     {5, CR_HOOK, {18.0f, 64.5f, 16.0f}, 2.0f, {30.0f, 62.4f, 23.0f}},
-    {6, CR_HOOK, {-14.0f, 64.5f, 14.0f}, 2.0f, {8.4f, 66.4f, 27.0f}},
-    {7, CR_JUMP, {-12.0f, 48.0f, 9.5f}, 1.1f, {-21.0f, 44.8f, 16.0f}},
-    {7, CR_JUMP, {-14.0f, 34.0f, 5.0f}, 2.5f, {0}},
+    {6, CR_HOOK, {-81.0f, 64.5f, 18.0f}, 2.0f, {6.4f, 66.4f, 30.0f}},
+    {7, CR_JUMP, {-79.0f, 48.0f, 13.5f}, 1.1f, {-88.0f, 44.8f, 20.0f}},
+    {7, CR_JUMP, {-81.0f, 34.0f, 9.0f}, 2.5f, {0}},
 };
 
 typedef struct cr_player {
@@ -144,7 +144,12 @@ static void cr_steer(cr_player_t* c, const mg_params_t* p, const mg_state_t* s, 
     d[1] = n->to[1] - s->pos[1];
     dist = hypotf(d[0], d[1]);
     memcpy(hook, n->hook, sizeof(hook));
-    if (n->ends == 6 && s->pos[0] < 9.5f) { hook[0] = -2.6f; hook[1] = 62.6f; hook[2] = 27.0f; } /* The second ring */
+    if (n->ends == 6) { /* The next one ahead */
+        for (k = 0; k < PC_RINGS - 1 && pc_ring_x[k] > s->pos[0] - 6.0f; ++k) {}
+        hook[0] = pc_ring_x[k] + 0.4f;
+        hook[1] = PC_RING_Y(k) + (k & 1 ? 0.6f : -0.6f);
+        hook[2] = PC_RING_LOW;
+    }
     if (n->ends == 2 && n->half > 2.0f && s->pos[1] > 44.0f && n->hook[0] < 5.0f) { hook[0] = 9.4f; hook[1] = 56.0f; hook[2] = 9.0f; } /* Round the corner: the post */
     if (n->ends == 5 && s->pos[0] < 34.0f) { hook[0] = 23.8f; hook[1] = 66.6f; } /* The other wall */
     past = n->how == CR_HOOK && n->to[2] < s->pos[2] + 3.0f && (hook[0] - s->pos[0]) * d[0] + (hook[1] - s->pos[1]) * d[1] < 0.0f; /* Nobody looks back at a hook */
