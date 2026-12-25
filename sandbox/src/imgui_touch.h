@@ -21,8 +21,8 @@ void apply_sandbox_imgui_style(bool touch_mode, float style_scale, bool font_loa
 class ImGuiTouchController {
 public:
     // Process an SDL_EVENT_FINGER_* event while an ImGui menu is open.
-    // Returns true if the controller owns this finger (caller should suppress
-    // SDL's synthetic SDL_TOUCH_MOUSEID mouse events to avoid duplicates).
+    // Returns true if the controller owns this finger. SDL's simulated mouse events
+    // for it must not reach ImGui as well (see TouchMouseGate).
     bool handle_finger_event(const SDL_Event& e, int win_w, int win_h, float ui_scale);
 
     // Advance hold-commit timer and kinetic scroll coasting once per frame
@@ -31,9 +31,6 @@ public:
 
     // Cancel any active touch gesture cleanly (e.g. menu closed, focus lost, editor entered).
     void cancel();
-
-    // True while suppressing SDL_TOUCH_MOUSEID synthetic events for fingers handled here.
-    bool suppresses_touch_mouse() const { return machine_.has_active_finger() || recently_handled_frames_ > 0; }
 
     // Queue a hover-clear event after an untracked SDL_TOUCH_MOUSEID button-up
     // (e.g. inside Touch Layout Editor's inspector bar).
@@ -45,8 +42,7 @@ private:
     void apply_scroll_delta(float delta_y);
 
     TouchScrollGestureMachine machine_{};
-    ImGuiID                   scroll_window_id_        = 0;
-    int                       recently_handled_frames_ = 0;
+    ImGuiID                   scroll_window_id_ = 0;
 };
 
 // ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 #include "gl_loader.h"
 #include "sandbox_app.h"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -69,10 +70,215 @@ void write_file(const std::string& path, const std::string& text) {
 bool pilot_defaults_on(const SandboxApp& a) {
     qm_params_t want{};
     qm_preset_defaults(QM_PRESET_TITANFALL2, &want);
+    want.slide_no_cooldown = a.qm_params.slide_no_cooldown; // the player's choice, not the preset's
     return a.pilot_preset_active() && std::memcmp(&a.qm_params, &want, sizeof(want)) == 0 && a.qm_params.wall_run_enabled &&
            a.show_apex_hud && a.active_traversal_cfg().enabled && a.active_traversal_cfg().airborne_only &&
            a.pilot_camera_tilt == 1.0f && a.input.bindings.auto_sprint_apex && a.grapple_active() &&
            a.active_gr_params().solver == GR_SOLVER_REEL && gr_charges(&a.active_gr_params(), &a.gr_state) == 2;
+}
+
+// The capsule really has this height: the lowest ceiling the standing player fits under
+void test_player_height(SandboxApp& a) {
+    const auto near = [](float x, float y) { return std::fabs(x - y) < 0.002f; };
+    const PlayerBody def = a.physics.player_body();
+    CHECK_F(near(def.height, 1.60f) && near(def.eye, 1.50f) && near(a.smoothed_eye_h, 1.50f) && def.crouch < 1.0f && def.crouch_eye < def.crouch,
+            "default body %.2f m, eyes %.2f, crouched %.2f / %.2f", def.height, def.eye, def.crouch, def.crouch_eye);
+    const PlayerBody low = PlayerBody::of_height(0.5f), high = PlayerBody::of_height(9.0f);
+    CHECK(near(PlayerBody::of_height(-1.0f).height, 0.0f) && near(high.height, 4.0f) && near(PlayerBody::of_height(NAN).height, 1.6f), "height stays in range");
+    CHECK(near(low.crouch / low.height, high.crouch / high.height) && near(low.eye / low.height, high.eye / high.height), "crouch and eyes keep their proportion");
+
+    SandboxSettings s{};
+    CHECK(deserialize_sandbox_settings_ini("gun_audio_volume=0.5\n", s) && near(s.player_height_m, 1.6f), "an old save gets 1.6 m");
+    s.player_height_m = 1.85f;
+    SandboxSettings back{};
+    CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(s), back) && near(back.player_height_m, 1.85f), "a chosen height is saved");
+
+    // Live changes on the floor: feet stay, eyes follow, nobody sinks or hops
+    a.teleport(TeleportId::HubSpawn);
+    run(a, drive(0.0f), 0.3f);
+    const float floor_z = a.player_char.feet_pos.z;
+    bool steady = true;
+    for (const float h : {2.0f, 1.4f, 1.8f, 1.6f}) {
+        a.player_height_m = h;
+        for (int i = 0; i < 90; ++i) {
+            a.step_frame(drive(0.0f), 1.0f / 120.0f);
+            steady = steady && a.player_char.on_ground && std::fabs(a.player_char.feet_pos.z - floor_z) < 0.03f;
+        }
+        steady = steady && std::fabs(a.smoothed_eye_h - h * 0.9375f) < 0.01f;
+    }
+    CHECK(steady, "changing height live keeps the feet on the floor and moves the eyes");
+
+    // The 1.35 m tunnel: every height slides through crouched, none stands up inside, growing waits outside
+    for (const float h : {1.4f, 1.6f, 2.0f}) {
+        a.player_height_m = h;
+        place(a, {-41.0f, -22.0f, 0.05f}, 0.0f);
+        run(a, drive(1.0f), 1.5f);
+        const float standing_y = a.player_char.feet_pos.y;
+        place(a, {-41.0f, -21.0f, 0.05f}, 0.0f);
+        run(a, drive(1.0f, 0.0f, false, true), 1.2f);
+        run(a, drive(0.0f), 0.3f);
+        const bool inside = a.player_char.feet_pos.y > -19.0f && a.player_char.feet_pos.y < -9.0f && a.player_char.crouching;
+        const Vec3 in = a.player_char.feet_pos;
+        a.player_height_m = 2.0f;
+        run(a, drive(0.0f), 0.3f);
+        const bool held = length(a.player_char.feet_pos - in) < 0.1f && a.player_char.crouching;
+        for (int i = 0; i < 900 && a.player_char.feet_pos.y < -7.0f; ++i) a.step_frame(drive(1.0f, 0.0f, false, true), 1.0f / 120.0f);
+        run(a, drive(0.0f), 0.4f);
+        CHECK_F(standing_y < -19.4f && inside && held && !a.player_char.crouching && near(a.physics.player_body().height, 2.0f),
+                "%.1f m: tunnel only crouched, grows inside without harm, stands up outside (y %.1f, %.1f, %.1f)", h, standing_y, in.y, a.player_char.feet_pos.y);
+    }
+    // Standing under a ceiling too low for the new height: keeps the old body until there is room
+    {
+        PhysicsWorld w;
+        MeshData room;
+        room.add_box({0, 0, -0.5f}, {5, 5, 0.5f}, {1, 1, 1}, 1.0f);
+        room.add_box({0, 0, 2.2f}, {2, 2, 0.5f}, {1, 1, 1}, 1.0f); // underside at 1.7 m
+        w.set_player_body(PlayerBody::of_height(1.6f));
+        w.init(room, {0, 0, 0.02f});
+        const bool refused = !w.set_player_body(PlayerBody::of_height(2.0f)) && near(w.player_body().height, 1.6f);
+        w.teleport_player({3.5f, 0, 0.02f});
+        CHECK(refused && w.set_player_body(PlayerBody::of_height(2.0f)), "no headroom: waits, then grows");
+    }
+
+    a.player_height_m = PlayerBody::kDefaultHeight;
+    a.teleport(TeleportId::HubSpawn);
+    a.toggle_pogo_mode();
+    const float pogo = a.physics.player_body().height;
+    a.toggle_pogo_mode();
+    const float back_fps = a.player_char.eye_height;
+    a.toggle_rope_mode();
+    const float rope = a.physics.player_body().height;
+    a.toggle_rope_mode();
+    CHECK(near(pogo, 1.8f) && near(rope, 1.8f) && near(back_fps, 1.5f) && near(a.player_char.eye_height, 1.5f), "Pogo and Rope Swing keep their own body");
+    a.teleport(TeleportId::HubSpawn);
+}
+
+// Random play from every start point at the current height; counts what went wrong.
+struct Romp { int bad = 0, falls = 0; float path = 0.0f, top = 0.0f; };
+Romp romp(SandboxApp& a, float sec, bool change_height = false) {
+    Romp r{};
+    unsigned seed = 11;
+    const auto pick = [&](unsigned n) { seed = seed * 1664525u + 1013904223u; return (seed >> 16) % n; };
+    for (const TeleportId t : {TeleportId::HubSpawn, TeleportId::MovementWing, TeleportId::ApexPlayground, TeleportId::PilotCourse, TeleportId::PilotYard}) {
+        a.teleport(t);
+        InputFrame in{};
+        for (int i = 0; i < static_cast<int>(sec * 60.0f); ++i) {
+            if (i % 20 == 0) {
+                if (change_height && pick(2)) a.player_height_m = std::array{0.0f, 4.0f, 0.02f, 1.6f}[pick(4)];
+                in = drive(pick(4) ? 1.0f : -1.0f, static_cast<float>(pick(3)) - 1.0f, pick(3) == 0, pick(4) == 0);
+                in.sprint_held = true;
+                a.cam_yaw_rad += static_cast<float>(pick(100)) * 0.02f - 1.0f;
+            } else {
+                in.jump_pressed = false;
+            }
+            const Vec3 was = a.player_char.feet_pos;
+            a.step_frame(in, 1.0f / 60.0f);
+            const Vec3 p = a.player_char.feet_pos, v = a.player_char.velocity, e = a.eye_position();
+            const bool finite = std::isfinite(p.x + p.y + p.z + v.x + v.y + v.z + e.z + a.qm_state.vel[0] + a.qm_state.vel[2]);
+            const float moved = length(p - was);
+            const bool reset = moved > 3.0f;
+            r.falls += reset;
+            if (!reset) r.path += moved;
+            r.top = std::max(r.top, length(v));
+            r.bad += !finite || length(v) > 80.0f || std::fabs(p.x) > 400.0f || std::fabs(p.y) > 600.0f || e.z < p.z;
+            if (!finite) return r;
+        }
+    }
+    return r;
+}
+
+void test_extreme_heights(SandboxApp& a) {
+    const PlayerBody zero = PlayerBody::of_height(0.0f), normal = PlayerBody::of_height(1.4f), giant = PlayerBody::of_height(4.0f);
+    CHECK_F(zero.height == 0.0f && zero.eye == PlayerBody::kMinEye && zero.crouch_eye == PlayerBody::kMinEye && zero.radius < 0.01f && zero.radius > 0.0f && normal.radius == 0.35f && giant.radius == 0.35f,
+            "0 m is tiny in width too (radius %.4f m); from 1.4 m up the width is the usual one", zero.radius);
+
+    int usual_falls = 0; // the random route runs off the map edge at any height
+    for (const float h : {1.6f, 0.0f, 0.02f, 4.0f}) {
+        a.teleport(TeleportId::HubSpawn);
+        a.player_height_m = h;
+        run(a, drive(0.0f), 1.0f);
+        const bool applied = a.physics.player_body().height == h && a.player_char.on_ground && std::fabs(a.eye_position().z - a.player_char.feet_pos.z - std::max(0.02f, h * 0.9375f)) < 0.01f;
+        const Vec3 at = a.eye_position();
+        const float eye = a.physics.raycast_world(at, {0.0f, 0.0f, -1.0f}, 9.0f).distance;
+        const Romp r = romp(a, 5.0f);
+        if (h == 1.6f) usual_falls = r.falls;
+        CHECK_F(applied && r.bad == 0 && r.falls <= usual_falls && r.path > 80.0f, "%.2f m: eyes %.2f m above the floor, random play stays sound (%.0f m travelled, %d bad, %d falls)",
+                h, eye, r.path, r.bad, r.falls);
+        SandboxSettings s{};
+        CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), s) && s.player_height_m == h, "and is saved exactly");
+        a.player_height_m = 1.6f;
+        a.apply_settings(s);
+        a.step_frame(drive(0.0f), 1.0f / 60.0f);
+        CHECK(a.player_height_m == h, "and loads again");
+    }
+    const Romp mix = romp(a, 8.0f, true);
+    CHECK_F(mix.bad == 0 && mix.falls == 0, "jumping between the extremes in play stays sound (%d bad, %d falls)", mix.bad, mix.falls);
+    SandboxSettings broken{};
+    CHECK(deserialize_sandbox_settings_ini("player_height_m=nan\n", broken) && broken.player_height_m == 1.6f &&
+          deserialize_sandbox_settings_ini("player_height_m=1e9\n", broken) && broken.player_height_m == 4.0f, "a damaged save still gives a usable height");
+
+    // Tiny in the corner of a room, then normal and giant again without walking away first; a low roof still waits
+    PhysicsWorld w;
+    MeshData room;
+    room.add_box({0, 0, -0.5f}, {5, 5, 0.5f}, {1, 1, 1}, 1.0f);
+    room.add_box({3, 0, 3}, {1, 5, 3}, {1, 1, 1}, 1.0f);
+    room.add_box({0, 3, 3}, {5, 1, 3}, {1, 1, 1}, 1.0f);
+    room.add_box({-3, -3, 2.5f}, {1, 1, 0.5f}, {1, 1, 1}, 1.0f); // underside at 2 m
+    w.set_player_body(zero);
+    w.init(room, {1.97f, 1.97f, 0.02f});
+    const bool grew = w.set_player_body(PlayerBody::of_height(1.6f)) && w.set_player_body(giant);
+    const Vec3 p = w.query_character_state().feet_pos;
+    CHECK_F(grew && p.x < 1.7f && p.y < 1.7f && p.x > 0.5f && p.y > 0.5f, "growing in a corner steps aside (%.2f, %.2f)", p.x, p.y);
+    w.set_player_body(zero);
+    w.teleport_player({-3.0f, -3.0f, 0.02f});
+    const bool waits = w.set_player_body(PlayerBody::of_height(1.6f)) && !w.set_player_body(giant) && w.player_body().height == 1.6f;
+    w.teleport_player({0.0f, 0.0f, 0.02f});
+    CHECK(waits && w.set_player_body(giant), "4 m waits under a low roof");
+
+    // The camera stays clear of the floor and of a wall the tiny player leans on (the near plane is 8 mm there)
+    a.player_height_m = 0.0f;
+    a.enter_pilot_course(true);
+    place(a, {a.gym.pilot_course.yard_x + 1.5f, 125.0f, 0.02f}, -kPi * 0.5f);
+    run(a, drive(1.0f), 1.0f);
+    const float wall = a.physics.raycast_world(a.eye_position(), {1.0f, 0.0f, 0.0f}, 5.0f).distance;
+    const float ground = a.physics.raycast_world(a.eye_position(), {0.0f, 0.0f, -1.0f}, 5.0f).distance;
+    CHECK_F(wall > 0.018f && wall < 0.05f && ground > 0.018f && ground < 0.05f, "0 m: the eye is %.3f m from a wall it leans on and %.3f m above the floor", wall, ground);
+
+    // For the notes: what changes at the extremes
+    for (const float h : {0.0f, 1.6f, 4.0f}) {
+        a.player_height_m = h;
+        a.teleport(TeleportId::PilotYard);
+        int runs = 0, mantles = 0, spawns = 0;
+        for (int t = 0; t < static_cast<int>(TeleportId::Count); ++t) {
+            a.teleport(static_cast<TeleportId>(t));
+            run(a, drive(0.0f), 0.3f);
+            const Vec3 at = a.player_char.feet_pos;
+            run(a, drive(1.0f), 0.5f);
+            spawns += a.physics.player_body().height == h && length(a.player_char.feet_pos - at) > 0.5f;
+        }
+        unsigned seed = 3;
+        for (const TeleportId t : {TeleportId::PilotCourse, TeleportId::PilotYard, TeleportId::ApexPlayground}) {
+            a.teleport(t);
+            bool was_run = false, was_mantle = false;
+            for (int i = 0; i < 3600; ++i) {
+                seed = seed * 1664525u + 1013904223u;
+                if (i % 60 == 0) a.cam_yaw_rad += static_cast<float>(seed >> 16 & 255) / 255.0f - 0.5f;
+                InputFrame in = drive(1.0f, 0.0f, i % 40 == 0);
+                in.sprint_held = true;
+                a.step_frame(in, 1.0f / 60.0f);
+                const bool wr = a.qm_state.wall_running != 0, mt = a.apex_traversal.is_active();
+                runs += wr && !was_run;
+                mantles += mt && !was_mantle;
+                was_run = wr;
+                was_mantle = mt;
+            }
+        }
+        std::printf("       %.1f m: %d of %d start points playable, %d wall runs, %d mantles in three minutes of blind running\n", h, spawns, static_cast<int>(TeleportId::Count), runs, mantles);
+    }
+    a.player_height_m = PlayerBody::kDefaultHeight;
+    a.teleport(TeleportId::HubSpawn);
+    run(a, drive(0.0f), 0.3f);
+    CHECK(a.physics.player_body().height == 1.6f && a.player_char.on_ground && std::fabs(a.eye_position().z - 1.52f) < 0.03f, "back to 1.6 m");
 }
 
 // Must run first: it looks at the app exactly as a new player gets it.
@@ -255,6 +461,21 @@ void test_wall_run_in_world(SandboxApp& a) {
     CHECK_F(!a.qm_state.wall_running && face - a.player_char.feet_pos.x > 1.0f, "pushed %.1f m off the wall",
             face - a.player_char.feet_pos.x);
 
+    // A jump just after steering off the wall is still a wall jump and keeps the double jump
+    for (const float late : {0.05f, 0.15f, 0.30f}) {
+        place(a, {face - 0.55f, 120.0f, 2.0f}, 0.0f, {1.5f, 6.6f, 2.0f});
+        run(a, drive(1.0f), 0.4f);
+        for (int i = 0; i < 60 && a.qm_state.wall_running; ++i) a.step_frame(drive(0.0f, -1.0f), 1.0f / 120.0f);
+        const bool left = !a.qm_state.wall_running && !a.player_char.on_ground;
+        run(a, drive(1.0f), late);
+        const int sounds = a.movement.audio.play_count(MoveSound::WallJump);
+        a.step_frame(drive(1.0f, 0.0f, true), 1.0f / 120.0f);
+        const bool wall = a.qm_state.wall_jumped != 0, dbl = a.qm_state.air_jumped != 0;
+        CHECK_F(left && wall == (late < 0.2f) && dbl != wall && a.qm_state.air_jumps_used == (dbl ? 1 : 0) &&
+                    a.movement.audio.play_count(MoveSound::WallJump) == sounds + (wall ? 1 : 0),
+                "jump %.2f s after leaving the wall: %s", late, wall ? "wall jump" : dbl ? "double jump" : "nothing");
+    }
+
     // Holding on until the limit ends in a fall back to the floor
     place(a, {face - 0.55f, 115.0f, 2.0f}, 0.0f, {1.5f, 6.6f, 2.0f});
     run(a, drive(1.0f), 5.0f);
@@ -291,6 +512,29 @@ InputFrame grapple_press(float fwd = 0.0f, float right = 0.0f) {
 }
 
 bool reeling(const SandboxApp& a) { return gr_is_reeling(&a.active_gr_params(), &a.gr_state) != 0; }
+
+// A grapple or a mode change ends the late wall jump
+void test_wall_grace_cleared(SandboxApp& a) {
+    a.enter_pilot_course(true);
+    const Vec3 at = a.player_char.feet_pos;
+    a.qm_state.wall_coyote_timer = 5.0f;
+    look_at(a, at + Vec3{0.0f, 6.0f, 0.0f});
+    a.step_frame(grapple_press(), 1.0f / 120.0f);
+    bool open = true;
+    for (int i = 0; i < 120 && !gr_is_attached(&a.gr_state); ++i) {
+        a.qm_state.wall_coyote_timer = 5.0f;
+        a.step_frame(drive(0.0f), 1.0f / 120.0f);
+    }
+    open = a.qm_state.wall_coyote_timer > 0.0f;
+    CHECK(gr_is_attached(&a.gr_state) && !open, "a grapple ends the late wall jump");
+    a.qm_state.wall_coyote_timer = 5.0f;
+    a.reset_player();
+    const bool after_reset = a.qm_state.wall_coyote_timer > 0.0f;
+    a.qm_state.wall_coyote_timer = 5.0f;
+    a.toggle_rope_mode();
+    a.toggle_rope_mode();
+    CHECK(!after_reset && a.qm_state.wall_coyote_timer == 0.0f, "so do a reset and a mode change");
+}
 
 // Fires at the target and waits for the pull, holding the given move input
 bool fire_and_pull(SandboxApp& a, Vec3 target, const InputFrame& hold, float dt) {
@@ -1032,6 +1276,136 @@ void test_map_edges(SandboxApp& a) {
     a.teleport(TeleportId::HubSpawn);
 }
 
+// Slide, stand up and slide again right away. Returns the boosts and the slide sounds.
+struct SlideTwice { int boosts = 0, sounds = 0; };
+SlideTwice slide_twice(SandboxApp& a) {
+    a.reset_player();
+    place(a, {a.gym.pilot_course.yard_x, 116.0f, 0.02f}, 0.0f);
+    InputFrame sprint = drive(1.0f);
+    sprint.sprint_held = true;
+    run(a, sprint, 0.8f);
+    SlideTwice r{};
+    const int before = a.movement.audio.play_count(MoveSound::SlideStart);
+    for (int n = 0; n < 2; ++n) {
+        for (int i = 0; i < 24; ++i) {
+            a.step_frame(drive(1.0f, 0.0f, false, true), 1.0f / 120.0f);
+            r.boosts += a.qm_state.slide_started && a.qm_state.slide_boost_given > 0.2f;
+        }
+        for (int i = 0; i < 120 && a.qm_state.sliding; ++i) a.step_frame(sprint, 1.0f / 120.0f);
+        run(a, sprint, 0.1f);
+    }
+    r.sounds = a.movement.audio.play_count(MoveSound::SlideStart) - before;
+    return r;
+}
+
+enum class Lurch { Keys, Pad, PadUnread, Touch };
+struct LurchHop { Vec3 vel{}; int lurches = 0; };
+
+// Sprint, jump, and 0.1 s later go right. PadUnread moves the same way without reporting the pad's stick.
+LurchHop lurch_hop(SandboxApp& a, Lurch by) {
+    a.reset_player();
+    place(a, {a.gym.pilot_course.yard_x, 116.0f, 0.02f}, 0.0f);
+    auto input = [&](float fwd, float right, bool jump, bool press) {
+        InputFrame in = drive(fwd, right, jump);
+        in.sprint_held = true;
+        if (by == Lurch::Keys) in.digital_move_press_count = press ? 1 : 0;
+        if (by == Lurch::Pad || by == Lurch::PadUnread) in.analog_move_active = std::hypot(fwd, right) > 0.12f;
+        if (by == Lurch::Pad) { in.left_stick_x = right; in.left_stick_y = fwd; }
+        return in;
+    };
+    run(a, input(1.0f, 0.0f, false, false), 0.8f);
+    a.step_frame(input(1.0f, 0.0f, true, false), 1.0f / 120.0f);
+    run(a, input(1.0f, 0.0f, false, false), 0.1f);
+    a.step_frame(input(0.0f, 0.0f, false, false), 1.0f / 120.0f);
+    LurchHop r{};
+    for (int i = 0; i < 24; ++i) {
+        a.step_frame(input(0.0f, 1.0f, false, i == 0), 1.0f / 120.0f);
+        r.lurches += a.qm_state.tap_strafed;
+    }
+    r.vel = {a.qm_state.vel[0], a.qm_state.vel[1], a.qm_state.vel[2]};
+    return r;
+}
+
+void test_controller_lurch(SandboxApp& a) {
+    auto same = [](const LurchHop& p, const LurchHop& q) { return length(p.vel - q.vel) < 1e-4f && p.lurches == q.lurches; };
+    CHECK(!a.controller_lurch, "Controller Lurch is off by default");
+    for (const qm_preset_id_t p : {QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS, QM_PRESET_QUAKE_VQ3}) {
+        a.set_qm_preset(p);
+        const int one = p == QM_PRESET_QUAKE_VQ3 ? 0 : 1;
+        a.controller_lurch = false;
+        const LurchHop keys = lurch_hop(a, Lurch::Keys), touch = lurch_hop(a, Lurch::Touch);
+        const LurchHop off = lurch_hop(a, Lurch::Pad), unread = lurch_hop(a, Lurch::PadUnread);
+        a.controller_lurch = true;
+        const LurchHop on = lurch_hop(a, Lurch::Pad);
+        CHECK_F(off.lurches == 0 && same(off, unread), "%s: off leaves the controller as it was", qm_preset_name(p));
+        CHECK_F(on.lurches == one && same(on, keys), "%s: a stick flick is the keyboard lurch (%d, %.2f %.2f m/s)", qm_preset_name(p), on.lurches, on.vel.x, on.vel.y);
+        CHECK_F(same(keys, lurch_hop(a, Lurch::Keys)) && same(touch, lurch_hop(a, Lurch::Touch)), "%s: keyboard and touch stick are the same on and off (touch lurches: %d)",
+                qm_preset_name(p), touch.lurches);
+    }
+    SandboxSettings s{}, old{};
+    CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), s) && s.controller_lurch, "Controller Lurch is saved");
+    CHECK(deserialize_sandbox_settings_ini("gun_audio_volume=0.5\n", old) && !old.controller_lurch, "an old save keeps it off");
+    a.reset_all_defaults();
+    CHECK(!a.controller_lurch, "Reset All Defaults turns it off");
+    a.teleport(TeleportId::HubSpawn);
+}
+
+void test_slide_boost_setting(SandboxApp& a) {
+    CHECK(!a.slide_boost_classic, "slide boosts have no cooldown by default");
+    for (const qm_preset_id_t p : {QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS}) {
+        a.set_qm_preset(p);
+        a.slide_boost_classic = false;
+        const SlideTwice free = slide_twice(a);
+        a.slide_boost_classic = true;
+        const SlideTwice classic = slide_twice(a);
+        CHECK_F(free.boosts == 2 && free.sounds == 2 && classic.boosts == 1, "%s: %d boosts and %d sounds without cooldown, %d in Classic",
+                qm_preset_name(p), free.boosts, free.sounds, classic.boosts);
+    }
+    SandboxSettings s{}, old{};
+    CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), s) && s.slide_boost_classic, "Classic is saved");
+    CHECK(deserialize_sandbox_settings_ini("gun_audio_volume=0.5\n", old) && !old.slide_boost_classic, "an old save gets no cooldown");
+    a.reset_all_defaults();
+    a.teleport(TeleportId::HubSpawn);
+}
+
+// Runs last: the tests above made every move for real, so each one must have asked for its sound.
+void test_movement_sounds(SandboxApp& a) {
+    const MovementAudio& s = a.movement.audio;
+    const struct { MoveSound id; const char* name; } moves[] = {
+        {MoveSound::Jump, "jump"}, {MoveSound::DoubleJump, "double jump"}, {MoveSound::WallRunStart, "wall run"},
+        {MoveSound::WallStep, "wall steps"}, {MoveSound::WallJump, "wall jump"}, {MoveSound::SlideStart, "slide"},
+        {MoveSound::Land, "landing"}, {MoveSound::GrappleFire, "grapple fire"}, {MoveSound::GrappleAttach, "grapple attach"},
+        {MoveSound::GrappleRelease, "grapple release"}, {MoveSound::Mantle, "mantle"}};
+    for (const auto& m : moves) CHECK_F(s.play_count(m.id) > 0, "sound for %s: %d", m.name, s.play_count(m.id));
+
+    const auto slide = [&a] {
+        a.enter_pilot_course(true);
+        run(a, drive(1.0f), 1.0f);
+        run(a, drive(1.0f, 0.0f, false, true), 0.2f);
+        return a.qm_state.sliding && a.movement.audio.loop_level(MoveLoop::Slide) > 0.3f;
+    };
+    CHECK(slide(), "the slide loop plays while sliding");
+    a.step_frame(drive(0.0f), 1.0f / 120.0f, false);
+    CHECK(s.loop_level(MoveLoop::Slide) == 0.0f, "losing focus stops it");
+    const bool again = slide();
+    a.reset_player();
+    CHECK(again && s.loop_level(MoveLoop::Slide) == 0.0f, "a reset stops it");
+    const bool third = slide();
+    a.toggle_pogo_mode();
+    CHECK(third && s.loop_level(MoveLoop::Slide) == 0.0f, "changing mode stops it");
+    run(a, drive(0.0f, 0.0f, true), 0.5f);
+    a.toggle_pogo_mode();
+
+    a.movement.audio.set_volume(0.35f);
+    a.set_movement_muted(true);
+    const std::string text = serialize_sandbox_settings_ini(a.capture_settings());
+    a.reset_all_defaults();
+    CHECK(!s.muted() && s.volume() == MovementAudio::kDefaultVolume, "movement sounds are on by default");
+    SandboxSettings saved{};
+    CHECK(deserialize_sandbox_settings_ini(text, saved) && saved.movement_muted && std::fabs(saved.movement_volume - 0.35f) < 1e-4f,
+          "movement volume and mute are saved");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1044,9 +1418,11 @@ int main(int argc, char** argv) {
     app.adv_persist_to_disk = false;
     test_default_movement(app);
     test_default_in_spawn_area_and_modes(app);
+    test_player_height(app);
     app.fa_force_original_aim = true;
     test_preset_and_settings(app);
     test_wall_run_in_world(app);
+    test_wall_grace_cleared(app);
     test_slides_in_world(app);
     test_slide_camera(app);
     test_pilot_grapple(app);
@@ -1055,8 +1431,15 @@ int main(int argc, char** argv) {
     test_grapple_touch_button(app);
     test_mantle(app);
     test_wall_run_beats_mantle(app, verbose);
-    test_course(app, verbose);
+    for (const float h : {1.4f, 2.0f, 1.6f}) { // The courses stay passable at every height
+        app.player_height_m = h;
+        test_course(app, verbose);
+    }
     test_map_edges(app);
+    test_extreme_heights(app);
+    test_controller_lurch(app);
+    test_slide_boost_setting(app);
+    test_movement_sounds(app);
     app.shutdown();
     std::printf("\n=== Pilot Movement: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

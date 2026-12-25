@@ -15,6 +15,7 @@
 #include "physics_world.h"
 #include "pogo_mode.h"
 #include "qm_physics.h"
+#include "qm_stick.h"
 #include "range_discs.h"
 #include "range_dummy.h"
 #include "renderer.h"
@@ -22,6 +23,7 @@
 #include "rope_mode.h"
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
+#include "movement_audio.h"
 #include "weapon_audio.h"
 #include "weapons.h"
 #include "weighty_aim.h"
@@ -42,7 +44,9 @@ struct SandboxApp {
     Renderer          renderer;
     FpvBridge         fpv;
     WeaponAudioSynth  weapon_audio;
-    SDL_AudioStream*  weapon_audio_stream = nullptr;
+    SDL_AudioStream*  weapon_audio_stream = nullptr; // Carries weapon, rope and movement sounds
+    MovementSounds    movement;
+    void              set_movement_muted(bool muted);    // Includes the Rope Swing and Maneuver Gear sounds
 
     // Mode & UI state
     bool       fpv_mode                 = false;
@@ -97,6 +101,8 @@ struct SandboxApp {
     // Player physical state (Z-up meters)
     CharacterMoveResult  player_char{};
     float                smoothed_eye_h = PhysicsWorld::kStandEyeHeight;
+    float                player_height_m = PlayerBody::kDefaultHeight; // First-person modes; Pogo, Rope Swing and Maneuver Gear keep their own body
+    void                 sync_player_body(); // Applies it as soon as there is headroom
     WeaponFireController weapon_fire{};
     // Weapons: per-weapon stats (editable), selection, host-owned ADS, camera recoil & spread
     WeaponStats          weapons[kWeaponCount] = {weapon_defaults(WeaponId::AutoRifle),
@@ -138,6 +144,9 @@ struct SandboxApp {
     // 1. quake-movement state
     qm_preset_id_t qm_preset      = kSandboxDefaultQmPreset;
     qm_params_t    qm_params{};
+    bool           controller_lurch = false; // A flick of the controller's move stick lurches like a fresh key press
+    qm_stick_press_t move_stick_press{};
+    bool           slide_boost_classic = false; // Each game's own cooldown; off = every fresh slide boosts
     qm_state_t     qm_state{};
     float          qm_speed_scale = 1.0f;
 
@@ -474,6 +483,8 @@ private:
     void step_frame_impl(float real_dt_sec, bool window_focused, const InputFrame* scripted_in);
     void step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay, float touch_look_dx_deg = 0.0f, float touch_look_dy_deg = 0.0f);
     void step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec);
+    void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
+    bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
     void fire_hitscan();
     void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);

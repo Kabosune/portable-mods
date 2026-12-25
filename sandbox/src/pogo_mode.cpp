@@ -385,6 +385,9 @@ void PogoMode::physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& 
 
     // 5. Events -> visuals / telemetry
     const uint32_t ev = last_out.events;
+    sound_events |= ev & ~(prev_events_ & PA_EV_DIVE);
+    prev_events_ = ev;
+    if (on_floor && !pin.on_floor) sound_land = std::max(sound_land, -last_out.move_vel[1]);
     // Consume one confirmed contact per physics tick, even under the double-pogo quirk.
     // Anticipate the apex by a few frames so Dive reaches its strike pose on descent.
     bool request=(ev & PA_EV_DIVE) || ((in.held & PA_BTN_ATTACK) && state.vel[1]<=4);

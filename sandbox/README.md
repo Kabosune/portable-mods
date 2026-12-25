@@ -329,6 +329,26 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ---
 
+## Controller Lurch
+
+**Controller Lurch** in the `Quake Move` tab, under the lurch sliders, is off by default and saved. When on, a flick of the move stick from the centre, or a quick snap to a clearly different direction, lurches just after a jump exactly like a fresh key press. It needs a preset with lurch: Titanfall 2, Apex Legends (both sets of values), Deadlock and Custom. `mods/quake-movement/core/qm_stick.h` holds the thresholds.
+
+## Slide Boost
+
+**Slide Boost** in the `Quake Move` tab sets how often sliding from a sprint gives a speed boost, and is saved. *No cooldown* (default) boosts every new slide; *Classic* keeps each preset's own cooldown (2 s between slide starts in Titanfall 2 and Apex Legends). Boost size, required speed and boost cap are the same in both.
+
+## Player Height
+
+**Player Height** in the `Quake Move` tab sets the full body height from feet to top of head, 0 to 4 m, 1.6 m by default, and is saved. Below 1.4 m the body gets narrower too; the physics body is never shorter than 1 cm, and the camera sits at the floor at 0 m. Expect odd movement at the extremes. The collision capsule, crouch height, eye level (1.50 m at 1.6 m tall) and the hitbox the duel bot shoots at follow it; speeds, jumps and ledge reach do not. A taller body waits until there is headroom. Pogo Action, Rope Swing and Maneuver Gear keep their own characters.
+
+---
+
+## Movement Sounds
+
+Jumps, double jumps, wall runs, slides, landings, the grapple, mantles, boosts, dashes and Pogo Action moves have synthesized sounds (no audio files). `src/movement_audio.cpp` holds the recipes and the rules that read the solvers' state; the `mods/` cores know nothing about audio. **Movement Volume** and **Mute Movement Sounds** are in the `Sandbox` tab under *Movement Sounds* and are saved with the other settings. The mute also covers Rope Swing, which keeps its own volume slider in its tab. `movement_audio_test --report` prints peak, loudness, length and brightness of every sound for tuning.
+
+---
+
 ## Local Settings Persistence
 
 Click **Save Settings** in the `Sandbox` tab to write your local preferences (fullscreen, RPM, fire mode, gun audio volume/mute, hit-confirm sound, FOV, controller menu bypass, `weighty-aim` deadzones/curve, and active presets, and Aiming Range dummy/drill/weapon options) to `sandbox_settings.ini` beside the executable. With no saved settings, or after **Reset All Defaults**, the movement preset is Titanfall 2; a saved preset is always kept. The file is listed in `.gitignore` and auto-loads on interactive launch. The desktop sandbox launches in borderless desktop fullscreen by default (fresh install or no `fullscreen` key); toggling with `F11` / `Alt+Enter` / the checkbox immediately writes just `fullscreen=0|1` to the ini (other saved values untouched), so a player who switches to windowed stays windowed. **Gyro Mode** (`wa_gyro_mode`: Off / Always On / While Aiming; default **Always On**, so a controller with a gyro aims with it out of the box) and **Flick Stick** on/off (`wa_flick_enabled`) are remembered the same way: the moment the player changes them, just those keys (plus the last fullscreen choice) are rewritten. One-run CLI overrides such as `--windowed` or `--flick-stick` are never saved. Reset Gyro Tuning keeps the mode. The ini carries `settings_rev` (now 5): when an older file still holds a value that was a previous default it loads as the new default (rev 2: sniper damage 60 -> 75, Disc HP 50 -> 75; rev 3: disc size 0.30 -> 0.32 m, launch interval 1.2 -> 3.5 s per launcher, discs in flight 1 -> Auto; rev 4: disc size 0.32 -> 0.33 m; rev 5: shotgun 12 -> 16.8 per pellet); values the player changed, and anything saved at the current revision, are kept. The old `range_disc_alternate` key is ignored.

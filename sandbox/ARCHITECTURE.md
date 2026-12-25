@@ -49,6 +49,7 @@ sandbox/
 │   ├── control_helpers.h         # WeaponFireController, MenuInputRouter, ControllerUiFocusRouter, AimStats, InputEdgeLatch, FPV RC mapper
 │   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun), HostAds, focal-length zoom sens
 │   ├── weapon_audio.h / .cpp     # Pure C++20 48kHz stereo procedural gunshot, shotgun blast+rack, hit/headshot confirm & player-damaged synth
+│   ├── movement_audio.h / .cpp   # Synthesized movement sounds (jump, wall run, slide, landing, grapple, pogo...) & the rules that trigger them
 │   ├── sandbox_settings.h / .cpp # Plain-text INI serializer/deserializer for local sandbox_settings.ini
 │   ├── touch_input_adapter.h/.cpp# Multi-touch bridge to mods/touch-controls (FPS Two-Thumb/Claw & FPV Mode-2 presets)
 │   ├── range_common.h            # Seeded deterministic RNG, yaw-oriented box raycast, renderer-agnostic RenderBox
