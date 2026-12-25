@@ -315,6 +315,10 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ---
 
+## Controller Lurch
+
+**Controller Lurch** in the `Quake Move` tab, under the lurch sliders, is off by default and saved. When on, a flick of the move stick from the centre, or a quick snap to a clearly different direction, lurches just after a jump exactly like a fresh key press. It needs a preset with lurch: Titanfall 2, Apex Legends (both sets of values), Deadlock and Custom. `mods/quake-movement/core/qm_stick.h` holds the thresholds.
+
 ## Slide Boost
 
 **Slide Boost** in the `Quake Move` tab sets how often sliding from a sprint gives a speed boost, and is saved. *No cooldown* (default) boosts every new slide; *Classic* keeps each preset's own cooldown (2 s between slide starts in Titanfall 2 and Apex Legends). Boost size, required speed and boost cap are the same in both.

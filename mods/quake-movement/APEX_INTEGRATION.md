@@ -160,7 +160,7 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
 
 | Action | Keyboard / Mouse Default | Mouse Wheel / Side Button | Controller Default (SDL3 & WebHID DualSense/DS4) |
 | --- | --- | --- | --- |
-| **Move** | `W / A / S / D` | — | Left Stick (continuous analog -> `move_press = -1`, no unintended stick lurch) |
+| **Move** | `W / A / S / D` | — | Left Stick (continuous analog -> `move_press = -1`, no unintended stick lurch; **Controller Lurch**, off by default, sends `+1` on a flick, see `core/qm_stick.h`) |
 | **Jump / Bhop / Grapple Jump** | `Space` | `MWheelDown` (`Jump`) | South (`A` / `Cross`) |
 | **Tap-Strafe Forward Pulse** | `W` (fresh key taps) | `MWheelUp` (`Tap-Strafe (W)`) | — (or rebind) |
 | **Crouch / Slide / Grapple Cancel** | `Left Ctrl` or `C` *(browser: prefer `C` to avoid `Ctrl+W`)* | — | East (`B` / `Circle`) or Right Stick (`R3`) |

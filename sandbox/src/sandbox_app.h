@@ -15,6 +15,7 @@
 #include "physics_world.h"
 #include "pogo_mode.h"
 #include "qm_physics.h"
+#include "qm_stick.h"
 #include "range_discs.h"
 #include "range_dummy.h"
 #include "renderer.h"
@@ -142,6 +143,8 @@ struct SandboxApp {
     // 1. quake-movement state
     qm_preset_id_t qm_preset      = kSandboxDefaultQmPreset;
     qm_params_t    qm_params{};
+    bool           controller_lurch = false; // A flick of the controller's move stick lurches like a fresh key press
+    qm_stick_press_t move_stick_press{};
     bool           slide_boost_classic = false; // Each game's own cooldown; off = every fresh slide boosts
     qm_state_t     qm_state{};
     float          qm_speed_scale = 1.0f;

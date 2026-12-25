@@ -1169,6 +1169,58 @@ SlideTwice slide_twice(SandboxApp& a) {
     return r;
 }
 
+enum class Lurch { Keys, Pad, PadUnread, Touch };
+struct LurchHop { Vec3 vel{}; int lurches = 0; };
+
+// Sprint, jump, and 0.1 s later go right. PadUnread moves the same way without reporting the pad's stick.
+LurchHop lurch_hop(SandboxApp& a, Lurch by) {
+    a.reset_player();
+    place(a, {a.gym.pilot_course.yard_x, 116.0f, 0.02f}, 0.0f);
+    auto input = [&](float fwd, float right, bool jump, bool press) {
+        InputFrame in = drive(fwd, right, jump);
+        in.sprint_held = true;
+        if (by == Lurch::Keys) in.digital_move_press_count = press ? 1 : 0;
+        if (by == Lurch::Pad || by == Lurch::PadUnread) in.analog_move_active = std::hypot(fwd, right) > 0.12f;
+        if (by == Lurch::Pad) { in.left_stick_x = right; in.left_stick_y = fwd; }
+        return in;
+    };
+    run(a, input(1.0f, 0.0f, false, false), 0.8f);
+    a.step_frame(input(1.0f, 0.0f, true, false), 1.0f / 120.0f);
+    run(a, input(1.0f, 0.0f, false, false), 0.1f);
+    a.step_frame(input(0.0f, 0.0f, false, false), 1.0f / 120.0f);
+    LurchHop r{};
+    for (int i = 0; i < 24; ++i) {
+        a.step_frame(input(0.0f, 1.0f, false, i == 0), 1.0f / 120.0f);
+        r.lurches += a.qm_state.tap_strafed;
+    }
+    r.vel = {a.qm_state.vel[0], a.qm_state.vel[1], a.qm_state.vel[2]};
+    return r;
+}
+
+void test_controller_lurch(SandboxApp& a) {
+    auto same = [](const LurchHop& p, const LurchHop& q) { return length(p.vel - q.vel) < 1e-4f && p.lurches == q.lurches; };
+    CHECK(!a.controller_lurch, "Controller Lurch is off by default");
+    for (const qm_preset_id_t p : {QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS, QM_PRESET_QUAKE_VQ3}) {
+        a.set_qm_preset(p);
+        const int one = p == QM_PRESET_QUAKE_VQ3 ? 0 : 1;
+        a.controller_lurch = false;
+        const LurchHop keys = lurch_hop(a, Lurch::Keys), touch = lurch_hop(a, Lurch::Touch);
+        const LurchHop off = lurch_hop(a, Lurch::Pad), unread = lurch_hop(a, Lurch::PadUnread);
+        a.controller_lurch = true;
+        const LurchHop on = lurch_hop(a, Lurch::Pad);
+        CHECK_F(off.lurches == 0 && same(off, unread), "%s: off leaves the controller as it was", qm_preset_name(p));
+        CHECK_F(on.lurches == one && same(on, keys), "%s: a stick flick is the keyboard lurch (%d, %.2f %.2f m/s)", qm_preset_name(p), on.lurches, on.vel.x, on.vel.y);
+        CHECK_F(same(keys, lurch_hop(a, Lurch::Keys)) && same(touch, lurch_hop(a, Lurch::Touch)), "%s: keyboard and touch stick are the same on and off (touch lurches: %d)",
+                qm_preset_name(p), touch.lurches);
+    }
+    SandboxSettings s{}, old{};
+    CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), s) && s.controller_lurch, "Controller Lurch is saved");
+    CHECK(deserialize_sandbox_settings_ini("gun_audio_volume=0.5\n", old) && !old.controller_lurch, "an old save keeps it off");
+    a.reset_all_defaults();
+    CHECK(!a.controller_lurch, "Reset All Defaults turns it off");
+    a.teleport(TeleportId::HubSpawn);
+}
+
 void test_slide_boost_setting(SandboxApp& a) {
     CHECK(!a.slide_boost_classic, "slide boosts have no cooldown by default");
     for (const qm_preset_id_t p : {QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS}) {
@@ -1255,6 +1307,7 @@ int main(int argc, char** argv) {
         test_course(app, verbose);
     }
     test_map_edges(app);
+    test_controller_lurch(app);
     test_slide_boost_setting(app);
     test_movement_sounds(app);
     app.shutdown();
