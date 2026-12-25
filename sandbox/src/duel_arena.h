@@ -120,6 +120,7 @@ class DuelArena {
 public:
     DuelArena();
 
+    float player_width = 1.0f; // The same for its width, below 1 only for very short players
     float player_scale = 1.0f; // Player height against the 1.8 m body the hitboxes were made for
 
     void start_match(const DuelConfig& cfg,

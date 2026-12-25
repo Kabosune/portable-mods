@@ -325,7 +325,7 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ## Player Height
 
-**Player Height** in the `Quake Move` tab sets the full body height from feet to top of head, 1.4 to 2.0 m, 1.6 m by default, and is saved. The collision capsule, crouch height, eye level (1.50 m at 1.6 m tall) and the hitbox the duel bot shoots at follow it; speeds, jumps and ledge reach do not. A taller body waits until there is headroom. Pogo Action and Rope Swing keep their own characters.
+**Player Height** in the `Quake Move` tab sets the full body height from feet to top of head, 0 to 4 m, 1.6 m by default, and is saved. Below 1.4 m the body gets narrower too; the physics body is never shorter than 1 cm, and the camera sits at the floor at 0 m. Expect odd movement at the extremes. The collision capsule, crouch height, eye level (1.50 m at 1.6 m tall) and the hitbox the duel bot shoots at follow it; speeds, jumps and ledge reach do not. A taller body waits until there is headroom. Pogo Action and Rope Swing keep their own characters.
 
 ---
 

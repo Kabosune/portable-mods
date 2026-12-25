@@ -630,13 +630,13 @@ DummyHit DuelArena::raycast_player_hitbox(Vec3 origin, Vec3 dir_unit, float max_
     const float s = std::sin(render_yaw);
     for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
         const DummyPart& p = parts[static_cast<size_t>(i)];
-        const Vec3 local{p.center.x, p.center.y, p.center.z * zs};
+        const Vec3 local{p.center.x * player_width, p.center.y * player_width, p.center.z * zs};
         const Vec3 center{
             player_feet.x + local.x * c - local.y * s,
             player_feet.y + local.x * s + local.y * c,
             player_feet.z + local.z * player_scale,
         };
-        const Vec3 half{p.half.x, p.half.y, ((p.zone == DummyZone::Head) ? p.half.z : p.half.z * zs) * player_scale};
+        const Vec3 half{p.half.x * player_width, p.half.y * player_width, ((p.zone == DummyZone::Head) ? p.half.z : p.half.z * zs) * player_scale};
         float t = 0.0f;
         if (ray_yaw_box_intersect(origin, dir_unit, best_t, center, half, render_yaw, t)) {
             best_t = t;

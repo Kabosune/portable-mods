@@ -42,9 +42,12 @@ struct PlayerBody {
     float crouch     = 1.10f;
     float eye        = 1.62f;
     float crouch_eye = 0.94f;
+    float radius     = 0.35f; // Narrower only below 1.4 m tall
 
-    static constexpr float kMinHeight     = 1.40f;
-    static constexpr float kMaxHeight     = 2.00f; // Crouched, still fits the 1.35 m tunnel
+    static constexpr float kMinHeight     = 0.00f;
+    static constexpr float kMaxHeight     = 4.00f;
+    static constexpr float kMinEye        = 0.02f; // Just above the floor, so the floor can still be seen
+    static constexpr float kMinSolid      = 0.01f; // The physics body never gets shorter than this
     static constexpr float kDefaultHeight = 1.60f;
     static PlayerBody of_height(float meters); // Clamped; everything in proportion
 };

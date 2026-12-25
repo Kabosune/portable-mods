@@ -394,7 +394,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "gun_audio_volume")          { s.gun_audio_volume = parse_float(val, s.gun_audio_volume, 0.0f, 1.5f); parsed_keys++; }
         else if (key == "controller_lurch")          { s.controller_lurch = parse_bool(val, s.controller_lurch); parsed_keys++; }
         else if (key == "slide_boost_classic")       { s.slide_boost_classic = parse_bool(val, s.slide_boost_classic); parsed_keys++; }
-        else if (key == "player_height_m")           { s.player_height_m = parse_float(val, s.player_height_m, 1.40f, 2.00f); parsed_keys++; }
+        else if (key == "player_height_m")           { s.player_height_m = parse_float(val, s.player_height_m, 0.0f, 4.0f); parsed_keys++; }
         else if (key == "movement_volume")           { s.movement_volume = parse_float(val, s.movement_volume, 0.0f, 1.5f); parsed_keys++; }
         else if (key == "movement_muted")            { s.movement_muted = parse_bool(val, s.movement_muted); parsed_keys++; }
         else if (key == "gun_audio_muted")           { s.gun_audio_muted = parse_bool(val, s.gun_audio_muted); parsed_keys++; }
