@@ -177,7 +177,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         << "\ngear_auto=" << (s.gear_auto ? 1 : 0) << "\ngear_auto_look=" << s.gear_auto_look
         << "\ngear_hook_steer=" << s.gear_hook_steer << "\ngear_fall_brake=" << s.gear_fall_brake << "\ngear_cables_pass=" << (s.gear_cables_pass ? 1 : 0)
         << "\ngear_course_best=" << s.gear_course_best[0] << "\ngear_course_best_auto=" << s.gear_course_best[1] << "\n";
-    oss << "gear_anim=" << s.gear_anim << "\ngear_fx_smoke=" << (s.gear_fx_smoke ? 1 : 0) << "\ngear_fx_camera=" << s.gear_fx_camera
+    oss << "gear_anim=" << s.gear_anim << "\ngear_fx_smoke=" << (s.gear_fx_smoke ? 1 : 0) << "\ngear_fx_marks=" << (s.gear_fx_marks ? 1 : 0) << "\ngear_fx_camera=" << s.gear_fx_camera
         << "\ngear_fx_wind=" << s.gear_fx_wind << "\ngear_fx_volume=" << s.gear_fx_volume << "\n";
     {
         int n = 0;
@@ -520,6 +520,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "gear_hook_steer")           { s.gear_hook_steer = parse_float(val, s.gear_hook_steer, 0.0f, 1.0f); parsed_keys++; }
         else if (key == "gear_anim")                 { s.gear_anim = parse_int(val, s.gear_anim, 0, 2); parsed_keys++; }
         else if (key == "gear_fx_smoke")             { s.gear_fx_smoke = parse_int(val, s.gear_fx_smoke, 0, 1) != 0; parsed_keys++; }
+        else if (key == "gear_fx_marks")             { s.gear_fx_marks = parse_int(val, s.gear_fx_marks, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_fx_camera")            { s.gear_fx_camera = parse_float(val, s.gear_fx_camera, 0.0f, 1.0f); parsed_keys++; }
         else if (key == "gear_fx_wind")              { s.gear_fx_wind = parse_float(val, s.gear_fx_wind, 0.0f, 1.0f); parsed_keys++; }
         else if (key == "gear_fx_volume")            { s.gear_fx_volume = parse_float(val, s.gear_fx_volume, 0.0f, 1.0f); parsed_keys++; }

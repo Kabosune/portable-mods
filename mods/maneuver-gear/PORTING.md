@@ -76,7 +76,7 @@ For each hook, draw from that hip to `hook[k].tip` while `phase` is not `MG_HOOK
 | `MG_EVENT_LANDED`, `MG_EVENT_WALL_HIT` | `impact_speed`; `wall_speed`, `wall_normal` |
 | `MG_EVENT_GAS_BURST`, `MG_EVENT_GAS_EMPTY` | A puff along `gas_dir`; an empty click |
 
-`gas_on`, `gas`, `hook[k].taut`, `tension` and `reeling` drive trails, meters and rumble. For a cable that strains, let its sag run out over 0.15 to 0.3 s when `taut` or `reeling` begins and make it quiver with `tension`; `sandbox/src/gear_fx.cpp` does so. Do not delay the reel for it. If you call `mg_step` several times a frame, collect the events of every call.
+`gas_on`, `gas`, `hook[k].taut`, `tension` and `reeling` drive trails, meters and rumble. For a cable that strains, let its sag run out over 0.15 to 0.3 s when `taut` or `reeling` begins and make it quiver with `tension`; `sandbox/src/gear_fx.cpp` does so. Do not delay the reel for it. To show reeling, put marks at fixed distances from the hook along `length`, never on a clock. The reel takes up slack in one step, so let that part run in over the same moment. If you call `mg_step` several times a frame, collect the events of every call.
 
 ### The ready-made character
 

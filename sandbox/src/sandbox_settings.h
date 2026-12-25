@@ -167,6 +167,7 @@ struct SandboxSettings {
     float gear_hook_steer = 0.0f; // hooks bend momentum toward look and stick, with any preset
     int   gear_anim       = 2;    // ga_style_t: 0 off, 1 calm, 2 full
     bool  gear_fx_smoke   = true;
+    bool  gear_fx_marks   = true;
     float gear_fx_camera  = 0.5f;
     float gear_fx_wind    = 0.5f;
     float gear_fx_volume  = 0.5f;
