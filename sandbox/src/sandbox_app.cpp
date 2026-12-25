@@ -950,6 +950,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gun_audio_muted          = weapon_audio.muted();
     s.hit_confirm_sound        = weapon_audio.hit_confirm_enabled();
     s.slide_boost_classic      = slide_boost_classic;
+    s.controller_lurch         = controller_lurch;
     s.player_height_m          = player_height_m;
     s.movement_volume          = movement.audio.volume();
     s.movement_muted           = movement.audio.muted();
@@ -1175,6 +1176,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     weapon_audio.set_muted(s.gun_audio_muted);
     weapon_audio.set_hit_confirm_enabled(s.hit_confirm_sound);
     slide_boost_classic = s.slide_boost_classic;
+    controller_lurch    = s.controller_lurch;
     player_height_m = PlayerBody::of_height(s.player_height_m).height;
     movement.audio.set_volume(s.movement_volume);
     set_movement_muted(s.movement_muted);
@@ -3542,6 +3544,13 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
 
         // 2b. Advance player movement physics to Frame N+1 so eye_position() matches the rendered frame
         // Latch rising-edge presses so 0-substep frames (when render FPS > physics tick Hz) never drop inputs
+        // Controller Lurch: the pad's own stick only (the touch stick has its own path), and never over held keys
+        int move_presses = in.digital_move_press_count;
+        if (!controller_lurch || !active_fps) {
+            move_stick_press = {};
+        } else if (qm_stick_press_step(&move_stick_press, in.left_stick_x, in.left_stick_y, dt) && in.analog_move_active) {
+            ++move_presses;
+        }
         if (active_fps && !did_quick_reset) {
             edge_latch.accumulate_extended(
                 in.jump_pressed,
@@ -3553,7 +3562,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                 false,
                 false,
                 in.tap_strafe_w_pulses,
-                in.digital_move_press_count,
+                move_presses,
                 in.jump_before_crouch_this_frame,
                 in.move_forward,
                 in.move_right);

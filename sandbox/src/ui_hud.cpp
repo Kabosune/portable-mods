@@ -3619,7 +3619,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             bool abhop = app.qm_params.auto_bhop != 0;
             if (ImGui::Checkbox("Auto-Bhop", &abhop)) app.qm_params.auto_bhop = abhop ? 1 : 0;
 
-            if (ImGui::CollapsingHeader("Tap-Strafe / Air-Lurch (Apex)", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (ImGui::CollapsingHeader("Tap-Strafe / Air-Lurch", ImGuiTreeNodeFlags_DefaultOpen)) {
                 bool ts = app.qm_params.tap_strafe_enabled != 0;
                 if (ImGui::Checkbox("Tap-Strafe Enabled", &ts)) app.qm_params.tap_strafe_enabled = ts ? 1 : 0;
                 ImGui::SliderFloat("Lurch Window (s)",         &app.qm_params.tap_strafe_window_sec, 0.05f, 1.0f, "%.2f s");
@@ -3627,6 +3627,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SliderFloat("Lurch Strength",           &app.qm_params.tap_strafe_strength, 0.0f, 1.5f, "%.2f");
                 ImGui::SliderFloat("90-deg Speed Retention",   &app.qm_params.tap_strafe_retention, 0.5f, 1.0f, "%.2f");
             }
+            ImGui::Checkbox("Controller Lurch", &app.controller_lurch);
+            ImGui::TextDisabled(app.qm_params.tap_strafe_enabled ? "Flick or snap the move stick just after a jump to lurch, like a fresh key press."
+                                                                 : "This preset has no lurch.");
             if (ImGui::CollapsingHeader("Crouch-Slide & Slope Surf")) {
                 bool se = app.qm_params.slide_enabled != 0;
                 if (ImGui::Checkbox("Slide Enabled", &se)) app.qm_params.slide_enabled = se ? 1 : 0;
