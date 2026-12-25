@@ -37,7 +37,7 @@ constexpr Recipe kRecipes[] = {
     /* WallRunStart */   {0.20f, {{{kTone, 0, .002f, .030f, .26f, 140, 78, 1}, {kNoise, 0, .002f, .026f, .55f, 1150, 600, .9f}, {kNoise, .010f, .045f, .110f, .26f, 480, 1300, .8f}}}},
     /* WallStep */       {0.05f, {{{kTone, 0, .002f, .018f, .07f, 132, 84, 1, .09f}, {kNoise, 0, .002f, .017f, .15f, 900, 480, 1.0f, .20f}}}},
     /* ClimbStep */      {0.05f, {{{kTone, 0, .003f, .022f, .12f, 108, 72, 1}, {kNoise, 0, .005f, .030f, .28f, 620, 380, .9f}}}},
-    /* SlideStart */     {0.30f, {{{kTone, 0, .004f, .055f, .24f, 98, 54, 1}, {kNoise, 0, .008f, .080f, .52f, 1700, 620, .8f, .24f}}}},
+    /* SlideStart */     {0.10f, {{{kTone, 0, .004f, .055f, .24f, 98, 54, 1}, {kNoise, 0, .008f, .080f, .52f, 1700, 620, .8f, .24f}}}},
     /* Land */           {0.10f, {{{kTone, 0, .002f, .028f, .13f, 118, 48, 1, .50f, .060f}, {kNoise, 0, .002f, .022f, .24f, 720, 260, .7f, .62f, .045f}, {kNoise, .014f, .003f, .016f, .06f, 2500, 1900, 1.2f, .22f, .015f}, {kNoise, .045f, .010f, .030f, .00f, 1300, 700, .8f, .26f, .060f}}}},
     /* GrappleFire */    {0.10f, {{{kTone, 0, .001f, .026f, .26f, 520, 170, 1}, {kNoise, 0, .001f, .022f, .46f, 3100, 1300, 1.0f}, {kNoise, .012f, .022f, .070f, .24f, 1900, 3800, 1.4f}}}},
     /* GrappleAttach */  {0.10f, {{{kTone, 0, .001f, .030f, .28f, 230, 118, 1}, {kNoise, 0, .001f, .012f, .48f, 2300, 1500, 1.0f}, {kTone, 0, .001f, .040f, .070f, 1730, 1718, 1}, {kTone, .004f, .001f, .024f, .045f, 2680, 2660, 1}}}},
@@ -289,6 +289,7 @@ void MovementSounds::reset() {
     goals_ = {};
     was_ground_ = true;
     was_sliding_ = was_mantling_ = was_shooting_ = was_climbing_ = false;
+    since_slide_ = 9.0f;
     vel_z_ = air_ = step_ = rope_ = reel_ = 0.0f;
 }
 
@@ -318,7 +319,9 @@ void MovementSounds::step(const MoveSoundInput& in, bool audible) {
 
     // Slide
     const bool sliding = in.sliding && in.on_ground;
-    if (sliding && !was_sliding_) play(MoveSound::SlideStart, pace);
+    // Every boost is heard; losing the floor for a moment is not a new slide
+    if (sliding && !was_sliding_ && (in.slide_boosted || since_slide_ > 0.3f)) play(MoveSound::SlideStart, pace);
+    since_slide_ = sliding ? 0.0f : since_slide_ + in.dt;
     goals_[static_cast<size_t>(MoveLoop::Slide)] = {sliding ? ramp(0.5f, 9.0f, in.speed) : 0.0f, pace, 0.0f};
 
     // Wall run and climb: a surface loop plus footfalls that speed up with the player

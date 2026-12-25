@@ -99,6 +99,8 @@ No game files, scripts or code are included in this repo; the behaviour is reimp
 | Mantle jump 11.5 m/s forward, 9.2 m/s up | same | same | T |
 | Wall running, double jump | off | off | G |
 
+**Slide boost without a cooldown (host option):** the presets keep the 2 s cooldown. `slide_no_cooldown = 1` lets every fresh slide boost instead: a new crouch press or a real landing, never a held crouch or a bump. A boost taken inside the 2 s may not lift the speed past one boost on top of a sprint, or past the boost cap if that is lower. The sandbox switches this on by default (**Slide Boost** in the `Quake Move` tab).
+
 ### What the values change in the playground
 
 - The course is unchanged and can be finished with both sets of values. With game data the 4.5 m wall in stage 4 can also be

@@ -204,7 +204,7 @@ static void draw_movement_touch_card(const SandboxApp& app, ImDrawList* dl, floa
     const char* state_str = movement_hud_state(app, state_col);
     const bool pilot = app.pilot_preset_active();
     char slide[24] = "ready";
-    if (app.qm_state.slide_cooldown > 0.0f) std::snprintf(slide, sizeof(slide), "%.1fs", app.qm_state.slide_cooldown);
+    if (app.slide_boost_classic && app.qm_state.slide_cooldown > 0.0f) std::snprintf(slide, sizeof(slide), "%.1fs", app.qm_state.slide_cooldown);
     char line[96];
     if (pilot) {
         const bool dj_ready = app.qm_state.air_jumps_used < app.qm_params.air_jump_count;
@@ -378,7 +378,7 @@ static void draw_apex_movement_hud(
         if (pilot) {
             char pl[96];
             const bool dj_ready = app.qm_state.air_jumps_used < app.qm_params.air_jump_count;
-            if (app.qm_state.slide_cooldown > 0.0f) {
+            if (app.slide_boost_classic && app.qm_state.slide_cooldown > 0.0f) {
                 std::snprintf(pl, sizeof(pl), "Double jump %s | Slide boost %.1fs", dj_ready ? "ready" : "used",
                               app.qm_state.slide_cooldown);
             } else {
@@ -3592,6 +3592,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             const PlayerBody body = PlayerBody::of_height(app.player_height_m);
             ImGui::TextDisabled("Eyes at %.2f m, crouched %.2f m tall. Pogo and Rope Swing keep their own body.", body.eye, body.crouch);
 
+            int slide_mode = app.slide_boost_classic ? 1 : 0;
+            if (ImGui::Combo("Slide Boost", &slide_mode, "No cooldown\0Classic\0")) app.slide_boost_classic = slide_mode == 1;
+            if (!app.qm_params.slide_enabled) ImGui::TextDisabled("This preset has no slide.");
+            else if (app.slide_boost_classic) ImGui::TextDisabled("Speed boost from a sprint slide at most every %.1f s, like the game.", app.qm_params.slide_cooldown_sec);
+            else                              ImGui::TextDisabled("Every new slide from a sprint gets the speed boost.");
+
             // Physics tick rate selector (60 / 120 / 240 Hz)
             const char* ticks[] = {"60 Hz", "120 Hz", "240 Hz"};
             int tick_idx = (app.physics_tick_hz == 60) ? 0 : (app.physics_tick_hz == 240) ? 2 : 1;
@@ -3701,7 +3707,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     ImGui::SliderFloat("Air Accel (m/s^2)",       &q.air_accel_abs, 0.5f, 60.0f);
                     ImGui::SliderFloat("Slide Decel (m/s^2)",     &q.slide_decel, 0.05f, 10.0f);
                     ImGui::SliderFloat("Slide Speed Kept per s",  &q.slide_keep_per_sec, 0.1f, 1.0f);
-                    ImGui::SliderFloat("Slide Boost Cooldown (s)", &q.slide_cooldown_sec, 0.0f, 5.0f);
+                    if (app.slide_boost_classic) ImGui::SliderFloat("Slide Boost Cooldown (s)", &q.slide_cooldown_sec, 0.0f, 5.0f);
                 }
                 if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
                     ImGui::SliderFloat("Jump Height After Landing", &q.land_jump_height_frac, 0.1f, 1.0f, "%.2fx");

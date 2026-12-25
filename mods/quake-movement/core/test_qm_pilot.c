@@ -288,6 +288,94 @@ static void test_crouch_slide(void) {
     CHECK(s.st.vel[0] > 0.2f && s.st.vel[0] < 1.0f, "steering is mild");
 }
 
+static void sim_preset(sim_t* s, qm_preset_id_t id, int no_cooldown) {
+    sim_init(s, 120);
+    qm_preset_defaults(id, &s->p);
+    s->p.slide_no_cooldown = no_cooldown;
+    qm_state_init(&s->st, &s->p);
+}
+
+static int boosted(const sim_t* s) { return s->st.slide_started && s->st.slide_boost_given > 0.1f; }
+
+/* Hold crouch and count boosts */
+static int hold_slide(sim_t* s, float sec) {
+    ctl_t slide = { 1, 0, 0, 0, 1, 1 };
+    int n = 0;
+    for (int i = 0; i < (int)(sec / s->dt); ++i) { tick(s, slide); n += boosted(s); }
+    return n;
+}
+
+/* Ten seconds of crouch tapping (and hopping) on flat ground; returns the top speed */
+static float spam_slides(qm_preset_id_t id, int no_cooldown, int down, int up, int hop) {
+    sim_t s;
+    sim_preset(&s, id, no_cooldown);
+    ctl_t c = { 1, 0, 0, 0, 0, 1 };
+    run(&s, c, 1.0f);
+    float top = 0.0f;
+    for (int i = 0; i < 1200; ++i) {
+        c.crouch = i % (down + up) < down;
+        c.jump = hop && i % (down + up) == down - 1;
+        tick(&s, c);
+        top = fmaxf(top, spd(&s));
+    }
+    return top;
+}
+
+static void test_slide_boost_cooldown(void) {
+    static const qm_preset_id_t games[] = { QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS };
+    ctl_t run_c = { 1, 0, 0, 0, 0, 1 };
+    for (int g = 0; g < 2; ++g) {
+        for (int free_boost = 0; free_boost < 2; ++free_boost) {
+            sim_t s;
+            sim_preset(&s, games[g], free_boost);
+            CHECK(near(s.p.slide_cooldown_sec, 2.0f, 1e-6f) && s.p.slide_cooldown_on_start, "both games: 2 s between slide starts");
+            run(&s, run_c, 1.0f);
+            float before = spd(&s);
+            CHECK(hold_slide(&s, 0.2f) == 1 && near(s.st.slide_boost_given, fminf(HU(150.0f), HU(400.0f) - before), 0.05f), "first slide boosts");
+            for (int i = 0; i < 240 && s.st.sliding; ++i) tick(&s, run_c);
+            run(&s, run_c, 0.1f);
+            CHECK(hold_slide(&s, 0.2f) == free_boost, free_boost ? "a new slide boosts again at once" : "Classic: no boost inside 2 s");
+            for (int i = 0; i < 240 && s.st.sliding; ++i) tick(&s, run_c);
+            run(&s, run_c, 2.1f);
+            CHECK(hold_slide(&s, 0.2f) == 1, "after the cooldown both boost");
+        }
+        /* One press, one boost: holding, and losing the floor for a moment, never boost again */
+        sim_t s;
+        sim_preset(&s, games[g], 1);
+        run(&s, run_c, 1.0f);
+        int n = hold_slide(&s, 0.3f);
+        for (int k = 0; k < 6; ++k) {
+            s.st.pos[2] = 0.01f;
+            s.st.vel[2] = 0.3f;
+            n += hold_slide(&s, 0.2f);
+        }
+        CHECK(n + hold_slide(&s, 3.0f) == 1, "one crouch press gives one boost, bumps or not");
+        /* Landing from a real hop with crouch held is a new slide */
+        sim_preset(&s, games[g], 1);
+        run(&s, run_c, 1.0f);
+        n = hold_slide(&s, 0.6f);
+        s.st.pos[2] = 0.5f;
+        CHECK(n == 1 && hold_slide(&s, 1.0f) == 1, "a landing slide can boost again");
+    }
+    /* Spamming cannot run away: never faster than the best Classic reaches by tapping or slide hopping */
+    static const int rhythm[][2] = { { 1, 1 }, { 6, 6 }, { 12, 12 }, { 24, 12 }, { 50, 30 }, { 60, 90 } };
+    for (int id = 0; id < QM_PRESET_COUNT; ++id) {
+        qm_params_t p;
+        qm_preset_defaults((qm_preset_id_t)id, &p);
+        CHECK(!p.slide_no_cooldown, "presets are Classic");
+        if (!p.slide_enabled) continue;
+        float best[2] = { 0, 0 };
+        for (int hop = 0; hop < 2; ++hop) {
+            float top[2] = { 0, 0 };
+            for (int m = 0; m < 2; ++m)
+                for (int k = 0; k < 6; ++k) top[m] = fmaxf(top[m], spam_slides((qm_preset_id_t)id, m, rhythm[k][0], rhythm[k][1], hop));
+            printf("%-22s %s: top %.1f m/s without cooldown, %.1f Classic\n", qm_preset_name((qm_preset_id_t)id), hop ? "slide hops" : "crouch taps", top[1], top[0]);
+            for (int m = 0; m < 2; ++m) best[m] = fmaxf(best[m], top[m]);
+        }
+        CHECK(best[1] <= best[0] + 0.1f, "slide spam is never faster than the best of Classic");
+    }
+}
+
 static float slope_slide(float ny, float seconds) {
     sim_t s;
     sim_init(&s, 120);
@@ -711,6 +799,7 @@ int main(void) {
     test_coyote_jump_is_not_a_double_jump();
     test_sprint_slide();
     test_crouch_slide();
+    test_slide_boost_cooldown();
     test_slope_slide();
     test_slide_hop();
     test_air_control();

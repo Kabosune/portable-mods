@@ -142,6 +142,7 @@ struct SandboxApp {
     // 1. quake-movement state
     qm_preset_id_t qm_preset      = kSandboxDefaultQmPreset;
     qm_params_t    qm_params{};
+    bool           slide_boost_classic = false; // Each game's own cooldown; off = every fresh slide boosts
     qm_state_t     qm_state{};
     float          qm_speed_scale = 1.0f;
 
