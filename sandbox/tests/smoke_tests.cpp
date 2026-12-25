@@ -4090,6 +4090,83 @@ static void test_pogo_touch() {
     }
 }
 
+// Replays touches in SDL's queue order (simulated mouse event first, then the finger event) and
+// tracks the left mouse button the way ImGui sees it.
+static void test_touch_menu_mouse_pairing() {
+    struct Menu {
+        sb::TouchScrollGestureMachine gm{};
+        sb::TouchMouseGate            gate{};
+        bool wanted = false, button = false;
+        int  presses = 0, releases = 0;
+
+        void set(bool down) {
+            if (down == button) return;
+            button = down;
+            ++(down ? presses : releases);
+        }
+        void apply(const sb::TouchGestureActions& a) {
+            if (a.mouse_down) set(true);
+            if (a.mouse_up) set(false);
+        }
+        void down(int64_t id, float x, float y, bool first = true) {
+            if (first && gate.on_press(wanted)) set(true);
+            if (!wanted) apply(gm.on_down(id, x, y, true, false, 1.0f));
+        }
+        void move(int64_t id, float x, float y) {
+            if (!wanted) apply(gm.on_motion(id, x, y));
+            apply(gm.tick(1.0f / 60.0f));
+        }
+        void up(int64_t id, float x, float y, bool first = true) {
+            if (first && gate.on_release()) set(false);
+            if (!wanted) apply(gm.on_up(id, x, y));
+        }
+        void idle(int frames) { while (frames-- > 0) apply(gm.tick(1.0f / 60.0f)); }
+        void swipe() {
+            down(1, 200.0f, 300.0f);
+            for (int i = 1; i <= 8; ++i) move(1, 200.0f, 300.0f - 15.0f * static_cast<float>(i));
+            up(1, 200.0f, 180.0f);
+            idle(240);
+        }
+        bool counts(int p, int r) const { return !button && presses == p && releases == r; }
+    };
+
+    Menu m;
+    m.swipe();
+    const bool swipe_silent = m.counts(0, 0);
+    m.down(1, 200.0f, 300.0f);
+    m.up(1, 200.0f, 300.0f);
+    CHECK(swipe_silent && m.counts(1, 1), "First tap after a menu scroll swipe presses and releases exactly once");
+
+    Menu s;
+    s.swipe();
+    s.swipe();
+    s.swipe();
+    s.down(1, 200.0f, 300.0f);
+    s.move(1, 240.0f, 300.0f);
+    const bool dragging = s.button;
+    s.down(2, 300.0f, 200.0f, false); // second finger: SDL simulates no mouse for it
+    s.up(2, 300.0f, 200.0f, false);
+    const bool still_dragging = s.button;
+    s.up(1, 260.0f, 300.0f);
+    CHECK(dragging && still_dragging && s.counts(1, 1),
+          "Slider drag after repeated swipes holds one press through a second finger");
+
+    // The owner may change while the finger is down (menu opens, layout editor closes on tap)
+    Menu o;
+    o.wanted = true;
+    o.down(1, 50.0f, 20.0f);
+    o.wanted = false;
+    const bool pressed = o.button;
+    o.up(1, 50.0f, 20.0f);
+    const bool forwarded_ok = pressed && o.counts(1, 1);
+    o.down(1, 50.0f, 20.0f);
+    o.apply(o.gm.reset());
+    o.wanted = true;
+    o.up(1, 50.0f, 20.0f);
+    CHECK(forwarded_ok && o.counts(1, 1) && !o.gate.forwarding(),
+          "Simulated touch mouse release always follows its own press when the owner changes");
+}
+
 static void test_imgui_touch_ergonomics() {
     // 1. Style spec invariants: generous touch targets & guaranteed scrollbar clearance
     {
@@ -4236,6 +4313,7 @@ int main(int argc, char** argv) {
     }
     test_input_latch_and_fpv_gamepad_mapper();
     test_imgui_touch_ergonomics();
+    test_touch_menu_mouse_pairing();
     test_weapon_fire_and_audio_synth();
     test_sandbox_wa_defaults_menu_bypass_and_settings();
     test_android_gles3_shaders_sensors_and_touch();

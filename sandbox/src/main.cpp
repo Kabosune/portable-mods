@@ -332,7 +332,7 @@ struct MainLoopState {
     std::atomic<bool> reset_clock_flag{false};
     LifecycleWatchCtx watch_ctx{};
 
-    bool                     touch_mouse_suppressed       = false;
+    sb::TouchMouseGate       touch_mouse_gate{};
     bool                     touch_adapter_claimed_active = false;
     int64_t                  touch_adapter_claimed_fid    = 0;
     sb::ImGuiTouchController imgui_touch{};
@@ -489,6 +489,26 @@ struct MainLoopState {
         SDL_SetWindowRelativeMouseMode(window, capture);
         sync_imgui_mouse_flags(capture && SDL_GetWindowRelativeMouseMode(window));
 #endif
+    }
+
+    // True when nothing handles fingers directly, so ImGui (or the FPV overlay) needs SDL's simulated
+    // mouse for the next touch: Touch Layout Editor, FPV overlay, desktop touchscreen outside menus.
+    bool wants_touch_mouse() const {
+        if (app.touch_editor.active || app.fpv.overlay_wants_input()) return true;
+#if defined(__EMSCRIPTEN__)
+        return false; // Any touch turns touch controls on
+#else
+        return !app.touch_controls_enabled && !is_any_ui_open();
+#endif
+    }
+
+    // Focus loss / page hidden: the lift may never arrive, so end any ImGui press now.
+    void cancel_menu_touch() {
+        imgui_touch.cancel();
+        if (touch_mouse_gate.forwarding()) {
+            sb::ImGuiTouchController::clear_touch_hover_after_release();
+            ImGui::GetIO().AddMouseButtonEvent(0, false);
+        }
     }
 
     // Tab / Esc / Back: close the topmost popup or toggle the Tuning Panel; re-capture the mouse when all closed
@@ -750,7 +770,6 @@ struct MainLoopState {
                     std::lock_guard<std::mutex> lock(lifecycle_mtx);
                     imgui_touch.cancel();
                     app.handle_touch_editor_finger_event(e.type, fid, e.tfinger.x, e.tfinger.y, cur_win_w, cur_win_h);
-                    touch_mouse_suppressed       = false;
                     touch_adapter_claimed_active = false;
                 } else if (app.touch_controls_enabled) {
                     std::lock_guard<std::mutex> lock(lifecycle_mtx);
@@ -758,12 +777,10 @@ struct MainLoopState {
                     if (e.type == SDL_EVENT_FINGER_DOWN) {
                         const bool claimed = app.touch.on_finger_down(fid, e.tfinger.x, e.tfinger.y);
                         if (claimed) {
-                            touch_mouse_suppressed       = true;
                             touch_adapter_claimed_active = true;
                             touch_adapter_claimed_fid    = fid;
                             continue;
                         }
-                        touch_mouse_suppressed = false;
                         if (any_imgui_now && !fpv_overlay_now) {
                             imgui_touch.handle_finger_event(e, cur_win_w, cur_win_h, touch_ui_scale);
                             continue;
@@ -784,13 +801,13 @@ struct MainLoopState {
                         continue;
                     } else if (e.type == SDL_EVENT_FINGER_MOTION) {
                         app.touch.on_finger_motion(fid, e.tfinger.x, e.tfinger.y, e.tfinger.dx, e.tfinger.dy);
-                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
+                        if (!overlay_or_ui) continue;
                     } else if (e.type == SDL_EVENT_FINGER_UP) {
                         app.touch.on_finger_up(fid, e.tfinger.x, e.tfinger.y);
-                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
+                        if (!overlay_or_ui) continue;
                     } else if (e.type == SDL_EVENT_FINGER_CANCELED) {
                         app.touch.on_finger_cancel(fid);
-                        if (!overlay_or_ui || touch_mouse_suppressed) continue;
+                        if (!overlay_or_ui) continue;
                     }
                 } else if (any_imgui_now && !fpv_overlay_now) {
                     if (imgui_touch.handle_finger_event(e, cur_win_w, cur_win_h, touch_ui_scale)) {
@@ -799,17 +816,14 @@ struct MainLoopState {
                 }
             }
 
-            // Suppress synthetic SDL_TOUCH_MOUSEID events belonging to a finger claimed by
-            // TouchInputAdapter or handled directly by ImGuiTouchController.
-            const bool is_touch_mouse_ev =
-                (e.type == SDL_EVENT_MOUSE_MOTION      && e.motion.which == SDL_TOUCH_MOUSEID) ||
-                (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which == SDL_TOUCH_MOUSEID) ||
-                (e.type == SDL_EVENT_MOUSE_BUTTON_UP   && e.button.which == SDL_TOUCH_MOUSEID);
-            if (is_touch_mouse_ev && (touch_mouse_suppressed || imgui_touch.suppresses_touch_mouse())) {
-                if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && app.touch.active_finger_count() == 0) {
-                    touch_mouse_suppressed = false;
-                }
-                continue;
+            // Drop SDL's simulated mouse for fingers that TouchInputAdapter or ImGuiTouchController
+            // handle. The press arrives before its FINGER_DOWN, so go by who owns new touches now.
+            if (e.type == SDL_EVENT_MOUSE_MOTION && e.motion.which == SDL_TOUCH_MOUSEID) {
+                if (!touch_mouse_gate.on_motion(wants_touch_mouse())) continue;
+            } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which == SDL_TOUCH_MOUSEID) {
+                if (!touch_mouse_gate.on_press(wants_touch_mouse())) continue;
+            } else if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.which == SDL_TOUCH_MOUSEID) {
+                if (!touch_mouse_gate.on_release()) continue;
             }
 
             const bool is_gamepad_event =
@@ -891,7 +905,7 @@ struct MainLoopState {
             }
 
             if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST || e.type == SDL_EVENT_WINDOW_MINIMIZED) {
-                imgui_touch.cancel();
+                cancel_menu_touch();
                 touch_adapter_claimed_active = false;
                 app.input.clear_transient_state();
                 app.fpv.release_all_keys();
@@ -1262,7 +1276,6 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_user_gesture(int request_pointer_lock) {
     g_web_state->app.resume_audio_on_gesture();
     if (g_web_state->app.touch_controls_enabled) {
         g_web_state->app.touch.clear_all();
-        g_web_state->touch_mouse_suppressed = false;
         g_web_state->sync_mouse_capture(false);
     } else {
         g_web_state->sync_mouse_capture(request_pointer_lock != 0);
@@ -1292,6 +1305,7 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_visibility_change(int hidden) {
     g_web_state->reset_web_input();
     if (is_hidden) {
         g_web_state->web_window_focused = false;
+        g_web_state->cancel_menu_touch();
         g_web_state->app.on_enter_background();
         g_web_state->sync_mouse_capture(false);
     } else {
@@ -1306,7 +1320,10 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_window_focus_change(int focused) {
     if (!g_web_state) return;
     g_web_state->web_window_focused = (focused != 0);
     g_web_state->reset_web_input();
-    if (!focused) g_web_state->app.touch.clear_all(); // The lift may never reach the page
+    if (!focused) { // The lift may never reach the page
+        g_web_state->app.touch.clear_all();
+        g_web_state->cancel_menu_touch();
+    }
     g_web_state->sync_mouse_capture(false);
     g_web_state->notify_web_ui_state();
 }
@@ -1359,6 +1376,8 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 58: return st.app.pogo.state.cam_pitch_deg;
     case 59: return st.app.pogo.feet.x;
     case 68: return st.app.pogo.on_floor;
+    case 21: return ImGui::GetIO().MouseDown[0] ? 1.0f : 0.0f;
+    case 22: return static_cast<float>(st.app.active_ui_tab);
     case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
     case 60: return st.app.qm_state.horiz_speed * st.app.qm_speed_scale;
     case 61: return st.app.qm_state.vel[2];
