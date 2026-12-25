@@ -233,7 +233,6 @@ bool ImGuiTouchController::handle_finger_event(const SDL_Event& e, int win_w, in
         }
         const TouchGestureActions act = machine_.on_down(fid, x, y, can_scroll, immediate_drag, ui_scale);
         apply_actions(act);
-        recently_handled_frames_ = 3;
         return true;
     }
 
@@ -242,7 +241,6 @@ bool ImGuiTouchController::handle_finger_event(const SDL_Event& e, int win_w, in
         if (machine_.active_finger_id() == fid) {
             const TouchGestureActions act = machine_.on_motion(fid, x, y);
             apply_actions(act);
-            recently_handled_frames_ = 3;
         }
         return true;
     }
@@ -252,7 +250,6 @@ bool ImGuiTouchController::handle_finger_event(const SDL_Event& e, int win_w, in
         if (machine_.active_finger_id() == fid) {
             const TouchGestureActions act = machine_.on_up(fid, x, y);
             apply_actions(act);
-            recently_handled_frames_ = 3;
         }
         return true;
     }
@@ -262,7 +259,6 @@ bool ImGuiTouchController::handle_finger_event(const SDL_Event& e, int win_w, in
         if (machine_.active_finger_id() == fid) {
             const TouchGestureActions act = machine_.on_cancel(fid);
             apply_actions(act);
-            recently_handled_frames_ = 3;
         }
         return true;
     }
@@ -271,9 +267,6 @@ bool ImGuiTouchController::handle_finger_event(const SDL_Event& e, int win_w, in
 }
 
 void ImGuiTouchController::tick(float dt_sec) {
-    if (recently_handled_frames_ > 0 && !machine_.has_active_finger()) {
-        recently_handled_frames_--;
-    }
     const TouchGestureActions act = machine_.tick(dt_sec);
     apply_actions(act);
 }
@@ -281,8 +274,7 @@ void ImGuiTouchController::tick(float dt_sec) {
 void ImGuiTouchController::cancel() {
     const TouchGestureActions act = machine_.reset();
     apply_actions(act);
-    scroll_window_id_        = 0;
-    recently_handled_frames_ = 0;
+    scroll_window_id_ = 0;
 }
 
 // ---------------------------------------------------------------------------

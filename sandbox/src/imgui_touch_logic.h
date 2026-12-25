@@ -152,6 +152,36 @@ struct TouchGestureActions {
     float scroll_delta_y = 0.0f; // Positive scrolls down (increases window->Scroll.y)
 };
 
+// ---------------------------------------------------------------------------
+// TouchMouseGate: decides whether SDL's simulated mouse for a finger reaches ImGui.
+// SDL queues the simulated press BEFORE the matching SDL_EVENT_FINGER_DOWN (and the
+// release before SDL_EVENT_FINGER_UP), so the choice cannot wait for the finger event.
+// It is made once per press and kept until the lift: a press that was passed on always
+// gets its release, and a press that was swallowed never leaves a stray one.
+// ---------------------------------------------------------------------------
+class TouchMouseGate {
+public:
+    // Each returns true when the event should be passed on. `wanted` = no finger handler
+    // (touch controls, ImGuiTouchController) owns new touches right now.
+    bool on_press(bool wanted) {
+        held_    = true;
+        forward_ = wanted;
+        return forward_;
+    }
+    bool on_motion(bool wanted) const { return held_ ? forward_ : wanted; }
+    bool on_release() {
+        const bool pass = forwarding();
+        held_           = false;
+        forward_        = false;
+        return pass;
+    }
+    bool forwarding() const { return held_ && forward_; }
+
+private:
+    bool held_    = false;
+    bool forward_ = false;
+};
+
 class TouchScrollGestureMachine {
 public:
     static constexpr float kSlopDp              = 10.0f;
