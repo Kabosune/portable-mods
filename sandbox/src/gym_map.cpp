@@ -193,7 +193,7 @@ GymMap GymMap::build() {
         m.add_box({-31.0f, py, pz * 0.5f}, {1.6f, 1.2f, pz * 0.5f}, {0.40f, 0.72f, 0.52f}, 1.0f);
     }
 
-    // 2e. Low Crouch-Slide Tunnel (clearance = 1.35m; standing=1.80m cannot pass, crouching=1.10m slides right through!)
+    // 2e. Low Crouch-Slide Tunnel (clearance = 1.35m: nobody can pass standing, every player height slides through crouched)
     const Vec3 tunnel_col{0.78f, 0.42f, 0.18f};
     const float tun_x = -41.0f;
     const float tun_y = -14.0f;

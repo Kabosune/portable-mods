@@ -99,6 +99,8 @@ struct SandboxApp {
     // Player physical state (Z-up meters)
     CharacterMoveResult  player_char{};
     float                smoothed_eye_h = PhysicsWorld::kStandEyeHeight;
+    float                player_height_m = PlayerBody::kDefaultHeight; // First-person modes; Pogo and Rope Swing keep their own body
+    void                 sync_player_body(); // Applies it as soon as there is headroom
     WeaponFireController weapon_fire{};
     // Weapons: per-weapon stats (editable), selection, host-owned ADS, camera recoil & spread
     WeaponStats          weapons[kWeaponCount] = {weapon_defaults(WeaponId::AutoRifle),

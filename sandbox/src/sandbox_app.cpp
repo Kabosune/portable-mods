@@ -160,6 +160,12 @@ void SandboxApp::shutdown() {
     input.shutdown();
 }
 
+void SandboxApp::sync_player_body() {
+    const bool own_character = pogo.active || rope.active;
+    physics.set_player_body(own_character ? PlayerBody{} : PlayerBody::of_height(player_height_m));
+    duel.player_scale = physics.player_body().height / PlayerBody{}.height;
+}
+
 void SandboxApp::set_movement_muted(bool muted) {
     movement.audio.set_muted(muted);
     rope.fx.sound.set_muted(muted);
@@ -319,6 +325,7 @@ void SandboxApp::perform_apex_quick_reset() {
 
 void SandboxApp::teleport(TeleportId id) {
     rope.active   = false; // Every teleport leaves the rope district
+    sync_player_body();
     last_teleport = id;
     const TeleportPoint tp = GymMap::get_teleport(id);
     physics.teleport_player(tp.position);
@@ -465,7 +472,7 @@ void SandboxApp::start_drill() {
     if (adv_trainer.active()) stop_adv_trainer();
     if (duel.active()) stop_duel();
     teleport(TeleportId::AimingRange);
-    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + physics.player_body().eye};
     drill.start(drill_cfg, eye, cam_yaw_rad);
     drill_summary_open = false;
     drill_input_time[0] = drill_input_time[1] = drill_input_time[2] = 0.0f;
@@ -535,7 +542,7 @@ void SandboxApp::start_adv_trainer() {
     if (drill.active()) stop_drill();
     if (duel.active()) stop_duel();
     teleport(TeleportId::AdvancedTrainer);
-    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + physics.player_body().eye};
     adv_trainer.start(adv_trainer_cfg, eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time);
     adv_report_open    = false;
     adv_trends_open    = false;
@@ -557,7 +564,7 @@ void SandboxApp::start_adv_auto_routine() {
     if (drill.active()) stop_drill();
     if (duel.active()) stop_duel();
     teleport(TeleportId::AdvancedTrainer);
-    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + physics.player_body().eye};
     adv_trainer.start_auto_routine(eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time);
     adv_trainer_cfg.scenario = adv_trainer.config().scenario;
     adv_report_open    = false;
@@ -570,7 +577,7 @@ void SandboxApp::advance_adv_auto_routine() {
     if (fpv_mode) return;
     if (drill.active()) stop_drill();
     teleport(TeleportId::AdvancedTrainer);
-    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + physics.player_body().eye};
     if (adv_trainer.advance_auto_routine(eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time)) {
         adv_trainer_cfg.scenario = adv_trainer.config().scenario;
         adv_report_open    = false;
@@ -780,6 +787,7 @@ void SandboxApp::toggle_rope_mode() {
         cam_yaw_rad   = rope.return_yaw;
         cam_pitch_rad = rope.return_pitch;
     }
+    sync_player_body();
     player_char = physics.query_character_state();
     qm_state_init(&qm_state, &qm_params);
     qm_state.pos[0] = player_char.feet_pos.x;
@@ -801,6 +809,7 @@ void SandboxApp::toggle_pogo_mode() {
     reset_apex_subsystems();
     if (!pogo.active) {
         pogo.enter(physics, cam_yaw_rad);
+        sync_player_body();
         touch.clear_ads_toggle();
         ads_toggled_on = false;
         return;
@@ -809,6 +818,7 @@ void SandboxApp::toggle_pogo_mode() {
     pogo.active   = false;
     pogo.tower.active = false;
     pogo.spar = {};
+    sync_player_body();
     player_char   = physics.query_character_state();
     cam_yaw_rad   = pogo.fps_yaw_rad();
     cam_pitch_rad = 0.0f;
@@ -939,6 +949,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gun_audio_volume         = weapon_audio.volume();
     s.gun_audio_muted          = weapon_audio.muted();
     s.hit_confirm_sound        = weapon_audio.hit_confirm_enabled();
+    s.player_height_m          = player_height_m;
     s.movement_volume          = movement.audio.volume();
     s.movement_muted           = movement.audio.muted();
     s.hip_fire_spread          = hip_fire_spread;
@@ -1162,6 +1173,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     weapon_audio.set_volume(s.gun_audio_volume);
     weapon_audio.set_muted(s.gun_audio_muted);
     weapon_audio.set_hit_confirm_enabled(s.hit_confirm_sound);
+    player_height_m = PlayerBody::of_height(s.player_height_m).height;
     movement.audio.set_volume(s.movement_volume);
     set_movement_muted(s.movement_muted);
     hip_fire_spread       = s.hip_fire_spread;
@@ -3085,6 +3097,7 @@ void SandboxApp::step_frame(const InputFrame& scripted_in, float real_dt_sec, bo
 void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const InputFrame* scripted_in) {
     const float dt = std::clamp(real_dt_sec, 0.0001f, 0.1f);
     sim_time_sec += dt;
+    sync_player_body();
     if (real_dt_sec > 0.0001f) {
         fps_smoothed = fps_smoothed * 0.92f + (1.0f / real_dt_sec) * 0.08f;
     }

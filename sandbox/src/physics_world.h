@@ -35,13 +35,24 @@ struct LedgeProbeResult {
     float rise_m = 0.0f;
 };
 
+// Player proportions, feet to top of head. The defaults are the sandbox's original body, still used by
+// the modes that have their own character.
+struct PlayerBody {
+    float height     = 1.80f;
+    float crouch     = 1.10f;
+    float eye        = 1.62f;
+    float crouch_eye = 0.94f;
+
+    static constexpr float kMinHeight     = 1.40f;
+    static constexpr float kMaxHeight     = 2.00f; // Crouched, still fits the 1.35 m tunnel
+    static constexpr float kDefaultHeight = 1.60f;
+    static PlayerBody of_height(float meters); // Clamped; everything in proportion
+};
+
 class PhysicsWorld {
 public:
     static constexpr float kPlayerRadius       = 0.35f;
-    static constexpr float kStandTotalHeight   = 1.80f;
-    static constexpr float kCrouchTotalHeight  = 1.10f;
-    static constexpr float kStandEyeHeight     = 1.62f;
-    static constexpr float kCrouchEyeHeight    = 0.94f;
+    static constexpr float kStandEyeHeight     = PlayerBody{}.eye;
 
     PhysicsWorld();
     ~PhysicsWorld();
@@ -51,6 +62,10 @@ public:
 
     bool init(const MeshData& gym_mesh, Vec3 spawn_feet_pos);
     void shutdown();
+
+    // Live change, feet stay put. Returns false and keeps the old body while the new one has no headroom.
+    bool set_player_body(const PlayerBody& body);
+    const PlayerBody& player_body() const { return body_; }
 
     void teleport_player(Vec3 feet_pos);
     CharacterMoveResult query_character_state() const;
@@ -91,6 +106,7 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    PlayerBody            body_{};
 };
 
 } // namespace sb

@@ -75,6 +75,82 @@ bool pilot_defaults_on(const SandboxApp& a) {
            a.active_gr_params().solver == GR_SOLVER_REEL && gr_charges(&a.active_gr_params(), &a.gr_state) == 2;
 }
 
+// The capsule really has this height: the lowest ceiling the standing player fits under
+void test_player_height(SandboxApp& a) {
+    const auto near = [](float x, float y) { return std::fabs(x - y) < 0.002f; };
+    const PlayerBody def = a.physics.player_body();
+    CHECK_F(near(def.height, 1.60f) && near(def.eye, 1.50f) && near(a.smoothed_eye_h, 1.50f) && def.crouch < 1.0f && def.crouch_eye < def.crouch,
+            "default body %.2f m, eyes %.2f, crouched %.2f / %.2f", def.height, def.eye, def.crouch, def.crouch_eye);
+    const PlayerBody low = PlayerBody::of_height(0.2f), high = PlayerBody::of_height(9.0f);
+    CHECK(near(low.height, 1.4f) && near(high.height, 2.0f) && near(PlayerBody::of_height(NAN).height, 1.6f), "height stays in range");
+    CHECK(near(low.crouch / low.height, high.crouch / high.height) && near(low.eye / low.height, high.eye / high.height), "crouch and eyes keep their proportion");
+
+    SandboxSettings s{};
+    CHECK(deserialize_sandbox_settings_ini("gun_audio_volume=0.5\n", s) && near(s.player_height_m, 1.6f), "an old save gets 1.6 m");
+    s.player_height_m = 1.85f;
+    SandboxSettings back{};
+    CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(s), back) && near(back.player_height_m, 1.85f), "a chosen height is saved");
+
+    // Live changes on the floor: feet stay, eyes follow, nobody sinks or hops
+    a.teleport(TeleportId::HubSpawn);
+    run(a, drive(0.0f), 0.3f);
+    const float floor_z = a.player_char.feet_pos.z;
+    bool steady = true;
+    for (const float h : {2.0f, 1.4f, 1.8f, 1.6f}) {
+        a.player_height_m = h;
+        for (int i = 0; i < 90; ++i) {
+            a.step_frame(drive(0.0f), 1.0f / 120.0f);
+            steady = steady && a.player_char.on_ground && std::fabs(a.player_char.feet_pos.z - floor_z) < 0.03f;
+        }
+        steady = steady && std::fabs(a.smoothed_eye_h - h * 0.9375f) < 0.01f;
+    }
+    CHECK(steady, "changing height live keeps the feet on the floor and moves the eyes");
+
+    // The 1.35 m tunnel: every height slides through crouched, none stands up inside, growing waits outside
+    for (const float h : {1.4f, 1.6f, 2.0f}) {
+        a.player_height_m = h;
+        place(a, {-41.0f, -22.0f, 0.05f}, 0.0f);
+        run(a, drive(1.0f), 1.5f);
+        const float standing_y = a.player_char.feet_pos.y;
+        place(a, {-41.0f, -21.0f, 0.05f}, 0.0f);
+        run(a, drive(1.0f, 0.0f, false, true), 1.2f);
+        run(a, drive(0.0f), 0.3f);
+        const bool inside = a.player_char.feet_pos.y > -19.0f && a.player_char.feet_pos.y < -9.0f && a.player_char.crouching;
+        const Vec3 in = a.player_char.feet_pos;
+        a.player_height_m = 2.0f;
+        run(a, drive(0.0f), 0.3f);
+        const bool held = length(a.player_char.feet_pos - in) < 0.1f && a.player_char.crouching;
+        for (int i = 0; i < 900 && a.player_char.feet_pos.y < -7.0f; ++i) a.step_frame(drive(1.0f, 0.0f, false, true), 1.0f / 120.0f);
+        run(a, drive(0.0f), 0.4f);
+        CHECK_F(standing_y < -19.4f && inside && held && !a.player_char.crouching && near(a.physics.player_body().height, 2.0f),
+                "%.1f m: tunnel only crouched, grows inside without harm, stands up outside (y %.1f, %.1f, %.1f)", h, standing_y, in.y, a.player_char.feet_pos.y);
+    }
+    // Standing under a ceiling too low for the new height: keeps the old body until there is room
+    {
+        PhysicsWorld w;
+        MeshData room;
+        room.add_box({0, 0, -0.5f}, {5, 5, 0.5f}, {1, 1, 1}, 1.0f);
+        room.add_box({0, 0, 2.2f}, {2, 2, 0.5f}, {1, 1, 1}, 1.0f); // underside at 1.7 m
+        w.set_player_body(PlayerBody::of_height(1.6f));
+        w.init(room, {0, 0, 0.02f});
+        const bool refused = !w.set_player_body(PlayerBody::of_height(2.0f)) && near(w.player_body().height, 1.6f);
+        w.teleport_player({3.5f, 0, 0.02f});
+        CHECK(refused && w.set_player_body(PlayerBody::of_height(2.0f)), "no headroom: waits, then grows");
+    }
+
+    a.player_height_m = PlayerBody::kDefaultHeight;
+    a.teleport(TeleportId::HubSpawn);
+    a.toggle_pogo_mode();
+    const float pogo = a.physics.player_body().height;
+    a.toggle_pogo_mode();
+    const float back_fps = a.player_char.eye_height;
+    a.toggle_rope_mode();
+    const float rope = a.physics.player_body().height;
+    a.toggle_rope_mode();
+    CHECK(near(pogo, 1.8f) && near(rope, 1.8f) && near(back_fps, 1.5f) && near(a.player_char.eye_height, 1.5f), "Pogo and Rope Swing keep their own body");
+    a.teleport(TeleportId::HubSpawn);
+}
+
 // Must run first: it looks at the app exactly as a new player gets it.
 void test_default_movement(SandboxApp& a) {
     const std::string saved_path = a.settings_path;
@@ -1120,6 +1196,7 @@ int main(int argc, char** argv) {
     app.adv_persist_to_disk = false;
     test_default_movement(app);
     test_default_in_spawn_area_and_modes(app);
+    test_player_height(app);
     app.fa_force_original_aim = true;
     test_preset_and_settings(app);
     test_wall_run_in_world(app);
@@ -1132,7 +1209,10 @@ int main(int argc, char** argv) {
     test_grapple_touch_button(app);
     test_mantle(app);
     test_wall_run_beats_mantle(app, verbose);
-    test_course(app, verbose);
+    for (const float h : {1.4f, 2.0f, 1.6f}) { // The courses stay passable at every height
+        app.player_height_m = h;
+        test_course(app, verbose);
+    }
     test_map_edges(app);
     test_movement_sounds(app);
     app.shutdown();

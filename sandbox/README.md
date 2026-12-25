@@ -315,6 +315,12 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ---
 
+## Player Height
+
+**Player Height** in the `Quake Move` tab sets the full body height from feet to top of head, 1.4 to 2.0 m, 1.6 m by default, and is saved. The collision capsule, crouch height, eye level (1.50 m at 1.6 m tall) and the hitbox the duel bot shoots at follow it; speeds, jumps and ledge reach do not. A taller body waits until there is headroom. Pogo Action and Rope Swing keep their own characters.
+
+---
+
 ## Movement Sounds
 
 Jumps, double jumps, wall runs, slides, landings, the grapple, mantles, boosts, dashes and Pogo Action moves have synthesized sounds (no audio files). `src/movement_audio.cpp` holds the recipes and the rules that read the solvers' state; the `mods/` cores know nothing about audio. **Movement Volume** and **Mute Movement Sounds** are in the `Sandbox` tab under *Movement Sounds* and are saved with the other settings. The mute also covers Rope Swing, which keeps its own volume slider in its tab. `movement_audio_test --report` prints peak, loudness, length and brightness of every sound for tuning.
