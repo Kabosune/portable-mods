@@ -12,6 +12,8 @@ namespace {
 constexpr float  kRetractTime = 0.22f;
 constexpr float  kStreakTime  = 0.26f;
 constexpr size_t kMaxPuffs    = 120;
+constexpr float  kMarkGap     = 0.75f; // m of cable between two marks. Every 4th is a coloured ring, every 16th a big one
+constexpr int    kMaxMarks    = 40;
 
 Vec3 to_vec(const float v[3]) { return {v[0], v[1], v[2]}; }
 
@@ -63,12 +65,30 @@ void GearFx::strain(Cable& c, const mg_hook_t& h, Vec3 hip, float dt) {
             const float rate = held ? 9.0f * smooth(0.05f, 0.30f, c.loose) : 14.0f;
             c.sag += (hang - c.sag) * (1.0f - std::exp(-rate * t));
         }
+        c.late *= std::exp(-t / ((0.045f + 0.045f * std::min(1.0f, std::fabs(c.late) / 2.5f)) * (1.0f - 0.35f * pull)));
         const float was = c.strain;
         c.strain += (pull - c.strain) * (1.0f - std::exp(-(pull > c.strain ? 18.0f : 9.0f) * t));
         c.hum = std::min(1.0f, c.hum * std::exp(-7.0f * t) + 1.3f * std::max(0.0f, c.strain - was));
         c.phase = std::fmod(c.phase + (55.0f + 45.0f * c.strain) * t, 2.0f * kPi);
     }
     if (cable_life <= 0.0f) c.sag = 0.0f;
+}
+
+// How much cable is out. The reel takes all slack in one step; the part that did not come from flying closer runs in over
+// the same moment in which the line comes tight.
+void GearFx::measure(Cable& c, const mg_state_t& s, const mg_hook_t& h, float dt) {
+    const float far = length(to_vec(h.tip) - to_vec(s.pos) - Vec3{0.0f, 0.0f, MG_BODY_HEIGHT});
+    const float now = h.phase == MG_HOOK_ATTACHED ? h.length : far;
+    if (!c.out || (h.events & MG_HOOK_FIRED)) {
+        c.late = c.feed = c.stride = 0.0f;
+    } else if (h.phase == MG_HOOK_ATTACHED) {
+        const float nearer = c.far - far, room = 17.0f * dt; // The gear lets out and takes in up to 16 m/s by itself
+        const float change = now - c.length;
+        c.late -= change - std::clamp(change, -std::max(0.0f, nearer) - room, std::max(0.0f, -nearer) + room);
+    }
+    c.length = now;
+    c.far    = far;
+    c.out    = true;
 }
 
 float GearFx::cable_quiver(int k) const {
@@ -89,7 +109,17 @@ void GearFx::step(const mg_state_t& s, const Vec3 hip[2], Vec3 back, float top_s
         c.age  += dt;
         c.back += dt;
         if (h.events & MG_HOOK_FIRED) c.sag = c.slack = c.loose = c.strain = c.hum = 0.0f;
-        if (h.phase != MG_HOOK_READY) strain(c, h, hip[k], dt);
+        if (h.phase != MG_HOOK_READY) {
+            const bool  fresh = !c.out || (h.events & MG_HOOK_FIRED);
+            const float was   = cable_out(k);
+            measure(c, s, h, dt);
+            strain(c, h, hip[k], dt);
+            const float in = fresh ? 0.0f : was - cable_out(k);
+            c.feed   += (in / dt - c.feed) * (1.0f - std::exp(-dt / 0.05f));
+            c.stride += (std::fabs(in) - c.stride) * (1.0f - std::exp(-dt / 0.05f));
+        } else {
+            c.out = false;
+        }
         if (h.events & MG_HOOK_FIRED) sound.play(RopeSound::Kind::Shoot, 1.0f);
         if (h.events & MG_HOOK_CAUGHT) {
             const Vec3 at = to_vec(h.anchor), n = to_vec(h.normal);
@@ -194,34 +224,73 @@ void GearFx::step(const mg_state_t& s, const Vec3 hip[2], Vec3 back, float top_s
     if (size > 0.4f) kick_ = kick_ * (0.4f / size);
 }
 
+// Marks sit at fixed places of the cable, counted from the hook: reeling in carries them to the hip, where they end; a
+// swing leaves them where they are. `way` leads from hip to hook. Marks that would move too far from picture to picture
+// to follow, or lie too close together on screen, fade; every 4th or 16th of them stays, stretched by the speed.
+void GearFx::add_marks(const Vec3* way, int points, const Cable& c, float length_out, float radius, Vec3 color, float glow, Vec3 mark, std::vector<OrientedBeam>& beams) const {
+    float along[16] = {};
+    for (int i = 1; i < points; ++i) along[i] = along[i - 1] + length(way[i] - way[i - 1]);
+    const float drawn = along[points - 1];
+    if (drawn < 0.3f || length_out < 0.3f) return;
+    const float scale = drawn / length_out; // Loose cable is drawn a little shorter than it is: spread over all of it
+    auto at = [&](float d) { // d m from the hip
+        int i = 1;
+        while (i < points - 1 && along[i] < d) ++i;
+        return way[i - 1] + (way[i] - way[i - 1]) * std::clamp((d - along[i - 1]) / std::max(1e-4f, along[i] - along[i - 1]), 0.0f, 1.0f);
+    };
+    const float work = smooth(1.5f, 12.0f, std::fabs(c.feed));
+    int n = static_cast<int>(std::floor(length_out / kMarkGap + 0.5f)), count = 0;
+    for (; n > 0 && count < kMaxMarks; --n) {
+        const int   level = n % 16 == 0 ? 2 : n % 4 == 0 ? 1 : 0;
+        const float gap   = kMarkGap * (level == 2 ? 16.0f : level == 1 ? 4.0f : 1.0f);
+        const float mid   = (length_out - static_cast<float>(n) * kMarkGap) * scale; // From the hip
+        const float far   = 20.0f * std::sqrt(gap);
+        if (mid > 20.0f * std::sqrt(kMarkGap * 16.0f)) break;
+        const float show = (1.0f - smooth(0.18f, 0.38f, c.stride / gap)) * (1.0f - smooth(0.7f * far, far, mid));
+        if (show < 0.02f) continue;
+        const float half = 0.5f * ((level == 2 ? 0.75f : level == 1 ? 0.36f : 0.20f) + std::min(0.5f * c.stride, 0.25f * gap)) * scale;
+        const float a = std::max(0.0f, mid - half), b = std::min(drawn, mid + half); // The rest is already in the gear
+        if (b - a < 0.01f) continue;
+        const float thick = (level == 2 ? 0.012f : level == 1 ? 0.009f : 0.005f) * (1.0f + 0.9f * work) + 0.0003f * mid;
+        const Vec3  paint = level == 0 ? color * 0.22f : mark;
+        const float shine = level == 0 ? 0.35f : 0.85f + 0.15f * work;
+        beams.push_back({at(a), at(b), radius + 0.0015f + thick * show, color + (paint - color) * show, glow + (shine - glow) * show});
+        ++count;
+    }
+    const float in = smooth(1.5f, 12.0f, c.feed); // Where it runs in: a short glow in the colour of the hook
+    if (in > 0.02f) beams.push_back({at(0.0f), at(std::min(0.7f, drawn)), radius + 0.002f + 0.006f * in, color + (mark - color) * in, glow + (1.0f - glow) * in});
+}
+
 void GearFx::draw(const mg_state_t& s, const Vec3 hip[2], std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams) const {
     // `shake` is a sideways hum that dies away after the catch
-    auto cable = [&](Vec3 from, Vec3 to, float sag, float shake, float phase, float radius, Vec3 color, float glow) {
+    auto cable = [&](int k, float length_out, Vec3 from, Vec3 to, float sag, float shake, float phase, float radius, Vec3 color, float glow) {
         const Vec3 start = from, along = to - from;
         if (length(along) < 0.05f) return;
         Vec3 side = cross(along, {0.0f, 0.0f, 1.0f});
         side = length(side) > 0.01f ? normalize(side) : Vec3{1.0f, 0.0f, 0.0f};
         const int parts = sag > 0.03f || shake > 0.004f ? 12 : 1;
+        Vec3 way[13] = {from};
         for (int i = 1; i <= parts; ++i) {
             const float t = static_cast<float>(i) / static_cast<float>(parts);
             const Vec3 next = start + along * t - Vec3{0.0f, 0.0f, 4.0f * sag * t * (1.0f - t)} + side * (shake * std::sin(kPi * 3.0f * t) * std::cos(phase));
             beams.push_back({from, next, radius, color, glow});
-            from = next;
+            from = way[i] = next;
         }
+        if (cable_marks) add_marks(way, parts + 1, cable_[k], length_out, radius, color, glow, kGearHookColor[k], beams);
     };
     const Vec3 rest{0.80f, 0.84f, 0.92f}, tight{1.0f, 0.97f, 0.88f};
     for (int k = 0; k < 2; ++k) {
         const mg_hook_t& h = s.hook[k];
         const Cable& c = cable_[k];
         if (h.phase == MG_HOOK_FLYING) {
-            cable(hip[k], to_vec(h.tip), c.sag, 0.10f * cable_life, h.time * 90.0f, 0.020f, rest, 0.7f);
+            cable(k, cable_out(k), hip[k], to_vec(h.tip), c.sag, 0.10f * cable_life, h.time * 90.0f, 0.020f, rest, 0.7f);
         } else if (h.phase == MG_HOOK_ATTACHED) {
             const float pull = smooth(0.08f, 0.58f, c.strain);
-            cable(hip[k], to_vec(h.tip), c.sag, cable_quiver(k) + 0.08f * cable_life * std::exp(-10.0f * c.age), c.phase,
+            cable(k, cable_out(k), hip[k], to_vec(h.tip), c.sag, cable_quiver(k) + 0.08f * cable_life * std::exp(-10.0f * c.age), c.phase,
                   0.023f - 0.006f * pull, rest + (tight - rest) * pull, 0.65f + 0.3f * pull);
         } else if (c.back < kRetractTime) {
             const float t = c.back / kRetractTime, left = (1.0f - t) * (1.0f - t);
-            cable(hip[k], hip[k] + (c.last - hip[k]) * left, c.sag * left + 1.6f * cable_life * t * left, 0.25f * cable_life * left, c.back * 60.0f, 0.018f, rest, 0.6f);
+            cable(k, cable_out(k) * left, hip[k], hip[k] + (c.last - hip[k]) * left, c.sag * left + 1.6f * cable_life * t * left, 0.25f * cable_life * left, c.back * 60.0f, 0.018f, rest, 0.6f);
             boxes.push_back({hip[k] + (c.last - hip[k]) * left, {0.09f, 0.09f, 0.09f}, 0.785f, kGearHookColor[k], 0.9f});
         }
         if (h.phase != MG_HOOK_READY) {

@@ -4481,6 +4481,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SameLine();
             draw_help_marker("Full: flips and big poses. Calm: no flips. Off: a simple figure. The flight is the same with all three.");
             ImGui::Checkbox("Gas trail and dust##gear", &gear.fx.show_smoke);
+            ImGui::Checkbox("Marks on the cables##gear", &gear.fx.cable_marks);
+            ImGui::SameLine();
+            draw_help_marker("Bands and coloured rings that are fixed to each cable. They run into the gear at your hip while it reels in, and come out while it lets cable out.");
             ImGui::SliderFloat("Camera reactions##gear", &gear.fx.camera_strength, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::SliderFloat("Wind lines##gear", &gear.fx.wind_lines, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             float gear_volume = gear.fx.sound.volume();

@@ -16,6 +16,7 @@ public:
     float     wind_lines      = 0.5f; // 0..1
     bool      show_smoke      = true; // Gas trail and dust
     float     cable_life      = 1.0f; // How much the cables hum: 1 full, less for calm, 0 = always plain straight lines
+    bool      cable_marks     = true; // Marks on the cables, fixed to them, so that reeling shows
     RopeSound sound;
 
     void reset();
@@ -26,6 +27,8 @@ public:
     float  cable_sag(int k) const { return cable_[k].sag; }       // m the middle of cable k hangs down
     float  cable_strain(int k) const { return cable_[k].strain; } // 0..1, follows the tension
     float  cable_quiver(int k) const;                             // m it swings to each side
+    float  cable_out(int k) const { return cable_[k].length + cable_[k].late; } // m of cable between hook and hip, as drawn
+    float  cable_feed(int k) const { return cable_[k].feed; }     // m/s it runs into the gear; below 0: out of it
     size_t particle_count() const { return puffs_.size() + streaks_.size(); }
 
 private:
@@ -36,6 +39,9 @@ private:
         Vec3  last{};                  // Where the hook was
         float sag = 0.0f, slack = 0.0f, loose = 0.0f; // m; the sag it had when it began to tighten; s without load
         float strain = 0.0f, hum = 0.0f, phase = 0.0f; // 0..1; 0..1, rings out after the load came on; rad
+        bool  out = false;             // There was a cable in the last frame
+        float length = 0.0f, late = 0.0f, far = 0.0f; // m out; slack the reel took at once and that is still running in; from body to hook
+        float feed = 0.0f, stride = 0.0f; // m/s into the gear; m it moves from one picture to the next
     };
     std::vector<Puff>   puffs_;
     std::vector<Streak> streaks_;
@@ -46,6 +52,8 @@ private:
     bool     fresh_ = true;
 
     float rnd(float lo, float hi) { return lo + (hi - lo) * rng_.uniform(); }
+    void  measure(Cable& c, const mg_state_t& s, const mg_hook_t& h, float dt);
+    void  add_marks(const Vec3* way, int points, const Cable& c, float length, float radius, Vec3 color, float glow, Vec3 mark, std::vector<OrientedBeam>& beams) const;
     void  strain(Cable& c, const mg_hook_t& h, Vec3 hip, float dt);
     void  dust(Vec3 at, Vec3 normal, Vec3 drift, int count, float speed);
 };

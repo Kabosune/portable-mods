@@ -371,7 +371,7 @@ void test_looks(SandboxApp& app) {
     app.gear.set_preset(MG_PRESET_FLOW);
     for (int with = 0; with < 2; ++with) {
         app.gear.style = with ? GA_STYLE_FULL : GA_STYLE_OFF;
-        app.gear.fx.show_smoke = with != 0;
+        app.gear.fx.show_smoke = app.gear.fx.cable_marks = with != 0;
         app.gear.fx.camera_strength = app.gear.fx.wind_lines = static_cast<float>(with);
         app.toggle_gear_mode();
         app.gear.autopilot = true;
@@ -396,7 +396,7 @@ void test_looks(SandboxApp& app) {
         app.toggle_gear_mode();
     }
     CHECK(length(end[0] - end[1]) == 0.0f, "animation and effects change nothing about the flight");
-    CHECK(most > 5 && most <= 152 && parts < 260, "effects stay few (%d particles, %d shapes)", static_cast<int>(most), static_cast<int>(parts));
+    CHECK(most > 5 && most <= 152 && parts < 300, "effects stay few (%d particles, %d shapes)", static_cast<int>(most), static_cast<int>(parts));
     CHECK(off_hip < 0.9f && off_body < 2.6f, "cables start at the hips and the body is where the player is (%.2f m, %.2f m)", off_hip, off_body);
     app.gear.fx.camera_strength = app.gear.fx.wind_lines = 0.5f;
 }
@@ -409,7 +409,8 @@ void test_cable_strain() {
     auto play = [&](float fps, float spare, float pull, float life, auto&& reeling, float seconds) {
         Seen seen;
         GearFx fx;
-        fx.cable_life = life;
+        fx.cable_life  = life;
+        fx.cable_marks = false;
         mg_state_t s;
         mg_state_init(&s);
         s.pos[2] = 0.05f;
@@ -466,6 +467,184 @@ void test_cable_strain() {
     CHECK(back > 1.5f, "without load it hangs again (%.2f m)", back);
 }
 
+// The marks on the cables: fixed to them, so they move only with cable that really runs in or out
+struct Hanging { // A player on one or two cables, moved by hand
+    GearFx fx;
+    mg_state_t s;
+    Vec3 hip[2]{};
+    explicit Hanging(float far, int hooks = 1) {
+        mg_state_init(&s);
+        for (int k = 0; k < hooks; ++k) {
+            s.hook[k].phase = MG_HOOK_ATTACHED;
+            s.hook[k].anchor[0] = s.hook[k].tip[0] = k ? 40.0f : 0.0f;
+            s.hook[k].anchor[2] = s.hook[k].tip[2] = 50.0f;
+        }
+        place({0.0f, -far, 50.0f});
+        for (int k = 0; k < hooks; ++k) s.hook[k].length = distance(k);
+    }
+    Vec3 tip(int k) const { return {s.hook[k].tip[0], s.hook[k].tip[1], s.hook[k].tip[2]}; }
+    void place(Vec3 body) {
+        s.pos[0] = body.x, s.pos[1] = body.y, s.pos[2] = body.z - MG_BODY_HEIGHT;
+        hip[0] = hip[1] = body;
+    }
+    float distance(int k) const { return length(tip(k) - hip[k]); }
+    void step(float dt) { fx.step(s, hip, hip[0], 50.0f, dt); }
+    // Middle of every whole mark, as the distance from its hook
+    std::vector<float> marks(int k) {
+        std::vector<RenderBox> boxes;
+        std::vector<OrientedBeam> with, without;
+        const mg_hook_t other = s.hook[!k];
+        s.hook[!k].phase = MG_HOOK_READY;
+        fx.draw(s, hip, boxes, with);
+        fx.cable_marks = false;
+        fx.draw(s, hip, boxes, without);
+        fx.cable_marks = true;
+        s.hook[!k] = other;
+        std::vector<float> found;
+        for (size_t i = without.size(); i < with.size(); ++i)
+            if (length(with[i].start - hip[k]) > 0.01f) found.push_back(length((with[i].start + with[i].end) * 0.5f - tip(k)));
+        return found;
+    }
+};
+
+void test_cable_marks() {
+    const float gap = 0.75f;
+    auto off_place = [&](const std::vector<float>& marks) { // How far the worst one is from its place on the cable
+        float worst = 0.0f;
+        for (float m : marks) worst = std::max(worst, std::fabs(m - gap * std::round(m / gap)));
+        return worst;
+    };
+    for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        const float dt = 1.0f / fps;
+        Hanging in(30.0f);
+        in.step(dt);
+        const size_t before = in.marks(0).size();
+        float off = off_place(in.marks(0)), feed = 0.0f;
+        in.s.hook[0].reeling = 1;
+        for (int i = 0; i < static_cast<int>(fps); ++i) { // 10 m/s for 1 s
+            in.place(in.hip[0] + Vec3{0.0f, 10.0f * dt, 0.0f});
+            in.s.hook[0].length = in.distance(0);
+            in.step(dt);
+            off  = std::max(off, off_place(in.marks(0)));
+            feed = in.fx.cable_feed(0);
+        }
+        CHECK(before > 15 && in.marks(0).size() < before && off < 0.01f && std::fabs(feed - 10.0f) < 0.2f && std::fabs(in.fx.cable_out(0) - 20.0f) < 0.05f,
+              "reeling, %.0f fps: %d marks, then %d; they keep their places on the cable (%.3f m off) and run in at %.1f m/s", fps, static_cast<int>(before), static_cast<int>(in.marks(0).size()), off, feed);
+        in.s.hook[0].reeling = 0;
+        const size_t few = in.marks(0).size();
+        off = 0.0f;
+        for (int i = 0; i < static_cast<int>(fps); ++i) { // Out again
+            in.place(in.hip[0] - Vec3{0.0f, 10.0f * dt, 0.0f});
+            in.s.hook[0].length = in.distance(0);
+            in.step(dt);
+            off  = std::max(off, off_place(in.marks(0)));
+            feed = in.fx.cable_feed(0);
+        }
+        CHECK(in.marks(0).size() > few && off < 0.01f && std::fabs(feed + 10.0f) < 0.2f, "letting out: %d marks, then %d, at %.1f m/s", static_cast<int>(few), static_cast<int>(in.marks(0).size()), feed);
+
+        Hanging swing(25.0f);
+        swing.step(dt);
+        const std::vector<float> still = swing.marks(0);
+        float moved = 0.0f, most = 0.0f;
+        for (int i = 0; i < static_cast<int>(2.0f * fps); ++i) { // Through a whole arc at up to 30 m/s
+            const float a = 1.2f * std::sin(static_cast<float>(i) * dt);
+            swing.place(swing.tip(0) + Vec3{25.0f * std::sin(a), 0.0f, -25.0f * std::cos(a)});
+            if (i == 0) swing.fx.reset(), swing.step(dt);
+            swing.s.hook[0].taut = 1;
+            swing.step(dt);
+            const std::vector<float> now = swing.marks(0);
+            most = std::max(most, std::fabs(swing.fx.cable_feed(0)));
+            for (size_t k = 0; k < std::min(now.size(), still.size()); ++k) moved = std::max(moved, std::fabs(now[k] - still[k]));
+            if (now.size() != still.size()) moved = 9.0f;
+        }
+        CHECK(moved < 0.01f && most < 0.05f, "swinging at the same length: they stay (%.3f m, feed %.2f m/s)", moved, most);
+    }
+    { // Flying closer without the reel makes slack and runs nothing in; a tap of the reel then takes it in without a jump
+        Hanging p(30.0f);
+        const float dt = 1.0f / 60.0f;
+        p.step(dt);
+        for (int i = 0; i < 30; ++i) {
+            p.place(p.hip[0] + Vec3{0.0f, 10.0f * dt, 0.0f});
+            p.step(dt);
+        }
+        CHECK(std::fabs(p.fx.cable_out(0) - 30.0f) < 0.001f && std::fabs(p.fx.cable_feed(0)) < 0.01f, "slack is not reeling (%.2f m out)", p.fx.cable_out(0));
+        float was = p.fx.cable_out(0), most = 0.0f, back = 0.0f;
+        for (int i = 0; i < 40; ++i) { // Two pictures on, four off
+            p.s.hook[0].reeling = i % 6 < 2;
+            if (p.s.hook[0].reeling) p.s.hook[0].length = std::min(p.s.hook[0].length, p.distance(0));
+            p.step(dt);
+            most = std::max(most, was - p.fx.cable_out(0));
+            back = std::max(back, p.fx.cable_out(0) - was);
+            was = p.fx.cable_out(0);
+        }
+        CHECK(most < 1.4f && back < 0.001f && std::fabs(was - 25.0f) < 0.05f, "quick taps: 5 m of slack run in by at most %.2f m a picture and never back (%.3f m), %.2f m left", most, back, was);
+    }
+    { // Each side by itself, in its own colour
+        Hanging p(30.0f, 2);
+        p.step(1.0f / 60.0f);
+        const std::vector<float> right = p.marks(1);
+        p.s.hook[0].reeling = 1;
+        for (int i = 0; i < 40; ++i) {
+            p.s.hook[0].length -= 0.2f;
+            p.step(1.0f / 60.0f);
+        }
+        CHECK(p.marks(1) == right && !right.empty() && p.fx.cable_feed(1) == 0.0f && p.fx.cable_feed(0) > 5.0f, "one reels, the other rests (%.1f and %.1f m/s)", p.fx.cable_feed(0), p.fx.cable_feed(1));
+        std::vector<RenderBox> boxes;
+        std::vector<OrientedBeam> beams;
+        p.fx.draw(p.s, p.hip, boxes, beams);
+        int colour[2] = {};
+        for (const OrientedBeam& b : beams) for (int k = 0; k < 2; ++k) colour[k] += length(b.color - kGearHookColor[k]) < 0.05f;
+        CHECK(colour[0] > 0 && colour[1] > 0, "in blue and orange (%d, %d)", colour[0], colour[1]);
+        CHECK(beams.size() <= 24 + 2 * 41, "and few shapes (%d)", static_cast<int>(beams.size()));
+    }
+    for (const float speed : {20.0f, 45.0f, 84.0f}) for (const float fps : {30.0f, 60.0f}) { // Too fast to follow one by one: only those far enough apart stay
+        Hanging p(95.0f);
+        p.step(1.0f / fps);
+        p.s.hook[0].reeling = 1;
+        for (float t = 0.0f; t < 0.5f; t += 1.0f / fps) {
+            p.place(p.hip[0] + Vec3{0.0f, speed / fps, 0.0f});
+            p.s.hook[0].length = p.distance(0);
+            p.step(1.0f / fps);
+        }
+        const std::vector<float> marks = p.marks(0);
+        float apart = 99.0f;
+        for (size_t i = 1; i < marks.size(); ++i) apart = std::min(apart, std::fabs(marks[i] - marks[i - 1]));
+        CHECK(marks.size() >= 3 && speed / fps < 0.4f * apart, "%.0f m/s at %.0f fps: %.2f m a picture, marks %.2f m apart, no running backwards", speed, fps, speed / fps, apart);
+    }
+}
+
+// In a real flight the marks follow the cable of the core
+void test_marks_in_flight(SandboxApp& app) {
+    if (app.gear.active) app.toggle_gear_mode();
+    app.gear.set_preset(MG_PRESET_FLOW);
+    app.toggle_gear_mode();
+    app.gear.autopilot = true;
+    float worst = 0.0f, was[2] = {}, sum[2] = {}, before[2] = {};
+    int out[2] = {}, reeled = 0, back = 0;
+    for (int i = 0; i < 1800; ++i) {
+        frames(app, InputFrame{}, 1);
+        for (int k = 0; k < 2; ++k) {
+            const mg_hook_t& h = app.gear.state.hook[k];
+            const float now = app.gear.fx.cable_out(k);
+            out[k] = h.phase == MG_HOOK_ATTACHED && h.time > 1.0f / 30.0f ? out[k] + 1 : 0;
+            if (out[k] > 1) {
+                worst = std::max(worst, std::fabs(now - was[k]) - app.gear.state.speed / 60.0f);
+                if (h.reeling && h.length < before[k] - 0.1f) {
+                    ++reeled;
+                    back += now > was[k] + 0.001f;
+                }
+                sum[k] = std::max(sum[k], out[k] > 30 ? std::fabs(now - h.length) : 0.0f);
+            }
+            was[k] = now;
+            before[k] = h.length;
+        }
+    }
+    CHECK(reeled > 200 && back == 0, "reeling in flight never runs a mark backwards (%d of %d)", back, reeled);
+    CHECK(worst < 1.0f && std::max(sum[0], sum[1]) < 1.0f, "nor makes it jump (%.2f m), and they stay with the cable (%.2f m)", worst, std::max(sum[0], sum[1]));
+    app.gear.autopilot = false;
+    app.toggle_gear_mode();
+}
+
 // The markers: two places, the left one on the left, sliding instead of jumping
 void test_marks(SandboxApp& app) {
     const mg_preset_id_t presets[] = {MG_PRESET_FLOW, MG_PRESET_NIMBLE};
@@ -518,6 +697,8 @@ void test_settings(SandboxApp& app) {
     app.gear.style = GA_STYLE_CALM;
     app.gear.fx.show_smoke = false;
     app.gear.fx.wind_lines = 0.25f;
+    CHECK(app.gear.fx.cable_marks, "cables have their marks by default");
+    app.gear.fx.cable_marks = false;
     app.gear.fx.sound.set_volume(0.75f);
     app.settings_path = "gear_mode_test_settings.ini";
     CHECK(app.save_settings(), "settings save");
@@ -533,7 +714,10 @@ void test_settings(SandboxApp& app) {
     app.gear.fx.show_smoke = true;
     app.gear.fx.wind_lines = 0.5f;
     app.gear.fx.sound.set_volume(0.5f);
+    app.gear.fx.cable_marks = true;
     CHECK(app.load_settings(false), "settings load");
+    CHECK(!app.gear.fx.cable_marks, "no marks stay off after a restart");
+    app.gear.fx.cable_marks = true;
     CHECK(app.gear.auto_hooks && std::fabs(app.gear.auto_look - 0.35f) < 0.001f, "automatic hooks and the camera strength survive a restart");
     app.gear.auto_hooks = false;
     app.gear.auto_look = MG_AUTO_LOOK;
@@ -903,6 +1087,8 @@ int main() {
     test_isolation(app);
     test_looks(app);
     test_cable_strain();
+    test_cable_marks();
+    test_marks_in_flight(app);
     test_marks(app);
     test_settings(app);
     test_course(app);

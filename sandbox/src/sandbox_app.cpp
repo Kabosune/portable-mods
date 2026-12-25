@@ -1152,6 +1152,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gear_fx_camera  = gear.fx.camera_strength;
     s.gear_fx_wind    = gear.fx.wind_lines;
     s.gear_fx_smoke   = gear.fx.show_smoke;
+    s.gear_fx_marks   = gear.fx.cable_marks;
     s.gear_fx_volume  = gear.fx.sound.volume();
     s.physics_tick_hz = physics_tick_hz;
     s.fa_preset       = static_cast<int>(fa_bank.cfg.preset);
@@ -1414,6 +1415,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gear.fx.camera_strength = s.gear_fx_camera;
     gear.fx.wind_lines      = s.gear_fx_wind;
     gear.fx.show_smoke      = s.gear_fx_smoke;
+    gear.fx.cable_marks     = s.gear_fx_marks;
     gear.fx.sound.set_volume(s.gear_fx_volume);
     gear.set_preset(static_cast<mg_preset_id_t>(std::clamp(s.gear_preset, 0, MG_PRESET_COUNT - 1)));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
