@@ -152,6 +152,7 @@ void ApexTraversal::apply_handoff_to_qm(
 
     qm_state.sliding           = 0;
     qm_state.wall_running      = 0;
+    qm_state.wall_coyote_timer = 0.0f;
     qm_state.coyote_timer      = 0.0f;
     qm_state.jump_buffer_timer = 0.0f;
     qm_state.tap_strafe_timer  = 0.0f;
@@ -553,6 +554,7 @@ void ApexTraversal::sync_ongoing(float dt, qm_state_t& qm_state) const {
     qm_state.vel[2] = qt_.vel[2];
     qm_state.sliding           = 0;
     qm_state.wall_running      = 0;
+    qm_state.wall_coyote_timer = 0.0f;
     qm_state.coyote_timer      = 0.0f;
     qm_state.jump_buffer_timer = 0.0f;
     qm_state.tap_strafe_timer  = std::max(0.0f, qm_state.tap_strafe_timer - dt);

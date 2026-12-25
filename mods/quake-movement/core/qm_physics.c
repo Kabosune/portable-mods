@@ -447,6 +447,7 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* p) {
         p->wall_jump_up = QM_HU(230.0f);            /* G */
         p->wall_jump_input = QM_HU(80.0f);          /* G */
         p->wall_jump_repel_sec = 0.20f;             /* G */
+        p->wall_coyote_sec = 0.20f;                 /* T */
         p->wall_run_tilt_deg = 15.0f;               /* G */
         p->wall_run_tilt_rate = 6.0f;               /* G */
         p->wall_run_tilt_lead_sec = 0.25f;          /* G */
@@ -866,7 +867,9 @@ void qm_step(
         st.wall_weak = 0;
         st.wall_run_count = 0;
         st.wall_repel_timer = 0.0f;
+        st.wall_coyote_timer = 0.0f;
     } else {
+        st.wall_coyote_timer = params->wall_run_enabled && !input->leave_wall ? fmaxf(0.0f, st.wall_coyote_timer - dt) : 0.0f;
         if (st.air_sec <= 0.0f && st.coyote_timer > 0.0f) {
             st.left_by_jump = 0; /* walked off an edge */
         }
@@ -876,6 +879,7 @@ void qm_step(
         }
         if (qm_pilot_try_attach(params, input, &pilot_wish, &st)) {
             st.coyote_timer = 0.0f;
+            st.wall_coyote_timer = 0.0f;
         }
     }
 
@@ -998,7 +1002,8 @@ void qm_step(
         if (params->tap_strafe_enabled) {
             st.tap_strafe_timer = params->tap_strafe_window_sec;
         }
-    } else if (st.wall_running && st.jump_buffer_timer > 0.0f) {
+    } else if ((st.wall_running && st.jump_buffer_timer > 0.0f) ||
+               (st.wall_coyote_timer > 0.0f && input->jump_pressed)) {
         qm_pilot_wall_jump(params, &pilot_wish, &st);
         st.jump_buffer_timer = 0.0f;
         if (params->tap_strafe_enabled) {

@@ -836,6 +836,7 @@ void SandboxApp::toggle_fpv_mode() {
         qm_state.vel[0] = qm_state.vel[1] = qm_state.vel[2] = 0.0f;
         qm_state.sliding = 0;
         qm_state.dash_timer = 0.0f;
+        qm_state.wall_coyote_timer = 0.0f;
         touch.clear_ads_toggle();
     }
 }
@@ -1910,6 +1911,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             qm_state.tap_strafe_timer = qm_params.tap_strafe_window_sec;
         }
         if (gr_state.just_attached) {
+            qm_state.wall_coyote_timer = 0.0f; // On the rope a jump is a double jump again
             if (gr_state.last_jump_grade == GR_JUMP_EARLY) {
                 char msg[64];
                 std::snprintf(msg, sizeof(msg), "GRAPPLE JUMP EARLY (%+.0f ms)", gr_state.last_jump_delta_ms);

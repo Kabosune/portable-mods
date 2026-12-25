@@ -3666,7 +3666,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                         SB_COPY_WALL(wall_jump_out);         SB_COPY_WALL(wall_jump_up);
                         SB_COPY_WALL(wall_jump_input);       SB_COPY_WALL(wall_jump_repel_sec);
                         SB_COPY_WALL(wall_run_tilt_deg);     SB_COPY_WALL(wall_run_tilt_rate);
-                        SB_COPY_WALL(wall_run_tilt_lead_sec);
+                        SB_COPY_WALL(wall_run_tilt_lead_sec); SB_COPY_WALL(wall_coyote_sec);
 #undef SB_COPY_WALL
                     }
                     q.wall_run_enabled = wr ? 1 : 0;
@@ -3682,6 +3682,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SliderFloat("Wall Jump Out (m/s)",    &q.wall_jump_out, 0.0f, 14.0f);
                 ImGui::SliderFloat("Wall Jump Up (m/s)",     &q.wall_jump_up, 0.0f, 14.0f);
                 ImGui::SliderFloat("Wall Jump Speed Gain",   &q.wall_jump_input, 0.0f, 8.0f, "%.2f m/s");
+                ImGui::SliderFloat("Wall Jump Grace (s)",    &q.wall_coyote_sec, 0.0f, 0.5f, "%.2f");
                 ImGui::SliderFloat("Camera Tilt",            &app.pilot_camera_tilt, 0.0f, 1.0f, "%.2f");
                 ImGui::SliderFloat("Slide Camera Tilt",      &app.pilot_slide_tilt, 0.0f, 1.0f, "%.2f");
             }
