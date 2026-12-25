@@ -160,6 +160,7 @@ struct SandboxSettings {
     float gear_auto_look  = MG_AUTO_LOOK;
     bool  gear_cables_pass = true; // cables pass through buildings, with any preset
     float gear_course_best[2] = {}; // s, by hand and with automatic hooks; 0 = none yet
+    float gear_fall_brake = 0.0f; // hooks take away a share of the fall, with any preset
     float gear_hook_steer = 0.0f; // hooks bend momentum toward look and stick, with any preset
     int   gear_anim       = 2;    // ga_style_t: 0 off, 1 calm, 2 full
     bool  gear_fx_smoke   = true;

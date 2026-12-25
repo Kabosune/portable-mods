@@ -201,7 +201,7 @@ On a phone, open the page with `?mode=gear` or tap Menu, then **Play Maneuver Ge
 
 `G`, D-pad Right or **Auto** on a phone switches **automatic hooks**: you only steer, jump and use gas. Jump while moving to start, let go of the stick to stop, and look up or down to fly higher or lower. In this mode `F` does not open FPV.
 
-**Obstacle course:** press **Go to the obstacle course** in the **Maneuver Gear** tab, start with `--mode gear-course`, or open the page with `?mode=gear-course`. It is made for the **Nimble** preset, which you choose in the same tab. A fall puts you back on the last platform, `R` restarts, and your best times are saved.
+**Obstacle course:** press **Go to the obstacle course** in the **Maneuver Gear** tab, start with `--mode gear-course`, or open the page with `?mode=gear-course`. It is made for the **Nimble** preset, which you choose in the same tab. Falling into the lava puts you back on the last platform, `R` restarts, and your best times are saved.
 
 `--gear-bot flow` flies by itself. Check it with `ctest -R gear_mode_test` in the build directory.
 
