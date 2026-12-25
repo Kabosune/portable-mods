@@ -87,6 +87,7 @@ struct MoveSoundInput {
     float wall_pan  = 0.0f; // Side the wall is on, -1 left .. 1 right
     bool  jumped = false, air_jumped = false, slide_jumped = false, wall_jumped = false, dashed = false,
           tap_strafed = false, wall_run_started = false;
+    bool  slide_boosted = false; // This slide started with a speed boost
     bool  wall_running = false, sliding = false, climbing = false, mantling = false;
     bool  boosted = false; // Superglide, ledge boost, mantle jump, grapple jump, dash jump
     bool  grapple_fired = false, grapple_attached = false, grapple_released = false;
@@ -108,7 +109,7 @@ private:
     struct Goal { float level = 0, speed = 0, pan = 0; };
     std::array<Goal, MovementAudio::kLoops> goals_{};
     bool  was_ground_ = true, was_sliding_ = false, was_mantling_ = false, was_shooting_ = false, was_climbing_ = false;
-    float vel_z_ = 0, air_ = 0, step_ = 0, rope_ = 0, reel_ = 0;
+    float vel_z_ = 0, air_ = 0, step_ = 0, rope_ = 0, reel_ = 0, since_slide_ = 9;
     int   foot_ = 0;
 };
 

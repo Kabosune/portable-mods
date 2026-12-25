@@ -447,6 +447,7 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* p) {
         p->wall_jump_up = QM_HU(230.0f);            /* G */
         p->wall_jump_input = QM_HU(80.0f);          /* G */
         p->wall_jump_repel_sec = 0.20f;             /* G */
+        p->wall_coyote_sec = 0.20f;                 /* T */
         p->wall_run_tilt_deg = 15.0f;               /* G */
         p->wall_run_tilt_rate = 6.0f;               /* G */
         p->wall_run_tilt_lead_sec = 0.25f;          /* G */
@@ -866,7 +867,9 @@ void qm_step(
         st.wall_weak = 0;
         st.wall_run_count = 0;
         st.wall_repel_timer = 0.0f;
+        st.wall_coyote_timer = 0.0f;
     } else {
+        st.wall_coyote_timer = params->wall_run_enabled && !input->leave_wall ? fmaxf(0.0f, st.wall_coyote_timer - dt) : 0.0f;
         if (st.air_sec <= 0.0f && st.coyote_timer > 0.0f) {
             st.left_by_jump = 0; /* walked off an edge */
         }
@@ -876,6 +879,7 @@ void qm_step(
         }
         if (qm_pilot_try_attach(params, input, &pilot_wish, &st)) {
             st.coyote_timer = 0.0f;
+            st.wall_coyote_timer = 0.0f;
         }
     }
 
@@ -998,7 +1002,8 @@ void qm_step(
         if (params->tap_strafe_enabled) {
             st.tap_strafe_timer = params->tap_strafe_window_sec;
         }
-    } else if (st.wall_running && st.jump_buffer_timer > 0.0f) {
+    } else if ((st.wall_running && st.jump_buffer_timer > 0.0f) ||
+               (st.wall_coyote_timer > 0.0f && input->jump_pressed)) {
         qm_pilot_wall_jump(params, &pilot_wish, &st);
         st.jump_buffer_timer = 0.0f;
         if (params->tap_strafe_enabled) {
@@ -1030,7 +1035,11 @@ void qm_step(
         }
         const int land_slide = landed && params->slide_land_min_speed > 0.0f &&
                                landing_fall_speed >= params->slide_land_fall_speed &&
-                               hspd >= (st.slide_cooldown <= 0.0f ? params->slide_land_min_speed : params->slide_exit_speed);
+                               hspd >= (st.slide_cooldown <= 0.0f || params->slide_no_cooldown ? params->slide_land_min_speed : params->slide_exit_speed);
+        if (landed || !input->crouch_held) {
+            st.slide_spent = 0;
+        }
+        const int boost_ready = params->slide_no_cooldown ? !st.slide_spent : st.slide_cooldown <= 0.0f;
         const int full_slide = hspd >= params->slide_min_speed || land_slide;
         const int walk_slide = params->slide_walk_min_speed > 0.0f && hspd >= params->slide_walk_min_speed;
         const int brake_slide = st.sliding && params->slide_release_speed > 0.0f && hspd > params->slide_release_speed;
@@ -1042,11 +1051,16 @@ void qm_step(
                 st.slide_boost_given = 0.0f;
                 if (!full_slide) {
                     /* plain crouch slide: carries the current speed, leaves the boost ready */
-                } else if (st.slide_cooldown <= 0.0f && params->slide_boost > 0.0f && hspd > QM_MIN_EPS) {
+                } else if (boost_ready && params->slide_boost > 0.0f && hspd > QM_MIN_EPS) {
                     float dir_x = st.vel[0] / hspd;
                     float dir_y = st.vel[1] / hspd;
                     float boosted = hspd + params->slide_boost;
                     float boost_cap = params->slide_boost_cap > 0.0f ? params->slide_boost_cap : params->slide_max_speed;
+                    if (st.slide_cooldown > 0.0f) {
+                        /* Too early for the timed boost: repeats must not stack past one boost on top of a run */
+                        float early_cap = fmaxf(params->max_speed, params->sprint_speed) + params->slide_boost;
+                        boost_cap = boost_cap > 0.0f ? fminf(boost_cap, early_cap) : early_cap;
+                    }
                     if (boost_cap > 0.0f) {
                         boosted = fmaxf(hspd, fminf(boosted, boost_cap));
                     }
@@ -1055,10 +1069,13 @@ void qm_step(
                         st.vel[0] = dir_x * boosted;
                         st.vel[1] = dir_y * boosted;
                     }
-                    st.slide_cooldown = params->slide_cooldown_sec;
+                    if (st.slide_cooldown <= 0.0f || params->slide_cooldown_on_start) {
+                        st.slide_cooldown = params->slide_cooldown_sec;
+                    }
                 } else if (params->slide_cooldown_on_start) {
                     st.slide_cooldown = params->slide_cooldown_sec;
                 }
+                st.slide_spent = 1;
             }
         } else {
             st.sliding = 0;

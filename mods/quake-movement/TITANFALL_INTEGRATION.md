@@ -62,6 +62,7 @@ included in this repo; the behaviour is reimplemented.
 | Same wall, sharpest corner (cosines) | 0.9, 0.8 | G |
 | Wall-top climb braking | 3000 u/s² | G |
 | Wall jump: out, up, toward input | 205, 230, 80 u/s | G |
+| Wall jump grace after a run ends (`wall_coyote_sec`) | 0.2 s | T |
 | Wall repel after a jump | 0.2 s | G (the game then fades it to 0.4 s) |
 | Camera lean: angle, rate, lead time | 15°, 6 /s, 0.25 s | G |
 | Slide camera lean: angle, speed range, ease in and out | 15°, 125 to 400 u/s, 5 /s in and 2.5 /s out | G |
@@ -69,6 +70,8 @@ included in this repo; the behaviour is reimplemented.
 | Mantle: facing angle, speed along the wall | any speed up to 20° off square, then 12 m/s falling to 3 m/s at 35° | T (the game allows 50°) |
 | Mantle: extra squareness needed during a wall run, push angle | 5°, 66° | T |
 | Mantle: climb speed, pull time | 5 m/s, 0.25 s | T |
+
+**Slide boost without a cooldown (host option):** the presets keep the 2 s cooldown. `slide_no_cooldown = 1` lets every fresh slide boost instead: a new crouch press or a real landing, never a held crouch or a bump. A boost taken inside the 2 s may not lift the speed past one boost on top of a sprint, or past the boost cap if that is lower. The sandbox switches this on by default (**Slide Boost** in the `Quake Move` tab).
 
 ## How it behaves
 
@@ -81,6 +84,9 @@ bleed off quickly. Gravity fades in, so a run rises, levels and sinks. Gentle cu
 
 **Leave.** Jump; run out of time; steer away; crouch; or reach the end. Timing out, steering away and crouching nudge the
 player off, and the next wall gives no lift until a jump or a landing.
+
+**Late wall jump.** For 0.2 s after a run ends without a jump, jump still performs the wall jump the player would have had
+on the wall and keeps the double jump. Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
 
 **Re-attach.** A wall facing the same way as the last one is only accepted from below the height where it was left. A wall
 facing another way is free, which is what makes chaining work.
@@ -147,7 +153,8 @@ run; one in the open pulls the player off it. Reaching a ledge hops up, and hold
 2. Set `sprint_held`. Pass the real crouch button while sliding, not the capsule state, or a release is never seen.
 3. While `wall_running`, `wall_jumped` or `air_jumped` is set, do not snap the character to the floor.
 4. Roll the camera by `view_roll_deg` (positive = clockwise). Keep the aim direction unrolled.
-5. Clear `wall_running` when something else takes over the player, such as a mantle.
+5. Clear `wall_running` and `wall_coyote_timer` when something else takes over the player, such as a mantle. Clear the
+   timer when a grapple attaches.
 6. Grapple: call `gr_step` first and copy its velocity when `vel_modified` is set, then run `qm_step`. While `gr_is_reeling`,
    use gravity × `gravity_frac` and the `reel_air_*` air control. Set `leave_wall` when the hook pulls off a wall, and
    `on_ground = 0` on `release_ground`. Call `gr_cancel` when a mantle starts.
