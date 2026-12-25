@@ -53,6 +53,10 @@ A held button once hooked again a tenth of a second after its cable had ended, a
 
 The catch sets a goal and an angle; the turn then eases in and out like a damped spring. Turning a velocity cannot change its size, so chaining hooks cannot gain speed from it. The allowance is shared by both hooks and refills slowly: otherwise two hooks at once, or mashing, would turn on the spot. The goal is flattened along any wall ahead and never points away from the new cable, because either would only turn the speed into a hard pull. The cables and walls are solved after it, as always.
 
+## Hook breaks your fall
+
+During the brake the downward speed is multiplied by a falling factor, whatever gravity or the winch add meanwhile. At the end exactly the chosen share is gone at any frame rate, and a factor below one cannot add energy. A second catch in that time changes nothing, so both hooks count once. The strength then rests: a brake every 1.5 s is the best that tapping can do, and under Flow's gravity that still sinks at about 16 m/s. The turn of Hook steers momentum waits for the brake to end and is planned with the velocity that will be left.
+
 ## Two hooks, two places
 
 Each side used to search from the crosshair outward and prefer a spot only a few degrees to its side, without knowing about the other. On one wall both often took nearly the same place, and with Nimble's exact aim they always did.
@@ -82,6 +86,10 @@ Automatic hooks work the other way round here. They predict where the flight wou
 ## The obstacle course
 
 The rules live in the core, next to the boxes, so the tests and the sandbox share them. In the sandbox the course is a third physics body. A mesh rounds its corners to its own size, so adding boxes to the town would have moved the town a little and changed every recorded flight there.
+
+**The lava** has one height, `PC_LAVA`: the box that is drawn, the floor rays and bodies hit, and the fall all use it. They used to be two numbers. The floor lay at -14 while a fall counted 9 m below the lower of the two platforms, so it ended 5 to 21 m above the floor. It is 20 m below the lowest platforms because a hook that catches 0.7 s after leaving one dips 6 to 8 m as a rule and up to 16 m at worst. A fall from a platform takes 1.4 to 1.9 s.
+
+**Rings** is long because Nimble's gas refills in flight. Held or in bursts it carries about 55 m past the edge; a schedule tuned by a search comes to about the 95 m of the gap. The boards are tall so that nobody lands on them to refill.
 
 The scripted player also runs in the sandbox, against the real character shape. That found faults the simple test world did not, such as hanging under a ledge and beams in the line of flight.
 

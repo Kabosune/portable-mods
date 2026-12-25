@@ -61,7 +61,7 @@ On touch, a tap on a hook stays hooked until the next tap, and a longer press le
 | **Flow** (default) | Strong pulls to hooks far ahead, then free flight on the speed they gave you. Cables let go once you are past them, and flight bends around walls |
 | **Nimble** | For tight places. Short, quick hooks right where you aim, strong control in the air, quick stops, and more use of your legs |
 | **Glide** | The Flow of earlier versions: light and even, steered mostly by the stick, with many short hooks |
-| **Heavy** | Physical. Cables hold until you let go, gas is short, and swings and timing make the speed. The reel bites, but gravity stays in charge |
+| **Heavy** | Physical. Cables hold until you let go, gas is shorter, and swings and timing make the speed. The reel bites, but gravity stays in charge |
 | **Storm** | Very fast: long cables, a violent winch, plenty of gas |
 | **Custom** | Your own values, starting from Flow. Changing any setting switches to it |
 
@@ -78,7 +78,7 @@ What a pull does, in every preset but Glide and Nimble:
 - A quick, short tug, then you fly on. Cables get short enough for tight swings.
 - Let go of the stick and you stop, in the air and on your feet. Push it across and you turn.
 - Run and jump first. At a ledge just out of reach, hold toward it and you hop up.
-- Gas is for corrections: half a second of it, in small bursts.
+- Gas is for corrections: a second and a half of it, in small bursts.
 - It is slow over open ground, and in the wide streets of the town few places are in reach.
 
 Settings saved by an older version as **Custom** keep flying as they did, except that their two hooks now look for two places. Set **Hook spread** to 0 to undo that.
@@ -129,24 +129,25 @@ A small course of its own, made for Nimble. In the **Maneuver Gear** tab press *
 | Tunnel | Two gaps under a low ceiling, or over the roof |
 | Shaft | Straight up between four walls, by hook or by wall kicks |
 | Kicks | Two walls and no floor |
-| Rings | A gap that legs and Nimble's gas cannot cross: hook the beams above |
+| Rings | 95 m with no floor, too far for Nimble's gas: go from one hanging board to the next |
 | Finish | Small steps down, or one long jump |
 
+- **The lava** lies 20 m below the lowest platforms, so there is room for low swings and late hooks. A fall ends when your feet touch it.
 - **Falls** put you back on the last platform you stood on. `R` or **Restart** begins a new run.
 - **The clock** starts when you leave the first platform and stops on the last. Best times are kept, one for playing by hand and one with automatic hooks.
 - **No skipping:** platforms count in order, and only when you stand on them.
-- Every preset can be used, but the others are built for more room. Their gas can carry them over the rings.
+- Every preset can be used, but the others are built for more room. Their gas can carry them over the rings; for Nimble that takes perfect timing.
 
 A scripted player with a reaction time of 0.12 s and an unsteady aim, at 30, 60 and 144 fps. It was written for Nimble, so Flow's numbers show how the two differ, not how well a person could do with Flow:
 
 | Obstacle course, 30 runs each | Preset | Finished within 90 s | Time | Falls per run | Off the middle | Slides on | Past the corner |
 |---|---|---|---|---|---|---|---|
-| By hand | Nimble | 30 of 30 | 22.6 s | 0.0 | 0.28 m | 0.22 m | 1.4 m |
-| By hand | Flow | 0 of 30 | 89.5 s | 22.7 | 0.24 m | 0.58 m | 12.2 m |
-| By hand, other line | Nimble | 30 of 30 | 20.3 s | 0.0 | 0.24 m | 0.43 m | 1.3 m |
-| By hand, other line | Flow | 1 of 30 | 88.1 s | 26.2 | 0.06 m | 0.58 m | 31.1 m |
-| Automatic | Nimble | 30 of 30 | 22.9 s | 0.8 | 0.28 m | 0.36 m | 1.3 m |
-| Automatic | Flow | 12 of 30 | 79.5 s | 12.3 | 0.65 m | 0.32 m | 3.5 m |
+| By hand | Nimble | 30 of 30 | 28.3 s | 0.0 | 0.28 m | 0.22 m | 1.4 m |
+| By hand | Flow | 0 of 30 | 89.5 s | 13.2 | 0.36 m | 0.67 m | 17.2 m |
+| By hand, other line | Nimble | 30 of 30 | 25.9 s | 0.0 | 0.25 m | 0.44 m | 1.3 m |
+| By hand, other line | Flow | 10 of 30 | 77.2 s | 5.5 | 0.13 m | 0.70 m | 28.9 m |
+| Automatic | Nimble | 30 of 30 | 26.6 s | 0.9 | 0.28 m | 0.35 m | 1.4 m |
+| Automatic | Flow | 9 of 30 | 81.1 s | 4.3 | 0.42 m | 0.24 m | 4.0 m |
 
 ## Automatic hooks
 
@@ -219,6 +220,16 @@ A slider above the presets, 0 by default. Each hook that catches bends your flig
 - It never turns you round to straight behind, into a wall, or away from the cable that caught.
 - It works by hand and with automatic hooks, with every preset. **0.5** is a good first value.
 
+## Hook breaks your fall
+
+Another slider above the presets, 0 by default. Each hook that catches takes this share out of your falling speed: 0.5 halves it, 1 stops the fall.
+
+- Only the downward speed changes, eased over 0.15 s. Speed ahead, sideways and upward stays, and nothing is added.
+- Two hooks at once count as one. After a catch it does nothing for 0.3 s and is back at full strength after 1.5 s, or at once on the ground, so tapping hooks does not make you hover.
+- It leaves falls slower than 3 m/s alone, and dives with crouch held.
+- With Hook steers momentum the fall is broken first; then what is left of the flight turns.
+- It works by hand and with automatic hooks, with every preset. **0.5** is a good first value. In the practice town it changed the average speed of Flow by at most 1% and made it fly up to 3 m higher. Automatic Nimble flew at 25 instead of 14 m and 5% faster.
+
 ## Settings
 
 | Main | Range | Flow | Nimble | Glide | Heavy | Storm | What it does |
@@ -228,8 +239,8 @@ A slider above the presets, 0 by default. Each hook that catches bends your flig
 | Reel speed | 5–110 m/s | 48 | 22 | 42 | 31 | 76 | Speed the winch can pull you to. Faster than that it only holds on. |
 | Gas power | 0–120 m/s² | 34 | 8 | 34 | 22 | 60 | Push while you hold gas, toward your move direction or where you look. |
 | Gas burst | 0–30 m/s | 7 | 4 | 7 | 5 | 12 | Speed added at once each time you press gas. |
-| Gas tank | 0.5–20 s | 5 | 0.5 | 5 | 2.6 | 7 | How long a full tank lasts. |
-| Gas refill | 0–5 x | 0.9 | 0.15 | 0.9 | 0.4 | 1.5 | Seconds of gas regained per second in the air. Four times that on the ground. |
+| Gas tank | 0.5–20 s | 8 | 1.5 | 8 | 4.5 | 10 | How long a full tank lasts. |
+| Gas refill | 0–5 x | 1 | 0.35 | 1 | 0.5 | 1.7 | Seconds of gas regained per second in the air. Four times that on the ground. |
 | Unlimited gas | on / off | off | off | off | off | off | The tank never empties. |
 | Gravity | 4–40 m/s² | 20 | 22 | 17 | 25 | 20 | Higher feels heavier, lower gives more hang time. |
 | Cable reach | 20–160 m | 95 | 34 | 80 | 70 | 120 | Farthest surface a hook can catch. |
