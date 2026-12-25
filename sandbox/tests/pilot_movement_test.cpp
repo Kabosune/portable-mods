@@ -255,6 +255,21 @@ void test_wall_run_in_world(SandboxApp& a) {
     CHECK_F(!a.qm_state.wall_running && face - a.player_char.feet_pos.x > 1.0f, "pushed %.1f m off the wall",
             face - a.player_char.feet_pos.x);
 
+    // A jump just after steering off the wall is still a wall jump and keeps the double jump
+    for (const float late : {0.05f, 0.15f, 0.30f}) {
+        place(a, {face - 0.55f, 120.0f, 2.0f}, 0.0f, {1.5f, 6.6f, 2.0f});
+        run(a, drive(1.0f), 0.4f);
+        for (int i = 0; i < 60 && a.qm_state.wall_running; ++i) a.step_frame(drive(0.0f, -1.0f), 1.0f / 120.0f);
+        const bool left = !a.qm_state.wall_running && !a.player_char.on_ground;
+        run(a, drive(1.0f), late);
+        const int sounds = a.movement.audio.play_count(MoveSound::WallJump);
+        a.step_frame(drive(1.0f, 0.0f, true), 1.0f / 120.0f);
+        const bool wall = a.qm_state.wall_jumped != 0, dbl = a.qm_state.air_jumped != 0;
+        CHECK_F(left && wall == (late < 0.2f) && dbl != wall && a.qm_state.air_jumps_used == (dbl ? 1 : 0) &&
+                    a.movement.audio.play_count(MoveSound::WallJump) == sounds + (wall ? 1 : 0),
+                "jump %.2f s after leaving the wall: %s", late, wall ? "wall jump" : dbl ? "double jump" : "nothing");
+    }
+
     // Holding on until the limit ends in a fall back to the floor
     place(a, {face - 0.55f, 115.0f, 2.0f}, 0.0f, {1.5f, 6.6f, 2.0f});
     run(a, drive(1.0f), 5.0f);
@@ -291,6 +306,29 @@ InputFrame grapple_press(float fwd = 0.0f, float right = 0.0f) {
 }
 
 bool reeling(const SandboxApp& a) { return gr_is_reeling(&a.active_gr_params(), &a.gr_state) != 0; }
+
+// A grapple or a mode change ends the late wall jump
+void test_wall_grace_cleared(SandboxApp& a) {
+    a.enter_pilot_course(true);
+    const Vec3 at = a.player_char.feet_pos;
+    a.qm_state.wall_coyote_timer = 5.0f;
+    look_at(a, at + Vec3{0.0f, 6.0f, 0.0f});
+    a.step_frame(grapple_press(), 1.0f / 120.0f);
+    bool open = true;
+    for (int i = 0; i < 120 && !gr_is_attached(&a.gr_state); ++i) {
+        a.qm_state.wall_coyote_timer = 5.0f;
+        a.step_frame(drive(0.0f), 1.0f / 120.0f);
+    }
+    open = a.qm_state.wall_coyote_timer > 0.0f;
+    CHECK(gr_is_attached(&a.gr_state) && !open, "a grapple ends the late wall jump");
+    a.qm_state.wall_coyote_timer = 5.0f;
+    a.reset_player();
+    const bool after_reset = a.qm_state.wall_coyote_timer > 0.0f;
+    a.qm_state.wall_coyote_timer = 5.0f;
+    a.toggle_rope_mode();
+    a.toggle_rope_mode();
+    CHECK(!after_reset && a.qm_state.wall_coyote_timer == 0.0f, "so do a reset and a mode change");
+}
 
 // Fires at the target and waits for the pull, holding the given move input
 bool fire_and_pull(SandboxApp& a, Vec3 target, const InputFrame& hold, float dt) {
@@ -1085,6 +1123,7 @@ int main(int argc, char** argv) {
     app.fa_force_original_aim = true;
     test_preset_and_settings(app);
     test_wall_run_in_world(app);
+    test_wall_grace_cleared(app);
     test_slides_in_world(app);
     test_slide_camera(app);
     test_pilot_grapple(app);

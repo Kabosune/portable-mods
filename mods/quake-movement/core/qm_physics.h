@@ -155,6 +155,7 @@ typedef struct qm_params {
     float wall_jump_up;            /* Vertical launch (m/s) */
     float wall_jump_input;         /* Extra speed toward input; the source of chain speed (m/s) */
     float wall_jump_repel_sec;     /* No re-attach to the same wall for this long */
+    float wall_coyote_sec;         /* A jump this soon after a run ends is still a wall jump (0 = off) */
 
     /* Camera lean, reported through qm_state_t.view_roll_deg */
     float wall_run_tilt_deg;
@@ -261,6 +262,9 @@ typedef struct qm_state {
     float wall_normal[2];     /* Outward, valid while wall_running */
     float wall_away_timer;
     float wall_repel_timer;
+    float wall_coyote_timer;  /* Wall jump still available; hosts zero it when a grapple or mantle takes over */
+    float wall_coyote_vz;     /* Vertical speed when that run ended */
+    int   wall_coyote_weak;   /* ...and whether it had no lift */
     int   has_last_wall;
     float last_wall_normal[2];
     float last_wall_z;
