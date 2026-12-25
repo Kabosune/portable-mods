@@ -29,13 +29,14 @@ int raycast(const float origin[3], const float dir[3], float max_dist, mg_ray_hi
 
 static void add_boxes(MeshData& m, const std::vector<pt_box_t>& box, int n, Vec3 origin) {
     const Vec3 walls[5] = {{0.62f, 0.55f, 0.46f}, {0.50f, 0.54f, 0.58f}, {0.66f, 0.60f, 0.52f}, {0.46f, 0.50f, 0.48f}, {0.58f, 0.48f, 0.42f}};
-    const Vec3 roof{0.48f, 0.24f, 0.20f}, stone{0.70f, 0.68f, 0.62f}, ground{0.34f, 0.38f, 0.32f}, start{0.30f, 0.36f, 0.44f};
+    const Vec3 roof{0.48f, 0.24f, 0.20f}, stone{0.70f, 0.68f, 0.62f}, ground{0.34f, 0.38f, 0.32f}, start{0.30f, 0.36f, 0.44f}, lava{0.86f, 0.30f, 0.08f};
     for (int i = 0; i < n; ++i) {
         const pt_box_t& b = box[static_cast<size_t>(i)];
         const Vec3 wall = walls[b.shade];
         Vec3 color = wall;
         if (b.kind == PT_GROUND) color = ground;
         if (b.kind == PT_START) color = start;
+        if (b.kind == PT_LAVA) color = lava;
         if (b.kind == PT_TRIM) color = roof;
         if (b.kind == PT_BRIDGE || b.kind == PT_FRAME) color = stone;
         if (b.kind == PT_MAST) color = wall * 0.75f;
@@ -94,6 +95,7 @@ void GearMode::put_at(PhysicsWorld& phys, Vec3 where) {
     view_speed_ = 0.0f;
     arm_ = 1.0f;
     bot_goal_ = 0;
+    in_lava_ = false;
     for (Mark& m : marks) m = {};
     ga_cut(&anim);
     fx.reset();
@@ -108,7 +110,8 @@ void GearMode::step_course(PhysicsWorld& phys, float dt, float& cam_yaw_rad) {
     run_auto = run_auto || auto_hooks;
     run.best = course_best[run_auto];
     const Vec3  local = feet - kGearCourse;
-    const float at[3] = {local.x, local.y, local.z};
+    const float at[3] = {local.x, local.y, in_lava_ ? PC_LAVA : local.z};
+    in_lava_ = false;
     const int   what  = pc_update(&run, at, on_floor, dt);
     if (what & PC_FELL) {
         const pc_spot_t& spot = pc_spots[run.at];
@@ -190,6 +193,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         in.auto_hooks   = auto_hooks;
         in.auto_look    = auto_look;
         in.hook_steer   = hook_steer;
+        in.fall_brake   = fall_brake;
         in.cable_blocking = !cables_pass;
         in.reel_held    = use.reel_held;
         in.gas_held     = use.gas_held;
@@ -217,6 +221,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         const bool airborne = !state.on_ground;
         const CharacterMoveResult moved = phys.step_character(want, h, use.crouch_held && !airborne, airborne, airborne);
         feet     = moved.feet_pos;
+        in_lava_ = in_lava_ || (course && pc_in_lava(feet.z - kGearCourse.z)); // Also between two frames
         on_floor = moved.on_ground && !(airborne && state.vel[2] > 0.5f);
         const Vec3  blocked = moved.velocity - want;
         const float size    = length(blocked);
@@ -280,7 +285,8 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     }
     Vec3 hip[2], back;
     outlets(cam_yaw_rad, hip, back);
-    fx.step(seen, back, p.top_speed, dt);
+    fx.cable_life = style == GA_STYLE_OFF ? 0.0f : style == GA_STYLE_CALM ? 0.4f : 1.0f;
+    fx.step(seen, hip, back, p.top_speed, dt);
 
     if (course) {
         step_course(phys, dt, cam_yaw_rad);

@@ -401,6 +401,71 @@ void test_looks(SandboxApp& app) {
     app.gear.fx.camera_strength = app.gear.fx.wind_lines = 0.5f;
 }
 
+// A cable: slack runs out over a moment, the load makes it hum, and both ends stay where they belong
+void test_cable_strain() {
+    struct Seen { float tight = 0, step = 0, quiver = 0, still = 0, ends = 0, mid = 0; int parts = 0; };
+    const Vec3 hip[2] = {{0.0f, 0.0f, 1.0f}, {0.4f, 0.0f, 1.0f}};
+    // `pull`: the tension while reeling; `spare`: how much longer the line is than the way
+    auto play = [&](float fps, float spare, float pull, float life, auto&& reeling, float seconds) {
+        Seen seen;
+        GearFx fx;
+        fx.cable_life = life;
+        mg_state_t s;
+        mg_state_init(&s);
+        s.pos[2] = 0.05f;
+        mg_hook_t& h = s.hook[0];
+        h.phase = MG_HOOK_ATTACHED;
+        h.anchor[1] = h.tip[1] = 24.0f;
+        h.anchor[2] = h.tip[2] = 19.0f;
+        const Vec3 tip{0.0f, 24.0f, 19.0f};
+        h.length = length(tip - hip[0]) + spare;
+        const float dt = 1.0f / fps;
+        for (float t = 0; t < 1.5f; t += dt) fx.step(s, hip, hip[0], 50.0f, dt); // It hangs
+        float was = fx.cable_sag(0), first = was;
+        for (int i = 1; i <= static_cast<int>(seconds * fps + 0.5f); ++i) {
+            const float t = static_cast<float>(i) * dt;
+            h.reeling = reeling(t);
+            h.tension = h.reeling ? pull : 0.0f;
+            fx.step(s, hip, hip[0], 50.0f, dt);
+            const float sag = fx.cable_sag(0);
+            seen.step = std::max(seen.step, std::fabs(sag - was));
+            if (seen.tight == 0.0f && sag < 0.05f * first) seen.tight = t;
+            was = sag;
+            seen.quiver = std::max(seen.quiver, fx.cable_quiver(0));
+            seen.still  = fx.cable_quiver(0);
+            std::vector<RenderBox> boxes;
+            std::vector<OrientedBeam> beams;
+            fx.draw(s, hip, boxes, beams);
+            if (beams.empty()) { seen.ends = 9.0f; continue; }
+            seen.ends  = std::max({seen.ends, length(beams.front().start - hip[0]), length(beams.back().end - tip)});
+            seen.parts = std::max(seen.parts, static_cast<int>(beams.size()));
+        }
+        seen.mid = was;
+        CHECK(fx.cable_sag(1) == 0.0f && fx.cable_strain(1) == 0.0f, "the other cable does nothing");
+        return seen;
+    };
+    auto held = [](float) { return 1; };
+    const Seen usual = play(240, 0.6f, 30, 1, held, 1), less = play(240, 0.05f, 30, 1, held, 1), hard = play(240, 0.6f, 90, 1, held, 1), light = play(240, 0.6f, 6, 1, held, 1), calm = play(240, 0.6f, 30, 0.4f, held, 1),
+               off = play(240, 0.6f, 30, 0, held, 1);
+    CHECK(usual.tight > 0.15f && usual.tight < 0.30f && less.tight > 0.08f && less.tight < usual.tight && hard.tight < usual.tight, "tight after %.2f s, with little slack %.2f s, pulled hard %.2f s", usual.tight, less.tight, hard.tight);
+    CHECK(hard.quiver > usual.quiver && usual.quiver > light.quiver && hard.still > light.still && light.still > 0.0f && hard.quiver < 0.12f && hard.still < 0.02f, "the hum follows the load: %.3f, %.3f, %.3f m, then %.3f, %.3f, %.3f m",
+          light.quiver, usual.quiver, hard.quiver, light.still, usual.still, hard.still);
+    CHECK(calm.quiver < 0.5f * usual.quiver && off.quiver == 0.0f && off.parts == 1, "calmer in Calm, a plain line when off (%d part)", off.parts);
+    for (const float fps : {20.0f, 30.0f, 60.0f, 144.0f}) {
+        const Seen now = play(fps, 0.6f, 30, 1, held, 1);
+        CHECK(std::fabs(now.tight - usual.tight) <= 1.0f / fps + 0.005f && std::fabs(now.still - usual.still) < 0.001f, "the same at %.0f fps: %.2f s, hum %.3f m", fps, now.tight, now.still);
+        CHECK(now.ends < 0.001f && now.parts <= 12, "its ends stay at hip and hook (%.4f m off)", now.ends);
+        if (fps >= 60.0f) CHECK(now.step < 0.35f * 60.0f / fps * 2.7f, "no jump between frames (%.2f m)", now.step);
+    }
+    // Six quick taps a second: once tight it stays so, and after the last one it comes back slowly
+    float back = 0.0f;
+    const Seen taps = play(60, 0.6f, 30, 1, [](float t) { return t < 0.3f || std::fmod(t, 0.16f) < 0.08f; }, 2);
+    CHECK(taps.mid < 0.15f, "quick taps do not flicker (%.2f m of sag left)", taps.mid);
+    const Seen loose = play(60, 0.6f, 30, 1, [](float t) { return t < 0.5f; }, 1.6f);
+    back = loose.mid;
+    CHECK(back > 1.5f, "without load it hangs again (%.2f m)", back);
+}
+
 // The markers: two places, the left one on the left, sliding instead of jumping
 void test_marks(SandboxApp& app) {
     const mg_preset_id_t presets[] = {MG_PRESET_FLOW, MG_PRESET_NIMBLE};
@@ -446,6 +511,8 @@ void test_settings(SandboxApp& app) {
     app.gear.auto_hooks = true;
     app.gear.auto_look = 0.35f;
     app.gear.hook_steer = 0.65f;
+    CHECK(app.gear.fall_brake == 0.0f, "hooks break no fall by default");
+    app.gear.fall_brake = 0.35f;
     CHECK(app.gear.cables_pass, "cables pass through buildings by default");
     app.gear.cables_pass = false;
     app.gear.style = GA_STYLE_CALM;
@@ -456,10 +523,10 @@ void test_settings(SandboxApp& app) {
     CHECK(app.save_settings(), "settings save");
     app.gear.set_preset(MG_PRESET_STORM);
     app.gear.show_markers = app.gear.touch_easy = true;
-    CHECK(app.gear.auto_hooks && app.gear.hook_steer == 0.65f, "a preset leaves automatic hooks and hook steering alone");
+    CHECK(app.gear.auto_hooks && app.gear.hook_steer == 0.65f && app.gear.fall_brake == 0.35f, "a preset leaves automatic hooks, hook steering and the fall alone");
     CHECK(!app.gear.cables_pass, "and the choice about buildings");
     app.gear.cables_pass = true;
-    app.gear.hook_steer = 0.0f;
+    app.gear.hook_steer = app.gear.fall_brake = 0.0f;
     app.gear.auto_hooks = false;
     app.gear.auto_look = 1.0f;
     app.gear.style = GA_STYLE_FULL;
@@ -471,6 +538,8 @@ void test_settings(SandboxApp& app) {
     app.gear.auto_hooks = false;
     app.gear.auto_look = MG_AUTO_LOOK;
     CHECK(std::fabs(app.gear.hook_steer - 0.65f) < 0.001f, "so does hook steering");
+    CHECK(std::fabs(app.gear.fall_brake - 0.35f) < 0.001f, "and how much of a fall a hook breaks");
+    app.gear.fall_brake = 0.0f;
     CHECK(!app.gear.cables_pass, "so does the choice about buildings");
     app.gear.hook_steer = 0.0f;
     CHECK(app.gear.style == GA_STYLE_CALM && !app.gear.fx.show_smoke && near({app.gear.fx.wind_lines, app.gear.fx.sound.volume(), 0.0f}, {0.25f, 0.75f, 0.0f}, 0.01f), "so do the looks");
@@ -497,6 +566,19 @@ void test_settings(SandboxApp& app) {
         CHECK(app.gear.preset == MG_PRESET_CUSTOM && p.reel_bite == 0.0f && p.reel_grip == 0.0f && p.cable_steering == 1.0f && p.long_pulls == 0.0f && std::fabs(p.reel_power - want.reel_power) < 0.01f,
               "an older Custom flies as it did");
         CHECK(p.hook_spread > 20.0f, "but its two hooks look for two places (%.0f degrees)", p.hook_spread);
+    }
+    for (const bool custom : {false, true}) { // Saved with the small tank of before: a Custom keeps it, a built-in preset has the new one
+        mg_params_t now;
+        mg_params_defaults(MG_PRESET_FLOW, &now);
+        app.gear.set_preset(custom ? MG_PRESET_CUSTOM : MG_PRESET_FLOW);
+        app.gear.params.gas_tank = 5.0f;
+        app.gear.params.gas_refill = 0.9f;
+        CHECK(app.save_settings(), "settings save");
+        app.gear.set_preset(MG_PRESET_HEAVY);
+        CHECK(app.load_settings(false), "settings load");
+        const mg_params_t& p = app.gear.params;
+        CHECK(std::fabs(p.gas_tank - (custom ? 5.0f : now.gas_tank)) < 0.01f && std::fabs(p.gas_refill - (custom ? 0.9f : now.gas_refill)) < 0.01f, "%s starts with %.1f s of gas, refill %.2f",
+              custom ? "a saved Custom" : "Flow", p.gas_tank, p.gas_refill);
     }
     std::remove(app.settings_path.c_str());
     app.gear.set_preset(MG_PRESET_FLOW);
@@ -753,10 +835,48 @@ void test_course(SandboxApp& app) {
     app.open_gear(true);
     gear.run.at = 3;
     gear.run.running = 1;
-    app.physics.teleport_player(kGearCourse + Vec3{-30.0f, 20.0f, -5.0f});
-    gear.feet = kGearCourse + Vec3{-30.0f, 20.0f, -5.0f};
+    auto drop = [&](float x, float y, float z, float speed) {
+        gear.feet = kGearCourse + Vec3{x, y, z};
+        app.physics.teleport_player(gear.feet);
+        gear.state.vel[0] = gear.state.vel[1] = 0.0f;
+        gear.state.vel[2] = -speed;
+    };
+    drop(-30.0f, 20.0f, PC_LAVA + 5.0f, 0.0f);
+    frames(app, InputFrame{}, 30);
+    CHECK(gear.run.falls == 0, "low above the lava is still a flight");
     frames(app, InputFrame{}, 60);
     CHECK(gear.run.at == 3 && gear.run.falls == 1 && near(gear.feet, kGearCourse + Vec3{45.0f, 53.0f, 2.0f}, 0.5f) && std::fabs(app.cam_yaw_rad - pc_spots[3].yaw) < 0.01f, "a fall goes back to the last platform, facing on");
+    { // What is drawn, what the body touches and what counts as a fall: the same height everywhere, slow or fast
+        float drawn_low = 1e9f, drawn_high = -1e9f, touch_low = 1e9f, touch_high = -1e9f;
+        int early = 0, late = 0;
+        const Vec3 lava = kGearCourse + Vec3{0.0f, 0.0f, PC_LAVA};
+        for (const GymVertex& v : app.gym.static_mesh.vertices)
+            if (v.normal[2] > 0.5f && std::fabs(v.pos[2] - lava.z) < 3.0f && std::hypot(v.pos[0] - lava.x, v.pos[1] - lava.y) > 200.0f && std::hypot(v.pos[0] - lava.x, v.pos[1] - lava.y) < 900.0f) {
+                drawn_low  = std::min(drawn_low, v.pos[2]);
+                drawn_high = std::max(drawn_high, v.pos[2]);
+            }
+        const float spots[][2] = {{-30, 20}, {30, 20}, {-100, 50}, {-40, 90}, {60, 80}, {-120, -40}};
+        for (const auto& at : spots) {
+            const RaycastHit hit = app.physics.raycast_world(kGearCourse + Vec3{at[0], at[1], 0.0f}, {0.0f, 0.0f, -1.0f}, 60.0f);
+            touch_low  = std::min(touch_low, hit.hit ? hit.point.z : -1e9f);
+            touch_high = std::max(touch_high, hit.hit ? hit.point.z : 1e9f);
+            for (const float fps : {20.0f, 60.0f, 144.0f}) for (const float speed : {0.0f, 80.0f}) {
+                drop(at[0], at[1], PC_LAVA + 6.0f, speed);
+                const int falls = gear.run.falls;
+                float low = 99.0f;
+                for (int i = 0; i < static_cast<int>(2.0f * fps) && gear.run.falls == falls; ++i) {
+                    low = gear.feet.z - lava.z; // The last one before the fall
+                    float yaw = 0.0f;
+                    gear.step(app.physics, GearFrameInput{}, 1.0f / fps, yaw, 0.0f);
+                }
+                early += low > 0.5f + (80.0f + 5.0f) / fps; // More than one frame of falling above it
+                late  += gear.run.falls != falls + 1 || low < -0.05f;
+            }
+        }
+        CHECK(drawn_low == lava.z && drawn_high == lava.z && std::fabs(touch_low - lava.z) < 0.01f && std::fabs(touch_high - lava.z) < 0.01f, "lava drawn at %.2f to %.2f, felt at %.2f to %.2f, a fall ends at %.2f",
+              drawn_low, drawn_high, touch_low, touch_high, lava.z);
+        CHECK(!early && !late, "a fall ends on it: %d early, %d late", early, late);
+    }
     app.reset_player();
     CHECK(near(gear.feet, start, 0.5f) && gear.run.at == 0 && gear.run.time == 0.0f && gear.course_best[0] > 0.0f, "restart begins a new run and keeps the best time");
     app.open_gear(false);
@@ -782,6 +902,7 @@ int main() {
     test_touch(app);
     test_isolation(app);
     test_looks(app);
+    test_cable_strain();
     test_marks(app);
     test_settings(app);
     test_course(app);

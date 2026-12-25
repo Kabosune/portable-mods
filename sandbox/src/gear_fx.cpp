@@ -42,7 +42,41 @@ void GearFx::dust(Vec3 at, Vec3 normal, Vec3 drift, int count, float speed) {
     }
 }
 
-void GearFx::step(const mg_state_t& s, Vec3 back, float top_speed, float dt) {
+// How the line hangs and hums. Only looks at the pull; the reel does not wait for it.
+void GearFx::strain(Cable& c, const mg_hook_t& h, Vec3 hip, float dt) {
+    const bool  held  = h.phase == MG_HOOK_ATTACHED;
+    const bool  load  = held && (h.taut || h.reeling); // Reeling draws it tight too, although nothing stops the player at its end
+    const float far   = length(to_vec(h.tip) - hip);
+    const float hang  = held ? std::min(3.0f, std::sqrt(0.375f * std::max(0.0f, h.length) * std::max(0.0f, h.length - far)))
+                             : std::min(1.4f, 0.045f * far); // It flies out a little loose: that is what the first pull takes up
+    const float pull  = load ? std::max(0.0f, h.tension) / (std::max(0.0f, h.tension) + 22.0f) : 0.0f;
+    const int   n     = std::max(1, static_cast<int>(std::ceil(dt / 0.004f)));
+    const float t     = dt / static_cast<float>(n);
+    for (int i = 0; i < n; ++i) {
+        if (load) { // Fast at first, tight after 0.15 to 0.3 s: later with much slack, sooner with a hard pull
+            if (c.loose > 0.0f) c.slack = c.sag;
+            c.loose = 0.0f;
+            const float slow = (0.045f + 0.045f * std::min(1.0f, c.slack / 2.5f)) * (1.0f - 0.35f * pull);
+            c.sag = std::max(0.0f, c.sag * std::exp(-t / slow) - 0.12f * t);
+        } else { // Comes back gently, and not at all between two quick pulls
+            c.loose += t;
+            const float rate = held ? 9.0f * smooth(0.05f, 0.30f, c.loose) : 14.0f;
+            c.sag += (hang - c.sag) * (1.0f - std::exp(-rate * t));
+        }
+        const float was = c.strain;
+        c.strain += (pull - c.strain) * (1.0f - std::exp(-(pull > c.strain ? 18.0f : 9.0f) * t));
+        c.hum = std::min(1.0f, c.hum * std::exp(-7.0f * t) + 1.3f * std::max(0.0f, c.strain - was));
+        c.phase = std::fmod(c.phase + (55.0f + 45.0f * c.strain) * t, 2.0f * kPi);
+    }
+    if (cable_life <= 0.0f) c.sag = 0.0f;
+}
+
+float GearFx::cable_quiver(int k) const {
+    const Cable& c = cable_[k];
+    return cable_life * (0.012f * c.strain + 0.085f * c.hum);
+}
+
+void GearFx::step(const mg_state_t& s, const Vec3 hip[2], Vec3 back, float top_speed, float dt) {
     if (!(dt > 0.0f)) return;
     const Vec3 feet = to_vec(s.pos), vel = to_vec(s.vel), wall = to_vec(s.wall_normal);
     const Vec3 body = feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT};
@@ -54,6 +88,8 @@ void GearFx::step(const mg_state_t& s, Vec3 back, float top_speed, float dt) {
         Cable& c = cable_[k];
         c.age  += dt;
         c.back += dt;
+        if (h.events & MG_HOOK_FIRED) c.sag = c.slack = c.loose = c.strain = c.hum = 0.0f;
+        if (h.phase != MG_HOOK_READY) strain(c, h, hip[k], dt);
         if (h.events & MG_HOOK_FIRED) sound.play(RopeSound::Kind::Shoot, 1.0f);
         if (h.events & MG_HOOK_CAUGHT) {
             const Vec3 at = to_vec(h.anchor), n = to_vec(h.normal);
@@ -165,7 +201,7 @@ void GearFx::draw(const mg_state_t& s, const Vec3 hip[2], std::vector<RenderBox>
         if (length(along) < 0.05f) return;
         Vec3 side = cross(along, {0.0f, 0.0f, 1.0f});
         side = length(side) > 0.01f ? normalize(side) : Vec3{1.0f, 0.0f, 0.0f};
-        const int parts = sag > 0.03f || shake > 0.01f ? 12 : 1;
+        const int parts = sag > 0.03f || shake > 0.004f ? 12 : 1;
         for (int i = 1; i <= parts; ++i) {
             const float t = static_cast<float>(i) / static_cast<float>(parts);
             const Vec3 next = start + along * t - Vec3{0.0f, 0.0f, 4.0f * sag * t * (1.0f - t)} + side * (shake * std::sin(kPi * 3.0f * t) * std::cos(phase));
@@ -178,17 +214,14 @@ void GearFx::draw(const mg_state_t& s, const Vec3 hip[2], std::vector<RenderBox>
         const mg_hook_t& h = s.hook[k];
         const Cable& c = cable_[k];
         if (h.phase == MG_HOOK_FLYING) {
-            cable(hip[k], to_vec(h.tip), 0.0f, 0.10f, h.time * 90.0f, 0.020f, rest, 0.7f);
+            cable(hip[k], to_vec(h.tip), c.sag, 0.10f * cable_life, h.time * 90.0f, 0.020f, rest, 0.7f);
         } else if (h.phase == MG_HOOK_ATTACHED) {
-            const Vec3  tip   = to_vec(h.tip);
-            const float spare = std::max(0.0f, h.length - length(tip - hip[k]));
-            const bool  load  = h.taut || h.reeling; // Reeling keeps it straight too, although nothing stops the player at its end
-            const float pull  = load ? smooth(2.0f, 30.0f, h.tension) : 0.0f;
-            cable(hip[k], tip, load ? 0.0f : std::min(3.0f, std::sqrt(0.375f * std::max(0.0f, h.length) * spare)), 0.15f * std::exp(-8.0f * c.age), c.age * 75.0f,
+            const float pull = smooth(0.08f, 0.58f, c.strain);
+            cable(hip[k], to_vec(h.tip), c.sag, cable_quiver(k) + 0.08f * cable_life * std::exp(-10.0f * c.age), c.phase,
                   0.023f - 0.006f * pull, rest + (tight - rest) * pull, 0.65f + 0.3f * pull);
         } else if (c.back < kRetractTime) {
             const float t = c.back / kRetractTime, left = (1.0f - t) * (1.0f - t);
-            cable(hip[k], hip[k] + (c.last - hip[k]) * left, 1.6f * t * left, 0.25f * left, c.back * 60.0f, 0.018f, rest, 0.6f);
+            cable(hip[k], hip[k] + (c.last - hip[k]) * left, c.sag * left + 1.6f * cable_life * t * left, 0.25f * cable_life * left, c.back * 60.0f, 0.018f, rest, 0.6f);
             boxes.push_back({hip[k] + (c.last - hip[k]) * left, {0.09f, 0.09f, 0.09f}, 0.785f, kGearHookColor[k], 0.9f});
         }
         if (h.phase != MG_HOOK_READY) {

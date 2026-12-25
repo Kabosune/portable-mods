@@ -25,7 +25,7 @@ inline constexpr Vec3 kGearSpawn{0.0f, 1182.0f, 40.05f}; // On the start roof, f
 
 // Its obstacle course for tight flying, just as far from the town
 void add_gear_course(MeshData& mesh);
-inline constexpr Vec3 kGearCourse{800.0f, 1500.0f, 20.0f};
+inline constexpr Vec3 kGearCourse{960.0f, 1500.0f, 20.0f};
 
 struct GearFrameInput {
     float move_x       = 0.0f; // right +
@@ -53,6 +53,7 @@ public:
     float          auto_look    = MG_AUTO_LOOK; // how much looking up and down steers its height
     bool           cables_pass  = true;  // buildings never end a cable; not part of a preset
     float          hook_steer   = 0.0f;  // how far a catching hook bends the flight toward look and stick; not part of a preset
+    float          fall_brake   = 0.0f;  // how much of the fall a catching hook takes away; not part of a preset
     bool           trigger[2]   = {};    // LT, RT count as pressed: pressed a little deeper than let go, or a resting finger fires again
     bool           autopilot    = false; // --gear-bot: flies by itself for captures and tests
 
@@ -104,6 +105,7 @@ private:
     float view_speed_ = 0.0f;   // Smoothed, for camera distance and field of view
     float arm_        = 1.0f;   // Share of the camera arm that is free of walls: in at once, out slowly
     int   bot_goal_   = 0;
+    bool  in_lava_    = false;  // On the course: the feet touched it in this frame
 
     void put_at(PhysicsWorld& phys, Vec3 where);
     void step_course(PhysicsWorld& phys, float dt, float& cam_yaw_rad);
