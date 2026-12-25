@@ -1432,6 +1432,8 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 121: case 122: return st.app.gear.fx.cable_sag(field - 121);
     case 123: case 124: return st.app.gear.fx.cable_strain(field - 123);
     case 125: case 126: return st.app.gear.fx.cable_quiver(field - 125);
+    case 127: return st.app.gear.fx.cable_marks ? 1.0f : 0.0f;
+    case 128: case 129: return st.app.gear.fx.cable_feed(field - 128);
     default: return 0.0f;
     }
 }
