@@ -1427,6 +1427,11 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
         return panel ? panel->Scroll.y : -1.0f;
     }
     case 118: return st.app.gear.params.hook_spread;
+    case 119: return st.app.gear.fall_brake;
+    case 120: return st.app.gear.params.gas_tank;
+    case 121: case 122: return st.app.gear.fx.cable_sag(field - 121);
+    case 123: case 124: return st.app.gear.fx.cable_strain(field - 123);
+    case 125: case 126: return st.app.gear.fx.cable_quiver(field - 125);
     default: return 0.0f;
     }
 }
