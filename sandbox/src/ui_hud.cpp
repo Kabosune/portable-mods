@@ -3587,6 +3587,11 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             draw_grapple_switch(app);
             draw_grapple_visuals_switch(app);
 
+            ImGui::SliderFloat("Player Height", &app.player_height_m, PlayerBody::kMinHeight, PlayerBody::kMaxHeight, "%.2f m",
+                               ImGuiSliderFlags_AlwaysClamp);
+            const PlayerBody body = PlayerBody::of_height(app.player_height_m);
+            ImGui::TextDisabled("Eyes at %.2f m, crouched %.2f m tall. Pogo and Rope Swing keep their own body.", body.eye, body.crouch);
+
             // Physics tick rate selector (60 / 120 / 240 Hz)
             const char* ticks[] = {"60 Hz", "120 Hz", "240 Hz"};
             int tick_idx = (app.physics_tick_hz == 60) ? 0 : (app.physics_tick_hz == 240) ? 2 : 1;

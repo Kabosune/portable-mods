@@ -382,7 +382,7 @@ bool DuelArena::check_los(const PhysicsWorld* physics, Vec3 from, Vec3 to) const
 bool DuelArena::check_bot_sees_player(const PhysicsWorld* physics, Vec3 bot_eye,
                                       Vec3 player_feet, Vec3 player_eye, bool player_crouching) const {
     if (check_los(physics, bot_eye, player_eye)) return true;
-    const float chest_h = player_crouching ? 0.72f : 1.24f;
+    const float chest_h = (player_crouching ? 0.72f : 1.24f) * player_scale;
     const Vec3 player_chest{player_feet.x, player_feet.y, player_feet.z + chest_h};
     return check_los(physics, bot_eye, player_chest);
 }
@@ -634,9 +634,9 @@ DummyHit DuelArena::raycast_player_hitbox(Vec3 origin, Vec3 dir_unit, float max_
         const Vec3 center{
             player_feet.x + local.x * c - local.y * s,
             player_feet.y + local.x * s + local.y * c,
-            player_feet.z + local.z,
+            player_feet.z + local.z * player_scale,
         };
-        const Vec3 half{p.half.x, p.half.y, (p.zone == DummyZone::Head) ? p.half.z : p.half.z * zs};
+        const Vec3 half{p.half.x, p.half.y, ((p.zone == DummyZone::Head) ? p.half.z : p.half.z * zs) * player_scale};
         float t = 0.0f;
         if (ray_yaw_box_intersect(origin, dir_unit, best_t, center, half, render_yaw, t)) {
             best_t = t;
@@ -711,7 +711,7 @@ void DuelArena::step_bot_aim_and_fire(float dt,
 
     if (reacted) {
         // Blend between upper chest and head using headshot_bias
-        const float chest_z = player_feet.z + (player_crouching ? 0.74f : 1.28f);
+        const float chest_z = player_feet.z + (player_crouching ? 0.74f : 1.28f) * player_scale;
         const Vec3 chest_pt{player_feet.x, player_feet.y, chest_z};
         const float hb = std::clamp(cfg_.bot_params.headshot_bias, 0.0f, 0.95f);
         const Vec3 true_aim = chest_pt * (1.0f - hb) + player_eye * hb;
