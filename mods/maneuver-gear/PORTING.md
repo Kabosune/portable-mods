@@ -53,8 +53,9 @@ camera_yaw += state.camera_yaw_delta_rad;
 - **Automatic hooks** (optional): set `auto_hooks`, and `auto_look` from 0 to 1 (`MG_AUTO_LOOK` is a good value) for how much the camera pitch steers the height. Both are inputs, not settings, so they work with every preset; store them yourself. The hook and reel buttons are ignored while it is on, and `jump_pressed` lets go with a hop. `state.auto_flying` tells when it is at work.
 - **Presets are stored by number.** `MG_PRESET_GLIDE` and `MG_PRESET_NIMBLE` come last so that older numbers keep their meaning. `precision` is 0 in all but Nimble; settings saved before it existed should get 0. If you load settings saved before `reel_bite`, `reel_grip`, `cable_steering` and `long_pulls` existed, start from the Glide values so that they stay neutral.
 - **Two hooks, two places:** `hook_spread` keeps the hooks apart; it is in the settings table like the others. Give settings saved before it existed the value of a preset, or 0 to keep the old targeting. Draw a mark at each ready hook's `aim_point` when `aim_valid`. If one of them has `aim_shared`, there is only one place: draw one mark, in a neutral colour. If `solo_valid`, a hook pressed alone goes to `solo_point` instead; mark that too. Let the marks slide to a new place over about a tenth of a second.
-- **Cables and buildings:** by default nothing between the player and a hook ends a cable. Set `cable_blocking = 1` to have buildings cut it. It is an input, so store it yourself and keep it apart from the presets. `state.hook[i].through` tells that something is in between. Draw the cable as a straight line and let the depth buffer hide it. Do not add a line-of-sight check of your own.
+- **Cables and buildings:** by default nothing between the player and a hook ends a cable. Set `cable_blocking = 1` to have buildings cut it. It is an input, so store it yourself and keep it apart from the presets. `state.hook[i].through` tells that something is in between. Draw the cable straight through it and let the depth buffer hide it. Do not add a line-of-sight check of your own.
 - **Hooks that steer momentum** (optional): set `hook_steer` from 0 to 1, 0.5 to start with. It is an input too, so store it yourself.
+- **Hooks that break a fall** (optional): set `fall_brake` from 0 to 1, 0.5 to start with. Also an input.
 - **One press, one hook:** feed the real button state. After a cable has ended by itself, the hook waits for a new press unless `rehook` is set. Give analog triggers a lower threshold for letting go than for pressing, or a resting finger counts as many presses.
 - **Gas** goes where the stick points, tilted by `cam_pitch_rad` once that is more than about 8 degrees from the usual view.
 - **Large steps:** the core splits time to 1/240 s by itself, and treats anything above 0.1 s as 0.1 s.
@@ -75,7 +76,7 @@ For each hook, draw from that hip to `hook[k].tip` while `phase` is not `MG_HOOK
 | `MG_EVENT_LANDED`, `MG_EVENT_WALL_HIT` | `impact_speed`; `wall_speed`, `wall_normal` |
 | `MG_EVENT_GAS_BURST`, `MG_EVENT_GAS_EMPTY` | A puff along `gas_dir`; an empty click |
 
-`gas_on`, `gas`, `hook[k].taut`, `tension` and `reeling` drive trails, meters and rumble. If you call `mg_step` several times a frame, collect the events of every call.
+`gas_on`, `gas`, `hook[k].taut`, `tension` and `reeling` drive trails, meters and rumble. For a cable that strains, let its sag run out over 0.15 to 0.3 s when `taut` or `reeling` begins and make it quiver with `tension`; `sandbox/src/gear_fx.cpp` does so. Do not delay the reel for it. If you call `mg_step` several times a frame, collect the events of every call.
 
 ### The ready-made character
 
