@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: MIT
+/*
+ * dummy_pilot.h - For the tests: a scripted player that flies a round of practice_dummies.h.
+ * It hooks like the players of ../core/flight.h, goes round behind the next drum, lines up, and slashes as it passes.
+ */
+#ifndef DUMMY_PILOT_H
+#define DUMMY_PILOT_H
+
+#include "../core/flight.h"
+#include "practice_dummies.h"
+
+typedef struct dp_world { const fl_world_t* town; const pd_run_t* run; } dp_world_t;
+
+static int dp_ray(const float o[3], const float d[3], float max_dist, mg_ray_hit_t* out, void* ctx) {
+    const dp_world_t* w = (const dp_world_t*)ctx;
+    int i, k, found = fl_ray(o, d, max_dist, out, (void*)w->town);
+    float best = found ? out->distance_m : max_dist, n[3];
+    for (i = 0; i < PD_COUNT; ++i) {
+        float t;
+        if (w->run->target[i].health <= 0.0f) continue;
+        t = pd_ray(&pd_spots[i], o, d, best, n);
+        if (t < 0.0f || t >= best) continue;
+        best = t;
+        found = 1;
+        memset(out, 0, sizeof *out);
+        for (k = 0; k < 3; ++k) { out->point[k] = o[k] + d[k] * t; out->normal[k] = n[k]; }
+        out->distance_m = t;
+    }
+    return found;
+}
+
+typedef struct dp_pilot { fl_pilot_t fly; int target, lined; float yaw, pitch, wait, on_it, aside; } dp_pilot_t;
+
+/* Presses buttons for this frame. Returns whether to slash. */
+static int dp_steer(dp_pilot_t* b, const mg_params_t* p, const mg_state_t* s, const pd_run_t* run, float dt, mg_input_t* in) {
+    const gs_target_t* t;
+    float body[3], from[3], goal[3], d, ahead, across, yaw, pitch, flat, speed = fmaxf(s->speed, 1.0f), nearing;
+    int i, slash = 0;
+    for (i = 0; i < 3; ++i) body[i] = s->pos[i] + (i == 2 ? MG_BODY_HEIGHT : 0.0f);
+    if (b->target < 0 || run->target[b->target].health <= 0.0f || b->on_it > 25.0f) { /* The nearest that stands. Stuck: another */
+        float best = 1e9f;
+        const int was = b->target;
+        for (i = 0; i < PD_COUNT; ++i) {
+            const float gap = hypotf(run->target[i].weak[0] - body[0], run->target[i].weak[1] - body[1]) + (i == was ? 400.0f : 0.0f);
+            if (run->target[i].health > 0.0f && gap < best) { best = gap; b->target = i; }
+        }
+        b->on_it = 0.0f;
+        b->lined = 0;
+    }
+    b->on_it += dt;
+    b->wait = fmaxf(0.0f, b->wait - dt);
+    t = &run->target[b->target];
+    for (i = 0; i < 3; ++i) from[i] = body[i] - t->weak[i];
+    ahead = from[0] * t->out[0] + from[1] * t->out[1];           /* How far behind the drum */
+    across = from[0] * -t->out[1] + from[1] * t->out[0];         /* And to which side */
+    d = sqrtf(from[0] * from[0] + from[1] * from[1] + from[2] * from[2]);
+    nearing = -(from[0] * s->vel[0] + from[1] * s->vel[1] + from[2] * s->vel[2]) / (fmaxf(d, 0.1f) * speed); /* 1 = straight at it */
+    if (!b->lined && ahead > 14.0f && fabsf(across) < 1.2f * ahead && d < 95.0f) b->lined = 1;
+    if (b->lined && (ahead < 0.0f || fabsf(across) > 3.0f * fmaxf(ahead, 4.0f))) { /* Past it: round again */
+        b->lined = 0;
+        b->aside = across > 0.0f ? 1.0f : -1.0f;
+    }
+    if (!b->lined && ahead < 0.0f && (b->aside == 0.0f || fabsf(across) > 12.0f)) b->aside = across > 0.0f ? 1.0f : -1.0f;
+    if (b->lined) {
+        for (i = 0; i < 3; ++i) goal[i] = t->weak[i] + t->out[i] * 1.5f;
+    } else { /* Beside it first, then to the place behind it */
+        const float out = ahead > -4.0f ? 34.0f : 6.0f, off = ahead > -4.0f ? 6.0f : 15.0f;
+        goal[0] = t->weak[0] + t->out[0] * out - t->out[1] * off * b->aside;
+        goal[1] = t->weak[1] + t->out[1] * out + t->out[0] * off * b->aside;
+        goal[2] = t->weak[2] + 6.0f;
+    }
+    yaw = atan2f(-(goal[0] - body[0]), goal[1] - body[1]);
+    flat = hypotf(goal[0] - body[0], goal[1] - body[1]);
+    /* Aims off against its own drift, and over the target against the fall */
+    if (b->lined) yaw += fminf(1.0f, fmaxf(-1.0f, 0.8f * fl_wrap(yaw - atan2f(-s->vel[0], s->vel[1]))));
+    pitch = atan2f(goal[2] - body[2] + 0.5f * p->gravity * (flat / speed) * (flat / speed) * 0.6f, fmaxf(flat, 2.0f));
+    fl_steer(&b->fly, p, s, dt, in);
+    b->yaw = fl_wrap(b->yaw + fl_wrap(yaw - b->yaw) * fminf(1.0f, 8.0f * dt)); /* A hand on a mouse, not a machine */
+    b->pitch += (fminf(1.0f, fmaxf(-0.9f, pitch)) - b->pitch) * fminf(1.0f, 7.0f * dt);
+    in->cam_yaw_rad = b->yaw;
+    if (!in->auto_hooks || b->lined) in->cam_pitch_rad = b->pitch;
+    else in->cam_pitch_rad = body[2] < goal[2] - 4.0f ? 0.5f : body[2] > goal[2] + 25.0f ? -0.5f : 0.0f;
+    if (b->lined && d < 45.0f && nearing > 0.75f && body[2] > t->weak[2] - 6.0f) { /* The last stretch on its own speed */
+        in->hook_held[0] = in->hook_held[1] = 0;
+        in->auto_hooks = 0;
+        in->gas_held = s->gas > 0.1f;
+    }
+    if (b->lined && b->wait <= 0.0f && nearing > 0.3f && d - 4.0f < speed * 0.14f) {
+        slash = 1;
+        b->wait = 0.5f;
+    }
+    return slash;
+}
+
+/* standing: a bit for each that still does */
+typedef struct dp_result { float time, damage_speed; int down, hits, bounces, slashes, falls, standing; } dp_result_t;
+
+static dp_result_t dp_round(const fl_world_t* town, mg_preset_id_t preset, int automatic, float fps, float most, unsigned seed) {
+    dp_result_t r;
+    dp_pilot_t b;
+    dp_world_t w;
+    pd_run_t run;
+    mg_params_t p;
+    mg_state_t s;
+    mg_input_t in;
+    gs_params_t gp;
+    gs_state_t gs;
+    int i, slash = 0;
+    const float dt = 1.0f / fps;
+    memset(&r, 0, sizeof r);
+    memset(&b, 0, sizeof b);
+    memset(&in, 0, sizeof in);
+    mg_params_defaults(preset, &p);
+    mg_state_init(&s);
+    gs_params_default(&gp);
+    gp.full_speed = fminf(28.0f, 0.62f * p.top_speed);
+    gs_reset(&gs);
+    pd_restart(&run);
+    b.target = -1;
+    b.fly.style = automatic ? FL_AUTO_GAS : FL_GOOD;
+    s.pos[0] = PT_START_X + 0.5f * (float)(seed % 9u) - 2.0f;
+    s.pos[1] = PT_START_Y + 4.0f + 0.7f * (float)(seed % 5u);
+    s.pos[2] = PT_START_Z + 0.05f;
+    w.town = town;
+    w.run = &run;
+    in.raycast = dp_ray;
+    in.raycast_ctx = &w;
+    in.on_ground = -1;
+    in.dt_sec = dt;
+    while (run.time < most && !run.done) {
+        gs_hit_t hit[8];
+        float body[3], dir[3];
+        int n, gas = in.gas_held;
+        memcpy(in.pos, s.pos, sizeof in.pos);
+        memcpy(in.vel, s.vel, sizeof in.vel);
+        slash = dp_steer(&b, &p, &s, &run, dt, &in);
+        in.gas_pressed = in.gas_held && !gas;
+        mg_step(&p, &in, &s, &s);
+        for (i = 0; i < 3; ++i) body[i] = s.pos[i] + (i == 2 ? MG_BODY_HEIGHT : 0.0f);
+        for (i = 0; i < PD_COUNT; ++i) {
+            float over;
+            int k;
+            if (run.target[i].health <= 0.0f) continue;
+            pd_lead_round(&pd_spots[i], body, s.vel, dt);
+            over = pd_overlap(&pd_spots[i], body, dir);
+            for (k = 0; k < 3 && over > 0.0f; ++k) { s.pos[k] += dir[k] * over; body[k] += dir[k] * over; }
+        }
+        n = gs_step(&gp, &gs, slash, body, s.vel, run.target, PD_COUNT, dt, hit, 8);
+        for (i = 0; i < n; ++i) {
+            if (hit[i].kind == GS_WEAK) { ++r.hits; r.damage_speed += hit[i].speed; }
+            else ++r.bounces;
+        }
+        if (s.pos[2] < -25.0f) { /* Over the edge of the town: back to the start, the clock goes on */
+            mg_state_init(&s);
+            gs_reset(&gs);
+            s.pos[0] = PT_START_X;
+            s.pos[1] = PT_START_Y + 4.0f;
+            s.pos[2] = PT_START_Z + 0.05f;
+            ++r.falls;
+        }
+        pd_update(&run, hypotf(s.pos[0] - PT_START_X, s.pos[1] - PT_START_Y) > 12.0f || s.speed > 4.0f, dt);
+    }
+    r.time = run.time;
+    r.down = PD_COUNT - run.left;
+    r.slashes = gs.count;
+    for (i = 0; i < PD_COUNT; ++i) r.standing |= (run.target[i].health > 0.0f) << i;
+    if (r.hits) r.damage_speed /= (float)r.hits;
+    return r;
+}
+
+#endif /* DUMMY_PILOT_H */

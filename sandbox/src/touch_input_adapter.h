@@ -42,6 +42,7 @@ constexpr tc_action_t kTouchActionFpvCam = TC_ACTION_CUSTOM2;
 constexpr tc_action_t kTouchActionGrapple = TC_ACTION_USE;
 constexpr tc_action_t kTouchActionHookBoth = TC_ACTION_RELOAD;     // Maneuver Gear only
 constexpr tc_action_t kTouchActionGearAuto = TC_ACTION_AIM_TOGGLE; // Maneuver Gear only
+constexpr tc_action_t kTouchActionSlash = TC_ACTION_WEAPON_PREV;   // Maneuver Gear, with the training dummies
 
 // Stable per-control slots for custom touch layout persistence & editing.
 enum class TouchControlSlot : int {
@@ -71,6 +72,7 @@ enum class TouchControlSlot : int {
     GearJump,      // Maneuver Gear: jump
     HookBoth,      // Maneuver Gear: both hooks with one thumb
     GearAuto,      // Maneuver Gear: automatic hooks on / off pill
+    GearSlash,     // Maneuver Gear: slash, with the training dummies
     Count
 };
 constexpr int kTouchControlSlotCount = static_cast<int>(TouchControlSlot::Count);
@@ -150,6 +152,7 @@ struct TouchFrameOutput {
     bool gyro_held   = false;
     bool grapple_held = false;
     bool hooks_both_held = false; // Maneuver Gear
+    bool slash_held      = false; // Maneuver Gear, with the training dummies
 
     // One-frame rising edges
     bool jump_pressed        = false;
@@ -195,7 +198,7 @@ public:
     void set_parkour_mode(bool active, bool result); // No weapons: Fire is the grapple; two big buttons on the result
     void set_fpv_mode(bool fpv_mode);
     void set_rope_mode(bool active);            // Rope Swing layout; a change releases every finger
-    void set_gear_mode(bool active, bool left_on, bool right_on, bool automatic = false); // Maneuver Gear layout; on: that hook is out
+    void set_gear_mode(bool active, bool left_on, bool right_on, bool automatic = false, bool training = false); // Maneuver Gear layout; on: that hook is out; training: a slash button
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
     void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
     void set_layout_edit_mode(bool edit_mode);  // Interactive Touch Layout Editor mode
@@ -322,6 +325,7 @@ private:
     bool gear_mode_ = false;
     bool hook_on_[2] = {false, false};
     bool gear_auto_ = false;
+    bool gear_slash_ = false;
     bool fpv_available_ = false;
     bool fpv_mode_               = false;
     bool ui_open_                = false;

@@ -244,11 +244,63 @@ static void test_hauled(void) {
     }
 }
 
+/* A slash: a wide cut with a blade in one hand, while the other arm, the legs and the flight go on. */
+static void test_slash(void) {
+    static const float RATE[3] = { 30.0f, 60.0f, 144.0f };
+    for (int hook = -1; hook < 2; hook++) for (int r = 0; r < 3; r++) {
+        mg_params_t p;
+        mg_state_t s;
+        ga_state_t a, calm;
+        courier_part_t part[GA_BLADE_PARTS];
+        float swept = 0.0f, reach = 0.0f, last[3] = { 0 }, jump = 0.0f, other = 0.0f;
+        int parts = 0, bad = 0, arm = -1, shown = 0;
+        mg_params_defaults(MG_PRESET_FLOW, &p);
+        mg_state_init(&s);
+        ga_init(&a, 5);
+        s.phase = hook < 0 ? MG_AIR : MG_CABLE;
+        s.pos[2] = s.ground_gap = 30.0f;
+        s.vel[1] = 30.0f;
+        if (hook >= 0) s.hook[hook].phase = MG_HOOK_ATTACHED;
+        calm = a;
+        for (int f = 0; f < (int)(2.5f * RATE[r]); f++) {
+            const float dt = 1.0f / RATE[r], t = (float)f * dt;
+            s.pos[1] += s.vel[1] * dt;
+            if (hook >= 0) {
+                s.hook[hook].anchor[0] = hook ? 15.0f : -15.0f;
+                s.hook[hook].anchor[1] = s.pos[1] + 15.0f;
+                s.hook[hook].anchor[2] = 50.0f;
+            }
+            if (f == (int)RATE[r] || f == (int)(1.8f * RATE[r])) ga_slash(&a); /* Forehand, backhand */
+            ga_step(GA_STYLE_FULL, &p, &s, NULL, 0.0f, dt, &a);
+            ga_step(GA_STYLE_FULL, &p, &s, NULL, 0.0f, dt, &calm);
+            if (t < 0.99f) CHECK(!memcmp(&a.body, &calm.body, sizeof a.body), "no slash, no difference");
+            const int n = ga_blade_parts(&a, part);
+            parts = n > parts ? n : parts;
+            for (int j = 0; j < SP_JOINTS; j++) for (int c = 0; c < 3; c++) bad += !isfinite(a.body.pos[j][c]);
+            if (a.blade > 0.5f) {
+                float tip[3];
+                for (int c = 0; c < 3; c++) tip[c] = a.blade_tip[c] - s.pos[c];
+                if (shown) { swept += gap(tip, last); jump = fmaxf(jump, gap(tip, last) / dt); }
+                memcpy(last, tip, sizeof tip);
+                shown = 1;
+                arm = a.slash_arm;
+                reach = fmaxf(reach, sqrtf(tip[0] * tip[0] + tip[1] * tip[1]));
+                if (hook >= 0) other = fmaxf(other, gap(a.body.palm[hook], calm.body.palm[hook]));
+            } else shown = 0;
+        }
+        CHECK(!bad && parts > 0 && parts <= GA_BLADE_PARTS && ga_blade_parts(&a, part) == 0, "hook %d, %.0f fps: a blade of %d parts comes and goes", hook, RATE[r], parts);
+        CHECK(swept > 2.5f && reach > 1.1f && jump < 60.0f, "it cuts a wide way: %.1f m, %.1f m out, at most %.0f m/s", swept, reach, jump);
+        if (hook >= 0) CHECK(arm == !hook && other < 0.45f, "hook %d: the other arm (%d) cuts, this one stays on its cable (%.2f m)", hook, arm, other);
+        if (report) printf("slash, hook %2d %3.0f fps: %.1f m swept, reach %.2f, %.0f m/s, cable arm moves %.2f\n", hook, RATE[r], swept, reach, jump, other);
+    }
+}
+
 int main(int argc, char** argv) {
     static const float rates[] = { 30.0f, 60.0f, 144.0f };
     seen_t all;
     report = argc > 1 && !strcmp(argv[1], "--report");
     world.count = pt_build(world.box);
+    test_slash();
     memset(&all, 0, sizeof all);
     all.finite = 1;
     all.point = 9.0f;

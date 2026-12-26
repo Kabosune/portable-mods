@@ -62,6 +62,15 @@ void ga_init(ga_state_t* a, uint32_t seed) {
     ga_cut(a);
 }
 
+#define SLASH 0.44f /* s from the button to the blade being away again; the cut itself is the first half */
+
+void ga_slash(ga_state_t* a) {
+    if (!a) return;
+    a->slash_back = !a->slash_back;
+    a->slash = SLASH;
+    a->slash_arm = a->hold[1] > 0.3f && a->hold[0] < 0.1f ? 0 : 1;
+}
+
 void ga_cut(ga_state_t* a) {
     if (!a) return;
     a->ready = 0;
@@ -78,6 +87,7 @@ void ga_cut(ga_state_t* a) {
     a->since_flip = 0.0f;
     a->hold[0] = a->hold[1] = 0.0f;
     a->effort = a->climb = a->arc = a->drive = a->tug = a->brace = 0.0f;
+    a->slash = a->blade = 0.0f;
 }
 
 const char* ga_mode_name(ga_mode_t m) {
@@ -400,6 +410,31 @@ static void hold_cables(ga_state_t* a, const mg_state_t* s, const float hips[3],
     }
 }
 
+/* One arm draws a wide arc round the body and the shoulders go with it. */
+static void swing_blade(ga_state_t* a, const float hips[3], const float forward[3], float dt, sp_input_t* in) {
+    const int k = a->slash_arm;
+    const float side = k ? 1.0f : -1.0f;
+    float right[3] = { forward[1] * a->up[2] - forward[2] * a->up[1], forward[2] * a->up[0] - forward[0] * a->up[2], forward[0] * a->up[1] - forward[1] * a->up[0] }, ahead[3], out[3], shoulder[3];
+    a->slash = fmaxf(0.0f, a->slash - dt);
+    if (a->slash <= 0.0f) { a->blade = 0.0f; return; }
+    unit(right, 1.0f, 0.0f, 0.0f);
+    set(ahead, a->up[1] * right[2] - a->up[2] * right[1], a->up[2] * right[0] - a->up[0] * right[2], a->up[0] * right[1] - a->up[1] * right[0]);
+    const float t = SLASH - a->slash, go = ease(0.02f, 0.22f, t), way = a->slash_back ? 1.0f - go : go;
+    const float turn = 1.95f - 3.0f * way; /* rad from straight ahead, > 0 = to the arm's own side */
+    const float high = a->slash_back ? 0.22f * go - 0.10f : 0.30f - 0.42f * go;
+    a->blade = ease(0.0f, 0.05f, t) * ease(0.0f, 0.12f, a->slash);
+    for (int i = 0; i < 3; i++) out[i] = right[i] * side * sinf(turn) + ahead[i] * cosf(turn) + a->up[i] * high;
+    unit(out, 0.0f, 1.0f, 0.0f);
+    add(shoulder, hips, a->up, 0.44f);
+    add(shoulder, shoulder, right, 0.17f * side);
+    in->hand[k].kind = SP_HOLD_LINE;
+    add(in->hand[k].pos, shoulder, out, 0.54f);
+    copy(in->hand[k].dir, out);
+    in->hand[k].weight = fmaxf(in->hand[k].weight, a->blade);
+    const float twist = 0.45f * side * (1.0f - 2.0f * way) * a->blade; /* The chest leads the arm */
+    for (int i = 0; i < 3; i++) in->forward[i] = forward[i] * cosf(twist) + right[i] * sinf(twist);
+}
+
 /* Heads and knees stay out of walls: the whole body gives way. */
 static void make_room(const ga_state_t* a, const ga_near_t* around, const float hips[3], float room[3], int* crowded) {
     static const struct { int joint; float r; } part[] = { { SP_HIPS, 0.20f }, { SP_HEAD, 0.18f }, { SP_CHEST, 0.17f }, { SP_SHIN_L, 0.10f }, { SP_SHIN_R, 0.10f }, { SP_FOREARM_L, 0.08f }, { SP_FOREARM_R, 0.08f } };
@@ -498,6 +533,7 @@ void ga_step(ga_style_t style, const mg_params_t* p, const mg_state_t* s, const 
     add(hips, hips, a->offset, 1.0f);
     copy(in.hips, hips);
     hold_cables(a, s, hips, forward, dt, &in);
+    if (a->slash > 0.0f) swing_blade(a, hips, forward, dt, &in);
     solids(a, around, dt, &in);
     if (!s->on_ground && a->mode != GA_FLIP && a->mode < GA_WALL_HIT && s->speed > 4.0f) { /* The eyes go ahead of the flight */
         add(in.look, s->pos, s->vel, 0.7f);
@@ -518,7 +554,54 @@ void ga_step(ga_style_t style, const mg_params_t* p, const mg_state_t* s, const 
     at(&a->body, SP_HIPS, -0.215f, 0.075f, 0.045f, a->hip[0]);
     at(&a->body, SP_HIPS, 0.215f, 0.075f, 0.045f, a->hip[1]);
     at(&a->body, SP_HIPS, 0.0f, -0.20f, -0.02f, a->back);
+    if (a->blade > 0.0f) { /* It goes on from the arm as it really is */
+        float arm[3], up[3];
+        const int k = a->slash_arm;
+        add(arm, a->body.palm[k], a->body.pos[SP_UPPER_ARM_L + k], -1.0f);
+        unit(arm, 0.0f, 1.0f, 0.0f);
+        copy(up, a->up);
+        add(up, up, arm, -dot(up, arm));
+        unit(up, 0.0f, 0.0f, 1.0f);
+        const float way = (k ? 1.0f : -1.0f) * (a->slash_back ? 1.0f : -1.0f);
+        copy(a->blade_hand, a->body.palm[k]);
+        add(a->blade_tip, a->blade_hand, arm, 0.25f + 0.75f * a->blade);
+        set(a->blade_edge, (arm[1] * up[2] - arm[2] * up[1]) * way, (arm[2] * up[0] - arm[0] * up[2]) * way, (arm[0] * up[1] - arm[1] * up[0]) * way); /* The way it cuts */
+    }
     a->ready = 1;
+}
+
+/* A crescent: thick in the middle, its tips swept back, a bright edge ahead */
+int ga_blade_parts(const ga_state_t* a, courier_part_t* out) {
+    static const float STEEL[3] = { 0.66f, 0.72f, 0.76f }, BRASS[3] = { 0.72f, 0.56f, 0.26f }, EDGE[3] = { 0.80f, 1.00f, 0.90f };
+    float along[3], p[5][3];
+    int n = 0;
+    if (!a || !out || a->blade < 0.05f) return 0;
+    add(along, a->blade_tip, a->blade_hand, -1.0f);
+    for (int i = 0; i < 5; i++) {
+        const float t = 0.25f * (float)i, bow = 0.17f * a->blade * (1.0f - (2.0f * t - 1.0f) * (2.0f * t - 1.0f));
+        add(p[i], a->blade_hand, along, 0.12f + 0.88f * t);
+        add(p[i], p[i], a->blade_edge, bow);
+    }
+    for (int i = 0; i < 4; i++) {
+        static const float thick[5] = { 0.020f, 0.034f, 0.038f, 0.028f, 0.006f };
+        courier_part_t* q = &out[n++];
+        copy(q->a, p[i]); q->ra = thick[i];
+        copy(q->b, p[i + 1]); q->rb = thick[i + 1];
+        copy(q->side, a->blade_edge); q->flat = 2.2f; q->glow = 0.0f;
+        copy(q->color, STEEL);
+    }
+    for (int i = 0; i < 3; i++) {
+        courier_part_t* q = &out[n++];
+        if (i == 2) { /* The arm it folds out on */
+            add(q->a, a->blade_hand, along, -0.10f); add(q->b, a->blade_hand, along, 0.14f);
+            q->ra = q->rb = 0.024f; copy(q->color, BRASS); q->glow = 0.0f;
+        } else {
+            add(q->a, p[i + 1], a->blade_edge, 0.075f); add(q->b, p[i + 2], a->blade_edge, 0.070f);
+            q->ra = q->rb = 0.012f; copy(q->color, EDGE); q->glow = 1.0f;
+        }
+        copy(q->side, a->blade_edge); q->flat = 1.0f;
+    }
+    return n;
 }
 
 /* ---- The gear ------------------------------------------------------------------------------------------ */

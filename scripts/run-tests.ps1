@@ -120,6 +120,15 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
     },
     @{
+        Name    = 'test_gear_training'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_strike.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\test_gear_training.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
+    },
+    @{
         Name    = 'test_swing_poses'
         Sources = @(
             (Join-Path $RepoRoot 'mods\swing-poses\core\swing_poses.c'),

@@ -63,9 +63,16 @@ typedef struct ga_state {
     float      behind[GA_PLANES]; /* and how far each still stands back: limbs give way over a few frames */
     int        last_clip, side;
     uint32_t   seed;
+
+    /* A slash (ga_slash). blade: 0 folded away .. 1 out; from the hand to the tip, in the world */
+    float      slash, blade, blade_hand[3], blade_tip[3], blade_edge[3];
+    int        slash_arm, slash_back;
 } ga_state_t;
 
 void        ga_init(ga_state_t* a, uint32_t seed);
+/* Swings a short crescent blade that folds out of the forearm. The arm without a cable does it, forehand and backhand in turn. The legs and
+ * the other arm go on as they were. Not calling it leaves everything exactly as without it. */
+void        ga_slash(ga_state_t* a);
 void        ga_cut(ga_state_t* a); /* After a teleport. ga_step also notices large jumps by itself */
 const char* ga_mode_name(ga_mode_t mode);
 
@@ -77,6 +84,10 @@ void ga_step(ga_style_t style, const mg_params_t* p, const mg_state_t* s, const 
 
 /* The gear itself as rounded cones, in addition to courier_parts(): a belt, two launchers and two gas bottles. Returns how many. */
 int ga_gear_parts(const ga_state_t* a, courier_part_t* out);
+
+/* The blade while it is out: at most GA_BLADE_PARTS. */
+enum { GA_BLADE_PARTS = 8 };
+int ga_blade_parts(const ga_state_t* a, courier_part_t* out);
 
 #ifdef __cplusplus
 }

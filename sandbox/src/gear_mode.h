@@ -4,6 +4,7 @@
 // converted. While active it is the only thing moving the player: quake-movement, grapple, traversal
 // and Rope Swing are not stepped.
 
+#include "gear_dummies.h"
 #include "gear_fx.h"
 #include "maneuver_gear.h"
 #include "practice_course.h"
@@ -37,6 +38,7 @@ struct GearFrameInput {
     bool  jump_pressed = false;
     bool  crouch_held  = false;
     bool  looking      = false; // the player is turning the camera
+    bool  slash        = false; // held; only used with the training dummies
     bool  touch        = false; // played on the touch screen: taps stay hooked, cables reel by themselves
 };
 
@@ -65,6 +67,8 @@ public:
     pc_run_t       run{};                // The run on it
     float          course_best[2] = {};  // s: by hand, with automatic hooks
     bool           run_auto     = false; // Automatic hooks were on at some time in this run
+
+    GearDummies    dummies;                // Training dummies in the town
 
     ga_style_t     style        = GA_STYLE_FULL; // mods/maneuver-gear/anim; Off: a simple figure
     ga_state_t     anim{};
@@ -96,14 +100,15 @@ public:
     void set_preset(mg_preset_id_t p); // Custom keeps the current values
     void toggle_auto();
     void enter(PhysicsWorld& phys);
-    void respawn(PhysicsWorld& phys); // To the start of the town or the course
+    void respawn(PhysicsWorld& phys); // To the start of the town or the course, and a new run
+    void train(PhysicsWorld& phys, bool start); // The training dummies: begins or ends them, from the start roof
     // Advances one rendered frame and adds camera help to cam_yaw_rad.
     void step(PhysicsWorld& phys, const GearFrameInput& in, float dt, float& cam_yaw_rad, float cam_pitch_rad);
-    void append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, MeshData& character, float cam_yaw_rad) const;
+    void append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, std::vector<RenderProp>& props, MeshData& character, float cam_yaw_rad) const;
     void camera(Vec3 forward, float base_fovy, Vec3& eye, float& fovy) const;
 
 private:
-    bool  reel_was_ = false, gas_was_ = false, both_was_ = false, hook_was_[2] = {};
+    bool  reel_was_ = false, gas_was_ = false, both_was_ = false, slash_was_ = false, hook_was_[2] = {};
     Vec3  wall_lost_{};         // Speed the character shape lost on a wall in the last step
     Vec3  trail_{};             // The camera follows a little behind changes of speed
     float view_speed_ = 0.0f;   // Smoothed, for camera distance and field of view

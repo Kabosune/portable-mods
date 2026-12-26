@@ -849,8 +849,17 @@ void SandboxApp::toggle_web_mode() {
 
 void SandboxApp::open_gear(bool course) {
     gear.course = course;
+    gear.dummies.stop(); // Free flight, or the course
     if (gear.active) reset_player();
     else toggle_gear_mode();
+}
+
+void SandboxApp::train_gear(bool start) {
+    if (!gear.active) toggle_gear_mode();
+    gear.train(physics, start);
+    player_char   = physics.query_character_state();
+    cam_yaw_rad   = 0.0f;
+    cam_pitch_rad = 0.0f;
 }
 
 void SandboxApp::toggle_gear_mode() {
@@ -1215,6 +1224,8 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gear_hooks_let_go = gear.hooks_let_go;
     s.gear_course_best[0] = gear.course_best[0];
     s.gear_course_best[1] = gear.course_best[1];
+    std::copy(&gear.dummies.best[0][0], &gear.dummies.best[0][0] + 2 * MG_PRESET_COUNT, &s.gear_dummies_best[0][0]);
+    s.gear_hit_pause  = gear.dummies.hit_pause;
     s.gear_anim       = static_cast<int>(gear.style);
     s.gear_fx_camera  = gear.fx.camera_strength;
     s.gear_fx_wind    = gear.fx.wind_lines;
@@ -1487,6 +1498,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gear.hooks_let_go = s.gear_hooks_let_go;
     gear.course_best[0] = s.gear_course_best[0];
     gear.course_best[1] = s.gear_course_best[1];
+    std::copy(&s.gear_dummies_best[0][0], &s.gear_dummies_best[0][0] + 2 * MG_PRESET_COUNT, &gear.dummies.best[0][0]);
+    gear.dummies.hit_pause  = s.gear_hit_pause;
     gear.style              = static_cast<ga_style_t>(std::clamp(s.gear_anim, 0, 2));
     gear.fx.camera_strength = s.gear_fx_camera;
     gear.fx.wind_lines      = s.gear_fx_wind;
@@ -3316,7 +3329,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     touch.set_pogo_mode(pogo.active, fpv.is_ready(),pogo.tower.active && pogo.tower.hard);
     touch.set_parkour_mode(parkour.active, parkour.has_result());
     touch.set_rope_mode(swinging());
-    touch.set_gear_mode(gear.active, gear.state.hook[0].wants != 0, gear.state.hook[1].wants != 0, gear.auto_hooks);
+    touch.set_gear_mode(gear.active, gear.state.hook[0].wants != 0, gear.state.hook[1].wants != 0, gear.auto_hooks, gear.dummies.on);
     touch.set_fpv_mode(fpv_mode);
     touch.set_layout_edit_mode(touch_editor.active);
     touch.set_ui_open(ui_open || adv_report_open || adv_trends_open || duel_summary_open);
@@ -3372,7 +3385,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             else if (fpv_mode || (pogo.active && fpv.is_ready())) toggle_fpv_mode();
             else toggle_pogo_mode();
             touch.set_rope_mode(swinging());
-            touch.set_gear_mode(gear.active, false, false, gear.auto_hooks);
+            touch.set_gear_mode(gear.active, false, false, gear.auto_hooks, gear.dummies.on);
             touch.set_pogo_mode(pogo.active, fpv.is_ready());
             touch.set_fpv_mode(fpv_mode);
             touch_out = {}; // Discard actions from the old layout.
@@ -3762,6 +3775,11 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         gin.crouch_held  = in.crouch_held;
         gin.looking      = std::fabs(in.mouse_dx) + std::fabs(in.mouse_dy) > 0.5f || last_look_stick_mag > 0.12f ||
                            std::fabs(touch_look_dx) + std::fabs(touch_look_dy) > 0.05f;
+        gin.slash        = key(SDL_SCANCODE_X) || (allow_touch_gameplay && touch_out.slash_held) || // L3 or D-pad Left
+                           (routing.allow_gamepad && (input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_STICK) || input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT)));
+#if !defined(__EMSCRIPTEN__) // A browser goes back and forward with these
+        gin.slash = gin.slash || (routing.allow_kbm && (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_X1MASK | SDL_BUTTON_X2MASK)) != 0);
+#endif
         gin.touch        = touch_controls_enabled && !input.has_gamepad();
         // An open menu pauses the flight, unless a controller is live-testing settings
         if (gear.autopilot || !modal_ui_open || (routing.allow_gamepad && input.has_gamepad())) {
@@ -4022,11 +4040,19 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         proj = mat4_perspective(fovy, aspect, 0.08f, 450.0f);
         std::vector<RenderBox>    boxes;
         std::vector<OrientedBeam> beams;
-        gear.append_visuals(boxes, beams, gear_character_, cam_yaw_rad);
+        std::vector<RenderProp>   props;
+        gear.append_visuals(boxes, beams, props, gear_character_, cam_yaw_rad);
+        if (!props.empty() && !renderer.has_props()) { // The first time
+            std::vector<MeshData> parts(kDummyMeshes);
+            for (int i = 0; i < kDummyMeshes; ++i) build_dummy_mesh(i, parts[static_cast<size_t>(i)]);
+            renderer.load_props(parts);
+        }
+        renderer.props = &props;
         renderer.moving_mesh = &gear_character_;
         glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
         renderer.render_world(view, proj, eye, {}, {}, {}, fb_w, fb_h, &boxes, nullptr, false, &beams);
         renderer.moving_mesh = nullptr;
+        renderer.props = nullptr;
         if (ascii) renderer.render_ascii_to_screen(fb_w, fb_h, ascii_cell, ascii_edges);
     } else if (!fpv_mode) {
         eye = {

@@ -98,6 +98,18 @@ ga_step(GA_STYLE_FULL, &params, &state, &around, camera_yaw, dt, &anim);
 - Every movement argument is `const`. Call `ga_init()` once, and `ga_cut()` after a teleport.
 - `ga_gear_parts()` gives the shape of the gear, to draw with `courier_parts()`.
 
+### Slashes and targets
+
+`training/gear_strike` is optional and separate. Fill a `gs_target_t` for each thing that can be hit (a capsule, a disc for the weak spot, the way it looks, its speed), then after every move:
+
+```c
+gs_hit_t hit[4];
+int n = gs_step(&strike, &slash, button_pressed, body_middle, state.vel, targets, count, dt, hit, 4);
+if (slash.began) ga_slash(&anim); /* the pose; ga_blade_parts() gives the blade to draw */
+```
+
+It takes the damage off `targets[i].health` and never touches the movement. Pass the press only once if you step several times a frame, and call `gs_reset()` after a teleport.
+
 ## 6. Menu and settings
 
 `mg_settings()` lists every field with key, label, unit, range, help text and group: build the menu and the config file from it. Call `mg_params_sanitize()` on values from a file. Keep the player's values for Custom yourself.
@@ -114,5 +126,6 @@ ga_step(GA_STYLE_FULL, &params, &state, &around, camera_yaw, dt, &anim);
 - [ ] Get hauled at a wall with the hook behind it, also into a corner and under a ledge: you slide along it and can always let go.
 - [ ] Flying at a wall at full speed never goes through it, also in a corner.
 - [ ] Nimble: let go of the stick over a small platform and you stay on it, and a ledge just out of reach is hopped onto.
+- [ ] With targets: a slash fires no hook and lets none go, and the fastest pass at 30 fps still hits.
 - [ ] Death, menus and mode switches drop the cables.
 - [ ] Without the mod, native movement is exactly as before.

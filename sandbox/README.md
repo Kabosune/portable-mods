@@ -206,6 +206,8 @@ The bands and coloured rings on a cable are fixed to it. They run into the gear 
 
 **Obstacle course:** press **Go to the obstacle course** in the **Maneuver Gear** tab, start with `--mode gear-course`, or open the page with `?mode=gear-course`. It is made for the **Nimble** preset, which you choose in the same tab. Falling into the lava puts you back on the last platform, `R` restarts, and your best times are saved.
 
+**Training dummies:** press **Start the training dummies** in the **Maneuver Gear** tab, start with `--mode gear-dummies`, or open the page with `?mode=gear-dummies`. Fly past the glowing plate on the back of each of the seven machines and slash with `X`, a mouse side button (not in the browser), D-pad Left, `L3` or the **Slash** button on a touch screen. The faster you are, the harder you hit. The clock stops when all are down, and the best time is kept for each preset.
+
 `--gear-bot flow` flies by itself. Check it with `ctest -R gear_mode_test` in the build directory.
 
 ## Pogo Action Mode (`P`)

@@ -114,6 +114,20 @@ The rules live in the core, next to the boxes, so the tests and the sandbox shar
 
 The scripted player also runs in the sandbox, against the real character shape. That found faults the simple test world did not, such as hanging under a ledge and beams in the line of flight.
 
+## The training dummies
+
+They exist to give a swing a purpose: speed and the line decide everything, so the flying is the skill and the button is only the full stop.
+
+- **The way, not the frame.** At 60 m/s a body moves 2 m in a frame of 30 fps, so a slash tests the whole way flown since the last step, for 0.34 s after the press. It also looks 0.12 s back, because a press just after the plate feels right to the player. The tests require the same hits at 30, 60 and 144 fps.
+- **Closest point.** A hit counts where the way comes nearest to the plate, not where it first comes into reach, so its speed and side are those of the pass.
+- **Only the back.** The plate counts from within 60 degrees of the way it looks. Flying straight through it from the front would otherwise be the easiest line.
+- **Damage** rises with about the 1.6th power of speed and is full at 28 m/s, or 0.62 of the preset's top speed if that is less, so that Nimble can finish one in a single hit too.
+- **No crash.** Drums are not solid bodies. Flight is turned round them a little before, and only what would still go in is taken away. It never adds speed.
+- **Down is easy to see.** The drum breaks loose, drops along its mast and leans at the foot. The light goes out and hooks no longer hold.
+- **Ready to move.** Targets carry a speed and a hit is judged relative to them, but nothing in the sandbox moves yet.
+
+With the activity off none of this is called. 252 flights through the sandbox end bit for bit where they did before it existed.
+
 ## Walls and ground
 
 A few rays look ahead along the flight. **Wall and ground help** turns the speed along a surface before it is reached, or up a wall that is met head on, without changing the speed. It never turns it downward.
