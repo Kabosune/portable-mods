@@ -3695,7 +3695,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         gin.both         = key(gk.both) || in.gp_north || (allow_touch_gameplay && touch_out.hooks_both_held) ||
                            (routing.allow_kbm && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MMASK) != 0);
         gin.reel_held    = in.jump_held || in.gp_rb;
-        gin.gas_held     = key(SDL_SCANCODE_LSHIFT) || in.gp_lb || in.gp_west || (allow_touch_gameplay && touch_out.sprint_held);
+        gin.gas_held     = key(input.bindings.sprint) || in.gp_lb || in.gp_west || (allow_touch_gameplay && touch_out.sprint_held);
         gin.jump_pressed = in.jump_pressed;
         gin.jump_held    = in.jump_held;
         gin.crouch_held  = in.crouch_held;
