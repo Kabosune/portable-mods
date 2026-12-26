@@ -84,7 +84,7 @@ What a pull does, in every preset but Glide and Nimble:
 **Pendulum** is Flow without free speed. In the air and on a cable only gas, the reel, jumps and wall kicks add energy. Without them speed and height together never rise, and slowly run down:
 
 - **Height is your fuel.** Drop to get fast, swing up to get high, and let go at the right moment to go far.
-- **Each swing gets a little lower,** by a tenth to a sixth on short and middle cables and up to a quarter on a very wide swing. It ends with you hanging still.
+- **Each swing gets a little lower,** by about a tenth to a sixth on short and middle cables and a fifth to a quarter on long ones. It ends with you hanging still.
 - **The stick steers and brakes,** but no longer pushes you along. Nor does holding crouch make you fall faster than you should.
 - **Gas and reel are as strong as in Flow,** so a pull or a puff of gas brings the speed back.
 - The sliders for air control, bounce and hooks that steer keep to the same rule.
