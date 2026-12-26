@@ -41,10 +41,13 @@ static int dp_sees(const float from[3], const float to[3], void* ctx) {
     return !fl_ray(from, d, len, &hit, ctx);
 }
 
-typedef struct dp_pilot { fl_pilot_t fly; int target, lined; float yaw, pitch, wait, on_it, aside; } dp_pilot_t;
+/* How it uses its hooks on the machines themselves. DP_NEVER: not at all, the player of the first tables */
+typedef enum dp_grab { DP_NEVER, DP_GOOD, DP_SIMPLE } dp_grab_t; /* Good: only from behind or beside one. Simple: straight at it from anywhere */
+
+typedef struct dp_pilot { fl_pilot_t fly; int target, lined; float yaw, pitch, wait, on_it, aside; dp_grab_t grab; float holds, rests; } dp_pilot_t;
 
 /* Presses buttons for this frame. Returns whether to slash. */
-static int dp_steer(dp_pilot_t* b, const mg_params_t* p, const mg_state_t* s, const pd_run_t* run, float dt, mg_input_t* in) {
+static int dp_steer(dp_pilot_t* b, const mg_params_t* p, const mg_state_t* s, const pd_run_t* run, float dt, mg_input_t* in, tc_sight_fn_t sees, void* ctx) {
     const gs_target_t* t;
     float body[3], from[3], goal[3], d, ahead, across, yaw, pitch, flat, speed = fmaxf(s->speed, 1.0f), nearing;
     int i, slash = 0;
@@ -87,6 +90,32 @@ static int dp_steer(dp_pilot_t* b, const mg_params_t* p, const mg_state_t* s, co
     if (b->lined) yaw += fminf(1.0f, fmaxf(-1.0f, 0.8f * fl_wrap(yaw - atan2f(-s->vel[0], s->vel[1]))));
     pitch = atan2f(goal[2] - body[2] + 0.5f * p->gravity * (flat / speed) * (flat / speed) * 0.6f, fmaxf(flat, 2.0f));
     fl_steer(&b->fly, p, s, dt, in);
+    b->rests = fmaxf(0.0f, b->rests - dt);
+    if (b->grab != DP_NEVER) { /* Looks at the machine, fires one hook, reels, and lets go once past it */
+        const float mid[3] = { t->a[0], t->a[1], 0.5f * (t->a[2] + t->b[2]) }, x = body[0] - mid[0], y = body[1] - mid[1], off = sqrtf(x * x + y * y + (body[2] - mid[2]) * (body[2] - mid[2]));
+        const float behind = (x * t->out[0] + y * t->out[1]) / fmaxf(hypotf(x, y), 0.1f), comes = -(x * s->vel[0] + y * s->vel[1]) / (fmaxf(off, 0.1f) * speed);
+        const int can = b->rests <= 0.0f && off < 55.0f && off > 12.0f && (b->grab == DP_SIMPLE || behind > 0.1f) && sees(mid, body, ctx);
+        if (b->holds > 0.0f ? b->holds < 4.0f && (comes > -0.2f || off > 25.0f) : can) {
+            const float up = atan2f(mid[2] - body[2], fmaxf(hypotf(x, y), 2.0f)), at = atan2f(x, -y);
+            b->holds += dt;
+            b->yaw = fl_wrap(b->yaw + fl_wrap(at - b->yaw) * fminf(1.0f, 8.0f * dt));
+            b->pitch += (up - b->pitch) * fminf(1.0f, 7.0f * dt);
+            in->cam_yaw_rad = b->yaw;
+            in->cam_pitch_rad = b->pitch;
+            in->auto_hooks = 0;
+            in->hook_held[1] = 0;
+            in->hook_held[0] = b->holds > FL_REACTION && fabsf(fl_wrap(at - b->yaw)) < 0.25f ? 1 : s->hook[0].wants;
+            in->reel_held = 1;
+            in->gas_held = in->jump_pressed = 0;
+            in->wish_forward = 1.0f;
+            if (b->wait <= 0.0f && (b->grab == DP_SIMPLE ? comes > 0.0f : ahead > 0.3f * d) && d - 4.0f < speed * 0.14f) {
+                b->wait = 0.5f;
+                return 1;
+            }
+            return 0;
+        }
+        if (b->holds > 0.0f) { b->holds = 0.0f; b->rests = 0.8f; in->hook_held[0] = in->hook_held[1] = 0; }
+    }
     b->yaw = fl_wrap(b->yaw + fl_wrap(yaw - b->yaw) * fminf(1.0f, 8.0f * dt)); /* A hand on a mouse, not a machine */
     b->pitch += (fminf(1.0f, fmaxf(-0.9f, pitch)) - b->pitch) * fminf(1.0f, 7.0f * dt);
     in->cam_yaw_rad = b->yaw;
@@ -107,7 +136,7 @@ static int dp_steer(dp_pilot_t* b, const mg_params_t* p, const mg_state_t* s, co
 /* standing: a bit for each that still does. lost: the most speed a drum took in one step, m/s */
 typedef struct dp_result { float time, damage_speed, lost; int down, hits, bounces, slashes, falls, standing; } dp_result_t;
 
-static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_id_t preset, int automatic, float fps, float most, unsigned seed) {
+static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_id_t preset, int automatic, dp_grab_t grab, int seek, float fps, float most, unsigned seed) {
     dp_result_t r;
     dp_pilot_t b;
     dp_world_t w;
@@ -117,6 +146,9 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
     mg_input_t in;
     gs_params_t gp;
     gs_state_t gs;
+    gm_params_t moves;
+    gm_state_t extra;
+    gm_vehicle_t hold[PD_COUNT];
     gc_cart_t cart[TC_COUNT];
     int i, slash = 0, said[TC_COUNT] = { 0 };
     const float dt = 1.0f / fps;
@@ -131,6 +163,11 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
     if (carts) tc_restart(&run, cart);
     else pd_restart(&run);
     b.target = -1;
+    b.grab = grab;
+    memset(&moves, 0, sizeof moves); /* Nothing of the extra moves but the hooks in machines */
+    moves.tow_on = 1;
+    moves.seek_on = seek;
+    gm_state_init(&extra);
     b.fly.style = automatic ? FL_AUTO_GAS : FL_GOOD;
     s.pos[0] = PT_START_X + 0.5f * (float)(seed % 9u) - 2.0f;
     s.pos[1] = PT_START_Y + 4.0f + 0.7f * (float)(seed % 5u);
@@ -145,11 +182,20 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
         gs_hit_t hit[8];
         float body[3], dir[3];
         int n, gas = in.gas_held;
+        const int was[2] = { in.hook_held[0], in.hook_held[1] };
         memcpy(in.pos, s.pos, sizeof in.pos);
         memcpy(in.vel, s.vel, sizeof in.vel);
-        slash = dp_steer(&b, &p, &s, &run, dt, &in);
+        slash = dp_steer(&b, &p, &s, &run, dt, &in, dp_sees, (void*)town);
         in.gas_pressed = in.gas_held && !gas;
-        mg_step(&p, &in, &s, &s);
+        if (grab == DP_NEVER) {
+            mg_step(&p, &in, &s, &s);
+        } else {
+            gm_traffic_t list = { hold, 0 };
+            for (i = 0; i < PD_COUNT && (carts || seek); ++i) if (run.target[i].health > 0.0f) hold[list.count++] = carts ? tc_hold(i, &cart[i]) : tc_hold_still(i);
+            in.hook_pressed[0] = in.hook_held[0] && !was[0];
+            in.hook_pressed[1] = in.hook_held[1] && !was[1];
+            gm_step(&moves, &p, &in, 0, &list, &extra, &s, &s);
+        }
         for (i = 0; i < 3; ++i) body[i] = s.pos[i] + (i == 2 ? MG_BODY_HEIGHT : 0.0f);
         for (i = 0; i < PD_COUNT; ++i) {
             float over, had;
@@ -159,6 +205,7 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
             spot = carts ? tc_spot(i, &cart[i]) : pd_spots[i];
             had = sqrtf(s.vel[0] * s.vel[0] + s.vel[1] * s.vel[1] + s.vel[2] * s.vel[2]);
             if (carts) tc_lead_round(i, &cart[i], body, s.vel, dt);
+            else if (seek) tc_lead(&spot, (const float[3]){ 0.0f, 0.0f, 0.0f }, body, s.vel, dt);
             else pd_lead_round(&spot, body, s.vel, dt);
             r.lost = fmaxf(r.lost, had - sqrtf(s.vel[0] * s.vel[0] + s.vel[1] * s.vel[1] + s.vel[2] * s.vel[2]));
             over = pd_overlap(&spot, body, dir);

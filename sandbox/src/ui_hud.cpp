@@ -1137,6 +1137,7 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
         if (moves.kick_on) more += (more.empty() ? "" : gap) + "Jump near a wall: kick off it";
         if (app.gear.traffic.on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Hook a vehicle: towed, jump to leave";
         if (app.gear.dummies.carts && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Hook a cart: it takes your cable along";
+        if (app.gear.dummies.machine_aim && app.gear.dummies.on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Look at a machine from behind or beside it and hook: past its plate";
         if (!more.empty()) {
             t.keys = more + gap + t.keys;
             t.pad  = more + gap + t.pad;
@@ -1192,7 +1193,7 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         const int n = run.done ? std::snprintf(buf, sizeof(buf), dum.carts ? "All carts down   %.1f s" : "All dummies down   %.1f s", run.time)
                                : std::snprintf(buf, sizeof(buf), dum.carts ? "Carts  %d of %d left   %.1f s" : "Dummies  %d of %d left   %.1f s", run.left, dum.count(), run.time);
         const float best = dum.best_time();
-        if (best > 0.0f) std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), gear.auto_hooks ? "   best with auto %.1f s" : "   best %.1f s", best);
+        if (best > 0.0f) std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), gear.auto_hooks ? "   best with auto %.1f s" : dum.aimed() ? "   best with machine aim %.1f s" : "   best %.1f s", best);
         y += lh + 4.0f;
         centered(buf, y, IM_COL32(255, 236, 160, 255));
         y += lh + 8.0f;
@@ -4781,6 +4782,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 draw_gear_moves(gear.moves, GM_GROUP_RELEASE);
                 ImGui::SeparatorText("Kicking off walls##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_KICK);
+                ImGui::SeparatorText("Training machines##moves");
+                draw_gear_moves(gear.moves, GM_GROUP_SEEK);
                 ImGui::SeparatorText("Vehicles##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_TOW);
                 ImGui::SeparatorText("Camera##moves");

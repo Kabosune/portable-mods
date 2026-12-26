@@ -570,6 +570,10 @@ void test_settings(SandboxApp& app) {
     app.gear.dummies.best[1][MG_PRESET_STORM] = 42.0f;
     app.gear.dummies.best_carts[0][MG_PRESET_FLOW] = 43.0f;
     app.gear.dummies.best_carts[1][MG_PRESET_HEAVY] = 44.0f;
+    app.gear.dummies.best_aimed[0][0][MG_PRESET_FLOW] = 45.0f;
+    app.gear.dummies.best_aimed[1][0][MG_PRESET_NIMBLE] = 46.0f;
+    app.gear.dummies.best_aimed[1][1][MG_PRESET_GLIDE] = 47.0f;
+    app.gear.moves.seek_on = 0;
     app.settings_path = "gear_moves_test_settings.ini";
     CHECK(app.save_settings(), "settings save while it is active");
     app.toggle_gear_mode();
@@ -585,6 +589,7 @@ void test_settings(SandboxApp& app) {
               app.gear.moves.tap_lift == 17.0f && !app.gear.moves.rush_hold && app.gear.moves.camera_kick == 0.25f, "and so do Maneuver Gear's");
     CHECK(app.gear.course_best[1] == 61.0f && app.gear.dummies.best[0][MG_PRESET_FLOW] == 41.0f && app.gear.dummies.best[1][MG_PRESET_STORM] == 42.0f &&
               app.gear.dummies.best_carts[0][MG_PRESET_FLOW] == 43.0f && app.gear.dummies.best_carts[1][MG_PRESET_HEAVY] == 44.0f && app.gear.setup(true).carts_best[0][MG_PRESET_FLOW] == 0.0f &&
+              app.gear.dummies.best_aimed[0][0][MG_PRESET_FLOW] == 45.0f && app.gear.dummies.best_aimed[1][0][MG_PRESET_NIMBLE] == 46.0f && app.gear.dummies.best_aimed[1][1][MG_PRESET_GLIDE] == 47.0f && !app.gear.moves.seek_on &&
               app.gear.setup(true).course_best[1] == 0.0f, "with its records");
     { // A file from when Classic was Maneuver Gear
         std::ostringstream old;
@@ -748,11 +753,22 @@ void test_carts(SandboxApp& app) {
     const float zero[2][MG_PRESET_COUNT] = {};
     std::copy(&zero[0][0], &zero[0][0] + 2 * MG_PRESET_COUNT, &dum.best[0][0]);
     std::copy(&zero[0][0], &zero[0][0] + 2 * MG_PRESET_COUNT, &dum.best_carts[0][0]);
+    dum.best_aimed[1][0][MG_PRESET_FLOW] = 0.0f;
+    gear.moves.seek_on = 0;
     app.train_gear(true, false, true);
     start_clock(app);
     for (int i = TC_COUNT - 1; i >= 0; --i) slash_cart(app, i, 40.0f, 1.0f, 60.0f); // The quick ones first, before they reach a corner
     const float time = dum.run.time;
     CHECK(dum.run.done && time > 2.0f && dum.best_carts[0][MG_PRESET_FLOW] == time && dum.best_time() == time && dum.best[0][MG_PRESET_FLOW] == 0.0f, "all down in %.1f s, a best time of its own", time);
+    CHECK(!dum.aimed() && dum.best_aimed[1][0][MG_PRESET_FLOW] == 0.0f, "and not one with machine aim");
+    gear.moves.seek_on = 1;
+    app.train_gear(true, false, true);
+    start_clock(app);
+    gear.moves.seek_on = 0; // Off again on the way: the round still counts as one with it
+    for (int i = TC_COUNT - 1; i >= 0; --i) slash_cart(app, i, 40.0f, 1.0f, 60.0f);
+    CHECK(dum.run.done && dum.aimed() && dum.best_aimed[1][0][MG_PRESET_FLOW] == dum.run.time && dum.best_time() == dum.run.time && dum.best_carts[0][MG_PRESET_FLOW] == time, "with machine aim the best time is kept apart (%.1f s)", dum.run.time);
+    dum.best_aimed[1][0][MG_PRESET_FLOW] = 0.0f;
+    gear.moves.seek_on = 1;
     app.reset_player();
     CHECK(dum.carts && dum.run.left == TC_COUNT && dum.run.time == 0.0f && dum.cart[0].mood == GC_ROLL && dum.cart[0].fall == 0.0f, "restart: all roll again");
     app.train_gear(true);
@@ -764,6 +780,104 @@ void test_carts(SandboxApp& app) {
     frames(app, {}, 2);
     CHECK(!dum.on && !dum.carts && gear.traffic.on, "free flight again, with its traffic");
     dum.best_carts[0][MG_PRESET_FLOW] = 0.0f;
+    app.toggle_gear_mode();
+}
+
+// Machine aim: the marks and the hooks go to a cart or a standing machine beside the crosshair, with every way to press
+void test_machine_aim(SandboxApp& app) {
+    GearMode& gear = app.gear;
+    GearDummies& dum = gear.dummies;
+    bool* keys = const_cast<bool*>(SDL_GetKeyboardState(nullptr));
+    static const char* names[] = {"left mouse", "both mouse buttons", "LT", "Q", "W with ESDF", "touch"};
+    const KeyboardLayout layout = app.input.bindings.keyboard_layout;
+    gear.set_classic(false);
+    gear.set_preset(MG_PRESET_FLOW);
+    const auto look_at = [&](int i, float out, float beside) { // From behind machine i, the crosshair a little beside it
+        const gs_target_t& t = dum.run.target[i];
+        const pd_spot_t spot = dum.spot(i);
+        const Vec3 mid = kGearTown + Vec3{spot.foot[0], spot.foot[1], spot.foot[2] + spot.height};
+        gear.feet = kGearTown + Vec3{t.weak[0], t.weak[1], t.weak[2] - 1.0f} + Vec3{t.out[0], t.out[1], 0.0f} * out;
+        app.physics.teleport_player(gear.feet);
+        gear.on_floor = false;
+        for (float& v : gear.state.vel) v = 0.0f;
+        const Vec3 to = mid - gear.feet;
+        app.cam_yaw_rad = std::atan2(-to.x, to.y) + beside;
+        app.cam_pitch_rad = 0.0f;
+    };
+    for (const bool carts : {false, true}) for (int way = 0; way < 6; ++way) for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        app.touch_controls_enabled = way == 5;
+        if (way == 5) app.touch.set_viewport(844, 390);
+        if (way == 4) app.input.bindings.apply_keyboard_layout(KeyboardLayout::Esdf);
+        app.train_gear(true, false, carts);
+        frames(app, {}, 12);
+        start_clock(app);
+        look_at(0, 20.0f, 0.11f);
+        InputFrame in{};
+        frames(app, in, 1, nullptr, 1.0f / fps);
+        const bool aimed = gear.rush.aim_vehicle == 1;
+        std::vector<RenderBox> boxes;
+        std::vector<OrientedBeam> with, without;
+        std::vector<RenderProp> props;
+        MeshData mesh;
+        gear.append_visuals(boxes, with, props, mesh, 0.0f);
+        gear.show_markers = false;
+        gear.append_visuals(boxes, without, props, mesh, 0.0f);
+        gear.show_markers = true;
+        float x = 0, y = 0;
+        if (way == 0) in.fire_held = true;
+        if (way == 1) in.fire_held = in.ads_held = true;
+        if (way == 2) { in.left_trigger = 1.0f; in.ads_held = true; }
+        if (way == 3) keys[SDL_SCANCODE_Q] = true;
+        if (way == 4) keys[SDL_SCANCODE_W] = true;
+        if (way == 5) {
+            app.touch.slot_screen_center(TouchControlSlot::HookLeft, x, y);
+            app.touch.on_finger_down(1, x, y);
+            frames(app, in, 3, nullptr, 1.0f / fps);
+            app.touch.on_finger_up(1);
+        }
+        frames(app, in, static_cast<int>(0.7f * fps), nullptr, 1.0f / fps);
+        CHECK(aimed && with.size() >= without.size() + 8 && gear.rush.vehicle[0] == 1 && gear.state.hook[0].phase == MG_HOOK_ATTACHED && gear.rush.vehicle[1] == (way == 1 ? 1 : 0) && !gear.rush.towed_by,
+              "%s, %s, %.0f fps: marked, and hooked", carts ? "cart" : "standing machine", names[way], fps);
+        keys[SDL_SCANCODE_Q] = keys[SDL_SCANCODE_W] = false;
+        app.input.bindings.apply_keyboard_layout(layout);
+        app.touch_controls_enabled = false;
+        frames(app, {}, 2);
+    }
+    for (const bool classic : {false, true}) { // Off, or in Classic: no such help
+        gear.set_classic(classic);
+        gear.moves.seek_on = classic;
+        app.train_gear(true, classic, false);
+        start_clock(app);
+        look_at(0, 20.0f, 0.11f);
+        InputFrame in{};
+        in.fire_held = true;
+        frames(app, in, 40);
+        CHECK(!gear.rush.vehicle[0] && !gear.rush.aim_vehicle && !dum.aimed(), "%s: a standing machine draws no hooks", classic ? "Classic" : "off");
+    }
+    gear.set_classic(false);
+    gear.moves.seek_on = 1;
+    // Hook, reel, slash: down
+    for (const bool carts : {false, true}) for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        app.train_gear(true, false, carts);
+        start_clock(app);
+        look_at(0, 30.0f, 0.0f);
+        float low = 1.0f, before = 0.0f, bump = 0.0f;
+        for (int f = 0; f < static_cast<int>(3.0f * fps) && dum.health(0) > 0.0f; ++f) {
+            const pd_spot_t spot = dum.spot(0);
+            const gs_target_t& t = dum.run.target[0];
+            const Vec3 mid = kGearTown + Vec3{spot.foot[0], spot.foot[1], spot.foot[2] + spot.height}, to = mid - gear.feet;
+            GearFrameInput in{};
+            in.hook[0] = in.reel_held = true;
+            in.move_y = 1.0f;
+            in.slash = length(kGearTown + Vec3{t.weak[0], t.weak[1], t.weak[2] - 1.0f} - gear.feet) < 5.0f + 0.12f * gear.state.speed && f % std::max(1, static_cast<int>(0.4f * fps)) == 0;
+            float yaw = std::atan2(-to.x, to.y);
+            gear.step(app.physics, in, 1.0f / fps, yaw, 0.0f);
+            low = std::min(low, dum.health(0));
+            bump = std::max(bump, before - gear.state.speed);
+            before = gear.state.speed;
+        }
+        CHECK(low < 1.0f, "%s, %.0f fps: hook, reel and slash from behind: %.0f%% left, at most %.1f m/s lost at once", carts ? "cart" : "standing machine", fps, 100.0f * low, bump);
+    }
     app.toggle_gear_mode();
 }
 
@@ -788,7 +902,7 @@ void test_cart_pilot(SandboxApp& app) {
             s.pos[1] = gear.feet.y - kGearTown.y;
             s.pos[2] = gear.feet.z;
             GearFrameInput use{};
-            use.slash = dp_steer(&pilot, &gear.params, &s, &gear.dummies.run, in.dt_sec, &in) != 0;
+            use.slash = dp_steer(&pilot, &gear.params, &s, &gear.dummies.run, in.dt_sec, &in, nullptr, nullptr) != 0;
             use.move_y = in.wish_forward;
             use.gas_held = in.gas_held != 0;
             use.jump_pressed = use.jump_held = in.jump_pressed != 0;
@@ -849,6 +963,7 @@ int main(int argc, char**) { // With any argument: only the carts
     test_enter(app);
     test_places(app);
     test_carts(app);
+    test_machine_aim(app);
     test_cart_pilot(app);
     if (argc > 1) { // Only the carts
         std::printf("Gear mode, carts: %d passed, %d failed\n", g_pass, g_fail);

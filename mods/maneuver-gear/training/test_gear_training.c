@@ -664,6 +664,116 @@ static void test_release(const fl_world_t* w, int print, const char* only) {
     }
 }
 
+/* One hook straight at a machine and the reel held, from `bearing` round its plate (0 = behind it). Whether the plate can be cut */
+static int approach(const fl_world_t* w, mg_preset_id_t preset, int i, int guards, float bearing, float dist, int seek, float fps, float* lost) {
+    const float dt = 1.0f / fps, speed = 25.0f;
+    gc_cart_t c;
+    gm_params_t moves;
+    gm_state_t extra;
+    mg_params_t p;
+    mg_state_t s;
+    mg_input_t in;
+    gs_params_t gp;
+    gs_target_t t;
+    float a;
+    int n, k;
+    gc_reset(&tc_specs[i], &c);
+    c.speed = 0.0f;
+    if (guards) { c.mood = GC_GUARD; c.speed = tc_specs[i].speed; }
+    memset(&moves, 0, sizeof moves);
+    moves.tow_on = 1;
+    moves.seek_on = seek;
+    gm_state_init(&extra);
+    mg_params_defaults(preset, &p);
+    mg_state_init(&s);
+    gs_params_default(&gp);
+    gp.full_speed = fminf(28.0f, 0.62f * p.top_speed);
+    t = tc_target(i, &c, 1);
+    a = atan2f(t.out[1], t.out[0]) + bearing;
+    s.pos[0] = c.pos[0] + cosf(a) * dist;
+    s.pos[1] = c.pos[1] + sinf(a) * dist;
+    s.pos[2] = tc_specs[i].height + 3.0f;
+    s.vel[0] = -cosf(a) * speed;
+    s.vel[1] = -sinf(a) * speed;
+    memset(&in, 0, sizeof in);
+    in.raycast = fl_ray;
+    in.raycast_ctx = (void*)w;
+    in.on_ground = -1;
+    in.dt_sec = dt;
+    in.reel_held = in.hook_held[0] = in.hook_pressed[0] = 1;
+    in.wish_forward = 1.0f;
+    for (n = 0; n < (int)(3.0f / dt); ++n) {
+        gm_vehicle_t v = tc_hold(i, &c);
+        gm_traffic_t list = { &v, 1 };
+        pd_spot_t spot;
+        float body[3], dir[3], over, had, d = 0.0f, out = 0.0f, away = 0.0f, fast = 0.0f, x = c.pos[0] - s.pos[0], y = c.pos[1] - s.pos[1];
+        in.cam_yaw_rad = atan2f(-x, y);
+        in.cam_pitch_rad = atan2f(tc_specs[i].height - 1.0f - s.pos[2], hypotf(x, y));
+        memcpy(in.pos, s.pos, sizeof in.pos);
+        memcpy(in.vel, s.vel, sizeof in.vel);
+        gm_step(&moves, &p, &in, 0, &list, &extra, &s, &s);
+        in.hook_pressed[0] = 0;
+        for (k = 0; k < 3; ++k) body[k] = s.pos[k] + (k == 2 ? MG_BODY_HEIGHT : 0.0f);
+        had = sqrtf(s.vel[0] * s.vel[0] + s.vel[1] * s.vel[1] + s.vel[2] * s.vel[2]);
+        tc_lead_round(i, &c, body, s.vel, dt);
+        *lost = fmaxf(*lost, (had - sqrtf(s.vel[0] * s.vel[0] + s.vel[1] * s.vel[1] + s.vel[2] * s.vel[2])) * fminf(1.0f, dt * 60.0f));
+        spot = tc_spot(i, &c);
+        over = pd_overlap(&spot, body, dir);
+        for (k = 0; k < 3 && over > 0.0f; ++k) { s.pos[k] += dir[k] * over; body[k] += dir[k] * over; }
+        if (guards) gc_step(&tc_specs[i], &c, body, 1, dt);
+        t = tc_target(i, &c, 1);
+        for (k = 0; k < 3; ++k) {
+            const float r = body[k] - t.weak[k], u = s.vel[k] - t.vel[k];
+            d += r * r;
+            out += r * t.out[k];
+            away += u * t.out[k];
+            fast += u * u;
+        }
+        d = sqrtf(d);
+        fast = sqrtf(fast);
+        if (d < gp.reach + fminf(gp.reach_speed * fast, 2.0f) + t.weak_radius && out >= 0.5f * d && away <= 0.7f * fast) return 1;
+    }
+    return 0;
+}
+
+/* The hook helps from behind and beside, and does not make a hit from dead ahead free */
+static void test_seek_plate(void) {
+    static fl_world_t open; /* Without buildings, for every bearing */
+    int guards, r, f, seek;
+    for (guards = 0; guards < 2; ++guards) for (f = 0; f < 3; ++f) {
+        int cut[2][2] = { { 0 } }, n[2] = { 0 }, id, k, m;
+        float lost = 0.0f;
+        for (seek = 0; seek < 2; ++seek) for (id = 0; id < MG_PRESET_COUNT; ++id) for (m = 0; m < 3; m += 2) for (k = -9; k <= 9; ++k) for (r = 0; r < 2; ++r) {
+            const int front = abs(k) >= 8, beside = abs(k) <= 6;
+            if (!front && !beside) continue;
+            n[front] += seek;
+            cut[seek][front] += approach(&open, (mg_preset_id_t)id, m, guards, 0.34907f * (float)k, r ? 40.0f : 28.0f, seek, rates[f], &lost);
+        }
+        CHECK(cut[1][0] > cut[0][0] * 5 / 4 && cut[1][0] > n[0] / 2, "%.0f fps, %s: from behind and beside the plate comes into reach %d of %d times, %d without", rates[f], guards ? "on guard" : "at rest", cut[1][0], n[0], cut[0][0]);
+        CHECK(cut[1][1] < n[1] / 2, "%.0f fps, %s: from dead ahead %d of %d, %d without: no free hit", rates[f], guards ? "on guard" : "at rest", cut[1][1], n[1], cut[0][1]);
+        CHECK(lost < 14.0f, "and no hard bump on the way (%.1f m/s)", lost);
+    }
+}
+
+/* The scripted player that hooks the machines, with and without machine aim */
+static void test_seek_pilot(const fl_world_t* w) {
+    static const mg_preset_id_t who[2] = { MG_PRESET_FLOW, MG_PRESET_NIMBLE };
+    int carts, i, k, seek;
+    for (carts = 0; carts < 2; ++carts) {
+        int down[2] = { 0, 0 };
+        float time[2] = { 0.0f, 0.0f }, lost = 0.0f;
+        for (seek = 0; seek < 2; ++seek) for (i = 0; i < 2; ++i) for (k = 0; k < 6; ++k) {
+            const dp_result_t r = dp_round(w, carts, who[i], 0, DP_SIMPLE, seek, rates[k % 3], 180.0f, 7u * (unsigned)k + 1u);
+            down[seek] += r.down;
+            time[seek] += r.time / 12.0f;
+            if (seek) lost = fmaxf(lost, r.lost);
+        }
+        CHECK(down[1] > down[0], "%s: the scripted player gets %d down with machine aim (%.0f s a round), %d without (%.0f s)", carts ? "carts" : "standing", down[1], time[1], down[0], time[0]);
+        CHECK(lost < 16.0f, "%s: at most %.1f m/s lost at once", carts ? "carts" : "standing", lost);
+        printf("  %s: %d down with machine aim, %.0f s a round; %d without, %.0f s; at most %.1f m/s lost at once\n", carts ? "carts" : "standing", down[1], time[1], down[0], time[0], lost);
+    }
+}
+
 static void report(const fl_world_t* w, int carts, int seeds, int check, const char* only) {
     static const int order[7] = { MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_PENDULUM, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM };
     int i, a, k;
@@ -673,7 +783,7 @@ static void report(const fl_world_t* w, int carts, int seeds, int check, const c
         float time[32], speed = 0.0f;
         int done = 0, down = 0, slashes = 0, hits = 0;
         for (k = 0; k < seeds; ++k) {
-            const dp_result_t r = dp_round(w, carts, (mg_preset_id_t)order[i], a, rates[k % 3], 180.0f, 7u * (unsigned)k + 1u);
+            const dp_result_t r = dp_round(w, carts, (mg_preset_id_t)order[i], a, DP_NEVER, 0, rates[k % 3], 180.0f, 7u * (unsigned)k + 1u);
             int j = k;
             done += r.down == (carts ? TC_COUNT : PD_COUNT);
             if (check) CHECK(r.lost < 12.0f, "%s: a drum took %.1f m/s at once", mg_preset_name((mg_preset_id_t)order[i]), r.lost);
@@ -706,6 +816,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "--carts")) goto carts;
+    if (argc > 1 && !strcmp(argv[1], "--aim")) goto aim;
     test_sweep();
     test_same_hit();
     test_damage();
@@ -727,6 +838,11 @@ carts:
     test_cart_hook(&w);
     test_cart_round();
     report(&w, 1, 2, 1, NULL);
+    if (argc > 1) goto end;
+aim:
+    test_seek_plate();
+    test_seek_pilot(&w);
+end:
     printf("gear_training: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

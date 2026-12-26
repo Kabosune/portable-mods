@@ -146,6 +146,8 @@ A target that turns away is only fun when the player can see it coming and beat 
 - **Misses help.** A blow on the shield dazes the cart for a moment, and a weak hit for longer, so the next pass is easier than the last.
 - **Hold, not tow.** The tow drags the player along the street behind a car. A drum hangs 9 to 19 m up, and flight is what the round is about, so `gm_vehicle_t.hold` makes a hook swing as on a wall, with its spot going along.
 - **No crash, moving.** Leading round is done as seen from the cart. A cart can still turn into the way too late; then what would be a bump becomes a slide along the drum. The speed afterwards is never more than before.
+- **Machine aim holds on one spot and pulls to another.** Reeling straight at a hook on the drum ends face first on it, and leading round then picks a side by chance. So the hook sits on the hoop, at most 83 degrees round from the player toward the plate, and the reel pulls to a point 2 m off the skin at the side, 3.5 m behind. From dead ahead that reaches the flank only: over all presets the plate came within reach in about a third of such approaches, before that in two thirds. From behind or beside it rose from about half to four in five.
+- **Aim forgives, but asks who is in front.** With the crosshair beside a drum, a building more than 4 m nearer wins. The line to the drum's middle must be free in any case.
 - **The same round every time.** Where the carts are depends on the clock and the player alone. They wait for the clock.
 
 ## Walls and ground

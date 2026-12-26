@@ -116,6 +116,7 @@ GearSetup GearMode::setup(bool of_classic) const {
     std::copy(course_best, course_best + 2, s.course_best);
     std::copy(&dummies.best[0][0], &dummies.best[0][0] + 2 * MG_PRESET_COUNT, &s.dummies_best[0][0]);
     std::copy(&dummies.best_carts[0][0], &dummies.best_carts[0][0] + 2 * MG_PRESET_COUNT, &s.carts_best[0][0]);
+    std::copy(&dummies.best_aimed[0][0][0], &dummies.best_aimed[0][0][0] + 4 * MG_PRESET_COUNT, &s.aimed_best[0][0][0]);
     return s;
 }
 
@@ -149,6 +150,7 @@ void GearMode::use_setup(bool of_classic, const GearSetup& s) {
     std::copy(s.course_best, s.course_best + 2, course_best);
     std::copy(&s.dummies_best[0][0], &s.dummies_best[0][0] + 2 * MG_PRESET_COUNT, &dummies.best[0][0]);
     std::copy(&s.carts_best[0][0], &s.carts_best[0][0] + 2 * MG_PRESET_COUNT, &dummies.best_carts[0][0]);
+    std::copy(&s.aimed_best[0][0][0], &s.aimed_best[0][0][0] + 4 * MG_PRESET_COUNT, &dummies.best_aimed[0][0][0]);
 }
 
 void GearMode::set_classic(bool on) {
@@ -167,6 +169,7 @@ void GearMode::copy_from_classic() {
     std::copy(own.course_best, own.course_best + 2, s.course_best);
     std::copy(&own.dummies_best[0][0], &own.dummies_best[0][0] + 2 * MG_PRESET_COUNT, &s.dummies_best[0][0]);
     std::copy(&own.carts_best[0][0], &own.carts_best[0][0] + 2 * MG_PRESET_COUNT, &s.carts_best[0][0]);
+    std::copy(&own.aimed_best[0][0][0], &own.aimed_best[0][0][0] + 4 * MG_PRESET_COUNT, &s.aimed_best[0][0][0]);
     use_setup(false, s);
 }
 
@@ -310,6 +313,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     events = hook_events[0] = hook_events[1] = rush_events = 0;
     traffic.origin = kGearTown;
     traffic.on     = !classic && moves.tow_on && !course && !dummies.on; // The clocks of the course and the dummies run without it
+    dummies.machine_aim = !classic && moves.seek_on;
     // Split long frames so the character sweep stays short; the core splits further on its own.
     const int   parts = std::max(1, static_cast<int>(std::ceil(dt * 120.0f - 0.01f)));
     const float h     = dt / static_cast<float>(parts);
@@ -358,9 +362,9 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         }
         if (!classic) {
             traffic.place();
-            const gm_traffic_t vehicles = dummies.carts ? dummies.holds() : traffic.view();
+            const gm_traffic_t vehicles = dummies.on ? dummies.holds() : traffic.view();
             gm_params_t now = moves;
-            if (dummies.carts) now.tow_on = 1; // Carts can always be hooked. They hold and never tow
+            if (dummies.on) now.tow_on = 1; // Machines can always be hooked. They hold and never tow
             gm_step(&now, &p, &in, use.jump_held, &vehicles, &rush, &state, &state);
             rush_events |= rush.events;
             best_chain = std::max(best_chain, rush.chain);
@@ -557,9 +561,22 @@ void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
         const pc_spot_t& next = pc_spots[run.at + 1];
         boxes.push_back({kGearCourse + to_vec(next.pos) + Vec3{0.0f, 0.0f, 2.6f}, {0.3f, 0.3f, 0.3f}, 0.785f, {1.0f, 0.85f, 0.35f}, 1.0f});
     }
+    if (on_machine_ && show_markers) { // Four corners round the machine a hook would go to
+        for (const gm_vehicle_t& v : dummies.held()) {
+            if (v.id != rush.aim_vehicle) continue;
+            const Vec3  mid{v.pos[0], v.pos[1], v.pos[2] + v.half[2]}, to = normalize(mid - body + Vec3{1e-3f, 0.0f, 0.0f});
+            const Vec3  side = normalize(Vec3{to.y, -to.x, 0.0f} + Vec3{1e-4f, 0.0f, 0.0f}), up = cross(side, to);
+            const float far = length(mid - body), w = 1.25f * v.round, t = 1.25f * v.half[2], thick = 0.03f + 0.0022f * far;
+            for (const float a : {-1.0f, 1.0f}) for (const float b : {-1.0f, 1.0f}) {
+                const Vec3 corner = mid + side * (a * w) + up * (b * t);
+                beams.push_back({corner, corner - side * (a * 0.45f * w), thick, {0.95f, 0.97f, 1.0f}, 1.0f});
+                beams.push_back({corner, corner - up * (b * 0.45f * t), thick, {0.95f, 0.97f, 1.0f}, 1.0f});
+            }
+        }
+    }
     for (int k = 0; k < 4 && show_markers; ++k) {
         if (!marks[k].on) continue;
-        const float size = (0.12f + 0.006f * length(marks[k].at - body)) * (k < 2 ? 1.0f : 0.7f); // About the same size on screen
+        const float size = (0.12f + 0.006f * length(marks[k].at - body)) * (k < 2 ? 1.0f : 0.7f) * (on_machine_ ? 1.5f : 1.0f); // About the same size on screen
         boxes.push_back({marks[k].at, {size, size, size}, 0.785f, k < 2 ? kGearHookColor[k] : Vec3{0.95f, 0.95f, 0.95f}, 1.0f});
     }
 }
@@ -577,12 +594,17 @@ void GearMode::step_marks(float dt) {
         want[2] = {to_vec(h[h[0].solo_valid ? 0 : 1].solo_point), true};
         want[3] = {to_vec(h[1].solo_point), h[0].solo_valid && h[1].solo_valid && length(to_vec(h[1].solo_point) - want[2].at) > 0.5f};
     }
-    if ((traffic.on || dummies.carts) && rush.aim_vehicle) { // A vehicle or a cart in the crosshair comes before any wall
+    const bool machine = dummies.on && dummies.machine_aim && rush.aim_vehicle;
+    if ((traffic.on || dummies.carts || machine) && rush.aim_vehicle) { // A vehicle or a machine in the crosshair comes before any wall
         const Vec3 spot{rush.aim_spot[0], rush.aim_spot[1], rush.aim_spot[2]};
+        const Vec3 to = spot - feet;
+        const Vec3 side = normalize(Vec3{to.y, -to.x, 0.0f} + Vec3{1e-3f, 0.0f, 0.0f}); // Left mark left, right mark right
         want[2] = want[3] = {};
-        for (int k = 0; k < 2; ++k) if (h[k].phase == MG_HOOK_READY) want[k] = {spot + Vec3{k ? 0.4f : -0.4f, 0.0f, 0.0f}, true};
+        for (int k = 0; k < 2; ++k) if (h[k].phase == MG_HOOK_READY) want[k] = {spot + (machine ? side : Vec3{1.0f, 0.0f, 0.0f}) * (k ? 0.4f : -0.4f), true};
     }
-    const float ease = params.hook_spread > 0.0f ? 1.0f - std::exp(-dt / 0.05f) : 1.0f;
+    const bool jumps = machine != on_machine_; // At once, so that it is seen
+    on_machine_ = machine;
+    const float ease = params.hook_spread > 0.0f && !jumps ? 1.0f - std::exp(-dt / 0.05f) : 1.0f;
     for (int k = 0; k < 4; ++k) {
         if (want[k].on && marks[k].on) want[k].at = marks[k].at + (want[k].at - marks[k].at) * ease; // Slides over to a new place
         marks[k] = want[k];

@@ -58,7 +58,24 @@ static inline gm_vehicle_t tc_hold(int i, const gc_cart_t* c) {
     v.yaw = c->yaw;
     v.half[0] = v.half[1] = 0.85f * tc_specs[i].size;
     v.half[2] = half;
+    v.round = tc_specs[i].size;
     memcpy(v.vel, c->vel, sizeof v.vel);
+    return v;
+}
+
+/* The same for a standing machine */
+static inline gm_vehicle_t tc_hold_still(int i) {
+    const pd_spot_t* d = &pd_spots[i];
+    gm_vehicle_t v;
+    memset(&v, 0, sizeof v);
+    v.id = i + 1;
+    v.hold = 1;
+    memcpy(v.pos, d->foot, sizeof v.pos);
+    v.pos[2] += d->height - PD_LONG * d->size;
+    v.yaw = d->yaw;
+    v.half[0] = v.half[1] = 0.85f * d->size;
+    v.half[2] = PD_LONG * d->size;
+    v.round = d->size;
     return v;
 }
 
@@ -66,13 +83,12 @@ static inline gm_vehicle_t tc_hold(int i, const gc_cart_t* c) {
  * As pd_lead_round, seen from the cart. Never adds speed, however the cart comes. A cart can turn into the player's way too
  * late to be led round: then a hard bump becomes a slide along the drum, with the speed they had.
  */
-static inline int tc_lead_round(int i, const gc_cart_t* c, const float body[3], float vel[3], float dt) {
-    const pd_spot_t s = tc_spot(i, c);
+static inline int tc_lead(const pd_spot_t* s, const float moves[3], const float body[3], float vel[3], float dt) {
     const float before = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
     float rel[3], came[3], had = 0.0f, has = 0.0f, bump = 0.0f, after = 0.0f;
     int k;
-    for (k = 0; k < 3; ++k) { rel[k] = came[k] = vel[k] - c->vel[k]; had += rel[k] * rel[k]; }
-    if (!pd_lead_round(&s, body, rel, dt)) return 0;
+    for (k = 0; k < 3; ++k) { rel[k] = came[k] = vel[k] - moves[k]; had += rel[k] * rel[k]; }
+    if (!pd_lead_round(s, body, rel, dt)) return 0;
     for (k = 0; k < 3; ++k) { has += rel[k] * rel[k]; bump += (rel[k] - came[k]) * (rel[k] - came[k]); }
     had = sqrtf(had);
     has = sqrtf(has);
@@ -87,10 +103,15 @@ static inline int tc_lead_round(int i, const gc_cart_t* c, const float body[3], 
         }
         for (k = 0; k < 3; ++k) rel[k] *= had / has;
     }
-    for (k = 0; k < 3; ++k) { vel[k] = rel[k] + c->vel[k]; after += vel[k] * vel[k]; }
+    for (k = 0; k < 3; ++k) { vel[k] = rel[k] + moves[k]; after += vel[k] * vel[k]; }
     after = sqrtf(after);
     if (after > before) for (k = 0; k < 3; ++k) vel[k] *= before / after;
     return 1;
+}
+
+static inline int tc_lead_round(int i, const gc_cart_t* c, const float body[3], float vel[3], float dt) {
+    const pd_spot_t s = tc_spot(i, c);
+    return tc_lead(&s, c->vel, body, vel, dt);
 }
 
 static inline void tc_restart(pd_run_t* r, gc_cart_t cart[TC_COUNT]) {

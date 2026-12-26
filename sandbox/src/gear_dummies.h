@@ -9,6 +9,7 @@
 #include "practice_dummies.h"
 #include "rope_fx.h"
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,8 @@ public:
     bool  hit_pause = true;              // A blink of slow motion on a good hit
     float best[2][MG_PRESET_COUNT] = {}; // s, by hand and with automatic hooks, for each preset. 0 = none yet
     float best_carts[2][MG_PRESET_COUNT] = {}; // The same for the carts
+    float best_aimed[2][2][MG_PRESET_COUNT] = {}; // Both once more, standing and carts, for rounds with machine aim
+    bool  machine_aim = false;           // Hooks like the machines (gm_params_t.seek_on). Set before each step
     Vec3  origin{};                      // Of the town
     gc_cart_t cart[TC_COUNT]{};
     pd_run_t   run{};
@@ -52,7 +55,9 @@ public:
     int   count() const { return carts ? int{TC_COUNT} : int{PD_COUNT}; }
     float health(int i) const { return run.target[i].health / (carts ? tc_specs[i].tough : 1.0f); } // 1 = fresh
     pd_spot_t spot(int i) const { return carts ? tc_spot(i, &cart[i]) : pd_spots[i]; }
-    gm_traffic_t holds();                             // What hooks go along with, in the world: the carts that stand
+    gm_traffic_t holds();                             // What hooks go along with, in the world: the carts that stand, and with machine aim the standing machines too
+    bool  aimed() const { return aimed_; }            // The best time is one with machine aim
+    std::span<const gm_vehicle_t> held() const { return {hold_, static_cast<size_t>(holds_)}; } // The last holds()
     float best_time() const;                          // For the hooks and preset of this round
     bool  began() const { return began_; }            // A slash, since the last animate()
     size_t sparks() const { return spark_.size(); }
@@ -67,8 +72,9 @@ private:
     struct Trail { Vec3 hand, tip; float age; };
     struct Ring  { Vec3 at, out; float age, size; };
     Machine machine_[PD_COUNT];
+    int  holds_ = 0;
     int  cart_news_[TC_COUNT] = {};      // gc_event_t bits since the last animate()
-    gm_vehicle_t hold_[TC_COUNT]{};
+    gm_vehicle_t hold_[PD_COUNT]{};
     std::vector<Spark>    spark_;
     std::vector<Trail>    trail_;
     std::vector<Ring>     ring_;
@@ -78,6 +84,8 @@ private:
     float pause_ = 0.0f, clock_ = 0.0f, swing_ = 9.0f;
     int   preset_ = -1;    // The one this round is flown with. -1: not begun, -2: changed on the way, no best time
     mg_params_t params_{};
+    bool  aimed_ = false; // Machine aim could help at some time in this round
+    const float (&records() const)[2][MG_PRESET_COUNT] { return aimed_ ? best_aimed[carts] : carts ? best_carts : best; }
     bool  auto_ = false, began_ = false, back_ = false;
 
     float rnd(float lo, float hi) { return lo + (hi - lo) * rng_.uniform(); }

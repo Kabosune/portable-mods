@@ -216,6 +216,8 @@ The bands and coloured rings on a cable are fixed to it. They run into the gear 
 
 **Moving carts:** press **Start the moving carts** in the same tab, start with `--mode gear-carts`, or open the page with `?mode=gear-carts`. Six training drums roll through the streets. One that sees you flares yellow, then turns its shield to you; when its light is green it rests, so fly behind it and slash. They never attack, hooks hold on them, and the best times are their own.
 
+**Machine aim:** with the crosshair on or close to a cart or a standing dummy, the hook marks jump to it and your hooks hold on it. Come from behind or beside it, reel in, and slash as the plate goes by. Turn it off under **Training machines** in the same tab. Best times with and without it are kept apart, and Classic does not have it.
+
 Let the last cable go at the best moment of a swing and two soft notes and a small flash tell you so. **Cue for a well-timed release** in the same tab turns it off.
 
 **Maneuver Gear Classic**, the original without these moves, is [archived](../mods/maneuver-gear-classic/README.md) and starts only with `--mode gear-classic` or `?mode=gear-classic`. It has its own settings and best times; settings saved before the split are its own, and **Copy my Classic settings** in the tab brings them over.

@@ -897,6 +897,110 @@ static rig_t* near_wall(mg_preset_id_t preset, float gap, float ahead, float alo
     return r;
 }
 
+/* ---- Machine aim ---- */
+
+/* A training machine `ahead` m to the north, level with the player who looks at it. Its plate is on the far side at yaw 0 + pi */
+static rig_t* seek_rig(mg_preset_id_t preset, float ahead, float yaw) {
+    rig_t* r = rig(preset, 0.0f, 0.0f, 40.0f);
+    gm_vehicle_t* v = &r->car[0];
+    v->id = 1;
+    v->hold = 1;
+    v->round = 1.6f;
+    v->half[0] = v->half[1] = 1.4f;
+    v->half[2] = 1.2f;
+    v->pos[1] = ahead;
+    v->pos[2] = 41.0f - v->half[2];
+    v->yaw = yaw;
+    r->traffic.count = 1;
+    return r;
+}
+
+static void test_seek(void) {
+    int f, k, way;
+    for (f = 0; f < 3; ++f) {
+        const float fps = k_fps[f];
+        rig_t* r;
+        for (k = 0; k < 2; ++k) for (way = -1; way <= 1; ++way) { /* On it, and a little to either side */
+            r = seek_rig(MG_PRESET_FLOW, 35.0f, 0.0f);
+            add_box(r, 0.0f, 55.0f, 60.0f, 40.0f, 5.0f, 60.0f);  /* Behind it */
+            add_box(r, 14.0f, 30.0f, 60.0f, 8.0f, 15.0f, 60.0f); /* Beside it */
+            r->in.cam_yaw_rad = 0.09f * (float)way;
+            tick(r, 1.0f / fps);
+            CHECK(r->ds.aim_vehicle == 1, "the marks are on it before a button is pressed");
+            r->in.hook_pressed[k] = r->in.hook_held[k] = 1;
+            tick(r, 1.0f / fps);
+            r->in.hook_pressed[k] = 0;
+            run(r, 0.6f, fps);
+            CHECK(r->ds.vehicle[k] == 1 && !r->ds.vehicle[!k] && r->s.hook[k].phase == MG_HOOK_ATTACHED && r->s.hook[!k].phase == MG_HOOK_READY, "%.0f fps, hook %d, %.2f rad beside: one press, that hook, and the machine before the walls", fps, k, r->in.cam_yaw_rad);
+            CHECK(hypotf(r->s.hook[k].anchor[0], r->s.hook[k].anchor[1] - 35.0f) < 1.7f, "it holds on the machine itself");
+        }
+        r = seek_rig(MG_PRESET_FLOW, 35.0f, 0.0f); /* Both */
+        for (k = 0; k < 2; ++k) r->in.hook_pressed[k] = r->in.hook_held[k] = 1;
+        tick(r, 1.0f / fps);
+        r->in.hook_pressed[0] = r->in.hook_pressed[1] = 0;
+        run(r, 0.6f, fps);
+        CHECK(r->ds.vehicle[0] == 1 && r->ds.vehicle[1] == 1 && !r->tows, "%.0f fps: both hooks go to it, and it does not tow", fps);
+
+        for (way = 0; way < 5; ++way) { /* Not for it */
+            static const char* why[] = {"a building before it", "a building in between", "looking elsewhere", "too far", "off, at a building beside it"};
+            r = seek_rig(MG_PRESET_FLOW, way == 3 ? 85.0f : 45.0f, 0.0f);
+            add_box(r, 0.0f, 115.0f, 60.0f, 80.0f, 5.0f, 60.0f);
+            if (way == 0) { add_box(r, -9.0f, 25.0f, 60.0f, 7.0f, 5.0f, 60.0f); r->in.cam_yaw_rad = 0.09f; }
+            if (way == 1) add_box(r, 0.0f, 25.0f, 60.0f, 6.0f, 5.0f, 60.0f);
+            if (way == 2) r->in.cam_yaw_rad = 0.25f;
+            if (way == 4) { r->d.seek_on = 0; r->d.tow_on = 0; r->in.cam_yaw_rad = 0.09f; }
+            r->in.hook_pressed[0] = r->in.hook_held[0] = 1;
+            tick(r, 1.0f / fps);
+            r->in.hook_pressed[0] = 0;
+            CHECK(!r->ds.aim_vehicle && !r->ds.vehicle[0], "%.0f fps: %s, so the hook is not for the machine", fps, why[way]);
+            run(r, 0.8f, fps);
+            CHECK(!r->ds.vehicle[0], "%s, and does not catch it on the way", why[way]);
+        }
+        { /* Driving across: the marks and the hook go along */
+            r = seek_rig(MG_PRESET_FLOW, 30.0f, 0.5f * 3.14159f);
+            r->car[0].vel[0] = 8.0f;
+            r->in.hook_pressed[0] = r->in.hook_held[0] = 1;
+            tick(r, 1.0f / fps);
+            r->in.hook_pressed[0] = 0;
+            run(r, 1.5f, fps);
+            CHECK(r->ds.vehicle[0] == 1 && r->car[0].pos[0] > 11.0f && hypotf(r->s.hook[0].anchor[0] - r->car[0].pos[0], r->s.hook[0].anchor[1] - r->car[0].pos[1]) < 2.0f && !r->ds.towed_by, "%.0f fps: the hook goes along with one that drives across", fps);
+        }
+    }
+    for (k = 0; k < MG_PRESET_COUNT; ++k) for (f = 0; f < 3; ++f) { /* No faster than the gear is anyway */
+        float top[2] = {0.0f, 0.0f}; /* Without and with. A dive is faster than the top speed either way */
+        int i, on;
+        for (on = 0; on < 2; ++on) {
+            rig_t* r = seek_rig((mg_preset_id_t)k, 50.0f, 1.2f);
+            r->d.seek_on = on;
+            r->s.vel[1] = 25.0f;
+            r->in.reel_held = 1;
+            r->in.hook_pressed[0] = r->in.hook_held[0] = 1;
+            for (i = 0; i < (int)(3.0f * k_fps[f]); ++i) {
+                tick(r, 1.0f / k_fps[f]);
+                r->in.hook_pressed[0] = 0;
+                top[on] = fmaxf(top[on], r->s.speed);
+            }
+        }
+        CHECK(top[1] <= top[0] + 1.5f, "%s, %.0f fps: reeling in at a machine is no faster than without the help (%.1f and %.1f m/s)", mg_preset_name((mg_preset_id_t)k), k_fps[f], top[1], top[0]);
+    }
+    { /* Away from machines nothing changes, whatever the setting says */
+        int on;
+        float end[2][3];
+        for (on = 0; on < 2; ++on) {
+            rig_t* r = rig(MG_PRESET_FLOW, 0.0f, -40.0f, 40.0f);
+            street(r);
+            r->d.seek_on = on;
+            r->s.vel[1] = 20.0f;
+            r->in.hook_pressed[0] = r->in.hook_held[0] = r->in.reel_held = 1;
+            tick(r, 1.0f / 60.0f);
+            r->in.hook_pressed[0] = 0;
+            run(r, 2.0f, 60.0f);
+            memcpy(end[on], r->s.pos, sizeof(end[on]));
+        }
+        CHECK(!memcmp(end[0], end[1], sizeof(end[0])), "with no machine near, the flight is the same to the last bit");
+    }
+}
+
 static void press(rig_t* r, float fps) { /* A tap of 0.08 s */
     r->in.jump_pressed = 1;
     r->jump_held = 1;
@@ -1160,6 +1264,7 @@ int main(void) {
     test_no_tow();
     test_carried();
     test_traffic();
+    test_seek();
     test_kick();
     test_no_kick();
     test_kick_hooked();

@@ -217,6 +217,10 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) {
             const float t = s.maneuver.dummies_best[i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
             if (t > 0.0f) oss << (i < MG_PRESET_COUNT ? "maneuver_dummies_best_" : "maneuver_dummies_best_auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << t << "\n";
+            for (int carts = 0; carts < 2; ++carts) {
+                const float a = s.maneuver.aimed_best[carts][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
+                if (a > 0.0f) oss << (carts ? "maneuver_carts_aimed_" : "maneuver_dummies_aimed_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << a << "\n";
+            }
             const float c = s.maneuver.carts_best[i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
             if (c > 0.0f) oss << (i < MG_PRESET_COUNT ? "maneuver_carts_best_" : "maneuver_carts_best_auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << c << "\n";
         }
@@ -622,6 +626,16 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
             for (int i = 0; i < MG_PRESET_COUNT; ++i) {
                 if (key.compare(with_auto ? 25 : 20, std::string::npos, mg_preset_name(static_cast<mg_preset_id_t>(i))) != 0) continue;
                 float& best = s.maneuver.carts_best[with_auto][i];
+                best = parse_float(val, best, 0.0f, 36000.0f);
+                parsed_keys++;
+            }
+        }
+        else if (key.rfind("maneuver_carts_aimed_", 0) == 0 || key.rfind("maneuver_dummies_aimed_", 0) == 0) {
+            const bool   carts = key[9] == 'c';
+            const size_t at = carts ? 21 : 23;
+            for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) {
+                if (key.substr(at) != std::string(i < MG_PRESET_COUNT ? "hand_" : "auto_") + mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT))) continue;
+                float& best = s.maneuver.aimed_best[carts][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
                 best = parse_float(val, best, 0.0f, 36000.0f);
                 parsed_keys++;
             }
