@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
 /*
- * double_grapple.h - The two hooks of maneuver-gear with a tap boost, a rush that carries speed
- * along the floor from jump to jump, and a cinematic camera.
+ * gear_moves.h - What Maneuver Gear does on top of the flight in maneuver_gear.h: a tap boost, a
+ * rush that carries speed along the floor from jump to jump, and a cinematic camera.
  *
- * A layer on top of maneuver_gear.h, which it runs and never changes: call dg_step instead of
- * mg_step, with the same settings, input and state. Same frame (Z-up meters), same rules: no
+ * Call gm_step instead of mg_step, with the same settings, input and state. The flight itself is
+ * not changed: Maneuver Gear Classic is mg_step alone. Same frame (Z-up meters), same rules: no
  * allocation, no globals, no OS. C11.
  *
  * The tap boost, the skid with its jump and the camera come from Web Swing (MIT, Copyright (c) 2026
- * Web Swing contributors). See ../LICENSE and ../README.md.
+ * Web Swing contributors). See ../LICENSE and the credits in ../README.md.
  */
 
-#ifndef DOUBLE_GRAPPLE_H
-#define DOUBLE_GRAPPLE_H
+#ifndef GEAR_MOVES_H
+#define GEAR_MOVES_H
 
 #include "maneuver_gear.h"
 
@@ -22,7 +22,7 @@ extern "C" {
 
 /* ---- Settings -------------------------------------------------------------------------- */
 
-typedef struct dg_params {
+typedef struct gm_params {
     /* Tap boost */
     int   tap_on;
     float tap_time;      /* s from firing a hook to letting go that still count as a tap */
@@ -42,40 +42,40 @@ typedef struct dg_params {
     float camera_move;   /* 0..1.5: how far it falls back, leans and rises */
     float camera_wide;   /* 0..1.5: how much the view widens with speed */
     float camera_kick;   /* 0..1.5: the pull back when a hook catches or lets go */
-} dg_params_t;
+} gm_params_t;
 
-typedef enum dg_group { DG_GROUP_TAP = 0, DG_GROUP_RUSH = 1, DG_GROUP_CAMERA = 2, DG_GROUP_COUNT = 3 } dg_group_t;
+typedef enum gm_group { GM_GROUP_TAP = 0, GM_GROUP_RUSH = 1, GM_GROUP_CAMERA = 2, GM_GROUP_COUNT = 3 } gm_group_t;
 
 /* One menu row, like mg_setting_t. */
-typedef struct dg_setting {
+typedef struct gm_setting {
     const char* key;
     const char* label;
     const char* unit;
     const char* help;
     int         toggle;  /* The field is an int, 0 or 1 */
-    dg_group_t  group;
-    size_t      offset;  /* Into dg_params_t */
+    gm_group_t  group;
+    size_t      offset;  /* Into gm_params_t */
     float       min_value, max_value;
-} dg_setting_t;
+} gm_setting_t;
 
-const dg_setting_t* dg_settings(int* out_count);
-float dg_setting_get(const dg_params_t* params, const dg_setting_t* setting);
-void  dg_setting_set(dg_params_t* params, const dg_setting_t* setting, float value); /* Clamps */
-void  dg_params_defaults(dg_params_t* out_params);
-void  dg_params_sanitize(dg_params_t* params); /* Clamps; non-finite values become the default */
+const gm_setting_t* gm_settings(int* out_count);
+float gm_setting_get(const gm_params_t* params, const gm_setting_t* setting);
+void  gm_setting_set(gm_params_t* params, const gm_setting_t* setting, float value); /* Clamps */
+void  gm_params_defaults(gm_params_t* out_params);
+void  gm_params_sanitize(gm_params_t* params); /* Clamps; non-finite values become the default */
 
 /* ---- Movement -------------------------------------------------------------------------- */
 
-typedef enum dg_event {
-    DG_EVENT_TAP_BOOST = 1 << 0,
-    DG_EVENT_SKID      = 1 << 1, /* A landing fast enough to skid */
-    DG_EVENT_RUSH_JUMP = 1 << 2, /* A jump that carried that speed on; chain counts them */
-    DG_EVENT_HOOK_OUT  = 1 << 3  /* A hook caught during a skid and lifted you off with your speed */
-} dg_event_t;
+typedef enum gm_event {
+    GM_EVENT_TAP_BOOST = 1 << 0,
+    GM_EVENT_SKID      = 1 << 1, /* A landing fast enough to skid */
+    GM_EVENT_RUSH_JUMP = 1 << 2, /* A jump that carried that speed on; chain counts them */
+    GM_EVENT_HOOK_OUT  = 1 << 3  /* A hook caught during a skid and lifted you off with your speed */
+} gm_event_t;
 
 /* Plain data without pointers. Lives beside mg_state_t. */
-typedef struct dg_state {
-    uint32_t events;     /* dg_event_t bits of this dg_step */
+typedef struct gm_state {
+    uint32_t events;     /* gm_event_t bits of this gm_step */
     int      chain;      /* Fast jumps in a row. 0 once a skid has run out or a hook has caught */
     float    tap_wait;   /* s until the next boost */
     float    skid_time;  /* s since the fast landing, while on the ground */
@@ -83,24 +83,24 @@ typedef struct dg_state {
     /* Internal */
     float jump_buffer, carry, hook_age[2];
     int   jump_mine, tapped[2];
-} dg_state_t;
+} gm_state_t;
 
-void dg_state_init(dg_state_t* state);
+void gm_state_init(gm_state_t* state);
 
 /*
  * Advance one frame: mg_step with the tap boost and the rush. Takes exactly what mg_step takes, and
  * with both turned off gives exactly what it gives.
  * jump_held: the jump button is down (rush_hold). gear_in and gear_out may alias.
  */
-void dg_step(const dg_params_t* params, const mg_params_t* gear_params, const mg_input_t* input, int jump_held,
-             dg_state_t* state, const mg_state_t* gear_in, mg_state_t* gear_out);
+void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg_input_t* input, int jump_held,
+             gm_state_t* state, const mg_state_t* gear_in, mg_state_t* gear_out);
 
 /* 0..1: how far the next tap boost has come. 1 = a tap gives one now */
-float dg_tap_ready(const dg_params_t* params, const mg_params_t* gear_params, const dg_state_t* state);
+float gm_tap_ready(const gm_params_t* params, const mg_params_t* gear_params, const gm_state_t* state);
 
 /* ---- Camera ---------------------------------------------------------------------------- */
 
-typedef struct dg_camera {
+typedef struct gm_camera {
     /* Output: add to the camera position along the view, and scale the vertical field of view */
     float back;          /* m, 0 or less: along the view direction */
     float side;          /* m to the right */
@@ -110,18 +110,18 @@ typedef struct dg_camera {
     /* Internal */
     float vel[3], blend, lean[3], kick, kick_size, kick_time, kick_long;
     int   hooked[2];
-} dg_camera_t;
+} gm_camera_t;
 
-void dg_camera_init(dg_camera_t* camera);
+void gm_camera_init(gm_camera_t* camera);
 
-/* Once per rendered frame, after dg_step. Reads the gear state only. `hook_events`: every hook event since the last call. */
-void dg_camera_step(const dg_params_t* params, const mg_params_t* gear_params, const mg_state_t* gear, uint32_t hook_events,
-                    float cam_yaw_rad, float dt_sec, dg_camera_t* camera);
+/* Once per rendered frame, after gm_step. Reads the gear state only. `hook_events`: every hook event since the last call. */
+void gm_camera_step(const gm_params_t* params, const mg_params_t* gear_params, const mg_state_t* gear, uint32_t hook_events,
+                    float cam_yaw_rad, float dt_sec, gm_camera_t* camera);
 
-#define DG_KICK_MAX 2.2f /* m: the most a kick pulls back at camera_kick 1, however many hooks catch and let go */
+#define GM_KICK_MAX 2.2f /* m: the most a kick pulls back at camera_kick 1, however many hooks catch and let go */
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* DOUBLE_GRAPPLE_H */
+#endif /* GEAR_MOVES_H */

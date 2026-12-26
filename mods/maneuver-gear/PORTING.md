@@ -2,10 +2,11 @@
 
 You are porting a standalone, toggleable two-cable movement mode into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) first.
 
-## 1. Two layers
+## 1. Three layers
 
-1. **Core** (`core/maneuver_gear.*`): pure C11. Compile it as is; do not edit it to match one game's axes or units.
-2. **[GAME] adapter** (you write this): converts units, axes and input, answers raycasts, moves the player and draws the cables. `sandbox/src/gear_mode.cpp` is a complete example.
+1. **Flight** (`core/maneuver_gear.*`): pure C11. Compile it as is; do not edit it to match one game's axes or units.
+2. **Moves** (`core/gear_moves.*`): the tap boost, rush and camera on top of it, also pure C11. Leave it out and call `mg_step` yourself to get Maneuver Gear Classic.
+3. **[GAME] adapter** (you write this): converts units, axes and input, answers raycasts, moves the player and draws the cables. `sandbox/src/gear_mode.cpp` is a complete example.
 
 ## 2. Axes and units
 
@@ -67,6 +68,27 @@ camera_yaw += state.camera_yaw_delta_rad;
 - **Cancel** with `in.safety_abort = 1` for one tick. It drops both cables and changes neither position nor velocity.
 - **Moving geometry:** hooks stay where they landed. Release them yourself when the thing they hold moves away.
 - **Rays:** each ready hook searches its side 15 times a second, so use a query against static geometry.
+
+### With the tap boost, rush and camera
+
+Sections 4 to 7 hold for both. Call `gm_step` in place of `mg_step`, with the same input:
+
+```c
+gm_params_t moves;  gm_params_defaults(&moves);
+gm_state_t  rush;   gm_state_init(&rush);
+gm_camera_t cine;   gm_camera_init(&cine);
+
+/* every tick */
+gm_step(&moves, &params, &in, jump_is_down, &rush, &state, &state);
+/* once per rendered frame */
+gm_camera_step(&moves, &params, &state, hook_events_since_last_frame, cam_yaw_rad, frame_dt, &cine);
+```
+
+- **Jump:** `in.jump_pressed` is the press, `jump_is_down` the held button. Pass both.
+- **Camera:** add `cine.back` along the view, `cine.side` to the right and `cine.up`, then multiply the vertical field of view by `cine.fov_scale`. Sweep the result against walls as you do your own camera.
+- **Events:** `rush.events` holds `GM_EVENT_*` bits. Do not trigger a second landing or jump sound of your own for them.
+- **Menu:** `gm_settings()` is a table like `mg_settings()`. `gm_tap_ready()` is 1 when a tap boosts.
+- **Reset** `rush` and `cine` wherever you reset `state`.
 
 ## 5. Drawing, sound and feedback
 

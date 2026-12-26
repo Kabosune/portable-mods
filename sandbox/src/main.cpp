@@ -110,7 +110,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--screenshot")    o.screenshot_path = next();
         else if (a == "--mode")          o.mode = next();
         else if (a == "--rope-bot")      { o.mode = "rope"; o.rope_bot = true; o.rope_preset = next(); }
-        else if (a == "--gear-bot")      { o.mode = "gear"; o.gear_bot = true; o.gear_preset = next(); }
+        else if (a == "--gear-bot")      { if (o.mode.rfind("gear", 0) != 0) o.mode = "gear"; o.gear_bot = true; o.gear_preset = next(); }
         else if (a == "--fpv-view")      o.fpv_view = next();
         else if (a == "--teleport")      o.teleport = next();
         else if (a == "--preset")        o.preset = next();
@@ -197,7 +197,6 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     if (name == "rope" || name == "rope-swing") return 8;
     if (name == "gear" || name == "maneuver-gear") return 9;
-    if (name == "double-grapple") return 10;
     return -1;
 }
 
@@ -1028,13 +1027,8 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
-                    if (key == SDLK_N) {
-                        app.play_gear(true); // Double Grapple
-                        sync_mouse_capture();
-                        continue;
-                    }
                     if (key == SDLK_M) {
-                        app.play_gear(false);
+                        app.toggle_gear_mode();
                         sync_mouse_capture();
                         continue;
                     }
@@ -1763,14 +1757,15 @@ int main(int argc, char** argv) {
         rs_preset_id_t id = app.rope.preset;
         if (rs_preset_from_name(cli.rope_preset.c_str(), &id)) app.rope.set_preset(id);
     }
-    if (cli.mode == "gear" || cli.mode == "gear-course" || cli.mode == "gear-dummies") {
-        app.open_gear(cli.mode == "gear-course");
+    if (cli.mode.rfind("gear", 0) == 0) { // gear, gear-course, gear-dummies, and the same with gear-classic
+        const bool classic = cli.mode.rfind("gear-classic", 0) == 0;
+        const std::string place = cli.mode.substr(classic ? 12 : 4);
+        app.open_gear(place == "-course", classic);
         app.gear.autopilot = cli.gear_bot;
         mg_preset_id_t id = app.gear.preset;
         if (mg_preset_from_name(cli.gear_preset.c_str(), &id)) app.gear.set_preset(id);
-        if (cli.mode == "gear-dummies") app.train_gear(true);
+        if (place == "-dummies") app.train_gear(true, classic);
     }
-    if (cli.mode == "double-grapple") app.play_gear(true);
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;
     if (cli.ascii_mode > 0) {

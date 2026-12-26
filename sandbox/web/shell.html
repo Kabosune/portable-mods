@@ -422,8 +422,8 @@
       </div>
 
       <div class="controls-summary" id="controls-summary">
-        <div id="desktop-controls-line"><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; M for Maneuver Gear &bull; N for Double Grapple &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
-        <div><b>Mobile:</b> Landscape &bull; Tap Pogo for platforming, or Menu &rarr; Play Rope Swing, Play Maneuver Gear or Play Double Grapple &bull; FPS Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
+        <div id="desktop-controls-line"><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; M for Maneuver Gear &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
+        <div><b>Mobile:</b> Landscape &bull; Tap Pogo for platforming, or Menu &rarr; Play Rope Swing or Play Maneuver Gear &bull; FPS Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
         <div><b>Controller:</b> D-pad Up for Pogo / FPS &bull; Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
         <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead, so a stick bound to the mouse turns the camera). Sticks the wrong way round? Tab &rarr; Sandbox &rarr; <b>Controller</b>: <b>Swap sticks</b>, and <b>Controller diagnostics</b> &rarr; Copy report shows exactly what the browser sends.</div>
         <div class="help" id="mouse-input-status"><b>Mouse:</b> Raw input: on</div>
@@ -517,8 +517,8 @@
         }
         if (desktopControlsLine) {
           desktopControlsLine.innerHTML = esdf
-            ? '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; M for Maneuver Gear &bull; N for Double Grapple &bull; <b>ESDF</b> + Space + Shift &bull; <b>Z</b> (Ctrl) / C Crouch &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen'
-            : '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; M for Maneuver Gear &bull; N for Double Grapple &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen';
+            ? '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; M for Maneuver Gear &bull; <b>ESDF</b> + Space + Shift &bull; <b>Z</b> (Ctrl) / C Crouch &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen'
+            : '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; M for Maneuver Gear &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen';
         }
         if (crouchHelpLine) {
           crouchHelpLine.innerHTML = esdf
@@ -1307,12 +1307,12 @@
       };
 
       let totalDeps = 0;
-      // ?mode=rope (or gear, gear-course, gear-dummies, double-grapple, pogo, tower, crown, prism) starts in that mode
+      // ?mode=rope (or gear, gear-course, gear-dummies, gear-classic, pogo, tower, crown, prism) starts in that mode
       const linkMode = (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase();
 
       window.Module = {
         canvas: canvas,
-        arguments: /^(rope|gear|gear-course|gear-dummies|double-grapple|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode] : [],
+        arguments: /^(rope|gear|gear-course|gear-dummies|gear-classic|gear-classic-course|gear-classic-dummies|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode] : [],
         print: function (text) { console.log(text); },
         printErr: function (text) {
           if (typeof text === 'string' && /^\[(sandbox|input)\]/.test(text) && !/error|fail|abort/i.test(text)) {

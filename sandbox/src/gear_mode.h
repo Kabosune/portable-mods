@@ -1,6 +1,6 @@
 #pragma once
 
-// Maneuver Gear mode: host adapter for mods/maneuver-gear, and for mods/double-grapple on top of it. Both sides use Z-up meters, so nothing is
+// Maneuver Gear mode: host adapter for mods/maneuver-gear, as Maneuver Gear and as Maneuver Gear Classic. Both sides use Z-up meters, so nothing is
 // converted. While active it is the only thing moving the player: quake-movement, grapple, traversal
 // and Rope Swing are not stepped.
 
@@ -38,7 +38,7 @@ struct GearFrameInput {
     bool  reel_held    = false;
     bool  gas_held     = false;
     bool  jump_pressed = false;
-    bool  jump_held    = false; // only used by Double Grapple
+    bool  jump_held    = false; // not used by Classic
     bool  crouch_held  = false;
     bool  looking      = false; // the player is turning the camera
     bool  slash        = false; // held; only used with the training dummies
@@ -76,11 +76,11 @@ public:
     int            timed        = 0;        // How many of them, since the mode began
     float          timed_age    = 9.0f;     // s since the last
 
-    bool           double_grapple = false; // Only while its mode is active. Swaps the settings above and below with its own
-    dg_params_t    dg_params = [] { dg_params_t p; dg_params_defaults(&p); return p; }();
-    dg_state_t     rush{};                 // Tap boost and rush
-    dg_camera_t    cine{};                 // Cinematic camera
-    uint32_t       rush_events  = 0;       // dg_event_t bits of the last frame
+    bool           classic = false;        // Maneuver Gear Classic: the flight alone, without the moves below. set_classic swaps the settings
+    gm_params_t    moves = [] { gm_params_t p; gm_params_defaults(&p); return p; }();
+    gm_state_t     rush{};                 // Tap boost and rush
+    gm_camera_t    cine{};                 // Cinematic camera
+    uint32_t       rush_events  = 0;       // gm_event_t bits of the last frame
     int            best_chain   = 0;       // Fast jumps in a row, since the mode began
 
     GearDummies    dummies;                // Training dummies in the town
@@ -113,10 +113,11 @@ public:
     GearMode() { set_preset(MG_PRESET_FLOW); ga_init(&anim, 0x6EA2u); }
 
     void set_preset(mg_preset_id_t p); // Custom keeps the current values
-    void set_double_grapple(bool on);
-    GearSetup setup(bool of_double_grapple) const; // The settings of either, whichever is in use
-    void      use_setup(bool of_double_grapple, const GearSetup& s);
-    bool cinematic() const { return double_grapple && dg_params.camera_on && !first_person; }
+    void set_classic(bool on);
+    GearSetup setup(bool of_classic) const; // The settings of either, whichever is in use
+    void      use_setup(bool of_classic, const GearSetup& s);
+    void      copy_from_classic();          // Its settings, not its records
+    bool cinematic() const { return !classic && moves.camera_on && !first_person; }
     void toggle_auto();
     void enter(PhysicsWorld& phys);
     void respawn(PhysicsWorld& phys); // To the start of the town or the course, and a new run

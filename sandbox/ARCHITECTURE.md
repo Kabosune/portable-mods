@@ -15,7 +15,7 @@ A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`q
    - `mods/aim-analytics/core/aim_analytics.c`
    - `mods/pogo-action/core/pogo_action.c`
    - `mods/rope-swing/core/rope_line.c`, `rope_swing.c`, `rope_motion.c` and `mods/rope-swing/anim/rope_anim.c`
-   - `mods/maneuver-gear/core/maneuver_gear.c` and `mods/maneuver-gear/anim/gear_anim.c`
+   - `mods/maneuver-gear/core/maneuver_gear.c`, `mods/maneuver-gear/core/gear_moves.c` and `mods/maneuver-gear/anim/gear_anim.c`
    - `mods/swing-poses/core/swing_poses.c`, `sp_clips_data.c` and `mods/swing-poses/courier/courier.c`
    - `mods/fpv-drone/vendor/libfpv` (CMake subdirectory target `libfpv::fpv`)
    All cores are compiled and linked directly from `../mods/`. No mod logic is copied into `sandbox/`.

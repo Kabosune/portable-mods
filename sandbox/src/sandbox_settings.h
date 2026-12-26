@@ -155,6 +155,7 @@ struct SandboxSettings {
     bool  rope_fx_line   = true;
     bool  rope_fx_dust   = true;
     bool  rope_fx_marker = true;
+    // gear_*: Maneuver Gear Classic. Files from when it was the only one hold its values, so they stay with it
     int   gear_preset     = 0;   // mods/maneuver-gear preset (mg_preset_id_t)
     mg_params_t gear_params = [] { mg_params_t p; mg_params_defaults(MG_PRESET_FLOW, &p); return p; }();
     bool  gear_markers    = true;
@@ -178,8 +179,8 @@ struct SandboxSettings {
     float gear_fx_camera  = 0.5f;
     float gear_fx_wind    = 0.5f;
     float gear_fx_volume  = 0.5f;
-    GearSetup   dg_setup;          // Double Grapple: its own values of everything above
-    dg_params_t dg_params = [] { dg_params_t p; dg_params_defaults(&p); return p; }(); // and its three features
+    GearSetup   maneuver;       // Maneuver Gear: its own values of all that, saved as maneuver_*
+    gm_params_t maneuver_moves = [] { gm_params_t p; gm_params_defaults(&p); return p; }(); // and of its tap boost, rush and camera
     int   physics_tick_hz = 120;
     int   fa_preset       = static_cast<int>(FA_PRESET_WEIGHTY);
     bool  fa_force_original_aim = true; // free-aim Force Original Aim (bypass free-aim; L1 toggles in play)

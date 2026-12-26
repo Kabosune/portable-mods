@@ -105,7 +105,7 @@ Capture headless/automated visual verification screenshots:
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
-- `--mode fps|fpv|pogo|tower|crown|prism|rope` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown, Prism or Rope Swing mode
+- `--mode fps|fpv|pogo|tower|crown|prism|rope|gear|gear-course|gear-dummies|gear-classic` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown, Prism, Rope Swing, Maneuver Gear (or its course or dummies) or Maneuver Gear Classic
 - `--rope-bot relaxed|lively|heavy|swift|rocket` — Start in Rope Swing with a scripted player using that preset
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
@@ -174,7 +174,11 @@ Check it with `ctest -R rope_mode_test` in the build directory.
 
 Fly on two hooks with [`mods/maneuver-gear`](../mods/maneuver-gear/README.md). Press `M`, or hold `L3` and press D-pad Down. You start on a roof above a practice town of its own; leaving puts you back where you were.
 
-`LMB` or `Q` is the left hook, `RMB` or `E` the right one (`LT`, `RT`), and `F` or the middle mouse button (`Y`) fires both. `Space` (`RB`) reels in, and jumps when no hook is out. `Shift` (`LB`) is gas, `Ctrl` or `C` (`B`) lets cable out, dives and slides, `V` switches first person, `R` restarts. The blue and orange marks show where each hook would land, always two different places; a white mark means there is only one, or with Nimble where a single hook goes. **Hook spread** sets how far apart they look. A cable holds until you let go; **Hooks let go by themselves** changes that. With the **Pulse** preset gas is one strong burst every three seconds: the strip under the gas bar fills up and lights when the next one is ready. With **Pendulum** only gas, reel and jumps make you faster: without them each swing gets a little lower. Presets, every setting, the animation style and the effects are in the **Maneuver Gear** tab and are saved.
+`LMB` or `Q` is the left hook, `RMB` or `E` the right one (`LT`, `RT`), and `F` or the middle mouse button (`Y`) fires both. `Space` (`RB`) reels in, and jumps when no hook is out. `Shift` (`LB`) is gas, `Ctrl` or `C` (`B`) lets cable out, dives and slides, `V` switches first person, `R` restarts.
+
+**Tap** a hook button instead of holding it and the hook throws you up; on touch, double tap. **Jump at each landing**, or hold jump, to keep your speed along the floor; without jumps you skid down to a run. The camera falls back, leans and widens with speed; **Cinematic camera** in the tab turns that off.
+
+The blue and orange marks show where each hook would land, always two different places; a white mark means there is only one, or with Nimble where a single hook goes. **Hook spread** sets how far apart they look. A cable holds until you let go; **Hooks let go by themselves** changes that. With the **Pulse** preset gas is one strong burst every three seconds: the strip under the gas bar fills up and lights when the next one is ready. With **Pendulum** only gas, reel and jumps make you faster: without them each swing gets a little lower. Presets, every setting, the animation style and the effects are in the **Maneuver Gear** tab and are saved.
 
 With the **ESDF** layout the hooks are `W` and `R`, `G` fires both, `B` switches automatic hooks, `T` restarts and `Z` is `Ctrl`; the other keys stay. The help line at the top always shows the keys of the active layout.
 
@@ -190,7 +194,9 @@ The bands and coloured rings on a cable are fixed to it. They run into the gear 
 
 Let the last cable go at the best moment of a swing and two soft notes and a small flash tell you so. **Cue for a well-timed release** in the same tab turns it off.
 
-`--gear-bot flow` flies by itself. Check it with `ctest -R gear_mode_test` in the build directory.
+**Maneuver Gear Classic**, the original without those three, is [archived](../mods/maneuver-gear-classic/README.md) and starts only with `--mode gear-classic` or `?mode=gear-classic`. It has its own settings and best times; settings saved before the split are its own, and **Copy my Classic settings** in the tab brings them over.
+
+`--gear-bot flow` flies by itself. Check both with `ctest -R gear` in the build directory.
 
 ## Pogo Action Mode (`P`)
 

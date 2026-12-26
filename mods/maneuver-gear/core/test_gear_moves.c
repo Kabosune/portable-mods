@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-/* test_double_grapple.c - Tests for double_grapple.c, in the test world of maneuver-gear. */
-#include "double_grapple.h"
+/* test_gear_moves.c - Tests for gear_moves.c, in the test world of flight.h. */
+#include "gear_moves.h"
 #include "flight.h"
 
 #include <stdio.h>
@@ -20,12 +20,12 @@ static int g_pass, g_fail;
 
 typedef struct rig {
     fl_world_t   w;
-    dg_params_t  d;
+    gm_params_t  d;
     mg_params_t  p;
-    dg_state_t   ds;
+    gm_state_t   ds;
     mg_state_t   s;
     mg_input_t   in;
-    dg_camera_t  cam;
+    gm_camera_t  cam;
     int          jump_held;
     int          boosts, jumps, skids, hook_outs, caught;
     uint32_t     hook_events; /* Of the last tick */
@@ -41,11 +41,11 @@ static void add_box(rig_t* r, float x, float y, float z, float hx, float hy, flo
 static rig_t* rig(mg_preset_id_t preset, float x, float y, float z) {
     static rig_t r;
     memset(&r, 0, sizeof(r));
-    dg_params_defaults(&r.d);
+    gm_params_defaults(&r.d);
     mg_params_defaults(preset, &r.p);
-    dg_state_init(&r.ds);
+    gm_state_init(&r.ds);
     mg_state_init(&r.s);
-    dg_camera_init(&r.cam);
+    gm_camera_init(&r.cam);
     r.s.pos[0] = x;
     r.s.pos[1] = y;
     r.s.pos[2] = z;
@@ -68,14 +68,14 @@ static void tick(rig_t* r, float dt) {
     memcpy(r->in.pos, r->s.pos, sizeof(r->in.pos));
     memcpy(r->in.vel, r->s.vel, sizeof(r->in.vel));
     r->in.dt_sec = dt;
-    dg_step(&r->d, &r->p, &r->in, r->jump_held, &r->ds, &r->s, &r->s);
+    gm_step(&r->d, &r->p, &r->in, r->jump_held, &r->ds, &r->s, &r->s);
     r->in.jump_pressed = 0;
     r->hook_events = r->s.hook[0].events | r->s.hook[1].events;
-    dg_camera_step(&r->d, &r->p, &r->s, r->hook_events, r->in.cam_yaw_rad, dt, &r->cam);
-    r->boosts += (r->ds.events & DG_EVENT_TAP_BOOST) != 0;
-    r->jumps += (r->ds.events & DG_EVENT_RUSH_JUMP) != 0;
-    r->skids += (r->ds.events & DG_EVENT_SKID) != 0;
-    r->hook_outs += (r->ds.events & DG_EVENT_HOOK_OUT) != 0;
+    gm_camera_step(&r->d, &r->p, &r->s, r->hook_events, r->in.cam_yaw_rad, dt, &r->cam);
+    r->boosts += (r->ds.events & GM_EVENT_TAP_BOOST) != 0;
+    r->jumps += (r->ds.events & GM_EVENT_RUSH_JUMP) != 0;
+    r->skids += (r->ds.events & GM_EVENT_SKID) != 0;
+    r->hook_outs += (r->ds.events & GM_EVENT_HOOK_OUT) != 0;
     r->caught += (r->hook_events & MG_HOOK_CAUGHT) != 0;
 }
 
@@ -90,23 +90,23 @@ static const float k_fps[3] = {30.0f, 60.0f, 144.0f};
 
 static void test_settings(void) {
     int n, i;
-    const dg_setting_t* all = dg_settings(&n);
-    dg_params_t p, usual;
-    CHECK(n * sizeof(float) == sizeof(dg_params_t), "every field has a menu row (%d)", n);
-    dg_params_defaults(&usual);
+    const gm_setting_t* all = gm_settings(&n);
+    gm_params_t p, usual;
+    CHECK(n * sizeof(float) == sizeof(gm_params_t), "every field has a menu row (%d)", n);
+    gm_params_defaults(&usual);
     for (i = 0; i < n; ++i) {
-        const float v = dg_setting_get(&usual, &all[i]);
+        const float v = gm_setting_get(&usual, &all[i]);
         CHECK(v >= all[i].min_value && v <= all[i].max_value, "%s = %g in range", all[i].key, v);
     }
     memset(&p, 0xFF, sizeof(p));
-    dg_params_sanitize(&p);
+    gm_params_sanitize(&p);
     for (i = 0; i < n; ++i) {
-        const float v = dg_setting_get(&p, &all[i]);
+        const float v = gm_setting_get(&p, &all[i]);
         CHECK(v >= all[i].min_value && v <= all[i].max_value, "%s repaired", all[i].key);
     }
     p = usual;
     p.tap_lift = 1e9f;
-    dg_params_sanitize(&p);
+    gm_params_sanitize(&p);
     CHECK(p.tap_lift == 30.0f && p.rush_jump == usual.rush_jump, "one wrong value is clamped, the rest stays");
 }
 
@@ -270,7 +270,7 @@ static void test_hooks_do_not_wait(void) {
     run(r, 0.1f, 60);
     r->in.hook_held[0] = 0;
     run(r, 0.2f, 60);
-    CHECK(r->boosts == 1 && dg_tap_ready(&r->d, &r->p, &r->ds) < 0.3f, "just boosted (%.2f)", dg_tap_ready(&r->d, &r->p, &r->ds));
+    CHECK(r->boosts == 1 && gm_tap_ready(&r->d, &r->p, &r->ds) < 0.3f, "just boosted (%.2f)", gm_tap_ready(&r->d, &r->p, &r->ds));
     r->caught = 0;
     for (i = 0; i < 2; ++i) {
         r->in.hook_held[i] = 1;
@@ -280,7 +280,7 @@ static void test_hooks_do_not_wait(void) {
     }
     CHECK(r->caught == 2, "both hooks catch right after a boost (%d)", r->caught);
     run(r, 1.0f, 60);
-    CHECK(dg_tap_ready(&r->d, &r->p, &r->ds) == 1.0f, "and the next boost is ready after the wait");
+    CHECK(gm_tap_ready(&r->d, &r->p, &r->ds) == 1.0f, "and the next boost is ready after the wait");
 }
 
 /* On a touch screen a tap leaves the hook out, and the next one lets go: a double tap is the boost */
@@ -468,20 +468,20 @@ static void test_reel_is_no_jump(void) {
 
 static void test_camera(void) {
     rig_t* r = rig(MG_PRESET_FLOW, 0, -1000, 0.0f);
-    dg_camera_t still;
+    gm_camera_t still;
     run(r, 2.0f, 60);
     CHECK(fabsf(r->cam.back) + fabsf(r->cam.side) + fabsf(r->cam.up) < 0.01f && r->cam.fov_scale < 1.01f, "on foot the camera is the usual one");
     r->s.phase = MG_AIR;
     r->s.vel[1] = 40.0f;
-    dg_camera_init(&still);
-    { int i; for (i = 0; i < 240; ++i) dg_camera_step(&r->d, &r->p, &r->s, 0, 0.0f, 1.0f / 60.0f, &still); }
+    gm_camera_init(&still);
+    { int i; for (i = 0; i < 240; ++i) gm_camera_step(&r->d, &r->p, &r->s, 0, 0.0f, 1.0f / 60.0f, &still); }
     CHECK(still.fov_scale > 1.3f && still.fov_scale < 1.5f && still.back < -0.2f && fabsf(still.side) < 0.01f, "fast ahead: wide and further back (%.2f, %.2f m)", still.fov_scale, still.back);
     r->s.vel[0] = 30.0f;
-    { int i; for (i = 0; i < 240; ++i) dg_camera_step(&r->d, &r->p, &r->s, 0, 0.0f, 1.0f / 60.0f, &still); }
+    { int i; for (i = 0; i < 240; ++i) gm_camera_step(&r->d, &r->p, &r->s, 0, 0.0f, 1.0f / 60.0f, &still); }
     CHECK(still.side < -0.6f, "flying to the right it leans to the left (%.2f m)", still.side);
     r->s.vel[0] = 0.0f;
     r->s.vel[2] = -40.0f;
-    { int i; for (i = 0; i < 240; ++i) dg_camera_step(&r->d, &r->p, &r->s, 0, 0.0f, 1.0f / 60.0f, &still); }
+    { int i; for (i = 0; i < 240; ++i) gm_camera_step(&r->d, &r->p, &r->s, 0, 0.0f, 1.0f / 60.0f, &still); }
     CHECK(still.up > 0.5f, "in a dive it rises to look down (%.2f m)", still.up);
 }
 
@@ -491,32 +491,32 @@ static void test_kicks_do_not_stack(void) {
     float single = 0.0f;
     int k, i;
     for (k = -1; k < 7; ++k) {
-        dg_params_t d;
+        gm_params_t d;
         mg_params_t p;
         mg_state_t s;
-        dg_camera_t c;
+        gm_camera_t c;
         float deepest = 0.0f, quickest = 0.0f, was = 0.0f, low = 9.0f;
-        dg_params_defaults(&d);
+        gm_params_defaults(&d);
         mg_params_defaults(MG_PRESET_FLOW, &p);
         mg_state_init(&s);
-        dg_camera_init(&c);
+        gm_camera_init(&c);
         d.camera_move = 0.0f; /* Kicks only */
         s.phase = MG_CABLE;
         s.hook[0].phase = MG_HOOK_ATTACHED;
         s.vel[1] = 30.0f;
-        for (i = 0; i < 60; ++i) dg_camera_step(&d, &p, &s, 0, 0.0f, 1.0f / 60.0f, &c);
+        for (i = 0; i < 60; ++i) gm_camera_step(&d, &p, &s, 0, 0.0f, 1.0f / 60.0f, &c);
         for (i = 0; i < 600; ++i) {
             uint32_t e = 0;
             if (k < 0) e = i == 0 ? MG_HOOK_RELEASED : 0;
             else if (i % gaps[k] == 0) e = (i / gaps[k]) & 1 ? MG_HOOK_RELEASED : MG_HOOK_CAUGHT;
-            dg_camera_step(&d, &p, &s, e, 0.0f, 1.0f / 60.0f, &c);
+            gm_camera_step(&d, &p, &s, e, 0.0f, 1.0f / 60.0f, &c);
             deepest = fmaxf(deepest, -c.back);
             quickest = fmaxf(quickest, fabsf(c.back - was) * 60.0f);
             if (i > 120) low = fminf(low, -c.back);
             was = c.back;
         }
         if (k < 0) single = quickest;
-        CHECK(deepest <= DG_KICK_MAX + 0.001f && deepest > 1.7f, "gap %d: no deeper than one kick (%.2f m)", k < 0 ? 0 : gaps[k], deepest);
+        CHECK(deepest <= GM_KICK_MAX + 0.001f && deepest > 1.7f, "gap %d: no deeper than one kick (%.2f m)", k < 0 ? 0 : gaps[k], deepest);
         CHECK(quickest <= 1.6f * single + 0.01f, "gap %d: no quicker (%.1f m/s, one alone %.1f)", k < 0 ? 0 : gaps[k], quickest, single);
         if (k >= 0 && gaps[k] < 30) CHECK(low > 1.5f, "gap %d: it stays out instead of pumping (%.2f to %.2f m)", gaps[k], low, deepest);
     }
@@ -560,6 +560,6 @@ int main(void) {
     test_camera();
     test_kicks_do_not_stack();
     test_bad_input();
-    printf("double_grapple: %d passed, %d failed\n", g_pass, g_fail);
+    printf("gear_moves: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

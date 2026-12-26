@@ -81,8 +81,8 @@ void GearMode::set_preset(mg_preset_id_t p) {
     if (preset != MG_PRESET_CUSTOM) mg_params_defaults(preset, &params);
 }
 
-GearSetup GearMode::setup(bool of_double_grapple) const {
-    if (of_double_grapple != double_grapple) return parked_;
+GearSetup GearMode::setup(bool of_classic) const {
+    if (of_classic != classic) return parked_;
     GearSetup s;
     s.preset          = static_cast<int>(preset);
     s.params          = params;
@@ -105,11 +105,14 @@ GearSetup GearMode::setup(bool of_double_grapple) const {
     s.camera_strength = fx.camera_strength;
     s.wind_lines      = fx.wind_lines;
     s.style           = static_cast<int>(style);
+    s.hit_pause       = dummies.hit_pause;
+    std::copy(course_best, course_best + 2, s.course_best);
+    std::copy(&dummies.best[0][0], &dummies.best[0][0] + 2 * MG_PRESET_COUNT, &s.dummies_best[0][0]);
     return s;
 }
 
-void GearMode::use_setup(bool of_double_grapple, const GearSetup& s) {
-    if (of_double_grapple != double_grapple) {
+void GearMode::use_setup(bool of_classic, const GearSetup& s) {
+    if (of_classic != classic) {
         parked_ = s;
         return;
     }
@@ -134,14 +137,27 @@ void GearMode::use_setup(bool of_double_grapple, const GearSetup& s) {
     fx.camera_strength = s.camera_strength;
     fx.wind_lines      = s.wind_lines;
     style              = static_cast<ga_style_t>(std::clamp(s.style, 0, 2));
+    dummies.hit_pause  = s.hit_pause;
+    std::copy(s.course_best, s.course_best + 2, course_best);
+    std::copy(&s.dummies_best[0][0], &s.dummies_best[0][0] + 2 * MG_PRESET_COUNT, &dummies.best[0][0]);
 }
 
-void GearMode::set_double_grapple(bool on) {
-    if (on == double_grapple) return;
-    const GearSetup mine = setup(double_grapple), other = parked_;
-    double_grapple = on;
+void GearMode::set_classic(bool on) {
+    if (on == classic) return;
+    const GearSetup mine = setup(classic), other = parked_;
+    classic = on;
     use_setup(on, other);
     parked_ = mine;
+}
+
+void GearMode::copy_from_classic() {
+    GearSetup s = setup(true);
+    const GearSetup own = setup(false);
+    s.course       = own.course;
+    s.first_person = own.first_person;
+    std::copy(own.course_best, own.course_best + 2, s.course_best);
+    std::copy(&own.dummies_best[0][0], &own.dummies_best[0][0] + 2 * MG_PRESET_COUNT, &s.dummies_best[0][0]);
+    use_setup(false, s);
 }
 
 void GearMode::toggle_auto() {
@@ -184,8 +200,8 @@ void GearMode::put_at(PhysicsWorld& phys, Vec3 where) {
     phys.teleport_player(where);
     const CharacterMoveResult c = phys.query_character_state();
     mg_state_init(&state);
-    dg_state_init(&rush);
-    dg_camera_init(&cine);
+    gm_state_init(&rush);
+    gm_camera_init(&cine);
     rush_events = 0;
     feet     = c.feet_pos;
     on_floor = c.on_ground;
@@ -327,8 +343,8 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         } else {
             in.wall_speed = 0.0f;
         }
-        if (double_grapple) {
-            dg_step(&dg_params, &p, &in, use.jump_held, &rush, &state, &state);
+        if (!classic) {
+            gm_step(&moves, &p, &in, use.jump_held, &rush, &state, &state);
             rush_events |= rush.events;
             best_chain = std::max(best_chain, rush.chain);
         } else {
@@ -399,7 +415,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     note_timer     = std::max(0.0f, note_timer - dt);
     top_speed_seen = std::max(top_speed_seen, state.speed);
     view_speed_   += (state.speed - view_speed_) * (1.0f - std::exp(-3.0f * dt));
-    dg_camera_step(&dg_params, &p, &state, hook_events[0] | hook_events[1], cam_yaw_rad, dt, &cine);
+    gm_camera_step(&moves, &p, &state, hook_events[0] | hook_events[1], cam_yaw_rad, dt, &cine);
     trail_         = trail_ + (to_vec(state.vel) * -0.022f - trail_) * (1.0f - std::exp(-7.0f * dt));
 
     // Camera arm: how much of it is free
@@ -421,7 +437,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     // The body and the effects read a copy with the events of the whole frame; nothing here goes back into the movement
     mg_state_t seen = state;
     seen.events = events;
-    if (rush_events & DG_EVENT_TAP_BOOST) seen.events |= MG_EVENT_JUMPED; // Looks and sounds like a jump
+    if (rush_events & GM_EVENT_TAP_BOOST) seen.events |= MG_EVENT_JUMPED; // Looks and sounds like a jump
     for (int k = 0; k < 2; ++k) seen.hook[k].events = hook_events[k];
     if (style != GA_STYLE_OFF) {
         if (dummies.began()) ga_slash(&anim);
