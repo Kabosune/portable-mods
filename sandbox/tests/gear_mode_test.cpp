@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -423,6 +424,91 @@ void test_tow(SandboxApp& app) {
     if (app.gear.active) app.toggle_gear_mode();
 }
 
+// Flown at a tower beside the avenue, with every kind of button, slowly and fast: jump kicks off it without a touch
+void test_kick(SandboxApp& app) {
+    enum Way { Keys, Pad, Touch };
+    const char* names[] = {"Space", "A", "touch"};
+    app.toggle_gear_mode();
+    app.gear.moves.tow_on = 0;
+    app.toggle_gear_mode();
+    // The nearest face east of the middle of the avenue
+    const auto wall = app.physics.raycast_world(kGearTown + Vec3{0.0f, 20.0f, 30.0f}, Vec3{1.0f, 0.0f, 0.0f}, 80.0f);
+    CHECK(wall.hit, "a wall beside the avenue, %.1f m away", wall.distance);
+    for (const Way way : {Keys, Pad, Touch}) for (const float fps : {30.0f, 60.0f, 144.0f}) for (const float speed : {4.0f, 25.0f}) for (const bool hooked : {false, true}) {
+        app.touch_controls_enabled = way == Touch;
+        if (way == Touch) app.touch.set_viewport(844, 390);
+        app.toggle_gear_mode();
+        const float gap = speed > 10.0f ? 5.0f : 2.5f;
+        place(app, kGearTown + Vec3{wall.distance - gap, 20.0f, 30.0f}, 0.0f, 0.0f);
+        app.cam_yaw_rad = -0.5f * kPi; // Looks at it
+        InputFrame none{}, in{};
+        Seen seen;
+        int kicks = 0;
+        const auto go = [&](const InputFrame& f, int n) {
+            for (int i = 0; i < n; ++i) {
+                frames(app, f, 1, &seen, 1.0f / fps);
+                kicks += (app.gear.events & MG_EVENT_WALL_KICK) != 0;
+            }
+        };
+        if (hooked) { // Hooked to it first, then the same flight
+            none.ads_held = in.ads_held = way != Touch;
+            place(app, kGearTown + Vec3{wall.distance - 12.0f, 10.0f, 30.0f}, 0.0f, 0.0f);
+            app.cam_yaw_rad = -0.8f;
+            go({}, 2);
+            float x = 0, y = 0;
+            if (way == Touch) {
+                app.touch.slot_screen_center(TouchControlSlot::HookRight, x, y);
+                app.touch.on_finger_down(1, x, y);
+                go(none, 2);
+                app.touch.on_finger_up(1);
+            }
+            go(none, static_cast<int>(0.35f * fps));
+            CHECK(app.gear.state.hook[1].phase == MG_HOOK_ATTACHED, "hooked to it");
+            app.gear.feet = kGearTown + Vec3{wall.distance - gap, 20.0f, 30.0f}; // Back again, with the hook still in the wall
+            app.physics.teleport_player(app.gear.feet);
+            app.cam_yaw_rad = -0.5f * kPi;
+            kicks = 0;
+        }
+        app.gear.state.vel[0] = speed;
+        app.gear.state.vel[1] = 12.0f;
+        app.gear.state.vel[2] = 0.0f;
+        for (int i = 0; i < static_cast<int>(1.5f * fps) && !app.gear.kick_ready(); ++i) go(none, 1);
+        const bool ready = app.gear.kick_ready();
+        const float along = app.gear.state.vel[1], off = wall.distance + kGearTown.x - app.gear.feet.x;
+        bool lit = true;
+        if (way == Touch) {
+            go(none, 1);
+            lit = false;
+            tc_draw_list_t list{};
+            app.touch.build_draw_list(&list);
+            for (int i = 0; i < list.count; ++i) lit = lit || (list.items[i].action == TC_ACTION_JUMP && !std::strcmp(list.items[i].label, "Kick"));
+            float x = 0, y = 0;
+            app.touch.slot_screen_center(TouchControlSlot::GearJump, x, y);
+            app.touch.on_finger_down(2, x, y);
+            go(in, std::max(1, static_cast<int>(0.08f * fps)));
+            app.touch.on_finger_up(2);
+        } else {
+            in.jump_pressed = in.jump_held = true;
+            if (way == Pad) in.gp_south = true;
+            go(in, 1);
+            in.jump_pressed = false;
+            go(in, static_cast<int>(0.06f * fps));
+            in.jump_held = in.gp_south = false;
+        }
+        go(in, 2);
+        CHECK(ready && lit && kicks == 1 && app.gear.state.vel[0] < -7.0f && app.gear.state.vel[1] > along - 2.0f && app.gear.state.hook[1].phase != MG_HOOK_ATTACHED,
+              "%s, %.0f fps, %.0f m/s%s: kicks off from %.1f m (ready %d, lit %d, %d kicks, %.1f m/s away, along %.1f -> %.1f)", names[way], fps, speed, hooked ? ", hooked" : "", off, ready, lit, kicks,
+              -app.gear.state.vel[0], along, app.gear.state.vel[1]);
+        app.toggle_gear_mode();
+        app.touch.on_finger_up(1);
+        app.touch.on_finger_up(2);
+    }
+    app.touch_controls_enabled = false;
+    app.toggle_gear_mode();
+    app.gear.moves.tow_on = 1;
+    app.toggle_gear_mode();
+}
+
 void test_camera(SandboxApp& app) {
     app.toggle_gear_mode();
     frames(app, {}, 60);
@@ -555,6 +641,7 @@ int main() {
     test_edge(app);
     test_tricks(app);
     test_tow(app);
+    test_kick(app);
     test_camera(app);
     test_settings(app);
     test_flying(app);

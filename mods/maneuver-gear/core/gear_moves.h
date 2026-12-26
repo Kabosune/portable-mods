@@ -2,7 +2,7 @@
 /*
  * gear_moves.h - What Maneuver Gear does on top of the flight in maneuver_gear.h: a tap boost, a
  * rush that carries speed along the floor from jump to jump, a launch over the edge of a wall,
- * a tow behind vehicles, and a cinematic camera.
+ * a tow behind vehicles, a wall kick that needs no touch, and a cinematic camera.
  *
  * Call gm_step instead of mg_step, with the same settings, input and state. The flight itself is
  * not changed: Maneuver Gear Classic is mg_step alone. Same frame (Z-up meters), same rules: no
@@ -48,6 +48,10 @@ typedef struct gm_params {
     int   tow_on;
     float tow_length;    /* m of cable behind a vehicle, once it is reeled in */
 
+    /* Wall kick */
+    int   kick_on;       /* 0 = the gear's own: only while you touch the wall, and with no hook out */
+    float kick_reach;    /* m from the body to a wall that can be kicked. Up to 1.5 m more at high speed */
+
     /* Camera */
     int   camera_on;
     float camera_move;   /* 0..1.5: how far it falls back, leans and rises */
@@ -55,7 +59,7 @@ typedef struct gm_params {
     float camera_kick;   /* 0..1.5: the pull back when a hook catches or lets go */
 } gm_params_t;
 
-typedef enum gm_group { GM_GROUP_TAP = 0, GM_GROUP_RUSH = 1, GM_GROUP_CAMERA = 2, GM_GROUP_RELEASE = 3, GM_GROUP_TOW = 4, GM_GROUP_COUNT = 5 } gm_group_t;
+typedef enum gm_group { GM_GROUP_TAP = 0, GM_GROUP_RUSH = 1, GM_GROUP_CAMERA = 2, GM_GROUP_RELEASE = 3, GM_GROUP_TOW = 4, GM_GROUP_KICK = 5, GM_GROUP_COUNT = 6 } gm_group_t;
 
 /* One menu row, like mg_setting_t. */
 typedef struct gm_setting {
@@ -112,7 +116,12 @@ typedef struct gm_state {
     int      aim_vehicle; /* id of the one a hook would catch right now, 0 = none, */
     float    aim_spot[3]; /* and where */
 
+    int      kick_ready; /* 1 = a press of jump now kicks off a wall. With a hook out: a short press, a long one reels */
+    float    kick_normal[3]; /* Of that wall */
+
     /* Internal */
+    float kick_level, kick_look, kick_seen, kick_left, kick_age, kick_last[2], kick_came[2]; /* The wall's place along its normal; s: to the next look, since it was in reach, a press still counts, since a press with a hook out; the last wall kicked; the speed at that press */
+    int   kick_tap, kick_count;
     float tow_length, blocked, local[2][3], aim_local[3];
     float jump_buffer, carry, hook_age[2];
     int   jump_mine, tapped[2];
@@ -123,7 +132,7 @@ typedef struct gm_state {
 void gm_state_init(gm_state_t* state);
 
 /*
- * Advance one frame: mg_step with the tap boost, the rush, the edge launch and the tow. Takes
+ * Advance one frame: mg_step with the tap boost, the rush, the edge launch, the tow and the wall kick. Takes
  * exactly what mg_step takes, and with all of them turned off gives exactly what it gives.
  * jump_held: the jump button is down (rush_hold). traffic: what drives around, or NULL. gear_in and gear_out may alias.
  */

@@ -3364,7 +3364,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     touch.set_pogo_mode(pogo.active, fpv.is_ready(),pogo.tower.active && pogo.tower.hard);
     touch.set_parkour_mode(parkour.active, parkour.has_result());
     touch.set_rope_mode(swinging());
-    touch.set_gear_mode(gear.active, gear.state.hook[0].wants != 0, gear.state.hook[1].wants != 0, gear.auto_hooks, gear.dummies.on);
+    touch.set_gear_mode(gear.active, gear.state.hook[0].wants != 0, gear.state.hook[1].wants != 0, gear.auto_hooks, gear.dummies.on, gear.kick_ready());
     touch.set_fpv_mode(fpv_mode);
     touch.set_layout_edit_mode(touch_editor.active);
     touch.set_ui_open(ui_open || adv_report_open || adv_trends_open || duel_summary_open);

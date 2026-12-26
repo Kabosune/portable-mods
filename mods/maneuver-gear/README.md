@@ -7,12 +7,13 @@ Two hooks on cables, one from each hip, a winch and a bottle of gas. Fly between
 - **Rush:** land fast and you skid. Jump in time and you keep all of it, as often as you like.
 - **Edge launch:** let go in front of a wall and you fly over its top.
 - **Release tricks:** letting go shows a trick that fits the place in the arc.
+- **Easy wall kick:** jump close to a wall and you kick off it, without having to touch it.
 - **Towing:** hook a moving vehicle and skid along behind it.
 - **Cinematic camera:** it falls back with speed, leans into turns and widens the view.
 - **Clear aim:** a mark per side shows where that hook would land.
 - **Pure C11:** no engine or OS code. You supply raycasts, input, delta time and player state; you get movement and events back.
 
-The original, without the tap boost, rush, edge launch, towing and camera, is kept as [Maneuver Gear Classic](../maneuver-gear-classic/README.md).
+The original, without the tap boost, rush, edge launch, easy wall kick, towing and camera, is kept as [Maneuver Gear Classic](../maneuver-gear-classic/README.md).
 
 ## Try it
 
@@ -26,9 +27,10 @@ Run the [sandbox](../../sandbox/README.md) and press `M`, or start it with `--mo
 | **Tap boost** | Tap a hook button | Tap a hook button | Double tap a hook button |
 | **Rush:** keep speed on the floor | `Space` at each landing, or hold it | `A`, the same | Jump, the same |
 | **Edge launch** | Let go of a hook in front of a wall | The same | Tap the hook to let go |
+| **Wall kick** | `Space` near a wall; tap it with a hook out | `A`, the same | Jump, when it says Kick |
 | **Tow** | Hook a vehicle in the crosshair; `Space` to leave | The same; `A` | The same; Jump |
 | Reel in | `Space` | `RB` or `A` | By itself |
-| Jump, wall kick (no hook out) | `Space` | `A` | Jump |
+| Jump | `Space` | `A` | Jump |
 | Gas | `Shift` | `LB` or `X` | Gas |
 | Let cable out, dive, slide | `Ctrl` or `C` | `B` | — |
 | Automatic hooks on / off | `G` | D-pad Right | Auto |
@@ -70,6 +72,19 @@ Let go of your last hook with a wall in front of you and its top within reach (1
 - **Pull the stick back** while letting go to drop instead. Taps and automatic hooks do not launch.
 - A hook, gas or a dive on the way up ends it. On a narrow ledge under a higher wall you arrive slowly.
 
+## Wall kick
+
+Press jump close to a wall and you kick away from it and up, with your speed along it kept. Two yellow arrows show when it works and which way you will go. On a touch screen the Jump button lights up and says Kick.
+
+- **No touch needed:** 1.5 m from the wall is close enough, and up to 3 m at high speed. **Kick distance** sets how forgiving it is.
+- **Early or late is fine:** a press up to 0.3 s before the wall is near still counts, and so does one 0.15 s after.
+- **With a hook out,** tap jump. That lets the hook go and kicks. Holding it longer than about 0.2 s reels, as always.
+- **At an edge,** letting go of a hook goes over the top and jump kicks off the wall, also on the way up. In the last 2 m below the edge jump is for the landing on the roof.
+- **Just above the floor** jump stays a rush jump, also beside a wall.
+- A second kick off the same wall gives half the height, and more give none, until you touch the ground, hook something or kick off a wall on the other side.
+
+The flight still bends along walls by itself. How hard you kick is **Wall kick** among the flight settings.
+
 ## Release tricks
 
 Let go of your last cable and the character does a trick: a dive forward early in the arc, a roll or a long leap at the bottom, a flip on the way up, and the big somersaults at the end or over an edge. With little time in the air it is a quick one.
@@ -86,7 +101,7 @@ Put the crosshair on a vehicle, or just beside it, and fire a hook. Both marks j
 - If the vehicle disappears, the hook lets go and you keep your speed. If it passes behind a building, the cable holds for about a third of a second.
 - Hitting a wall hard ends it. Automatic hooks leave vehicles alone.
 
-Cars and vans drive round the town at 20 m/s. They are solid: one shoves you aside, running into one costs speed, and landing on a roof makes you hop. There are none on the course, with the training dummies or in Classic. Turning **Towing** off removes them.
+Cars and vans drive round the town at 20 m/s. They are solid: one shoves you aside, running into one costs speed, and landing on a roof makes you hop. There are none on the course, with the training dummies or in Classic. Turning **Hook vehicles** off removes them.
 
 ## Cinematic camera
 
@@ -112,7 +127,9 @@ On by default. It only watches the flight and never changes it. A catch or relea
 | Edge height | 2–25 m | 12 |
 | Edge speed | 5–40 m/s | 18 |
 | Release tricks | on / off | on |
-| Towing | on / off | on |
+| Easy wall kick | on / off | on |
+| Kick distance | 0–4 m | 1.5 |
+| Hook vehicles | on / off | on |
 | Tow length | 5–20 m | 7.5 |
 | Cinematic camera | on / off | on |
 | Camera movement | 0–1.5 | 1 |
@@ -129,7 +146,7 @@ The town, the [obstacle course](../maneuver-gear-classic/README.md#obstacle-cour
 
 | File | What it is |
 | :--- | :--- |
-| `core/gear_moves.h/.c` | Tap boost, rush, edge launch, tow and camera, as a layer over the flight |
+| `core/gear_moves.h/.c` | Tap boost, rush, edge launch, wall kick, tow and camera, as a layer over the flight |
 | `core/maneuver_gear.h/.c` | The flight: hooks, cables, winch, gas, ground, settings, presets, events. Classic is this alone |
 | `core/test_gear_moves.c`, `core/test_maneuver_gear.c` | Tests of each |
 | `core/practice_town.h`, `core/practice_traffic.h`, `core/practice_course.h`, `training/` | The practice places and their rules |

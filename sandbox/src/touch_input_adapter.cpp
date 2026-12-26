@@ -301,8 +301,8 @@ void TouchInputAdapter::build_gear_layout(tc_layout_t& l) const {
     const float pill_r = std::max(0.032f, need_r) * k, pill_low = std::max(0.052f, pill_r) + pill_r + 0.01f;
     if (!portrait) jump_r = std::max(need_r, std::min(jump_r, 0.5f * ((hook_y - hook_r * k - gap) - pill_low) / k));
     const float jump_x = W - in_r - edge - jump_r * k, jump_y = hook_y - (hook_r + jump_r) * k - gap;
-    if (gear_auto_) add_circle(l, TC_ACTION_JUMP, hook_x / W, hook_y / H, hook_r, "Jump"); // The hook buttons are gone
-    else            add_circle(l, TC_ACTION_JUMP, jump_x / W, jump_y / H, jump_r, "Jump");
+    if (gear_auto_) add_circle(l, TC_ACTION_JUMP, hook_x / W, hook_y / H, hook_r, gear_kick_ ? "Kick" : "Jump"); // The hook buttons are gone
+    else            add_circle(l, TC_ACTION_JUMP, jump_x / W, jump_y / H, jump_r, gear_kick_ ? "Kick" : "Jump");
 
     tc_stick_cfg_t& s = l.sticks[0];
     tc_stick_cfg_defaults(&s);
@@ -685,12 +685,13 @@ void TouchInputAdapter::set_rope_mode(bool active) {
     }
 }
 
-void TouchInputAdapter::set_gear_mode(bool active, bool left_on, bool right_on, bool automatic, bool training) {
+void TouchInputAdapter::set_gear_mode(bool active, bool left_on, bool right_on, bool automatic, bool training, bool kick) {
     const bool changed = gear_mode_ != active || (active && gear_slash_ != training);
     if (automatic) left_on = right_on = false; // No buttons to label
-    if (!changed && hook_on_[0] == left_on && hook_on_[1] == right_on && gear_auto_ == automatic) return;
+    if (!changed && hook_on_[0] == left_on && hook_on_[1] == right_on && gear_auto_ == automatic && gear_kick_ == kick) return;
     gear_auto_  = automatic;
     gear_slash_ = training;
+    gear_kick_  = kick;
     gear_mode_  = active;
     hook_on_[0] = left_on;
     hook_on_[1] = right_on;

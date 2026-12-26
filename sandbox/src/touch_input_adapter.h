@@ -198,7 +198,7 @@ public:
     void set_parkour_mode(bool active, bool result); // No weapons: Fire is the grapple; two big buttons on the result
     void set_fpv_mode(bool fpv_mode);
     void set_rope_mode(bool active);            // Rope Swing layout; a change releases every finger
-    void set_gear_mode(bool active, bool left_on, bool right_on, bool automatic = false, bool training = false); // Maneuver Gear layout; on: that hook is out; training: a slash button
+    void set_gear_mode(bool active, bool left_on, bool right_on, bool automatic = false, bool training = false, bool kick = false); // Maneuver Gear layout; on: that hook is out; training: a slash button; kick: Jump would kick off a wall now
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
     void set_overlay_open(bool overlay_open);   // libfpv overlay open -> Menu/Close pill only
     void set_layout_edit_mode(bool edit_mode);  // Interactive Touch Layout Editor mode
@@ -326,6 +326,7 @@ private:
     bool hook_on_[2] = {false, false};
     bool gear_auto_ = false;
     bool gear_slash_ = false;
+    bool gear_kick_ = false;
     bool fpv_available_ = false;
     bool fpv_mode_               = false;
     bool ui_open_                = false;

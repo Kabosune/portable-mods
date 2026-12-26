@@ -1134,6 +1134,7 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
         if (moves.tap_on && !app.gear.auto_hooks) more = app.gear.params.hook_mode == MG_HOOKS_HOLD ? "Tap a hook: boost up" : "Tap a hook twice quickly: boost up";
         if (moves.rush_on) more += (more.empty() ? "" : gap) + (moves.rush_hold ? "Land fast and tap or hold jump: keep your speed" : "Land fast and jump again: keep your speed");
         if (moves.edge_on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Let go at a wall: over its top";
+        if (moves.kick_on) more += (more.empty() ? "" : gap) + "Jump near a wall: kick off it";
         if (app.gear.traffic.on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Hook a vehicle: towed, jump to leave";
         if (!more.empty()) {
             t.keys = more + gap + t.keys;
@@ -1232,6 +1233,7 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         if (!gear.classic && gear.top_speed_seen < 60.0f && gear.best_chain < 3) {
             if (gear.moves.tap_on && !gear.auto_hooks) add_help(gear.touch_easy ? "Double-tap a hook for a boost up." : "Tap a hook for a boost up.", plain);
             if (gear.moves.rush_on) add_help("Land fast and tap Jump: you keep your speed.", plain);
+            if (gear.moves.kick_on) add_help("When Jump says Kick, tap it to kick off the wall.", plain);
             if (gear.traffic.on && !gear.auto_hooks) add_help("Hook a car to be towed. Tap Jump to leave.", plain);
         }
     } else if (app.hud_expanded) {
@@ -1269,6 +1271,19 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         }
     }
     dl->AddCircleFilled(ImVec2(cx, cy), 1.8f * s, IM_COL32(255, 255, 255, 190));
+
+    if (gear.kick_ready()) { // A wall to kick off: two arrows the way it goes, on a ring around the crosshair (up is ahead), and the word
+        const float turn = std::atan2(-gear.rush.kick_normal[0], gear.rush.kick_normal[1]) - app.cam_yaw_rad, a = -turn - 0.5f * sb::kPi;
+        const ImVec2 d(std::cos(a), std::sin(a));
+        const ImU32 col = IM_COL32(255, 226, 92, 255), dark = IM_COL32(0, 0, 0, 190);
+        for (const bool shade : {true, false}) for (int i = 0; i < 2; ++i) {
+            const float r = (34.0f + 9.0f * static_cast<float>(i)) * s, b = r - 7.0f * s, wide = 10.0f * s;
+            const ImVec2 p[3] = {{cx + d.x * b - d.y * wide, cy + d.y * b + d.x * wide}, {cx + d.x * r, cy + d.y * r}, {cx + d.x * b + d.y * wide, cy + d.y * b - d.x * wide}};
+            dl->AddPolyline(p, 3, shade ? dark : col, 0, (shade ? 6.0f : 3.5f) * s);
+        }
+        const bool out = st.hook[0].phase != MG_HOOK_READY || st.hook[1].phase != MG_HOOK_READY;
+        centered(out && !gear.auto_hooks ? "TAP JUMP: KICK" : "JUMP: KICK", cy + 56.0f * s, col);
+    }
 
     // Gas above speed
     const float w = std::min(260.0f * s, static_cast<float>(win_w) * 0.4f);
@@ -2148,7 +2163,8 @@ static void draw_touch_overlay(const SandboxApp& app) {
             dl->AddCircleFilled(c, r * 0.25f, touch_col(255, 255, 255, 0.35f * a), 16);
             break;
         case TC_DRAW_BUTTON: {
-            const bool armed  = it.armed != 0;
+            const bool kick   = it.action == TC_ACTION_JUMP && app.gear.kick_ready(); // A wall to kick off: lit like an armed button
+            const bool armed  = it.armed != 0 || kick;
             const bool accent = it.action == TC_ACTION_FIRE || it.action == TC_ACTION_ARM || it.action == TC_ACTION_MENU;
             const bool weapon_btn = it.action == TC_ACTION_WEAPON_NEXT || it.action == TC_ACTION_WEAPON_PREV;
             const bool hud_on_btn = it.action == TC_ACTION_HUD_TOGGLE && app.hud_expanded;
@@ -4743,7 +4759,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             std::snprintf(auto_label, sizeof(auto_label), "Automatic hooks (%s, D-pad Right)###gear_auto", key_short_label(gk.auto_hooks));
             ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, %s or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.", key_short_label(gk.both));
             if (!classic) {
-                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid. Let go in front of a wall to fly over its top. Hook a vehicle to be towed behind it.",
+                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid. Let go in front of a wall to fly over its top. Press jump close to a wall to kick off it; with a hook out tap it, because holding it reels. Hook a vehicle to be towed behind it.",
                                    gear.touch_easy ? " (on a touch screen: tap it twice)" : "");
                 ImGui::SeparatorText("Tap boost##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_TAP);
@@ -4751,6 +4767,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 draw_gear_moves(gear.moves, GM_GROUP_RUSH);
                 ImGui::SeparatorText("Letting go##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_RELEASE);
+                ImGui::SeparatorText("Kicking off walls##moves");
+                draw_gear_moves(gear.moves, GM_GROUP_KICK);
                 ImGui::SeparatorText("Vehicles##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_TOW);
                 ImGui::SeparatorText("Camera##moves");
