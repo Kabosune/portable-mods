@@ -105,6 +105,13 @@ static void qm_pilot_leave_wall(qm_state_t* st) {
     st->last_wall_z = st->pos[2];
 }
 
+/* The run is about to end without a jump: remember what a wall jump right now would start from. */
+static void qm_pilot_start_coyote(const qm_params_t* p, qm_state_t* st) {
+    st->wall_coyote_timer = p->wall_coyote_sec;
+    st->wall_coyote_vz = st->vel[2];
+    st->wall_coyote_weak = st->wall_weak;
+}
+
 /* Letting go (timeout, steering away, crouch): nudged off, and the next run has no lift until a jump. */
 static void qm_pilot_fall_off(const qm_params_t* p, qm_state_t* st) {
     qm_pilot_leave_wall(st);
@@ -183,7 +190,17 @@ static int qm_pilot_try_attach(const qm_params_t* p, const qm_input_t* in,
 static void qm_pilot_wall_jump(const qm_params_t* p, const qm_pilot_wish_t* w, qm_state_t* st) {
     const float nx = st->wall_normal[0], ny = st->wall_normal[1];
     int weak = st->wall_weak;
-    qm_pilot_leave_wall(st);
+    if (st->wall_running) {
+        qm_pilot_leave_wall(st);
+    } else {
+        /* Late jump: undo the letting-go shove and the drop since, so it matches one made on the wall. */
+        float vn = qm_pilot_clamp(st->vel[0] * nx + st->vel[1] * ny, 0.0f, p->wall_jump_out);
+        st->vel[0] -= vn * nx;
+        st->vel[1] -= vn * ny;
+        st->vel[2] = fmaxf(st->vel[2], st->wall_coyote_vz);
+        weak = st->wall_coyote_weak;
+    }
+    st->wall_coyote_timer = 0.0f;
 
     float kick_x = w->dir[0] * w->scale * p->wall_jump_input;
     float kick_y = w->dir[1] * w->scale * p->wall_jump_input;
@@ -241,12 +258,13 @@ static void qm_pilot_wall_move(const qm_params_t* p, const qm_input_t* in,
     const float reach = p->wall_run_probe_dist + 0.05f;
     const float ox = st->wall_normal[0], oy = st->wall_normal[1];
     int high = qm_pilot_probe(in, st->pos, QM_PILOT_PROBE_HALF_SPAN, -ox, -oy, reach, n, &dist);
-    if (in->leave_wall ||
-        (!high && !qm_pilot_probe(in, st->pos, -QM_PILOT_PROBE_HALF_SPAN, -ox, -oy, reach, n, &dist))) {
-        qm_pilot_leave_wall(st); /* ran off the end: keep everything, no shove */
+    if (in->leave_wall) {
+        qm_pilot_leave_wall(st);
         return;
     }
-    if (n[0] * ox + n[1] * oy < p->wall_run_turn_dot) {
+    if ((!high && !qm_pilot_probe(in, st->pos, -QM_PILOT_PROBE_HALF_SPAN, -ox, -oy, reach, n, &dist)) ||
+        n[0] * ox + n[1] * oy < p->wall_run_turn_dot) {
+        qm_pilot_start_coyote(p, st); /* ran off the end or a sharp corner: keep everything, no shove */
         qm_pilot_leave_wall(st);
         return;
     }
@@ -256,6 +274,7 @@ static void qm_pilot_wall_move(const qm_params_t* p, const qm_input_t* in,
     st->wall_away_timer = wn > p->wall_run_away_dot ? st->wall_away_timer + dt : 0.0f;
     if (in->crouch_held || st->wall_run_sec > p->wall_run_time_limit ||
         st->wall_away_timer > p->wall_run_away_sec) {
+        qm_pilot_start_coyote(p, st);
         qm_pilot_fall_off(p, st);
         return;
     }

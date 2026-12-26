@@ -1,4 +1,5 @@
 /* test_parkour_gen.c - the generator's promises, and a bot that has to play what it builds. */
+#include "parkour_movement.h"
 #include "parkour_bot.h"
 
 #include <stdio.h>
@@ -30,7 +31,7 @@ static int near_to(float a, float b) { return fabsf(a - b) <= 1e-4f * fmaxf(1.0f
 static void test_limits_match_presets(void) {
     qm_params_t q;
     gr_params_t g;
-    qm_preset_defaults(QM_PRESET_TITANFALL2, &q);
+    pkg_movement_params(&q);
     gr_params_defaults(GR_PRESET_TITANFALL2, &g);
     const PkgMoveLimits m = pkg_titanfall2_limits();
     const PkgGrappleLimits h = pkg_titanfall2_grapple();
@@ -387,7 +388,7 @@ static void try_without_hook(void* ctx, const PkgPiece* from, const PkgPiece* to
 
 static Group play(int type, int d, uint64_t first, int seeds, float goal, float timing, float aim_deg, int only_jump) {
     qm_params_t prm;
-    qm_preset_defaults(QM_PRESET_TITANFALL2, &prm);
+    pkg_movement_params(&prm);
     Group g = { 0, seeds, 0.0f };
     for (uint64_t s = first; s < first + (uint64_t)seeds; ++s) {
         const PkgConfig cfg = config(s, d, type, 0);
@@ -507,7 +508,7 @@ static void try_every_way(void* ctx, const PkgPiece* from, const PkgPiece* to, c
 
 static void test_grapple_forgives(void) {
     qm_params_t prm;
-    qm_preset_defaults(QM_PRESET_TITANFALL2, &prm);
+    pkg_movement_params(&prm);
     const BotError none = { 0, 0 };
     printf("  ordinary attempts at a grapple gap that land:");
     for (int d = 0; d < PKG_DIFFICULTY_COUNT; ++d) {
@@ -549,7 +550,7 @@ static void test_tiers_climb_grapple(void) { g_style = PKG_STYLE_CLIMB; tiers_di
 
 static void test_play_with_rebase_and_finish(void) {
     qm_params_t prm;
-    qm_preset_defaults(QM_PRESET_TITANFALL2, &prm);
+    pkg_movement_params(&prm);
     const BotError none = { 0, 0 };
     PkgConfig cfg = config(77, PKG_MEDIUM, PKG_COURSE_GRAPPLE, 0);
     pkg_init(&g_a, &cfg);

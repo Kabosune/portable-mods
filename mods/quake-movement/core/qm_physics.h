@@ -122,6 +122,7 @@ typedef struct qm_params {
     float slide_brake_decel;       /* Slowdown when pulling back or letting go of crouch (m/s^2) */
     float slide_keep_per_sec;      /* Fraction of speed kept per second (0 or 1 = no loss) */
     float slide_release_speed;     /* Letting go of crouch keeps braking in the slide above this speed */
+    int   slide_no_cooldown;       /* 1 = every fresh slide may boost: new crouch press or real landing (host option) */
     int   slide_cooldown_on_start; /* 1 = every full slide restarts the boost cooldown, boosted or not */
     float slide_jump_speed;        /* Vertical launch out of a slide (0 = jump_speed) */
     float slide_jump_min_speed;    /* Slide jumps within 15% below this are raised to it */
@@ -155,6 +156,7 @@ typedef struct qm_params {
     float wall_jump_up;            /* Vertical launch (m/s) */
     float wall_jump_input;         /* Extra speed toward input; the source of chain speed (m/s) */
     float wall_jump_repel_sec;     /* No re-attach to the same wall for this long */
+    float wall_coyote_sec;         /* A jump this soon after a run ends is still a wall jump (0 = off) */
 
     /* Camera lean, reported through qm_state_t.view_roll_deg */
     float wall_run_tilt_deg;
@@ -261,6 +263,9 @@ typedef struct qm_state {
     float wall_normal[2];     /* Outward, valid while wall_running */
     float wall_away_timer;
     float wall_repel_timer;
+    float wall_coyote_timer;  /* Wall jump still available; hosts zero it when a grapple or mantle takes over */
+    float wall_coyote_vz;     /* Vertical speed when that run ended */
+    int   wall_coyote_weak;   /* ...and whether it had no lift */
     int   has_last_wall;
     float last_wall_normal[2];
     float last_wall_z;
@@ -269,6 +274,7 @@ typedef struct qm_state {
     float duck_sec;
     float slide_sec;
     float slide_boost_given;
+    int   slide_spent;        /* This crouch press already started a slide */
     float view_roll_deg;      /* Camera lean for the host, + = clockwise */
     float slide_roll_deg;     /* The part of view_roll_deg that comes from sliding */
     float slide_lean[2];      /* Eased, world space: across the slide direction, length 0..1 */
