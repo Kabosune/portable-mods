@@ -144,6 +144,8 @@ It takes the damage off `targets[i].health` and never touches the movement. Pass
 
 `training/gear_cart` is a target that rolls along a path and turns its shield. Each step: `gc_step()` with the middle of the player and whether the cart can see it, fill the target from its place, `gs_step()`, then `gc_hit()` for each hit. Play the events it returns: `GC_EVENT_SIGN` has to be seen and heard, or the turn feels unfair. `practice_carts.h` shows all of it. To let hooks hold on one, put it into the traffic list with `hold = 1`: then it never tows.
 
+`score/gear_flow` is the optional flow score, just as separate. Call `gf_reset(&flow)` once, then `gf_step(&params, &flow, &state, &moves_state, hits, dt)` after every `gm_step()`, before anything clears its events; `hits` is the number of blows on a weak spot in that step, 0 without a blade. Show `gf_combo()`, `score`, `left` of `GF_TIME` and `gf_move_name(flow.move)`. Set `flow.best` to the saved best before each step and store it when `GF_EVENT_END` comes. Keep one for each preset, and others for automatic hooks. `gf_cut()` after a teleport that goes on with the run, `gf_reset()` for a new one or other flight settings.
+
 `training/gear_release` is just as separate. Call `gt_step(&gt, &params, &judge, &state, automatic, dt)` after every `mg_step()`; it returns 1 when the last cable was let go at the best moment. Play a sound and nothing more. `gt_reset()` after a teleport.
 
 ## 6. Menu and settings

@@ -608,6 +608,118 @@ void test_settings(SandboxApp& app) {
     forget();
 }
 
+// ---- Flow score ----
+
+void start_clock(SandboxApp& app);
+int  slash_cart(SandboxApp& app, int i, float speed, float side, float fps);
+
+void test_flow(SandboxApp& app) {
+    app.touch_controls_enabled = false;
+    app.toggle_gear_mode();
+    CHECK(app.gear.flow_on && app.gear.flow_shown(), "the flow score is on in free flight");
+    frames(app, {}, 120);
+    CHECK(app.gear.flow.score == 0, "standing on the roof brings nothing");
+    InputFrame hook;
+    hook.fire_held = true;
+    int points[3] = {}, i = 0;
+    for (const float fps : {30.0f, 60.0f, 144.0f}) { // A hook, let go, and a tap boost
+        const float dt = 1.0f / fps;
+        const auto wait = [&](const InputFrame& in, float seconds) { frames(app, in, static_cast<int>(seconds * fps + 0.5f), nullptr, dt); };
+        place(app, kGearSpawn + Vec3{0.0f, 40.0f, 5.0f}, 20.0f, -5.0f);
+        wait({}, 0.2f);
+        wait(hook, 1.0f);
+        CHECK(app.gear.flow.move == GF_HOOK && app.gear.flow.score > 0 && gf_combo(&app.gear.flow) == 1, "%.0f fps: a hook begins a run", fps);
+        wait({}, 0.2f);
+        CHECK(app.gear.flow.move == GF_RELEASE || app.gear.flow.move == GF_EDGE, "%.0f fps: letting go counts (%s)", fps, gf_move_name(app.gear.flow.move));
+        wait(hook, 0.1f);
+        wait({}, 0.6f);
+        CHECK(app.gear.flow.move == GF_TAP, "%.0f fps: then a tap boost", fps);
+        points[i++] = app.gear.flow.score;
+    }
+    CHECK(std::abs(points[0] - points[1]) < points[1] / 12 && std::abs(points[2] - points[1]) < points[1] / 12, "about the same points at 30, 60 and 144 fps (%d, %d, %d)", points[0], points[1], points[2]);
+    CHECK(app.gear.flow_best[0][0][MG_PRESET_FLOW] == std::max({points[0], points[1], points[2]}) && app.gear.flow_best[0][1][MG_PRESET_FLOW] == 0, "the best is kept, by hand");
+
+    app.gear.flow_save = false;
+    const int was = app.gear.flow.score;
+    app.gear.feet = kGearTown + Vec3{0.0f, 0.0f, -30.0f}; // Off the edge of the town
+    app.physics.teleport_player(app.gear.feet);
+    frames(app, {}, 2);
+    CHECK(app.gear.flow.score == was && length(app.gear.feet - kGearSpawn) < 1.0f, "a fall out of the town does not end the run");
+    frames(app, {}, 60 * 12);
+    CHECK(app.gear.flow.score == 0 && app.gear.flow.last_score == was, "standing there does");
+
+    app.gear.auto_hooks = true; // Automatic hooks have a best of their own
+    const int by_hand = app.gear.flow_best[0][0][MG_PRESET_FLOW];
+    place(app, kGearSpawn + Vec3{0.0f, 40.0f, 5.0f}, 20.0f, 0.0f);
+    InputFrame ahead;
+    ahead.move_forward = 1.0f;
+    frames(app, ahead, 60 * 8);
+    CHECK(app.gear.flow_best[0][1][MG_PRESET_FLOW] > 0 && app.gear.flow_best[0][0][MG_PRESET_FLOW] == by_hand, "automatic hooks fill their own best (%d)", app.gear.flow_best[0][1][MG_PRESET_FLOW]);
+    app.gear.auto_hooks = false;
+
+    Vec3 end[2]; // On and off, the same flight
+    for (const bool on : {true, false}) {
+        app.gear.flow_on = on;
+        place(app, kGearSpawn + Vec3{0.0f, 40.0f, 5.0f}, 20.0f, -5.0f);
+        frames(app, {}, 10);
+        frames(app, hook, 60);
+        frames(app, {}, 30);
+        end[on] = app.gear.feet;
+        CHECK((app.gear.flow.score > 0) == on, on ? "it counts when it is on" : "and not when it is off");
+    }
+    CHECK(length(end[0] - end[1]) == 0.0f, "and never changes the flight");
+    app.gear.flow_on = true;
+
+    app.open_gear(true);
+    CHECK(!app.gear.flow_shown(), "no flow score on the course");
+    app.open_gear(false, true);
+    CHECK(!app.gear.flow_shown(), "nor in Classic");
+    app.train_gear(true, false, true);
+    CHECK(app.gear.flow_shown(), "but with the carts");
+    start_clock(app);
+    slash_cart(app, 0, 40.0f, 1.0f, 60.0f);
+    CHECK(app.gear.flow.move == GF_SLASH && app.gear.flow.score > 0 && app.gear.flow_best[1][0][MG_PRESET_FLOW] == app.gear.flow.score, "where a hit on a plate counts, for a best of its own");
+    app.open_gear(false);
+
+    app.gear.flow_best[0][0][MG_PRESET_FLOW] = 12345678; // Saved exactly
+    app.gear.flow_best[0][1][MG_PRESET_STORM] = 222;
+    app.gear.flow_best[1][0][MG_PRESET_NIMBLE] = 333;
+    app.gear.flow_best[1][1][MG_PRESET_PENDULUM] = 444;
+    app.gear.flow_on = false;
+    app.settings_path = "gear_flow_test_settings.ini";
+    CHECK(app.save_settings(), "it saves");
+    app.gear.use_setup(false, GearSetup{});
+    CHECK(app.gear.flow_on && app.gear.flow_best[0][0][MG_PRESET_FLOW] == 0, "a fresh start has it on and no best");
+    CHECK(app.load_settings(false) && !app.gear.flow_on && app.gear.flow_best[0][0][MG_PRESET_FLOW] == 12345678 && app.gear.flow_best[0][1][MG_PRESET_STORM] == 222 &&
+              app.gear.flow_best[1][0][MG_PRESET_NIMBLE] == 333 && app.gear.flow_best[1][1][MG_PRESET_PENDULUM] == 444, "the bests and the switch come back");
+    app.gear.copy_from_classic();
+    CHECK(!app.gear.flow_on && app.gear.flow_best[0][0][MG_PRESET_FLOW] == 12345678, "and copying Classic's settings leaves them alone");
+    std::remove(app.settings_path.c_str());
+    app.gear.use_setup(false, GearSetup{});
+    app.toggle_gear_mode();
+}
+
+// It must find room on every screen, clear of the crosshair, the notes and the touch buttons
+void test_flow_place(SandboxApp& app) {
+    struct Screen { int w, h; bool touch; };
+    for (const Screen sc : {Screen{844, 390, true}, Screen{640, 360, true}, Screen{568, 320, true}, Screen{390, 844, true}, Screen{360, 640, true}, Screen{1180, 820, true}, Screen{2400, 1080, true}, Screen{1920, 1080, false}, Screen{1280, 720, false}, Screen{800, 450, false}}) {
+        for (const bool training : {false, true}) for (const bool automatic : {false, true}) for (const float line : {13.0f, sc.w > 1000 ? 22.0f : 15.0f}) {
+            app.touch_controls_enabled = sc.touch;
+            app.touch.set_viewport(sc.w, sc.h);
+            app.touch.set_gear_mode(true, false, false, automatic, training);
+            const float w = static_cast<float>(sc.w), h = static_cast<float>(sc.h), s = line / 13.0f, em = 0.54f * line, cx = 0.5f * w;
+            const float top = sc.touch ? app.touch.top_pills_bottom_y() + 6.0f : 14.0f, half = 0.5f * em * (training ? 60.0f : 42.0f);
+            const HudBox lines{cx - half, top, cx + half, top + (training ? 2.0f * line + 4.0f : line)};
+            const HudBox narrow = training ? HudBox{cx - 11.0f * em, lines.y1, cx + 11.0f * em, top + 3.0f * line + 16.0f + 10.0f * s} : HudBox{};
+            HudBox b;
+            for (int i = 0; i < (sc.w * sc.h < 250000 ? 3 : 1) && b.x1 <= b.x0; ++i) b = flow_spot(w, h, 18.0f * em + 14.0f, i ? line + 9.0f : 2.0f * line + 14.0f, s, line, lines, narrow, h - 44.0f - 2.0f * line, 8.0f, sc.touch ? app.touch.control_boxes() : std::vector<HudBox>{}, nullptr, i == 2);
+            CHECK(b.x1 > b.x0, "%dx%d%s%s, text %.0f: the flow score fits at %.0f, %.0f, %.0f high", sc.w, sc.h, training ? ", training" : "", automatic ? ", automatic" : "", line, b.x0, b.y0, b.y1 - b.y0);
+        }
+    }
+    app.touch.set_gear_mode(false, false, false);
+    app.touch_controls_enabled = false;
+}
+
 // ---- Moving carts ----
 
 // The player beside cart i, `before` m short of passing its plate (side 1) or its shield (-1), with `speed` across it
@@ -978,6 +1090,8 @@ int main(int argc, char**) { // With any argument: only the carts
     test_kick(app);
     test_camera(app);
     test_settings(app);
+    test_flow(app);
+    test_flow_place(app);
     test_flying(app);
     std::printf("Gear mode: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

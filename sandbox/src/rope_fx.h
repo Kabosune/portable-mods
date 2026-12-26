@@ -16,7 +16,7 @@ struct OrientedBeam;
 // Tiny additive synth, mixed into the sandbox's own audio stream. Silent when nothing feeds it.
 class RopeSound {
 public:
-    enum class Kind { Shoot, Miss, Catch, Release, Jump, Wall, Land, Slash, Hit, Bounce, Topple, Timed, Notice, Ease }; // From Slash on: Maneuver Gear
+    enum class Kind { Shoot, Miss, Catch, Release, Jump, Wall, Land, Slash, Hit, Bounce, Topple, Timed, Notice, Ease, Flow }; // From Slash on: Maneuver Gear
 
     void  set_volume(float v);
     float volume() const;

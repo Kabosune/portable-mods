@@ -208,3 +208,11 @@ The size of the body's swing comes from the flight: height gained under a pullin
 The cables are tied to the belt, so that is where the pull shows: the hips go first, the torso leans into the line, and the legs hang behind. It follows the load of the reel, so it is strongest at the bite and gone between hooks. The arms aim while a hook flies and then only rest near the line; arms held out along it looked as if they did the carrying.
 
 `anim/` and the sandbox effects read the state as `const`. The sandbox test flies the same 15 s with everything on and everything off and requires the exact same end point.
+
+## Flow score
+
+One number decides everything: how fresh a move is. Each use adds one step of wear and each step halves the worth; every other move takes 0.4 steps off, scaled by its own freshness, and a step goes by itself in 15 s. Freshness scales the points, the growth of the combo and the time that comes back. So there is no list of forbidden repeats: one move, or two in turn, wear out faster than they recover, and the time runs out by itself. Worn moves also refresh the others little, so spamming one does not make another fresh.
+
+- **Time first, then the combo.** Slowing down drains 6 s of time, 2.5 times as fast at a crawl. Only then does the combo fall, one step in about half a second. From x10, standing still takes about 7 s to end a run.
+- **Speed is a share of the preset's top speed,** so slow presets are not worth less.
+- **Drains are linear and taken exactly over the step,** so frames only decide when an event is seen.
