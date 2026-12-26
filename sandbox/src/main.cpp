@@ -1464,6 +1464,14 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 141: return static_cast<float>(st.app.gear.dummies.run.slashes);
     case 142: return static_cast<float>(st.app.gear.dummies.hits * 100 + st.app.gear.dummies.bounces);
     case 143: return static_cast<float>(st.app.gear.timed);
+    case 144: return st.app.gear.release_cue ? 1.0f : 0.0f;
+    case 145: case 146: case 147: { // The weak spot of the nearest dummy that stands
+        const int i = st.app.gear.dummies.nearest(st.app.gear.feet);
+        if (i < 0) return 0.0f;
+        const sb::Vec3 w = st.app.gear.dummies.weak_spot(i);
+        return field == 145 ? w.x : field == 146 ? w.y : w.z;
+    }
+    case 148: return st.app.gear.timed_age;
     case 150: return st.app.web.active ? 1.f : 0.f;
     case 151: return st.app.web.target.hit ? 1.f : 0.f;
     case 152: return st.app.web.flight.attached ? 1.f : 0.f;
