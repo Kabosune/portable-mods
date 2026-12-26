@@ -28,40 +28,43 @@ static const gc_spec_t tc_specs[TC_COUNT] = {
 };
 
 /* The drum where it is now, in the words of the standing machines */
-static inline pd_spot_t tc_spot(int i, const gc_cart_t* c) {
+static inline pd_spot_t tc_spot_of(const gc_spec_t* spec, const gc_cart_t* c) {
     pd_spot_t s;
     memcpy(s.foot, c->pos, sizeof s.foot);
     s.yaw = c->yaw;
-    s.height = tc_specs[i].height;
-    s.size = tc_specs[i].size;
+    s.height = spec->height;
+    s.size = spec->size;
     return s;
 }
+static inline pd_spot_t tc_spot(int i, const gc_cart_t* c) { return tc_spot_of(&tc_specs[i], c); }
 
-static inline gs_target_t tc_target(int i, const gc_cart_t* c, float health) {
-    const pd_spot_t s = tc_spot(i, c);
+static inline gs_target_t tc_target_of(const gc_spec_t* spec, const gc_cart_t* c, float health) {
+    const pd_spot_t s = tc_spot_of(spec, c);
     gs_target_t t = pd_target(&s);
     memcpy(t.vel, c->vel, sizeof t.vel);
-    t.weak_radius = tc_specs[i].plate * s.size;
+    t.weak_radius = spec->plate * s.size;
     t.health = health;
     return t;
 }
+static inline gs_target_t tc_target(int i, const gc_cart_t* c, float health) { return tc_target_of(&tc_specs[i], c, health); }
 
 /* What a hook holds on to: it goes along with the cart, and swings like any other hook */
-static inline gm_vehicle_t tc_hold(int i, const gc_cart_t* c) {
-    const float half = PD_LONG * tc_specs[i].size;
+static inline gm_vehicle_t tc_hold_of(const gc_spec_t* spec, int i, const gc_cart_t* c) {
+    const float half = PD_LONG * spec->size;
     gm_vehicle_t v;
     memset(&v, 0, sizeof v);
     v.id = i + 1;
     v.hold = 1;
     memcpy(v.pos, c->pos, sizeof v.pos);
-    v.pos[2] += tc_specs[i].height - half;
+    v.pos[2] += spec->height - half;
     v.yaw = c->yaw;
-    v.half[0] = v.half[1] = 0.85f * tc_specs[i].size;
+    v.half[0] = v.half[1] = 0.85f * spec->size;
     v.half[2] = half;
-    v.round = tc_specs[i].size;
+    v.round = spec->size;
     memcpy(v.vel, c->vel, sizeof v.vel);
     return v;
 }
+static inline gm_vehicle_t tc_hold(int i, const gc_cart_t* c) { return tc_hold_of(&tc_specs[i], i, c); }
 
 /* The same for a standing machine */
 static inline gm_vehicle_t tc_hold_still(int i) {

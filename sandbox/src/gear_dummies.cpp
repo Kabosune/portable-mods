@@ -13,6 +13,7 @@ namespace {
 
 constexpr Vec3  kLampSign{1.0f, 0.80f, 0.15f}, kLampOpen{0.40f, 1.0f, 0.55f}; // Watch out, and go ahead
 constexpr float kWheel = 0.40f; // Radius, for a drum of radius 1
+constexpr float kClear = 0.8f; // s in which one that is down sinks out of the way, in the chase
 constexpr float kPause = 0.055f, kSwing = 0.24f, kTrail = 0.16f;
 
 Vec3 to_vec(const float v[3]) { return {v[0], v[1], v[2]}; }
@@ -280,6 +281,7 @@ void build_dummy_mesh(int which, MeshData& m) {
 void GearDummies::start() {
     on = true;
     if (walkers) tw_restart(&run, walker);
+    else if (chase) ch_restart(&run, this);
     else if (carts) tc_restart(&run, cart);
     else pd_restart(&run);
     std::fill(cart_news_, cart_news_ + TC_COUNT, 0);
@@ -296,7 +298,7 @@ void GearDummies::start() {
 }
 
 void GearDummies::stop() {
-    carts = walkers = false;
+    carts = chase = walkers = false;
     start();
     on = false;
 }
@@ -345,6 +347,13 @@ Vec3 GearDummies::lead(Vec3 body, mg_state_t& s, float dt) const {
             if (over > 0.0f) out = out + to_vec(dir) * std::min(over / dt, 12.0f);
             continue;
         }
+        if (chase) {
+            float dir[3];
+            ch_lead_round(i, &cart[i], at.v, s.vel, dt);
+            const float over = ch_overlap(i, &cart[i], at.v, dir);
+            if (over > 0.0f) out = out + to_vec(dir) * std::min(over / dt, 12.0f);
+            continue;
+        }
         const pd_spot_t where = spot(i);
         if (carts) tc_lead_round(i, &cart[i], at.v, s.vel, dt);
         else if (machine_aim) tc_lead(&where, Local{}.v, at.v, s.vel, dt); // Pulled toward them: no hard bump
@@ -384,7 +393,7 @@ gm_traffic_t GearDummies::holds() {
     for (int i = 0; i < count() && on && !walkers && (carts || machine_aim); ++i) {
         if (run.target[i].health <= 0.0f) continue;
         gm_vehicle_t& v = hold_[n++];
-        v = carts ? tc_hold(i, &cart[i]) : tc_hold_still(i);
+        v = carts ? tc_hold_of(&cart_spec(i), i, &cart[i]) : tc_hold_still(i);
         v.pos[0] += origin.x;
         v.pos[1] += origin.y;
         v.pos[2] += origin.z;
@@ -395,7 +404,7 @@ gm_traffic_t GearDummies::holds() {
 
 float GearDummies::best_time() const { return preset_ >= 0 ? records()[auto_][preset_] : 0.0f; }
 
-std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool left_start, const mg_params_t& p, mg_preset_id_t preset, bool automatic, bool counts, float dt, Sight sees, void* sees_ctx) {
+std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool left_start, const mg_params_t& p, mg_preset_id_t preset, bool automatic, bool counts, float dt, Sight sees, void* sees_ctx, bool towed) {
     if (!run.started) { // Whatever is chosen before the clock runs is what counts
         preset_ = preset;
         params_ = p;
@@ -410,7 +419,8 @@ std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool
     gs_params_default(&g);
     g.full_speed = std::min(g.full_speed, 0.62f * p.top_speed); // One good hit is enough with every preset
     const Local at = to_local(body - origin);
-    if (carts) tc_step(&run, cart, at.v, sees, sees_ctx, dt, cart_news_);
+    if (chase) ch_step(&run, this, at.v, towed, sees, sees_ctx, dt, cart_news_);
+    else if (carts) tc_step(&run, cart, at.v, sees, sees_ctx, dt, cart_news_);
     if (walkers) tw_step(&run, walker, at.v, sees, sees_ctx, dt, walker_news_);
     gs_hit_t  hit[4];
     gw_spot_t met[4] = {};
@@ -426,7 +436,8 @@ std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool
         last = hit[i];
         const bool knee = walkers && met[i] == GW_KNEE;
         news_.push_back({hit[i], knee});
-        if (carts) tc_hit(cart, &hit[i], s.vel);
+        if (chase) ch_hit(this, &hit[i], s.vel);
+        else if (carts) tc_hit(cart, &hit[i], s.vel);
         if (knee) {
             ++hits; // It takes no health, but it is what brings the plate down
             if (hit_pause) pause_ = kPause;
@@ -446,7 +457,7 @@ std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool
     }
     if (finished) {
         const bool valid = counts && preset_ >= 0;
-        float* record = valid ? &(walkers ? best_walkers[aimed_] : aimed_ ? best_aimed[carts] : carts ? best_carts : best)[auto_][preset_] : nullptr;
+        float* record = valid ? &(chase ? best_chase[aimed_] : walkers ? best_walkers[aimed_] : aimed_ ? best_aimed[carts] : carts ? best_carts : best)[auto_][preset_] : nullptr;
         const bool better = record && (*record <= 0.0f || run.time < *record);
         if (better) *record = run.time;
         std::snprintf(text, sizeof text, better ? "All down in %.1f s, your best%s" : "All down in %.1f s", run.time, aimed_ ? " with machine aim" : "");
@@ -566,7 +577,8 @@ void GearDummies::animate(Vec3 body, float yaw, const ga_state_t* shown, RopeSou
 void GearDummies::animate_carts(Vec3 body, RopeSound& sound) {
     for (int i = 0; i < TC_COUNT; ++i) {
         const int  said = cart_news_[i];
-        const Vec3 foot = origin + to_vec(cart[i].pos), top = foot + Vec3{0, 0, tc_specs[i].height + PD_LONG * tc_specs[i].size};
+        const gc_spec_t& spec = cart_spec(i);
+        const Vec3 foot = origin + to_vec(cart[i].pos), top = foot + Vec3{0, 0, spec.height + PD_LONG * spec.size};
         const float near_by = std::clamp(1.15f - length(top - body) / 90.0f, 0.1f, 1.0f);
         cart_news_[i] = 0;
         if (said & GC_EVENT_SIGN) {
@@ -576,9 +588,13 @@ void GearDummies::animate_carts(Vec3 body, RopeSound& sound) {
         }
         if (said & GC_EVENT_REST) sound.play(RopeSound::Kind::Ease, near_by);
         if (said & GC_EVENT_LANDED) {
-            const Vec3 at = foot + Vec3{cart[i].fall_way[0], cart[i].fall_way[1], 0.0f} * (tc_specs[i].height * 0.95f) + Vec3{0, 0, 0.5f};
+            const Vec3 at = foot + Vec3{cart[i].fall_way[0], cart[i].fall_way[1], 0.0f} * (spec.height * 0.95f) + Vec3{0, 0, 0.5f};
             sound.play(RopeSound::Kind::Topple, std::clamp(1.15f - length(at - body) / 130.0f, 0.12f, 1.0f));
-            burst(at, {0, 0, 3.0f}, 26, 2.6f * tc_specs[i].size, {0.72f, 0.66f, 0.55f}, 0.1f);
+            burst(at, {0, 0, 3.0f}, 26, 2.6f * spec.size, {0.72f, 0.66f, 0.55f}, 0.1f);
+        }
+        if (chase && !machine_[i].landed && cart[i].mood == GC_DOWN && cart[i].time > CH_CLEAR - kClear) { // The lane has to be free for the others
+            machine_[i].landed = true;
+            burst(foot + Vec3{cart[i].fall_way[0], cart[i].fall_way[1], 0.0f} * (0.5f * spec.height) + Vec3{0, 0, 0.4f}, {0, 0, 2.0f}, 24, 2.2f * spec.size, {0.72f, 0.66f, 0.55f}, 0.1f);
         }
     }
 }
@@ -622,11 +638,12 @@ void GearDummies::animate_walkers(Vec3 body, RopeSound& sound, float dt) {
 
 // Its state shows in the lantern, in the light above it that is seen over the roofs, and in what the drum does
 void GearDummies::draw_cart(int i, Vec3 body, std::vector<RenderProp>& props, std::vector<OrientedBeam>& beams) const {
-    const gc_spec_t& spec = tc_specs[i];
+    const gc_spec_t& spec = cart_spec(i);
     const gc_cart_t& c = cart[i];
+    if (chase && ch_gone(&c)) return;
     const Machine&   m = machine_[i];
-    const float r = spec.size;
-    const Vec3  foot = origin + to_vec(c.pos), one{1, 1, 1};
+    const float r = spec.size, sunk = chase && c.mood == GC_DOWN ? std::max(0.0f, (c.time - CH_CLEAR) / kClear + 1.0f) : 0.0f;
+    const Vec3  foot = origin + to_vec(c.pos) - Vec3{0, 0, 2.6f * r * sunk * sunk}, one{1, 1, 1};
     const Mat4  big = mat4_scale({r, r, r});
     auto leaning = [](Vec3 way, float angle) {
         const float a = std::atan2(-way.x, way.y);

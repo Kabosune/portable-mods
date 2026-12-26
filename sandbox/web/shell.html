@@ -1307,13 +1307,13 @@
       };
 
       let totalDeps = 0;
-      // ?mode=parkour (or web, rope, gear, gear-course, gear-dummies, gear-carts, gear-walkers, gear-classic, pogo, tower, crown, prism) starts in that mode; parkour also takes &style=walls (or climb, mixed)
+      // ?mode=parkour (or web, rope, gear, gear-course, gear-dummies, gear-carts, gear-chase, gear-walkers, gear-classic, pogo, tower, crown, prism) starts in that mode; parkour also takes &style=walls (or climb, mixed)
       const linkMode = (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase();
       const linkStyle = (new URLSearchParams(window.location.search).get('style') || '').toLowerCase();
 
       window.Module = {
         canvas: canvas,
-        arguments: /^(parkour|web|web-swing|rope|gear|gear-course|gear-dummies|gear-carts|gear-walkers|gear-classic|gear-classic-course|gear-classic-dummies|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode].concat(linkMode === 'parkour' && /^[a-z]+$/.test(linkStyle) ? ['--parkour-style', linkStyle] : []) : [],
+        arguments: /^(parkour|web|web-swing|rope|gear|gear-course|gear-dummies|gear-carts|gear-chase|gear-walkers|gear-classic|gear-classic-course|gear-classic-dummies|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode].concat(linkMode === 'parkour' && /^[a-z]+$/.test(linkStyle) ? ['--parkour-style', linkStyle] : []) : [],
         print: function (text) { console.log(text); },
         printErr: function (text) {
           if (typeof text === 'string' && /^\[(sandbox|input)\]/.test(text) && !/error|fail|abort/i.test(text)) {

@@ -371,6 +371,33 @@ static void gm_seek_past(const mg_params_t* gp, const gm_vehicle_t* v, const flo
     out[2] += GM_SEEK_SAG * lift * hypotf(out[0] - body[0], out[1] - body[1]);
 }
 
+int gm_under(const gm_traffic_t* t, const float eye[3], const float dir[3]) {
+    float best = 1e9f;
+    int i, k, id = 0;
+    for (i = 0; t && eye && dir && i < t->count; ++i) {
+        const gm_vehicle_t* v = &t->vehicle[i];
+        const float c = cosf(v->yaw), s = sinf(v->yaw), x = eye[0] - v->pos[0], y = eye[1] - v->pos[1];
+        const float from[3] = {x * c + y * s, -x * s + y * c, eye[2] - v->pos[2] - v->half[2]}, way[3] = {dir[0] * c + dir[1] * s, -dir[0] * s + dir[1] * c, dir[2]};
+        float in = 0.0f, out = best;
+        for (k = 0; k < 3; ++k) {
+            const float half = k < 2 && v->round > 0.0f ? v->round : v->half[k];
+            float a, b;
+            if (fabsf(way[k]) < 1e-6f) {
+                if (fabsf(from[k]) > half) out = -1.0f;
+                continue;
+            }
+            a = (-half - from[k]) / way[k];
+            b = (half - from[k]) / way[k];
+            in = fmaxf(in, fminf(a, b));
+            out = fminf(out, fmaxf(a, b));
+        }
+        if (!v->id || !(in < out)) continue;
+        best = in;
+        id = v->id;
+    }
+    return id;
+}
+
 /* The vehicle in the crosshair, if there is one. Its spot is on the side that faces the player */
 static void gm_aim_vehicle(const gm_params_t* p, const mg_params_t* gp, const mg_input_t* in, const gm_traffic_t* t, gm_state_t* s) {
     const float cp = cosf(in->cam_pitch_rad), body[3] = {in->pos[0], in->pos[1], in->pos[2] + MG_BODY_HEIGHT};
@@ -400,12 +427,13 @@ static void gm_aim_vehicle(const gm_params_t* p, const mg_params_t* gp, const mg
             const float edge = atanf(v->round / d);
             const int beside = off > edge;
             off -= atanf((v->round + GM_SEEK_BODY) / d);
-            if (off >= best || off >= gm_remap(d, 20.0f, GM_SEEK_FAR, GM_SEEK_NEAR, GM_SEEK_THIN) + (v->id == was ? GM_SEEK_KEEP : 0.0f)) continue;
+            if ((off >= best && v->id != s->under) || off >= gm_remap(d, 20.0f, GM_SEEK_FAR, GM_SEEK_NEAR, GM_SEEK_THIN) + (v->id == was ? GM_SEEK_KEEP : 0.0f)) continue;
             if (beside && gm_ray(in, body, look[0], look[1], look[2], d, &hit) && hit.distance_m < d - v->round - GM_SEEK_FRONT) continue; /* A building before it */
         } else {
             off -= atanf(hypotf(v->half[0], v->half[1]) / d);
-            if (off >= best || off >= GM_TOW_AIM) continue;
+            if ((off >= best && v->id != s->under) || off >= GM_TOW_AIM) continue;
         }
+        if (v->id == s->under) off = -4.0f; /* The crosshair is right on it */
         if (gm_ray(in, body, to[0] / d, to[1] / d, to[2] / d, d, &hit) && hit.distance_m < d - v->half[1] - 1.0f) continue;
         /* Where the line to its middle enters the box */
         from[0] = -(to[0] * c + to[1] * sn);

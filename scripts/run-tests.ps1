@@ -166,6 +166,19 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
     },
     @{
+        Name    = 'test_gear_chase' # the same
+        Parts   = @('--rules', '--touch', '--tow', '--pilot')
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\gear_moves.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_cart.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_walker.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_strike.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\test_gear_chase.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
+    },
+    @{
         Name    = 'test_swing_poses'
         Sources = @(
             (Join-Path $RepoRoot 'mods\swing-poses\core\swing_poses.c'),

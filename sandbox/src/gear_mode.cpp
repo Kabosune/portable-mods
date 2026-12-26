@@ -120,7 +120,8 @@ GearSetup GearMode::setup(bool of_classic) const {
     std::copy(&dummies.best_aimed[0][0][0], &dummies.best_aimed[0][0][0] + 4 * MG_PRESET_COUNT, &s.aimed_best[0][0][0]);
     std::copy(&dummies.best_walkers[0][0][0], &dummies.best_walkers[0][0][0] + 4 * MG_PRESET_COUNT, &s.walkers_best[0][0][0]);
     s.flow = flow_on;
-    std::copy(&flow_best[0][0][0], &flow_best[0][0][0] + 4 * MG_PRESET_COUNT, &s.flow_best[0][0][0]);
+    std::copy(&dummies.best_chase[0][0][0], &dummies.best_chase[0][0][0] + 4 * MG_PRESET_COUNT, &s.chase_best[0][0][0]);
+    std::copy(&flow_best[0][0][0], &flow_best[0][0][0] + 6 * MG_PRESET_COUNT, &s.flow_best[0][0][0]);
     return s;
 }
 
@@ -157,7 +158,8 @@ void GearMode::use_setup(bool of_classic, const GearSetup& s) {
     std::copy(&s.aimed_best[0][0][0], &s.aimed_best[0][0][0] + 4 * MG_PRESET_COUNT, &dummies.best_aimed[0][0][0]);
     std::copy(&s.walkers_best[0][0][0], &s.walkers_best[0][0][0] + 4 * MG_PRESET_COUNT, &dummies.best_walkers[0][0][0]);
     flow_on = s.flow;
-    std::copy(&s.flow_best[0][0][0], &s.flow_best[0][0][0] + 4 * MG_PRESET_COUNT, &flow_best[0][0][0]);
+    std::copy(&s.chase_best[0][0][0], &s.chase_best[0][0][0] + 4 * MG_PRESET_COUNT, &dummies.best_chase[0][0][0]);
+    std::copy(&s.flow_best[0][0][0], &s.flow_best[0][0][0] + 6 * MG_PRESET_COUNT, &flow_best[0][0][0]);
 }
 
 void GearMode::set_classic(bool on) {
@@ -179,7 +181,8 @@ void GearMode::copy_from_classic() {
     std::copy(&own.aimed_best[0][0][0], &own.aimed_best[0][0][0] + 4 * MG_PRESET_COUNT, &s.aimed_best[0][0][0]);
     std::copy(&own.walkers_best[0][0][0], &own.walkers_best[0][0][0] + 4 * MG_PRESET_COUNT, &s.walkers_best[0][0][0]);
     s.flow = own.flow;
-    std::copy(&own.flow_best[0][0][0], &own.flow_best[0][0][0] + 4 * MG_PRESET_COUNT, &s.flow_best[0][0][0]);
+    std::copy(&own.chase_best[0][0][0], &own.chase_best[0][0][0] + 4 * MG_PRESET_COUNT, &s.chase_best[0][0][0]);
+    std::copy(&own.flow_best[0][0][0], &own.flow_best[0][0][0] + 6 * MG_PRESET_COUNT, &s.flow_best[0][0][0]);
     use_setup(false, s);
 }
 
@@ -202,22 +205,24 @@ void GearMode::respawn(PhysicsWorld& phys) {
     run_auto = false;
     end_flow();
     if (dummies.on) dummies.start();
+    if (dummies.chase) traffic.restart(); // Every round begins alike
     put_at(phys, course ? kGearCourse + to_vec(pc_spots[0].pos) + Vec3{0.0f, 0.0f, 0.05f} : kGearSpawn);
 }
 
-void GearMode::train(PhysicsWorld& phys, bool start, bool carts, bool walkers) {
+void GearMode::train(PhysicsWorld& phys, bool start, bool carts, bool walkers, bool chase) {
     dummies.origin = kGearTown;
     if (start) {
         course = false;
-        dummies.walkers = walkers && !classic; // Classic stays as it was
-        dummies.carts = carts && !classic && !walkers;
+        dummies.chase = chase && !classic; // Classic stays as it was
+        dummies.walkers = walkers && !classic && !chase;
+        dummies.carts = dummies.chase || (carts && !classic && !walkers);
         dummies.start();
     } else {
         dummies.stop();
     }
     respawn(phys);
     if (start) {
-        say(dummies.walkers ? "Slash a glowing knee to bring one down, then the plate on its back" : dummies.carts ? "Hit the glowing plate on each back. Yellow light: it turns to you. Green: go" : "Hit the glowing plate on each back. Fly fast");
+        say(dummies.chase ? "Hook a car: carts do not see you behind one. Jump off beside a cart and slash its plate" : dummies.walkers ? "Slash a glowing knee to bring one down, then the plate on its back" : dummies.carts ? "Hit the glowing plate on each back. Yellow light: it turns to you. Green: go" : "Hit the glowing plate on each back. Fly fast");
         note_timer = 5.0f;
     }
 }
@@ -363,7 +368,8 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
 
     events = hook_events[0] = hook_events[1] = rush_events = flow_events = 0;
     traffic.origin = kGearTown;
-    traffic.on     = !classic && moves.tow_on && !course && !dummies.on; // The clocks of the course and the dummies run without it
+    traffic.chase  = dummies.chase;
+    traffic.on     = !classic && !course && (dummies.on ? dummies.chase : moves.tow_on != 0); // The clocks of the course and the other rounds run without it
     dummies.machine_aim = !classic && moves.seek_on;
     // Split long frames so the character sweep stays short; the core splits further on its own.
     const int   parts = std::max(1, static_cast<int>(std::ceil(dt * 120.0f - 0.01f)));
@@ -413,7 +419,20 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         }
         if (!classic) {
             traffic.place();
-            const gm_traffic_t vehicles = dummies.on ? dummies.holds() : traffic.view();
+            gm_traffic_t vehicles = dummies.on ? dummies.holds() : traffic.view();
+            rush.under = 0;
+            if (dummies.chase) { // Carts and cars side by side: what is under the crosshair wins
+                mixed_.assign(vehicles.vehicle, vehicles.vehicle + vehicles.count);
+                mixed_.insert(mixed_.end(), traffic.list.begin(), traffic.list.end());
+                vehicles = {mixed_.data(), static_cast<int>(mixed_.size())};
+                const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
+                Vec3  eye{};
+                float fovy = 0.0f;
+                camera(basis.forward, 90.0f, eye, fovy);
+                eye = eye + basis.forward * std::max(0.0f, dot(feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT} - eye, basis.forward)); // Not what is behind the player
+                const float from[3] = {eye.x, eye.y, eye.z}, way[3] = {basis.forward.x, basis.forward.y, basis.forward.z};
+                rush.under = gm_under(&vehicles, from, way);
+            }
             gm_params_t now = moves;
             if (dummies.on) now.tow_on = 1; // Machines can always be hooked. They hold and never tow
             gm_step(&now, &p, &in, use.jump_held, &vehicles, &rush, &state, &state);
@@ -452,7 +471,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         const int hits = dummies.hits;
         if (dummies.on) {
             const bool        left_start = length(feet - kGearSpawn) > 4.0f;
-            const std::string text = dummies.step(use.slash && !slash_was_ && i == 0, feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}, state, left_start, params, preset, auto_hooks, !autopilot, h, sees, &world);
+            const std::string text = dummies.step(use.slash && !slash_was_ && i == 0, feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}, state, left_start, params, preset, auto_hooks, !autopilot, h, sees, &world, rush.towed_by != 0);
             if (!text.empty()) {
                 say(text.c_str());
                 note_timer = dummies.run.done ? 6.0f : 1.8f;
@@ -658,7 +677,7 @@ void GearMode::step_marks(float dt) {
         want[2] = {to_vec(h[h[0].solo_valid ? 0 : 1].solo_point), true};
         want[3] = {to_vec(h[1].solo_point), h[0].solo_valid && h[1].solo_valid && length(to_vec(h[1].solo_point) - want[2].at) > 0.5f};
     }
-    const bool machine = dummies.on && dummies.machine_aim && rush.aim_vehicle;
+    const bool machine = dummies.on && rush.aim_vehicle && (dummies.chase ? rush.aim_vehicle < CH_CAR_ID : dummies.machine_aim); // In the chase the corners tell a cart from a car, which glows
     if ((traffic.on || dummies.carts || dummies.walkers || machine) && rush.aim_vehicle) { // A vehicle or a machine in the crosshair comes before any wall
         const Vec3 spot{rush.aim_spot[0], rush.aim_spot[1], rush.aim_spot[2]};
         const Vec3 to = spot - feet;

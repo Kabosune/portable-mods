@@ -508,7 +508,7 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
       target_compile_options(${MOVE_TEST} PRIVATE -Wall -Wextra -Wno-unused-parameter)
     endif()
     if(MOVE_TEST STREQUAL "gear_mode_test") # In parts, side by side
-      foreach(GEAR_PART moves carts walkers)
+      foreach(GEAR_PART moves carts chase walkers)
         add_test(NAME ${MOVE_TEST}_${GEAR_PART} COMMAND ${MOVE_TEST} ${GEAR_PART})
       endforeach()
     else()

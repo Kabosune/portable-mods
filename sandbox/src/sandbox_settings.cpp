@@ -227,10 +227,12 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
             for (int aim = 0; aim < 2; ++aim) {
                 const float w = s.maneuver.walkers_best[aim][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
                 if (w > 0.0f) oss << (aim ? "maneuver_walkers_aimed_" : "maneuver_walkers_plain_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << w << "\n";
+                const float h = s.maneuver.chase_best[aim][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
+                if (h > 0.0f) oss << (aim ? "maneuver_chase_aimed_" : "maneuver_chase_plain_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << h << "\n";
             }
-            for (int rounds = 0; rounds < 2; ++rounds) {
+            for (int rounds = 0; rounds < 3; ++rounds) {
                 const int f = s.maneuver.flow_best[rounds][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
-                if (f > 0) oss << (rounds ? "maneuver_flow_rounds_" : "maneuver_flow_town_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << f << "\n";
+                if (f > 0) oss << (rounds == 2 ? "maneuver_flow_chase_" : rounds ? "maneuver_flow_rounds_" : "maneuver_flow_town_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << f << "\n";
             }
             const float c = s.maneuver.carts_best[i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
             if (c > 0.0f) oss << (i < MG_PRESET_COUNT ? "maneuver_carts_best_" : "maneuver_carts_best_auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << c << "\n";
@@ -659,9 +661,17 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
                 parsed_keys++;
             }
         }
-        else if (key.rfind("maneuver_flow_town_", 0) == 0 || key.rfind("maneuver_flow_rounds_", 0) == 0) {
-            const bool   rounds = key[14] == 'r';
-            const size_t at = rounds ? 21 : 19;
+        else if (key.rfind("maneuver_chase_aimed_", 0) == 0 || key.rfind("maneuver_chase_plain_", 0) == 0) {
+            for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) {
+                if (key.substr(21) != std::string(i < MG_PRESET_COUNT ? "hand_" : "auto_") + mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT))) continue;
+                float& best = s.maneuver.chase_best[key[15] == 'a'][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
+                best = parse_float(val, best, 0.0f, 36000.0f);
+                parsed_keys++;
+            }
+        }
+        else if (key.rfind("maneuver_flow_town_", 0) == 0 || key.rfind("maneuver_flow_rounds_", 0) == 0 || key.rfind("maneuver_flow_chase_", 0) == 0) {
+            const int    rounds = key[14] == 'c' ? 2 : key[14] == 'r' ? 1 : 0;
+            const size_t at = rounds == 2 ? 20 : rounds ? 21 : 19;
             for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) {
                 if (key.substr(at) != std::string(i < MG_PRESET_COUNT ? "hand_" : "auto_") + mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT))) continue;
                 int& best = s.maneuver.flow_best[rounds][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];

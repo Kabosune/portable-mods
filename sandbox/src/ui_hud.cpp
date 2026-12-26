@@ -1136,6 +1136,7 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
         if (moves.edge_on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Let go at a wall: over its top";
         if (moves.kick_on) more += (more.empty() ? "" : gap) + "Jump near a wall: kick off it";
         if (app.gear.traffic.on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Hook a vehicle: towed, jump to leave";
+        if (app.gear.dummies.chase && !app.gear.auto_hooks) more += gap + "Towed by a car no cart sees you, nor for a moment after";
         if (app.gear.dummies.carts && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Hook a cart: it takes your cable along";
         if (app.gear.dummies.walkers && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Hook its legs or its body: they take your cable along";
         if (app.gear.dummies.machine_aim && app.gear.dummies.on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Look at a machine from behind or beside it and hook: past its plate";
@@ -1149,7 +1150,7 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
 #else
     t.slash_key = name(gk.slash) + " or a mouse side button slash";
 #endif
-    t.slash = t.slash_key + gap + "Pad: D-pad Left or L3 slash" + gap + (app.gear.dummies.walkers ? "Slash a glowing knee: it kneels. Then the glowing plate on its back. Yellow light: it turns to you. Green: go" : app.gear.dummies.carts ? "Yellow light: the shield turns to you. Green: go for the glowing plate on its back" : "Fly past the glowing plate on each back. The faster, the harder");
+    t.slash = t.slash_key + gap + "Pad: D-pad Left or L3 slash" + gap + (app.gear.dummies.chase ? "Yellow light: the cart has seen you, flees and turns its shield to you. Get behind a car, jump off beside the cart and slash its plate" : app.gear.dummies.walkers ? "Slash a glowing knee: it kneels. Then the glowing plate on its back. Yellow light: it turns to you. Green: go" : app.gear.dummies.carts ? "Yellow light: the shield turns to you. Green: go for the glowing plate on its back" : "Fly past the glowing plate on each back. The faster, the harder");
     return t;
 }
 
@@ -1264,7 +1265,7 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
             }
             static const char* const kMood[] = {"", "  it sees you", "  turning to you", "  open", "  dazed", "  on its knees", ""}; // gw_mood_t. gc_mood_t begins alike, and one that is down is never the nearest
             const int mood = dum.walkers ? static_cast<int>(dum.walker[near_one].mood) : dum.carts ? static_cast<int>(dum.cart[near_one].mood) : 0;
-            std::snprintf(buf, sizeof(buf), "%.0f m%s", away, kMood[mood]);
+            std::snprintf(buf, sizeof(buf), "%.0f m%s", away, dum.chase && mood == GC_ROLL && dum.cover > 0.0f ? "  unseen" : dum.chase && mood == GC_GUARD ? "  fleeing" : kMood[mood]);
             centered(buf, y + 10.0f * s, mood == GC_ROLL ? IM_COL32(255, 150, 195, 255) : mood <= GC_GUARD ? IM_COL32(255, 214, 70, 255) : IM_COL32(130, 255, 160, 255));
             y += 10.0f * s;
         }
@@ -1297,7 +1298,7 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     };
     const ImU32 plain = IM_COL32(226, 236, 248, 235);
     if (app.touch_controls_enabled) {
-        if (dum.on && dum.run.slashes < 3) add_help(dum.walkers ? "Slash a glowing knee and it kneels. Then slash the glowing plate on its back." : dum.carts ? "Yellow light: it turns to you. Green: fly past the glowing plate and tap Slash." : "Fly past a glowing plate and tap Slash. The faster, the harder.", plain);
+        if (dum.on && dum.run.slashes < 3) add_help(dum.chase ? "Hook a car: behind it no cart sees you. Tap Jump beside a cart, then Slash." : dum.walkers ? "Slash a glowing knee and it kneels. Then slash the glowing plate on its back." : dum.carts ? "Yellow light: it turns to you. Green: fly past the glowing plate and tap Slash." : "Fly past a glowing plate and tap Slash. The faster, the harder.", plain);
         if (gear.caught < 4)
             add_help(gear.auto_hooks ? "Steer and tap Jump: the hooks do the rest. Look up to climb, hold Gas to boost."
                      : gear.touch_easy ? "Tap a hook to hold on, tap again to let go. Drag to look, hold Gas to boost."
@@ -4822,13 +4823,20 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SameLine();
             draw_help_marker("Seven wooden training machines in the town. Each has a glowing plate on its back: fly past it and slash with X, a mouse side button, D-pad Left, L3 or the Slash button on a touch screen. The faster you fly, the harder you hit, and one fast hit is enough. Hooks hold on them. The clock runs until all are down; restart to put them up again. Your best time is kept for each preset.");
             if (!classic) {
-                const bool rolling = gear.active && gear.dummies.carts;
+                const bool rolling = gear.active && gear.dummies.carts && !gear.dummies.chase;
                 if (ImGui::Button(rolling ? "Stop the moving carts##gear" : "Start the moving carts##gear")) {
                     app.train_gear(!rolling, false, true);
                     app.ui_open = false;
                 }
                 ImGui::SameLine();
                 draw_help_marker("Six training drums on carts that roll through the streets, slow and large ones first. They never attack. One that sees you flares its lantern yellow, then turns its shield to you, more slowly than you can fly round it. When the light is green it rests: go for the glowing plate on its back. A blow on the shield rattles it for a moment. Hooks hold on the drums and go along with them. Your best time is kept for each preset, apart from the standing dummies.");
+                const bool chasing = gear.active && gear.dummies.chase;
+                if (ImGui::Button(chasing ? "Stop the chase by car##gear" : "Start the chase by car##gear")) {
+                    app.train_gear(!chasing, false, false, false, true);
+                    app.ui_open = false;
+                }
+                ImGui::SameLine();
+                draw_help_marker("Six low carts in the slow lane, and faster cars beside them. A cart that sees you in the air flares yellow, then flees with its shield turned to you, until it tires and its light goes green. Hook a car and be towed: behind a car no cart sees you, nor for a moment after. Jump off beside a cart, lean over to it and slash the glowing plate; one clean hit is enough. Flying works too, but is harder. Automatic hooks do not hook cars. Your best time is kept for each preset, apart from the other rounds.");
                 const bool stomping = gear.active && gear.dummies.walkers;
                 if (ImGui::Button(stomping ? "Stop the tall walkers##gear" : "Start the tall walkers##gear")) {
                     app.train_gear(!stomping, false, false, true);
@@ -4853,8 +4861,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Checkbox("Show the flow score##flow", &gear.flow_on);
                 ImGui::SameLine();
                 draw_help_marker("Points for flying well, in the town and with the training machines, not on the course. Hooks, releases, tap boosts, rush jumps, wall kicks, edge launches, tows and slashes build a combo. A move you repeat is soon worth little, and faster is worth more. The bar is the time left; it runs out faster when you are slow, and then the combo falls step by step until a fresh move saves it. It never changes the flight.");
-                for (int rounds = 0; rounds < 2; ++rounds)
-                    ImGui::TextDisabled("%s, %s: best %d, with automatic hooks %d", mg_preset_name(gear.preset), rounds ? "training machines" : "free flight", gear.flow_best[rounds][0][gear.preset], gear.flow_best[rounds][1][gear.preset]);
+                for (int rounds = 0; rounds < 3; ++rounds)
+                    ImGui::TextDisabled("%s, %s: best %d, with automatic hooks %d", mg_preset_name(gear.preset), rounds == 2 ? "chase by car" : rounds ? "training machines" : "free flight", gear.flow_best[rounds][0][gear.preset], gear.flow_best[rounds][1][gear.preset]);
                 ImGui::SeparatorText("Tap boost##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_TAP);
                 ImGui::SeparatorText("Rush##moves");

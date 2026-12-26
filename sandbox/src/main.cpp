@@ -1512,6 +1512,25 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
         const gw_walker_t& w = st.app.gear.dummies.walker[i];
         return field == 182 ? static_cast<float>(i) : field == 183 ? static_cast<float>(w.mood) : w.low;
     }
+    case 185: return st.app.gear.dummies.chase ? 1.0f : 0.0f;
+    case 186: case 187: case 188: { // The chase: the car that comes up behind the nearest cart
+        const auto& gear = st.app.gear;
+        const int   i = gear.dummies.chase ? gear.dummies.nearest(gear.feet) : -1;
+        if (i < 0) return 0.0f;
+        const gc_cart_t& c = gear.dummies.cart[i];
+        const sb::Vec3   ahead{-std::sin(c.heading), std::cos(c.heading), 0.0f};
+        const gm_vehicle_t* best = nullptr;
+        float least = 1e9f;
+        for (const gm_vehicle_t& v : gear.traffic.list) {
+            const sb::Vec3 to = gear.dummies.weak_spot(i) - sb::Vec3{v.pos[0], v.pos[1], v.pos[2]};
+            const float gap = dot(to, ahead);
+            if (gap < 18.0f || gap >= least || std::fabs(to.x * ahead.y - to.y * ahead.x) > 9.0f) continue;
+            least = gap;
+            best  = &v;
+        }
+        return !best ? 0.0f : field == 188 ? best->pos[2] + best->half[2] : best->pos[field - 186];
+    }
+    case 189: return st.app.gear.dummies.cover;
     case 173: case 174: return static_cast<float>(st.app.gear.rush.vehicle[field - 173]);
     case 175: return st.app.gear.flow_shown() ? 1.0f : 0.0f;
     case 176: return static_cast<float>(st.app.gear.flow.score);
@@ -1891,7 +1910,7 @@ int main(int argc, char** argv) {
         rs_preset_id_t id = app.rope.preset;
         if (rs_preset_from_name(cli.rope_preset.c_str(), &id)) app.rope.set_preset(id);
     }
-    if (cli.mode.rfind("gear", 0) == 0) { // gear, gear-course, gear-dummies, gear-carts, gear-walkers, and the first three with gear-classic
+    if (cli.mode.rfind("gear", 0) == 0) { // gear, gear-course, gear-dummies, gear-carts, gear-chase, gear-walkers, and the first three with gear-classic
         const bool classic = cli.mode.rfind("gear-classic", 0) == 0;
         const std::string place = cli.mode.substr(classic ? 12 : 4);
         app.open_gear(place == "-course", classic);
@@ -1900,6 +1919,7 @@ int main(int argc, char** argv) {
         if (mg_preset_from_name(cli.gear_preset.c_str(), &id)) app.gear.set_preset(id);
         if (place == "-dummies") app.train_gear(true, classic);
         if (place == "-carts" && !classic) app.train_gear(true, false, true);
+        if (place == "-chase" && !classic) app.train_gear(true, false, false, false, true);
         if (place == "-walkers" && !classic) app.train_gear(true, false, false, true);
     }
     app.ui_open          = cli.ui_open;
