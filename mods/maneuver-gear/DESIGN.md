@@ -133,9 +133,20 @@ They exist to give a swing a purpose: speed and the line decide everything, so t
 - **Damage** rises with about the 1.6th power of speed and is full at 28 m/s, or 0.62 of the preset's top speed if that is less, so that Nimble can finish one in a single hit too.
 - **No crash.** Drums are not solid bodies. Flight is turned round them a little before, and only what would still go in is taken away. It never adds speed.
 - **Down is easy to see.** The drum breaks loose, drops along its mast and leans at the foot. The light goes out and hooks no longer hold.
-- **Ready to move.** Targets carry a speed and a hit is judged relative to them, but nothing in the sandbox moves yet.
+- **Ready to move.** Targets carry a speed and a hit is judged relative to them. The carts below use that.
 
 With the activity off none of this is called. 252 flights through the sandbox end bit for bit where they did before it existed.
+
+## The moving carts
+
+A target that turns away is only fun when the player can see it coming and beat it. So each cart has moods, and each mood its own light and sound.
+
+- **Sign, then turn.** The lantern flares for 0.5 to 1.1 s before anything moves. The shield then turns with 20 to 46 degrees a second at most; a player 22 m away at 28 m/s goes round at 73. The tests require the back to be open within 5 s for every cart, from both sides.
+- **It gives up.** After 3.5 to 6 s of guarding it rests for a while. Without that, a player who misses often would face a shield that always looks at them.
+- **Misses help.** A blow on the shield dazes the cart for a moment, and a weak hit for longer, so the next pass is easier than the last.
+- **Hold, not tow.** The tow drags the player along the street behind a car. A drum hangs 9 to 19 m up, and flight is what the round is about, so `gm_vehicle_t.hold` makes a hook swing as on a wall, with its spot going along.
+- **No crash, moving.** Leading round is done as seen from the cart. A cart can still turn into the way too late; then what would be a bump becomes a slide along the drum. The speed afterwards is never more than before.
+- **The same round every time.** Where the carts are depends on the clock and the player alone. They wait for the clock.
 
 ## Walls and ground
 

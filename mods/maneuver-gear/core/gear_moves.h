@@ -98,6 +98,7 @@ typedef struct gm_vehicle {
     float yaw;           /* 0 = its front faces +Y, like the camera */
     float half[3];       /* m: half its width, length and height */
     float vel[3];
+    int   hold;          /* 1 = never tows: a hook in it holds and swings you like any other, and goes along with it */
 } gm_vehicle_t;
 
 /* The host's list, for this step only. One that is missing the next time is gone, and its hook lets go. Leave vehicles out of

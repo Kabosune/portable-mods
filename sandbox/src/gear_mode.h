@@ -124,7 +124,7 @@ public:
     void toggle_auto();
     void enter(PhysicsWorld& phys);
     void respawn(PhysicsWorld& phys); // To the start of the town or the course, and a new run
-    void train(PhysicsWorld& phys, bool start); // The training dummies: begins or ends them, from the start roof
+    void train(PhysicsWorld& phys, bool start, bool carts = false); // The training dummies, or the moving carts: begins or ends them, from the start roof
     // Advances one rendered frame and adds camera help to cam_yaw_rad.
     void step(PhysicsWorld& phys, const GearFrameInput& in, float dt, float& cam_yaw_rad, float cam_pitch_rad);
     void append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, std::vector<RenderProp>& props, MeshData& character, float cam_yaw_rad) const;

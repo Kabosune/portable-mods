@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-/* test_gear_training.c - Slashes, the training machines and a scripted round. --report prints the rounds of all presets. */
+/* test_gear_training.c - Slashes, the training machines, the carts and scripted rounds. --report and --report-carts print the rounds of all presets. */
 #include "dummy_pilot.h"
 #include "gear_release.h"
 
@@ -148,7 +148,7 @@ static void test_button(void) {
     }
 }
 
-static void test_moving(void) { /* Not used yet: only the difference of the two speeds counts */
+static void test_moving(void) { /* Only the difference of the two speeds counts */
     gs_target_t t = drum(), u = drum();
     const float from[3] = { 0.0f, -34.0f, 20.0f }, fast[3] = { 0.0f, 30.0f, 0.0f }, more[3] = { 0.0f, 50.0f, 0.0f };
     pass_t a, b;
@@ -234,6 +234,266 @@ static void test_run(void) {
     CHECK(!pd_update(&r, 0, 1.0f) && r.time == 2.0f + 0.5f * PD_COUNT, "finished once, and the clock stands");
     pd_restart(&r);
     CHECK(r.left == PD_COUNT && r.time == 0.0f && r.target[3].health == 1.0f, "they stand up again");
+}
+
+/* ---- Carts ---- */
+
+static float rl_random(unsigned* r);
+
+static void test_cart_paths(const fl_world_t* w) { /* Smooth, on the street, and with air round drum and mast all the way */
+    int i, j;
+    for (i = 0; i < TC_COUNT; ++i) {
+        const gc_spec_t* s = &tc_specs[i];
+        const float whole = gc_path_length(s), low = s->height - PD_LONG * s->size;
+        float was[3], old, at, gap = 1e9f, jump = 0.0f, bend = 0.0f, astray = 0.0f;
+        gc_path(s, 0.0f, was, &old);
+        for (at = 0.25f; at <= whole + 0.3f; at += 0.25f) {
+            float p[3], yaw, moved[2];
+            gc_path(s, at, p, &yaw);
+            moved[0] = p[0] - was[0];
+            moved[1] = p[1] - was[1];
+            jump = fmaxf(jump, fabsf(hypotf(moved[0], moved[1]) - 0.25f));
+            bend = fmaxf(bend, fabsf(fl_wrap(yaw - old)));
+            astray = fmaxf(astray, fabsf(fl_wrap(atan2f(-moved[0], moved[1]) - yaw)));
+            for (j = 0; j < w->count; ++j) {
+                const pt_box_t* b = &w->box[j];
+                const float dx = fmaxf(0.0f, fabsf(b->center[0] - p[0]) - b->half[0]), dy = fmaxf(0.0f, fabsf(b->center[1] - p[1]) - b->half[1]);
+                if (b->kind == PT_GROUND || b->center[2] - b->half[2] > s->height + (PD_LONG + 0.7f) * s->size) continue;
+                gap = fminf(gap, hypotf(dx, dy) - s->size);
+            }
+            memcpy(was, p, sizeof was);
+            old = yaw;
+        }
+        CHECK(jump < 0.01f && bend < 0.06f && astray < 0.06f, "cart %d: its path is smooth (%.3f m, %.3f and %.3f rad)", i, jump, bend, astray);
+        CHECK(gap > 1.5f, "cart %d: %.1f m of air all the way", i, gap);
+        CHECK(low > 3.0f, "cart %d: a player on the street walks under the drum (%.1f m)", i, low);
+        if (i) CHECK(s->speed >= s[-1].speed && s->size <= s[-1].size && s->turn >= s[-1].turn && s->sign <= s[-1].sign && s->rest <= s[-1].rest && s->tough >= s[-1].tough, "cart %d is no easier than the one before", i);
+    }
+}
+
+/* The player hurries round it in every way there is: the shield keeps its limit, and nothing turns without a sign */
+static void test_cart_shield(void) {
+    int i, r;
+    for (i = 0; i < TC_COUNT; ++i) for (r = 0; r < 4; ++r) {
+        const gc_spec_t* s = &tc_specs[i];
+        const float dt = 1.0f / rates[r];
+        gc_cart_t c;
+        unsigned dice = 5u + (unsigned)i;
+        float fastest = 0.0f, early = 0.0f, since = 99.0f, p[3] = { 0.0f, 0.0f, 0.0f };
+        int n, signs = 0, turns = 0, rests = 0, unsaid = 0;
+        gc_reset(s, &c);
+        for (n = 0; n < (int)(60.0f * rates[r]); ++n) {
+            const float was = c.yaw;
+            const gc_mood_t mood = c.mood;
+            int said;
+            if (n % (int)(0.7f * rates[r]) == 0) { p[0] = c.pos[0] + 60.0f * (rl_random(&dice) - 0.5f); p[1] = c.pos[1] + 60.0f * (rl_random(&dice) - 0.5f); p[2] = 40.0f * rl_random(&dice); }
+            if (n % (int)(14.0f * rates[r]) == (int)(13.0f * rates[r])) gc_hit(s, &c, n > (int)(28.0f * rates[r]), 0, p);
+            said = gc_step(s, &c, p, 1, dt);
+            fastest = fmaxf(fastest, fabsf(fl_wrap(c.yaw - was)) / dt);
+            since += dt;
+            if (said & GC_EVENT_SIGN) { ++signs; since = 0.0f; }
+            if (said & GC_EVENT_TURN) { ++turns; early = fmaxf(early, s->sign - since); }
+            if (said & GC_EVENT_REST) ++rests;
+            unsaid += mood != GC_GUARD && c.mood == GC_GUARD && !(said & GC_EVENT_TURN);
+        }
+        CHECK(fastest <= s->turn * 1.002f, "cart %d at %.0f fps: turns with %.2f of %.2f rad/s", i, rates[r], fastest, s->turn);
+        CHECK(signs >= 2 && turns >= 2 && rests >= 2 && turns <= signs && !unsaid && early < 1.5f * dt, "cart %d at %.0f fps: %d signs, %d turns, %d rests, %.2f s early", i, rates[r], signs, turns, rests, early);
+    }
+}
+
+static void test_cart_rates(void) { /* The same at every frame rate */
+    int i, r;
+    for (i = 0; i < TC_COUNT; ++i) {
+        gc_cart_t end[3];
+        for (r = 0; r < 3; ++r) {
+            const int fps = r == 0 ? 30 : r == 1 ? 60 : 144;
+            int n;
+            gc_reset(&tc_specs[i], &end[r]);
+            for (n = 0; n < 9 * fps; ++n) {
+                const float t = (float)(n + 1) / (float)fps, p[3] = { end[r].pos[0] + 25.0f * cosf(t), end[r].pos[1] + 25.0f * sinf(t), 20.0f };
+                gc_step(&tc_specs[i], &end[r], p, 1, 1.0f / (float)fps);
+            }
+        }
+        for (r = 0; r < 3; r += 2)
+            CHECK(hypotf(end[r].pos[0] - end[1].pos[0], end[r].pos[1] - end[1].pos[1]) < 0.15f && fabsf(fl_wrap(end[r].yaw - end[1].yaw)) < 0.06f && end[r].mood == end[1].mood,
+                  "cart %d: %.2f m and %.3f rad from 60 fps", i, hypotf(end[r].pos[0] - end[1].pos[0], end[r].pos[1] - end[1].pos[1]), fl_wrap(end[r].yaw - end[1].yaw));
+    }
+}
+
+/* A player who has been noticed from the front swings round it, 22 m away at 28 m/s, with the shield after them */
+static void test_cart_beaten(void) {
+    int i, side, r;
+    for (i = 0; i < TC_COUNT; ++i) for (side = -1; side <= 1; side += 2) for (r = 0; r < 4; ++r) {
+        const gc_spec_t* s = &tc_specs[i];
+        gc_cart_t c;
+        float t = 0.0f, a, open = -1.0f;
+        gc_reset(s, &c);
+        a = c.heading;
+        while (t < 20.0f && open < 0.0f) {
+            const float p[3] = { c.pos[0] - 22.0f * sinf(a), c.pos[1] + 22.0f * cosf(a), s->height };
+            gs_target_t g;
+            gc_step(s, &c, p, 1, 1.0f / rates[r]);
+            g = tc_target(i, &c, 1.0f);
+            if (((p[0] - c.pos[0]) * g.out[0] + (p[1] - c.pos[1]) * g.out[1]) / 22.0f > 0.7f) open = t;
+            a += (float)side * 28.0f / 22.0f / rates[r];
+            t += 1.0f / rates[r];
+        }
+        CHECK(open >= 0.0f && open < 5.0f, "cart %d, way %d, %.0f fps: its back is open after %.1f s", i, side, rates[r], open);
+    }
+}
+
+static void test_cart_hits(void) {
+    const float way[3] = { 0.0f, 20.0f, 0.0f };
+    int i, r;
+    for (i = 0; i < TC_COUNT; ++i) for (r = 0; r < 4; ++r) {
+        const gc_spec_t* s = &tc_specs[i];
+        const float dt = 1.0f / rates[r];
+        gc_cart_t c;
+        float p[3], yaw, t, open = 0.0f;
+        int n, landed = 0;
+        gc_reset(s, &c);
+        for (n = 0; n < (int)(3.0f * rates[r]); ++n) { p[0] = c.pos[0] + 15.0f; p[1] = c.pos[1]; p[2] = 15.0f; gc_step(s, &c, p, 1, dt); }
+        CHECK(c.mood == GC_GUARD, "cart %d follows the player", i);
+        gc_hit(s, &c, 1, 0, way);
+        yaw = c.yaw;
+        for (t = 0.0f; t < 2.5f; t += dt) gc_step(s, &c, p, 1, dt);
+        CHECK(c.mood == GC_DAZED && c.speed == 0.0f && fabsf(fl_wrap(c.yaw - yaw)) < 0.12f, "a weak hit stops it, and its shield (%.2f m/s, %.2f rad)", c.speed, fl_wrap(c.yaw - yaw));
+        for (t = 0.0f; t < 20.0f && c.mood != GC_SIGN; t += dt) { gc_step(s, &c, p, 1, dt); open = t; }
+        CHECK(open >= s->rest - 0.1f, "and it notices nobody for %.1f s more", open);
+        gc_reset(s, &c);
+        gc_hit(s, &c, 0, 0, way);
+        CHECK(c.mood == GC_DAZED && c.time > -2.0f, "a blow on the shield rattles it for less long");
+        gc_hit(s, &c, 1, 1, way);
+        for (t = 0.0f; t < 6.0f; t += dt) landed += (gc_step(s, &c, p, 1, dt) & GC_EVENT_LANDED) != 0;
+        CHECK(c.mood == GC_DOWN && landed == 1 && c.fall_speed == 0.0f && c.fall > 1.1f && c.fall < 1.5f, "a good one topples it, once (%d, %.2f rad)", landed, c.fall);
+        gc_hit(s, &c, 1, 0, way);
+        CHECK(c.mood == GC_DOWN, "and it stays down");
+    }
+}
+
+/* Flying into one from any side, and standing in its way: never a hard crash, never more speed, never deep inside */
+static void test_cart_touch(void) {
+    int i, r, k, a;
+    for (i = 0; i < TC_COUNT; ++i) for (r = 0; r < 4; ++r) for (k = 0; k < 4; ++k) for (a = 0; a < 16; ++a) {
+        const gc_spec_t* s = &tc_specs[i];
+        const float v0 = 25.0f * (float)k, dt = 1.0f / rates[r], turn = 0.3927f * (float)a, off = (float)(a % 5 - 2) * 0.6f;
+        gc_cart_t c;
+        float body[3], vel[3], lost = 0.0f, most = 0.0f, deep = 0.0f, end;
+        int n, j;
+        gc_reset(s, &c);
+        c.speed = s->speed;
+        c.vel[0] = -sinf(c.heading) * s->speed;
+        c.vel[1] = cosf(c.heading) * s->speed;
+        vel[0] = -sinf(turn) * v0;
+        vel[1] = cosf(turn) * v0;
+        vel[2] = 0.0f;
+        body[0] = c.pos[0] + (k ? 0.6f * (c.vel[0] - vel[0]) : 5.0f * c.vel[0] / s->speed) + cosf(turn) * off;
+        body[1] = c.pos[1] + (k ? 0.6f * (c.vel[1] - vel[1]) : 5.0f * c.vel[1] / s->speed) + sinf(turn) * off;
+        body[2] = s->height + (float)(a % 3 - 1) * 1.5f;
+        for (n = 0; n < (int)(2.0f / dt); ++n) {
+            const float had = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]), far[3] = { 900.0f, 900.0f, 0.0f };
+            float dir[3], over, has;
+            pd_spot_t spot = tc_spot(i, &c);
+            tc_lead_round(i, &c, body, vel, dt);
+            has = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
+            lost = fmaxf(lost, had - has);
+            most = fmaxf(most, has);
+            for (j = 0; j < 3; ++j) body[j] += vel[j] * dt;
+            gc_step(s, &c, far, 0, dt);
+            spot = tc_spot(i, &c);
+            over = pd_overlap(&spot, body, dir);
+            deep = fmaxf(deep, over);
+            for (j = 0; j < 3 && over > 0.0f; ++j) body[j] += dir[j] * fminf(over, 12.0f * dt); /* As the host does */
+        }
+        end = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
+        CHECK(most <= v0 * 1.001f + 1e-3f, "cart %d, %.0f m/s: never faster (%.2f)", i, v0, most);
+        CHECK(end >= v0 - 2.0f * s->speed - 0.07f * v0 - 0.01f && lost <= 0.25f * v0 + 0.01f, "cart %d, %.0f m/s from %d at %.0f fps: %.1f left, %.1f lost at once", i, v0, a, rates[r], end, lost);
+        CHECK(deep < 1.0f, "cart %d, %.0f m/s from %d at %.0f fps: %.2f m inside", i, v0, a, rates[r], deep);
+    }
+}
+
+/* A hook in a cart goes along with it, never tows, and lets go when it is down */
+static void test_cart_hook(const fl_world_t* w) {
+    int i, r;
+    for (i = 0; i < TC_COUNT; ++i) for (r = 0; r < 4; ++r) {
+        const float dt = 1.0f / rates[r], far[3] = { 900.0f, 900.0f, 0.0f };
+        gc_cart_t c;
+        gm_params_t moves;
+        gm_state_t extra;
+        mg_params_t p;
+        mg_state_t s;
+        mg_input_t in;
+        gm_vehicle_t v;
+        gm_traffic_t list = { &v, 1 };
+        float off = 0.0f, went, from[3], top = 0.0f;
+        int n, k, held = 0, tows = 0;
+        gc_reset(&tc_specs[i], &c);
+        c.speed = tc_specs[i].speed;
+        gm_params_defaults(&moves);
+        gm_state_init(&extra);
+        mg_params_defaults(MG_PRESET_FLOW, &p);
+        mg_state_init(&s);
+        memset(&in, 0, sizeof in);
+        in.raycast = fl_ray;
+        in.raycast_ctx = (void*)w;
+        in.on_ground = -1;
+        in.dt_sec = dt;
+        in.cam_yaw_rad = c.heading; /* From behind it, a little lower */
+        in.cam_pitch_rad = 0.2f;
+        s.pos[0] = c.pos[0] + 18.0f * sinf(c.heading);
+        s.pos[1] = c.pos[1] - 18.0f * cosf(c.heading);
+        s.pos[2] = tc_specs[i].height - 5.0f;
+        in.hook_pressed[0] = in.hook_held[0] = 1;
+        memcpy(from, c.pos, sizeof from);
+        for (n = 0; n < (int)(4.0f / dt); ++n) {
+            memcpy(in.pos, s.pos, sizeof in.pos);
+            memcpy(in.vel, s.vel, sizeof in.vel);
+            v = tc_hold(i, &c);
+            gm_step(&moves, &p, &in, 0, &list, &extra, &s, &s);
+            in.hook_pressed[0] = 0;
+            gc_step(&tc_specs[i], &c, far, 0, dt);
+            tows += (extra.events & GM_EVENT_TOW) != 0 || extra.towed_by;
+            if (s.hook[0].phase == MG_HOOK_ATTACHED && extra.vehicle[0] == i + 1) {
+                float d[3];
+                ++held;
+                for (k = 0; k < 3; ++k) d[k] = s.hook[0].anchor[k] - c.pos[k] - (k == 2 ? tc_specs[i].height : 0.0f);
+                off = fmaxf(off, fabsf(hypotf(d[0], d[1]) - 0.92f * tc_specs[i].size)); /* On the skin of the drum */
+                top = fmaxf(top, s.speed);
+            }
+        }
+        went = hypotf(c.pos[0] - from[0], c.pos[1] - from[1]);
+        CHECK(held > (int)(3.4f / dt) && !tows && went > 10.0f, "cart %d at %.0f fps: the hook holds for %.1f s and %.0f m, %d tows", i, rates[r], (float)held * dt, went, tows);
+        CHECK(off < 0.45f * tc_specs[i].size, "cart %d at %.0f fps: it stays on the drum (%.2f m)", i, rates[r], off);
+        CHECK(top < p.top_speed, "cart %d: no sling (%.0f m/s)", i, top);
+        list.count = 0;
+        went = s.speed;
+        memcpy(in.pos, s.pos, sizeof in.pos);
+        memcpy(in.vel, s.vel, sizeof in.vel);
+        gm_step(&moves, &p, &in, 0, &list, &extra, &s, &s);
+        CHECK(s.hook[0].phase == MG_HOOK_READY && fabsf(s.speed - went) < 1.0f, "it lets go of one that is down, and the speed stays");
+    }
+}
+
+static void test_cart_round(void) {
+    pd_run_t r;
+    gc_cart_t cart[TC_COUNT];
+    const float far[3] = { 0.0f, -318.0f, 200.0f }, vel[3] = { 0.0f, 30.0f, 0.0f };
+    int i, said[TC_COUNT] = { 0 };
+    float was;
+    tc_restart(&r, cart);
+    was = cart[2].along;
+    tc_step(&r, cart, far, NULL, NULL, 0.5f, said);
+    CHECK(r.left == TC_COUNT && cart[2].along == was, "they wait for the clock, so that every round is the same");
+    pd_update(&r, 1, 0.1f);
+    tc_step(&r, cart, far, NULL, NULL, 0.1f, said);
+    CHECK(cart[2].along > was && !r.done && r.target[2].vel[1] > 0.0f, "and set off with it");
+    for (i = 0; i < TC_COUNT; ++i) {
+        const gs_hit_t hit = { i, GS_WEAK, 30.0f, 1.0f, 1, { 0.0f, 0.0f, 0.0f } };
+        r.target[i].health = 0.0f;
+        tc_hit(cart, &hit, vel);
+        CHECK(cart[i].mood == GC_DOWN && pd_update(&r, 0, 0.5f) == (i == TC_COUNT - 1), "%d left", r.left);
+    }
+    CHECK(r.done && r.left == 0, "all down");
 }
 
 /* ---- The well-timed release ---- */
@@ -404,18 +664,19 @@ static void test_release(const fl_world_t* w, int print, const char* only) {
     }
 }
 
-static void report(const fl_world_t* w, int seeds, int check, const char* only) {
+static void report(const fl_world_t* w, int carts, int seeds, int check, const char* only) {
     static const int order[7] = { MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_PENDULUM, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM };
     int i, a, k;
-    if (!check) printf("| Preset | Hooks | All seven down in 3 min | Time, middle | Down on average | Speed of the hits | Slashes for one hit |\n");
+    if (!check) printf("| Preset | Hooks | All %s down in 3 min | Time, middle | Down on average | Speed of the hits | Slashes for one hit |\n", carts ? "six" : "seven");
     for (i = 0; i < 7; ++i) for (a = 0; a < 2; ++a) {
         if (only && strcmp(only, mg_preset_name((mg_preset_id_t)order[i]))) continue;
         float time[32], speed = 0.0f;
         int done = 0, down = 0, slashes = 0, hits = 0;
         for (k = 0; k < seeds; ++k) {
-            const dp_result_t r = dp_round(w, (mg_preset_id_t)order[i], a, rates[k % 3], 180.0f, 7u * (unsigned)k + 1u);
+            const dp_result_t r = dp_round(w, carts, (mg_preset_id_t)order[i], a, rates[k % 3], 180.0f, 7u * (unsigned)k + 1u);
             int j = k;
-            done += r.down == PD_COUNT;
+            done += r.down == (carts ? TC_COUNT : PD_COUNT);
+            if (check) CHECK(r.lost < 12.0f, "%s: a drum took %.1f m/s at once", mg_preset_name((mg_preset_id_t)order[i]), r.lost);
             down += r.down;
             slashes += r.slashes;
             hits += r.hits;
@@ -437,9 +698,14 @@ int main(int argc, char** argv) {
         return g_fail != 0;
     }
     if (argc > 1 && !strcmp(argv[1], "--report")) {
-        report(&w, 12, 0, argc > 2 ? argv[2] : NULL); /* Of one preset, or all */
+        report(&w, 0, 12, 0, argc > 2 ? argv[2] : NULL); /* Of one preset, or all */
         return 0;
     }
+    if (argc > 1 && !strcmp(argv[1], "--report-carts")) {
+        report(&w, 1, 12, 0, argc > 2 ? argv[2] : NULL);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "--carts")) goto carts;
     test_sweep();
     test_same_hit();
     test_damage();
@@ -450,7 +716,17 @@ int main(int argc, char** argv) {
     test_no_crash();
     test_run();
     test_release(&w, 0, NULL);
-    report(&w, 2, 1, NULL);
+    report(&w, 0, 2, 1, NULL);
+carts:
+    test_cart_paths(&w);
+    test_cart_shield();
+    test_cart_rates();
+    test_cart_beaten();
+    test_cart_hits();
+    test_cart_touch();
+    test_cart_hook(&w);
+    test_cart_round();
+    report(&w, 1, 2, 1, NULL);
     printf("gear_training: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

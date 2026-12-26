@@ -132,6 +132,8 @@ $tests = @(
         Name    = 'test_gear_training'
         Sources = @(
             (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\gear_moves.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_cart.c'),
             (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_strike.c'),
             (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_release.c'),
             (Join-Path $RepoRoot 'mods\maneuver-gear\training\test_gear_training.c')

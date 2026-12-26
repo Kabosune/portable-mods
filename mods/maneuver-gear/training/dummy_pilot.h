@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 /*
- * dummy_pilot.h - For the tests: a scripted player that flies a round of practice_dummies.h.
+ * dummy_pilot.h - For the tests: a scripted player that flies a round of practice_dummies.h, or of practice_carts.h.
  * It hooks like the players of ../core/flight.h, goes round behind the next drum, lines up, and slashes as it passes.
  */
 #ifndef DUMMY_PILOT_H
 #define DUMMY_PILOT_H
 
 #include "../core/flight.h"
+#include "practice_carts.h"
 #include "practice_dummies.h"
 
 typedef struct dp_world { const fl_world_t* town; const pd_run_t* run; } dp_world_t;
@@ -27,6 +28,17 @@ static int dp_ray(const float o[3], const float d[3], float max_dist, mg_ray_hit
         out->distance_m = t;
     }
     return found;
+}
+
+static int dp_sees(const float from[3], const float to[3], void* ctx) {
+    float d[3], len;
+    mg_ray_hit_t hit;
+    int k;
+    for (k = 0; k < 3; ++k) d[k] = to[k] - from[k];
+    len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (len < 0.1f) return 1;
+    for (k = 0; k < 3; ++k) d[k] /= len;
+    return !fl_ray(from, d, len, &hit, ctx);
 }
 
 typedef struct dp_pilot { fl_pilot_t fly; int target, lined; float yaw, pitch, wait, on_it, aside; } dp_pilot_t;
@@ -92,10 +104,10 @@ static int dp_steer(dp_pilot_t* b, const mg_params_t* p, const mg_state_t* s, co
     return slash;
 }
 
-/* standing: a bit for each that still does */
-typedef struct dp_result { float time, damage_speed; int down, hits, bounces, slashes, falls, standing; } dp_result_t;
+/* standing: a bit for each that still does. lost: the most speed a drum took in one step, m/s */
+typedef struct dp_result { float time, damage_speed, lost; int down, hits, bounces, slashes, falls, standing; } dp_result_t;
 
-static dp_result_t dp_round(const fl_world_t* town, mg_preset_id_t preset, int automatic, float fps, float most, unsigned seed) {
+static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_id_t preset, int automatic, float fps, float most, unsigned seed) {
     dp_result_t r;
     dp_pilot_t b;
     dp_world_t w;
@@ -105,7 +117,8 @@ static dp_result_t dp_round(const fl_world_t* town, mg_preset_id_t preset, int a
     mg_input_t in;
     gs_params_t gp;
     gs_state_t gs;
-    int i, slash = 0;
+    gc_cart_t cart[TC_COUNT];
+    int i, slash = 0, said[TC_COUNT] = { 0 };
     const float dt = 1.0f / fps;
     memset(&r, 0, sizeof r);
     memset(&b, 0, sizeof b);
@@ -115,7 +128,8 @@ static dp_result_t dp_round(const fl_world_t* town, mg_preset_id_t preset, int a
     gs_params_default(&gp);
     gp.full_speed = fminf(28.0f, 0.62f * p.top_speed);
     gs_reset(&gs);
-    pd_restart(&run);
+    if (carts) tc_restart(&run, cart);
+    else pd_restart(&run);
     b.target = -1;
     b.fly.style = automatic ? FL_AUTO_GAS : FL_GOOD;
     s.pos[0] = PT_START_X + 0.5f * (float)(seed % 9u) - 2.0f;
@@ -123,8 +137,8 @@ static dp_result_t dp_round(const fl_world_t* town, mg_preset_id_t preset, int a
     s.pos[2] = PT_START_Z + 0.05f;
     w.town = town;
     w.run = &run;
-    in.raycast = dp_ray;
-    in.raycast_ctx = &w;
+    in.raycast = carts ? fl_ray : dp_ray;
+    in.raycast_ctx = carts ? (void*)town : (void*)&w;
     in.on_ground = -1;
     in.dt_sec = dt;
     while (run.time < most && !run.done) {
@@ -138,15 +152,22 @@ static dp_result_t dp_round(const fl_world_t* town, mg_preset_id_t preset, int a
         mg_step(&p, &in, &s, &s);
         for (i = 0; i < 3; ++i) body[i] = s.pos[i] + (i == 2 ? MG_BODY_HEIGHT : 0.0f);
         for (i = 0; i < PD_COUNT; ++i) {
-            float over;
+            float over, had;
+            pd_spot_t spot;
             int k;
             if (run.target[i].health <= 0.0f) continue;
-            pd_lead_round(&pd_spots[i], body, s.vel, dt);
-            over = pd_overlap(&pd_spots[i], body, dir);
+            spot = carts ? tc_spot(i, &cart[i]) : pd_spots[i];
+            had = sqrtf(s.vel[0] * s.vel[0] + s.vel[1] * s.vel[1] + s.vel[2] * s.vel[2]);
+            if (carts) tc_lead_round(i, &cart[i], body, s.vel, dt);
+            else pd_lead_round(&spot, body, s.vel, dt);
+            r.lost = fmaxf(r.lost, had - sqrtf(s.vel[0] * s.vel[0] + s.vel[1] * s.vel[1] + s.vel[2] * s.vel[2]));
+            over = pd_overlap(&spot, body, dir);
             for (k = 0; k < 3 && over > 0.0f; ++k) { s.pos[k] += dir[k] * over; body[k] += dir[k] * over; }
         }
+        if (carts) tc_step(&run, cart, body, dp_sees, (void*)town, dt, said);
         n = gs_step(&gp, &gs, slash, body, s.vel, run.target, PD_COUNT, dt, hit, 8);
         for (i = 0; i < n; ++i) {
+            if (carts) tc_hit(cart, &hit[i], s.vel);
             if (hit[i].kind == GS_WEAK) { ++r.hits; r.damage_speed += hit[i].speed; }
             else ++r.bounces;
         }
@@ -161,7 +182,7 @@ static dp_result_t dp_round(const fl_world_t* town, mg_preset_id_t preset, int a
         pd_update(&run, hypotf(s.pos[0] - PT_START_X, s.pos[1] - PT_START_Y) > 12.0f || s.speed > 4.0f, dt);
     }
     r.time = run.time;
-    r.down = PD_COUNT - run.left;
+    r.down = (carts ? (int)TC_COUNT : (int)PD_COUNT) - run.left;
     r.slashes = gs.count;
     for (i = 0; i < PD_COUNT; ++i) r.standing |= (run.target[i].health > 0.0f) << i;
     if (r.hits) r.damage_speed /= (float)r.hits;

@@ -142,6 +142,45 @@ Maneuver Gear and Classic keep separate settings and best times. Those saved bef
 
 The town, the [obstacle course](../maneuver-gear-classic/README.md#obstacle-course) and the [training dummies](../maneuver-gear-classic/README.md#training-dummies) are all here. Use the buttons in the **Maneuver Gear** tab, or start with `--mode gear-course` or `--mode gear-dummies` (`?mode=` in the browser). The course was built for the Nimble preset.
 
+## Moving carts
+
+Six training drums on carts that roll through the streets, against the clock. Press **Start the moving carts** in the **Maneuver Gear** tab, start with `--mode gear-carts`, or add `?mode=gear-carts` to the address. Slash works as with the standing dummies. The carts never attack.
+
+The light on the boom and the beam above each cart show what it is about to do:
+
+| Light | The cart |
+| :--- | :--- |
+| Rose | Calm. The plate looks back along its way |
+| A yellow flare and a rising note | Has seen you. For half a second to a second nothing turns yet |
+| Yellow, blinking | Turns its shield to you, never faster than its limit, and rolls slower |
+| Green, and a falling note | Has given up for 3.5 to 7 s: it sees nobody. Go for the plate |
+
+- **A good hit topples it.** A weak one breaks part of the plate, stops the cart and dazes it for 2.6 s; after that it rests as well.
+- **A blow on the shield is no waste:** it rattles the cart for 1.4 s, and then it rests.
+- **Easy ones first.** The first cart rolls away from the start roof at 3 m/s, is the largest, and falls to about half the damage a standing dummy takes. The last one is small and does 9 m/s.
+- **Hooks hold on the drum** and go along with it. You swing on it as on anything else; it does not tow you. That works with **Hook vehicles** off too. Automatic hooks leave carts alone.
+- **You never crash into one.** Flight is led round the drum, and a hard bump becomes a slide along it. Neither adds speed.
+- **The carts wait until you leave the roof,** so every round begins alike. Best times are kept for each preset, with and without automatic hooks, apart from those of the standing dummies. There is no other traffic meanwhile, and none of this in Classic.
+
+The scripted player of the standing dummies, 12 rounds each. Its numbers there are in the [Classic README](../maneuver-gear-classic/README.md#training-dummies); with seven targets instead of six, it finished 5 of 12 rounds with Flow by hand, and took 89 s with automatic hooks:
+
+| Preset | Hooks | All six down in 3 min | Time, middle | Down on average | Speed of the hits | Slashes for one hit |
+|---|---|---|---|---|---|---|
+| Flow | By hand | 10 of 12 | 128 s | 5.7 | 46 m/s | 1.4 |
+| Flow | Automatic | 12 of 12 | 66 s | 6.0 | 46 m/s | 1.3 |
+| Pulse | By hand | 2 of 12 | 180 s | 3.2 | 45 m/s | 2.0 |
+| Pulse | Automatic | 6 of 12 | 180 s | 4.7 | 44 m/s | 2.0 |
+| Pendulum | By hand | 9 of 12 | 150 s | 5.8 | 47 m/s | 1.4 |
+| Pendulum | Automatic | 12 of 12 | 82 s | 6.0 | 46 m/s | 1.4 |
+| Nimble | By hand | 0 of 12 | 180 s | 3.6 | 21 m/s | 1.7 |
+| Nimble | Automatic | 9 of 12 | 147 s | 5.8 | 26 m/s | 1.6 |
+| Glide | By hand | 12 of 12 | 62 s | 6.0 | 45 m/s | 1.1 |
+| Glide | Automatic | 12 of 12 | 68 s | 6.0 | 47 m/s | 1.4 |
+| Heavy | By hand | 7 of 12 | 171 s | 4.8 | 42 m/s | 1.5 |
+| Heavy | Automatic | 12 of 12 | 59 s | 6.0 | 42 m/s | 1.2 |
+| Storm | By hand | 9 of 12 | 163 s | 5.8 | 76 m/s | 1.8 |
+| Storm | Automatic | 12 of 12 | 92 s | 6.0 | 74 m/s | 1.9 |
+
 ## Files
 
 | File | What it is |

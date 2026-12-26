@@ -117,7 +117,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
-- `--mode fps|fpv|pogo|tower|crown|prism|rope|gear|gear-course|gear-dummies|gear-classic` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown, Prism, Rope Swing, Maneuver Gear (or its course or dummies) or Maneuver Gear Classic
+- `--mode fps|fpv|pogo|tower|crown|prism|rope|gear|gear-course|gear-dummies|gear-carts|gear-classic` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown, Prism, Rope Swing, Maneuver Gear (or its course, dummies or moving carts) or Maneuver Gear Classic
 - `--rope-bot relaxed|lively|heavy|swift|rocket` — Start in Rope Swing with a scripted player using that preset
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
@@ -204,6 +204,8 @@ The bands and coloured rings on a cable are fixed to it. They run into the gear 
 **Obstacle course:** press **Go to the obstacle course** in the **Maneuver Gear** tab, start with `--mode gear-course`, or open the page with `?mode=gear-course`. It is made for the **Nimble** preset, which you choose in the same tab. Falling into the lava puts you back on the last platform, `R` restarts, and your best times are saved.
 
 **Training dummies:** press **Start the training dummies** in the **Maneuver Gear** tab, start with `--mode gear-dummies`, or open the page with `?mode=gear-dummies`. Fly past the glowing plate on the back of each of the seven machines and slash with `X`, a mouse side button (not in the browser), D-pad Left, `L3` or the **Slash** button on a touch screen. The faster you are, the harder you hit. The clock stops when all are down, and the best time is kept for each preset.
+
+**Moving carts:** press **Start the moving carts** in the same tab, start with `--mode gear-carts`, or open the page with `?mode=gear-carts`. Six training drums roll through the streets. One that sees you flares yellow, then turns its shield to you; when its light is green it rests, so fly behind it and slash. They never attack, hooks hold on them, and the best times are their own.
 
 Let the last cable go at the best moment of a swing and two soft notes and a small flash tell you so. **Cue for a well-timed release** in the same tab turns it off.
 
