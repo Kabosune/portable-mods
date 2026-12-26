@@ -69,6 +69,7 @@ void SandboxApp::force_parkour_movement() {
 
 void SandboxApp::enter_parkour() {
     if (parkour.active) return;
+    if (web.active) toggle_web_mode();
     if (rope.active) toggle_rope_mode();
     if (gear.active) toggle_gear_mode();
     if (pogo.active) toggle_pogo_mode();

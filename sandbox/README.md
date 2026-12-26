@@ -85,6 +85,7 @@ Capture headless/automated visual verification screenshots:
 | `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles) | — |
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |
 | `P` | Toggle FPS ↔ Pogo Action (third-person) mode | — |
+| `I` / `LB` + `D-pad Right` | [Web Swing](../mods/web-swing-inbox/README.md) from FPS. Hold Fire to swing, tap for lift. | - |
 | `O` / `L3` + `D-pad Up` | Toggle Rope Swing mode | — |
 | `V` | — | Cycle FPV / Chase / LOS camera |
 | `R` | Reset player to active teleport | Repair & reset drone upright to launch pad |

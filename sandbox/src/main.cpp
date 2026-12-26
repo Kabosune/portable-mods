@@ -203,6 +203,7 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "pogo" || name == "pogo-action") return 6;
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     if (name == "parkour") return 9;
+    if (name == "web" || name == "web-swing") return 11;
     if (name == "rope" || name == "rope-swing") return 8;
     if (name == "gear" || name == "maneuver-gear") return 10;
     return -1;
@@ -1038,6 +1039,15 @@ struct MainLoopState {
                         app.pogo.start_spar(key==SDLK_N ? 1 : 3);
                         continue;
                     }
+                    if (key == SDLK_I) {
+                        app.toggle_web_mode();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.web.active && key == SDLK_V) {
+                        app.web.chase = !app.web.chase;
+                        continue;
+                    }
                     if (key == SDLK_O) {
                         app.toggle_rope_mode();
                         sync_mouse_capture();
@@ -1079,7 +1089,7 @@ struct MainLoopState {
                         else app.pogo.retry();
                         continue;
                     }
-                    if (key == SDLK_R && (app.fpv_mode || app.pogo.active || app.rope.active || app.gear.active || !app.is_in_apex_context())) {
+                    if (key == SDLK_R && (app.fpv_mode || app.pogo.active || app.swinging() || app.gear.active || !app.is_in_apex_context())) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
@@ -1088,11 +1098,11 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.parkour.active && !app.gear.active) {
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active) {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (key == SDLK_G && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.parkour.active && !app.gear.active && !app.is_in_apex_context()) {
+                    if (key == SDLK_G && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
                     }
@@ -1434,6 +1444,11 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 125: case 126: return st.app.gear.fx.cable_quiver(field - 125);
     case 127: return st.app.gear.fx.cable_marks ? 1.0f : 0.0f;
     case 128: case 129: return st.app.gear.fx.cable_feed(field - 128);
+    case 150: return st.app.web.active ? 1.f : 0.f;
+    case 151: return st.app.web.target.hit ? 1.f : 0.f;
+    case 152: return st.app.web.flight.attached ? 1.f : 0.f;
+    case 153: return length(st.app.web.flight.velocity);
+    case 154: return st.app.web.flight.remaining;
     default: return 0.0f;
     }
 }
@@ -1784,6 +1799,7 @@ int main(int argc, char** argv) {
     if (cli.mode == "crown") app.pogo.start_tower(false,true);
     if (cli.mode == "prism") app.pogo.start_spar();
     if (cli.mode == "tower") app.pogo.start_tower(false);
+    if (cli.mode == "web" || cli.mode == "web-swing") app.toggle_web_mode();
     if (cli.mode == "rope") {
         app.toggle_rope_mode();
         app.rope.autopilot = cli.rope_bot;

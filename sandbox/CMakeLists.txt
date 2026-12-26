@@ -376,6 +376,12 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     target_link_options(pogo_tower_test PRIVATE -static-libgcc -static-libstdc++ -static)
   endif()
   add_test(NAME pogo_tower COMMAND pogo_tower_test)
+  add_executable(web_swing_test tests/web_swing_test.cpp)
+  target_link_libraries(web_swing_test PRIVATE sandbox_sim)
+  if(MINGW)
+    target_link_options(web_swing_test PRIVATE -static-libgcc -static-libstdc++ -static)
+  endif()
+  add_test(NAME web_swing_test COMMAND web_swing_test)
   add_executable(movement_audio_test tests/movement_audio_test.cpp)
   target_link_libraries(movement_audio_test PRIVATE sandbox_sim)
   if(MINGW)
@@ -413,7 +419,7 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
   # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Rope Swing, Maneuver Gear and Parkour)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test gear_mode_test parkour_mode_test parkour_play_test)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test gear_mode_test parkour_mode_test parkour_play_test web_mode_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp

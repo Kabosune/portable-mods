@@ -1288,6 +1288,19 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         draw_pogo_hud(app, dl, win_w, win_h);
         return;
     }
+    if (app.web.active && !app.fpv_mode) {
+        const auto& f = app.web.flight;
+        const float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.f : 14.f;
+        char line[128];
+        std::snprintf(line,sizeof line,"WEB SWING   %.1f m/s   %s   %.1f s",length(f.velocity),
+                      f.attached ? "Attached" : f.remaining > 0 ? "Cooling" : app.web.target.hit ? "Ready" : "Aim higher", f.remaining);
+        const ImVec2 pos{(win_w - ImGui::CalcTextSize(line).x)*.5f,y};
+        dl->AddText({pos.x+1,pos.y+1},IM_COL32_BLACK,line);
+        dl->AddText(pos,IM_COL32_WHITE,line);
+        dl->AddCircleFilled({win_w*.5f,win_h*.5f},3.f,app.web.target.hit && f.remaining <= 0 ?
+                            IM_COL32(70,255,190,255) : IM_COL32_WHITE);
+        return;
+    }
     if (app.rope.active && !app.fpv_mode) {
         draw_rope_hud(app, dl, win_w, win_h);
         return;
@@ -3352,6 +3365,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         ImGui::TextWrapped("Parkour always uses Titanfall 2 movement and its own grapple setting. Your movement settings come back unchanged when you leave.");
         ImGui::Separator();
     } else if (app.touch_controls_enabled) {
+        if (ImGui::Button(app.web.active ? "Leave Web Swing" : "Play Web Swing", ImVec2(-1,0))) {
+            app.toggle_web_mode();
+            app.ui_open = false;
+        }
         // The mode tabs are a long scroll away on a phone
         if (ImGui::Button("Play Parkour", ImVec2(-1.0f, 0.0f))) app.enter_parkour();
         if (ImGui::Button(app.rope.active ? "Leave Rope Swing" : "Play Rope Swing", ImVec2(-1.0f, 0.0f))) {
@@ -3381,6 +3398,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         {8,  "Rope Swing"},
         {10, "Maneuver Gear"},
         {7,  "Apex & Grapple"},
+        {11, "Web Swing"},
     };
     static constexpr int kSandboxTabCount = static_cast<int>(sizeof(kSandboxTabs) / sizeof(kSandboxTabs[0]));
 
@@ -4379,6 +4397,29 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         }
 
         // ===================================================================
+        if (app.active_ui_tab == 11) {
+            auto& web = app.web;
+            if (ImGui::Button(web.active ? "Leave Web Swing (I)" : "Play Web Swing (I)")) {
+                app.toggle_web_mode();
+                if (app.touch_controls_enabled) app.ui_open = false;
+            }
+            ImGui::TextWrapped("Aim high on a building. Hold Fire (RT or Swing) to cast, steer with movement and release on the rise. Tap for lift. V switches view.");
+            if (web.active && ImGui::Button("Restart (R)")) app.reset_player();
+            if (ImGui::Button("Reset to source defaults")) web.reset_settings();
+            ImGui::TextWrapped("Use Save Settings to keep changes.");
+            const char* group = nullptr;
+            bool open = false;
+            for (const auto& c : webs::controls) {
+                if (!group || std::string(group) != c.group) {
+                    group = c.group;
+                    open = ImGui::CollapsingHeader(group);
+                }
+                if (!open) continue;
+                ImGui::SliderFloat(c.label, &(web.settings.*c.field), c.low, c.high, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::TextWrapped("%s", c.help);
+            }
+        }
+
         // Rope Swing (mods/rope-swing)
         // ===================================================================
         if (app.active_ui_tab == 8) {

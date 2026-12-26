@@ -371,7 +371,7 @@
       </div>
 
       <div class="controls-summary" id="controls-summary">
-        <div><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; K for Parkour &bull; O for Rope Swing &bull; M for Maneuver Gear &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
+        <div><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; K for Parkour &bull; O for Rope Swing &bull; I for Web Swing &bull; M for Maneuver Gear &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
         <div><b>Mobile:</b> Landscape &bull; Tap Pogo for platforming, or Menu &rarr; Play Parkour, Rope Swing or Maneuver Gear &bull; FPS Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
         <div><b>Controller:</b> D-pad Up for Pogo / FPS &bull; Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
         <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead, so a stick bound to the mouse turns the camera). Sticks the wrong way round? Tab &rarr; Sandbox &rarr; <b>Controller</b>: <b>Swap sticks</b>, and <b>Controller diagnostics</b> &rarr; Copy report shows exactly what the browser sends.</div>
@@ -1170,13 +1170,13 @@
       };
 
       let totalDeps = 0;
-      // ?mode=parkour (or rope, gear, gear-course, pogo, tower, crown, prism) starts in that mode; parkour also takes &style=walls (or climb, mixed)
+      // ?mode=parkour (or web, rope, gear, gear-course, pogo, tower, crown, prism) starts in that mode; parkour also takes &style=walls (or climb, mixed)
       const linkMode = (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase();
       const linkStyle = (new URLSearchParams(window.location.search).get('style') || '').toLowerCase();
 
       window.Module = {
         canvas: canvas,
-        arguments: /^(parkour|rope|gear|gear-course|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode].concat(linkMode === 'parkour' && /^[a-z]+$/.test(linkStyle) ? ['--parkour-style', linkStyle] : []) : [],
+        arguments: /^(parkour|web|web-swing|rope|gear|gear-course|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode].concat(linkMode === 'parkour' && /^[a-z]+$/.test(linkStyle) ? ['--parkour-style', linkStyle] : []) : [],
         print: function (text) { console.log(text); },
         printErr: function (text) {
           if (typeof text === 'string' && /^\[(sandbox|input)\]/.test(text) && !/error|fail|abort/i.test(text)) {

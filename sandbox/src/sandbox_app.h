@@ -22,6 +22,7 @@
 #include "renderer.h"
 #include "gear_mode.h"
 #include "rope_mode.h"
+#include "web_mode.h"
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
 #include "movement_audio.h"
@@ -74,7 +75,7 @@ struct SandboxApp {
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        active_ui_tab            = 0;     // Currently selected Tuning Panel tab
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Parkour, 10=Maneuver Gear
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Parkour, 10=Maneuver Gear, 11=Web Swing
     bool       touch_ui_active() const { return mobile_ui_mode || touch_controls_enabled || imgui_touch_detected; }
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
@@ -241,6 +242,10 @@ struct SandboxApp {
 
     // Rope Swing: third-person line swinging mode (mods/rope-swing)
     RopeMode rope;
+    WebMode web;
+    bool swinging() const { return rope.active || web.active; }
+    void toggle_web_mode();
+    void sync_swing_player();
     MeshData rope_character_; // Rebuilt per frame; kept for its memory
 
     // Maneuver Gear: third-person two-hook flying mode (mods/maneuver-gear)
