@@ -256,6 +256,26 @@ Another slider above the presets, 0 by default. Each hook that catches takes thi
 - With Hook steers momentum the fall is broken first; then what is left of the flight turns.
 - It works by hand and with automatic hooks, with every preset. **0.5** is a good first value. In the practice town it changed the average speed of Flow by at most 1% and made it fly up to 3 m higher. Automatic Nimble flew at 25 instead of 14 m and 5% faster.
 
+## Cable bounce
+
+Another slider above the presets, 0 by default. Above 0 the cables are springy: they stretch when they take your weight and lift you back.
+
+- You dip at the bottom of a swing and rise after it, and a fall ends in a soft catch.
+- It gives back what it took and adds nothing: speed and height never hold more than the winch and gravity put in. In the practice town Flow's average speed changed by 1 m/s or less, and no preset's rose by more than 1.3 m/s. Because less speed is lost when a cable catches, reeling in time with the bounce can swing higher than without it.
+- You feel it most when you swing or fall into a cable. A reel that hauls you straight in takes up the cable as you come, so there is little to stretch.
+- It works with one or two hooks, the reel, letting cable out, the sliders above and automatic hooks, with every preset. The marks on a cable move apart as it stretches.
+- **Catch softness** is something else: how long a cable takes to pull tight. The more bounce, the less of it is used.
+
+Flow, falling at 20 m/s into 40 m of cable:
+
+| Cable bounce | 0 | 0.5 | 1 |
+| :--- | ---: | ---: | ---: |
+| Stretches | 0 m | 2.5 m | 6.4 m |
+| Lifts you back by | 0 m | 2.8 m | 8.0 m |
+| Calm after | 0.2 s | 2.2 s | 7.2 s |
+
+**0.4** is a good first value.
+
 ## Settings
 
 | Main | Range | Flow | Nimble | Glide | Heavy | Storm | What it does |

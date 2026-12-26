@@ -2099,6 +2099,182 @@ static void test_stay(void) {
     }
 }
 
+/* ---- Cables that stretch and spring back ---- */
+
+static float stretched(const rig_t* r, int k) {
+    const mg_hook_t* h = &r->s.hook[k];
+    const float d[3] = {h->anchor[0] - r->s.pos[0], h->anchor[1] - r->s.pos[1], h->anchor[2] - r->s.pos[2] - MG_BODY_HEIGHT};
+    return h->phase == MG_HOOK_ATTACHED ? len3(d) - h->length : 0.0f;
+}
+
+typedef struct bob { float stretch, low, rebound, settled, energy, top, high, force; int bounces; float z[80]; } bob_t;
+
+/* Falls into a cable at 20 m/s and hangs there for 20 s */
+static bob_t bob(int preset, float bounce, float length, float fps, int uneven) {
+    static float path[4000];
+    rig_t* r = rig((mg_preset_id_t)preset, 0, 0, 100);
+    bob_t b;
+    const float start = 200.0f + r->p.gravity * 100.0f;
+    float t = 0.0f, was = -1.0f;
+    int n = 0, i, mark = 0;
+    memset(&b, 0, sizeof(b));
+    b.low = 1e9f;
+    b.high = b.rebound = -1e9f;
+    r->in.cable_bounce = bounce;
+    r->s.vel[2] = -20.0f;
+    hang(r, 0, 0, 0, 101.0f + length);
+    while (t < 20.0f && n < 4000) {
+        const float dt = uneven ? (n % 7 == 3 ? 0.1f : n % 2 ? 0.02f : 0.008f) : 1.0f / fps;
+        const float before = r->s.vel[2];
+        hold(r);
+        tick(r, dt);
+        t += dt;
+        b.stretch = fmaxf(b.stretch, stretched(r, 0));
+        b.force = fmaxf(b.force, fabsf(r->s.vel[2] - before) / dt);
+        b.top = fmaxf(b.top, r->s.speed);
+        b.energy = fmaxf(b.energy, 0.5f * r->s.speed * r->s.speed + r->p.gravity * r->s.pos[2] - start);
+        if (r->s.pos[2] < b.low) b.low = b.rebound = r->s.pos[2];
+        b.rebound = fmaxf(b.rebound, r->s.pos[2]);
+        if (was < -0.3f && r->s.vel[2] > 0.3f) ++b.bounces;
+        if (fabsf(r->s.vel[2]) > 0.3f) was = r->s.vel[2];
+        for (; mark < 80 && t > 0.25f * (float)(mark + 1) - 1e-4f; ++mark) b.z[mark] = r->s.pos[2] - r->s.vel[2] * (t - 0.25f * (float)(mark + 1));
+        path[n++] = r->s.pos[2];
+    }
+    for (i = n - 1; i > 0 && fabsf(path[i] - path[n - 1]) < 0.25f; --i) b.settled = (float)i * 20.0f / (float)n;
+    b.rebound -= b.low;
+    return b;
+}
+
+static void test_bounce(void) {
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    int preset, i, k, how;
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) {
+        const char* name = mg_preset_name((mg_preset_id_t)preset);
+        for (k = 0; k < 2; ++k) {
+            const float length = k ? 40.0f : 10.0f;
+            const bob_t none = bob(preset, 0.0f, length, 60, 0), some = bob(preset, 0.5f, length, 60, 0), full = bob(preset, 1.0f, length, 60, 0), hint = bob(preset, 0.1f, length, 60, 0);
+            CHECK(none.stretch < 0.05f && none.rebound < 0.3f, "%s, %.0f m: without bounce it does not stretch (%.2f m, back %.2f m)", name, length, none.stretch, none.rebound);
+            CHECK(some.stretch > (k ? 1.8f : 0.8f) && full.stretch > 1.8f * some.stretch && full.stretch < 0.4f * length, "%s, %.0f m: stretches %.1f m at 0.5, %.1f m at 1", name, length, some.stretch, full.stretch);
+            CHECK(full.rebound > full.stretch && some.rebound > 0.2f * some.stretch && full.rebound > 2.0f * some.rebound, "and springs back %.1f m, %.1f m", some.rebound, full.rebound);
+            CHECK(some.settled < 4.0f && full.settled < 9.0f && some.bounces <= 3 && full.bounces <= 5, "and is calm after %.1f s, %.1f s (%d, %d bounces)", some.settled, full.settled, some.bounces, full.bounces);
+            CHECK(some.energy < 0.5f && full.energy < 0.5f && full.top < 21.5f, "and gives back no more than it took (%.1f, %.1f, %.1f m/s)", some.energy, full.energy, full.top);
+            CHECK(hint.force < 2.1f * none.force && some.force < 2.0f * none.force && full.force < 2.0f * none.force, "and catches no harder (%.0f, %.0f, %.0f, %.0f m/s2)", none.force, hint.force, some.force, full.force);
+            for (how = 1; how < 3; ++how) {
+                const bob_t at = how == 1 ? some : full;
+                for (i = 0; i < 4; ++i) {
+                    const bob_t other = bob(preset, 0.5f * (float)how, length, i < 3 ? rates[i] : 60.0f, i == 3);
+                    float off = 0.0f;
+                    int m;
+                    for (m = 0; m < 80; ++m) off = fmaxf(off, fabsf(other.z[m] - at.z[m]));
+                    CHECK(off < 0.7f && other.energy < 0.5f && fabsf(other.settled - at.settled) < 1.0f, "%s, %.0f m, bounce %.1f, rate %d: %.2f m apart", name, length, 0.5f * (float)how, i, off);
+                }
+            }
+        }
+        /* One hook or two, reeling, letting out, catching again and again, with the fall broken and more control: never higher or
+           faster than the same without the bounce */
+        for (how = 0; how < 6; ++how) for (i = 0; i < 3; ++i) {
+            float top[2], high[2];
+            int inside = 0;
+            for (k = 0; k < 2; ++k) {
+                rig_t* r = rig((mg_preset_id_t)preset, 0, 0, 60);
+                float t = 0.0f;
+                add_box(r, 0, 0, 0, 200, 200, 10);
+                r->in.cable_bounce = k ? 1.0f : 0.0f;
+                r->in.wish_right = how == 4 ? 1.0f : 0.0f;
+                r->in.cable_control_extra = r->in.air_control_extra = how == 4 ? 2.0f : 0.0f;
+                r->in.fall_brake = how == 5 ? 0.5f : 0.0f;
+                r->s.vel[1] = 15.0f;
+                r->s.vel[2] = -15.0f;
+                hang(r, 0, -10, 25, 100);
+                if (how == 1 || how == 3) hang(r, 1, 10, 30, 100);
+                top[k] = high[k] = 0.0f;
+                while (t < 12.0f) {
+                    float body[3];
+                    hold(r);
+                    r->in.reel_held = (how == 2 || how == 3) && fmodf(t, 2.0f) < 0.8f; /* In time with the bouncing */
+                    r->in.crouch_held = how == 2 && fmodf(t, 2.0f) > 1.7f;
+                    if (how == 5 && fmodf(t, 1.0f) < 1.0f / rates[i]) { /* A fresh cable every second */
+                        hang(r, 0, -10, 25, 100);
+                        r->s.hook[0].time = r->s.hook[0].rate = 0.0f;
+                        r->s.hook[0].taut = r->s.hook[0].pulled = 0;
+                    }
+                    tick(r, 1.0f / rates[i]);
+                    t += 1.0f / rates[i];
+                    top[k] = fmaxf(top[k], r->s.speed);
+                    high[k] = fmaxf(high[k], r->s.pos[2] + 0.5f * r->s.speed * r->s.speed / r->p.gravity); /* As high as it could get */
+                    memcpy(body, r->s.pos, sizeof(body));
+                    body[2] += MG_BODY_HEIGHT;
+                    inside += fl_inside(&r->w, body) || r->s.pos[2] < 9.9f || !isfinite(r->s.speed);
+                }
+            }
+            /* A cable without bounce throws away what a catch takes; reeling in time with the bounce keeps some of that */
+            CHECK(!inside && top[1] < 1.12f * top[0] + 1.5f && high[1] < (how == 2 || how == 3 ? 1.3f : 1.05f) * high[0] + 1.5f, "%s, way %d at %.0f fps: %.1f m/s, %.1f m, without the bounce %.1f m/s, %.1f m, %d inside", name, how, rates[i], top[1], high[1],
+                  top[0], high[0], inside);
+        }
+    }
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) for (how = 0; how < 3; ++how) { /* The books: speed and height never hold more than the winch has put in */
+        rig_t* r = rig((mg_preset_id_t)preset, 0, 0, 60);
+        float start, given = 0.0f, over = -1e9f;
+        r->p.pass_width = r->p.reel_grip = 0.0f; /* Then all of it is along the cable */
+        r->in.cable_bounce = 1.0f;
+        r->s.vel[1] = 15.0f;
+        r->s.vel[2] = -15.0f;
+        hang(r, 0, -10, 25, 100);
+        start = 225.0f + r->p.gravity * 60.0f;
+        for (i = 0; i < 240 * 20; ++i) {
+            const float t = (float)i / 240.0f;
+            float d[3], was[3], along = 0.0f;
+            memcpy(was, r->s.pos, sizeof(was));
+            hold(r);
+            r->in.reel_held = how && fmodf(t, 2.0f) < 0.8f;
+            r->in.crouch_held = how == 2 && fmodf(t, 2.0f) > 1.7f;
+            for (k = 0; k < 3; ++k) d[k] = r->s.hook[0].anchor[k] - r->s.pos[k] - (k == 2 ? MG_BODY_HEIGHT : 0.0f);
+            tick(r, 1.0f / 240.0f);
+            for (k = 0; k < 3; ++k) along += d[k] / len3(d) * (r->s.pos[k] - was[k]);
+            if (r->s.hook[0].reeling) given += r->s.hook[0].winch * along;
+            over = fmaxf(over, 0.5f * r->s.speed * r->s.speed + r->p.gravity * r->s.pos[2] - start - given);
+        }
+        CHECK(over < 1.0f + 0.01f * given, "%s, way %d: %.1f more than the %.0f the winch gave", mg_preset_name((mg_preset_id_t)preset), how, over, given);
+    }
+    { /* 0 and broken values leave the flight as it is */
+        static const float odd[5] = {0.0f, -1.0f, NAN, INFINITY, 0.0f};
+        float at[5][3], most[2][3];
+        for (k = 0; k < 7; ++k) {
+            rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 100);
+            r->s.vel[1] = 20.0f;
+            hang(r, 0, 0, 10, 130);
+            r->in.cable_bounce = k < 5 ? odd[k] : k == 5 ? 1.0f : 7.0f;
+            for (i = 0; i < 120; ++i) {
+                hold(r);
+                tick(r, 1.0f / 60.0f);
+            }
+            memcpy(k < 5 ? at[k] : most[k - 5], r->s.pos, sizeof(at[0]));
+        }
+        for (k = 1; k < 5; ++k) CHECK(memcmp(at[0], at[k], sizeof(at[0])) == 0, "bounce %g is none", odd[k]);
+        CHECK(memcmp(most[0], most[1], sizeof(most[0])) == 0 && memcmp(at[0], most[0], sizeof(at[0])) != 0, "and 7 is 1");
+    }
+    { /* Through the town, by hand and automatic */
+        static fl_world_t town;
+        town.count = pt_build(town.box);
+        for (preset = 0; preset < MG_PRESET_COUNT; ++preset) for (how = 0; how < 2; ++how) {
+            mg_params_t p;
+            fl_result_t r[2];
+            float average[2] = {0.0f, 0.0f}, peak[2] = {0.0f, 0.0f};
+            mg_params_defaults((mg_preset_id_t)preset, &p);
+            for (k = 0; k < 2; ++k) for (i = 0; i < 3; ++i) {
+                fl_bounce = (float)k;
+                r[k] = fl_fly(&town, &p, how ? FL_AUTO : FL_GOOD, 20.0f, rates[i]);
+                CHECK(r[k].finite && !r[k].inside && r[k].crashes <= 2, "%s bounces through the town outside the walls", mg_preset_name((mg_preset_id_t)preset));
+                average[k] += r[k].average / 3.0f;
+                peak[k] = fmaxf(peak[k], r[k].peak);
+            }
+            fl_bounce = 0.0f;
+            CHECK(average[1] < 1.08f * average[0] + 1.0f && peak[1] < 1.1f * peak[0], "%s %s: %.1f m/s with the bounce, %.1f without, at most %.0f and %.0f", mg_preset_name((mg_preset_id_t)preset), how ? "automatic" : "by hand",
+                  average[1], average[0], peak[1], peak[0]);
+        }
+    }
+}
+
 /* ---- The obstacle course ---- */
 
 typedef struct course_sum { int done, runs, falls, inside, hooks; float time, off, slid, corner, still, split[PC_SPOTS], fell[PC_SPOTS]; } course_sum_t;
@@ -2585,6 +2761,7 @@ int main(int argc, char** argv) {
     test_spread_off();
     test_between_two();
     test_spread_flights();
+    test_bounce();
     test_stay();
     test_course();
     test_lava();

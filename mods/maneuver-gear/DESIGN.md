@@ -70,6 +70,14 @@ On a cable, multiplying alone did too little for small angles, where Steering on
 
 During the brake the downward speed is multiplied by a falling factor, whatever gravity or the winch add meanwhile. At the end exactly the chosen share is gone at any frame rate, and a factor below one cannot add energy. A second catch in that time changes nothing, so both hooks count once. The strength then rests: a brake every 1.5 s is the best that tapping can do, and under Flow's gravity that still sinks at about 16 m/s. The turn of Hook steers momentum waits for the brake to end and is planned with the velocity that will be left.
 
+## Cable bounce
+
+A stretched cable is a spring: soft at first, much stiffer beyond the stretch your own weight makes. So a hang dips visibly while a fast swing, which pulls several times as hard, stretches it only a little further. Short cables stretch less than long ones.
+
+The spring is solved for the end of each step, with its damping. That way it can lose energy but not make any, at any frame rate. The tests keep the books: speed and height never hold more than the start and the winch have given. What the damping takes goes into the swing, as in any other catch. The winch pulls on the same cable, so while reeling only the larger of the two pulls counts.
+
+At very low values the spring is kept soft enough that it never catches harder than a cable without it. A cable that has been reeled past its hook slips instead of stretching.
+
 ## Two hooks, two places
 
 Each side used to search from the crosshair outward and prefer a spot only a few degrees to its side, without knowing about the other. On one wall both often took nearly the same place, and with Nimble's exact aim they always did.

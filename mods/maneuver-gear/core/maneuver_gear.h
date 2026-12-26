@@ -145,6 +145,7 @@ typedef struct mg_input {
     float fall_brake;       /* 0..1: how much of its downward speed a flight loses when a hook catches. Nothing else changes. 0 = off */
     float air_control_extra;   /* Steering with no hook attached, on top of the preset: 0 = as it is, -1 = none, 1 = twice, up to MG_CONTROL_MAX - 1 */
     float cable_control_extra; /* The same while hooked. Neither makes the flight faster */
+    float cable_bounce;     /* 0..1: how far a cable stretches under load and springs back. Gives back what it took and never more. 0 = it does not stretch */
     int   cable_blocking;   /* 0 = a cable passes through whatever comes between player and hook. 1 = that ends it after a moment */
     int   reel_held;
     int   gas_held;
@@ -184,7 +185,7 @@ typedef struct mg_hook {
     mg_release_t    release;     /* Why it last let go */
     float           anchor[3], normal[3];
     float           tip[3];      /* The hook itself while flying; the anchor when attached */
-    float           length;      /* m of cable out */
+    float           length;      /* m of cable out. With cable_bounce it can be stretched longer than this */
     float           tension;     /* m/s^2 the cable pulled with, smoothed, winch included */
     int             taut;
     int             reeling;     /* The winch pulled in this step */
@@ -199,7 +200,8 @@ typedef struct mg_hook {
     float           solo_point[3];
 
     /* Internal */
-    int   wants, was_held, latched, missed, ahead, passed;
+    int   wants, was_held, latched, missed, ahead, passed, pulled; /* pulled: cable_bounce, tight since it was last loose */
+    float winch; /* cable_bounce: m/s^2 the winch pulls along this cable in this step */
     float slips; /* s since it was reeled past its hook without auto_release: the winch gives way */
     float held_time, wait, blocked, check, search, rate, load, around; /* load: s the winch has been pulling. around: rad flown round the hook */
 } mg_hook_t;
