@@ -375,6 +375,12 @@ bool Renderer::init(const MeshData& gym_mesh) {
     return true;
 }
 
+void Renderer::load_props(const std::vector<MeshData>& meshes) {
+    for (GpuMesh& m : prop_gpu_) m.destroy();
+    prop_gpu_.assign(meshes.size(), {});
+    for (size_t i = 0; i < meshes.size(); ++i) prop_gpu_[i].upload(meshes[i]);
+}
+
 void Renderer::shutdown() {
     gym_mesh_.destroy();
     unit_box_mesh_.destroy();
@@ -390,6 +396,8 @@ void Renderer::shutdown() {
     drone_prop_mesh_.destroy();
     player_mesh_.destroy();
     moving_gpu_.destroy();
+    for (GpuMesh& m : prop_gpu_) m.destroy();
+    prop_gpu_.clear();
 
     if (fbo_)       glDeleteFramebuffers(1, &fbo_);
     if (fbo_tex_)   glDeleteTextures(1, &fbo_tex_);
@@ -553,6 +561,17 @@ void Renderer::render_world(
         glUniform1f(loc_emis, 0.0f);
         moving_gpu_.upload(*moving_mesh, GL_STREAM_DRAW);
         moving_gpu_.draw();
+    }
+
+    // 2b4. Props
+    if (props) {
+        for (const RenderProp& p : *props) {
+            if (p.mesh < 0 || p.mesh >= static_cast<int>(prop_gpu_.size())) continue;
+            glUniformMatrix4fv(loc_model, 1, GL_FALSE, p.model.m);
+            glUniform3f(loc_tint, p.tint.x, p.tint.y, p.tint.z);
+            glUniform1f(loc_emis, p.emissive);
+            prop_gpu_[static_cast<size_t>(p.mesh)].draw();
+        }
     }
 
     // 2c. Clay discs: flat round discs turned to face the shooter (hit test = disc radius)

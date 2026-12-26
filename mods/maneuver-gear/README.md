@@ -1,0 +1,113 @@
+# Maneuver Gear
+
+Two hooks on cables, one from each hip, a winch and a bottle of gas. Fly between buildings, pop up with a tap, and carry your speed along the floor from jump to jump.
+
+- **Two real cables:** each side fires, holds, reels and lets go on its own. Letting go keeps your speed.
+- **Tap boost:** tap a hook instead of holding it, and it throws you upward.
+- **Rush:** land fast and you skid. Jump in time and you keep all of it, as often as you like.
+- **Cinematic camera:** it falls back with speed, leans into turns and widens the view.
+- **Clear aim:** a mark per side shows where that hook would land.
+- **Pure C11:** no engine or OS code. You supply raycasts, input, delta time and player state; you get movement and events back.
+
+The original, without the tap boost, rush and camera, is kept as [Maneuver Gear Classic](../maneuver-gear-classic/README.md).
+
+## Try it
+
+Run the [sandbox](../../sandbox/README.md) and press `M`, or start it with `--mode gear`. In the browser add `?mode=gear` to the address, or tap Menu, then Play Maneuver Gear.
+
+| Action | Keyboard / mouse (`WASD`) | Controller | Touch |
+| :--- | :--- | :--- | :--- |
+| Left hook | `LMB` or `Q` | `LT` | Hook L |
+| Right hook | `RMB` or `E` | `RT` | Hook R |
+| Both hooks | `F` or middle mouse | `Y` | Both |
+| **Tap boost** | Tap a hook button | Tap a hook button | Double tap a hook button |
+| **Rush:** keep speed on the floor | `Space` at each landing, or hold it | `A`, the same | Jump, the same |
+| Reel in | `Space` | `RB` or `A` | By itself |
+| Jump, wall kick (no hook out) | `Space` | `A` | Jump |
+| Gas | `Shift` | `LB` or `X` | Gas |
+| Let cable out, dive, slide | `Ctrl` or `C` | `B` | — |
+| Automatic hooks on / off | `G` | D-pad Right | Auto |
+| Steer | `WASD` | Left stick | Left stick |
+| Look | Mouse | Right stick | Drag anywhere, also from the buttons |
+| First person | `V` | — | View |
+| Slash, with the training dummies | `X` or a mouse side button | D-pad Left or `L3` | Slash |
+| Restart | `R` | — | Restart |
+| Enter / leave | `M` | `L3` + D-pad Down / D-pad Up | Menu, Play Maneuver Gear / Exit |
+
+With the sandbox's **ESDF** keyboard layout the clashing keys move one to the right: `W` left hook, `R` right hook, `G` both, `B` automatic hooks, `T` restart, `Z` or `C` to let cable out.
+
+## Tap boost
+
+Let go of a hook within 0.3 s of firing it. The hook still flies on and catches, then throws you up at 13 m/s, about 4 m under Flow's gravity.
+
+- Two hooks tapped together give one boost.
+- The next one is ready after 1.5 s; a strip on the screen shows it. **Only the boost waits.** Hooks always fire at once.
+- It raises you to that speed and never adds to a faster climb, so it cannot be stacked into flying.
+- Where a tap already means "stay hooked" (touch, and the hook buttons set to Press or Tap or hold), a quick double tap boosts instead.
+- Automatic hooks do not boost.
+
+## Rush
+
+Land faster than you can run and you skid, losing speed quickly until you are down to a run.
+
+- **Jump** during the skid and you leave with the speed you have. In the first 0.15 s nothing is lost yet.
+- A jump pressed up to 0.2 s before touchdown counts, so you need not hit the frame.
+- **Hold jump** to keep hopping by itself. Turn that off with **Hold to keep hopping**.
+- These jumps are low, 7 m/s, so you are soon back on the floor. The screen counts them as RUSH x2, x3 and so on.
+- **Fire a hook** out of a skid and it lifts you off with your speed.
+
+## Cinematic camera
+
+On by default. It only watches the flight and never changes it. A catch or release gives a small kick; kicks replace each other and never add up. **Cinematic camera** turns it off and leaves a plain camera behind you.
+
+## Presets and settings
+
+**Flow** (default), **Pulse**, **Pendulum**, **Nimble**, **Glide**, **Heavy**, **Storm** and **Custom**. They set the flight, which is that of Classic: its README has [what each is like](../maneuver-gear-classic/README.md#presets) and [every value](../maneuver-gear-classic/README.md#settings). The settings below belong to no preset.
+
+| Setting | Range | Default |
+| :--- | :--- | ---: |
+| Tap boost | on / off | on |
+| Tap length | 0.1–0.6 s | 0.3 |
+| Tap lift | 4–30 m/s | 13 |
+| Tap wait | 0.5–5 s | 1.5 |
+| Rush | on / off | on |
+| Landing grace | 0–0.5 s | 0.15 |
+| Early jump | 0–0.5 s | 0.2 |
+| Rush jump | 3–20 m/s | 7 |
+| Skid braking | 0.1–6 /s | 2 |
+| Hold to keep hopping | on / off | on |
+| Cinematic camera | on / off | on |
+| Camera movement | 0–1.5 | 1 |
+| Speed view | 0–1.5 | 1 |
+| Hook kick | 0–1.5 | 1 |
+
+Maneuver Gear and Classic keep separate settings and best times. Those saved before the split stay with Classic; **Copy my Classic settings** in the **Maneuver Gear** tab takes them over, without the times.
+
+## Practice places
+
+The town, the [obstacle course](../maneuver-gear-classic/README.md#obstacle-course) and the [training dummies](../maneuver-gear-classic/README.md#training-dummies) are all here. Use the buttons in the **Maneuver Gear** tab, or start with `--mode gear-course` or `--mode gear-dummies` (`?mode=` in the browser). The course was built for the Nimble preset.
+
+## Files
+
+| File | What it is |
+| :--- | :--- |
+| `core/gear_moves.h/.c` | Tap boost, rush and camera, as a layer over the flight |
+| `core/maneuver_gear.h/.c` | The flight: hooks, cables, winch, gas, ground, settings, presets, events. Classic is this alone |
+| `core/test_gear_moves.c`, `core/test_maneuver_gear.c` | Tests of each |
+| `core/practice_town.h`, `core/practice_course.h`, `training/` | The practice places and their rules |
+| `core/flight.h`, `core/course_run.h` | Scripted players for the tests |
+| `anim/gear_anim.h/.c` | Optional character animation, using the clips of [`swing-poses`](../swing-poses/README.md) |
+| [`PORTING.md`](PORTING.md) | Putting it in a game |
+| [`DESIGN.md`](DESIGN.md) | Why the flight works the way it does |
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -Werror mods/maneuver-gear/core/maneuver_gear.c mods/maneuver-gear/core/gear_moves.c mods/maneuver-gear/core/test_gear_moves.c -lm -o test_gear_moves && ./test_gear_moves
+```
+
+## Credits
+
+- **Author & Maintainer:** KaboWabo/Kabosune (me :3)
+- **AI Assistance:** Claude Opus 5.6
+- **From Web Swing** (MIT, Copyright (c) 2026 Web Swing contributors): the tap boost, the skid with the jump out of it, and the camera's movement, view and kick. Rewritten in C and retuned for the gear. No animations or other assets were taken.
+
+[MIT](LICENSE)

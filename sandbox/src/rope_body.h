@@ -10,6 +10,8 @@ namespace sb {
 
 class PhysicsWorld;
 
+void add_courier_part(MeshData& out, const courier_part_t& part); // One rounded cone; Maneuver Gear uses it too
+
 class RopeBody {
 public:
     ra_style_t style = RA_STYLE_FULL;
