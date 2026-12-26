@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /*
- * gear_moves.c - Tap boost, rush, edge launch, tow and cinematic camera on top of maneuver_gear.c.
+ * gear_moves.c - Tap boost, rush, edge launch, tow, wall kick and cinematic camera on top of maneuver_gear.c.
  *
  * Ported from Web Swing (MIT, Copyright (c) 2026 Web Swing contributors): the tap boost, the skid and
  * the jump out of it, the launch over an edge, the tow behind a vehicle, and the swing camera with its zoom curve. What had to change for two hooks at the
@@ -41,6 +41,15 @@
 #define GM_TOW_BLOCKED  0.35f /* s a building may be in between */
 #define GM_TOW_CRASH    14.0f /* m/s into a wall that end it */
 
+#define GM_KICK_MORE   0.03f /* s: reach that speed adds, */
+#define GM_KICK_FAST   50.0f /* m/s: up to this speed */
+#define GM_KICK_EARLY  0.3f  /* s a press waits for a wall to come: the gear slows down in front of one */
+#define GM_KICK_LATE   0.15f /* s a wall counts after it was in reach */
+#define GM_KICK_TAP    0.22f /* s: with a hook out, a press of jump no longer than this is a kick. Longer reels */
+#define GM_KICK_LEFT   8.0f  /* m/s: a wall left behind this fast is none any more */
+#define GM_KICK_LOOK   (1.0f / 60.0f)
+#define GM_KICK_EDGE   2.0f  /* m under the edge of a launch where jump is for the landing again */
+
 #define GM_REF_SPEED 21.0f  /* m/s: the top speed the camera numbers were made for */
 #define GM_CATCH_FAR  1.8f
 #define GM_CATCH_LONG 1.6f
@@ -74,6 +83,8 @@ static const gm_setting_t k_settings[] = {
     GM_T(trick_on, "Release tricks", GM_GROUP_RELEASE, "Letting go shows a trick that depends on where in the arc you were. It never changes the flight. Off: a flip now and then. Needs Animation: Full."),
     GM_T(tow_on, "Hook vehicles", GM_GROUP_TOW, "Hooks catch moving vehicles and they tow you in a skid. Steer to swing out to the side; jump or hook a building to leave with the speed. Off: no traffic in the town."),
     GM_F(tow_length, "Tow length", "m", GM_GROUP_TOW, 5.0f, 20.0f, "How far behind the vehicle you slide."),
+    GM_T(kick_on, "Easy wall kick", GM_GROUP_KICK, "Press jump close to a wall and you kick off it, without having to touch it. With a hook out, tap jump: holding it reels. Off: only while you touch the wall, with no hook out."),
+    GM_F(kick_reach, "Kick distance", "m", GM_GROUP_KICK, 0.0f, 4.0f, "How close the wall must be. High speed adds up to 1.5 m."),
     GM_T(camera_on, "Cinematic camera", GM_GROUP_CAMERA, "Falls back with speed, leans into turns, climbs and dives, and widens the view. Off: a plain camera behind you."),
     GM_F(camera_move, "Camera movement", "", GM_GROUP_CAMERA, 0.0f, 1.5f, "How far the camera falls back, leans and rises."),
     GM_F(camera_wide, "Speed view", "", GM_GROUP_CAMERA, 0.0f, 1.5f, "How much the view widens with speed."),
@@ -104,6 +115,7 @@ void gm_params_defaults(gm_params_t* out) {
         1, 0.15f, 0.20f, 7.0f, 2.0f, 1,
         1, 12.0f, 18.0f, 1,
         1, 7.5f,
+        1, 1.5f,
         1, 1.0f, 1.0f, 1.0f,
     };
     if (out) *out = k;
@@ -126,7 +138,7 @@ void gm_params_sanitize(gm_params_t* params) {
 void gm_state_init(gm_state_t* s) {
     if (!s) return;
     memset(s, 0, sizeof(*s));
-    s->skid_time = s->hook_age[0] = s->hook_age[1] = GM_NEVER;
+    s->skid_time = s->hook_age[0] = s->hook_age[1] = s->kick_seen = s->kick_age = GM_NEVER;
 }
 
 static float gm_tap_pause(const gm_params_t* p, const mg_params_t* gp) {
@@ -485,6 +497,127 @@ static void gm_hang(const gm_traffic_t* t, mg_state_t* g, const gm_state_t* s, f
     }
 }
 
+/* ---- Wall kick ---- */
+
+/* The nearest wall around the body; one flown at counts as nearer. Looks 60 times a second, and in between only works out how far off it is */
+static void gm_look_wall(const gm_params_t* p, const mg_input_t* in, const mg_state_t* g, gm_state_t* s, float h_sec) {
+    const float body[3] = {g->pos[0], g->pos[1], g->pos[2] + MG_BODY_HEIGHT}, level = gm_flat(g->vel);
+    const float speed = sqrtf(level * level + g->vel[2] * g->vel[2]);
+    const float reach = MG_BODY_RADIUS + p->kick_reach + GM_KICK_MORE * fminf(speed, GM_KICK_FAST) + (s->edge_time > 0.0f ? 1.5f : 0.0f); /* A launch goes up that wall, a little off it */
+    mg_ray_hit_t hit;
+    int i;
+    s->kick_seen = fminf(GM_NEVER, s->kick_seen + h_sec);
+    s->kick_look -= h_sec;
+    if (s->kick_look <= 0.0f) {
+        const float had[2] = {s->kick_normal[0], s->kick_normal[1]}, old = s->kick_level;
+        float best = 1e9f, near_ = 1e9f;
+        s->kick_look = fmaxf(0.0f, s->kick_look + GM_KICK_LOOK);
+        s->kick_normal[0] = s->kick_normal[1] = 0.0f;
+        for (i = level > 3.0f ? -1 : 0; i < 8; ++i) {
+            const float a = 0.25f * GM_PI * (float)i;
+            const float x = i < 0 ? g->vel[0] / level : cosf(a), y = i < 0 ? g->vel[1] / level : sinf(a);
+            float n[2], size, off, score;
+            if (!gm_ray(in, body, x, y, 0.0f, (reach + 1.0f) / 0.92f, &hit) || fabsf(hit.normal[2]) > 0.5f) continue;
+            size = hypotf(hit.normal[0], hit.normal[1]);
+            n[0] = hit.normal[0] / size;
+            n[1] = hit.normal[1] / size;
+            off = -hit.distance_m * (x * n[0] + y * n[1]);
+            if (off < 0.0f || g->vel[0] * n[0] + g->vel[1] * n[1] > GM_KICK_LEFT) continue;
+            score = off + 0.05f * (g->vel[0] * n[0] + g->vel[1] * n[1]);
+            if (score >= best) continue;
+            best = score;
+            near_ = off;
+            memcpy(s->kick_normal, n, sizeof(n));
+            s->kick_level = body[0] * n[0] + body[1] * n[1] - off;
+        }
+        if (near_ > reach && s->kick_seen <= GM_KICK_LATE) { /* Lost. Not still kicked if the way led over its top: a jump there is for the roof */
+            const float off = body[0] * had[0] + body[1] * had[1] - old, from[3] = {body[0] - had[0] * (off + 0.6f), body[1] - had[1] * (off + 0.6f), body[2]};
+            if (gm_ray(in, from, 0.0f, 0.0f, -1.0f, 3.0f, &hit) && hit.normal[2] > 0.5f) s->kick_seen = GM_NEVER;
+            memcpy(s->kick_normal, had, sizeof(had));
+            s->kick_level = -1e9f; /* Out of reach until it is seen again */
+        }
+    }
+    if ((s->kick_normal[0] != 0.0f || s->kick_normal[1] != 0.0f) && body[0] * s->kick_normal[0] + body[1] * s->kick_normal[1] - s->kick_level <= reach) {
+        s->kick_seen = 0.0f;
+    } else if (g->wall_near > 0.0f && fabsf(g->wall_normal[2]) < 0.5f) { /* Touched without a ray having seen it */
+        const float size = hypotf(g->wall_normal[0], g->wall_normal[1]);
+        s->kick_normal[0] = g->wall_normal[0] / size;
+        s->kick_normal[1] = g->wall_normal[1] / size;
+        s->kick_level = -1e9f;
+        s->kick_seen = 0.0f;
+    }
+}
+
+/* Before the gear's step: what a press of jump is for. 1 = not for the gear */
+static int gm_kick_press(const mg_input_t* in, gm_state_t* s, int hooked) {
+    s->kick_tap = 0;
+    s->kick_left = 0.0f;
+    s->kick_age = GM_NEVER;
+    if (!hooked) {
+        s->kick_left = GM_KICK_EARLY;
+    } else if (!in->auto_hooks) {
+        s->kick_tap = 1;
+        s->kick_age = 0.0f;
+        memcpy(s->kick_came, in->vel, sizeof(s->kick_came));
+    } else if (s->kick_ready) { /* Elsewhere automatic hooks let go with a hop */
+        s->kick_left = GM_KICK_EARLY;
+        return 1;
+    }
+    return 0;
+}
+
+/* After it. 1 = kicked */
+static int gm_wall_kick(const gm_params_t* p, const mg_params_t* gp, const mg_input_t* in, int jump_held, mg_state_t* g, gm_state_t* s, float h_sec) {
+    const int out = g->hook[0].phase != MG_HOOK_READY || g->hook[1].phase != MG_HOOK_READY;
+    const float* n = s->kick_normal;
+    float away, push, up;
+    int i;
+    s->kick_left = fmaxf(0.0f, s->kick_left - h_sec);
+    s->kick_age = fminf(GM_NEVER, s->kick_age + h_sec);
+    if (g->on_ground || ((g->hook[0].events | g->hook[1].events) & MG_HOOK_CAUGHT)) s->kick_count = 0;
+    if (g->on_ground || (g->events & MG_EVENT_JUMPED)) s->kick_left = 0.0f, s->kick_tap = 0;
+    if (s->kick_tap && (!out || !jump_held || s->kick_age > GM_KICK_TAP)) { /* Let go of in time, or the hook is gone: it was no reeling */
+        if (s->kick_age <= GM_KICK_TAP) s->kick_left = 0.1f;
+        else s->kick_age = GM_NEVER;
+        s->kick_tap = 0;
+    }
+    if (s->edge_time > 0.0f && s->edge_top - g->pos[2] < GM_KICK_EDGE) s->kick_left = 0.0f, s->kick_seen = GM_NEVER; /* As good as up there */
+    s->kick_ready = s->kick_seen <= GM_KICK_LATE && !g->on_ground && g->coyote <= 0.0f && g->kick_wait <= 0.0f && !s->towed_by &&
+                    /* Just above the floor a press is for the next jump along it */
+                    !(p->rush_on && !out && g->vel[2] < 0.0f && g->ground_gap < -g->vel[2] * p->rush_buffer);
+    if (!s->kick_ready || s->kick_left <= 0.0f) return 0;
+
+    for (i = 0; i < 2; ++i) if (g->hook[i].phase != MG_HOOK_READY) g->hook[i].events |= gm_drop(g, s, i, MG_RELEASE_PASSED);
+    /* Off the same wall again without anything in between gives less height, then none: no way up a single wall */
+    s->kick_count = s->kick_count && n[0] * s->kick_last[0] + n[1] * s->kick_last[1] > -0.3f ? s->kick_count + 1 : 1;
+    memcpy(s->kick_last, n, sizeof(s->kick_last));
+    away = g->vel[0] * n[0] + g->vel[1] * n[1];
+    if (s->kick_age <= GM_KICK_TAP + 0.1f) { /* The cable pulled while it was not clear yet that this is a kick. What that took of the speed along the wall comes back */
+        const float now = g->vel[1] * n[0] - g->vel[0] * n[1], came = s->kick_came[1] * n[0] - s->kick_came[0] * n[1];
+        const float more = came * now >= 0.0f && fabsf(came) > fabsf(now) ? came - now : 0.0f;
+        g->vel[0] -= n[1] * more;
+        g->vel[1] += n[0] * more;
+    }
+    push = fmaxf(gp->wall_kick, fminf(-0.5f * away, 1.5f * gp->wall_kick)); /* Hard into it comes back harder */
+    if (away < push) {
+        g->vel[0] += n[0] * (push - away);
+        g->vel[1] += n[1] * (push - away);
+    }
+    up = 0.9f * gp->wall_kick * (s->kick_count == 1 ? 1.0f : 0.5f);
+    if (s->kick_count <= 2) g->vel[2] = fmaxf(g->vel[2], up);
+    memcpy(g->wall_normal, n, sizeof(g->wall_normal));
+    g->events |= MG_EVENT_WALL_KICK;
+    g->kick_wait = 0.3f;
+    g->ground_lock = 0.12f;
+    g->coyote = g->jump_buffer = g->wall_near = 0.0f;
+    g->auto_started = 1;
+    if (in->auto_hooks) g->auto_wait = 0.45f; /* As after the gear's own hop off the cables */
+    s->kick_left = 0.0f;
+    s->kick_seen = s->kick_age = GM_NEVER;
+    s->kick_ready = 0;
+    return 1;
+}
+
 void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg_input_t* input, int jump_held,
              const gm_traffic_t* traffic, gm_state_t* state, const mg_state_t* gear_in, mg_state_t* gear_out) {
     gm_params_t p;
@@ -496,7 +629,7 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
     int i, k, steps;
     if (state) state->events = 0;
     if (!gear_out) return;
-    if (!params || !gear_params || !input || !state || !isfinite(input->dt_sec) || input->dt_sec <= 0.0f || input->safety_abort || (!params->tap_on && !params->rush_on && !params->edge_on && !params->tow_on)) {
+    if (!params || !gear_params || !input || !state || !isfinite(input->dt_sec) || input->dt_sec <= 0.0f || input->safety_abort || (!params->tap_on && !params->rush_on && !params->edge_on && !params->tow_on && !params->kick_on)) {
         mg_step(gear_params, input, gear_in, gear_out);
         if (state && input && input->safety_abort) gm_state_init(state);
         return;
@@ -519,7 +652,7 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
     for (k = 0; k < steps; ++k) {
         mg_input_t in = *input;
         mg_params_t now = gp;
-        int hooked, attached, stands, brakes, skids, let_go = 0, tow, held;
+        int hooked, attached, stands, brakes, skids, let_go = 0, tow, held, kicks;
         uint32_t lost[2] = {0, 0};
         float had, to[3] = {0.0f, 0.0f, 0.0f}, dist = 0.0f, after = h_sec * (float)(k + 1);
         const gm_vehicle_t* by;
@@ -569,6 +702,14 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
         skids    = p.rush_on && !attached && !brakes && had > fast;
 
         gm_hold_taps(&p, &gp, &g, &s, &in);
+
+        kicks = p.kick_on && gp.wall_kick > 0.0f;
+        if (kicks) {
+            now.wall_kick = 0.0f; /* One of the two is enough */
+            if (in.jump_pressed && !stands && gm_kick_press(&in, &s, hooked)) in.jump_pressed = 0;
+        } else {
+            s.kick_ready = 0;
+        }
 
         if (p.rush_on) {
             /* A jump pressed with a hook out reels, and holding on to that is no jump either */
@@ -636,6 +777,11 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
         for (i = 0; i < 2; ++i) { /* Hooks that held and were let go by the player, not just tapped */
             const mg_hook_t* h = &g.hook[i];
             if (!(h->events & MG_HOOK_RELEASED) || h->release != MG_RELEASE_BUTTON || in.auto_hooks || gm_tapped(&p, &gp, &s, i)) let_go &= ~(1 << i);
+        }
+
+        if (kicks) {
+            gm_look_wall(&p, &in, &g, &s, h_sec);
+            if (gm_wall_kick(&p, &gp, &in, jump_held, &g, &s, h_sec)) let_go = 0; /* Jump comes before the way over the top */
         }
 
         if (p.rush_on) {

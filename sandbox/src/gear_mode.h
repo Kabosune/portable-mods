@@ -119,6 +119,7 @@ public:
     GearSetup setup(bool of_classic) const; // The settings of either, whichever is in use
     void      use_setup(bool of_classic, const GearSetup& s);
     void      copy_from_classic();          // Its settings, not its records
+    bool kick_ready() const { return active && !classic && rush.kick_ready; } // Jump would kick off a wall now
     bool cinematic() const { return !classic && moves.camera_on && !first_person; }
     void toggle_auto();
     void enter(PhysicsWorld& phys);

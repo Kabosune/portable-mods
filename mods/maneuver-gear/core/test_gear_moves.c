@@ -30,7 +30,7 @@ typedef struct rig {
     gm_vehicle_t car[PV_COUNT];
     gm_traffic_t traffic;
     int          jump_held;
-    int          boosts, jumps, skids, hook_outs, edges, tows, tow_outs, caught;
+    int          kicks, boosts, jumps, skids, hook_outs, edges, tows, tow_outs, caught;
     uint32_t     hook_events; /* Of the last tick */
 } rig_t;
 
@@ -84,6 +84,7 @@ static void tick(rig_t* r, float dt) {
     r->hook_outs += (r->ds.events & GM_EVENT_HOOK_OUT) != 0;
     r->tows += (r->ds.events & GM_EVENT_TOW) != 0;
     r->tow_outs += (r->ds.events & GM_EVENT_TOW_OUT) != 0;
+    r->kicks += (r->s.events & MG_EVENT_WALL_KICK) != 0;
     r->edges += (r->ds.events & GM_EVENT_EDGE) != 0;
     r->caught += (r->hook_events & MG_HOOK_CAUGHT) != 0;
 }
@@ -125,7 +126,7 @@ static void test_off_is_the_gear(void) {
     mg_state_t alone;
     int i, same = 1;
     street(r);
-    r->d.tap_on = r->d.rush_on = r->d.edge_on = r->d.tow_on = 0;
+    r->d.tap_on = r->d.rush_on = r->d.edge_on = r->d.tow_on = r->d.kick_on = 0;
     alone = r->s;
     r->in.wish_forward = 1.0f;
     for (i = 0; i < 600; ++i) {
@@ -885,6 +886,178 @@ static void test_traffic(void) {
     }
 }
 
+/* ---- Wall kick ---- */
+
+/* In the air in front of a high wall whose face is at y = 20 */
+static rig_t* near_wall(mg_preset_id_t preset, float gap, float ahead, float along) {
+    rig_t* r = rig(preset, 0, 20.0f - gap, 100.0f);
+    add_box(r, 0.0f, 40.0f, 100.0f, 400.0f, 20.0f, 100.0f);
+    r->s.vel[0] = along;
+    r->s.vel[1] = ahead;
+    return r;
+}
+
+static void press(rig_t* r, float fps) { /* A tap of 0.08 s */
+    r->in.jump_pressed = 1;
+    r->jump_held = 1;
+    run(r, 0.08f, fps);
+    r->jump_held = 0;
+    tick(r, 1.0f / fps);
+}
+
+static void test_kick(void) {
+    static const float speeds[5] = {0.0f, 5.0f, 15.0f, 30.0f, 50.0f};
+    int f, v, a, k;
+    for (f = 0; f < 3; ++f) for (v = 0; v < 5; ++v) for (a = 0; a < 2; ++a) {
+        const float fps = k_fps[f], away = 0.35f + 1.2f + 0.12f * speeds[v]; /* The faster, the earlier it is pressed */
+        rig_t* r = near_wall(MG_PRESET_FLOW, away, speeds[v], a ? 20.0f : 0.0f);
+        float along = a ? 20.0f : 0.0f;
+        tick(r, 1.0f / fps);
+        press(r, fps);
+        for (k = 0; k < (int)(0.3f * fps) && !r->kicks; ++k) tick(r, 1.0f / fps);
+        CHECK(r->kicks == 1 && r->s.vel[1] < -8.5f && r->s.vel[2] > 4.0f, "%.0f fps, %.0f m/s from %.1f m: kicks away and up (%d, %.1f, %.1f)", fps, speeds[v], away, r->kicks, r->s.vel[1], r->s.vel[2]);
+        CHECK(!a || r->s.vel[0] > along - 1.0f, "and keeps the speed along the wall (%.1f)", r->s.vel[0]);
+    }
+    for (k = 0; k < MG_PRESET_COUNT; ++k) {
+        rig_t* r = near_wall((mg_preset_id_t)k, 1.5f, 3.0f, 0.0f);
+        tick(r, 1.0f / 60.0f);
+        CHECK(r->p.wall_kick <= 0.0f || r->ds.kick_ready, "%s: it says that a kick is possible", mg_preset_name((mg_preset_id_t)k));
+        press(r, 60);
+        CHECK(r->p.wall_kick <= 0.0f || (r->kicks == 1 && !r->ds.kick_ready), "%s kicks", mg_preset_name((mg_preset_id_t)k));
+    }
+    for (f = 0; f < 3; ++f) { /* Just after: 0.1 s past the end of a wall */
+        rig_t* r = rig(MG_PRESET_FLOW, 1.0f, -3.0f, 50.0f);
+        add_box(r, -10.0f, -50.0f, 50.0f, 10.0f, 50.0f, 50.0f);
+        r->s.vel[1] = 20.0f;
+        run(r, 0.3f, k_fps[f]); /* 3 m past its end */
+        press(r, k_fps[f]);
+        CHECK(r->kicks == 1 && r->s.vel[0] > 8.0f, "%.0f fps: a press a moment too late counts (%d, %.1f)", k_fps[f], r->kicks, r->s.vel[0]);
+    }
+}
+
+static void test_no_kick(void) {
+    int f, i;
+    rig_t* r;
+    for (f = 0; f < 3; ++f) { /* Down the middle of a street, jump pressed all the time, high up and along the floor */
+        r = rig(MG_PRESET_FLOW, 0, 0, 60);
+        street(r);
+        r->s.vel[1] = 45.0f;
+        r->in.wish_forward = 1.0f;
+        for (i = 0; i < (int)(8.0f * k_fps[f]); ++i) {
+            r->jump_held = i % 6 < 3;
+            r->in.jump_pressed = i % 6 == 0;
+            tick(r, 1.0f / k_fps[f]);
+        }
+        CHECK(r->kicks == 0, "%.0f fps: none in the middle of a street (%d)", k_fps[f], r->kicks);
+        /* Rush jumps along a wall, each pressed a little early */
+        r = landing(30.0f);
+        add_box(r, 21.2f, 500.0f, 50.0f, 20.0f, 600.0f, 50.0f);
+        for (i = 0; i < (int)(6.0f * k_fps[f]); ++i) {
+            r->jump_held = r->s.vel[2] < 0.0f && r->s.pos[2] < 0.15f * -r->s.vel[2];
+            if (r->jump_held && r->ds.jump_buffer <= 0.0f) r->in.jump_pressed = 1;
+            tick(r, 1.0f / k_fps[f]);
+        }
+        CHECK(r->kicks == 0 && r->jumps >= 5 && flat(r) > 28.0f, "%.0f fps: rushing along a wall goes on (%d kicks, %d jumps, %.1f)", k_fps[f], r->kicks, r->jumps, flat(r));
+        /* Holding on to jump kicks once */
+        r = near_wall(MG_PRESET_FLOW, 1.5f, 10.0f, 0.0f);
+        r->in.wish_forward = 1.0f;
+        r->in.jump_pressed = r->jump_held = 1;
+        run(r, 1.5f, k_fps[f]);
+        CHECK(r->kicks == 1, "%.0f fps: one press, one kick (%d)", k_fps[f], r->kicks);
+    }
+    r = near_wall(MG_PRESET_FLOW, 5.0f, 0.0f, 0.0f);
+    tick(r, 1.0f / 60.0f);
+    CHECK(!r->ds.kick_ready, "a wall 5 m away is too far");
+    press(r, 60);
+    CHECK(r->kicks == 0, "and stays there");
+    r = near_wall(MG_PRESET_FLOW, 1.5f, 0.0f, 0.0f);
+    r->d.kick_on = 0;
+    press(r, 60);
+    CHECK(r->kicks == 0 && !r->ds.kick_ready, "turned off, it takes a touch as in the gear");
+    r = near_wall(MG_PRESET_FLOW, 0.4f, 8.0f, 0.0f);
+    r->d.kick_on = 0;
+    run(r, 0.1f, 60);
+    press(r, 60);
+    CHECK(r->kicks == 1, "which still works");
+    r = near_wall(MG_PRESET_FLOW, 1.5f, 0.0f, 0.0f);
+    r->p.wall_kick = 0.0f;
+    press(r, 60);
+    CHECK(r->kicks == 0 && !r->ds.kick_ready, "a gear without a wall kick gets none");
+    r = near_wall(MG_PRESET_FLOW, 2.4f, 0.0f, 0.0f);
+    r->d.kick_reach = 3.0f;
+    press(r, 60);
+    CHECK(r->kicks == 1, "the distance can be set");
+    for (i = 0; i < MG_PRESET_COUNT; ++i) { /* Back to the same wall, again and again, with jump pressed five times a second */
+        float top = 0.0f, late = 0.0f;
+        int k;
+        r = near_wall((mg_preset_id_t)i, 1.0f, 5.0f, 0.0f);
+        r->w.box[1].half[2] = r->w.box[1].center[2] = 1000.0f;
+        r->in.wish_forward = 1.0f;
+        for (k = 0; k < 1200; ++k) {
+            r->jump_held = k % 12 < 6;
+            r->in.jump_pressed = k % 12 == 0;
+            tick(r, 1.0f / 60.0f);
+            if (k < 240) top = fmaxf(top, r->s.pos[2]);
+            else late = fmaxf(late, r->s.pos[2]);
+            if (r->s.on_ground) break;
+        }
+        CHECK(top < 115.0f && late < top, "%s: no way up a single wall (%.0f, then %.0f, %d kicks)", mg_preset_name((mg_preset_id_t)i), top, late, r->kicks);
+    }
+}
+
+/* With a hook in the wall: a tap of jump kicks, holding it reels, letting go of the hook goes over the edge */
+static void test_kick_hooked(void) {
+    int f, v;
+    for (f = 0; f < 3; ++f) for (v = 0; v < 2; ++v) {
+        const float fps = k_fps[f], ahead = v ? 25.0f : 0.0f, gap = v ? 3.0f : 1.0f;
+        rig_t* r = at_wall(MG_PRESET_FLOW, gap, 9.0f, ahead, 0.0f, 0);
+        tick(r, 1.0f / fps);
+        press(r, fps);
+        CHECK(r->kicks == 1 && r->edges == 0 && r->s.hook[0].phase == MG_HOOK_READY && r->s.vel[1] < -8.0f, "%.0f fps, %.0f m/s: a tap of jump leaves hook and wall (%d, %.1f)", fps, ahead, r->kicks, r->s.vel[1]);
+        run(r, 0.3f, fps);
+        CHECK(r->s.hook[0].phase == MG_HOOK_READY && r->kicks == 1, "and the hook button has to be pressed anew");
+
+        r = at_wall(MG_PRESET_FLOW, gap, 9.0f, ahead, 0.0f, 0);
+        tick(r, 1.0f / fps);
+        r->in.jump_pressed = r->jump_held = r->in.reel_held = 1;
+        run(r, 0.4f, fps);
+        CHECK(r->kicks == 0 && r->s.hook[0].phase == MG_HOOK_ATTACHED, "holding it reels");
+        r->jump_held = r->in.reel_held = 0;
+        tick(r, 1.0f / fps);
+        CHECK(r->kicks == 0, "and does not kick at the end either");
+
+        r = at_wall(MG_PRESET_FLOW, gap, 9.0f, ahead, 0.0f, 0); /* Let go, then jump: over the edge, but the player wants off */
+        let_go(r, fps);
+        run(r, 0.05f, fps);
+        CHECK(r->edges == 1 && r->kicks == 0, "letting go goes over the edge");
+        press(r, fps);
+        CHECK(r->kicks == 1 && r->ds.edge_time == 0.0f && r->s.vel[1] < -8.0f, "%.0f fps, %.0f m/s: jump on the way up kicks off instead (%d)", fps, ahead, r->kicks);
+
+        r = at_wall(MG_PRESET_FLOW, gap, 9.0f, ahead, 0.0f, 0); /* Jump, and let go of the hook a moment later */
+        tick(r, 1.0f / fps);
+        r->in.jump_pressed = r->jump_held = 1;
+        run(r, 0.07f, fps);
+        let_go(r, fps);
+        CHECK(r->kicks == 1 && r->edges == 0, "both at once is a kick (%d, %d)", r->kicks, r->edges);
+
+        r = at_wall(MG_PRESET_FLOW, gap, 4.0f, ahead, 0.0f, 0); /* Early for the landing on top */
+        let_go(r, fps);
+        while (r->ds.edge_time > 0.0f && r->s.pos[2] < 38.4f) tick(r, 1.0f / fps);
+        press(r, fps);
+        run(r, 1.0f, fps);
+        CHECK(r->edges == 1 && r->kicks == 0 && r->s.pos[1] > 20.5f, "close to the edge jump no longer kicks (%d, %.1f)", r->kicks, r->s.pos[1]);
+    }
+    { /* Automatic hooks: jump near a wall kicks, and the hooks wait a little */
+        rig_t* r = at_wall(MG_PRESET_FLOW, 1.0f, 9.0f, 0.0f, 0.0f, 0);
+        r->in.auto_hooks = 1;
+        r->in.hook_held[0] = 0;
+        run(r, 0.05f, 60);
+        CHECK(r->ds.kick_ready, "ready with automatic hooks");
+        press(r, 60);
+        CHECK(r->kicks == 1 && r->s.vel[1] < -6.0f, "and kicks (%d, %.1f)", r->kicks, r->s.vel[1]);
+    }
+}
+
 /* ---- Camera ---- */
 
 static void test_camera(void) {
@@ -987,6 +1160,9 @@ int main(void) {
     test_no_tow();
     test_carried();
     test_traffic();
+    test_kick();
+    test_no_kick();
+    test_kick_hooked();
     test_camera();
     test_kicks_do_not_stack();
     test_bad_input();
