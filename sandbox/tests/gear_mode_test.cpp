@@ -4,7 +4,7 @@
 #define SB_GL_LOADER_IMPLEMENTATION
 #include "gl_loader.h"
 #define FL_PILOT_ONLY
-#include "dummy_pilot.h"
+#include "chase_pilot.h"
 #include "practice_town.h"
 #include "sandbox_app.h"
 
@@ -576,6 +576,9 @@ void test_settings(SandboxApp& app) {
     app.gear.dummies.best_walkers[0][0][MG_PRESET_FLOW] = 48.0f;
     app.gear.dummies.best_walkers[0][1][MG_PRESET_STORM] = 49.0f;
     app.gear.dummies.best_walkers[1][0][MG_PRESET_NIMBLE] = 50.0f;
+    app.gear.dummies.best_chase[0][0][MG_PRESET_FLOW] = 51.0f;
+    app.gear.dummies.best_chase[0][1][MG_PRESET_STORM] = 52.0f;
+    app.gear.dummies.best_chase[1][0][MG_PRESET_NIMBLE] = 53.0f;
     app.gear.moves.seek_on = 0;
     app.settings_path = "gear_moves_test_settings.ini";
     CHECK(app.save_settings(), "settings save while it is active");
@@ -594,7 +597,8 @@ void test_settings(SandboxApp& app) {
               app.gear.dummies.best_carts[0][MG_PRESET_FLOW] == 43.0f && app.gear.dummies.best_carts[1][MG_PRESET_HEAVY] == 44.0f && app.gear.setup(true).carts_best[0][MG_PRESET_FLOW] == 0.0f &&
               app.gear.dummies.best_aimed[0][0][MG_PRESET_FLOW] == 45.0f && app.gear.dummies.best_aimed[1][0][MG_PRESET_NIMBLE] == 46.0f && app.gear.dummies.best_aimed[1][1][MG_PRESET_GLIDE] == 47.0f && !app.gear.moves.seek_on &&
               app.gear.dummies.best_walkers[0][0][MG_PRESET_FLOW] == 48.0f && app.gear.dummies.best_walkers[0][1][MG_PRESET_STORM] == 49.0f && app.gear.dummies.best_walkers[1][0][MG_PRESET_NIMBLE] == 50.0f &&
-              app.gear.setup(true).walkers_best[0][0][MG_PRESET_FLOW] == 0.0f && app.gear.setup(true).course_best[1] == 0.0f, "with its records");
+              app.gear.dummies.best_chase[0][0][MG_PRESET_FLOW] == 51.0f && app.gear.dummies.best_chase[0][1][MG_PRESET_STORM] == 52.0f && app.gear.dummies.best_chase[1][0][MG_PRESET_NIMBLE] == 53.0f &&
+              app.gear.setup(true).chase_best[0][0][MG_PRESET_FLOW] == 0.0f && app.gear.setup(true).walkers_best[0][0][MG_PRESET_FLOW] == 0.0f && app.gear.setup(true).course_best[1] == 0.0f, "with its records");
     { // A file from when Classic was Maneuver Gear
         std::ostringstream old;
         {
@@ -689,13 +693,16 @@ void test_flow(SandboxApp& app) {
     app.gear.flow_best[0][1][MG_PRESET_STORM] = 222;
     app.gear.flow_best[1][0][MG_PRESET_NIMBLE] = 333;
     app.gear.flow_best[1][1][MG_PRESET_PENDULUM] = 444;
+    app.gear.flow_best[2][0][MG_PRESET_GLIDE] = 555;
+    app.gear.flow_best[2][1][MG_PRESET_HEAVY] = 666;
     app.gear.flow_on = false;
     app.settings_path = "gear_flow_test_settings.ini";
     CHECK(app.save_settings(), "it saves");
     app.gear.use_setup(false, GearSetup{});
     CHECK(app.gear.flow_on && app.gear.flow_best[0][0][MG_PRESET_FLOW] == 0, "a fresh start has it on and no best");
     CHECK(app.load_settings(false) && !app.gear.flow_on && app.gear.flow_best[0][0][MG_PRESET_FLOW] == 12345678 && app.gear.flow_best[0][1][MG_PRESET_STORM] == 222 &&
-              app.gear.flow_best[1][0][MG_PRESET_NIMBLE] == 333 && app.gear.flow_best[1][1][MG_PRESET_PENDULUM] == 444, "the bests and the switch come back");
+              app.gear.flow_best[1][0][MG_PRESET_NIMBLE] == 333 && app.gear.flow_best[1][1][MG_PRESET_PENDULUM] == 444 &&
+              app.gear.flow_best[2][0][MG_PRESET_GLIDE] == 555 && app.gear.flow_best[2][1][MG_PRESET_HEAVY] == 666, "the bests and the switch come back");
     app.gear.copy_from_classic();
     CHECK(!app.gear.flow_on && app.gear.flow_best[0][0][MG_PRESET_FLOW] == 12345678, "and copying Classic's settings leaves them alone");
     std::remove(app.settings_path.c_str());
@@ -731,7 +738,7 @@ void pass_cart(SandboxApp& app, int i, float speed, float side, float before) {
     GearMode& gear = app.gear;
     const gc_cart_t& c = gear.dummies.cart[i];
     const Vec3 out = Vec3{std::sin(c.yaw), -std::cos(c.yaw), 0.0f} * side, along{out.y, -out.x, 0.0f}, vel{c.vel[0], c.vel[1], 0.0f};
-    gear.feet = kGearTown + Vec3{c.pos[0], c.pos[1], tc_specs[i].height - MG_BODY_HEIGHT} + out * (tc_specs[i].size + 2.0f) - along * before;
+    gear.feet = kGearTown + Vec3{c.pos[0], c.pos[1], gear.dummies.cart_spec(i).height - MG_BODY_HEIGHT} + out * (gear.dummies.cart_spec(i).size + 2.0f) - along * before;
     app.physics.teleport_player(gear.feet);
     const Vec3 v = vel + along * speed;
     for (int k = 0; k < 3; ++k) gear.state.vel[k] = (&v.x)[k];
@@ -741,7 +748,7 @@ void pass_cart(SandboxApp& app, int i, float speed, float side, float before) {
 // Slashes as it passes. Returns the number of hits
 int slash_cart(SandboxApp& app, int i, float speed, float side, float fps) {
     GearDummies& dum = app.gear.dummies;
-    const float before = std::min(9.0f, speed * 0.4f);
+    const float before = std::min(dum.chase ? 4.0f : 9.0f, speed * 0.4f); // In the chase the house is close on one side
     pass_cart(app, i, speed, side, before);
     const int hits = dum.hits + dum.bounces;
     float yaw = 0.0f;
@@ -1041,6 +1048,234 @@ void test_pilot(SandboxApp& app, bool walkers) {
     app.toggle_gear_mode();
 }
 
+// ---- The chase by car ----
+
+bool sees_in_town(const float from[3], const float to[3], const SandboxApp& app) {
+    const Vec3  a = kGearTown + Vec3{from[0], from[1], from[2]}, way = kGearTown + Vec3{to[0], to[1], to[2]} - a;
+    const float far = length(way);
+    return far < 0.1f || !app.physics.raycast_world(a, way / far, far).hit;
+}
+int pilot_sees(const float from[3], const float to[3], void* ctx) { return sees_in_town(from, to, *static_cast<SandboxApp*>(ctx)) ? 1 : 0; }
+
+void test_chase(SandboxApp& app) {
+    GearMode& gear = app.gear;
+    GearDummies& dum = gear.dummies;
+    app.touch_controls_enabled = false;
+    gear.set_classic(false);
+    gear.set_preset(MG_PRESET_FLOW);
+    const auto begin = [&] {
+        app.train_gear(true, false, false, false, true);
+        frames(app, {}, 12);
+        start_clock(app);
+    };
+    const auto put = [&](Vec3 where) { // Without a new round
+        gear.feet = where;
+        app.physics.teleport_player(where);
+        gear.on_floor = false;
+        for (float& v : gear.state.vel) v = 0.0f;
+        app.cam_yaw_rad = app.cam_pitch_rad = 0.0f;
+    };
+    const auto look = [&](Vec3 at) {
+        const Vec3 to = at - gear.feet - Vec3{0.0f, 0.0f, MG_BODY_HEIGHT};
+        app.cam_yaw_rad = std::atan2(-to.x, to.y);
+        app.cam_pitch_rad = std::atan2(to.z, std::hypot(to.x, to.y));
+    };
+    gear.moves.tow_on = 0; // The setting is for the town: here there are always cars
+    app.train_gear(true, false, false, false, true);
+    const float at = dum.cart[0].along;
+    frames(app, {}, 1);
+    const Vec3 car{gear.traffic.list.at(0).pos[0], gear.traffic.list.at(0).pos[1], 0.0f};
+    frames(app, {}, 60);
+    const Vec3 later{gear.traffic.list.at(0).pos[0], gear.traffic.list.at(0).pos[1], 0.0f};
+    CHECK(gear.active && dum.on && dum.chase && dum.carts && !dum.walkers && dum.run.left == CH_COUNT && dum.run.time == 0.0f && dum.cart[0].along == at && length(gear.feet - kGearSpawn) < 1.0f,
+          "the chase starts on the roof, and the carts wait for the player");
+    CHECK(gear.traffic.on && gear.traffic.list.size() == CH_CARS && length(later - car) > 15.0f, "the cars drive already (%.1f m in a second)", length(later - car));
+    std::vector<RenderBox> boxes;
+    std::vector<OrientedBeam> beams;
+    std::vector<RenderProp> props;
+    MeshData mesh;
+    gear.append_visuals(boxes, beams, props, mesh, 0.0f);
+    CHECK(props.size() == 9 * CH_COUNT, "each cart is drawn with 9 parts");
+    start_clock(app);
+    frames(app, {}, 60);
+    CHECK(dum.run.started && dum.cart[0].along > at + 1.0f, "they set off with the clock");
+
+    // Hooks on a car tow, from the street, however they are fired
+    bool* keys = const_cast<bool*>(SDL_GetKeyboardState(nullptr));
+    static const char* names[] = {"left mouse", "LT", "Q", "W with ESDF", "touch"};
+    const KeyboardLayout layout = app.input.bindings.keyboard_layout;
+    for (int way = 0; way < 5; ++way) for (const bool cart : {false, true}) for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        app.touch_controls_enabled = way == 4;
+        if (way == 4) app.touch.set_viewport(844, 390);
+        if (way == 3) app.input.bindings.apply_keyboard_layout(KeyboardLayout::Esdf);
+        begin();
+        int id = 1;
+        if (cart) {
+            const Vec3 plate = dum.weak_spot(0);
+            put(plate + Vec3{0.0f, -14.0f, -1.5f});
+            look(plate);
+        } else {
+            for (const gm_vehicle_t& v : gear.traffic.list) if (std::fabs(v.pos[0] - kGearTown.x - 4.0f) < 0.1f && std::fabs(v.pos[1] - kGearTown.y + 120.0f) < 15.0f) id = v.id;
+            const gm_vehicle_t v = gear.traffic.list.at(static_cast<size_t>(std::max(0, id - CH_CAR_ID)));
+            put(Vec3{v.pos[0], v.pos[1] - 16.0f, 0.05f});
+            look(Vec3{v.pos[0], v.pos[1], v.half[2]});
+        }
+        InputFrame in{};
+        Seen seen;
+        float x = 0, y = 0;
+        frames(app, in, 1, &seen, 1.0f / fps);
+        const int aimed = gear.rush.aim_vehicle;
+        if (way == 0) in.fire_held = true;
+        if (way == 1) { in.left_trigger = 1.0f; in.ads_held = true; }
+        if (way == 2) keys[SDL_SCANCODE_Q] = true;
+        if (way == 3) keys[SDL_SCANCODE_W] = true;
+        if (way == 4) {
+            app.touch.slot_screen_center(TouchControlSlot::HookLeft, x, y);
+            app.touch.on_finger_down(1, x, y);
+            frames(app, in, 3, &seen, 1.0f / fps);
+            app.touch.on_finger_up(1);
+        }
+        frames(app, in, static_cast<int>(1.0f * fps), &seen, 1.0f / fps);
+        if (cart) {
+            CHECK(aimed == 1 && gear.rush.vehicle[0] == 1 && gear.state.hook[0].phase == MG_HOOK_ATTACHED && !gear.rush.towed_by && !seen.tows, "%s, %.0f fps: the hook holds on the cart and does not tow", names[way], fps);
+        } else {
+            frames(app, in, static_cast<int>(1.5f * fps), &seen, 1.0f / fps);
+            CHECK(id >= CH_CAR_ID && aimed == id && gear.rush.towed_by == id && seen.tows == 1 && std::fabs(flat(app) - CH_SPEED) < 1.5f && dum.cover == CH_COVER, "%s, %.0f fps: the car tows (%.1f m/s), and no cart notices", names[way], fps, flat(app));
+            keys[SDL_SCANCODE_Q] = keys[SDL_SCANCODE_W] = false;
+            in = {};
+            in.jump_pressed = in.jump_held = true;
+            frames(app, in, 1, &seen, 1.0f / fps);
+            frames(app, {}, static_cast<int>(0.2f * fps), &seen, 1.0f / fps);
+            CHECK(!gear.rush.towed_by && seen.tow_outs == 1 && flat(app) > 17.0f && dum.cover > 1.5f && dum.cover < CH_COVER, "a jump leaves with the speed (%.1f m/s), still unnoticed for %.1f s", flat(app), dum.cover);
+        }
+        keys[SDL_SCANCODE_Q] = keys[SDL_SCANCODE_W] = false;
+        app.input.bindings.apply_keyboard_layout(layout);
+        app.touch_controls_enabled = false;
+        frames(app, {}, 2);
+    }
+
+    // A car beside a cart: the one under the crosshair is marked, and only that one, with and without machine aim
+    for (const bool seek : {true, false}) {
+        gear.moves.seek_on = seek;
+        int tried = 0, right = 0;
+        begin();
+        for (int f = 0; f < 60 * 40 && tried < 24; ++f) {
+            frames(app, {}, 1);
+            const gc_cart_t& c = dum.cart[0];
+            const gm_vehicle_t* beside = nullptr;
+            for (const gm_vehicle_t& v : gear.traffic.list) if (std::hypot(v.pos[0] - kGearTown.x - c.pos[0], v.pos[1] - kGearTown.y - c.pos[1]) < 5.5f) beside = &v;
+            if (!beside || std::fabs(std::sin(c.heading)) > 0.05f || dum.cart[0].mood != GC_ROLL) continue;
+            const float north = std::cos(c.heading);
+            const Vec3 plate = dum.weak_spot(0), middle{beside->pos[0], beside->pos[1], beside->pos[2] + beside->half[2]};
+            const int id = beside->id;
+            for (const bool cart : {true, false}) {
+                put(kGearTown + Vec3{0.5f * (c.pos[0] + beside->pos[0] - kGearTown.x), c.pos[1] - 16.0f * north, 1.5f});
+                look(cart ? plate + Vec3{0.0f, 20.0f / 60.0f * north, 0.0f} : middle + Vec3{0.0f, 20.0f / 60.0f * north, 0.0f});
+                frames(app, {}, 1);
+                boxes.clear(); beams.clear(); props.clear();
+                gear.append_visuals(boxes, beams, props, mesh, 0.0f);
+                const size_t corners = beams.size();
+                gear.show_markers = false;
+                std::vector<OrientedBeam> bare;
+                gear.append_visuals(boxes, bare, props, mesh, 0.0f);
+                gear.show_markers = true;
+                ++tried;
+                right += gear.rush.aim_vehicle == (cart ? 1 : id) && (corners >= bare.size() + 8) == cart;
+            }
+        }
+        CHECK(tried >= 6 && right == tried, "%s machine aim: with a car beside a cart, the one under the crosshair is marked (%d of %d)", seek ? "with" : "without", right, tried);
+    }
+    gear.moves.seek_on = 1;
+
+    // One clean hit is enough. One that is down is cleared away
+    for (const float fps : {30.0f, 60.0f, 144.0f}) for (int i = 0; i < CH_COUNT; ++i) {
+        begin();
+        const int one = slash_cart(app, i, 20.0f, 1.0f, fps);
+        CHECK(one == 1 && dum.last.kind == GS_WEAK && dum.last.down && dum.cart[i].mood == GC_DOWN && dum.run.left == CH_COUNT - 1, "%.0f fps: a hit at 20 m/s topples cart %d (%d hits, %.0f%% left, at %.0f, %.0f, heading %.2f)", fps, i + 1, one, 100.0f * dum.health(i), dum.cart[i].pos[0], dum.cart[i].pos[1], dum.cart[i].heading);
+        if (i) continue;
+        frames(app, {}, static_cast<int>(6.0f * fps), nullptr, 1.0f / fps);
+        boxes.clear(); beams.clear(); props.clear();
+        gear.append_visuals(boxes, beams, props, mesh, 0.0f);
+        CHECK(ch_gone(&dum.cart[i]) && props.size() == 9 * (CH_COUNT - 1), "and it is cleared away");
+    }
+
+    // A whole round, with best times of its own
+    const float zero[2][2][MG_PRESET_COUNT] = {};
+    std::copy(&zero[0][0][0], &zero[0][0][0] + 4 * MG_PRESET_COUNT, &dum.best_chase[0][0][0]);
+    std::copy(&zero[0][0][0], &zero[0][0][0] + 4 * MG_PRESET_COUNT, &dum.best_aimed[0][0][0]);
+    for (const bool seek : {false, true}) {
+        gear.moves.seek_on = seek;
+        begin();
+        for (int i = CH_COUNT - 1; i >= 0; --i) for (int again = 0; again < 4 && dum.health(i) > 0.0f; ++again) slash_cart(app, i, 30.0f, 1.0f, 60.0f);
+        CHECK(dum.run.done && dum.best_chase[seek][0][MG_PRESET_FLOW] == dum.run.time && dum.best_time() == dum.run.time && dum.best_aimed[1][0][MG_PRESET_FLOW] == 0.0f && dum.best_carts[0][MG_PRESET_FLOW] == 0.0f,
+              "all down in %.1f s, a best time of its own, %s machine aim", dum.run.time, seek ? "with" : "without");
+    }
+    CHECK(dum.best_chase[0][0][MG_PRESET_FLOW] > 0.0f, "and the other one stays");
+    app.reset_player();
+    CHECK(dum.chase && dum.run.left == CH_COUNT && dum.run.time == 0.0f && dum.cart[0].mood == GC_ROLL && dum.cart[0].fall == 0.0f && dum.cover == 0.0f, "restart: all roll again");
+    std::copy(&zero[0][0][0], &zero[0][0][0] + 4 * MG_PRESET_COUNT, &dum.best_chase[0][0][0]);
+
+    // The scripted player that rides, in the whole sandbox. The flow score counts its tows and slashes, for a best of its own
+    gear.flow_on = true;
+    for (auto& place : gear.flow_best) place[0][MG_PRESET_FLOW] = 0;
+    for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        app.train_gear(true, false, false, false, true);
+        cp_pilot_t pilot{};
+        pilot.target = -1;
+        pilot.fly.style = FL_GOOD;
+        mg_input_t in{};
+        in.on_ground = -1;
+        in.dt_sec = 1.0f / fps;
+        int tows = 0, flow_tows = 0, flow_slashes = 0;
+        float low = 0.0f, stuck = 0.0f, longest = 0.0f;
+        for (int f = 0; f < static_cast<int>(180.0f * fps) && !dum.run.done; ++f) {
+            mg_state_t s = gear.state;
+            s.pos[0] = gear.feet.x - kGearTown.x;
+            s.pos[1] = gear.feet.y - kGearTown.y;
+            s.pos[2] = gear.feet.z;
+            std::vector<gm_vehicle_t> all = gear.traffic.list;
+            for (gm_vehicle_t& v : all) { v.pos[0] -= kGearTown.x; v.pos[1] -= kGearTown.y; }
+            const gm_traffic_t list{all.data(), static_cast<int>(all.size())};
+            GearFrameInput use{};
+            use.slash = cp_steer(&pilot, &gear.params, &s, &gear.rush, &dum.run, &dum, &list, in.dt_sec, &in, pilot_sees, &app) != 0;
+            use.move_x = in.wish_right;
+            use.move_y = in.wish_forward;
+            use.hook[0] = in.hook_held[0] != 0;
+            use.hook[1] = in.hook_held[1] != 0;
+            use.reel_held = in.reel_held != 0;
+            use.gas_held = in.gas_held != 0;
+            use.jump_pressed = in.jump_pressed != 0;
+            float yaw = in.cam_yaw_rad;
+            gear.step(app.physics, use, in.dt_sec, yaw, in.cam_pitch_rad);
+            tows += (gear.rush_events & GM_EVENT_TOW) != 0;
+            if (gear.flow_events & GF_EVENT_MOVE) { flow_tows += gear.flow.move == GF_TOW; flow_slashes += gear.flow.move == GF_SLASH; }
+            low = std::min(low, gear.feet.z);
+            stuck = dum.run.started && gear.state.speed < 1.0f ? stuck + in.dt_sec : 0.0f;
+            longest = std::max(longest, stuck);
+        }
+        const int down = CH_COUNT - dum.run.left;
+        CHECK(down >= 4 && tows > 0 && flow_tows > 0 && flow_slashes > 0 && low > -0.3f && longest < 3.0f, "at %.0f fps the scripted rider has %d of %d down in %.0f s: %d tows (%d scored), %d slashes scored, never still for more than %.1f s", fps, down, CH_COUNT, dum.run.time, tows, flow_tows, flow_slashes, longest);
+    }
+    CHECK(gear.flow_best[2][0][MG_PRESET_FLOW] > 0 && gear.flow_best[1][0][MG_PRESET_FLOW] == 0 && gear.flow_best[0][0][MG_PRESET_FLOW] == 0, "the best flow score of the chase is its own (%d)", gear.flow_best[2][0][MG_PRESET_FLOW]);
+    gear.flow_best[2][0][MG_PRESET_FLOW] = 0;
+
+    // The others are as they were
+    gear.moves.tow_on = 1;
+    app.train_gear(true, false, true);
+    frames(app, {}, 2);
+    CHECK(dum.carts && !dum.chase && !gear.traffic.on && gear.traffic.list.empty() && gear.rush.under == 0, "the moving carts have no cars");
+    app.train_gear(true, false, false, true);
+    CHECK(dum.walkers && !dum.chase && !dum.carts, "the tall walkers are still there");
+    app.train_gear(true, true, false, false, true);
+    CHECK(gear.classic && dum.on && !dum.chase && !dum.carts, "Classic has no chase");
+    app.train_gear(true, false, false, false, true);
+    app.open_gear(false);
+    frames(app, {}, 2);
+    CHECK(!dum.on && !dum.chase && gear.traffic.on && gear.traffic.list.size() == 40, "free flight again, with its own traffic");
+    app.toggle_gear_mode();
+    std::copy(&zero[0][0][0], &zero[0][0][0] + 4 * MG_PRESET_COUNT, &dum.best_chase[0][0][0]);
+}
+
 // ---- Tall walkers ----
 
 // Flies past a place on walker i that looks along `out`, and slashes there. leg -1: the plate. Returns the number of hits
@@ -1267,7 +1502,7 @@ void test_flying(SandboxApp& app) {
 
 } // namespace
 
-int main(int argc, char** argv) { // One part of it: carts, walkers or moves. Without: all
+int main(int argc, char** argv) { // One part of it: carts, chase, walkers or moves. Without: all
     const std::string part = argc > 1 ? argv[1] : "";
     SandboxApp app;
     if (!app.init_headless()) {
@@ -1281,6 +1516,7 @@ int main(int argc, char** argv) { // One part of it: carts, walkers or moves. Wi
         test_machine_aim(app);
         test_pilot(app, false);
     }
+    if (part.empty() || part == "chase") test_chase(app);
     if (part.empty() || part == "walkers") {
         test_walkers(app);
         test_pilot(app, true);

@@ -90,7 +90,7 @@ public:
 
     bool           flow_on = true;         // The flow score, in the town. It only watches
     gf_state_t     flow = [] { gf_state_t f{}; gf_reset(&f); return f; }();
-    int            flow_best[2][2][MG_PRESET_COUNT] = {}; // As in GearSetup
+    int            flow_best[3][2][MG_PRESET_COUNT] = {}; // As in GearSetup
     bool           flow_auto    = false;   // Automatic hooks were on at some time in this run
     uint32_t       flow_events  = 0;       // gf_event_t bits of the last frame
     float          flow_level_age = 9.0f, flow_best_age = 9.0f, flow_end_age = 9.0f; // s since a milestone, a new best and the end of a run
@@ -129,15 +129,16 @@ public:
     void      use_setup(bool of_classic, const GearSetup& s);
     void      copy_from_classic();          // Its settings, not its records
     bool flow_shown() const { return active && !classic && flow_on && !course; } // On the course the clock is the score
-    int& flow_record() { return flow_best[dummies.on][flow_auto || auto_hooks][preset]; }
-    int  flow_record() const { return flow_best[dummies.on][flow_auto || auto_hooks][preset]; }
+    int  flow_place() const { return dummies.chase ? 2 : dummies.on ? 1 : 0; }
+    int& flow_record() { return flow_best[flow_place()][flow_auto || auto_hooks][preset]; }
+    int  flow_record() const { return flow_best[flow_place()][flow_auto || auto_hooks][preset]; }
     bool kick_ready() const { return active && !classic && rush.kick_ready; } // Jump would kick off a wall now
     bool cinematic() const { return !classic && moves.camera_on && !first_person; }
     void toggle_auto();
     void end_flow(); // The flow run, and begin anew
     void enter(PhysicsWorld& phys);
     void respawn(PhysicsWorld& phys); // To the start of the town or the course, and a new run
-    void train(PhysicsWorld& phys, bool start, bool carts = false, bool walkers = false); // The training dummies, the moving carts or the tall walkers: begins or ends them, from the start roof
+    void train(PhysicsWorld& phys, bool start, bool carts = false, bool walkers = false, bool chase = false); // The training dummies, the moving carts, the tall walkers or the chase by car: begins or ends them, from the start roof
     // Advances one rendered frame and adds camera help to cam_yaw_rad.
     void step(PhysicsWorld& phys, const GearFrameInput& in, float dt, float& cam_yaw_rad, float cam_pitch_rad);
     void append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, std::vector<RenderProp>& props, MeshData& character, float cam_yaw_rad) const;
@@ -152,6 +153,7 @@ private:
     float view_speed_ = 0.0f;   // Smoothed, for camera distance and field of view
     float arm_        = 1.0f;   // Share of the camera arm that is free of walls: in at once, out slowly
     int   bot_goal_   = 0;
+    std::vector<gm_vehicle_t> mixed_; // The chase: carts and cars
     bool  on_machine_ = false;  // The marks are on a training machine
     bool  in_lava_    = false;  // On the course: the feet touched it in this frame
 

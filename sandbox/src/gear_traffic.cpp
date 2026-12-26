@@ -1,5 +1,6 @@
 #include "gear_traffic.h"
 
+#include "practice_chase.h"
 #include "practice_traffic.h"
 #include "renderer.h"
 
@@ -13,11 +14,13 @@ void GearTraffic::place() {
         list.clear();
         return;
     }
-    clock_ = std::fmod(clock_, PV_LONG / PV_SPEED);
-    list.resize(PV_COUNT);
-    for (int i = 0; i < PV_COUNT; ++i) {
+    clock_ = std::fmod(clock_, chase ? ch_car_period() : PV_LONG / PV_SPEED);
+    const int count = chase ? int{CH_CARS} : int{PV_COUNT};
+    list.resize(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i) {
         gm_vehicle_t& v = list[static_cast<size_t>(i)];
-        pv_vehicle(i, clock_, &v);
+        if (chase) ch_car(i, clock_, &v);
+        else pv_vehicle(i, clock_, &v);
         v.pos[0] += origin.x;
         v.pos[1] += origin.y;
         v.pos[2] += origin.z;

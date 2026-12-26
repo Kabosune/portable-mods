@@ -121,6 +121,8 @@ typedef struct gm_state {
     int      aim_vehicle; /* id of the one a hook would catch right now, 0 = none, */
     float    aim_spot[3]; /* and where */
 
+    int      under;       /* Set by the host, if it likes: id of the vehicle right under the crosshair (gm_under), 0 = none. It comes before all beside it */
+
     int      kick_ready; /* 1 = a press of jump now kicks off a wall. With a hook out: a short press, a long one reels */
     float    kick_normal[3]; /* Of that wall */
 
@@ -143,6 +145,10 @@ void gm_state_init(gm_state_t* state);
  */
 void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg_input_t* input, int jump_held,
              const gm_traffic_t* traffic, gm_state_t* state, const mg_state_t* gear_in, mg_state_t* gear_out);
+
+/* The vehicle that a look from `eye` along `dir` (length 1) meets first, 0 = none. For gm_state_t.under, where different kinds of vehicles
+   get close to each other. Buildings are not looked at */
+int gm_under(const gm_traffic_t* traffic, const float eye[3], const float dir[3]);
 
 /* 0..1: how far the next tap boost has come. 1 = a tap gives one now */
 float gm_tap_ready(const gm_params_t* params, const mg_params_t* gear_params, const gm_state_t* state);

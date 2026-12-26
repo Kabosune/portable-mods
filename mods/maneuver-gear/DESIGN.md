@@ -150,6 +150,17 @@ A target that turns away is only fun when the player can see it coming and beat 
 - **Aim forgives, but asks who is in front.** With the crosshair beside a drum, a building more than 4 m nearer wins. The line to the drum's middle must be free in any case.
 - **The same round every time.** Where the carts are depends on the clock and the player alone. They wait for the clock.
 
+## The chase by car
+
+The carts do 3 to 9 m/s, a car 20 and a flyer about 45. A car is only worth taking if it gives something that speed does not.
+
+- **It hides you.** A cart that sees somebody in the air flees with its shield turned to them. Whoever is towed is not noticed, so the slow way reaches an open plate. The moment after the tow is part of it, or the jump off the car would give the player away just before the slash.
+- **Still a chase by car, not by foot.** Fleeing carts do 11 to 17 m/s: too fast to run after, always slower than a car. The tests ride to every cart with every preset.
+- **One lane each.** Cars all do the same speed, so none runs into another. The carts' lane lies 4.5 m inside, the whole way round, so the two never cross. A cart could at any time stop 16 m behind the one ahead, which is also room for one that has fallen; it falls along its lane, never in front of the cars.
+- **One hit is enough.** From a tow the pass has only the 3 to 15 m/s between car and cart. The plates are weak enough for that.
+- **The crosshair decides.** Aim help prefers what is close to the crosshair, and here a car and a cart pass 4.5 m apart. What the crosshair touches wins over everything beside it, with the same answer for the mark and the hook.
+- **No trap.** Between car and cart there is always more than half a meter, and both push away from themselves. The tests put bodies there from all sides.
+
 ## The tall walkers
 
 The carts' rules on a machine that is as tall as a house. Size has to come from how it moves, and must never be what beats the player.

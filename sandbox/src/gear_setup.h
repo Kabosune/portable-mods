@@ -21,8 +21,9 @@ struct GearSetup {
     float carts_best[2][MG_PRESET_COUNT] = {};   // and for the moving carts
     float aimed_best[2][2][MG_PRESET_COUNT] = {}; // Both once more, with machine aim
     float walkers_best[2][2][MG_PRESET_COUNT] = {}; // The tall walkers', without and with machine aim
+    float chase_best[2][2][MG_PRESET_COUNT] = {};   // The same for the chase by car
     bool  flow = true;                            // The flow score. Classic has none
-    int   flow_best[2][2][MG_PRESET_COUNT] = {};  // Free flight and the rounds with training machines, by hand and with automatic hooks
+    int   flow_best[3][2][MG_PRESET_COUNT] = {};  // Free flight, the rounds with training machines, and the chase by car, by hand and with automatic hooks
 };
 
 } // namespace sb

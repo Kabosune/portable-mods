@@ -10,7 +10,7 @@ Two hooks on cables, one from each hip, a winch and a bottle of gas. Fly between
 - **Easy wall kick:** jump close to a wall and you kick off it, without having to touch it.
 - **Towing:** hook a moving vehicle and skid along behind it.
 - **Flow score:** chain different moves at speed for a combo that fades when you slow down.
-- **Training machines:** standing dummies, moving carts and tall walkers to bring down with a slash, against the clock.
+- **Training machines:** standing dummies, moving carts, a chase by car and tall walkers to bring down with a slash, against the clock.
 - **Cinematic camera:** it falls back with speed, leans into turns and widens the view.
 - **Clear aim:** a mark per side shows where that hook would land.
 - **Pure C11:** no engine or OS code. You supply raycasts, input, delta time and player state; you get movement and events back.
@@ -95,7 +95,7 @@ Chain moves and the combo grows, up to x10; every move brings its points times t
 - **Mix them.** Each repeat halves what a move is worth, in points, in combo and in time. It recovers while you do others. The faster you fly, the more points.
 - **It fades, it does not fail.** The bar holds 6 seconds and runs out up to 2.5 times as fast when you are slow or stand. Then the combo falls step by step. One fresh move stops that and brings time back; the points of the run are never taken away.
 - **It only watches.** It never changes the flight.
-- **Where:** in the town, and with the training machines, which have a best of their own. Not on the course, where the clock is the score, and not in Classic.
+- **Where:** in the town, and with the training machines, which have a best of their own, as has the chase by car. Not on the course, where the clock is the score, and not in Classic.
 - **Bests are kept apart** for each preset, and for runs in which automatic hooks were on at any time. Changing the flight settings begins a new run.
 - **On by default,** because it shows nothing until you chain something. Turn it off with **Show the flow score** at the top of the moves in the **Maneuver Gear** tab.
 
@@ -129,7 +129,7 @@ Put the crosshair on a vehicle, or just beside it, and fire a hook. Both marks j
 - If the vehicle disappears, the hook lets go and you keep your speed. If it passes behind a building, the cable holds for about a third of a second.
 - Hitting a wall hard ends it. Automatic hooks leave vehicles alone.
 
-Cars and vans drive round the town at 20 m/s. They are solid: one shoves you aside, running into one costs speed, and landing on a roof makes you hop. There are none on the course, with the training dummies or in Classic. Turning **Hook vehicles** off removes them.
+Cars and vans drive round the town at 20 m/s. They are solid: one shoves you aside, running into one costs speed, and landing on a roof makes you hop. There are none on the course, with the training machines or in Classic; the [chase by car](#chase-by-car) has its own. Turning **Hook vehicles** off removes them.
 
 ## Cinematic camera
 
@@ -246,6 +246,49 @@ The scripted player of the standing dummies, which never hooks a machine, 12 rou
 | Storm | By hand | 9 of 12 | 163 s | 5.8 | 76 m/s | 1.8 |
 | Storm | Automatic | 12 of 12 | 92 s | 6.0 | 74 m/s | 1.9 |
 
+## Chase by car
+
+Six low carts to run down with a round of traffic beside them, against the clock. Press **Start the chase by car** in the **Maneuver Gear** tab, start with `--mode gear-chase`, or add `?mode=gear-chase` to the address. The carts never attack.
+
+**The line:** hook a car, be towed up to a cart, jump off beside it, lean over and slash the glowing plate as you slide past. One clean hit topples it.
+
+- **Carts flee whoever they see in the air.** The lights are those of the moving carts: a yellow flare first, then yellow, blinking, with the shield turned to you. It speeds up from 5 to 7.5 m/s to 11 to 17 m/s for 8 to 13 s, tires, and rests with a green light.
+- **Behind a car no cart notices you,** nor for 2.5 s after you let go, as long as you stay below 9 m. The line under the crosshair then says "unseen".
+- **Every cart can be caught by car.** The cars do 20 m/s, always more than a cart, in the lane next to it. Two one-way loops share the avenue, with 16 cars each.
+- **Flying is allowed, and harder.** You are faster, but seen: come from behind, wait for the green light, or slip in low.
+- **What is under the crosshair wins** when a car and a cart are close together. A car glows; a cart gets four corners round it. Hooks on a cart hold and do not tow. Automatic hooks take neither.
+- **Nobody is in the way.** Cars and carts have a lane each, a cart keeps its distance to the next, and one that is down falls along its lane and is cleared away after 5 s.
+- **Easy ones first.** The first cart rolls away from the start roof, is the slowest to notice and to flee, and rests the longest.
+- **Best times** are kept for each preset, with and without automatic hooks and machine aim, apart from all other rounds. The flow score counts tows and slashes, for a best of its own. There are always cars here, also with **Hook vehicles** off. None of this is in Classic.
+
+A scripted player that rides against the one that only flies, 12 rounds each:
+
+| Preset | Player | All six down in 3 min | Time, middle | Down on average | Speed of the hits |
+|---|---|---|---|---|---|
+| Flow | Rides | 12 of 12 | 106 s | 6.0 | 20 m/s |
+| Flow | Only flies | 8 of 12 | 171 s | 5.2 | 43 m/s |
+| Flow | Only flies, automatic hooks | 10 of 12 | 134 s | 5.8 | 41 m/s |
+| Pulse | Rides | 12 of 12 | 104 s | 6.0 | 20 m/s |
+| Pulse | Only flies | 3 of 12 | 180 s | 4.2 | 38 m/s |
+| Pulse | Only flies, automatic hooks | 1 of 12 | 180 s | 3.9 | 38 m/s |
+| Pendulum | Rides | 12 of 12 | 100 s | 6.0 | 20 m/s |
+| Pendulum | Only flies | 6 of 12 | 180 s | 5.1 | 44 m/s |
+| Pendulum | Only flies, automatic hooks | 9 of 12 | 147 s | 5.6 | 43 m/s |
+| Nimble | Rides | 12 of 12 | 75 s | 6.0 | 15 m/s |
+| Nimble | Only flies | 0 of 12 | 180 s | 2.8 | 15 m/s |
+| Nimble | Only flies, automatic hooks | 2 of 12 | 180 s | 3.8 | 24 m/s |
+| Glide | Rides | 12 of 12 | 87 s | 6.0 | 20 m/s |
+| Glide | Only flies | 10 of 12 | 131 s | 5.8 | 42 m/s |
+| Glide | Only flies, automatic hooks | 12 of 12 | 111 s | 6.0 | 44 m/s |
+| Heavy | Rides | 12 of 12 | 86 s | 6.0 | 19 m/s |
+| Heavy | Only flies | 2 of 12 | 180 s | 3.6 | 39 m/s |
+| Heavy | Only flies, automatic hooks | 11 of 12 | 138 s | 5.8 | 38 m/s |
+| Storm | Rides | 8 of 12 | 126 s | 5.5 | 22 m/s |
+| Storm | Only flies | 6 of 12 | 180 s | 4.8 | 72 m/s |
+| Storm | Only flies, automatic hooks | 7 of 12 | 179 s | 5.2 | 71 m/s |
+
+The flying player does not hook machines or cars, and does not wait for a green light on purpose. A good human flyer may do better than it.
+
 ## Tall walkers
 
 Four big three-legged training machines, 30 to 44 m tall, that stomp up and down the streets, against the clock. Press **Start the tall walkers** in the **Maneuver Gear** tab, start with `--mode gear-walkers`, or add `?mode=gear-walkers` to the address. They never attack.
@@ -297,6 +340,7 @@ By hand with Flow that is close to the carts (10 of 12, 128 s). With Storm it ca
 | `core/test_gear_moves.c`, `core/test_maneuver_gear.c` | Tests of each |
 | `core/practice_town.h`, `core/practice_traffic.h`, `core/practice_course.h`, `training/` | The practice places and their rules |
 | `core/flight.h`, `core/course_run.h` | Scripted players for the tests |
+| `training/practice_chase.h` | The chase by car. `training/test_gear_chase.c` tests it, and prints the table above with `--report` and a preset; `training/chase_pilot.h` is its scripted player |
 | `training/gear_walker.h/.c`, `training/practice_walkers.h` | The tall walkers, and their round. `training/test_gear_walkers.c` tests them, and prints the table above with `--report` |
 | `score/gear_flow.h/.c` | Optional flow score. `score/test_gear_flow.c` tests it, and prints the table above with `--table` and a preset |
 | `anim/gear_anim.h/.c` | Optional character animation, using the clips of [`swing-poses`](../swing-poses/README.md) |
