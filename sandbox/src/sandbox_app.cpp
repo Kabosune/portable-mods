@@ -1130,6 +1130,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gear_air_control = gear.air_control;
     s.gear_cable_control = gear.cable_control;
     s.gear_cables_pass = gear.cables_pass;
+    s.gear_hooks_let_go = gear.hooks_let_go;
     s.gear_course_best[0] = gear.course_best[0];
     s.gear_course_best[1] = gear.course_best[1];
     s.gear_anim       = static_cast<int>(gear.style);
@@ -1391,6 +1392,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gear.air_control  = s.gear_air_control;
     gear.cable_control = s.gear_cable_control;
     gear.cables_pass  = s.gear_cables_pass;
+    gear.hooks_let_go = s.gear_hooks_let_go;
     gear.course_best[0] = s.gear_course_best[0];
     gear.course_best[1] = s.gear_course_best[1];
     gear.style              = static_cast<ga_style_t>(std::clamp(s.gear_anim, 0, 2));

@@ -28,7 +28,7 @@ extern "C" {
 
 typedef enum mg_preset_id {
     MG_PRESET_FLOW   = 0, /* Default: strong pulls to the hook and free flight between them */
-    MG_PRESET_HEAVY  = 1, /* Physical: cables hold until you let go, gas runs out, walls hurt */
+    MG_PRESET_HEAVY  = 1, /* Physical: gas runs out, walls hurt */
     MG_PRESET_STORM  = 2, /* Very fast */
     MG_PRESET_CUSTOM = 3, /* Starts from Flow; the host keeps the player's values */
     MG_PRESET_GLIDE  = 4, /* The first Flow: light, even and steered by the stick. The later ones come last, so saved numbers keep their meaning */
@@ -65,7 +65,6 @@ typedef struct mg_params {
     float momentum_kept;   /* 0..1: share of the caught speed that turns into swing speed */
     float pass_width;      /* m: reeling flies past the hook at this distance instead of into it */
     float search_width;    /* deg to the side each hook looks at full aim_assist */
-    int   auto_release;    /* 1 = a cable that is being reeled lets go once you have flown past it */
     float reel_bite;       /* 0..2: extra pull when the reel takes the load, gone after about half a second */
     float reel_grip;       /* 0..1: how much the reel still pulls you round to the hook at full speed */
     float cable_steering;  /* 0..1: share of air steering and air push left on a cable, before cable_control_extra */
@@ -139,6 +138,7 @@ typedef struct mg_input {
     int   hook_pressed[2];  /* Rising edge, for taps shorter than a frame */
     int   both_held;        /* Optional: one button for both hooks. Follows hook_mode and mixes with the two above */
     int   both_pressed;     /* Rising edge */
+    int   auto_release;     /* 0 = a cable stays until the player lets go. 1 = one that is being reeled lets go once you have flown past its hook. auto_hooks always does */
     int   auto_hooks;       /* 1 = hooks fire, reel and let go by themselves; the hook and reel buttons do nothing */
     float auto_look;        /* 0..1: how much looking up and down asks auto_hooks for height. MG_AUTO_LOOK is a good value */
     float hook_steer;       /* 0..1: how far a catching hook bends the flight toward where you look and steer. Adds no speed. 0 = off */
@@ -200,6 +200,7 @@ typedef struct mg_hook {
 
     /* Internal */
     int   wants, was_held, latched, missed, ahead, passed;
+    float slips; /* s since it was reeled past its hook without auto_release: the winch gives way */
     float held_time, wait, blocked, check, search, rate, load, around; /* load: s the winch has been pulling. around: rad flown round the hook */
 } mg_hook_t;
 

@@ -5,7 +5,7 @@ Two hooks on cables, one from each hip, a winch and a bottle of gas. Fire left a
 - **Two real cables:** each side fires, holds, reels and lets go on its own. A cable can only pull.
 - **Hooks that haul you in:** the reel bites, pulls you to the place you picked, and you fly on from there on your own speed.
 - **Speed you keep:** reeling and gas add speed, and letting go keeps all of it.
-- **Easy by default:** hold both hooks and the reel, and the gear picks good spots and lets go once you are past them. Press again for the next ones.
+- **You time the release:** the gear picks good spots, and a cable holds until you let go. Let go early and you fly on; hold on and you swing round the hook.
 - **Automatic hooks, if you want them:** you steer, jump and use gas, and the gear fires, reels and lets go.
 - **Clear aim:** a mark per side shows where that hook would land. No mark means nothing is in reach on that side.
 - **Walls and ground are soft:** flight bends along them, and a jump kicks off a wall.
@@ -42,7 +42,7 @@ The hook buttons mix freely: a hook stays out while its own button or the one fo
 
 - **One hook already out:** the other looks away from it, on its own side first.
 - **Only one place,** such as a thin post: Both fires one hook. If you press the second hook yourself, it clicks and the screen says so. Keep the button down and it fires as soon as there is a place of its own.
-- **Between two hooks** you fly through the middle. Push the stick to a side and that cable pulls harder, or let one go to swing round the other. If the cables would cross, the nearer one lets go.
+- **Between two hooks** you fly through the middle. Push the stick to a side and that cable pulls harder, or let one go to swing round the other. With **Hooks let go by themselves** on, the nearer cable lets go when they would cross.
 - **The marks** show the places before you fire: blue for left, orange for right, white when there is only one.
 - **Nimble,** or any preset with aim assist below 0.3: one hook alone goes where the crosshair is, shown by a small white mark. Two at once go to either side of it.
 
@@ -58,10 +58,10 @@ On touch, a tap on a hook stays hooked until the next tap, and a longer press le
 
 | Preset | Character |
 | :--- | :--- |
-| **Flow** (default) | Strong pulls to hooks far ahead, then free flight on the speed they gave you. Cables let go once you are past them, and flight bends around walls |
+| **Flow** (default) | Strong pulls to hooks far ahead, then free flight on the speed they gave you. Flight bends around walls |
 | **Nimble** | For tight places. Short, quick hooks right where you aim, strong control in the air, quick stops, and more use of your legs |
 | **Glide** | The Flow of earlier versions: light and even, steered mostly by the stick, with many short hooks |
-| **Heavy** | Physical. Cables hold until you let go, gas is shorter, and swings and timing make the speed. The reel bites, but gravity stays in charge |
+| **Heavy** | Physical. Gas is shorter, gravity heavier, and swings and timing make the speed. The reel bites, but gravity stays in charge |
 | **Storm** | Very fast: long cables, a violent winch, plenty of gas |
 | **Custom** | Your own values, starting from Flow. Changing any setting switches to it |
 
@@ -83,7 +83,7 @@ What a pull does, in every preset but Glide and Nimble:
 
 Settings saved by an older version as **Custom** keep flying as they did, except that their two hooks now look for two places. Set **Hook spread** to 0 to undo that.
 
-Scripted players flying the practice town for 60 s at 60 fps. Those that never press twice need re-hook; "presses again" takes 0.2 s to do so:
+Scripted players flying the practice town for 60 s at 60 fps. Those that never press twice need re-hook and **Hooks let go by themselves**, the others let go on their own; "presses again" takes 0.2 s to do so:
 
 | Preset | Player | To 30 m/s | Average | Peak | Under 12 m/s | On foot | Crashes |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -92,29 +92,29 @@ Scripted players flying the practice town for 60 s at 60 fps. Those that never p
 | Flow | One hook, re-hook on | 0.4 s | 43 m/s | 52 m/s | 0% | 0% | 0 |
 | Flow | Both and gas, re-hook on | 0.4 s | 45 m/s | 53 m/s | 0% | 0% | 0 |
 | Flow | No reel, no gas | 1.9 s | 26 m/s | 50 m/s | 14% | 1% | 0 |
-| Flow | Presses both again | 0.6 s | 45 m/s | 52 m/s | 0% | 0% | 0 |
-| Flow | Plays well | 0.5 s | 46 m/s | 53 m/s | 0% | 0% | 0 |
-| Flow | Rides in, flies on | 0.7 s | 40 m/s | 51 m/s | 1% | 0% | 0 |
+| Flow | Presses both again | 0.6 s | 41 m/s | 53 m/s | 1% | 0% | 0 |
+| Flow | Plays well | 0.5 s | 45 m/s | 55 m/s | 0% | 0% | 0 |
+| Flow | Rides in, flies on | 0.7 s | 39 m/s | 52 m/s | 0% | 0% | 0 |
 | Flow | Automatic | 0.7 s | 42 m/s | 51 m/s | 0% | 0% | 0 |
 | Flow | Automatic and gas | 0.8 s | 46 m/s | 50 m/s | 0% | 0% | 0 |
-| Heavy | Holds both, reels, re-hook on | 1.0 s | 23 m/s | 49 m/s | 18% | 0% | 0 |
-| Heavy | Left, right, left | 1.1 s | 28 m/s | 48 m/s | 3% | 2% | 0 |
-| Heavy | One hook, re-hook on | 1.2 s | 22 m/s | 50 m/s | 19% | 1% | 0 |
-| Heavy | Both and gas, re-hook on | 1.0 s | 24 m/s | 50 m/s | 20% | 0% | 0 |
+| Heavy | Holds both, reels, re-hook on | 1.0 s | 30 m/s | 43 m/s | 1% | 1% | 0 |
+| Heavy | Left, right, left | 1.1 s | 29 m/s | 48 m/s | 4% | 3% | 0 |
+| Heavy | One hook, re-hook on | 1.2 s | 25 m/s | 47 m/s | 11% | 1% | 0 |
+| Heavy | Both and gas, re-hook on | 1.0 s | 25 m/s | 47 m/s | 23% | 0% | 0 |
 | Heavy | No reel, no gas | 1.7 s | 8 m/s | 39 m/s | 81% | 82% | 1 |
-| Heavy | Presses both again | 1.2 s | 25 m/s | 46 m/s | 12% | 0% | 0 |
-| Heavy | Plays well | 1.1 s | 31 m/s | 47 m/s | 6% | 0% | 0 |
-| Heavy | Rides in, flies on | 1.3 s | 22 m/s | 45 m/s | 20% | 1% | 0 |
+| Heavy | Presses both again | 1.2 s | 25 m/s | 47 m/s | 9% | 0% | 0 |
+| Heavy | Plays well | 1.1 s | 33 m/s | 48 m/s | 2% | 0% | 0 |
+| Heavy | Rides in, flies on | 1.3 s | 25 m/s | 45 m/s | 9% | 0% | 0 |
 | Heavy | Automatic | 1.0 s | 32 m/s | 45 m/s | 0% | 1% | 0 |
 | Heavy | Automatic and gas | 1.0 s | 34 m/s | 46 m/s | 0% | 1% | 0 |
 | Storm | Holds both, reels, re-hook on | 0.3 s | 76 m/s | 82 m/s | 0% | 0% | 0 |
-| Storm | Left, right, left | 0.3 s | 73 m/s | 83 m/s | 0% | 0% | 0 |
+| Storm | Left, right, left | 0.3 s | 73 m/s | 82 m/s | 0% | 0% | 0 |
 | Storm | One hook, re-hook on | 0.3 s | 71 m/s | 81 m/s | 0% | 0% | 0 |
 | Storm | Both and gas, re-hook on | 0.2 s | 75 m/s | 82 m/s | 0% | 0% | 0 |
 | Storm | No reel, no gas | 1.7 s | 21 m/s | 61 m/s | 36% | 1% | 0 |
-| Storm | Presses both again | 0.5 s | 74 m/s | 82 m/s | 0% | 0% | 0 |
-| Storm | Plays well | 0.3 s | 75 m/s | 87 m/s | 0% | 0% | 0 |
-| Storm | Rides in, flies on | 0.5 s | 71 m/s | 81 m/s | 0% | 0% | 0 |
+| Storm | Presses both again | 0.5 s | 72 m/s | 82 m/s | 0% | 0% | 0 |
+| Storm | Plays well | 0.3 s | 75 m/s | 84 m/s | 0% | 0% | 0 |
+| Storm | Rides in, flies on | 0.5 s | 67 m/s | 83 m/s | 0% | 0% | 0 |
 | Storm | Automatic | 0.6 s | 69 m/s | 80 m/s | 0% | 0% | 0 |
 | Storm | Automatic and gas | 0.7 s | 74 m/s | 81 m/s | 0% | 0% | 0 |
 
@@ -142,10 +142,10 @@ A scripted player with a reaction time of 0.12 s and an unsteady aim, at 30, 60 
 
 | Obstacle course, 30 runs each | Preset | Finished within 90 s | Time | Falls per run | Off the middle | Slides on | Past the corner |
 |---|---|---|---|---|---|---|---|
-| By hand | Nimble | 30 of 30 | 28.3 s | 0.0 | 0.28 m | 0.22 m | 1.4 m |
-| By hand | Flow | 0 of 30 | 89.5 s | 13.2 | 0.36 m | 0.67 m | 17.2 m |
-| By hand, other line | Nimble | 30 of 30 | 25.9 s | 0.0 | 0.25 m | 0.44 m | 1.3 m |
-| By hand, other line | Flow | 10 of 30 | 77.2 s | 5.5 | 0.13 m | 0.70 m | 28.9 m |
+| By hand | Nimble | 30 of 30 | 31.5 s | 0.0 | 0.28 m | 0.22 m | 1.4 m |
+| By hand | Flow | 0 of 30 | 89.5 s | 14.0 | 0.35 m | 0.67 m | 18.0 m |
+| By hand, other line | Nimble | 30 of 30 | 33.0 s | 0.1 | 0.25 m | 0.43 m | 3.2 m |
+| By hand, other line | Flow | 21 of 30 | 68.4 s | 2.8 | 0.23 m | 0.86 m | 26.3 m |
 | Automatic | Nimble | 30 of 30 | 26.6 s | 0.9 | 0.28 m | 0.35 m | 1.4 m |
 | Automatic | Flow | 9 of 30 | 81.1 s | 4.3 | 0.42 m | 0.24 m | 4.0 m |
 
@@ -206,10 +206,20 @@ Height is paid for with speed. The same moments of level flight, 3 s later:
 
 A checkbox above the presets, **on by default**. It is not part of a preset, so switching presets leaves it alone.
 
-- **On:** once a hook is out, a building in the way never cuts, bends or shortens its cable. It still ends when you let go, when you reach or pass the hook, when both cables work against each other, or when its wall is gone.
+- **On:** once a hook is out, a building in the way never cuts, bends or shortens its cable. It still ends when you let go, when its wall is gone, or when you climb over a ledge.
 - **Off:** a building between you and the hook ends the cable after about a third of a second, as in earlier versions.
 
 You still aim at places you can see, and your body still hits everything. If a cable pulls you against a wall, you slide up and around it, or out from under a roof. Letting go or kicking off always works, and automatic hooks look for another way. Heavy climbs slowly: from under a ledge on a tall wall it can take about 9 seconds.
+
+## Hooks let go by themselves
+
+A checkbox above the presets, **off by default**, also for people with older settings. Switching presets leaves it alone.
+
+- **Off:** a cable holds until you let go. Besides you, only four things end it: its wall is gone, a building cuts it while **Cables pass through buildings** is off, you climb over a ledge, or you leave the mode or start over.
+- **On:** a cable you are reeling lets go once you are past its hook. With two, the one behind you or the nearer of two crossed ones goes first. This is how it was before, for every preset but Heavy, which now follows the checkbox too.
+- **Automatic hooks** let go for you either way.
+
+If you keep reeling past a hook, the winch gives way instead of whirling you round on a few metres of cable. You swing round the hook, about 10 m from it with Flow, and can let go in any direction. Hold on longer and you slow down and end up hanging at the hook, or between two of them. On touch the cables reel by themselves, so the same happens there until you tap the hook again.
 
 ## Hook steers momentum
 
@@ -272,7 +282,6 @@ Another slider above the presets, 0 by default. Each hook that catches takes thi
 | Momentum kept | 0–1 | 0.95 | 0.9 | 0.95 | 0.8 | 0.97 | Share of your speed that survives when a cable pulls tight. |
 | Passing distance | 0–12 m | 4 | 1.2 | 5 | 1.5 | 5.5 | Reeling flies past a hook this far from its wall. 0 pulls straight at it. |
 | Search width | 10–85 deg | 55 | 35 | 60 | 50 | 55 | How far to its own side each hook looks at full aim assist. |
-| Let go when past | on / off | on | on | on | off | on | A cable you are reeling lets go once you have flown past its hook. |
 | Reel bite | 0–2 | 1.2 | 1 | 0 | 1.2 | 1.2 | Extra pull at the moment the reel takes the load. Gone after about half a second. |
 | Pull to the hook | 0–1 | 0.8 | 0.8 | 0 | 0.8 | 0.8 | How much the reel pulls you round toward the hook when you are already fast. |
 | Steering on a cable | 0–1 | 0.35 | 0.7 | 1 | 0.3 | 0.35 | Share of air steering and air push that is left while hooked. Air control while hooked multiplies the result, with any preset. |

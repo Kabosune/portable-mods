@@ -52,6 +52,7 @@ public:
     bool           auto_hooks   = false; // hooks fire, reel and let go by themselves; not part of a preset
     float          auto_look    = MG_AUTO_LOOK; // how much looking up and down steers its height
     bool           cables_pass  = true;  // buildings never end a cable; not part of a preset
+    bool           hooks_let_go = false; // cables end by themselves once you are past the hook; not part of a preset
     float          hook_steer   = 0.0f;  // how far a catching hook bends the flight toward look and stick; not part of a preset
     float          air_control  = 1.0f;  // times the steering of the preset, with no hook attached; not part of a preset
     float          cable_control = 1.0f; // the same while hooked

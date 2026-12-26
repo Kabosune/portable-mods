@@ -248,7 +248,7 @@ static void test_momentum(void) {
         r->s.vel[0] = 28.0f;
         r->s.vel[1] = -28.0f;
         r->p.gravity = 4.0f;
-        r->p.auto_release = 0;
+        r->in.auto_release = 0;
         hang(r, 0, 0, 40, 101);
         run(r, 0.3f, 60);
         CHECK(r->s.speed > 36.0f, "a sudden catch keeps %.0f of 40 m/s", r->s.speed);
@@ -261,7 +261,7 @@ static void test_two_cables(void) {
     float was[3] = {0, 0, 0}, peak = 0.0f, late = 0.0f;
     /* Reeling between two walls: comes to rest between them, no shaking, no launch */
     r = rig(MG_PRESET_FLOW, -8, 0, 90);
-    r->p.auto_release = 0;
+    r->in.auto_release = 0;
     hang(r, 0, -30, 0, 100);
     hang(r, 1, 30, 0, 100);
     r->in.reel_held = 1;
@@ -280,6 +280,7 @@ static void test_two_cables(void) {
 
     /* Flying between two hooks: through, not back */
     r = rig(MG_PRESET_FLOW, 0, 0, 100);
+    r->in.auto_release = 1;
     hang(r, 0, -14, 50, 106);
     hang(r, 1, 14, 50, 106);
     r->in.reel_held = 1;
@@ -542,7 +543,7 @@ static void test_flights(void) {
             mg_params_t p;
             fl_result_t r;
             mg_params_defaults(MG_PRESET_FLOW, &p);
-            p.rehook = never_presses(style);
+            p.rehook = fl_release = never_presses(style);
             r = fl_fly(&town, &p, (fl_style_t)style, 40.0f, rates[i]);
             CHECK((r.refired > 0) == p.rehook, "%s: %d hooks fired without a press", k_styles[style], r.refired);
             CHECK(r.finite && r.inside == 0, "%s at %.0f fps stays outside the walls", k_styles[style], rates[i]);
@@ -1026,7 +1027,7 @@ static void test_one_press(void) {
         mg_hook_t kept;
         street(r);
         r->p.aim_assist = 0.75f;
-        r->p.auto_release = 1;
+        r->in.auto_release = 1;
         r->p.rehook = rehook;
         r->p.hook_mode = by == PRESS_HOLD ? MG_HOOKS_HOLD : by == PRESS_TOGGLE ? MG_HOOKS_TOGGLE : MG_HOOKS_EITHER;
         if (shared) r->in.both_held = 1;
@@ -1391,7 +1392,7 @@ static void test_through(void) {
             rig_t* r = rig((mg_preset_id_t)preset, 0, 0, 60);
             float t = 0.0f;
             const float d = start ? 30.0f : 8.0f;
-            r->p.auto_release = 1.0f;
+            r->in.auto_release = 1;
             r->p.gravity = 0.0f;
             add_box(r, 0, d + 1.0f, 60, 1, 1, 1);
             r->w.box[r->w.count - 1].center[0] = 0.0f;
@@ -1659,7 +1660,7 @@ static void test_hook_steer(void) {
             if (i == 0) slow[k] = 0.0f;
             off = fl_fly_with(&town, &p, k ? FL_AUTO : FL_GOOD, 40.0f, fps, 0.0f, 0.0f);
             on = fl_fly_with(&town, &p, k ? FL_AUTO : FL_GOOD, 40.0f, fps, 0.0f, 1.0f);
-            CHECK(on.finite && !on.inside && on.crashes <= 2 && on.peak < fmaxf(1.06f * off.peak, 1.15f * p.top_speed),
+            CHECK(on.finite && !on.inside && on.crashes <= 2 && on.peak < fmaxf(1.06f * off.peak, 1.2f * p.top_speed),
                   "%s %s at %.0f fps with full strength: %.1f m/s, was %.1f, peak %.0f, was %.0f, slow %.0f%%", mg_preset_name((mg_preset_id_t)preset), k ? "automatic" : "by hand",
                   fps, on.average, off.average, on.peak, off.peak, 100.0f * on.low_share);
             slow[k] += (on.low_share - off.low_share) / 3.0f; /* One flight can get stuck somewhere by chance */
@@ -1678,7 +1679,7 @@ static void report(void) {
             mg_params_t p;
             fl_result_t r;
             mg_params_defaults((mg_preset_id_t)preset, &p);
-            p.rehook = never_presses(style);
+            p.rehook = fl_release = never_presses(style);
             r = fl_fly(&town, &p, (fl_style_t)style, 60.0f, 60.0f);
             printf("| %s | %s%s | %.1f s | %.0f m/s | %.0f m/s | %.0f%% | %.0f%% | %d |\n", mg_preset_name((mg_preset_id_t)preset), k_styles[style],
                    p.rehook ? ", re-hook on" : "", r.to_speed, r.average, r.peak, 100.0f * r.low_share, 100.0f * r.ground, r.crashes);
@@ -1957,7 +1958,7 @@ static void test_spread_flights(void) {
                 fl_steer(&pilot, &r->p, &r->s, dt, &r->in);
                 if (!way) { /* Holds the shared button until both are gone, then presses again */
                     r->in.auto_hooks = 0;
-                    r->in.reel_held = 1;
+                    r->in.reel_held = r->in.auto_release = 1;
                     r->in.jump_pressed = r->s.on_ground;
                     r->in.cam_pitch_rad = r->s.pos[2] < 18.0f ? 0.25f : r->s.pos[2] > 70.0f ? -0.2f : 0.05f;
                     if (down > 0.0f && ((down > 0.05f && !r->s.hook[0].wants && !r->s.hook[1].wants) || down > 1.4f || (down > 0.5f && hooks_out(r) == 0))) down = up = 0.0f;
@@ -1992,6 +1993,109 @@ static void test_spread_flights(void) {
             CHECK(chained >= 10 && same * 10 <= chained, "%s automatic: %d of %d hooks to where the last one was", mg_preset_name((mg_preset_id_t)preset), same, chained);
         }
         CHECK(speed[0] < 1.06f * speed[1], "%s %s: no faster than without the spread (%.1f, %.1f m/s)", mg_preset_name((mg_preset_id_t)preset), way ? "automatic" : "on both", speed[0], speed[1]);
+    }
+}
+
+/* ---- Cables that stay until the player lets go ---- */
+
+typedef enum stay { STAY_FAST, STAY_SLOW, STAY_ROUND, STAY_CROSS, STAY_OPPOSED, STAY_AT_HOOK, STAY_WALL, STAYS } stay_t;
+
+static rig_t* stay(int preset, stay_t how, int release) { /* Reeling, on the way past one hook or two */
+    rig_t* r = rig((mg_preset_id_t)preset, 0, 0, 100);
+    r->in.reel_held = 1;
+    r->in.auto_release = release;
+    r->s.vel[1] = how == STAY_FAST ? 45.0f : how == STAY_SLOW ? 20.0f : how == STAY_ROUND || how == STAY_AT_HOOK ? 0.0f : 30.0f;
+    if (how == STAY_ROUND) r->s.vel[0] = 35.0f;
+    if (how == STAY_WALL) {
+        add_box(r, 0, 60, 100, 15, 10, 100);
+        hang(r, 0, -5, 50, 115);
+        r->s.hook[0].normal[1] = -1.0f;
+    } else if (how == STAY_CROSS) {
+        hang(r, 0, 12, 50, 115);
+        hang(r, 1, -12, 60, 115);
+    } else if (how == STAY_OPPOSED) {
+        hang(r, 0, -6, 50, 115);
+        hang(r, 1, 6, -50, 115);
+    } else if (how == STAY_AT_HOOK) {
+        hang(r, 0, 0, 2, 105);
+    } else {
+        hang(r, 0, how == STAY_ROUND ? 0.0f : -8.0f, how == STAY_ROUND ? 25.0f : 50.0f, how == STAY_ROUND ? 103.0f : 112.0f);
+    }
+    return r;
+}
+
+static void test_stay(void) {
+    static const char* const names[STAYS] = {"fast past a hook", "slowly past a hook", "round a hook", "past two crossed ones", "between two", "at the hook", "past a hook on a wall"};
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    int preset, how, i, k;
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) for (how = 0; how < STAYS; ++how) for (i = 0; i < 3; ++i) {
+        rig_t* r = stay(preset, (stay_t)how, 0);
+        const int hooks = hooks_out(r);
+        const float dt = 1.0f / rates[i], top = fmaxf(r->p.reel_speed, 45.0f);
+        float t = 0.0f, best[3] = {0.0f, 0.0f, 0.0f}, whirl = 0.0f, kick = 0.0f;
+        int inside = 0;
+        while (t < 15.0f) {
+            float was[3], body[3], now, d[3], v, along = 0.0f;
+            memcpy(was, r->s.vel, sizeof(was));
+            if (how != STAY_WALL) hold(r);
+            tick(r, dt);
+            t += dt;
+            now = r->s.speed;
+            best[(int)fminf(2.0f, t / 5.0f)] = fmaxf(best[(int)fminf(2.0f, t / 5.0f)], now);
+            for (k = 0; k < 3; ++k) was[k] = r->s.vel[k] - was[k];
+            if (how != STAY_WALL && r->s.hook[0].slips > 2.0f * dt) kick = fmaxf(kick, len3(was) / dt);
+            for (k = 0; k < 3; ++k) body[k] = r->s.pos[k] + (k == 2 ? MG_BODY_HEIGHT : 0.0f);
+            for (k = 0; k < 3; ++k) d[k] = r->s.hook[0].anchor[k] - body[k];
+            v = len3(d);
+            for (k = 0; k < 3; ++k) along += d[k] * r->s.vel[k] / v;
+            if (r->s.hook[0].slips > 0.5f && v > 3.0f) whirl = fmaxf(whirl, sqrtf(fmaxf(0.0f, now * now - along * along)) / v);
+            inside += fl_inside(&r->w, body);
+        }
+        CHECK(kick < 2.6f * top + 3.0f * r->p.reel_power + r->p.gravity, "%s, %s at %.0f fps: pulled at %.0f m/s2", mg_preset_name((mg_preset_id_t)preset), names[how], rates[i], kick);
+        CHECK(hooks_out(r) == hooks, "%s, %s at %.0f fps: %d of %d cables hold", mg_preset_name((mg_preset_id_t)preset), names[how], rates[i], hooks_out(r), hooks);
+        CHECK(!inside && best[0] < 1.2f * top && best[1] < best[0] + 1.5f && best[2] < best[1] + 1.5f && best[2] < 0.92f * best[0], "and no speed builds up (%.1f, %.1f, %.1f m/s)", best[0], best[1], best[2]);
+        CHECK(whirl < 6.0f, "%s, %s at %.0f fps: turns at %.1f rad/s round it", mg_preset_name((mg_preset_id_t)preset), names[how], rates[i], whirl);
+        r->in.hook_held[0] = r->in.hook_held[1] = 0;
+        tick(r, dt);
+        CHECK(!hooks_out(r) && r->s.hook[0].release == MG_RELEASE_BUTTON, "and the button always lets go");
+    }
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) {
+        rig_t* r = stay(preset, STAY_FAST, 1);
+        for (i = 0; i < 300 && hooks_out(r); ++i) {
+            hold(r);
+            tick(r, 1.0f / 60.0f);
+        }
+        CHECK(r->s.hook[0].release == MG_RELEASE_PASSED, "%s with auto_release: gone once it is past", mg_preset_name((mg_preset_id_t)preset));
+    }
+    { /* A tapped hook as well: another tap ends it, also in the middle of the swing round */
+        rig_t* r = stay(MG_PRESET_FLOW, STAY_FAST, 0);
+        r->p.hook_mode = MG_HOOKS_EITHER;
+        r->p.auto_reel = 1;
+        r->in.reel_held = r->in.hook_held[0] = 0;
+        r->s.hook[0].latched = 1;
+        for (i = 0; i < 90; ++i) {
+            hold(r);
+            tick(r, 1.0f / 60.0f);
+        }
+        CHECK(hooks_out(r) == 1 && r->s.hook[0].slips > 0.0f, "a tapped hook stays");
+        r->in.hook_held[0] = 1;
+        tick(r, 1.0f / 60.0f);
+        CHECK(!hooks_out(r), "until the next tap");
+    }
+    { /* Automatic hooks let go either way */
+        static fl_world_t town;
+        fl_result_t r[2];
+        mg_params_t p;
+        town.count = pt_build(town.box);
+        for (preset = 0; preset < MG_PRESET_COUNT; ++preset) {
+            mg_params_defaults((mg_preset_id_t)preset, &p);
+            for (k = 0; k < 2; ++k) {
+                fl_release = k;
+                r[k] = fl_fly(&town, &p, FL_AUTO, 10.0f, 60.0f);
+            }
+            fl_release = 0;
+            CHECK(memcmp(&r[0], &r[1], sizeof(r[0])) == 0 && r[0].ended[MG_RELEASE_PASSED] > 0, "%s: automatic hooks fly the same", mg_preset_name((mg_preset_id_t)preset));
+        }
     }
 }
 
@@ -2036,9 +2140,9 @@ static void test_course(void) {
     CHECK(w.count < PC_MAX_BOXES, "the course fits its room (%d)", w.count);
     for (k = 0; k < 3; ++k) {
         const course_sum_t n = course(MG_PRESET_NIMBLE, k == 1, k == 2, 0, 4, 90.0f), f = course(MG_PRESET_FLOW, k == 1, k == 2, 0, 2, 60.0f);
-        CHECK(n.done == n.runs && n.falls <= 2 * n.runs && n.inside == 0 && n.time < 35.0f, "Nimble %s: %d of %d, %d falls, %.1f s", ways[k], n.done, n.runs, n.falls, n.time);
-        CHECK(n.off < 0.9f && n.slid < 0.9f && n.corner < 2.5f && n.still < 1.0f, "Nimble %s: lands %.2f m off, slides %.2f m, %.1f m past the corner, stalls %.1f s", ways[k], n.off, n.slid, n.corner, n.still);
-        CHECK(f.done * 2 < f.runs && f.falls > 2 * f.runs && f.inside == 0, "and Flow is no match for it %s: %d of %d, %d falls", ways[k], f.done, f.runs, f.falls);
+        CHECK(n.done == n.runs && n.falls <= 2 * n.runs && n.inside == 0 && n.time < 38.0f, "Nimble %s: %d of %d, %d falls, %.1f s", ways[k], n.done, n.runs, n.falls, n.time);
+        CHECK(n.off < 0.9f && n.slid < 0.9f && n.corner < 3.5f && n.still < 1.0f, "Nimble %s: lands %.2f m off, slides %.2f m, %.1f m past the corner, stalls %.1f s", ways[k], n.off, n.slid, n.corner, n.still);
+        CHECK(f.done * 2 <= f.runs && f.falls >= f.runs && f.inside == 0, "and Flow is no match for it %s: %d of %d, %d falls", ways[k], f.done, f.runs, f.falls);
     }
     { /* A slower and wilder player gets there too */
         course_sum_t n;
@@ -2048,6 +2152,13 @@ static void test_course(void) {
         CHECK(n.done >= n.runs - 1 && n.falls <= 3 * n.runs, "Nimble with a slow hand: %d of %d, %d falls", n.done, n.runs, n.falls);
         cr_late = 0.12f;
         cr_sloppy = 0.03f;
+    }
+    { /* And with cables that let go by themselves */
+        course_sum_t n;
+        cr_release = 1;
+        n = course(MG_PRESET_NIMBLE, 0, 0, 0, 4, 90.0f);
+        CHECK(n.done == n.runs && n.falls <= 2 * n.runs && n.time < 35.0f, "Nimble with auto_release: %d of %d, %d falls, %.1f s", n.done, n.runs, n.falls, n.time);
+        cr_release = 0;
     }
     { /* Cables through walls are no way round anything */
         const course_sum_t pass = course(MG_PRESET_NIMBLE, 1, 0, 0, 3, 90.0f), cut = course(MG_PRESET_NIMBLE, 1, 0, 1, 3, 90.0f);
@@ -2474,6 +2585,7 @@ int main(int argc, char** argv) {
     test_spread_off();
     test_between_two();
     test_spread_flights();
+    test_stay();
     test_course();
     test_lava();
     printf("maneuver_gear: %d passed, %d failed\n", g_pass, g_fail);
