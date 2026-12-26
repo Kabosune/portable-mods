@@ -45,6 +45,13 @@ int raycast_training(const float origin[3], const float dir[3], float max_dist, 
     return 1;
 }
 
+int sees(const float from[3], const float to[3], void* ctx) { // In the local frame of the town
+    const World& w = *static_cast<const World*>(ctx);
+    const Vec3  way = to_vec(to) - to_vec(from);
+    const float far = length(way);
+    return far < 0.1f || !w.phys->raycast_world(w.dummies->origin + to_vec(from), way / far, far).hit;
+}
+
 } // namespace
 
 static void add_boxes(MeshData& m, const std::vector<pt_box_t>& box, int n, Vec3 origin) {
@@ -108,6 +115,7 @@ GearSetup GearMode::setup(bool of_classic) const {
     s.hit_pause       = dummies.hit_pause;
     std::copy(course_best, course_best + 2, s.course_best);
     std::copy(&dummies.best[0][0], &dummies.best[0][0] + 2 * MG_PRESET_COUNT, &s.dummies_best[0][0]);
+    std::copy(&dummies.best_carts[0][0], &dummies.best_carts[0][0] + 2 * MG_PRESET_COUNT, &s.carts_best[0][0]);
     return s;
 }
 
@@ -140,6 +148,7 @@ void GearMode::use_setup(bool of_classic, const GearSetup& s) {
     dummies.hit_pause  = s.hit_pause;
     std::copy(s.course_best, s.course_best + 2, course_best);
     std::copy(&s.dummies_best[0][0], &s.dummies_best[0][0] + 2 * MG_PRESET_COUNT, &dummies.best[0][0]);
+    std::copy(&s.carts_best[0][0], &s.carts_best[0][0] + 2 * MG_PRESET_COUNT, &dummies.best_carts[0][0]);
 }
 
 void GearMode::set_classic(bool on) {
@@ -157,6 +166,7 @@ void GearMode::copy_from_classic() {
     s.first_person = own.first_person;
     std::copy(own.course_best, own.course_best + 2, s.course_best);
     std::copy(&own.dummies_best[0][0], &own.dummies_best[0][0] + 2 * MG_PRESET_COUNT, &s.dummies_best[0][0]);
+    std::copy(&own.carts_best[0][0], &own.carts_best[0][0] + 2 * MG_PRESET_COUNT, &s.carts_best[0][0]);
     use_setup(false, s);
 }
 
@@ -181,17 +191,18 @@ void GearMode::respawn(PhysicsWorld& phys) {
     put_at(phys, course ? kGearCourse + to_vec(pc_spots[0].pos) + Vec3{0.0f, 0.0f, 0.05f} : kGearSpawn);
 }
 
-void GearMode::train(PhysicsWorld& phys, bool start) {
+void GearMode::train(PhysicsWorld& phys, bool start, bool carts) {
     dummies.origin = kGearTown;
     if (start) {
         course = false;
+        dummies.carts = carts && !classic; // Classic stays as it was
         dummies.start();
     } else {
         dummies.stop();
     }
     respawn(phys);
     if (start) {
-        say("Hit the glowing plate on each back. Fly fast");
+        say(dummies.carts ? "Hit the glowing plate on each back. Yellow light: it turns to you. Green: go" : "Hit the glowing plate on each back. Fly fast");
         note_timer = 5.0f;
     }
 }
@@ -347,8 +358,10 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         }
         if (!classic) {
             traffic.place();
-            const gm_traffic_t vehicles = traffic.view();
-            gm_step(&moves, &p, &in, use.jump_held, &vehicles, &rush, &state, &state);
+            const gm_traffic_t vehicles = dummies.carts ? dummies.holds() : traffic.view();
+            gm_params_t now = moves;
+            if (dummies.carts) now.tow_on = 1; // Carts can always be hooked. They hold and never tow
+            gm_step(&now, &p, &in, use.jump_held, &vehicles, &rush, &state, &state);
             rush_events |= rush.events;
             best_chain = std::max(best_chain, rush.chain);
         } else {
@@ -383,7 +396,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
 
         if (dummies.on) {
             const bool        left_start = length(feet - kGearSpawn) > 4.0f;
-            const std::string text = dummies.step(use.slash && !slash_was_ && i == 0, feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}, state, left_start, params, preset, auto_hooks, !autopilot, h);
+            const std::string text = dummies.step(use.slash && !slash_was_ && i == 0, feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}, state, left_start, params, preset, auto_hooks, !autopilot, h, sees, &world);
             if (!text.empty()) {
                 say(text.c_str());
                 note_timer = dummies.run.done ? 6.0f : 1.8f;
@@ -564,7 +577,7 @@ void GearMode::step_marks(float dt) {
         want[2] = {to_vec(h[h[0].solo_valid ? 0 : 1].solo_point), true};
         want[3] = {to_vec(h[1].solo_point), h[0].solo_valid && h[1].solo_valid && length(to_vec(h[1].solo_point) - want[2].at) > 0.5f};
     }
-    if (traffic.on && rush.aim_vehicle) { // A vehicle in the crosshair comes before any wall
+    if ((traffic.on || dummies.carts) && rush.aim_vehicle) { // A vehicle or a cart in the crosshair comes before any wall
         const Vec3 spot{rush.aim_spot[0], rush.aim_spot[1], rush.aim_spot[2]};
         want[2] = want[3] = {};
         for (int k = 0; k < 2; ++k) if (h[k].phase == MG_HOOK_READY) want[k] = {spot + Vec3{k ? 0.4f : -0.4f, 0.0f, 0.0f}, true};

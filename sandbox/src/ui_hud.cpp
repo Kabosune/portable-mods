@@ -1136,6 +1136,7 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
         if (moves.edge_on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Let go at a wall: over its top";
         if (moves.kick_on) more += (more.empty() ? "" : gap) + "Jump near a wall: kick off it";
         if (app.gear.traffic.on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Hook a vehicle: towed, jump to leave";
+        if (app.gear.dummies.carts && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Hook a cart: it takes your cable along";
         if (!more.empty()) {
             t.keys = more + gap + t.keys;
             t.pad  = more + gap + t.pad;
@@ -1146,7 +1147,7 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
 #else
     t.slash_key = name(gk.slash) + " or a mouse side button slash";
 #endif
-    t.slash = t.slash_key + gap + "Pad: D-pad Left or L3 slash" + gap + "Fly past the glowing plate on each back. The faster, the harder";
+    t.slash = t.slash_key + gap + "Pad: D-pad Left or L3 slash" + gap + (app.gear.dummies.carts ? "Yellow light: the shield turns to you. Green: go for the glowing plate on its back" : "Fly past the glowing plate on each back. The faster, the harder");
     return t;
 }
 
@@ -1188,16 +1189,16 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     const GearDummies& dum = gear.dummies;
     if (dum.on) { // How many are left, the clock, and the way to the nearest
         const pd_run_t& run = dum.run;
-        const int n = run.done ? std::snprintf(buf, sizeof(buf), "All dummies down   %.1f s", run.time)
-                               : std::snprintf(buf, sizeof(buf), "Dummies  %d of %d left   %.1f s", run.left, PD_COUNT, run.time);
+        const int n = run.done ? std::snprintf(buf, sizeof(buf), dum.carts ? "All carts down   %.1f s" : "All dummies down   %.1f s", run.time)
+                               : std::snprintf(buf, sizeof(buf), dum.carts ? "Carts  %d of %d left   %.1f s" : "Dummies  %d of %d left   %.1f s", run.left, dum.count(), run.time);
         const float best = dum.best_time();
         if (best > 0.0f) std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), gear.auto_hooks ? "   best with auto %.1f s" : "   best %.1f s", best);
         y += lh + 4.0f;
         centered(buf, y, IM_COL32(255, 236, 160, 255));
         y += lh + 8.0f;
-        for (int i = 0; i < PD_COUNT; ++i) { // One plate for each: full, partly broken, down
-            const ImVec2 c(cx + (static_cast<float>(i) - 0.5f * static_cast<float>(PD_COUNT - 1)) * 18.0f * s, y + 3.0f * s);
-            const float health = run.target[i].health;
+        for (int i = 0; i < dum.count(); ++i) { // One plate for each: full, partly broken, down
+            const ImVec2 c(cx + (static_cast<float>(i) - 0.5f * static_cast<float>(dum.count() - 1)) * 18.0f * s, y + 3.0f * s);
+            const float health = dum.health(i);
             dl->AddCircleFilled(c, 6.0f * s, IM_COL32(14, 18, 24, 190));
             if (health > 0.0f) dl->AddCircleFilled(c, (1.5f + 3.5f * health) * s, IM_COL32(255, 82, 150, 255));
             dl->AddCircle(c, 6.0f * s, health > 0.0f ? IM_COL32(255, 150, 195, 255) : IM_COL32(120, 126, 134, 200), 0, 1.4f * s);
@@ -1212,8 +1213,10 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
                 const ImVec2 d(std::cos(a), std::sin(a)), tip(cx + d.x * (r + 9.0f * s), cy + d.y * (r + 9.0f * s));
                 dl->AddTriangleFilled(tip, ImVec2(cx + d.x * r - d.y * 6.0f * s, cy + d.y * r + d.x * 6.0f * s), ImVec2(cx + d.x * r + d.y * 6.0f * s, cy + d.y * r - d.x * 6.0f * s), IM_COL32(255, 82, 150, 235));
             }
-            std::snprintf(buf, sizeof(buf), "%.0f m", away);
-            centered(buf, y + 10.0f * s, IM_COL32(255, 150, 195, 255));
+            static const char* const kMood[] = {"", "  it sees you", "  turning to you", "  open", "  dazed", ""}; // gc_mood_t
+            const int mood = dum.carts ? static_cast<int>(dum.cart[near_one].mood) : 0;
+            std::snprintf(buf, sizeof(buf), "%.0f m%s", away, kMood[mood]);
+            centered(buf, y + 10.0f * s, mood == GC_ROLL ? IM_COL32(255, 150, 195, 255) : mood <= GC_GUARD ? IM_COL32(255, 214, 70, 255) : IM_COL32(130, 255, 160, 255));
             y += 10.0f * s;
         }
     }
@@ -1225,7 +1228,7 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     };
     const ImU32 plain = IM_COL32(226, 236, 248, 235);
     if (app.touch_controls_enabled) {
-        if (dum.on && dum.run.slashes < 3) add_help("Fly past a glowing plate and tap Slash. The faster, the harder.", plain);
+        if (dum.on && dum.run.slashes < 3) add_help(dum.carts ? "Yellow light: it turns to you. Green: fly past the glowing plate and tap Slash." : "Fly past a glowing plate and tap Slash. The faster, the harder.", plain);
         if (gear.caught < 4)
             add_help(gear.auto_hooks ? "Steer and tap Jump: the hooks do the rest. Look up to climb, hold Gas to boost."
                      : gear.touch_easy ? "Tap a hook to hold on, tap again to let go. Drag to look, hold Gas to boost."
@@ -4743,12 +4746,21 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             ImGui::SameLine();
             draw_help_marker("A small course for tight flying: eight platforms in order, with a clock. After a fall you go on from the last one you stood on. The Nimble preset is made for it.");
-            if (ImGui::Button(gear.active && gear.dummies.on ? "Stop the training dummies##gear" : "Start the training dummies##gear")) {
-                app.train_gear(!(gear.active && gear.dummies.on), classic);
+            if (ImGui::Button(gear.active && gear.dummies.on && !gear.dummies.carts ? "Stop the training dummies##gear" : "Start the training dummies##gear")) {
+                app.train_gear(!(gear.active && gear.dummies.on && !gear.dummies.carts), classic);
                 app.ui_open = false;
             }
             ImGui::SameLine();
             draw_help_marker("Seven wooden training machines in the town. Each has a glowing plate on its back: fly past it and slash with X, a mouse side button, D-pad Left, L3 or the Slash button on a touch screen. The faster you fly, the harder you hit, and one fast hit is enough. Hooks hold on them. The clock runs until all are down; restart to put them up again. Your best time is kept for each preset.");
+            if (!classic) {
+                const bool rolling = gear.active && gear.dummies.carts;
+                if (ImGui::Button(rolling ? "Stop the moving carts##gear" : "Start the moving carts##gear")) {
+                    app.train_gear(!rolling, false, true);
+                    app.ui_open = false;
+                }
+                ImGui::SameLine();
+                draw_help_marker("Six training drums on carts that roll through the streets, slow and large ones first. They never attack. One that sees you flares its lantern yellow, then turns its shield to you, more slowly than you can fly round it. When the light is green it rests: go for the glowing plate on its back. A blow on the shield rattles it for a moment. Hooks hold on the drums and go along with them. Your best time is kept for each preset, apart from the standing dummies.");
+            }
             if (gear.dummies.on) {
                 ImGui::Checkbox("Hit pause##gear", &gear.dummies.hit_pause);
                 ImGui::SameLine();

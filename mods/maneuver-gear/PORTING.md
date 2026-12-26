@@ -141,6 +141,8 @@ It takes the damage off `targets[i].health` and never touches the movement. Pass
 
 ### A cue for a well-timed release
 
+`training/gear_cart` is a target that rolls along a path and turns its shield. Each step: `gc_step()` with the middle of the player and whether the cart can see it, fill the target from its place, `gs_step()`, then `gc_hit()` for each hit. Play the events it returns: `GC_EVENT_SIGN` has to be seen and heard, or the turn feels unfair. `practice_carts.h` shows all of it. To let hooks hold on one, put it into the traffic list with `hold = 1`: then it never tows.
+
 `training/gear_release` is just as separate. Call `gt_step(&gt, &params, &judge, &state, automatic, dt)` after every `mg_step()`; it returns 1 when the last cable was let go at the best moment. Play a sound and nothing more. `gt_reset()` after a teleport.
 
 ## 6. Menu and settings

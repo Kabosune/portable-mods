@@ -108,7 +108,7 @@ Capture headless/automated visual verification screenshots:
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
 - `--parkour-seed <text>` / `--parkour-at <m>` — With `--mode parkour`: start a run on this seed at once / stand this far along it (captures)
 - `--parkour-style mixed|walls|climb` — With `--mode parkour`: choose this course style
-- `--mode fps|fpv|parkour|rope|gear|gear-course|gear-dummies|gear-classic|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Parkour, Rope Swing, Maneuver Gear (or its course or dummies), Maneuver Gear Classic, Pogo Action, Pogo Tower, Crown or Prism mode. The browser build takes `?mode=` with `parkour`, `rope`, the `gear` ones, `pogo`, `tower`, `crown` or `prism`. Parkour also takes `&style=walls` or `&style=climb`
+- `--mode fps|fpv|parkour|rope|gear|gear-course|gear-dummies|gear-carts|gear-classic|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Parkour, Rope Swing, Maneuver Gear (or its course, dummies or moving carts), Maneuver Gear Classic, Pogo Action, Pogo Tower, Crown or Prism mode. The browser build takes `?mode=` with `parkour`, `rope`, the `gear` ones, `pogo`, `tower`, `crown` or `prism`. Parkour also takes `&style=walls` or `&style=climb`
 - `--rope-bot relaxed|lively|heavy|swift|rocket` — Start in Rope Swing with a scripted player using that preset
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
@@ -213,6 +213,8 @@ The bands and coloured rings on a cable are fixed to it. They run into the gear 
 **Obstacle course:** press **Go to the obstacle course** in the **Maneuver Gear** tab, start with `--mode gear-course`, or open the page with `?mode=gear-course`. It is made for the **Nimble** preset, which you choose in the same tab. Falling into the lava puts you back on the last platform, `R` restarts, and your best times are saved.
 
 **Training dummies:** press **Start the training dummies** in the **Maneuver Gear** tab, start with `--mode gear-dummies`, or open the page with `?mode=gear-dummies`. Fly past the glowing plate on the back of each of the seven machines and slash with `X`, a mouse side button (not in the browser), D-pad Left, `L3` or the **Slash** button on a touch screen. The faster you are, the harder you hit. The clock stops when all are down, and the best time is kept for each preset.
+
+**Moving carts:** press **Start the moving carts** in the same tab, start with `--mode gear-carts`, or open the page with `?mode=gear-carts`. Six training drums roll through the streets. One that sees you flares yellow, then turns its shield to you; when its light is green it rests, so fly behind it and slash. They never attack, hooks hold on them, and the best times are their own.
 
 Let the last cable go at the best moment of a swing and two soft notes and a small flash tell you so. **Cue for a well-timed release** in the same tab turns it off.
 

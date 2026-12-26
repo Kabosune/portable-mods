@@ -217,6 +217,8 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) {
             const float t = s.maneuver.dummies_best[i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
             if (t > 0.0f) oss << (i < MG_PRESET_COUNT ? "maneuver_dummies_best_" : "maneuver_dummies_best_auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << t << "\n";
+            const float c = s.maneuver.carts_best[i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
+            if (c > 0.0f) oss << (i < MG_PRESET_COUNT ? "maneuver_carts_best_" : "maneuver_carts_best_auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << c << "\n";
         }
         const mg_setting_t* gear = mg_settings(&n);
         for (int i = 0; i < n; ++i) oss << "maneuver_flight_" << gear[i].key << "=" << mg_setting_get(&s.maneuver.params, &gear[i]) << "\n";
@@ -611,6 +613,15 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
             for (int i = 0; i < MG_PRESET_COUNT; ++i) {
                 if (key.compare(with_auto ? 27 : 22, std::string::npos, mg_preset_name(static_cast<mg_preset_id_t>(i))) != 0) continue;
                 float& best = s.maneuver.dummies_best[with_auto][i];
+                best = parse_float(val, best, 0.0f, 36000.0f);
+                parsed_keys++;
+            }
+        }
+        else if (key.rfind("maneuver_carts_best_", 0) == 0) {
+            const bool with_auto = key.rfind("maneuver_carts_best_auto_", 0) == 0;
+            for (int i = 0; i < MG_PRESET_COUNT; ++i) {
+                if (key.compare(with_auto ? 25 : 20, std::string::npos, mg_preset_name(static_cast<mg_preset_id_t>(i))) != 0) continue;
+                float& best = s.maneuver.carts_best[with_auto][i];
                 best = parse_float(val, best, 0.0f, 36000.0f);
                 parsed_keys++;
             }

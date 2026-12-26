@@ -18,6 +18,7 @@ struct GearSetup {
     bool  hit_pause = true;
     float course_best[2] = {};                  // s, by hand and with automatic hooks; 0 = none yet
     float dummies_best[2][MG_PRESET_COUNT] = {}; // s, the same for each preset
+    float carts_best[2][MG_PRESET_COUNT] = {};   // and for the moving carts
 };
 
 } // namespace sb

@@ -198,6 +198,7 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/maneuver-gear/anim/gear_anim.c"
   "${MODS_DIR}/maneuver-gear/anim/gear_tricks.c"
   "${MODS_DIR}/maneuver-gear/training/gear_strike.c"
+  "${MODS_DIR}/maneuver-gear/training/gear_cart.c"
   "${MODS_DIR}/maneuver-gear/training/gear_release.c"
   "${MODS_DIR}/swing-poses/core/swing_poses.c"
   "${MODS_DIR}/swing-poses/core/sp_clips_data.c"

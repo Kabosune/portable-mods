@@ -11,6 +11,8 @@ namespace sb {
 
 namespace {
 
+constexpr Vec3  kLampSign{1.0f, 0.80f, 0.15f}, kLampOpen{0.40f, 1.0f, 0.55f}; // Watch out, and go ahead
+constexpr float kWheel = 0.40f; // Radius, for a drum of radius 1
 constexpr float kPause = 0.055f, kSwing = 0.24f, kTrail = 0.16f;
 
 Vec3 to_vec(const float v[3]) { return {v[0], v[1], v[2]}; }
@@ -113,13 +115,33 @@ void build_dummy_mesh(int which, MeshData& m) {
         turned(m, {}, lamp, 4, 8, {1, 1, 1}, {0.85f, 0.85f, 0.85f});
         break;
     }
+    case kDummyWagon: // The way it rolls: +Y. The mast stands in the middle
+        m.add_box({0, 0, 0.62f}, {0.80f, 1.45f, 0.09f}, wood);
+        for (const float s : {-1.0f, 1.0f}) {
+            m.add_box({0.62f * s, 0, 0.78f}, {0.07f, 1.50f, 0.07f}, dark);
+            m.add_box({0, 1.0f * s, kWheel}, {0.95f, 0.07f, 0.07f}, steel); // Axles
+            m.add_box({0, 1.50f * s, 0.66f}, {0.84f, 0.07f, 0.16f}, ochre); // Bumpers
+            for (const float t : {-1.0f, 1.0f}) timber(m, {0.60f * s, 1.20f * t, 0.7f}, {0, 0, 2.1f}, 0.06f, dark);
+        }
+        m.add_box({0, 0, 0.80f}, {0.24f, 0.24f, 0.12f}, steel);
+        break;
+    case kDummyWheel: // Around its own axle, along X
+        for (int i = 0; i < 12; ++i) {
+            const float a = kPi / 6.0f * static_cast<float>(i), b = a + kPi / 6.0f;
+            const Vec3 u{0, std::cos(a) * (kWheel - 0.05f), std::sin(a) * (kWheel - 0.05f)}, v{0, std::cos(b) * (kWheel - 0.05f), std::sin(b) * (kWheel - 0.05f)};
+            timber(m, u, v, 0.05f, steel);
+            if (i % 3 == 0) timber(m, {}, u, 0.045f, i ? wood : canvas); // One light spoke shows how fast it turns
+        }
+        break;
     default: break;
     }
 }
 
 void GearDummies::start() {
     on = true;
-    pd_restart(&run);
+    if (carts) tc_restart(&run, cart);
+    else pd_restart(&run);
+    std::fill(cart_news_, cart_news_ + TC_COUNT, 0);
     for (Machine& m : machine_) m = {};
     news_.clear();
     hits = bounces = 0;
@@ -131,6 +153,7 @@ void GearDummies::start() {
 }
 
 void GearDummies::stop() {
+    carts = false;
     start();
     on = false;
 }
@@ -155,7 +178,7 @@ float GearDummies::flight_time(float dt) {
 bool GearDummies::raycast(Vec3 from, Vec3 dir, float max_dist, float& distance, Vec3& normal) const {
     const Local o = to_local(from - origin), d = to_local(dir);
     bool hit = false;
-    for (int i = 0; i < PD_COUNT; ++i) {
+    for (int i = 0; i < PD_COUNT && !carts; ++i) { // Hooks find carts by holds()
         float n[3];
         const float t = run.target[i].health > 0.0f ? pd_ray(&pd_spots[i], o.v, d.v, max_dist, n) : -1.0f;
         if (t < 0.0f) continue;
@@ -170,19 +193,34 @@ Vec3 GearDummies::lead(Vec3 body, mg_state_t& s, float dt) const {
     const Vec3  was = to_vec(s.vel);
     const Local at = to_local(body - origin);
     Vec3 out{};
-    for (int i = 0; i < PD_COUNT; ++i) {
+    for (int i = 0; i < count(); ++i) {
         if (run.target[i].health <= 0.0f) continue;
-        pd_lead_round(&pd_spots[i], at.v, s.vel, dt);
+        const pd_spot_t where = spot(i);
+        if (carts) tc_lead_round(i, &cart[i], at.v, s.vel, dt);
+        else pd_lead_round(&where, at.v, s.vel, dt);
         float dir[3];
-        const float over = pd_overlap(&pd_spots[i], at.v, dir);
+        const float over = pd_overlap(&where, at.v, dir);
         if (over > 0.0f) out = out + to_vec(dir) * std::min(over / dt, 12.0f);
     }
     return out + to_vec(s.vel) - was;
 }
 
-float GearDummies::best_time() const { return preset_ >= 0 ? best[auto_][preset_] : 0.0f; }
+gm_traffic_t GearDummies::holds() {
+    int n = 0;
+    for (int i = 0; i < TC_COUNT && on && carts; ++i) {
+        if (run.target[i].health <= 0.0f) continue;
+        gm_vehicle_t& v = hold_[n++];
+        v = tc_hold(i, &cart[i]);
+        v.pos[0] += origin.x;
+        v.pos[1] += origin.y;
+        v.pos[2] += origin.z;
+    }
+    return {hold_, n};
+}
 
-std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool left_start, const mg_params_t& p, mg_preset_id_t preset, bool automatic, bool counts, float dt) {
+float GearDummies::best_time() const { return preset_ >= 0 ? (carts ? best_carts : best)[auto_][preset_] : 0.0f; }
+
+std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool left_start, const mg_params_t& p, mg_preset_id_t preset, bool automatic, bool counts, float dt, Sight sees, void* sees_ctx) {
     if (!run.started) { // Whatever is chosen before the clock runs is what counts
         preset_ = preset;
         params_ = p;
@@ -195,6 +233,7 @@ std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool
     gs_params_default(&g);
     g.full_speed = std::min(g.full_speed, 0.62f * p.top_speed); // One good hit is enough with every preset
     const Local at = to_local(body - origin);
+    if (carts) tc_step(&run, cart, at.v, sees, sees_ctx, dt, cart_news_);
     gs_hit_t hit[4];
     const int n = gs_step(&g, &slash, pressed, at.v, s.vel, run.target, PD_COUNT, dt, hit, 4);
     vel_ = to_vec(s.vel);
@@ -207,19 +246,20 @@ std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool
     for (int i = 0; i < n; ++i) {
         last = hit[i];
         news_.push_back(hit[i]);
+        if (carts) tc_hit(cart, &hit[i], s.vel);
         if (hit[i].kind == GS_BOUNCE) {
             ++bounces;
-            std::snprintf(text, sizeof text, "It bounced off. Only the glowing plate on the back counts");
+            std::snprintf(text, sizeof text, carts ? "It bounced off, and the cart is rattled. Now get behind it" : "It bounced off. Only the glowing plate on the back counts");
             continue;
         }
         ++hits;
         if (hit_pause) pause_ = kPause;
         if (hit[i].down) std::snprintf(text, sizeof text, "Down! %d left", run.left);
-        else std::snprintf(text, sizeof text, "Hit for %.0f%%, %.0f%% left. Faster hits harder", 100.0f * hit[i].damage, std::max(1.0f, 100.0f * run.target[hit[i].target].health));
+        else std::snprintf(text, sizeof text, "Hit for %.0f%%, %.0f%% left. Faster hits harder", 100.0f * hit[i].damage, std::max(1.0f, 100.0f * health(hit[i].target)));
     }
     if (finished) {
         const bool valid = counts && preset_ >= 0;
-        float* record = valid ? &best[auto_][preset_] : nullptr;
+        float* record = valid ? &(carts ? best_carts : best)[auto_][preset_] : nullptr;
         const bool better = record && (*record <= 0.0f || run.time < *record);
         if (better) *record = run.time;
         std::snprintf(text, sizeof text, better ? "All down in %.1f s, your best" : "All down in %.1f s", run.time);
@@ -239,7 +279,7 @@ Vec3 GearDummies::weak_spot(int i) const { return origin + to_vec(run.target[i].
 int GearDummies::nearest(Vec3 body) const {
     int   found = -1;
     float least = 1e9f;
-    for (int i = 0; i < PD_COUNT; ++i) {
+    for (int i = 0; i < count(); ++i) {
         const float d = length(weak_spot(i) - body);
         if (run.target[i].health > 0.0f && d < least) { least = d; found = i; }
     }
@@ -265,9 +305,9 @@ void GearDummies::animate(Vec3 body, float yaw, const ga_state_t* shown, RopeSou
             sound.play(RopeSound::Kind::Hit, hard);
             burst(at, vel_ * 0.35f + out * 4.0f, 8 + static_cast<int>(18.0f * hard), 5.0f + 6.0f * hard, kDummyRose, 1.0f);
             burst(at, vel_ * 0.5f, 4 + static_cast<int>(10.0f * hard), 4.0f, {1.0f, 0.86f, 0.45f}, 1.0f);
-            ring_.push_back({weak_spot(h.target), out, 0.0f, (0.5f + hard) * pd_spots[h.target].size});
+            ring_.push_back({weak_spot(h.target), out, 0.0f, (0.5f + hard) * spot(h.target).size});
             m.flash = 1.0f;
-            m.tilt_speed += 1.5f + 2.5f * hard;
+            m.tilt_speed += (1.5f + 2.5f * hard) * (carts ? 1.4f : 1.0f);
             shake_ = shake_ + normalize(vel_ + Vec3{0, 0, 0.01f}) * (0.06f + 0.16f * hard);
             if (h.down) {
                 m.down = true;
@@ -276,14 +316,15 @@ void GearDummies::animate(Vec3 body, float yaw, const ga_state_t* shown, RopeSou
         } else {
             sound.play(RopeSound::Kind::Bounce, 1.0f);
             burst(at, vel_ * 0.15f, 9, 5.0f, {0.62f, 0.64f, 0.68f}, 0.25f);
-            m.tilt_speed += 0.9f;
+            m.tilt_speed += carts ? 1.8f : 0.9f;
             shake_ = shake_ - normalize(vel_ + Vec3{0, 0, 0.01f}) * 0.05f;
         }
     }
     news_.clear();
     shake_ = shake_ * std::exp(-14.0f * dt);
+    if (carts) animate_carts(body, sound);
 
-    for (int i = 0; i < PD_COUNT; ++i) { // They wobble, and fall
+    for (int i = 0; i < count(); ++i) { // They wobble, and fall
         Machine& m = machine_[i];
         const pd_spot_t& spot = pd_spots[i];
         m.flash = std::max(0.0f, m.flash - 5.0f * dt);
@@ -292,7 +333,7 @@ void GearDummies::animate(Vec3 body, float yaw, const ga_state_t* shown, RopeSou
             m.tilt_speed += ((rest - m.tilt) * 130.0f - m.tilt_speed * 5.0f) * h;
             m.tilt = std::clamp(m.tilt + m.tilt_speed * h, -0.3f, 0.3f);
         }
-        if (!m.down || m.landed) continue;
+        if (!m.down || m.landed || carts) continue; // Carts topple by themselves, in gear_cart.c
         const float low = spot.height - (PD_LONG + 0.32f) * spot.size;
         m.fall += 20.0f * dt;
         m.drop += m.fall * dt;
@@ -327,10 +368,95 @@ void GearDummies::animate(Vec3 body, float yaw, const ga_state_t* shown, RopeSou
     }
 }
 
+void GearDummies::animate_carts(Vec3 body, RopeSound& sound) {
+    for (int i = 0; i < TC_COUNT; ++i) {
+        const int  said = cart_news_[i];
+        const Vec3 foot = origin + to_vec(cart[i].pos), top = foot + Vec3{0, 0, tc_specs[i].height + PD_LONG * tc_specs[i].size};
+        const float near_by = std::clamp(1.15f - length(top - body) / 90.0f, 0.1f, 1.0f);
+        cart_news_[i] = 0;
+        if (said & GC_EVENT_SIGN) {
+            sound.play(RopeSound::Kind::Notice, near_by);
+            burst(top + Vec3{0, 0, 1.0f}, {0, 0, 5.0f}, 12, 5.0f, kLampSign, 1.0f);
+            machine_[i].tilt_speed += 0.7f; // It starts
+        }
+        if (said & GC_EVENT_REST) sound.play(RopeSound::Kind::Ease, near_by);
+        if (said & GC_EVENT_LANDED) {
+            const Vec3 at = foot + Vec3{cart[i].fall_way[0], cart[i].fall_way[1], 0.0f} * (tc_specs[i].height * 0.95f) + Vec3{0, 0, 0.5f};
+            sound.play(RopeSound::Kind::Topple, std::clamp(1.15f - length(at - body) / 130.0f, 0.12f, 1.0f));
+            burst(at, {0, 0, 3.0f}, 26, 2.6f * tc_specs[i].size, {0.72f, 0.66f, 0.55f}, 0.1f);
+        }
+    }
+}
+
+// Its state shows in the lantern, in the light above it that is seen over the roofs, and in what the drum does
+void GearDummies::draw_cart(int i, Vec3 body, std::vector<RenderProp>& props, std::vector<OrientedBeam>& beams) const {
+    const gc_spec_t& spec = tc_specs[i];
+    const gc_cart_t& c = cart[i];
+    const Machine&   m = machine_[i];
+    const float r = spec.size;
+    const Vec3  foot = origin + to_vec(c.pos), one{1, 1, 1};
+    const Mat4  big = mat4_scale({r, r, r});
+    auto leaning = [](Vec3 way, float angle) {
+        const float a = std::atan2(-way.x, way.y);
+        return mat4_mul(mat4_rot_z(a), mat4_mul(mat4_rot_x(-angle), mat4_rot_z(-a)));
+    };
+    const Mat4 root = mat4_mul(mat4_translate(foot), leaning({c.fall_way[0], c.fall_way[1] + (c.fall > 0.0f ? 0.0f : 1.0f), 0.0f}, c.fall));
+    const Mat4 wagon = mat4_mul(root, mat4_mul(mat4_rot_z(c.heading), big));
+    props.push_back({kDummyWagon, wagon, one, 0.0f});
+    for (int k = 0; k < 4; ++k)
+        props.push_back({kDummyWheel, mat4_mul(wagon, mat4_mul(mat4_translate({k & 1 ? 0.92f : -0.92f, k & 2 ? 1.0f : -1.0f, kWheel}), mat4_rot_x(-std::fmod(c.along / (kWheel * r), 2.0f * kPi)))), one, 0.0f});
+    props.push_back({kDummyMast, mat4_mul(root, mat4_scale({r, r, spec.height + PD_LONG * r})), one, 0.0f});
+
+    const bool  stands = run.target[i].health > 0.0f, dazed = c.mood == GC_DAZED;
+    const float sway = m.tilt + (dazed ? 0.10f * std::sin(clock_ * 9.0f) * std::min(1.0f, -c.time) : 0.0f);
+    const Mat4  drum = mat4_mul(root, mat4_mul(mat4_translate({0, 0, spec.height}), mat4_mul(leaning(m.way, sway), mat4_mul(mat4_rot_z(c.yaw), big))));
+    props.push_back({kDummyDrum, drum, stands ? one : Vec3{0.62f, 0.60f, 0.58f}, 0.35f * m.flash});
+    const float pulse = 0.5f + 0.5f * std::sin(clock_ * 4.0f), size = (stands ? 0.5f + 0.5f * health(i) : 0.5f) * spec.plate / PD_DISC;
+    const Vec3  plate = stands ? kDummyRose * (0.82f + 0.18f * pulse) : Vec3{0.16f, 0.13f, 0.15f};
+    props.push_back({kDummyPlate, mat4_mul(drum, mat4_mul(mat4_translate({0, -1.05f, 0}), mat4_scale({size, 1.0f, size}))), plate + (one - plate) * m.flash, stands || m.flash > 0.0f ? 1.0f : 0.0f});
+
+    // Calm: rose and small. Sign: a yellow flare. Guard: yellow, blinking fast. Resting or dazed: green and steady
+    Vec3  color = kDummyRose;
+    float lamp = 1.2f, light = 1.0f, flare = 0.0f;
+    if (c.mood == GC_SIGN) {
+        const float t = std::clamp(c.time / spec.sign, 0.0f, 1.0f);
+        color = kLampSign;
+        flare = 1.0f - 0.5f * t;
+        lamp  = 1.6f + 1.8f * flare;
+        light = 3.0f;
+    } else if (c.mood == GC_GUARD) {
+        const bool lit = std::fmod(c.time * 4.0f, 1.0f) < 0.6f;
+        color = lit ? kLampSign : kLampSign * 0.35f;
+        lamp  = lit ? 2.0f : 1.3f;
+        light = lit ? 2.0f : 1.0f;
+    } else if (c.mood == GC_REST || dazed) {
+        color = kLampOpen;
+        lamp  = 1.6f;
+        light = 1.6f;
+    }
+    if (!stands) color = {0.2f, 0.18f, 0.2f};
+    props.push_back({kDummyLamp, mat4_mul(drum, mat4_mul(mat4_translate({0, -1.70f, PD_LONG + 0.16f}), mat4_scale({lamp, lamp, lamp}))), color, stands ? 1.0f : 0.0f});
+    if (!stands) return;
+    const Vec3  top = foot + Vec3{0, 0, spec.height + (PD_LONG + 0.7f) * r};
+    const float far = length(top - body);
+    beams.push_back({top, top + Vec3{0, 0, 70.0f}, (0.03f + 0.0016f * far) * light, color, 1.0f});
+    if (flare > 0.0f) { // A star at the lantern, as large on screen from far away
+        const Vec3 at = foot + Vec3{std::sin(c.yaw), -std::cos(c.yaw), 0.0f} * (1.70f * r) + Vec3{0, 0, spec.height + (PD_LONG + 0.16f) * r};
+        const Vec3 to = normalize(at - body + Vec3{0.01f, 0, 0}), side = normalize(Vec3{to.y, -to.x, 0.0f}), up = cross(side, to);
+        const float wide = (1.2f * r + 0.05f * length(at - body)) * flare;
+        for (int k = 0; k < 4; ++k) {
+            const float a = kPi / 4.0f * static_cast<float>(k);
+            const Vec3  d = (side * std::cos(a) + up * std::sin(a)) * (wide * (k & 1 ? 0.6f : 1.0f));
+            beams.push_back({at - d, at + d, 0.03f * wide, color, 1.0f});
+        }
+    }
+}
+
 void GearDummies::draw(Vec3 body, std::vector<RenderProp>& props, std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams) const {
     if (!on) return;
     const float pulse = 0.5f + 0.5f * std::sin(clock_ * 4.0f);
-    for (int i = 0; i < PD_COUNT; ++i) {
+    for (int i = 0; i < TC_COUNT && carts; ++i) draw_cart(i, body, props, beams);
+    for (int i = 0; i < PD_COUNT && !carts; ++i) {
         const pd_spot_t& spot = pd_spots[i];
         const Machine&   m = machine_[i];
         const float r = spot.size;

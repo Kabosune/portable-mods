@@ -431,12 +431,13 @@ static void gm_ride(const gm_traffic_t* t, mg_state_t* g, gm_state_t* s, float l
     }
 }
 
-/* Which hook tows: one in a vehicle that is about level or below. One above only lifts, like any other hook. -1 = none */
-static int gm_towing(const mg_state_t* g, const gm_state_t* s, float to[3], float* dist) {
+/* Which hook tows: one in a vehicle that is about level or below. One above, or in one that only holds, is like any other hook. -1 = none */
+static int gm_towing(const gm_traffic_t* t, const mg_state_t* g, const gm_state_t* s, float to[3], float* dist) {
     int i, k;
     for (i = 0; i < 2; ++i) {
         const mg_hook_t* h = &g->hook[i];
-        if (!s->vehicle[i] || h->phase != MG_HOOK_ATTACHED) continue;
+        const gm_vehicle_t* v = h->phase == MG_HOOK_ATTACHED ? gm_vehicle(t, s->vehicle[i]) : NULL;
+        if (!v || v->hold) continue;
         for (k = 0; k < 3; ++k) to[k] = h->anchor[k] - g->pos[k] - (k == 2 ? MG_BODY_HEIGHT : 0.0f);
         *dist = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
         if (to[2] < 5.0f || to[2] < 0.35f * *dist) return i;
@@ -669,7 +670,7 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
         by = gm_vehicle(traffic, s.aim_vehicle);
         if (by) gm_on_vehicle(by, s.aim_local, after, s.aim_spot);
         gm_ride(traffic, &g, &s, after, h_sec, lost);
-        tow = gm_towing(&g, &s, to, &dist);
+        tow = gm_towing(traffic, &g, &s, to, &dist);
         by = tow >= 0 ? gm_vehicle(traffic, s.vehicle[tow]) : NULL;
         if (by) {
             mg_ray_hit_t hit;

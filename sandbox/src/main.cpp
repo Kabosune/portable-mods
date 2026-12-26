@@ -1498,6 +1498,14 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 166: return static_cast<float>(st.app.gear.rush.towed_by);
     case 167: return static_cast<float>(st.app.gear.rush.aim_vehicle);
     case 168: return st.app.gear.kick_ready() ? 1.0f : 0.0f;
+    case 169: return st.app.gear.dummies.carts ? 1.0f : 0.0f;
+    case 170: case 171: case 172: { // The nearest cart that stands: its number, its mood and the way its shield looks
+        const int i = st.app.gear.dummies.carts ? st.app.gear.dummies.nearest(st.app.gear.feet) : -1;
+        if (i < 0) return -1.0f;
+        const gc_cart_t& c = st.app.gear.dummies.cart[i];
+        return field == 170 ? static_cast<float>(i) : field == 171 ? static_cast<float>(c.mood) : c.yaw;
+    }
+    case 173: case 174: return static_cast<float>(st.app.gear.rush.vehicle[field - 173]);
     default: return 0.0f;
     }
 }
@@ -1870,7 +1878,7 @@ int main(int argc, char** argv) {
         rs_preset_id_t id = app.rope.preset;
         if (rs_preset_from_name(cli.rope_preset.c_str(), &id)) app.rope.set_preset(id);
     }
-    if (cli.mode.rfind("gear", 0) == 0) { // gear, gear-course, gear-dummies, and the same with gear-classic
+    if (cli.mode.rfind("gear", 0) == 0) { // gear, gear-course, gear-dummies, gear-carts, and all but the last with gear-classic
         const bool classic = cli.mode.rfind("gear-classic", 0) == 0;
         const std::string place = cli.mode.substr(classic ? 12 : 4);
         app.open_gear(place == "-course", classic);
@@ -1878,6 +1886,7 @@ int main(int argc, char** argv) {
         mg_preset_id_t id = app.gear.preset;
         if (mg_preset_from_name(cli.gear_preset.c_str(), &id)) app.gear.set_preset(id);
         if (place == "-dummies") app.train_gear(true, classic);
+        if (place == "-carts" && !classic) app.train_gear(true, false, true);
     }
     app.ui_open          = cli.ui_open;
     if (cli.mode == "parkour") {
