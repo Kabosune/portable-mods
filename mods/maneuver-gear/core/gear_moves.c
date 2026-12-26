@@ -61,6 +61,7 @@ static const gm_setting_t k_settings[] = {
     GM_T(edge_on, "Edge launch", GM_GROUP_RELEASE, "Let go of a hook in front of a wall and you fly over its top edge. Pull the stick back to drop instead."),
     GM_F(edge_height, "Edge height", "m", GM_GROUP_RELEASE, 2.0f, 25.0f, "How far above you the top edge may be."),
     GM_F(edge_speed, "Edge speed", "m/s", GM_GROUP_RELEASE, 5.0f, 40.0f, "Speed over the edge. If you came in faster, you keep that."),
+    GM_T(trick_on, "Release tricks", GM_GROUP_RELEASE, "Letting go shows a trick that depends on where in the arc you were. It never changes the flight. Off: a flip now and then. Needs Animation: Full."),
     GM_T(camera_on, "Cinematic camera", GM_GROUP_CAMERA, "Falls back with speed, leans into turns, climbs and dives, and widens the view. Off: a plain camera behind you."),
     GM_F(camera_move, "Camera movement", "", GM_GROUP_CAMERA, 0.0f, 1.5f, "How far the camera falls back, leans and rises."),
     GM_F(camera_wide, "Speed view", "", GM_GROUP_CAMERA, 0.0f, 1.5f, "How much the view widens with speed."),
@@ -89,7 +90,7 @@ void gm_params_defaults(gm_params_t* out) {
     static const gm_params_t k = {
         1, 0.3f, 13.0f, 1.5f,
         1, 0.15f, 0.20f, 7.0f, 2.0f, 1,
-        1, 12.0f, 18.0f,
+        1, 12.0f, 18.0f, 1,
         1, 1.0f, 1.0f, 1.0f,
     };
     if (out) *out = k;

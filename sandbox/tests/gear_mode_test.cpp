@@ -268,6 +268,39 @@ void test_edge(SandboxApp& app) {
     app.touch_controls_enabled = false;
 }
 
+// The same flight with and without tricks: to the bit
+void test_tricks(SandboxApp& app) {
+    app.toggle_gear_mode();
+    Vec3 end[2]{};
+    int  flips[2]{};
+    for (const int on : {0, 1}) {
+        app.gear.moves.trick_on = on;
+        frames(app, {}, 5); // No button is down from before
+        place(app, kGearSpawn + Vec3{0.0f, 40.0f, 25.0f}, 25.0f, 5.0f);
+        bool was = false;
+        for (int i = 0; i < 1200; ++i) {
+            InputFrame in{};
+            in.move_forward = 1.0f;
+            in.fire_held = i % 120 < 45;
+            in.ads_held = i % 120 >= 60 && i % 120 < 105;
+            in.gp_rb = true;
+            frames(app, in, 1);
+            const bool flip = app.gear.anim.mode == GA_FLIP;
+            flips[on] += flip && !was;
+            was = flip;
+        }
+        end[on] = app.gear.feet;
+    }
+    CHECK(length(end[1] - end[0]) == 0.0f, "tricks never change the flight (%.3f m apart)", length(end[1] - end[0]));
+    CHECK(flips[1] >= 4 && flips[1] > flips[0], "letting go shows them (%d, %d with them off)", flips[1], flips[0]);
+    app.gear.moves.trick_on = 1;
+    app.toggle_gear_mode();
+    app.toggle_gear_mode(true);
+    frames(app, {}, 2);
+    CHECK(!app.gear.anim.tricks, "Classic keeps its flips");
+    app.toggle_gear_mode();
+}
+
 void test_camera(SandboxApp& app) {
     app.toggle_gear_mode();
     frames(app, {}, 60);
@@ -398,6 +431,7 @@ int main() {
     test_touch(app);
     test_rush(app);
     test_edge(app);
+    test_tricks(app);
     test_camera(app);
     test_settings(app);
     test_flying(app);

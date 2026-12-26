@@ -87,7 +87,8 @@ void ga_cut(ga_state_t* a) {
     a->since_flip = 0.0f;
     a->hold[0] = a->hold[1] = 0.0f;
     a->effort = a->climb = a->arc = a->drive = a->tug = a->brace = 0.0f;
-    a->slash = a->blade = 0.0f;
+    a->slash = a->blade = a->trick_wait = 0.0f;
+    a->lines = 0;
 }
 
 const char* ga_mode_name(ga_mode_t m) {
@@ -152,7 +153,44 @@ static void choose_air(ga_state_t* a, const mg_state_t* s, float land) {
     }
 }
 
-static void choose(ga_state_t* a, ga_style_t style, const mg_state_t* s) {
+/* The player let go of the last cable: remember where in the arc */
+static void feel_release(ga_state_t* a, ga_style_t style, const mg_params_t* p, const mg_state_t* s, float dt) {
+    const float body[3] = { s->pos[0], s->pos[1], s->pos[2] + MG_BODY_HEIGHT };
+    int lines = 0;
+    a->trick_wait = fmaxf(0.0f, a->trick_wait - dt);
+    for (int k = 0; k < 2; k++) {
+        const mg_hook_t* h = &s->hook[k];
+        if (h->phase == MG_HOOK_ATTACHED) lines |= 1 << k;
+        if (!(h->events & MG_HOOK_RELEASED) || h->release != MG_RELEASE_BUTTON || h->wants || s->auto_flying) continue;
+        if (!(a->lines >> k & 1) && !(h->events & MG_HOOK_CAUGHT)) continue; /* It never held */
+        const float flat = hypotf(s->vel[0], s->vel[1]), way[3] = { -sinf(a->yaw), cosf(a->yaw), 0.0f };
+        a->trick_at = gk_place(gk_arc(h->anchor, body, flat > 5.0f ? s->vel : way), s->ground_gap);
+        a->trick_wait = 0.3f;
+        a->trick_air = 99.0f;
+    }
+    if (a->over_edge) {
+        a->trick_at = GK_TOP;
+        a->trick_wait = 0.3f;
+        a->trick_air = s->vel[2] / fmaxf(p->gravity, 1.0f) + 0.25f; /* The roof is just under the end of the climb */
+    }
+    if (lines || s->on_ground || !a->tricks || style != GA_STYLE_FULL) a->trick_wait = 0.0f;
+    a->lines = lines;
+}
+
+/* Only what can be finished in the air that is left */
+static int show_trick(ga_state_t* a, const mg_params_t* p, const mg_state_t* s) {
+    const float g = fmaxf(p->gravity, 1.0f), up = s->vel[2], gap = clampf(s->ground_gap, 0.0f, 60.0f);
+    const float air = fminf(a->trick_air, (up + sqrtf(fmaxf(0.0f, up * up + 2.0f * g * gap))) / g);
+    if (a->trick_wait <= 0.0f || air < 0.9f || s->speed < 5.0f) return 0;
+    a->trick_wait = 0.0f;
+    if (air < (a->trick_at == GK_TOP ? 1.8f : 1.5f) && a->trick_at != GK_BACK) a->trick_at = GK_LOW;
+    a->last_clip = gk_deal(&a->deck, a->trick_at, roll(a, 65536u));
+    play(a, GA_FLIP, a->last_clip, 0.10f, 1.05f, (int)roll(a, 2));
+    a->since_flip = 0.0f;
+    return 1;
+}
+
+static void choose(ga_state_t* a, ga_style_t style, const mg_params_t* p, const mg_state_t* s) {
     static const int flips[] = { SP_QUICK_BACK_TUCK, SP_QUICK_BACK_SPLIT, SP_QUICK_BACK_TWIST, SP_QUICK_FRONT_PIKE, SP_QUICK_SIDE_TUCK, SP_QUICK_SCREW };
     static const int arcs[] = { SP_HANG_LEGS_AHEAD, SP_HANG_ARCH_KICK, SP_HANG_LEG_FOLDED, SP_HANG_SPLIT_LEAP };
     const float flat = hypotf(s->vel[0], s->vel[1]), down = fmaxf(-s->vel[2], 0.0f);
@@ -225,7 +263,8 @@ static void choose(ga_state_t* a, ga_style_t style, const mg_state_t* s) {
         play(a, GA_GAS, SP_LEAP_LONG_REACH, 0.12f, 1.3f, (int)roll(a, 2));
         return;
     }
-    if ((both & MG_HOOK_RELEASED) && style == GA_STYLE_FULL && !s->hook[0].wants && !s->hook[1].wants && a->since_flip > 2.5f &&
+    if (show_trick(a, p, s)) return;
+    if ((both & MG_HOOK_RELEASED) && !a->tricks && style == GA_STYLE_FULL && !s->hook[0].wants && !s->hook[1].wants && a->since_flip > 2.5f &&
         s->speed > 14.0f && s->vel[2] > 2.0f && s->ground_gap > 6.0f && roll(a, 5) < 3) { /* Only for a player who let go on purpose */
         play(a, GA_FLIP, pick(a, flips, 6), 0.10f, 1.05f, (int)roll(a, 2));
         a->since_flip = 0.0f;
@@ -498,7 +537,8 @@ void ga_step(ga_style_t style, const mg_params_t* p, const mg_state_t* s, const 
     a->mode_time += dt;
     a->since_flip += dt;
 
-    choose(a, style, s);
+    feel_release(a, style, p, s, dt);
+    choose(a, style, p, s);
     feel_effort(a, p, s, dt);
     turn_body(a, style, p, s, aim_yaw, dt, forward);
     if (a->mode == GA_SWING) { /* Sweeps follow the arc: down, along, up */

@@ -26,7 +26,7 @@ static float depth(const float p[3], float r) {
     return deep;
 }
 
-static void fly(int preset, int pilot_style, ga_style_t style, float fps, float seconds, seen_t* n) {
+static void fly(int preset, int pilot_style, ga_style_t style, int tricks, float fps, float seconds, seen_t* n) {
     mg_params_t p;
     mg_state_t s, before;
     mg_input_t in;
@@ -46,6 +46,7 @@ static void fly(int preset, int pilot_style, ga_style_t style, float fps, float 
     in.on_ground = -1;
     pilot.style = (fl_style_t)pilot_style;
     ga_init(&a, 7u + (uint32_t)pilot_style);
+    a.tricks = tricks;
     for (int f = 0; f < (int)(seconds * fps); f++) {
         memcpy(in.pos, s.pos, sizeof in.pos);
         memcpy(in.vel, s.vel, sizeof in.vel);
@@ -295,12 +296,133 @@ static void test_slash(void) {
     }
 }
 
+/* Every place has its own deck; all of it comes up before anything returns, and nothing twice running */
+static void test_deck(void) {
+    static const struct { float arc, gap; gk_place_t place; } where[] = { { -89, 30, GK_START }, { -50, 30, GK_BACK }, { 0, 30, GK_MID }, { 40, 30, GK_HIGH }, { 40, 3, GK_LOW }, { 80, 3, GK_TOP }, { 120, 30, GK_TOP } };
+    const float body[3] = { 0, 0, 0 }, north[3] = { 0, 9, -3 }, still[3] = { 0, 0, 0 };
+    const float ahead[3] = { 0, 10, 0.01f }, above[3] = { 3, 0, 10 }, behind[3] = { 0, -10, 10 };
+    gk_deck_t deck;
+    uint32_t seed = 1;
+    int last = -1, again = 0, wrong = 0, seen[SP_CLIPS] = { 0 };
+    for (int i = 0; i < (int)(sizeof where / sizeof *where); i++) CHECK(gk_place(where[i].arc, where[i].gap) == where[i].place, "%.0f degrees, %.0f m up", where[i].arc, where[i].gap);
+    CHECK(gk_arc(ahead, body, north) < -85.0f && fabsf(gk_arc(above, body, north)) < 1.0f && fabsf(gk_arc(behind, body, north) - 45.0f) < 1.0f && gk_arc(ahead, body, still) == 0.0f, "places on the arc");
+    for (int place = 0; place < GK_PLACES; place++) {
+        const int n = gk_count((gk_place_t)place);
+        unsigned round = 0;
+        memset(&deck, 0, sizeof deck);
+        last = -1;
+        for (int i = 0; i < 40 * n; i++) {
+            const int clip = gk_deal(&deck, (gk_place_t)place, seed = seed * 1664525u + 1013904223u);
+            int k = 0;
+            while (k < n && gk_clip((gk_place_t)place, k) != clip) k++;
+            wrong += k == n;
+            again += clip == last;
+            last = clip;
+            round |= 1u << k;
+            if (i % n == n - 1) {
+                CHECK(round == (1u << n) - 1u, "place %d: %d tricks, round %d shows them all (%x)", place, n, i / n, round);
+                round = 0;
+            }
+        }
+    }
+    CHECK(!wrong && !again, "each place shows its own (%d wrong), never one twice in a row (%d)", wrong, again);
+    memset(&deck, 0, sizeof deck);
+    last = -1;
+    for (int i = 0; i < 5000; i++) { /* Any order of places: they share clips */
+        const int clip = gk_deal(&deck, (gk_place_t)((seed >> 20) % GK_PLACES), seed);
+        seed = seed * 1664525u + 1013904223u;
+        CHECK(clip >= 0 && clip != last, "%d: clip %d after %d", i, clip, last);
+        last = clip;
+        if (clip >= 0) seen[clip]++;
+    }
+    int shown = 0;
+    for (int i = 0; i < SP_CLIPS; i++) shown += seen[i] > 0;
+    CHECK(shown > 12, "%d different tricks", shown);
+    CHECK(gk_deal(&deck, (gk_place_t)99, 1) == -1 && gk_deal(NULL, GK_MID, 1) == -1, "no such place");
+}
+
+/* A cable let go somewhere in the arc, high up. Returns the clip, or -1 for no trick */
+static int release_at(float arc, float gap, int tricks, int over_edge, ga_style_t style, uint32_t seed) {
+    mg_params_t p;
+    mg_state_t s;
+    ga_state_t a;
+    mg_params_defaults(MG_PRESET_FLOW, &p);
+    mg_state_init(&s);
+    ga_init(&a, seed);
+    a.tricks = tricks;
+    s.phase = MG_CABLE;
+    s.pos[2] = 100.0f;
+    s.ground_gap = gap;
+    s.vel[1] = 20.0f;
+    s.vel[2] = 14.0f;
+    s.speed = 24.4f;
+    s.hook[0].phase = MG_HOOK_ATTACHED;
+    s.hook[0].wants = 1;
+    for (int f = 0; f < 60; f++) {
+        s.hook[0].events = 0;
+        if (f == 30) {
+            s.hook[0].phase = MG_HOOK_READY;
+            s.hook[0].wants = 0;
+            s.hook[0].events = MG_HOOK_RELEASED;
+            s.hook[0].release = MG_RELEASE_BUTTON;
+            s.phase = MG_AIR;
+        }
+        if (f <= 30) {
+            s.hook[0].anchor[1] = s.pos[1] - 20.0f * sinf(arc / 57.29578f);
+            s.hook[0].anchor[2] = s.pos[2] + 1.0f + 20.0f * cosf(arc / 57.29578f);
+        }
+        a.over_edge = over_edge && f == 30;
+        for (int k = 0; k < 3; k++) s.pos[k] += s.vel[k] / 60.0f;
+        const mg_state_t before = s;
+        ga_step(style, &p, &s, NULL, 0.0f, 1.0f / 60.0f, &a);
+        CHECK(!memcmp(&before, &s, sizeof s), "a trick does not touch the flight");
+        if (a.mode == GA_FLIP) return a.clip;
+    }
+    return -1;
+}
+
+static void test_tricks(void) {
+    static const struct { float arc, gap; gk_place_t place; } where[] = { { -80, 80, GK_START }, { -45, 80, GK_BACK }, { 0, 80, GK_MID }, { 45, 80, GK_HIGH }, { 45, 4, GK_LOW }, { 85, 80, GK_TOP } };
+    int often = 0;
+    for (int i = 0; i < (int)(sizeof where / sizeof *where); i++) for (uint32_t seed = 1; seed < 12; seed++) {
+        const int clip = release_at(where[i].arc, where[i].gap, 1, 0, GA_STYLE_FULL, seed);
+        int k = 0;
+        while (k < gk_count(where[i].place) && gk_clip(where[i].place, k) != clip) k++;
+        CHECK(clip >= 0 && k < gk_count(where[i].place), "let go at %.0f degrees: clip %d is one of place %d", where[i].arc, clip, where[i].place);
+        often += release_at(where[i].arc, where[i].gap, 0, 0, GA_STYLE_FULL, seed) >= 0;
+    }
+    CHECK(often < 60, "turned off, a flip only now and then (%d of 66)", often);
+    CHECK(release_at(0, 80, 1, 0, GA_STYLE_CALM, 3) < 0, "calm shows none");
+    CHECK(release_at(0, 80, 1, 1, GA_STYLE_FULL, 3) >= 0, "over an edge there is one");
+    /* In real flights: nothing jerks, sinks into walls or changes the way */
+    static const int pilots[] = { FL_ALTERNATE, FL_GAS, FL_GOOD, FL_HAUL, FL_SWING, FL_AUTO };
+    static const float rates[] = { 30.0f, 60.0f, 144.0f };
+    int flips = 0;
+    for (int preset = 0; preset < MG_PRESET_COUNT; preset++) for (int i = 0; i < 6; i++) {
+        seen_t n;
+        if (preset == MG_PRESET_CUSTOM) continue;
+        memset(&n, 0, sizeof n);
+        n.finite = 1;
+        n.forward = n.point = 9.0f;
+        fly(preset, pilots[i], GA_STYLE_FULL, 1, rates[(i + preset) % 3], 20.0f, &n);
+        flips += n.flips;
+        CHECK(n.finite && !n.changed, "tricks, preset %d pilot %d: finite %d, movement changed %d", preset, pilots[i], n.finite, n.changed);
+        CHECK(n.snap < 34.0f && n.far < 2.2f, "tricks, preset %d pilot %d: a joint moved %.1f m/s in %s", preset, pilots[i], n.snap, ga_mode_name(n.snap_mode));
+        CHECK(n.deep < 0.45f && n.buried < 0.15f, "tricks, preset %d pilot %d: %.2f m inside a wall, %.2f s", preset, pilots[i], n.deep, n.buried);
+        if (report) printf("tricks preset %d pilot %d: %d, snap %.1f\n", preset, pilots[i], n.flips, n.snap);
+    }
+    CHECK(flips > 60, "only %d tricks", flips);
+    if (report) printf("%d tricks in %d flights\n", flips, 6 * (MG_PRESET_COUNT - 1));
+}
+
 int main(int argc, char** argv) {
     static const float rates[] = { 30.0f, 60.0f, 144.0f };
     seen_t all;
     report = argc > 1 && !strcmp(argv[1], "--report");
     world.count = pt_build(world.box);
     test_slash();
+    test_deck();
+    test_tricks();
     memset(&all, 0, sizeof all);
     all.finite = 1;
     all.point = 9.0f;
@@ -311,7 +433,7 @@ int main(int argc, char** argv) {
         n.finite = 1;
         n.forward = 9.0f;
         n.point = 9.0f;
-        fly(preset, pilot, (ga_style_t)style, rates[(pilot + preset) % 3], 30.0f, &n);
+        fly(preset, pilot, (ga_style_t)style, 0, rates[(pilot + preset) % 3], 30.0f, &n);
         CHECK(n.finite && !n.changed, "style %d preset %d pilot %d: finite %d, movement changed %d", style, preset, pilot, n.finite, n.changed);
         CHECK(n.snap < 34.0f, "style %d preset %d pilot %d: a joint moved %.1f m/s in %s", style, preset, pilot, n.snap, ga_mode_name(n.snap_mode));
         CHECK(n.far < 2.2f, "style %d preset %d pilot %d: a joint %.2f m from the body", style, preset, pilot, n.far);
