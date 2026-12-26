@@ -1444,6 +1444,8 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 125: case 126: return st.app.gear.fx.cable_quiver(field - 125);
     case 127: return st.app.gear.fx.cable_marks ? 1.0f : 0.0f;
     case 128: case 129: return st.app.gear.fx.cable_feed(field - 128);
+    case 130: return st.app.gear.air_control;
+    case 131: return st.app.gear.cable_control;
     case 150: return st.app.web.active ? 1.f : 0.f;
     case 151: return st.app.web.target.hit ? 1.f : 0.f;
     case 152: return st.app.web.flight.attached ? 1.f : 0.f;
