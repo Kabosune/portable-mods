@@ -7,12 +7,14 @@
 #include "course_run.h"
 #include "sandbox_app.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -851,6 +853,44 @@ void test_earned(SandboxApp& app) {
     gear.set_preset(MG_PRESET_FLOW);
 }
 
+// Every key of the gear in both layouts: none has two jobs, and WASD is as it always was
+void test_keys() {
+    const GearKeys wasd = gear_keys(KeyboardLayout::Wasd);
+    CHECK(wasd.left == SDL_SCANCODE_Q && wasd.right == SDL_SCANCODE_E && wasd.both == SDL_SCANCODE_F && wasd.auto_hooks == SDL_SCANCODE_G && wasd.slash == SDL_SCANCODE_X && wasd.view == SDL_SCANCODE_V,
+          "WASD: Q, E, F, G, X, V");
+    const GearKeys esdf = gear_keys(KeyboardLayout::Esdf);
+    CHECK(esdf.left == SDL_SCANCODE_W && esdf.right == SDL_SCANCODE_R && esdf.both == SDL_SCANCODE_G && esdf.auto_hooks == SDL_SCANCODE_B && esdf.slash == SDL_SCANCODE_X && esdf.view == SDL_SCANCODE_V,
+          "ESDF: W, R, G, B, X, V");
+    for (const KeyboardLayout layout : {KeyboardLayout::Wasd, KeyboardLayout::Esdf}) {
+        const GearKeys g = gear_keys(layout);
+        const ControlBindings b = ControlBindings::for_layout(layout);
+        std::vector<int> keys = {g.left, g.right, g.both, g.auto_hooks, g.slash, g.view, b.move_forward, b.move_back, b.move_left, b.move_right, b.jump, b.crouch, b.crouch_alt, b.sprint, b.quick_reset,
+                                 // Keys main.cpp answers in every mode
+                                 SDL_SCANCODE_M, SDL_SCANCODE_O, SDL_SCANCODE_P, SDL_SCANCODE_H, SDL_SCANCODE_F1};
+        if (layout == KeyboardLayout::Esdf) keys.push_back(SDL_SCANCODE_U); // FPV
+        std::sort(keys.begin(), keys.end());
+        CHECK(std::adjacent_find(keys.begin(), keys.end()) == keys.end(), "%s: no key does two things", keyboard_layout_name(layout));
+    }
+}
+
+void test_hint_wrapping() {
+    const auto measure = [](std::string_view t) { return static_cast<float>(t.size()); };
+    const std::string text = "LMB / Q left hook  |  RMB / E right hook  |  Ctrl / C let cable out, dive, slide  |  M exit";
+    CHECK(wrap_hints(text, 200.0f, measure).size() == 1, "one line where it fits");
+    for (int width = 12; width < 100; ++width) {
+        std::string all;
+        size_t widest = 0;
+        for (const std::string& line : wrap_hints(text, static_cast<float>(width), measure)) {
+            widest = std::max(widest, line.size());
+            all += line;
+        }
+        const auto letters = [](std::string t) { t.erase(std::remove_if(t.begin(), t.end(), [](char c) { return c == ' ' || c == '|'; }), t.end()); return t; };
+        if (widest > static_cast<size_t>(width) || letters(all) != letters(text)) CHECK(false, "width %d: widest line %d", width, static_cast<int>(widest));
+    }
+    CHECK(wrap_hints(text, 45.0f, measure)[0] == "LMB / Q left hook  |  RMB / E right hook", "breaks between hints");
+    CHECK(wrap_hints("", 10.0f, measure).empty() && wrap_hints("Enormous", 3.0f, measure).size() == 1, "nothing, and a word too long to split");
+}
+
 void test_marks(SandboxApp& app) {
     const mg_preset_id_t presets[] = {MG_PRESET_FLOW, MG_PRESET_NIMBLE};
     for (mg_preset_id_t id : presets) {
@@ -1633,6 +1673,8 @@ int main(int argc, char**) { // With any argument: only the dummies, the release
         return g_fail ? 1 : 0;
     }
     test_far_from_everything(app);
+    test_keys();
+    test_hint_wrapping();
     test_touch_layout();
     test_flying(app);
     test_controls(app);

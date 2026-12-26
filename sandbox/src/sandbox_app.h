@@ -19,6 +19,7 @@
 #include "range_discs.h"
 #include "range_dummy.h"
 #include "renderer.h"
+#include "gear_hints.h"
 #include "gear_mode.h"
 #include "rope_mode.h"
 #include "sandbox_settings.h"

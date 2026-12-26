@@ -995,6 +995,7 @@ struct MainLoopState {
                 if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.touch_editor.active && !app.fpv.overlay_wants_input()) {
                     const int sc = static_cast<int>(e.key.scancode);
                     const auto& kb = app.input.bindings;
+                    const sb::GearKeys gear_key = sb::gear_keys(kb.keyboard_layout);
                     if (key == SDLK_F1) {
                         app.show_hud = !app.show_hud;
                         continue;
@@ -1031,11 +1032,11 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
-                    if (app.gear.active && key == SDLK_G) {
+                    if (app.gear.active && sc == gear_key.auto_hooks) {
                         app.gear.toggle_auto();
                         continue;
                     }
-                    if (app.gear.active && key == SDLK_V) {
+                    if (app.gear.active && sc == gear_key.view) {
                         app.gear.first_person = !app.gear.first_person;
                         continue;
                     }

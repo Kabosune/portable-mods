@@ -35,7 +35,8 @@ static void draw_keyboard_layout_picker(SandboxApp& app, const char* id_suffix) 
     ImGui::PushTextWrapPos(0.0f);
     if (app.input.bindings.is_esdf()) {
         ImGui::TextDisabled("ESDF active: E/S/D/F move, Z acts as Ctrl (crouch/slide/lock), C also crouches, "
-                            "W/G grapple, T reset, Y slow-mo/lock, B drill/bookmark, Pogo W dive / R dash.");
+                            "W/G grapple, T reset, Y slow-mo/lock, B drill/bookmark, Pogo W dive / R dash, "
+                            "Maneuver Gear W/R hooks, G both, B auto.");
     } else {
         ImGui::TextDisabled("Browser tip: ESDF + Z as Ctrl avoids Ctrl+W closing the browser tab.");
     }
@@ -1099,6 +1100,34 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     }
 }
 
+// Every Maneuver Gear key with its name in the active layout
+struct GearHelpText { std::string keys, pad, slash, slash_key; };
+
+static GearHelpText gear_help_text(const SandboxApp& app) {
+    const ControlBindings& kb = app.input.bindings;
+    const GearKeys gk = gear_keys(kb.keyboard_layout);
+    const auto name = [](int scancode) { return std::string(key_short_label(scancode)); };
+    const std::string gap = "  |  ", move = kb.is_esdf() ? "ESDF steer" : "WASD steer", crouch = name(kb.crouch) + " / " + name(kb.crouch_alt);
+    const std::string rest = name(gk.view) + " view" + gap + name(kb.quick_reset) + " restart" + gap + "M exit";
+    GearHelpText t;
+    if (app.gear.auto_hooks) {
+        t.keys = move + gap + "Space jump, also off a cable" + gap + "Shift gas" + gap + "Look up or down for height" + gap + crouch + " let go, dive, slide" + gap +
+                 name(gk.auto_hooks) + " auto off" + gap + rest;
+        t.pad  = "Pad: A jump  |  LB or X gas  |  B let go, dive  |  D-pad Right auto off  |  D-pad Up exit";
+    } else {
+        t.keys = "LMB / " + name(gk.left) + " left hook" + gap + "RMB / " + name(gk.right) + " right hook" + gap + name(gk.both) + " or middle mouse both" + gap +
+                 "Space reel, jump" + gap + "Shift gas" + gap + move + gap + crouch + " let cable out, dive, slide" + gap + name(gk.auto_hooks) + " auto" + gap + rest;
+        t.pad  = "Pad: LT / RT hooks  |  Y both  |  RB or A reel  |  LB or X gas  |  B let cable out  |  D-pad Right auto  |  D-pad Up exit";
+    }
+#if defined(__EMSCRIPTEN__) // A browser goes back and forward with the side buttons
+    t.slash_key = name(gk.slash) + " slash";
+#else
+    t.slash_key = name(gk.slash) + " or a mouse side button slash";
+#endif
+    t.slash = t.slash_key + gap + "Pad: D-pad Left or L3 slash" + gap + "Fly past the glowing plate on each back. The faster, the harder";
+    return t;
+}
+
 // Maneuver Gear HUD: what each hook does, gas, speed.
 static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int win_h) {
     const GearMode& gear = app.gear;
@@ -1166,25 +1195,36 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
             y += 10.0f * s;
         }
     }
-    if (dum.on && app.touch_controls_enabled && dum.run.slashes < 3) {
-        centered("Fly past a glowing plate and tap Slash. The faster, the harder.", y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
+    // Help lines wrap to the window
+    std::vector<std::pair<std::string, ImU32>> help;
+    auto add_help = [&](const std::string& text, ImU32 col) {
+        const auto measure = [](std::string_view t) { return ImGui::CalcTextSize(t.data(), t.data() + t.size()).x; };
+        for (std::string& line : wrap_hints(text, 0.94f * static_cast<float>(win_w), measure)) help.emplace_back(std::move(line), col);
+    };
+    const ImU32 plain = IM_COL32(226, 236, 248, 235);
+    if (app.touch_controls_enabled) {
+        if (dum.on && dum.run.slashes < 3) add_help("Fly past a glowing plate and tap Slash. The faster, the harder.", plain);
+        if (gear.caught < 4)
+            add_help(gear.auto_hooks ? "Steer and tap Jump: the hooks do the rest. Look up to climb, hold Gas to boost."
+                     : gear.touch_easy ? "Tap a hook to hold on, tap again to let go. Drag to look, hold Gas to boost."
+                                     : "Hold a hook, hold Jump to reel, hold Gas to boost.", plain);
+    } else if (app.hud_expanded) {
+        const GearHelpText t = gear_help_text(app);
+        const ImU32 pad_col = IM_COL32(170, 190, 212, 225), slash_col = IM_COL32(255, 176, 208, 235);
+        add_help(t.keys, plain);
+        add_help(t.pad, pad_col);
+        if (dum.on) add_help(t.slash, slash_col);
+        if (static_cast<float>(help.size()) * (lh + 2.0f) > 0.25f * static_cast<float>(win_h)) { // A small window: only what the player holds
+            help.clear();
+            const bool pad = app.input.has_gamepad();
+            add_help(pad ? t.pad : t.keys, pad ? pad_col : plain);
+            if (dum.on) add_help(pad ? "D-pad Left or L3 slash" : t.slash_key, slash_col);
+        }
+    }
+    y += lh + 4.0f;
+    for (const auto& [text, col] : help) {
+        centered(text.c_str(), y, col);
         y += lh + 2.0f;
-    }
-    if (app.touch_controls_enabled && gear.caught < 4) {
-        centered(gear.auto_hooks ? "Steer and tap Jump: the hooks do the rest. Look up to climb, hold Gas to boost."
-                 : gear.touch_easy ? "Tap a hook to hold on, tap again to let go. Drag to look, hold Gas to boost."
-                                 : "Hold a hook, hold Jump to reel, hold Gas to boost.",
-                 y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
-    }
-    if (app.hud_expanded && !app.touch_controls_enabled) {
-        centered(gear.auto_hooks
-                     ? "WASD steer  |  Space jump, also off a cable  |  Shift gas  |  Look up or down for height  |  Ctrl / C let go, dive, slide  |  G auto off  |  V view  |  R restart  |  M exit"
-                     : "LMB / Q left hook  |  RMB / E right hook  |  F or middle mouse both  |  Space reel, jump  |  Shift gas  |  WASD steer  |  Ctrl / C let cable out, dive, slide  |  G auto  |  V view  |  R restart  |  M exit",
-                 y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
-        centered(gear.auto_hooks ? "Pad: A jump  |  LB or X gas  |  B let go, dive  |  D-pad Right auto off  |  D-pad Up exit"
-                                 : "Pad: LT / RT hooks  |  Y both  |  RB or A reel  |  LB or X gas  |  B let cable out  |  D-pad Right auto  |  D-pad Up exit",
-                 y + 2.0f * lh + 6.0f, IM_COL32(170, 190, 212, 225));
-        if (dum.on) centered("X or a mouse side button slash  |  Pad: D-pad Left or L3 slash  |  Fly past the glowing plate on each back. The faster, the harder", y + 3.0f * lh + 8.0f, IM_COL32(255, 176, 208, 235));
     }
 
     // One bracket per hook around the crosshair: dim = nothing in reach, outline = can hook, thick = hooked
@@ -4506,7 +4546,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             if (gear.active) {
                 ImGui::SameLine();
-                if (ImGui::Button("Restart (R)##gear")) app.reset_player();
+                char restart[48];
+                std::snprintf(restart, sizeof(restart), "Restart (%s)##gear", key_short_label(app.input.bindings.quick_reset));
+                if (ImGui::Button(restart)) app.reset_player();
             }
             if (ImGui::Button(gear.course ? "Go to the town##gear" : "Go to the obstacle course##gear")) {
                 app.open_gear(!gear.course);
@@ -4525,8 +4567,11 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 draw_help_marker("Time almost stops for a blink when you hit a glowing plate.");
             }
-            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, F or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.");
-            ImGui::Checkbox("Automatic hooks (G, D-pad Right)##gear", &gear.auto_hooks);
+            const GearKeys gk = gear_keys(app.input.bindings.keyboard_layout);
+            char auto_label[64];
+            std::snprintf(auto_label, sizeof(auto_label), "Automatic hooks (%s, D-pad Right)###gear_auto", key_short_label(gk.auto_hooks));
+            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, %s or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.", key_short_label(gk.both));
+            ImGui::Checkbox(auto_label, &gear.auto_hooks);
             ImGui::SameLine();
             draw_help_marker("The hooks fire, reel and let go by themselves, with any preset. You steer, jump and use gas. Jump while moving to start; let go of the stick to stop.");
             if (gear.auto_hooks) {

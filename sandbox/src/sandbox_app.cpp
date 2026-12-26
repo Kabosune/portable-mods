@@ -3660,19 +3660,20 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         step_fps_aim(look, dt, playing, touch_look_dx, touch_look_dy);
 
         const bool* keys = routing.allow_kbm ? SDL_GetKeyboardState(nullptr) : nullptr;
-        auto key = [&](SDL_Scancode k) { return keys && keys[k]; };
+        auto key = [&](int k) { return keys && keys[k]; };
+        const GearKeys gk = gear_keys(input.bindings.keyboard_layout);
         GearFrameInput gin{};
         gin.move_x       = in.move_right;
         gin.move_y       = in.move_forward;
-        gin.hook[0]      = in.fire_held || key(SDL_SCANCODE_Q);
-        gin.hook[1]      = in.ads_held || in.touch_ads_held || key(SDL_SCANCODE_E);
+        gin.hook[0]      = in.fire_held || key(gk.left);
+        gin.hook[1]      = in.ads_held || in.touch_ads_held || key(gk.right);
         gear.trigger[0] = in.left_trigger > (gear.trigger[0] ? 0.28f : 0.35f);
         gear.trigger[1] = in.right_trigger > (gear.trigger[1] ? 0.36f : 0.45f);
         if (gear.trigger[0] || gear.trigger[1]) { // On a pad left is left: LT also counts as ads, RT as fire
             gin.hook[0] = gear.trigger[0];
             gin.hook[1] = gear.trigger[1];
         }
-        gin.both         = key(SDL_SCANCODE_F) || in.gp_north || (allow_touch_gameplay && touch_out.hooks_both_held) ||
+        gin.both         = key(gk.both) || in.gp_north || (allow_touch_gameplay && touch_out.hooks_both_held) ||
                            (routing.allow_kbm && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MMASK) != 0);
         gin.reel_held    = in.jump_held || in.gp_rb;
         gin.gas_held     = key(SDL_SCANCODE_LSHIFT) || in.gp_lb || in.gp_west || (allow_touch_gameplay && touch_out.sprint_held);
@@ -3680,7 +3681,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         gin.crouch_held  = in.crouch_held;
         gin.looking      = std::fabs(in.mouse_dx) + std::fabs(in.mouse_dy) > 0.5f || last_look_stick_mag > 0.12f ||
                            std::fabs(touch_look_dx) + std::fabs(touch_look_dy) > 0.05f;
-        gin.slash        = key(SDL_SCANCODE_X) || (allow_touch_gameplay && touch_out.slash_held) || // L3 or D-pad Left
+        gin.slash        = key(gk.slash) || (allow_touch_gameplay && touch_out.slash_held) || // L3 or D-pad Left
                            (routing.allow_gamepad && (input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_STICK) || input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT)));
 #if !defined(__EMSCRIPTEN__) // A browser goes back and forward with these
         gin.slash = gin.slash || (routing.allow_kbm && (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_X1MASK | SDL_BUTTON_X2MASK)) != 0);

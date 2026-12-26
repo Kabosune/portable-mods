@@ -176,9 +176,11 @@ Fly on two hooks with [`mods/maneuver-gear`](../mods/maneuver-gear/README.md). P
 
 `LMB` or `Q` is the left hook, `RMB` or `E` the right one (`LT`, `RT`), and `F` or the middle mouse button (`Y`) fires both. `Space` (`RB`) reels in, and jumps when no hook is out. `Shift` (`LB`) is gas, `Ctrl` or `C` (`B`) lets cable out, dives and slides, `V` switches first person, `R` restarts. The blue and orange marks show where each hook would land, always two different places; a white mark means there is only one, or with Nimble where a single hook goes. **Hook spread** sets how far apart they look. A cable holds until you let go; **Hooks let go by themselves** changes that. With the **Pulse** preset gas is one strong burst every three seconds: the strip under the gas bar fills up and lights when the next one is ready. With **Pendulum** only gas, reel and jumps make you faster: without them each swing gets a little lower. Presets, every setting, the animation style and the effects are in the **Maneuver Gear** tab and are saved.
 
+With the **ESDF** layout the hooks are `W` and `R`, `G` fires both, `B` switches automatic hooks, `T` restarts and `Z` is `Ctrl`; the other keys stay. The help line at the top always shows the keys of the active layout.
+
 On a phone, open the page with `?mode=gear` or tap Menu, then **Play Maneuver Gear**. Tap **Hook L**, **Hook R** or **Both** to hook, tap again to let go; cables reel in by themselves and hold until that tap. Hold **Gas** to boost, and drag anywhere to look.
 
-`G`, D-pad Right or **Auto** on a phone switches **automatic hooks**: you only steer, jump and use gas. Jump while moving to start, let go of the stick to stop, and look up or down to fly higher or lower. In this mode `F` does not open FPV.
+`G`, D-pad Right or **Auto** on a phone switches **automatic hooks**: you only steer, jump and use gas. Jump while moving to start, let go of the stick to stop, and look up or down to fly higher or lower. In this mode `F` does not open FPV; with ESDF, `U` does.
 
 The bands and coloured rings on a cable are fixed to it. They run into the gear at your hip while it reels in, come out while it lets cable out, and rest otherwise. Turn them off with **Marks on the cables** in the **Maneuver Gear** tab.
 

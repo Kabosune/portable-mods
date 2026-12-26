@@ -18,7 +18,7 @@ It is separate from [`rope-swing`](../rope-swing/README.md) (one line, pendulum 
 
 Run the [sandbox](../../sandbox/README.md) and press `M`, or start it with `--mode gear`. In the browser add `?mode=gear` to the address, or tap Menu, then Play Maneuver Gear.
 
-| Action | Keyboard / mouse | Controller | Touch |
+| Action | Keyboard / mouse (`WASD`) | Controller | Touch |
 | :--- | :--- | :--- | :--- |
 | Left hook | `LMB` or `Q` | `LT` | Hook L |
 | Right hook | `RMB` or `E` | `RT` | Hook R |
@@ -34,6 +34,8 @@ Run the [sandbox](../../sandbox/README.md) and press `M`, or start it with `--mo
 | Slash, with the training dummies | `X` or a mouse side button | D-pad Left or `L3` | Slash |
 | Restart | `R` | — | Restart |
 | Enter / leave | `M` | `L3` + D-pad Down / D-pad Up | Menu, Play Maneuver Gear / Exit |
+
+With the sandbox's **ESDF** keyboard layout the clashing keys move one to the right: `W` left hook, `R` right hook, `G` both, `B` automatic hooks, `T` restart, `Z` or `C` to let cable out. `Shift`, `Space`, `X`, `V` and `M` stay. The help line on the screen shows the keys of the active layout.
 
 **One press, one hook.** After a cable has ended, for whatever reason, that hook stays in until you press again. A button held with nothing in reach waits for the first spot; a tap into nothing is over. **Re-hook while held**, off by default, makes a held button hook the next spot by itself.
 
