@@ -62,6 +62,18 @@ Capture headless/automated visual verification screenshots:
 .\sandbox\build\portable_mods_sandbox.exe --smoke-frames 15 --mode fpv --screenshot sandbox/build/verify_fpv_mode.png
 ```
 
+### Testing without taking the mouse
+
+Normal play captures the mouse, which confines the Windows cursor to the game even when a script started it. Test runs use the free-mouse switch instead: the game acts as if the mouse were captured, but the real cursor stays free.
+
+| Build | Switch | On by itself |
+| :--- | :--- | :--- |
+| Web | `?free-mouse` in the address (`?free-mouse=0` forces the real capture) | Headless browsers and browsers driven by automation (`navigator.webdriver`) |
+| Desktop | `--free-mouse`, or the environment variable `SANDBOX_FREE_MOUSE=1` | Every `--smoke-frames` run |
+
+- **Web:** send mouse and key events to the page (DevTools `Input.dispatchMouseEvent`, Playwright, Puppeteer). Look follows the movement between events. Read the result with `Module._sb_web_debug_state(n)`.
+- **Desktop:** the window is hidden, never takes focus and never goes fullscreen. On Windows, post `WM_MOUSEMOVE`, `WM_LBUTTONDOWN` and `WM_KEYDOWN` to it. Find it by its title, `portable-mods Testing Sandbox`, because the game has other hidden windows. Positions must stay inside the window. Without `--smoke-frames` it runs until you stop it.
+
 ---
 
 ## Controls
@@ -101,7 +113,7 @@ Capture headless/automated visual verification screenshots:
 
 - `--width <px>` / `--height <px>` — Initial window size (default `1280x720`)
 - `--fullscreen` — Force borderless desktop fullscreen for this run (interactive launches are fullscreen by default anyway)
-- `--windowed` — Force a window for this run (not saved; `--smoke-frames` runs are always windowed)
+- `--windowed` — Force a window for this run (not saved; `--smoke-frames` runs are always windowed and hidden)
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
@@ -115,6 +127,7 @@ Capture headless/automated visual verification screenshots:
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
 - `--ui-scroll-to <gyro|flick|mouse|range|drills|touch>` — Scroll the Tuning Panel so that section is on screen (`touch` = Touch Look Acceleration / Edge Turn, with `--touch-ui`) (for captures; `--ui-focus` is an alias)
 - `--flick-stick` — Enable Flick Stick for this run (not saved unless you press Save)
+- `--free-mouse` — Test runs: hidden window, real mouse never captured (see [Testing without taking the mouse](#testing-without-taking-the-mouse))
 - `--smoke-frames <N>` — Render `N` deterministic frames, check for OpenGL errors, and exit
 - `--screenshot <path.png>` — Save the final frame as PNG when `--smoke-frames` completes
 - `--fpv-data-dir <dir>` — Custom writable data directory for `libfpv`

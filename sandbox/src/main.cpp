@@ -14,6 +14,15 @@
 #  include <emscripten/emscripten.h>
 #  include <emscripten/html5.h>
 #endif
+#if defined(_WIN32)
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#endif
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
@@ -31,6 +40,8 @@ struct CliOptions {
     int         width         = 1280;
     int         height        = 720;
     int         smoke_frames  = 0;
+    bool        free_mouse    = false;      // --free-mouse / SANDBOX_FREE_MOUSE=1 / any smoke run (desktop): hidden
+                                            // window, real mouse never captured, input from messages to the window
     std::string screenshot_path;
     std::string mode          = "fps";      // fps | fpv
     std::string fpv_view      = "fpv";      // fpv | chase | los
@@ -105,6 +116,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         if (a == "--width")              o.width = std::max(320, std::atoi(next().c_str()));
         else if (a == "--height")        o.height = std::max(240, std::atoi(next().c_str()));
         else if (a == "--smoke-frames")  o.smoke_frames = std::max(0, std::atoi(next().c_str()));
+        else if (a == "--free-mouse")    o.free_mouse = true;
         else if (a == "--screenshot")    o.screenshot_path = next();
         else if (a == "--mode")          o.mode = next();
         else if (a == "--rope-bot")      { o.mode = "rope"; o.rope_bot = true; o.rope_preset = next(); }
@@ -178,6 +190,12 @@ static CliOptions parse_cli(int argc, char** argv) {
             }
         }
     }
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+    o.free_mouse = false; // the web build has its own switch in shell.html (?free-mouse)
+#else
+    const char* env = SDL_getenv("SANDBOX_FREE_MOUSE");
+    if (o.smoke_frames > 0 || (env && *env && std::strcmp(env, "0") != 0)) o.free_mouse = true;
+#endif
     return o;
 }
 
@@ -423,7 +441,7 @@ struct MainLoopState {
         return web_started && !web_page_hidden && web_pointer_locked &&
                !any_ui && !app.fpv_mode && !app.touch_controls_enabled;
 #else
-        return (cli.smoke_frames == 0) && window && SDL_GetWindowRelativeMouseMode(window) &&
+        return window && (cli.free_mouse || SDL_GetWindowRelativeMouseMode(window)) &&
                !any_ui && !app.fpv.overlay_wants_input() && !app.fpv_mode && !app.touch_controls_enabled;
 #endif
     }
@@ -472,8 +490,13 @@ struct MainLoopState {
         const SDL_WindowFlags wf = SDL_GetWindowFlags(window);
         const bool win_focused = (wf & SDL_WINDOW_INPUT_FOCUS) != 0 && (wf & SDL_WINDOW_MINIMIZED) == 0;
         const bool any_ui = is_any_ui_open();
-        const bool capture = win_focused && (cli.smoke_frames == 0) && !any_ui &&
-                             !app.fpv.overlay_wants_input() && !app.fpv_mode && !app.touch_controls_enabled;
+        const bool want_capture = !any_ui && !app.fpv.overlay_wants_input() && !app.fpv_mode &&
+                                  !app.touch_controls_enabled;
+        if (cli.free_mouse) { // act captured, leave the real mouse alone
+            sync_imgui_mouse_flags(want_capture);
+            return;
+        }
+        const bool capture = win_focused && want_capture;
         SDL_SetWindowRelativeMouseMode(window, capture);
         sync_imgui_mouse_flags(capture && SDL_GetWindowRelativeMouseMode(window));
 #endif
@@ -564,7 +587,7 @@ struct MainLoopState {
             }
         }
 #else
-        if (cli.smoke_frames > 0) return;
+        if (cli.free_mouse) return; // also every smoke run
         if (app.fullscreen != applied_fullscreen) {
             if (SDL_SetWindowFullscreen(window, app.fullscreen)) {
                 applied_fullscreen = app.fullscreen;
@@ -876,7 +899,7 @@ struct MainLoopState {
 #else
             // Clicking back into an unfocused/unlocked desktop gameplay canvas re-acquires relative mouse cleanly.
             if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which != SDL_TOUCH_MOUSEID) {
-                if ((cli.smoke_frames == 0) && !any_imgui_open && !app.fpv.overlay_wants_input() &&
+                if (!cli.free_mouse && !any_imgui_open && !app.fpv.overlay_wants_input() &&
                     !app.fpv_mode && !app.touch_controls_enabled && !SDL_GetWindowRelativeMouseMode(window)) {
                     sync_mouse_capture(true);
                 }
@@ -1077,7 +1100,7 @@ struct MainLoopState {
 #else
             const SDL_WindowFlags cur_wf = SDL_GetWindowFlags(window);
             const bool cur_win_focused = (cur_wf & SDL_WINDOW_INPUT_FOCUS) != 0 && (cur_wf & SDL_WINDOW_MINIMIZED) == 0;
-            const bool capture_now = cur_win_focused && !is_any_ui_open() && !app.fpv.overlay_wants_input();
+            const bool capture_now = (cur_win_focused || cli.free_mouse) && !is_any_ui_open() && !app.fpv.overlay_wants_input();
 #endif
             app.input.process_event(e, capture_now, any_imgui_open);
         }
@@ -1098,7 +1121,7 @@ struct MainLoopState {
         const bool focused = web_started && !web_page_hidden &&
                              (sdl_focused || web_window_focused || app.touch_controls_enabled || web_pointer_locked);
 #else
-        const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0 || (cli.smoke_frames > 0);
+        const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0 || cli.smoke_frames > 0 || cli.free_mouse;
 #endif
         {
             std::lock_guard<std::mutex> lock(lifecycle_mtx);
@@ -1491,6 +1514,15 @@ int main(int argc, char** argv) {
 #if defined(__ANDROID__)
     win_flags |= SDL_WINDOW_FULLSCREEN;
 #endif
+    if (cli.free_mouse) {
+        win_flags |= SDL_WINDOW_HIDDEN; // still renders; never pops up or takes focus
+        SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, "0");
+#if defined(_WIN32)
+        // Windows answers a mouse move sent to a window the real cursor is not over with WM_MOUSELEAVE, which
+        // SDL turns into a jump to the real cursor's position. Drop it so only the sent input counts.
+        SDL_SetWindowsMessageHook([](void*, MSG* m) { return m->message != WM_MOUSELEAVE; }, nullptr);
+#endif
+    }
 
     int req_w = cli.width;
     int req_h = cli.height;
@@ -1827,7 +1859,7 @@ int main(int argc, char** argv) {
     // Settings auto-save (menu close / slider release) only for player launches: scripted runs and
     // other one-run CLI overrides must never be written into the player's ini.
     {
-        bool player_launch = cli.smoke_frames == 0 && cli.screenshot_path.empty();
+        bool player_launch = cli.smoke_frames == 0 && !cli.free_mouse && cli.screenshot_path.empty();
         for (int i = 1; i < argc && player_launch; ++i) {
             const std::string a = argv[i];
             if (a != "--fullscreen" && a != "--windowed") player_launch = false;
