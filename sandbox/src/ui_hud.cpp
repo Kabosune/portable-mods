@@ -15,6 +15,33 @@ namespace sb {
 static constexpr float kMpsToUps = 33.68f; // Quake 3 conversion (9.5 m/s ~= 320 UPS)
 static constexpr float kMpsToHu  = 39.3701f; // Source / Apex conversion (1.0 m = 39.3701 hu)
 
+static const char* key_short_label(int scancode) {
+    if (scancode == SDL_SCANCODE_LCTRL || scancode == SDL_SCANCODE_RCTRL) return "Ctrl";
+    if (scancode == SDL_SCANCODE_LSHIFT || scancode == SDL_SCANCODE_RSHIFT) return "Shift";
+    if (scancode == SDL_SCANCODE_SPACE) return "Space";
+    const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode));
+    return (name && name[0]) ? name : "?";
+}
+
+static void draw_keyboard_layout_picker(SandboxApp& app, const char* id_suffix) {
+    const bool esdf = app.input.bindings.is_esdf();
+    int layout_idx = esdf ? 1 : 0;
+    const char* layouts[] = {"WASD (Ctrl / C crouch)", "ESDF (Z as Ctrl / C crouch)"};
+    char combo_lbl[64];
+    std::snprintf(combo_lbl, sizeof(combo_lbl), "Keyboard Layout##%s", id_suffix);
+    if (ImGui::Combo(combo_lbl, &layout_idx, layouts, 2)) {
+        app.set_keyboard_layout(layout_idx == 1 ? KeyboardLayout::Esdf : KeyboardLayout::Wasd, true);
+    }
+    ImGui::PushTextWrapPos(0.0f);
+    if (app.input.bindings.is_esdf()) {
+        ImGui::TextDisabled("ESDF active: E/S/D/F move, Z acts as Ctrl (crouch/slide/lock), C also crouches, "
+                            "W/G grapple, T reset, Y slow-mo/lock, B drill/bookmark, Pogo W dive / R dash.");
+    } else {
+        ImGui::TextDisabled("Browser tip: ESDF + Z as Ctrl avoids Ctrl+W closing the browser tab.");
+    }
+    ImGui::PopTextWrapPos();
+}
+
 static ImU32 timing_grade_color(SandboxApp::TimingGradeKind g, float alpha = 1.0f) {
     const int a = static_cast<int>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
     switch (g) {
@@ -514,13 +541,17 @@ static void draw_apex_movement_hud(
     if (app.apex_practice_mode) {
         // 5a. Top-center Practice Status Bar (below Course HUD if shown)
         {
+            const auto& kb = app.input.bindings;
+            const char* k_rst = key_short_label(kb.quick_reset);
+            const char* k_bmk = key_short_label(kb.bookmark_save);
+            const char* k_slo = key_short_label(kb.slowmo_toggle);
             char bar[160];
             if (app.slowmo_active) {
-                std::snprintf(bar, sizeof(bar), "SLOW-MO %.2fx  |  R: Reset%s  |  G: Bookmark  |  T: Slow-Mo",
-                              app.slowmo_scale, app.apex_course.has_bookmark() ? " (BMK)" : "");
+                std::snprintf(bar, sizeof(bar), "SLOW-MO %.2fx  |  %s: Reset%s  |  %s: Bookmark  |  %s: Slow-Mo",
+                              app.slowmo_scale, k_rst, app.apex_course.has_bookmark() ? " (BMK)" : "", k_bmk, k_slo);
             } else {
-                std::snprintf(bar, sizeof(bar), "PRACTICE MODE  |  R: Reset%s  |  G: Bookmark  |  T: Slow-Mo (%.2fx)",
-                              app.apex_course.has_bookmark() ? " (BMK)" : "", app.slowmo_scale);
+                std::snprintf(bar, sizeof(bar), "PRACTICE MODE  |  %s: Reset%s  |  %s: Bookmark  |  %s: Slow-Mo (%.2fx)",
+                              k_rst, app.apex_course.has_bookmark() ? " (BMK)" : "", k_bmk, k_slo, app.slowmo_scale);
             }
             const ImVec2 ts = ImGui::CalcTextSize(bar);
             const float bw = ts.x + 22.0f;
@@ -988,9 +1019,10 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         if (t.finished()) hint = "J / LB+Left / Crown to climb higher";
         if (t.hard) {
             hint = "Jump + hold Attack   /   Follow gold";
+            const bool esdf = app.input.bindings.is_esdf();
             if (t.strikes==3 && !t.ferry) hint="Land on the moving jade tile";
-            if (t.strikes==6) hint=t.gate>=2 && !t.dashed ? "Dash to arch!   E / RB / Dash" : "Land under the arch";
-            if (t.finished()) hint="All 24 lit!   R / Down / Retry";
+            if (t.strikes==6) hint=t.gate>=2 && !t.dashed ? (esdf ? "Dash to arch!   R / RB / Dash" : "Dash to arch!   E / RB / Dash") : "Land under the arch";
+            if (t.finished()) hint=esdf ? "All 24 lit!   T / Down / Retry" : "All 24 lit!   R / Down / Retry";
         }
         line(hint,2*lh+10,IM_COL32(133,241,221,255));
         return;
@@ -1009,11 +1041,13 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         return;
     }
 
+    const bool esdf = app.input.bindings.is_esdf();
     char line1[200], line2[220], line3[200];
     std::snprintf(line1, sizeof(line1), "POGO %s %.0f FPS | V/Left Tower | B/Right Race | J/LB+Left Crown | K/LB+Right Spar | P FPS",
                   pa_preset_name(pg.preset), app.fps_smoothed);
-    std::snprintf(line2, sizeof(line2),
-                  "WASD move | Space jump | Shift sprint | E dash | Q dive | RMB attack/pogo | LMB combo | T/Ctrl lock");
+    std::snprintf(line2, sizeof(line2), "%s",
+                  esdf ? "ESDF move | Space jump | Shift sprint | R dash | W dive | RMB attack/pogo | LMB combo | Y/Z lock"
+                       : "WASD move | Space jump | Shift sprint | E dash | Q dive | RMB attack/pogo | LMB combo | T/Ctrl lock");
     std::snprintf(line3, sizeof(line3),
                   "Pad: D-up mode | A jump | RT sprint | RB dash | LT dive | Y attack/pogo | X combo | LB lock");
     const int lines = app.hud_expanded ? 3 : 1;
@@ -1259,8 +1293,12 @@ static void draw_rope_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         centered("Hold Swing while you fall, let go as you climb", y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
     }
     if (app.hud_expanded && !app.touch_controls_enabled) {
-        centered("Hold LMB / RMB / Q to swing, let go on the way up  |  WASD steer  |  Space jump, also off the line or a wall  |  V view  |  R restart  |  O exit",
-                 y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
+        const auto& kb = app.input.bindings;
+        char rope_keys[220];
+        std::snprintf(rope_keys, sizeof(rope_keys),
+                      "Hold LMB / RMB / %s to swing, let go on the way up  |  %s steer  |  Space jump, also off the line or a wall  |  V view  |  %s restart  |  O exit",
+                      key_short_label(kb.grapple), kb.is_esdf() ? "ESDF" : "WASD", key_short_label(kb.quick_reset));
+        centered(rope_keys, y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
         centered("Pad: hold RT / LT / LB to swing  |  A jump, also off the line or a wall  |  D-pad Up exit", y + 2.0f * lh + 6.0f, IM_COL32(170, 190, 212, 225));
     }
     // Speed bar: full at the top speed setting
@@ -1470,7 +1508,13 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           app.fps_smoothed);
         }
 #endif
-        char line2[200];
+        const auto& kb = app.input.bindings;
+        const char* k_grp  = key_short_label(kb.grapple);
+        const char* k_grp2 = key_short_label(kb.grapple_alt);
+        const char* k_bmk  = key_short_label(kb.bookmark_save);
+        const char* k_slo  = key_short_label(kb.slowmo_toggle);
+        const char* k_rst  = key_short_label(kb.quick_reset);
+        char line2[220];
         if (app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open) {
             const char* ctrl_mode = app.controller_ui_focus
                 ? "Select/View: Controller -> UI"
@@ -1482,25 +1526,34 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
 #if SB_WITH_FPV
         else if (app.fpv_mode) {
             std::snprintf(line2, sizeof(line2),
-                          "Enter: Arm | W/S: Hover | A/D: Yaw | Arrows: Pitch/Roll | R: Reset | V: Cam | F: FPS | H: Compact");
+                          "Enter: Arm | W/S: Hover | A/D: Yaw | Arrows: Pitch/Roll | %s: Reset | V: Cam | %s: FPS | H: Compact",
+                          k_rst, kb.is_esdf() ? "U" : "F");
         } else if (app.is_in_apex_context()) {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  Q: Grapple  |  G: Bookmark  |  T: Slow-Mo  |  R: Reset  |  H: Compact  |  F1: HUD");
+                          "Tab/Esc/Start: Menu  |  %s: Grapple  |  %s: Bookmark  |  %s: Slow-Mo  |  %s: Reset  |  H: Compact  |  F1: HUD",
+                          k_grp, k_bmk, k_slo, k_rst);
+        } else if (app.grapple_active()) {
+            std::snprintf(line2, sizeof(line2),
+                          "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s: Reset  |  H: Compact  |  F1: HUD",
+                          k_grp, k_grp2, k_bmk, k_rst);
         } else {
             std::snprintf(line2, sizeof(line2),
-                          app.grapple_active()
-                              ? "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  Q/F: Grapple  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD"
-                              : "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  F: FPV  |  R: Reset  |  H: Compact  |  F1: HUD");
+                          "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  %s: Drill  |  %s: FPV  |  %s: Reset  |  H: Compact  |  F1: HUD",
+                          k_bmk, kb.is_esdf() ? "U" : "F", k_rst);
         }
 #else
         else if (app.is_in_apex_context()) {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  Q: Grapple  |  G: Bookmark  |  T: Slow-Mo  |  R: Reset  |  H: Compact  |  F1: HUD");
+                          "Tab/Esc/Start: Menu  |  %s: Grapple  |  %s: Bookmark  |  %s: Slow-Mo  |  %s: Reset  |  H: Compact  |  F1: HUD",
+                          k_grp, k_bmk, k_slo, k_rst);
+        } else if (app.grapple_active()) {
+            std::snprintf(line2, sizeof(line2),
+                          "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s: Reset  |  H: Compact  |  F1: HUD",
+                          k_grp, k_grp2, k_bmk, k_rst);
         } else {
             std::snprintf(line2, sizeof(line2),
-                          app.grapple_active()
-                              ? "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  Q/F: Grapple  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD"
-                              : "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  G: Drill  |  R: Reset  |  H: Compact  |  F1: HUD");
+                          "Tab/Esc/Start: Menu  |  1-4/D-pad: Weapon  |  %s: Drill  |  %s: Reset  |  H: Compact  |  F1: HUD",
+                          k_bmk, k_rst);
         }
 #endif
         const float box_w = std::min(w - 28.0f, std::max(ImGui::CalcTextSize(line1).x, ImGui::CalcTextSize(line2).x) + 24.0f);
@@ -3528,6 +3581,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             // --- Controls ---
             ImGui::SeparatorText("Controls & Gyro / Touch");
+            draw_keyboard_layout_picker(app, "sandbox");
             ImGui::Checkbox("Controller Bypasses Menu", &app.controller_bypasses_menu);
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("While Tuning Panel is open, gamepad sticks, triggers, buttons & gyro\n"
@@ -4401,9 +4455,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             if (rope.active) {
                 ImGui::SameLine();
-                if (ImGui::Button("Restart (R)")) app.reset_player();
+                char rst_btn[48];
+                std::snprintf(rst_btn, sizeof(rst_btn), "Restart (%s)##rope_rst", key_short_label(app.input.bindings.quick_reset));
+                if (ImGui::Button(rst_btn)) app.reset_player();
             }
-            ImGui::TextWrapped("Hold LMB, RMB or Q (RT, LT or LB) to swing from a building ahead. Fall into the swing, let go on the way up. Jump works on the line and against walls too.");
+            ImGui::TextWrapped("Hold LMB, RMB or %s (RT, LT or LB) to swing from a building ahead. Fall into the swing, let go on the way up. Jump works on the line and against walls too.",
+                               key_short_label(app.input.bindings.grapple));
             if (ImGui::BeginCombo("Preset##rope", rs_preset_name(rope.preset))) {
                 for (int i = 0; i < RS_PRESET_COUNT; ++i) {
                     const auto id = static_cast<rs_preset_id_t>(i);
@@ -4587,7 +4644,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 touch_same_line_or_wrap(200.0f * s);
                 ImGui::Checkbox("Practice Mode (History/Log/Hotkeys)", &app.apex_practice_mode);
 
-                ImGui::Checkbox("Slow-Mo Active (T)", &app.slowmo_active);
+                char slo_lbl[48];
+                std::snprintf(slo_lbl, sizeof(slo_lbl), "Slow-Mo Active (%s)##apex_slo", key_short_label(app.input.bindings.slowmo_toggle));
+                ImGui::Checkbox(slo_lbl, &app.slowmo_active);
                 auto slow_btn = [&](const char* lbl, float sc_val) {
                     touch_same_line_or_wrap(auto_btn_w(lbl, 46.0f));
                     const bool cur = std::fabs(app.slowmo_scale - sc_val) < 0.01f;
@@ -4609,7 +4668,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 bool abhop = app.qm_params.auto_bhop != 0;
                 if (ImGui::Checkbox("Auto-Bhop##apex_prac", &abhop)) app.qm_params.auto_bhop = abhop ? 1 : 0;
 
-                if (ImGui::Button("Save Bookmark (G)")) {
+                char bmk_lbl[48], rst_lbl[48];
+                std::snprintf(bmk_lbl, sizeof(bmk_lbl), "Save Bookmark (%s)##apex_bmk", key_short_label(app.input.bindings.bookmark_save));
+                std::snprintf(rst_lbl, sizeof(rst_lbl), "Quick Reset (%s)##apex_rst", key_short_label(app.input.bindings.quick_reset));
+                if (ImGui::Button(bmk_lbl)) {
                     app.apex_course.set_bookmark(app.player_char.feet_pos, app.cam_yaw_rad, app.cam_pitch_rad);
                     app.push_timing_feedback("Practice Bookmark Saved", 0.0f, SandboxApp::TimingGradeKind::Good);
                 }
@@ -4618,7 +4680,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 if (ImGui::Button("Clear Bookmark")) app.apex_course.clear_bookmark();
                 ImGui::EndDisabled();
                 touch_same_line_or_wrap(auto_btn_w("Quick Reset (R)", 110.0f));
-                if (ImGui::Button("Quick Reset (R)")) app.perform_apex_quick_reset();
+                if (ImGui::Button(rst_lbl)) app.perform_apex_quick_reset();
 
                 if (app.apex_course.best_time_sec > 0.0f) {
                     ImGui::Text("Course PB: %.2f s", app.apex_course.best_time_sec);
@@ -4733,7 +4795,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             // --- Bindings (Keyboard, Mouse Wheel, Controller) ---
             if (ImGui::CollapsingHeader("Bindings (Keyboard / Wheel / Controller)")) {
                 auto& b = app.input.bindings;
-                ImGui::TextDisabled("Click a key button, then press any key (Esc cancels).");
+                draw_keyboard_layout_picker(app, "bindings");
+                ImGui::TextDisabled("Movement keys: %s / %s / %s / %s  |  Click any action below to rebind (Esc cancels).",
+                                    key_short_label(b.move_forward), key_short_label(b.move_left),
+                                    key_short_label(b.move_back), key_short_label(b.move_right));
                 struct BindRow { const char* label; int id; int* scancode; };
                 BindRow kb_rows[] = {
                     {"Jump",          0, &b.jump},
@@ -4766,11 +4831,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
 
                 ImGui::SeparatorText("Mouse Wheel & Side Buttons");
+                const bool esdf = b.is_esdf();
                 const char* wheel_names[] = {
-                    wheel_action_name(WheelAction::None),
-                    wheel_action_name(WheelAction::ForwardTapStrafe),
-                    wheel_action_name(WheelAction::Jump),
-                    wheel_action_name(WheelAction::Grapple),
+                    wheel_action_name(WheelAction::None, esdf),
+                    wheel_action_name(WheelAction::ForwardTapStrafe, esdf),
+                    wheel_action_name(WheelAction::Jump, esdf),
+                    wheel_action_name(WheelAction::Grapple, esdf),
                 };
                 int wu = static_cast<int>(b.wheel_up);
                 if (ImGui::Combo("Mouse Wheel Up", &wu, wheel_names, static_cast<int>(WheelAction::Count))) {
@@ -4789,7 +4855,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
                 ImGui::Spacing();
                 if (ImGui::Button("Reset Bindings to Defaults")) {
+                    const KeyboardLayout cur = app.input.bindings.keyboard_layout;
                     app.input.reset_bindings();
+                    app.set_keyboard_layout(cur, false);
                     app.rebind_action_id = -1;
                 }
             }

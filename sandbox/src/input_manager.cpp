@@ -26,6 +26,8 @@ static_assert(ControlBindings{}.ledge_boost     == SDL_SCANCODE_V,      "Control
 static_assert(ControlBindings{}.quick_reset     == SDL_SCANCODE_R,      "ControlBindings::quick_reset mismatch");
 static_assert(ControlBindings{}.slowmo_toggle   == SDL_SCANCODE_T,      "ControlBindings::slowmo_toggle mismatch");
 static_assert(ControlBindings{}.bookmark_save   == SDL_SCANCODE_G,      "ControlBindings::bookmark_save mismatch");
+static_assert(SDL_SCANCODE_E == 8 && SDL_SCANCODE_Z == 29 && SDL_SCANCODE_Y == 28 && SDL_SCANCODE_B == 5,
+              "ESDF scancode constants mismatch");
 static_assert(ControlBindings{}.pad_jump        == SDL_GAMEPAD_BUTTON_SOUTH,          "ControlBindings::pad_jump mismatch");
 static_assert(ControlBindings{}.pad_crouch      == SDL_GAMEPAD_BUTTON_EAST,           "ControlBindings::pad_crouch mismatch");
 static_assert(ControlBindings{}.pad_crouch_alt  == SDL_GAMEPAD_BUTTON_RIGHT_STICK,    "ControlBindings::pad_crouch_alt mismatch");
@@ -626,48 +628,56 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured, bool m
             const int      sc    = static_cast<int>(e.key.scancode);
             const uint64_t ts    = e.key.timestamp ? e.key.timestamp : SDL_GetTicksNS();
             const double   t_sec = static_cast<double>(ts) * 1e-9;
+            const bool     esdf  = bindings.is_esdf();
+            auto sc_matches = [&](int bound_sc) -> bool {
+                if (sc == bound_sc) return true;
+                // In ESDF layout, Z acts as Left Ctrl for any gameplay binding set to Left Ctrl.
+                if (esdf && bound_sc == SDL_SCANCODE_LCTRL && sc == SDL_SCANCODE_Z) return true;
+                return false;
+            };
 
-            if (sc == bindings.move_forward || sc == SDL_SCANCODE_UP) {
+            if (sc_matches(bindings.move_forward) || sc == SDL_SCANCODE_UP) {
                 digital_move_press_accum_ = std::min(16, digital_move_press_accum_ + 1);
-                history_.push(t_sec, "W");
-            } else if (sc == bindings.move_back || sc == SDL_SCANCODE_DOWN) {
+                history_.push(t_sec, esdf ? "E" : "W");
+            } else if (sc_matches(bindings.move_back) || sc == SDL_SCANCODE_DOWN) {
                 digital_move_press_accum_ = std::min(16, digital_move_press_accum_ + 1);
-                history_.push(t_sec, "S");
-            } else if (sc == bindings.move_left || sc == SDL_SCANCODE_LEFT) {
+                history_.push(t_sec, esdf ? "D" : "S");
+            } else if (sc_matches(bindings.move_left) || sc == SDL_SCANCODE_LEFT) {
                 digital_move_press_accum_ = std::min(16, digital_move_press_accum_ + 1);
-                history_.push(t_sec, "A");
-            } else if (sc == bindings.move_right || sc == SDL_SCANCODE_RIGHT) {
+                history_.push(t_sec, esdf ? "S" : "A");
+            } else if (sc_matches(bindings.move_right) || sc == SDL_SCANCODE_RIGHT) {
                 digital_move_press_accum_ = std::min(16, digital_move_press_accum_ + 1);
-                history_.push(t_sec, "D");
+                history_.push(t_sec, esdf ? "F" : "D");
             }
 
-            if (sc == bindings.jump) {
+            if (sc_matches(bindings.jump)) {
                 key_jump_pressed_accum_ = true;
                 if (jump_event_ns_accum_ == 0) jump_event_ns_accum_ = ts ? ts : 1;
                 history_.push(t_sec, "JMP");
             }
-            if (sc == bindings.crouch || sc == bindings.crouch_alt) {
+            if (sc_matches(bindings.crouch) || sc_matches(bindings.crouch_alt) ||
+                (esdf && sc == SDL_SCANCODE_LCTRL)) {
                 key_crouch_pressed_accum_ = true;
                 if (crouch_event_ns_accum_ == 0) crouch_event_ns_accum_ = ts ? ts : 1;
                 history_.push(t_sec, "CRH");
             }
-            if (sc == bindings.grapple || sc == bindings.grapple_alt) {
+            if (sc_matches(bindings.grapple) || sc_matches(bindings.grapple_alt)) {
                 key_grapple_pressed_accum_ = true;
                 history_.push(t_sec, "GRP");
             }
-            if (sc == bindings.ledge_boost) {
+            if (sc_matches(bindings.ledge_boost)) {
                 key_boost_pressed_accum_ = true;
                 history_.push(t_sec, "BST");
             }
-            if (sc == bindings.quick_reset) {
+            if (sc_matches(bindings.quick_reset)) {
                 key_reset_pressed_accum_ = true;
                 history_.push(t_sec, "RST");
             }
-            if (sc == bindings.slowmo_toggle) {
+            if (sc_matches(bindings.slowmo_toggle)) {
                 key_slowmo_pressed_accum_ = true;
                 history_.push(t_sec, "SLO");
             }
-            if (sc == bindings.bookmark_save) {
+            if (sc_matches(bindings.bookmark_save)) {
                 key_bookmark_pressed_accum_ = true;
                 history_.push(t_sec, "BMK");
             }
@@ -794,8 +804,15 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     int num_keys = 0;
     const bool* keys = SDL_GetKeyboardState(&num_keys);
 
+    const bool esdf = bindings.is_esdf();
     auto key_down = [&](int scancode) -> bool {
-        return allow_kbm && keys && scancode > 0 && scancode < num_keys && keys[scancode];
+        if (!allow_kbm || !keys) return false;
+        if (scancode > 0 && scancode < num_keys && keys[scancode]) return true;
+        // In ESDF layout, Z acts as Left Ctrl for any gameplay binding set to Left Ctrl.
+        if (esdf && scancode == SDL_SCANCODE_LCTRL && SDL_SCANCODE_Z < num_keys && keys[SDL_SCANCODE_Z]) {
+            return true;
+        }
+        return false;
     };
 
     float digital_fwd = 0.0f;
@@ -813,9 +830,9 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     float move_rgt = digital_rgt;
 
     bool jump_now        = key_down(bindings.jump);
-    // Left Ctrl and C both crouch by default. In a browser Ctrl+W is the close-tab shortcut; the shell's
-    // "Leave page?" prompt + sb_web_reset_input cover it (C is the safe key there).
-    bool crouch_now      = key_down(bindings.crouch) || key_down(bindings.crouch_alt);
+    // WASD: Left Ctrl and C crouch. ESDF: Z (acts as Ctrl), C, and Left Ctrl all crouch so Ctrl+W is avoided.
+    bool crouch_now      = key_down(bindings.crouch) || key_down(bindings.crouch_alt) ||
+                           (esdf && key_down(SDL_SCANCODE_LCTRL));
     bool sprint_now      = key_down(bindings.sprint);
     bool dash_now        = key_down(bindings.sprint);
     bool grapple_now     = key_down(bindings.grapple) || key_down(bindings.grapple_alt) ||

@@ -458,6 +458,7 @@ struct SandboxApp {
     void            migrate_default_movement(); // once per player, before loading: existing saves move to Titanfall 2
     void            migrate_grapple_cooldown(); // once per player, before loading: the old default cooldown (1) becomes none
     void            reset_all_defaults();
+    void            set_keyboard_layout(KeyboardLayout layout, bool notify_web = true);
 
     // Auto-save: every setting is written to the ini when the Tuning Panel closes and shortly
     // (debounced) after a slider / edit is released while it is open, so changes survive a refresh

@@ -298,6 +298,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "grapple_jump_assist_ms=" << s.grapple_jump_assist_ms << "\n\n";
 
     oss << "[bindings]\n";
+    oss << "bind_keyboard_layout=" << static_cast<int>(s.bindings.keyboard_layout) << "\n";
     oss << "bind_move_forward=" << s.bindings.move_forward << "\n";
     oss << "bind_move_back=" << s.bindings.move_back << "\n";
     oss << "bind_move_left=" << s.bindings.move_left << "\n";
@@ -580,7 +581,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "reticle_color_b")           { s.reticle_color[2] = parse_float(val, s.reticle_color[2], 0.0f, 1.0f); parsed_keys++; }
         else if (key == "reticle_opacity")           { s.reticle_opacity = parse_float(val, s.reticle_opacity, 0.10f, 1.00f); parsed_keys++; }
         else if (key == "shot_ready_indicator")      { s.shot_ready_indicator = parse_bool(val, s.shot_ready_indicator); parsed_keys++; }
-        else if (key == "range_dummy_enabled")       { s.range_dummy_enabled = parse_bool(val, s.range_dummy_enabled); parsed_keys++; }
+
+        if (key == "range_dummy_enabled")            { s.range_dummy_enabled = parse_bool(val, s.range_dummy_enabled); parsed_keys++; }
         else if (key == "range_dummy_pattern")       { s.range_dummy_pattern = parse_int(val, s.range_dummy_pattern, 0, 2); parsed_keys++; }
         else if (key == "range_dummy_speed")         { s.range_dummy_speed = parse_float(val, s.range_dummy_speed, 0.5f, 9.0f); parsed_keys++; }
         else if (key == "range_dummy_jitter")        { s.range_dummy_jitter = parse_float(val, s.range_dummy_jitter, 0.0f, 1.0f); parsed_keys++; }
@@ -655,6 +657,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "grapple_steer_accel")       { s.grapple_steer_accel = parse_float(val, s.grapple_steer_accel, 0.0f, 60.0f); parsed_keys++; }
         else if (key == "grapple_break_angle_deg")   { s.grapple_break_angle_deg = parse_float(val, s.grapple_break_angle_deg, 45.0f, 180.0f); parsed_keys++; }
         else if (key == "grapple_jump_assist_ms")    { s.grapple_jump_assist_ms = parse_float(val, s.grapple_jump_assist_ms, 0.0f, 120.0f); parsed_keys++; }
+
+        if (key == "bind_keyboard_layout")           { s.bindings.keyboard_layout = static_cast<KeyboardLayout>(parse_int(val, static_cast<int>(s.bindings.keyboard_layout), 0, static_cast<int>(KeyboardLayout::Count) - 1)); parsed_keys++; }
         else if (key == "bind_move_forward")         { s.bindings.move_forward = parse_int(val, s.bindings.move_forward, 0, 511); parsed_keys++; }
         else if (key == "bind_move_back")            { s.bindings.move_back = parse_int(val, s.bindings.move_back, 0, 511); parsed_keys++; }
         else if (key == "bind_move_left")            { s.bindings.move_left = parse_int(val, s.bindings.move_left, 0, 511); parsed_keys++; }

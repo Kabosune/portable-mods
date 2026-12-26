@@ -4291,6 +4291,71 @@ static void test_imgui_touch_ergonomics() {
     }
 }
 
+static void test_keyboard_layout_esdf_bindings_and_settings() {
+    sb::ControlBindings b{};
+    CHECK(!b.is_esdf() && b.keyboard_layout == sb::KeyboardLayout::Wasd &&
+          b.move_forward == 26 && b.move_left == 4 && b.move_back == 22 && b.move_right == 7 &&
+          b.crouch == 224 && b.crouch_alt == 6 && b.grapple == 20 && b.grapple_alt == 9 &&
+          b.quick_reset == 21 && b.slowmo_toggle == 23 && b.bookmark_save == 10,
+          "ControlBindings defaults preserve WASD + Left Ctrl/C crouch");
+
+    // Custom controller / wheel preferences survive switching keyboard layouts
+    b.pad_jump       = 3;
+    b.wheel_up       = sb::WheelAction::Grapple;
+    b.mouse4_grapple = false;
+
+    b.apply_keyboard_layout(sb::KeyboardLayout::Esdf);
+    CHECK(b.is_esdf() &&
+          b.move_forward == 8 && b.move_left == 22 && b.move_back == 7 && b.move_right == 9 &&
+          b.jump == 44 && b.sprint == 225 &&
+          b.crouch == 29 && b.crouch_alt == 6 &&
+          b.grapple == 26 && b.grapple_alt == 10 &&
+          b.ledge_boost == 25 && b.quick_reset == 23 && b.slowmo_toggle == 28 && b.bookmark_save == 5,
+          "ESDF layout sets E/S/D/F move, Z as Ctrl crouch, C crouch alt, and right-shifted non-colliding actions");
+    CHECK(b.pad_jump == 3 && b.wheel_up == sb::WheelAction::Grapple && !b.mouse4_grapple,
+          "Switching to ESDF preserves gamepad, wheel, and side-button bindings");
+
+    // Verify all 14 ESDF keyboard scancodes are strictly distinct (zero double-bound actions)
+    const int esdf_keys[] = {
+        b.move_forward, b.move_back, b.move_left, b.move_right,
+        b.jump, b.crouch, b.crouch_alt, b.sprint,
+        b.grapple, b.grapple_alt, b.ledge_boost,
+        b.quick_reset, b.slowmo_toggle, b.bookmark_save,
+    };
+    bool unique = true;
+    for (size_t i = 0; i < sizeof(esdf_keys) / sizeof(esdf_keys[0]); ++i) {
+        for (size_t j = i + 1; j < sizeof(esdf_keys) / sizeof(esdf_keys[0]); ++j) {
+            if (esdf_keys[i] == esdf_keys[j]) unique = false;
+        }
+    }
+    CHECK(unique, "ESDF preset has zero duplicate keyboard bindings");
+    CHECK(std::strcmp(sb::wheel_action_name(sb::WheelAction::ForwardTapStrafe, false), "Tap-Strafe (W)") == 0 &&
+          std::strcmp(sb::wheel_action_name(sb::WheelAction::ForwardTapStrafe, true),  "Tap-Strafe (E)") == 0,
+          "Wheel tap-strafe label follows active WASD vs ESDF forward key");
+
+    // INI serialization & deserialization round-trip preserves ESDF layout & bindings
+    sb::SandboxSettings s{};
+    s.bindings = b;
+    const std::string ini = sb::serialize_sandbox_settings_ini(s);
+    sb::SandboxSettings loaded{};
+    const bool ok = sb::deserialize_sandbox_settings_ini(ini, loaded);
+    CHECK(ok && loaded.bindings.is_esdf() &&
+          loaded.bindings.move_forward == 8 && loaded.bindings.move_left == 22 &&
+          loaded.bindings.move_back == 7 && loaded.bindings.move_right == 9 &&
+          loaded.bindings.crouch == 29 && loaded.bindings.crouch_alt == 6 &&
+          loaded.bindings.grapple == 26 && loaded.bindings.grapple_alt == 10 &&
+          loaded.bindings.quick_reset == 23 && loaded.bindings.slowmo_toggle == 28 &&
+          loaded.bindings.bookmark_save == 5,
+          "SandboxSettings INI round-trips ESDF keyboard layout and bindings");
+
+    // Switching back to WASD restores WASD keys while preserving pad/wheel
+    b.apply_keyboard_layout(sb::KeyboardLayout::Wasd);
+    CHECK(!b.is_esdf() && b.move_forward == 26 && b.crouch == 224 && b.crouch_alt == 6 &&
+          b.grapple == 20 && b.grapple_alt == 9 && b.quick_reset == 21 &&
+          b.pad_jump == 3 && b.wheel_up == sb::WheelAction::Grapple,
+          "Switching back to WASD restores WASD keys without clobbering pad/wheel bindings");
+}
+
 int main(int argc, char** argv) {
     std::printf("=== Portable Mods Testing Sandbox — Headless Smoke Suite ===\n");
     const sb::GymMap gym = sb::GymMap::build();
@@ -4316,6 +4381,7 @@ int main(int argc, char** argv) {
     test_touch_menu_mouse_pairing();
     test_weapon_fire_and_audio_synth();
     test_sandbox_wa_defaults_menu_bypass_and_settings();
+    test_keyboard_layout_esdf_bindings_and_settings();
     test_android_gles3_shaders_sensors_and_touch();
     test_web_gyro_orientations_and_webhid_reports();
     test_weighty_aim_and_free_aim_composition();
