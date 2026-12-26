@@ -145,34 +145,50 @@ enum class WheelAction : int {
     Count            = 4,
 };
 
-inline const char* wheel_action_name(WheelAction a) {
+inline const char* wheel_action_name(WheelAction a, bool esdf = false) {
     switch (a) {
     case WheelAction::None:             return "None";
-    case WheelAction::ForwardTapStrafe: return "Tap-Strafe (W)";
+    case WheelAction::ForwardTapStrafe: return esdf ? "Tap-Strafe (E)" : "Tap-Strafe (W)";
     case WheelAction::Jump:             return "Jump";
     case WheelAction::Grapple:          return "Grapple";
     default:                            return "None";
     }
 }
 
+// Keyboard layout presets:
+// - Wasd: traditional W/A/S/D movement + Left Ctrl / C crouch.
+// - Esdf: E/S/D/F movement + Z as Ctrl (plus C / Left Ctrl crouch), with colliding action keys shifted
+//   one column right (Q->W, E->R, F->G, R->T, T->Y, G->B) so browser Ctrl+W never closes the tab.
+enum class KeyboardLayout : int {
+    Wasd = 0,
+    Esdf = 1,
+    Count = 2,
+};
+
+inline const char* keyboard_layout_name(KeyboardLayout layout) {
+    return layout == KeyboardLayout::Esdf ? "ESDF (Z = Ctrl)" : "WASD";
+}
+
 // Configurable keyboard (SDL_Scancode int values), mouse wheel/side-button, and controller
 // (SDL_GamepadButton int values) bindings. Header-only & SDL-free for settings + smoke tests.
 struct ControlBindings {
+    KeyboardLayout keyboard_layout = KeyboardLayout::Wasd;
+
     // Keyboard scancodes (USB HID / SDL3 SDL_Scancode values)
-    int move_forward  = 26;  // SDL_SCANCODE_W
-    int move_back     = 22;  // SDL_SCANCODE_S
-    int move_left     = 4;   // SDL_SCANCODE_A
-    int move_right    = 7;   // SDL_SCANCODE_D
+    int move_forward  = 26;  // SDL_SCANCODE_W (ESDF: E = 8)
+    int move_back     = 22;  // SDL_SCANCODE_S (ESDF: D = 7)
+    int move_left     = 4;   // SDL_SCANCODE_A (ESDF: S = 22)
+    int move_right    = 7;   // SDL_SCANCODE_D (ESDF: F = 9)
     int jump          = 44;  // SDL_SCANCODE_SPACE
-    int crouch        = 224; // SDL_SCANCODE_LCTRL
+    int crouch        = 224; // SDL_SCANCODE_LCTRL (ESDF: Z = 29, acts as Ctrl)
     int crouch_alt    = 6;   // SDL_SCANCODE_C
     int sprint        = 225; // SDL_SCANCODE_LSHIFT
-    int grapple       = 20;  // SDL_SCANCODE_Q
-    int grapple_alt   = 9;   // SDL_SCANCODE_F
+    int grapple       = 20;  // SDL_SCANCODE_Q (ESDF: W = 26)
+    int grapple_alt   = 9;   // SDL_SCANCODE_F (ESDF: G = 10)
     int ledge_boost   = 25;  // SDL_SCANCODE_V
-    int quick_reset   = 21;  // SDL_SCANCODE_R
-    int slowmo_toggle = 23;  // SDL_SCANCODE_T
-    int bookmark_save = 10;  // SDL_SCANCODE_G
+    int quick_reset   = 21;  // SDL_SCANCODE_R (ESDF: T = 23)
+    int slowmo_toggle = 23;  // SDL_SCANCODE_T (ESDF: Y = 28)
+    int bookmark_save = 10;  // SDL_SCANCODE_G (ESDF: B = 5)
 
     // Mouse wheel & side button bindings
     WheelAction wheel_up       = WheelAction::ForwardTapStrafe;
@@ -192,6 +208,51 @@ struct ControlBindings {
     // Auto-sprint in Apex movement when moving forward (provides sprint=1 for superglides)
     bool auto_sprint_apex = true;
 
+    bool is_esdf() const { return keyboard_layout == KeyboardLayout::Esdf; }
+
+    // Apply a keyboard layout preset while keeping wheel, side-button, and gamepad choices intact.
+    void apply_keyboard_layout(KeyboardLayout layout) {
+        keyboard_layout = (layout == KeyboardLayout::Esdf) ? KeyboardLayout::Esdf : KeyboardLayout::Wasd;
+        if (keyboard_layout == KeyboardLayout::Esdf) {
+            move_forward  = 8;   // SDL_SCANCODE_E
+            move_back     = 7;   // SDL_SCANCODE_D
+            move_left     = 22;  // SDL_SCANCODE_S
+            move_right    = 9;   // SDL_SCANCODE_F
+            jump          = 44;  // SDL_SCANCODE_SPACE
+            crouch        = 29;  // SDL_SCANCODE_Z (acts as Ctrl)
+            crouch_alt    = 6;   // SDL_SCANCODE_C
+            sprint        = 225; // SDL_SCANCODE_LSHIFT
+            grapple       = 26;  // SDL_SCANCODE_W
+            grapple_alt   = 10;  // SDL_SCANCODE_G
+            ledge_boost   = 25;  // SDL_SCANCODE_V
+            quick_reset   = 23;  // SDL_SCANCODE_T
+            slowmo_toggle = 28;  // SDL_SCANCODE_Y
+            bookmark_save = 5;   // SDL_SCANCODE_B
+        } else {
+            move_forward  = 26;  // SDL_SCANCODE_W
+            move_back     = 22;  // SDL_SCANCODE_S
+            move_left     = 4;   // SDL_SCANCODE_A
+            move_right    = 7;   // SDL_SCANCODE_D
+            jump          = 44;  // SDL_SCANCODE_SPACE
+            crouch        = 224; // SDL_SCANCODE_LCTRL
+            crouch_alt    = 6;   // SDL_SCANCODE_C
+            sprint        = 225; // SDL_SCANCODE_LSHIFT
+            grapple       = 20;  // SDL_SCANCODE_Q
+            grapple_alt   = 9;   // SDL_SCANCODE_F
+            ledge_boost   = 25;  // SDL_SCANCODE_V
+            quick_reset   = 21;  // SDL_SCANCODE_R
+            slowmo_toggle = 23;  // SDL_SCANCODE_T
+            bookmark_save = 10;  // SDL_SCANCODE_G
+        }
+    }
+
+    static ControlBindings for_layout(KeyboardLayout layout) {
+        ControlBindings b{};
+        b.apply_keyboard_layout(layout);
+        return b;
+    }
+
+    void reset_keyboard_defaults() { apply_keyboard_layout(keyboard_layout); }
     void reset_defaults() { *this = ControlBindings{}; }
 };
 
