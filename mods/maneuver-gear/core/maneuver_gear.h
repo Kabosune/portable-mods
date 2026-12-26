@@ -34,7 +34,8 @@ typedef enum mg_preset_id {
     MG_PRESET_GLIDE  = 4, /* The first Flow: light, even and steered by the stick. The later ones come last, so saved numbers keep their meaning */
     MG_PRESET_NIMBLE = 5, /* Short, exact hooks and strong brakes, for tight courses on foot and in the air */
     MG_PRESET_PULSE  = 6, /* Flow with gas that comes in single strong bursts */
-    MG_PRESET_COUNT  = 7
+    MG_PRESET_PENDULUM = 7, /* Flow without free energy: only gas, reel, legs and drops make it fast */
+    MG_PRESET_COUNT  = 8
 } mg_preset_id_t;
 
 typedef enum mg_hook_mode {
@@ -86,6 +87,7 @@ typedef struct mg_params {
 
     float hook_spread;     /* deg: how far apart the two hooks look for their places, as seen from the player. 0 = each looks for itself */
     float burst_wait;      /* s from one burst of gas to the next. A press before that does nothing until the wait is over; at 0.3 or less it still pushes. A push that is held goes on */
+    int   earned_speed;    /* 1 = in the air and on a cable only gas, the reel, jumps and wall kicks add energy. Without them speed and height together never rise, and slowly run down */
 } mg_params_t;
 
 typedef enum mg_setting_kind  { MG_SETTING_FLOAT = 0, MG_SETTING_TOGGLE = 1, MG_SETTING_CHOICE = 2 } mg_setting_kind_t;

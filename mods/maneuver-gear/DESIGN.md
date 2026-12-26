@@ -59,7 +59,7 @@ How far a flight still goes, from a point and a velocity down to some height, is
 - **Before the moment** the judge can only estimate how far off it is, from how fast the value falls. After it, the time is known.
 - **Only a clear change counts.** If the value creeps through zero, the moment to let go makes no difference, and a cue would teach nothing.
 - **Nimble brakes in the air,** so speed ahead is soon gone there and counts for a tenth. Height is what lasts.
-- **Checked by flying.** The tests let go at the moment and 0.25 s to each side in the real movement, and compare how far each flight gets. In the ideal case, with the stick at rest, the moment is within 0.05 s of the best one on average; pushing the stick ahead moves the best a little later.
+- **Checked by flying.** The tests let go at the moment and 0.25 s to each side in the real movement, and compare how far each flight gets. In the ideal case, with the stick at rest and measured in Flow, Pulse, Glide, Heavy and Storm, the moment is within 0.05 s of the best one on average; pushing the stick ahead moves the best a little later.
 
 ## One press, one hook
 
@@ -164,6 +164,25 @@ It raises some settings of the preset while it is on (at least 1.2 times gravity
 Gas once followed the exact view, so the usual slightly lowered camera pushed you down. Now the direction comes from the stick and is tilted by the view outside a small band, which also makes backward and sideways gas rise when you look up.
 
 In Flow gas is nearly free: eight seconds of it, refilled between pulls, so there is little reason not to tap all the time. Pulse asks what gas is like as a decision. A wait alone was not enough: the push of each tap still added up, and weakening it only made tapping duller. So a press during the wait does nothing at all, uses no gas, and the display says when the next one works. A push that began with a burst may be held, which keeps the long climb out of a street.
+
+## Speed that is earned
+
+In most presets a player who never reels still keeps moving, because the gear quietly helps. These add energy without gas or reel:
+
+- **Air push.** The stick pushes slow flight along, free and on a cable. By far the largest.
+- **Diving.** Crouch without a hook makes gravity 1.8 times as strong.
+- **The take-in near the ground.** Cables get a little shorter by themselves, so that you swing over the street and not into it.
+- **Small corrections.** Putting the body back onto its cable, two cables that disagree, lifting it over the floor, and the rounding of each step.
+
+What already gave back no more than it took: catches, flight that bends along walls, hooks that steer momentum, cable bounce. Jumps, wall kicks and legs may add, since those are effort.
+
+`earned_speed` settles it with one rule instead of many exceptions. At the start of each step in the air it adds up speed, height and what stretched cables hold, and takes off what the air costs. If there was no gas, reel, jump or kick in that step, it may not end with more; what is over comes out of the speed. Whatever is added to the movement later has to keep to it too. On top of that:
+
+- **The stick keeps its sideways and backward part** and loses the part along the flight.
+- **The take-in works only above 8 m/s,** where speed can pay for the height.
+- **The air takes a little from slow flight as well.** Flow's resistance grows with speed, so there a small swing would go on for minutes.
+
+Two details of rounding mattered. A taut cable let out a few thousandths of a millimetre per step, and that height kept a small swing going for ever. And where a swing turns, one step drops the player by less than a position can hold, so a strict budget froze the swing up there; at walking pace and below, the speed tells how far it fell.
 
 ## Frame rate
 

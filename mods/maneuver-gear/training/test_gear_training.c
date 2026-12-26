@@ -315,16 +315,16 @@ static int rl_let_go(const swing_t* w, int k, float down, const float dir[2], fl
 }
 
 static void test_release(const fl_world_t* w, int print, const char* only) {
-    static const int order[6] = { MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM };
+    static const int order[7] = { MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_PENDULUM, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM };
     static swing_t a;
     int i, reel, f;
     if (print) printf("| Preset | Reeling | Swings | Further than 0.25 s earlier | than 0.25 s later | Gain | Share of a swing that counts |\n");
-    for (i = 0; i < 6; ++i) for (reel = 0; reel < 2; ++reel) {
+    for (i = 0; i < 7; ++i) for (reel = 0; reel < 2; ++reel) {
         int n = 0, early = 0, late = 0, cued = 0, holes = 0;
         float gain[2] = { 0.0f, 0.0f }, share = 0.0f;
         unsigned seed;
         if (only && strcmp(only, mg_preset_name((mg_preset_id_t)order[i]))) continue;
-        for (seed = 1; seed < (print || order[i] == MG_PRESET_NIMBLE ? 120u : 24u); ++seed) {
+        for (seed = 1; seed < (print || order[i] == MG_PRESET_NIMBLE || order[i] == MG_PRESET_PENDULUM ? 120u : 24u); ++seed) {
             float dir[2], len, down, at[3];
             int k, q, on = 0, turns = 0, was = -9;
             if (!rl_swing(w, (mg_preset_id_t)order[i], seed, reel, 60.0f, &a)) continue;
@@ -405,10 +405,10 @@ static void test_release(const fl_world_t* w, int print, const char* only) {
 }
 
 static void report(const fl_world_t* w, int seeds, int check, const char* only) {
-    static const int order[6] = { MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM };
+    static const int order[7] = { MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_PENDULUM, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM };
     int i, a, k;
     if (!check) printf("| Preset | Hooks | All seven down in 3 min | Time, middle | Down on average | Speed of the hits | Slashes for one hit |\n");
-    for (i = 0; i < 6; ++i) for (a = 0; a < 2; ++a) {
+    for (i = 0; i < 7; ++i) for (a = 0; a < 2; ++a) {
         if (only && strcmp(only, mg_preset_name((mg_preset_id_t)order[i]))) continue;
         float time[32], speed = 0.0f;
         int done = 0, down = 0, slashes = 0, hits = 0;

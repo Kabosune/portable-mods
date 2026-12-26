@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /*
- * test_maneuver_gear.c - Tests for maneuver_gear.c. `--report` prints the flight table of the README.
+ * test_maneuver_gear.c - Tests for maneuver_gear.c. `--report` prints the flight tables of the README, `--earned` only those of Pendulum.
  */
 #include "course_run.h"
 
@@ -2377,6 +2377,184 @@ static void test_bounce(void) {
     }
 }
 
+/* ---- Speed is earned ---- */
+
+typedef struct ebb { float worst; int ticks, given; } ebb_t;
+
+static float either(unsigned* seed) { return 2.0f * noise(seed) - 1.0f; }
+
+static float stored(const mg_params_t* p, const mg_state_t* s) { return 0.5f * (s->vel[0] * s->vel[0] + s->vel[1] * s->vel[1] + s->vel[2] * s->vel[2]) + p->gravity * s->pos[2]; }
+
+/* A player with restless hands and no gas or reel: how much speed and height together ever rise above what they were (m^2/s^2).
+   sliders: 0 none, 1 stick at 3 and hook_steer, 2 full bounce, 3 both, 4 a little bounce */
+static ebb_t restless(const fl_world_t* town, const mg_params_t* p, int sliders, int blocking, unsigned seed, float fps) {
+    ebb_t e = {0.0f, 0, 0};
+    mg_state_t s;
+    mg_input_t in;
+    float t = 0.0f, next = 0.0f, top = 0.0f;
+    int i, k, flew = 0;
+    memset(&in, 0, sizeof(in));
+    mg_state_init(&s);
+    s.pos[0] = PT_START_X;
+    s.pos[1] = PT_START_Y + 8.0f;
+    s.pos[2] = PT_START_Z + 50.0f + 30.0f * either(&seed);
+    s.vel[1] = 15.0f + 15.0f * either(&seed);
+    in.raycast = fl_ray;
+    in.raycast_ctx = (void*)town;
+    in.on_ground = -1;
+    in.cable_blocking = blocking;
+    if (sliders & 1) in.air_control_extra = in.cable_control_extra = in.hook_steer = 2.0f;
+    in.cable_bounce = sliders == 4 ? 0.3f : sliders & 2 ? 1.0f : 0.0f;
+    for (i = 0; i < (int)(15.0f * fps); ++i) {
+        int slack = 1, stood = s.on_ground;
+        float now;
+        t += 1.0f / fps;
+        if (t > next) {
+            next = t + 0.9f + 0.7f * either(&seed);
+            in.wish_forward = either(&seed);
+            in.wish_right = either(&seed);
+            in.cam_yaw_rad += 0.8f * either(&seed);
+            in.cam_pitch_rad = 0.4f + 0.6f * either(&seed);
+            in.hook_held[0] = either(&seed) < 0.2f;
+            in.hook_held[1] = either(&seed) < 0.0f;
+            in.crouch_held = either(&seed) > 0.7f;
+        }
+        memcpy(in.pos, s.pos, sizeof(in.pos));
+        memcpy(in.vel, s.vel, sizeof(in.vel));
+        in.dt_sec = 1.0f / fps;
+        mg_step(p, &in, &s, &s);
+        in.cam_yaw_rad += s.camera_yaw_delta_rad;
+        now = stored(p, &s);
+        for (k = 0; k < 2; ++k) { /* What a stretched cable gives back it has taken before */
+            float d[3];
+            int j;
+            for (j = 0; j < 3; ++j) d[j] = s.hook[k].anchor[j] - s.pos[j] - (j == 2 ? MG_BODY_HEIGHT : 0.0f);
+            if (s.hook[k].phase == MG_HOOK_ATTACHED && len3(d) > s.hook[k].length + 0.001f) slack = 0;
+        }
+        if (stood || s.on_ground || !flew || (s.events & (MG_EVENT_JUMPED | MG_EVENT_WALL_KICK))) {
+            top = now;
+            flew = !s.on_ground;
+            continue;
+        }
+        ++e.ticks;
+        e.given += now > top + 0.05f;
+        e.worst = fmaxf(e.worst, now - top);
+        if (slack || in.cable_bounce <= 0.0f) top = fminf(top, now);
+    }
+    return e;
+}
+
+typedef struct tide { float start, top[6], still, off; int swings; } tide_t; /* top: height of each swing above the lowest point (m), still: s until it hangs still */
+
+static tide_t tide(const mg_params_t* p, float length, float deg, float bounce, float fps) {
+    rig_t* r = rig(MG_PRESET_FLOW, 0.0f, -length * sinf(deg / 57.29578f), 100.0f - MG_BODY_HEIGHT - length * cosf(deg / 57.29578f));
+    const float low = 100.0f - MG_BODY_HEIGHT - length;
+    float rose = 0.0f, t;
+    tide_t e;
+    memset(&e, 0, sizeof(e));
+    r->p = *p;
+    r->in.cable_bounce = bounce;
+    hang(r, 0, 0.0f, 0.0f, 100.0f);
+    e.start = r->s.pos[2] - low;
+    for (t = 0.0f; t < 240.0f; t += 1.0f / fps) {
+        hold(r);
+        tick(r, 1.0f / fps);
+        if (rose > 0.0f && r->s.vel[2] <= 0.0f && r->s.pos[2] - low > 0.05f) {
+            if (e.swings < 6) e.top[e.swings] = r->s.pos[2] - low;
+            ++e.swings;
+        }
+        rose = r->s.vel[2];
+        if (r->s.speed > 0.1f) e.still = t;
+    }
+    e.off = hypotf(r->s.pos[0], r->s.pos[1]);
+    return e;
+}
+
+/* Average speed through the town, over the three frame rates */
+static float town_speed(const fl_world_t* town, const mg_params_t* p, fl_style_t style) {
+    return (fl_fly(town, p, style, 40.0f, 30.0f).average + fl_fly(town, p, style, 40.0f, 60.0f).average + fl_fly(town, p, style, 40.0f, 144.0f).average) / 3.0f;
+}
+
+static void test_earned(void) {
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    static fl_world_t town;
+    const mg_setting_t* all;
+    mg_params_t flow, p;
+    int i, n, sliders, blocking, differ = 0, preset;
+    town.count = pt_build(town.box);
+    all = mg_settings(&n);
+    mg_params_defaults(MG_PRESET_FLOW, &flow);
+    mg_params_defaults(MG_PRESET_PENDULUM, &p);
+    for (i = 0; i < n; ++i) differ += mg_setting_get(&flow, &all[i]) != mg_setting_get(&p, &all[i]);
+    CHECK(differ == 2 && p.earned_speed && p.air_resistance < flow.air_resistance, "Pendulum is Flow with other air (%d settings differ)", differ);
+    for (preset = 0; preset < MG_PRESET_PENDULUM; ++preset) {
+        mg_params_t other;
+        mg_params_defaults((mg_preset_id_t)preset, &other);
+        CHECK(!other.earned_speed, "%s flies as it did", mg_preset_name((mg_preset_id_t)preset));
+    }
+    for (sliders = 0; sliders < 5; ++sliders) for (blocking = 0; blocking < 2; ++blocking) for (i = 0; i < 3; ++i) {
+        ebb_t sum = {0.0f, 0, 0};
+        unsigned seed;
+        for (seed = 1; seed <= 4; ++seed) {
+            const ebb_t e = restless(&town, &p, sliders, blocking, seed * 7919u, rates[i]);
+            sum.worst = fmaxf(sum.worst, e.worst);
+            sum.ticks += e.ticks;
+            sum.given += e.given;
+        }
+        CHECK(sum.ticks > (int)(15.0f * rates[i]) && !sum.given, "sliders %d, blocking %d, %.0f fps: %.3f more than there was, in %d of %d steps", sliders, blocking, rates[i], sum.worst, sum.given, sum.ticks);
+    }
+    CHECK(restless(&town, &flow, 0, 0, 7919u, 60.0f).given > 20, "the same hands do find speed for nothing in Flow");
+    for (i = 0; i < 3; ++i) for (sliders = 0; sliders < 3; ++sliders) {
+        const float bounce = sliders == 0 ? 0.0f : sliders == 1 ? 0.3f : 1.0f;
+        const tide_t e = tide(&p, 30.0f, 80.0f, bounce, rates[i]);
+        CHECK(e.still < 200.0f && e.off < 0.5f, "bounce %.1f, %.0f fps: hangs still after %.0f s, %.2f m from under the hook", bounce, rates[i], e.still, e.off);
+        if (!sliders) for (n = 1; n < 6; ++n) CHECK(e.top[n] < 0.9f * e.top[n - 1] && e.top[n] > 0.8f * e.top[n - 1], "swing %d: %.1f m after %.1f m", n, e.top[n], e.top[n - 1]);
+    }
+    for (i = 0; i < 3; ++i) { /* The stick turns and brakes, and does not push */
+        rig_t* r = rig(MG_PRESET_PENDULUM, 0, 0, 5000);
+        float turned, slow;
+        r->s.vel[1] = 20.0f;
+        r->in.wish_right = 1.0f;
+        run(r, 1.0f, rates[i]);
+        turned = -heading(r);
+        CHECK(turned > 20.0f && hypotf(r->s.vel[0], r->s.vel[1]) <= 20.0f, "turns %.0f degrees in a second", turned);
+        r = rig(MG_PRESET_PENDULUM, 0, 0, 5000);
+        r->s.vel[1] = 20.0f;
+        r->in.wish_forward = -1.0f;
+        run(r, 1.0f, rates[i]);
+        slow = r->s.vel[1];
+        CHECK(slow < 17.0f, "pulled back it brakes, %.1f m/s left", slow);
+        r = rig(MG_PRESET_PENDULUM, 0, 0, 5000); /* Gas is worth what it is in Flow */
+        r->in.wish_forward = 1.0f;
+        r->in.gas_held = r->in.gas_pressed = 1;
+        run(r, 1.0f, rates[i]);
+        CHECK(r->s.vel[1] > 25.0f, "gas gives %.1f m/s in a second", r->s.vel[1]);
+    }
+    {
+        const float none = town_speed(&town, &p, FL_SWING), good = town_speed(&town, &p, FL_GOOD), before = town_speed(&town, &flow, FL_GOOD);
+        CHECK(good > none + 10.0f && good > 0.85f * before, "in the town: %.0f m/s without gas and reel, %.0f with them, Flow %.0f", none, good, before);
+    }
+}
+
+static void report_earned(void) {
+    static const float lengths[3] = {15.0f, 30.0f, 60.0f};
+    static const char* const names[6] = {"Hooks only, no gas or reel", "One side after the other, reel", "Rides every pull in, reel", "Plays well, reel and gas", "Automatic hooks", "Automatic hooks and gas"};
+    static const fl_style_t styles[6] = {FL_SWING, FL_ALTERNATE, FL_HAUL, FL_GOOD, FL_AUTO, FL_AUTO_GAS};
+    static fl_world_t town;
+    mg_params_t flow, p;
+    int i, k;
+    town.count = pt_build(town.box);
+    mg_params_defaults(MG_PRESET_FLOW, &flow);
+    mg_params_defaults(MG_PRESET_PENDULUM, &p);
+    printf("| Cable | Starts at | The next swings reach | Swings | Hangs still after |\n| ---: | ---: | :--- | ---: | ---: |\n");
+    for (i = 0; i < 3; ++i) for (k = 0; k < 2; ++k) {
+        const tide_t e = tide(&p, lengths[i], k ? 80.0f : 40.0f, 0.0f, 60.0f);
+        printf("| %.0f m | %.1f m | %.1f, %.1f, %.1f, %.1f, %.1f m | %d | %.0f s |\n", lengths[i], e.start, e.top[0], e.top[1], e.top[2], e.top[3], e.top[4], e.swings, e.still);
+    }
+    printf("\n| Through the town | Pendulum | Flow |\n| :--- | ---: | ---: |\n");
+    for (i = 0; i < 6; ++i) printf("| %s | %.0f m/s | %.0f m/s |\n", names[i], town_speed(&town, &p, styles[i]), town_speed(&town, &flow, styles[i]));
+}
+
 /* ---- The obstacle course ---- */
 
 typedef struct course_sum { int done, runs, falls, inside, hooks; float time, off, slid, corner, still, split[PC_SPOTS], fell[PC_SPOTS]; } course_sum_t;
@@ -2830,6 +3008,11 @@ int main(int argc, char** argv) {
     if (argc > 1 && strcmp(argv[1], "--report") == 0) {
         report();
         report_course();
+        report_earned();
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "--earned") == 0) {
+        report_earned();
         return 0;
     }
     test_settings();
@@ -2866,6 +3049,7 @@ int main(int argc, char** argv) {
     test_spread_flights();
     test_bounce();
     test_stay();
+    test_earned();
     test_course();
     test_lava();
     printf("maneuver_gear: %d passed, %d failed\n", g_pass, g_fail);

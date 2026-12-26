@@ -4614,7 +4614,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SameLine();
             draw_help_marker("How springy the cables are. They stretch when they take your weight and lift you back: 0.5 is easy to feel, 1 is like a bungee. It gives back what it took and adds nothing. Works with every preset. 0 is off.");
             if (ImGui::BeginCombo("Preset##gear", mg_preset_name(gear.preset))) {
-                for (const mg_preset_id_t id : {MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM, MG_PRESET_CUSTOM}) {
+                for (const mg_preset_id_t id : {MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_PENDULUM, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM, MG_PRESET_CUSTOM}) {
                     if (ImGui::Selectable(mg_preset_name(id), gear.preset == id)) gear.set_preset(id);
                 }
                 ImGui::EndCombo();
