@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "gear_hints.h"
 #include "touch_controls.h"
 
 namespace sb {
@@ -283,6 +284,7 @@ public:
 
     // Rendering helpers
     int   build_draw_list(tc_draw_list_t* out) const; // Filtered by UI / overlay gate (full list in Edit Mode)
+    std::vector<HudBox> control_boxes() const;      // Pixel boxes of every button and stick on the screen
     float top_pills_bottom_y() const;               // Bottom pixel edge of top utility pills
     float top_pills_left_x() const;                 // Leftmost pixel edge of centered top utility bar
     float top_pills_right_x() const;                // Rightmost pixel edge of centered top utility bar

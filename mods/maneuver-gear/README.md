@@ -9,6 +9,7 @@ Two hooks on cables, one from each hip, a winch and a bottle of gas. Fly between
 - **Release tricks:** letting go shows a trick that fits the place in the arc.
 - **Easy wall kick:** jump close to a wall and you kick off it, without having to touch it.
 - **Towing:** hook a moving vehicle and skid along behind it.
+- **Flow score:** chain different moves at speed for a combo that fades when you slow down.
 - **Cinematic camera:** it falls back with speed, leans into turns and widens the view.
 - **Clear aim:** a mark per side shows where that hook would land.
 - **Pure C11:** no engine or OS code. You supply raycasts, input, delta time and player state; you get movement and events back.
@@ -85,6 +86,32 @@ Press jump close to a wall and you kick away from it and up, with your speed alo
 
 The flight still bends along walls by itself. How hard you kick is **Wall kick** among the flight settings.
 
+## Flow score
+
+Chain moves and the combo grows, up to x10; every move brings its points times the combo. A small display names the last one and shows the combo, the points and the time left. Your best run is saved.
+
+- **What counts:** hooks that hold a moment, letting go in the air, tap boosts, rush jumps, wall kicks, edge launches, tows, and slashes that hit a plate.
+- **Mix them.** Each repeat halves what a move is worth, in points, in combo and in time. It recovers while you do others. The faster you fly, the more points.
+- **It fades, it does not fail.** The bar holds 6 seconds and runs out up to 2.5 times as fast when you are slow or stand. Then the combo falls step by step. One fresh move stops that and brings time back; the points of the run are never taken away.
+- **It only watches.** It never changes the flight.
+- **Where:** in the town, and with the training machines, which have a best of their own. Not on the course, where the clock is the score, and not in Classic.
+- **Bests are kept apart** for each preset, and for runs in which automatic hooks were on at any time. Changing the flight settings begins a new run.
+- **On by default,** because it shows nothing until you chain something. Turn it off with **Show the flow score** at the top of the moves in the **Maneuver Gear** tab.
+
+What scripted players score in the town, the middle best run of five flights of two minutes:
+
+| Style | Flow | Glide | Heavy | Nimble | Pendulum | Pulse | Storm |
+|---|---|---|---|---|---|---|---|
+| Stands | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Tap boosts only | 275 | 280 | 554 | 548 | 445 | 484 | 246 |
+| Rush jumps only | 188 | 219 | 197 | 206 | 190 | 183 | 60 |
+| Wall kicks only | 777 | 950 | 600 | 582 | 838 | 874 | 612 |
+| Holds both hooks | 660 | 691 | 522 | 1066 | 569 | 660 | 722 |
+| Hooks and lets go | 1693 | 1144 | 1054 | 2401 | 964 | 1769 | 843 |
+| Automatic hooks, only steers | 693 | 570 | 462 | 446 | 616 | 693 | 560 |
+| Automatic hooks, with kicks and jumps | 3487 | 3186 | 2561 | 503 | 2920 | 3487 | 3702 |
+| **Mixes everything** | **11606** | **7113** | **10803** | **18598** | **12062** | **15016** | **8745** |
+
 ## Release tricks
 
 Let go of your last cable and the character does a trick: a dive forward early in the arc, a roll or a long leap at the bottom, a flip on the way up, and the big somersaults at the end or over an edge. With little time in the air it is a quick one.
@@ -130,6 +157,7 @@ On by default. It only watches the flight and never changes it. A catch or relea
 | Easy wall kick | on / off | on |
 | Kick distance | 0–4 m | 1.5 |
 | Machine aim | on / off | on |
+| Show the flow score | on / off | on |
 | Hook vehicles | on / off | on |
 | Tow length | 5–20 m | 7.5 |
 | Cinematic camera | on / off | on |
@@ -226,6 +254,7 @@ The scripted player of the standing dummies, which never hooks a machine, 12 rou
 | `core/test_gear_moves.c`, `core/test_maneuver_gear.c` | Tests of each |
 | `core/practice_town.h`, `core/practice_traffic.h`, `core/practice_course.h`, `training/` | The practice places and their rules |
 | `core/flight.h`, `core/course_run.h` | Scripted players for the tests |
+| `score/gear_flow.h/.c` | Optional flow score. `score/test_gear_flow.c` tests it, and prints the table above with `--table` and a preset |
 | `anim/gear_anim.h/.c` | Optional character animation, using the clips of [`swing-poses`](../swing-poses/README.md) |
 | `anim/gear_tricks.h/.c` | Which trick to show for a release |
 | [`PORTING.md`](PORTING.md) | Putting it in a game |

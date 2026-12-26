@@ -1152,6 +1152,50 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
     return t;
 }
 
+// The flow score: the combo and the points, the time left, and the last move. Nothing at all between runs.
+static void draw_gear_flow(const GearMode& gear, ImDrawList* dl, const HudBox& box, float lh) {
+    const gf_state_t& f = gear.flow;
+    const bool ended = f.combo <= 0.0f;
+    if (box.x1 <= box.x0 || (ended && gear.flow_end_age >= 3.0f)) return;
+    const auto alpha = [](float a) { return static_cast<int>(255.0f * std::clamp(a, 0.0f, 1.0f)); };
+    const float show = ended ? (3.0f - gear.flow_end_age) / 0.5f : 1.0f, cx = 0.5f * (box.x0 + box.x1);
+    dl->AddRectFilled(ImVec2(box.x0, box.y0), ImVec2(box.x1, box.y1), IM_COL32(14, 18, 24, alpha(0.36f * std::min(1.0f, show))), 5.0f);
+    auto text = [&](const char* t, float x, float y, ImU32 col, int a) {
+        dl->AddText(ImVec2(x + 1.0f, y + 1.0f), IM_COL32(0, 0, 0, a * 3 / 4), t);
+        dl->AddText(ImVec2(x, y), (col & ~IM_COL32_A_MASK) | (static_cast<ImU32>(a) << IM_COL32_A_SHIFT), t);
+    };
+    auto middle = [&](const char* t, float y, ImU32 col, int a) { text(t, cx - 0.5f * ImGui::CalcTextSize(t).x, y, col, a); };
+    const ImU32 white = IM_COL32(236, 242, 250, 255), gold = IM_COL32(255, 226, 120, 255), mint = IM_COL32(150, 255, 214, 255), amber = IM_COL32(255, 178, 80, 255), red = IM_COL32(255, 116, 96, 255);
+    const bool  small = box.y1 - box.y0 < 2.0f * lh; // One line: the last move takes turns with the points
+    const float y1 = box.y0 + 3.0f, bar = y1 + lh + 2.0f, y2 = bar + 6.0f;
+    char buf[64];
+    if (ended) {
+        std::snprintf(buf, sizeof(buf), "Flow  %d", f.last_score);
+        middle(buf, y1, white, alpha(show));
+        if (small) return;
+        const int best = gear.flow_record();
+        std::snprintf(buf, sizeof(buf), f.last_score >= best ? "Your best" : "Best  %d", best);
+        middle(buf, y2, f.last_score >= best ? gold : white, alpha(0.8f * show));
+        return;
+    }
+    const bool out = f.left <= 0.0f, slow = f.drain > 1.3f;
+    std::snprintf(buf, sizeof(buf), "x%d", gf_combo(&f));
+    text(buf, box.x0 + 7.0f, y1, out ? red : gear.flow_level_age < 0.4f ? IM_COL32_WHITE : mint, 255);
+    if (small && f.age < 1.0f) std::snprintf(buf, sizeof(buf), "%s", gf_move_name(f.move));
+    else std::snprintf(buf, sizeof(buf), "%d", f.score);
+    text(buf, box.x1 - 7.0f - ImGui::CalcTextSize(buf).x, y1, gear.flow_record() == f.score ? gold : white, 255);
+    const float x0 = box.x0 + 7.0f, x1 = box.x1 - 7.0f, share = std::clamp(f.left / GF_TIME, 0.0f, 1.0f);
+    dl->AddRectFilled(ImVec2(x0, bar), ImVec2(x1, bar + 3.0f), out ? IM_COL32(150, 50, 42, 220) : IM_COL32(60, 68, 80, 200), 1.5f);
+    if (share > 0.01f) dl->AddRectFilled(ImVec2(x0, bar), ImVec2(x0 + (x1 - x0) * share, bar + 3.0f), slow ? amber : mint, 1.5f);
+    if (small) return;
+    if (gear.flow_best_age < 1.8f) {
+        middle("New best", y2, gold, alpha((1.8f - gear.flow_best_age) / 0.4f));
+    } else if (f.age < 1.6f) { // A worn move is dim
+        std::snprintf(buf, sizeof(buf), "%s  +%d", gf_move_name(f.move), f.points);
+        middle(buf, y2, white, alpha(std::min(1.0f, (1.6f - f.age) / 0.4f) * (f.fresh < 0.35f ? 0.55f : 1.0f)));
+    }
+}
+
 // Maneuver Gear HUD: what each hook does, gas, speed.
 static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int win_h) {
     const GearMode& gear = app.gear;
@@ -1166,6 +1210,8 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         dl->AddText(ImVec2(x, y), col, text);
     };
     float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.0f : 14.0f;
+    const float top = y;
+    float plates = y;
     std::snprintf(buf, sizeof(buf), "%s  %s", gear.classic ? "MANEUVER GEAR CLASSIC" : "MANEUVER GEAR", mg_preset_name(gear.preset));
     if (!gear.auto_hooks) {
         centered(buf, y, IM_COL32(255, 214, 137, 255));
@@ -1205,6 +1251,7 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
             dl->AddCircle(c, 6.0f * s, health > 0.0f ? IM_COL32(255, 150, 195, 255) : IM_COL32(120, 126, 134, 200), 0, 1.4f * s);
         }
         y += 4.0f;
+        plates = y;
         const int near_one = dum.nearest(gear.feet);
         if (near_one >= 0) {
             const sb::Vec3 to = dum.weak_spot(near_one) - gear.feet;
@@ -1220,6 +1267,26 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
             centered(buf, y + 10.0f * s, mood == GC_ROLL ? IM_COL32(255, 150, 195, 255) : mood <= GC_GUARD ? IM_COL32(255, 214, 70, 255) : IM_COL32(130, 255, 160, 255));
             y += 10.0f * s;
         }
+    }
+    if (gear.flow_shown()) { // Measured with the longest texts, so that it does not jump about
+        const auto   wide = [](const char* t) { return ImGui::CalcTextSize(t).x; };
+        const float  half = 0.5f * wide(dum.on ? "Carts  6 of 6 left   999.9 s   best with machine aim 999.9 s" : "MANEUVER GEAR  Pendulum   AUTO HOOKS ON  "), end = (dum.on ? plates + 10.0f * s : y) + lh, thin = 0.5f * wide("999 m  turning to you") + 6.0f;
+        const float  low = app.touch_controls_enabled ? app.touch.ctx().settings.safe_bottom * static_cast<float>(win_h) : 0.0f;
+        const HudBox lines{cx - half, top, cx + half, dum.on ? top + 2.0f * lh + 4.0f : end}, narrow = dum.on ? HudBox{cx - thin, lines.y1, cx + thin, end} : HudBox{};
+        const auto&  safe = app.touch.ctx().settings;
+        const float  edge = 8.0f + (app.touch_controls_enabled ? std::max(safe.safe_left, safe.safe_right) * static_cast<float>(win_w) : 0.0f);
+        bool below = false;
+        const auto   buttons = app.touch_controls_enabled ? app.touch.control_boxes() : std::vector<HudBox>{};
+        HudBox spot;
+        const float full = 2.0f * lh + 14.0f, small = lh + 9.0f;
+        bool on_notes = false;
+        for (int i = 0; i < 3 && spot.x1 <= spot.x0; ++i) { // On a very small screen one line has to do, or one that makes room for the notes
+            on_notes = i == 2;
+            spot = flow_spot(static_cast<float>(win_w), static_cast<float>(win_h), wide("Edge launch  +9999") + 14.0f, i ? small : full, s, lh, lines, narrow,
+                                                       static_cast<float>(win_h) - low - 44.0f - 2.0f * lh, edge, buttons, &below, on_notes);
+        }
+        if (!on_notes || gear.note_timer <= 0.0f) draw_gear_flow(gear, dl, spot, lh);
+        if (below) y = spot.y1 - lh; // The help goes on under it
     }
     // Help lines wrap to the window
     std::vector<std::pair<std::string, ImU32>> help;
@@ -4774,6 +4841,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (!classic) {
                 ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid. Let go in front of a wall to fly over its top. Press jump close to a wall to kick off it; with a hook out tap it, because holding it reels. Hook a vehicle to be towed behind it.",
                                    gear.touch_easy ? " (on a touch screen: tap it twice)" : "");
+                ImGui::SeparatorText("Flow score##flow");
+                ImGui::Checkbox("Show the flow score##flow", &gear.flow_on);
+                ImGui::SameLine();
+                draw_help_marker("Points for flying well, in the town and with the training machines, not on the course. Hooks, releases, tap boosts, rush jumps, wall kicks, edge launches, tows and slashes build a combo. A move you repeat is soon worth little, and faster is worth more. The bar is the time left; it runs out faster when you are slow, and then the combo falls step by step until a fresh move saves it. It never changes the flight.");
+                for (int rounds = 0; rounds < 2; ++rounds)
+                    ImGui::TextDisabled("%s, %s: best %d, with automatic hooks %d", mg_preset_name(gear.preset), rounds ? "training machines" : "free flight", gear.flow_best[rounds][0][gear.preset], gear.flow_best[rounds][1][gear.preset]);
                 ImGui::SeparatorText("Tap boost##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_TAP);
                 ImGui::SeparatorText("Rush##moves");

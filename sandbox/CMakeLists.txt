@@ -197,6 +197,7 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/maneuver-gear/core/gear_moves.c"
   "${MODS_DIR}/maneuver-gear/anim/gear_anim.c"
   "${MODS_DIR}/maneuver-gear/anim/gear_tricks.c"
+  "${MODS_DIR}/maneuver-gear/score/gear_flow.c"
   "${MODS_DIR}/maneuver-gear/training/gear_strike.c"
   "${MODS_DIR}/maneuver-gear/training/gear_cart.c"
   "${MODS_DIR}/maneuver-gear/training/gear_release.c"
@@ -219,6 +220,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/rope-swing/anim"
   "${MODS_DIR}/maneuver-gear/core"
   "${MODS_DIR}/maneuver-gear/anim"
+  "${MODS_DIR}/maneuver-gear/score"
   "${MODS_DIR}/maneuver-gear/training"
 )
 if(NOT MSVC)

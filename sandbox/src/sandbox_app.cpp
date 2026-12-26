@@ -886,7 +886,12 @@ void SandboxApp::toggle_gear_mode(bool classic) {
         touch.clear_ads_toggle();
     } else {
         // Back to FPS exactly where the player left it
+        gear.end_flow();
         gear.active = false;
+        if (gear.flow_save) {
+            gear.flow_save = false;
+            flush_settings_autosave();
+        }
         physics.teleport_player(gear.return_feet);
         cam_yaw_rad   = gear.return_yaw;
         cam_pitch_rad = gear.return_pitch;
@@ -3826,6 +3831,10 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         // An open menu pauses the flight, unless a controller is live-testing settings
         if (gear.autopilot || !modal_ui_open || (routing.allow_gamepad && input.has_gamepad())) {
             gear.step(physics, gin, dt, cam_yaw_rad, cam_pitch_rad);
+        }
+        if (gear.flow_save) { // The run is over, so nobody notices the moment it takes
+            gear.flow_save = false;
+            flush_settings_autosave();
         }
         player_char = physics.query_character_state();
         edge_latch.clear();

@@ -1506,6 +1506,12 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
         return field == 170 ? static_cast<float>(i) : field == 171 ? static_cast<float>(c.mood) : c.yaw;
     }
     case 173: case 174: return static_cast<float>(st.app.gear.rush.vehicle[field - 173]);
+    case 175: return st.app.gear.flow_shown() ? 1.0f : 0.0f;
+    case 176: return static_cast<float>(st.app.gear.flow.score);
+    case 177: return st.app.gear.flow.combo;
+    case 178: return st.app.gear.flow.left;
+    case 179: return st.app.gear.flow.age < 99.0f ? static_cast<float>(st.app.gear.flow.move) : -1.0f;
+    case 180: return static_cast<float>(st.app.gear.flow_record());
     default: return 0.0f;
     }
 }

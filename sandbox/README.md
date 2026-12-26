@@ -220,6 +220,8 @@ The bands and coloured rings on a cable are fixed to it. They run into the gear 
 
 Let the last cable go at the best moment of a swing and two soft notes and a small flash tell you so. **Cue for a well-timed release** in the same tab turns it off.
 
+**Flow score:** in the town and with the training machines, chaining different moves at speed builds a combo with points. It fades when you slow down. Your best runs are saved for each preset, apart for automatic hooks. Turn it off with **Show the flow score** in the **Maneuver Gear** tab.
+
 **Maneuver Gear Classic**, the original without these moves, is [archived](../mods/maneuver-gear-classic/README.md) and starts only with `--mode gear-classic` or `?mode=gear-classic`. It has its own settings and best times; settings saved before the split are its own, and **Copy my Classic settings** in the tab brings them over.
 
 `--gear-bot flow` flies by itself. Check both with `ctest -R gear` in the build directory.

@@ -5,6 +5,7 @@
 // and Rope Swing are not stepped.
 
 #include "gear_dummies.h"
+#include "gear_flow.h"
 #include "gear_fx.h"
 #include "gear_release.h"
 #include "gear_setup.h"
@@ -87,6 +88,14 @@ public:
     GearTraffic    traffic;                // Vehicles in the town, to be hooked
     GearDummies    dummies;                // Training dummies in the town
 
+    bool           flow_on = true;         // The flow score, in the town. It only watches
+    gf_state_t     flow = [] { gf_state_t f{}; gf_reset(&f); return f; }();
+    int            flow_best[2][2][MG_PRESET_COUNT] = {}; // As in GearSetup
+    bool           flow_auto    = false;   // Automatic hooks were on at some time in this run
+    uint32_t       flow_events  = 0;       // gf_event_t bits of the last frame
+    float          flow_level_age = 9.0f, flow_best_age = 9.0f, flow_end_age = 9.0f; // s since a milestone, a new best and the end of a run
+    bool           flow_save    = false;   // A run with a new best is over: time to write it down. The host clears it
+
     ga_style_t     style        = GA_STYLE_FULL; // mods/maneuver-gear/anim; Off: a simple figure
     ga_state_t     anim{};
     GearFx         fx;
@@ -119,9 +128,13 @@ public:
     GearSetup setup(bool of_classic) const; // The settings of either, whichever is in use
     void      use_setup(bool of_classic, const GearSetup& s);
     void      copy_from_classic();          // Its settings, not its records
+    bool flow_shown() const { return active && !classic && flow_on && !course; } // On the course the clock is the score
+    int& flow_record() { return flow_best[dummies.on][flow_auto || auto_hooks][preset]; }
+    int  flow_record() const { return flow_best[dummies.on][flow_auto || auto_hooks][preset]; }
     bool kick_ready() const { return active && !classic && rush.kick_ready; } // Jump would kick off a wall now
     bool cinematic() const { return !classic && moves.camera_on && !first_person; }
     void toggle_auto();
+    void end_flow(); // The flow run, and begin anew
     void enter(PhysicsWorld& phys);
     void respawn(PhysicsWorld& phys); // To the start of the town or the course, and a new run
     void train(PhysicsWorld& phys, bool start, bool carts = false); // The training dummies, or the moving carts: begins or ends them, from the start roof
@@ -142,6 +155,10 @@ private:
     bool  on_machine_ = false;  // The marks are on a training machine
     bool  in_lava_    = false;  // On the course: the feet touched it in this frame
 
+    int         flow_preset_ = -1;  // What this run is flown with
+    mg_params_t flow_params_{};
+    bool        flow_new_ = false;  // A best that is not written down yet
+    void step_flow(int hits, float dt);
     void put_at(PhysicsWorld& phys, Vec3 where);
     void step_course(PhysicsWorld& phys, float dt, float& cam_yaw_rad);
     void bot(GearFrameInput& in, float dt, float& cam_yaw_rad, float& cam_pitch_rad);

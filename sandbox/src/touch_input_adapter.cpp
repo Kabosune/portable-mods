@@ -1136,6 +1136,17 @@ int TouchInputAdapter::build_draw_list(tc_draw_list_t* out) const {
     return out->count;
 }
 
+std::vector<HudBox> TouchInputAdapter::control_boxes() const {
+    tc_draw_list_t all{};
+    tc_build_draw_list(&ctx_, &all);
+    std::vector<HudBox> out;
+    for (int i = 0; i < all.count; ++i) {
+        const tc_draw_item_t& it = all.items[i];
+        if (it.kind == TC_DRAW_BUTTON || it.kind == TC_DRAW_STICK_BASE) out.push_back({it.px - it.prx, it.py - it.pry, it.px + it.prx, it.py + it.pry});
+    }
+    return out;
+}
+
 float TouchInputAdapter::top_pills_bottom_y() const {
     tc_draw_list_t all{};
     tc_build_draw_list(&ctx_, &all);

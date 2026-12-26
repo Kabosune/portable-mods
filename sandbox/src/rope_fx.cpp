@@ -77,6 +77,7 @@ void RopeSound::play(Kind kind, float strength) {
     case Kind::Topple:  set(0.55f, 0.10f + 0.42f * s, 0.8f, 800, 130, 0.9f, 78, 36); break;
     case Kind::Notice:  set(0.34f, 0.06f + 0.16f * s, 0.12f, 2600, 2600, 1.0f, 520, 930); break; // A cart has seen the player: up,
     case Kind::Ease:    set(0.36f, 0.04f + 0.10f * s, 0.05f, 900, 500, 1.0f, 560, 350); break;     // and gives up: down
+    case Kind::Flow:    set(0.30f, 0.09f, 0.0f, 1000, 1000, 1.0f, 440 + 440 * s, 440 + 440 * s); break; // A soft note, higher with the combo
     case Kind::Timed: // One note, a fifth higher at full strength: played as a pair, always in tune
         set(0.34f, 0.13f, 0.0f, 1000, 1000, 1.0f, 0, 0);
         v.hz0 = v.hz1 = s < 0.5f ? 784.0f : 1175.0f;

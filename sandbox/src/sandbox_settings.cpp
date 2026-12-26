@@ -1,4 +1,6 @@
 #include "sandbox_settings.h"
+
+#include "gear_flow.h"
 #include "range_discs.h"
 
 #include <algorithm>
@@ -26,6 +28,7 @@ static constexpr GearFlag kGearFlags[] = {
     {"maneuver_markers", &GearSetup::show_markers}, {"maneuver_touch_easy", &GearSetup::touch_easy}, {"maneuver_auto", &GearSetup::auto_hooks},
     {"maneuver_cables_pass", &GearSetup::cables_pass}, {"maneuver_hooks_let_go", &GearSetup::hooks_let_go}, {"maneuver_release_cue", &GearSetup::release_cue},
     {"maneuver_fx_smoke", &GearSetup::smoke}, {"maneuver_fx_marks", &GearSetup::cable_marks}, {"maneuver_hit_pause", &GearSetup::hit_pause},
+    {"maneuver_flow", &GearSetup::flow},
 };
 static constexpr GearValue kGearValues[] = {
     {"maneuver_auto_look", &GearSetup::auto_look, 1.0f}, {"maneuver_hook_steer", &GearSetup::hook_steer, 1.0f}, {"maneuver_fall_brake", &GearSetup::fall_brake, 1.0f},
@@ -220,6 +223,10 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
             for (int carts = 0; carts < 2; ++carts) {
                 const float a = s.maneuver.aimed_best[carts][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
                 if (a > 0.0f) oss << (carts ? "maneuver_carts_aimed_" : "maneuver_dummies_aimed_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << a << "\n";
+            }
+            for (int rounds = 0; rounds < 2; ++rounds) {
+                const int f = s.maneuver.flow_best[rounds][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
+                if (f > 0) oss << (rounds ? "maneuver_flow_rounds_" : "maneuver_flow_town_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << f << "\n";
             }
             const float c = s.maneuver.carts_best[i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
             if (c > 0.0f) oss << (i < MG_PRESET_COUNT ? "maneuver_carts_best_" : "maneuver_carts_best_auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << c << "\n";
@@ -637,6 +644,16 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
                 if (key.substr(at) != std::string(i < MG_PRESET_COUNT ? "hand_" : "auto_") + mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT))) continue;
                 float& best = s.maneuver.aimed_best[carts][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
                 best = parse_float(val, best, 0.0f, 36000.0f);
+                parsed_keys++;
+            }
+        }
+        else if (key.rfind("maneuver_flow_town_", 0) == 0 || key.rfind("maneuver_flow_rounds_", 0) == 0) {
+            const bool   rounds = key[14] == 'r';
+            const size_t at = rounds ? 21 : 19;
+            for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) {
+                if (key.substr(at) != std::string(i < MG_PRESET_COUNT ? "hand_" : "auto_") + mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT))) continue;
+                int& best = s.maneuver.flow_best[rounds][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
+                best = parse_int(val, best, 0, GF_SCORE_MAX);
                 parsed_keys++;
             }
         }

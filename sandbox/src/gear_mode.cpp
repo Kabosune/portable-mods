@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace sb {
 
@@ -117,6 +118,8 @@ GearSetup GearMode::setup(bool of_classic) const {
     std::copy(&dummies.best[0][0], &dummies.best[0][0] + 2 * MG_PRESET_COUNT, &s.dummies_best[0][0]);
     std::copy(&dummies.best_carts[0][0], &dummies.best_carts[0][0] + 2 * MG_PRESET_COUNT, &s.carts_best[0][0]);
     std::copy(&dummies.best_aimed[0][0][0], &dummies.best_aimed[0][0][0] + 4 * MG_PRESET_COUNT, &s.aimed_best[0][0][0]);
+    s.flow = flow_on;
+    std::copy(&flow_best[0][0][0], &flow_best[0][0][0] + 4 * MG_PRESET_COUNT, &s.flow_best[0][0][0]);
     return s;
 }
 
@@ -151,6 +154,8 @@ void GearMode::use_setup(bool of_classic, const GearSetup& s) {
     std::copy(&s.dummies_best[0][0], &s.dummies_best[0][0] + 2 * MG_PRESET_COUNT, &dummies.best[0][0]);
     std::copy(&s.carts_best[0][0], &s.carts_best[0][0] + 2 * MG_PRESET_COUNT, &dummies.best_carts[0][0]);
     std::copy(&s.aimed_best[0][0][0], &s.aimed_best[0][0][0] + 4 * MG_PRESET_COUNT, &dummies.best_aimed[0][0][0]);
+    flow_on = s.flow;
+    std::copy(&s.flow_best[0][0][0], &s.flow_best[0][0][0] + 4 * MG_PRESET_COUNT, &flow_best[0][0][0]);
 }
 
 void GearMode::set_classic(bool on) {
@@ -170,6 +175,8 @@ void GearMode::copy_from_classic() {
     std::copy(&own.dummies_best[0][0], &own.dummies_best[0][0] + 2 * MG_PRESET_COUNT, &s.dummies_best[0][0]);
     std::copy(&own.carts_best[0][0], &own.carts_best[0][0] + 2 * MG_PRESET_COUNT, &s.carts_best[0][0]);
     std::copy(&own.aimed_best[0][0][0], &own.aimed_best[0][0][0] + 4 * MG_PRESET_COUNT, &s.aimed_best[0][0][0]);
+    s.flow = own.flow;
+    std::copy(&own.flow_best[0][0][0], &own.flow_best[0][0][0] + 4 * MG_PRESET_COUNT, &s.flow_best[0][0][0]);
     use_setup(false, s);
 }
 
@@ -190,6 +197,7 @@ void GearMode::enter(PhysicsWorld& phys) {
 void GearMode::respawn(PhysicsWorld& phys) {
     pc_restart(&run);
     run_auto = false;
+    end_flow();
     if (dummies.on) dummies.start();
     put_at(phys, course ? kGearCourse + to_vec(pc_spots[0].pos) + Vec3{0.0f, 0.0f, 0.05f} : kGearSpawn);
 }
@@ -234,7 +242,46 @@ void GearMode::put_at(PhysicsWorld& phys, Vec3 where) {
     fx.reset();
     dummies.cut();
     gt_reset(&release);
+    gf_cut(&flow);
     timed_age = 9.0f;
+}
+
+void GearMode::end_flow() {
+    if (flow_new_) flow_save = true;
+    flow_new_ = flow_auto = false;
+    gf_reset(&flow);
+    flow_level_age = flow_best_age = flow_end_age = 9.0f;
+}
+
+void GearMode::step_flow(int hits, float dt) {
+    if (!flow_shown() || autopilot) {
+        if (flow.combo > 0.0f) end_flow();
+        return;
+    }
+    if (flow_preset_ != static_cast<int>(preset) || std::memcmp(&flow_params_, &params, sizeof(params)) != 0) { // Other flight settings: another run
+        end_flow();
+        flow_preset_ = static_cast<int>(preset);
+        flow_params_ = params;
+    }
+    flow_auto = auto_hooks || (flow_auto && flow.combo > 0.0f);
+    int& best = flow_record();
+    flow.best = best;
+    gf_step(&params, &flow, &state, &rush, hits, dt);
+    if (flow.best > best) {
+        best      = flow.best;
+        flow_new_ = true;
+    }
+    flow_events |= flow.events;
+    if (flow.events & GF_EVENT_LEVEL) {
+        flow_level_age = 0.0f;
+        fx.sound.play(RopeSound::Kind::Flow, static_cast<float>(gf_combo(&flow)) / GF_COMBO_MAX);
+    }
+    if (flow.events & GF_EVENT_BEST) flow_best_age = 0.0f;
+    if (flow.events & GF_EVENT_END) {
+        flow_end_age = 0.0f;
+        flow_save    = flow_save || flow_new_;
+        flow_new_    = false;
+    }
 }
 
 void GearMode::say(const char* text) {
@@ -310,7 +357,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         aim_pitch = std::asin(std::clamp(to.z, -1.0f, 1.0f));
     }
 
-    events = hook_events[0] = hook_events[1] = rush_events = 0;
+    events = hook_events[0] = hook_events[1] = rush_events = flow_events = 0;
     traffic.origin = kGearTown;
     traffic.on     = !classic && moves.tow_on && !course && !dummies.on; // The clocks of the course and the dummies run without it
     dummies.machine_aim = !classic && moves.seek_on;
@@ -398,6 +445,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
             if (airborne) wall_lost_ = Vec3{out.x, out.y, 0.0f} * left;
         }
 
+        const int hits = dummies.hits;
         if (dummies.on) {
             const bool        left_start = length(feet - kGearSpawn) > 4.0f;
             const std::string text = dummies.step(use.slash && !slash_was_ && i == 0, feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}, state, left_start, params, preset, auto_hooks, !autopilot, h, sees, &world);
@@ -406,6 +454,8 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
                 note_timer = dummies.run.done ? 6.0f : 1.8f;
             }
         }
+
+        if (!classic) step_flow(dummies.hits - hits, h);
 
         if (release_cue) {
             gt_params_t g;
@@ -439,6 +489,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
 
     step_marks(dt);
     timed_age += dt;
+    for (float* age : {&flow_level_age, &flow_best_age, &flow_end_age}) *age = std::min(9.0f, *age + dt);
     note_timer     = std::max(0.0f, note_timer - dt);
     top_speed_seen = std::max(top_speed_seen, state.speed);
     view_speed_   += (state.speed - view_speed_) * (1.0f - std::exp(-3.0f * dt));
@@ -493,7 +544,15 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         step_course(phys, dt, cam_yaw_rad);
     } else if (feet.z < -25.0f) { // Fell off the edge of the town
         if (dummies.on) put_at(phys, kGearSpawn); // The round and its clock go on
-        else respawn(phys);
+        else {
+            const gf_state_t kept = flow; // The flow run goes on: there is time to save it
+            const bool with_auto = flow_auto, unsaved = flow_new_;
+            respawn(phys);
+            flow      = kept;
+            flow_auto = with_auto;
+            flow_new_ = unsaved;
+            gf_cut(&flow);
+        }
         cam_yaw_rad = 0.0f;
     }
 }
