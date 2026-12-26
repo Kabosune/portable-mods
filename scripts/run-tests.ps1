@@ -112,6 +112,73 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\rope-swing\core')
     },
     @{
+        Name    = 'test_maneuver_gear'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\test_maneuver_gear.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
+    },
+    @{
+        Name    = 'test_gear_moves'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\gear_moves.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\test_gear_moves.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
+    },
+    @{
+        Name    = 'test_gear_flow'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\gear_moves.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\score\gear_flow.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\score\test_gear_flow.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
+    },
+    @{
+        Name    = 'test_gear_training' # scripted rounds: one to two minutes, side by side
+        Parts   = @('--standing', '--carts', '--aim')
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\gear_moves.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_cart.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_walker.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_strike.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_release.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\test_gear_training.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
+    },
+    @{
+        Name    = 'test_gear_walkers' # the same
+        Parts   = @('--rules', '--touch', '--hooks', '--aim', '--pilot')
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\gear_moves.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_cart.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_walker.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_strike.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\test_gear_walkers.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
+    },
+    @{
+        Name    = 'test_gear_chase' # the same
+        Parts   = @('--rules', '--touch', '--tow', '--pilot')
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\gear_moves.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_cart.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_walker.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_strike.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\test_gear_chase.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
+    },
+    @{
         Name    = 'test_swing_poses'
         Sources = @(
             (Join-Path $RepoRoot 'mods\swing-poses\core\swing_poses.c'),
@@ -143,6 +210,19 @@ $tests = @(
             (Join-Path $RepoRoot 'mods\rope-swing\anim\test_rope_anim.c')
         )
         Include = (Join-Path $RepoRoot 'mods\rope-swing\anim')
+    },
+    @{
+        Name    = 'test_gear_anim'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\swing_poses.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\core\sp_clips_data.c'),
+            (Join-Path $RepoRoot 'mods\swing-poses\courier\courier.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\anim\gear_anim.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\anim\gear_tricks.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\anim\test_gear_anim.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\anim')
     },
     @{
         Name    = 'test_weighty_aim'

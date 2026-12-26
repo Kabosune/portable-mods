@@ -24,6 +24,7 @@
 #  include <windows.h>
 #endif
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
 
@@ -48,6 +49,8 @@ struct CliOptions {
     std::string teleport      = "hub";      // hub | movement | aim | fpv | trainer | duel | apex_playground | apex_course
     bool        rope_bot      = false;      // --rope-bot PRESET: rope-swing mode that swings by itself
     std::string rope_preset;
+    bool        gear_bot      = false;      // --gear-bot PRESET: Maneuver Gear that flies by itself
+    std::string gear_preset;
     std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
@@ -120,6 +123,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--screenshot")    o.screenshot_path = next();
         else if (a == "--mode")          o.mode = next();
         else if (a == "--rope-bot")      { o.mode = "rope"; o.rope_bot = true; o.rope_preset = next(); }
+        else if (a == "--gear-bot")      { if (o.mode.rfind("gear", 0) != 0) o.mode = "gear"; o.gear_bot = true; o.gear_preset = next(); }
         else if (a == "--fpv-view")      o.fpv_view = next();
         else if (a == "--teleport")      o.teleport = next();
         else if (a == "--preset")        o.preset = next();
@@ -211,6 +215,7 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "pogo" || name == "pogo-action") return 6;
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     if (name == "rope" || name == "rope-swing") return 8;
+    if (name == "gear" || name == "maneuver-gear") return 9;
     return -1;
 }
 
@@ -1014,6 +1019,7 @@ struct MainLoopState {
                 if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.touch_editor.active && !app.fpv.overlay_wants_input()) {
                     const int sc = static_cast<int>(e.key.scancode);
                     const auto& kb = app.input.bindings;
+                    const sb::GearKeys gear_key = sb::gear_keys(kb.keyboard_layout);
                     if (key == SDLK_F1) {
                         app.show_hud = !app.show_hud;
                         continue;
@@ -1027,7 +1033,8 @@ struct MainLoopState {
                                             sc == kb.move_left || sc == kb.move_right);
                     const bool f_is_grapple = !app.fpv_mode && app.grapple_active() &&
                         (sc == kb.grapple || sc == kb.grapple_alt);
-                    const bool fpv_key = kb.is_esdf() ? (key == SDLK_U) : (key == SDLK_F && !f_is_grapple && !f_is_move);
+                    // In Maneuver Gear F fires both hooks
+                    const bool fpv_key = kb.is_esdf() ? (key == SDLK_U) : (key == SDLK_F && !f_is_grapple && !f_is_move && !app.gear.active);
                     if (fpv_key) {
                         app.toggle_fpv_mode();
                         sync_mouse_capture();
@@ -1042,6 +1049,19 @@ struct MainLoopState {
                     if (key == SDLK_O) {
                         app.toggle_rope_mode();
                         sync_mouse_capture();
+                        continue;
+                    }
+                    if (key == SDLK_M) {
+                        app.toggle_gear_mode();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.gear.active && sc == gear_key.auto_hooks) {
+                        app.gear.toggle_auto();
+                        continue;
+                    }
+                    if (app.gear.active && sc == gear_key.view) {
+                        app.gear.first_person = !app.gear.first_person;
                         continue;
                     }
                     if (app.rope.active && key == SDLK_V) {
@@ -1067,7 +1087,7 @@ struct MainLoopState {
                         else app.pogo.retry();
                         continue;
                     }
-                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.rope.active || !app.is_in_apex_context())) {
+                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.rope.active || app.gear.active || !app.is_in_apex_context())) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
@@ -1076,11 +1096,11 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.rope.active) {
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active) {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.is_in_apex_context()) {
+                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
                     }
@@ -1377,6 +1397,113 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 75: return st.app.rope.first_person ? 1.0f : 0.0f;
     case 76: return static_cast<float>(st.app.touch.active_finger_count());
     case 77: return st.app.rope.state.vel[2];
+    case 90: return st.app.gear.active ? 1.0f : 0.0f;
+    case 91: return static_cast<float>(st.app.gear.state.phase);
+    case 92: return st.app.gear.state.speed;
+    case 93: return static_cast<float>(st.app.gear.caught);
+    case 94: return st.app.gear.top_speed_seen;
+    case 95: return static_cast<float>(st.app.gear.state.hook[0].phase * 10 + st.app.gear.state.hook[1].phase);
+    case 96: return st.app.gear.state.gas;
+    case 97: return st.app.gear.first_person ? 1.0f : 0.0f;
+    case 98: return st.app.gear.auto_hooks ? 1.0f : 0.0f;
+    case 99: return st.app.gear.state.pos[2];
+    case 100: return st.app.gear.course ? 1.0f : 0.0f;
+    case 101: return static_cast<float>(st.app.gear.run.at);
+    case 102: return static_cast<float>(st.app.gear.run.falls);
+    case 103: return st.app.gear.run.time;
+    case 104: return static_cast<float>(st.app.gear.preset);
+    case 105: return st.app.gear.state.vel[0];
+    case 106: return st.app.gear.state.vel[1];
+    case 107: return st.app.gear.state.vel[2];
+    case 108: return st.app.gear.state.wall_near > 0.0f ? std::atan2(st.app.gear.state.wall_normal[1], st.app.gear.state.wall_normal[0]) : -10.0f;
+    case 109: return st.app.gear.on_floor ? 1.0f : 0.0f;
+    case 110: case 111: case 112: return st.app.gear.state.hook[0].anchor[field - 110];
+    case 113: case 114: case 115: return st.app.gear.state.hook[1].anchor[field - 113];
+    case 116: return static_cast<float>(st.app.active_ui_tab);
+    case 117: {
+        const ImGuiWindow* panel = ImGui::FindWindowByName("Portable Mods Testing Sandbox - Tuning Panel");
+        return panel ? panel->Scroll.y : -1.0f;
+    }
+    case 118: return st.app.gear.params.hook_spread;
+    case 119: return st.app.gear.fall_brake;
+    case 120: return st.app.gear.params.gas_tank;
+    case 121: case 122: return st.app.gear.fx.cable_sag(field - 121);
+    case 123: case 124: return st.app.gear.fx.cable_strain(field - 123);
+    case 125: case 126: return st.app.gear.fx.cable_quiver(field - 125);
+    case 127: return st.app.gear.fx.cable_marks ? 1.0f : 0.0f;
+    case 128: case 129: return st.app.gear.fx.cable_feed(field - 128);
+    case 130: return st.app.gear.air_control;
+    case 131: return st.app.gear.cable_control;
+    case 132: return st.app.gear.hooks_let_go ? 1.0f : 0.0f;
+    case 133: return st.app.gear.cable_bounce;
+    case 134: return mg_burst_ready(&st.app.gear.params, &st.app.gear.state);
+    case 135: case 136: { // m the cable is longer than what is let out
+        const mg_state_t& gs = st.app.gear.state;
+        const mg_hook_t& h = gs.hook[field - 135];
+        return h.phase != MG_HOOK_ATTACHED ? 0.0f : length(sb::Vec3{h.anchor[0] - gs.pos[0], h.anchor[1] - gs.pos[1], h.anchor[2] - gs.pos[2] - MG_BODY_HEIGHT}) - h.length;
+    }
+    case 137: case 138: return st.app.gear.state.hook[field - 137].length;
+    case 140: return st.app.gear.dummies.on ? static_cast<float>(st.app.gear.dummies.run.left) : -1.0f;
+    case 141: return static_cast<float>(st.app.gear.dummies.run.slashes);
+    case 142: return static_cast<float>(st.app.gear.dummies.hits * 100 + st.app.gear.dummies.bounces);
+    case 143: return static_cast<float>(st.app.gear.timed);
+    case 144: return st.app.gear.release_cue ? 1.0f : 0.0f;
+    case 145: case 146: case 147: { // The weak spot of the nearest dummy that stands
+        const int i = st.app.gear.dummies.nearest(st.app.gear.feet);
+        if (i < 0) return 0.0f;
+        const sb::Vec3 w = st.app.gear.dummies.weak_spot(i);
+        return field == 145 ? w.x : field == 146 ? w.y : w.z;
+    }
+    case 148: return st.app.gear.timed_age;
+    case 160: return st.app.gear.classic ? 1.0f : 0.0f;
+    case 161: return static_cast<float>(st.app.gear.rush.chain);
+    case 162: return static_cast<float>(st.app.gear.best_chain);
+    case 163: return gm_tap_ready(&st.app.gear.moves, &st.app.gear.params, &st.app.gear.rush);
+    case 164: return st.app.gear.cine.back;
+    case 165: return st.app.gear.cine.fov_scale;
+    case 166: return static_cast<float>(st.app.gear.rush.towed_by);
+    case 167: return static_cast<float>(st.app.gear.rush.aim_vehicle);
+    case 168: return st.app.gear.kick_ready() ? 1.0f : 0.0f;
+    case 169: return st.app.gear.dummies.carts ? 1.0f : 0.0f;
+    case 170: case 171: case 172: { // The nearest cart that stands: its number, its mood and the way its shield looks
+        const int i = st.app.gear.dummies.carts ? st.app.gear.dummies.nearest(st.app.gear.feet) : -1;
+        if (i < 0) return -1.0f;
+        const gc_cart_t& c = st.app.gear.dummies.cart[i];
+        return field == 170 ? static_cast<float>(i) : field == 171 ? static_cast<float>(c.mood) : c.yaw;
+    }
+    case 181: return st.app.gear.dummies.walkers ? 1.0f : 0.0f;
+    case 182: case 183: case 184: { // The nearest walker that stands: its number, its mood and how far it is down
+        const int i = st.app.gear.dummies.walkers ? st.app.gear.dummies.nearest(st.app.gear.feet) : -1;
+        if (i < 0) return -1.0f;
+        const gw_walker_t& w = st.app.gear.dummies.walker[i];
+        return field == 182 ? static_cast<float>(i) : field == 183 ? static_cast<float>(w.mood) : w.low;
+    }
+    case 185: return st.app.gear.dummies.chase ? 1.0f : 0.0f;
+    case 186: case 187: case 188: { // The chase: the car that comes up behind the nearest cart
+        const auto& gear = st.app.gear;
+        const int   i = gear.dummies.chase ? gear.dummies.nearest(gear.feet) : -1;
+        if (i < 0) return 0.0f;
+        const gc_cart_t& c = gear.dummies.cart[i];
+        const sb::Vec3   ahead{-std::sin(c.heading), std::cos(c.heading), 0.0f};
+        const gm_vehicle_t* best = nullptr;
+        float least = 1e9f;
+        for (const gm_vehicle_t& v : gear.traffic.list) {
+            const sb::Vec3 to = gear.dummies.weak_spot(i) - sb::Vec3{v.pos[0], v.pos[1], v.pos[2]};
+            const float gap = dot(to, ahead);
+            if (gap < 18.0f || gap >= least || std::fabs(to.x * ahead.y - to.y * ahead.x) > 9.0f) continue;
+            least = gap;
+            best  = &v;
+        }
+        return !best ? 0.0f : field == 188 ? best->pos[2] + best->half[2] : best->pos[field - 186];
+    }
+    case 189: return st.app.gear.dummies.cover;
+    case 173: case 174: return static_cast<float>(st.app.gear.rush.vehicle[field - 173]);
+    case 175: return st.app.gear.flow_shown() ? 1.0f : 0.0f;
+    case 176: return static_cast<float>(st.app.gear.flow.score);
+    case 177: return st.app.gear.flow.combo;
+    case 178: return st.app.gear.flow.left;
+    case 179: return st.app.gear.flow.age < 99.0f ? static_cast<float>(st.app.gear.flow.move) : -1.0f;
+    case 180: return static_cast<float>(st.app.gear.flow_record());
     default: return 0.0f;
     }
 }
@@ -1754,6 +1881,18 @@ int main(int argc, char** argv) {
         app.rope.autopilot = cli.rope_bot;
         rs_preset_id_t id = app.rope.preset;
         if (rs_preset_from_name(cli.rope_preset.c_str(), &id)) app.rope.set_preset(id);
+    }
+    if (cli.mode.rfind("gear", 0) == 0) { // gear, gear-course, gear-dummies, gear-carts, gear-chase, gear-walkers, and the first three with gear-classic
+        const bool classic = cli.mode.rfind("gear-classic", 0) == 0;
+        const std::string place = cli.mode.substr(classic ? 12 : 4);
+        app.open_gear(place == "-course", classic);
+        app.gear.autopilot = cli.gear_bot;
+        mg_preset_id_t id = app.gear.preset;
+        if (mg_preset_from_name(cli.gear_preset.c_str(), &id)) app.gear.set_preset(id);
+        if (place == "-dummies") app.train_gear(true, classic);
+        if (place == "-carts" && !classic) app.train_gear(true, false, true);
+        if (place == "-chase" && !classic) app.train_gear(true, false, false, false, true);
+        if (place == "-walkers" && !classic) app.train_gear(true, false, false, true);
     }
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;
