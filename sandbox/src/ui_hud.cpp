@@ -4523,6 +4523,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SliderFloat("Wind lines##gear", &gear.fx.wind_lines, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             float gear_volume = gear.fx.sound.volume();
             if (ImGui::SliderFloat("Gear sounds##gear", &gear_volume, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp)) gear.fx.sound.set_volume(gear_volume);
+            ImGui::Checkbox("Cue for a well-timed release##gear", &gear.release_cue);
+            ImGui::SameLine();
+            draw_help_marker("Two soft notes and a small flash at your hip when you let the last cable go just as it stops helping: from there you fly further than from a bit earlier or later. It changes nothing about the flight. Not with automatic hooks.");
             ImGui::Checkbox("Show where each hook would land##gear", &gear.show_markers);
             ImGui::Checkbox("First person view (V)##gear", &gear.first_person);
             ImGui::Checkbox("Easy touch controls##gear", &gear.touch_easy);

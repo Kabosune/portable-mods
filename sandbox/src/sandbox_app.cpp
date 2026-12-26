@@ -1145,6 +1145,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gear_course_best[1] = gear.course_best[1];
     std::copy(&gear.dummies.best[0][0], &gear.dummies.best[0][0] + 2 * MG_PRESET_COUNT, &s.gear_dummies_best[0][0]);
     s.gear_hit_pause  = gear.dummies.hit_pause;
+    s.gear_release_cue = gear.release_cue;
     s.gear_anim       = static_cast<int>(gear.style);
     s.gear_fx_camera  = gear.fx.camera_strength;
     s.gear_fx_wind    = gear.fx.wind_lines;
@@ -1410,6 +1411,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gear.course_best[1] = s.gear_course_best[1];
     std::copy(&s.gear_dummies_best[0][0], &s.gear_dummies_best[0][0] + 2 * MG_PRESET_COUNT, &gear.dummies.best[0][0]);
     gear.dummies.hit_pause  = s.gear_hit_pause;
+    gear.release_cue        = s.gear_release_cue;
     gear.style              = static_cast<ga_style_t>(std::clamp(s.gear_anim, 0, 2));
     gear.fx.camera_strength = s.gear_fx_camera;
     gear.fx.wind_lines      = s.gear_fx_wind;

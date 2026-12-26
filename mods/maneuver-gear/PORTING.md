@@ -110,6 +110,10 @@ if (slash.began) ga_slash(&anim); /* the pose; ga_blade_parts() gives the blade 
 
 It takes the damage off `targets[i].health` and never touches the movement. Pass the press only once if you step several times a frame, and call `gs_reset()` after a teleport.
 
+### A cue for a well-timed release
+
+`training/gear_release` is just as separate. Call `gt_step(&gt, &params, &judge, &state, automatic, dt)` after every `mg_step()`; it returns 1 when the last cable was let go at the best moment. Play a sound and nothing more. `gt_reset()` after a teleport.
+
 ## 6. Menu and settings
 
 `mg_settings()` lists every field with key, label, unit, range, help text and group: build the menu and the config file from it. Call `mg_params_sanitize()` on values from a file. Keep the player's values for Custom yourself.

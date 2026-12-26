@@ -75,6 +75,10 @@ void RopeSound::play(Kind kind, float strength) {
     case Kind::Hit:     set(0.20f + 0.18f * s, 0.22f + 0.26f * s, 0.6f, 3600, 260, 0.9f, 420 - 120 * s, 70); break;
     case Kind::Bounce:  set(0.24f, 0.18f, 0.25f, 4200, 1600, 0.8f, 1180, 1120); break; // Metal
     case Kind::Topple:  set(0.55f, 0.10f + 0.42f * s, 0.8f, 800, 130, 0.9f, 78, 36); break;
+    case Kind::Timed: // One note, a fifth higher at full strength: played as a pair, always in tune
+        set(0.34f, 0.13f, 0.0f, 1000, 1000, 1.0f, 0, 0);
+        v.hz0 = v.hz1 = s < 0.5f ? 784.0f : 1175.0f;
+        break;
     }
     voices_[next_] = v;
     next_ = (next_ + 1) % 8;
