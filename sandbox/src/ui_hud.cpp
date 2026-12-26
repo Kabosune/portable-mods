@@ -1293,12 +1293,16 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         const float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.f : 14.f;
         char line[128];
         std::snprintf(line,sizeof line,"WEB SWING   %.1f m/s   %s   %.1f s",length(f.velocity),
-                      f.attached ? "Attached" : f.remaining > 0 ? "Cooling" : app.web.target.hit ? "Ready" : "Aim higher", f.remaining);
+                      !app.web.enabled ? "Off (F8)" : app.web.tow ? "Towing" : f.attached ? "Attached" : f.remaining > 0 ? "Cooling" : app.web.target.hit ? "Ready" : "Aim at a wall", f.remaining);
         const ImVec2 pos{(win_w - ImGui::CalcTextSize(line).x)*.5f,y};
         dl->AddText({pos.x+1,pos.y+1},IM_COL32_BLACK,line);
         dl->AddText(pos,IM_COL32_WHITE,line);
-        dl->AddCircleFilled({win_w*.5f,win_h*.5f},3.f,app.web.target.hit && f.remaining <= 0 ?
-                            IM_COL32(70,255,190,255) : IM_COL32_WHITE);
+        for (const auto& m:app.web.marks) {
+            const auto white=IM_COL32(255,255,255,int(m.alpha*255));
+            if (m.rect) dl->AddRectFilled({m.x,m.y},{m.x+m.u,m.y+m.v},white,m.width);
+            else dl->AddLine({m.x,m.y},{m.u,m.v},white,m.width);
+        }
+        if (!app.web.error.empty()) dl->AddText({20,y+28},IM_COL32(255,100,100,255),app.web.error.c_str());
         return;
     }
     if (app.rope.active && !app.fpv_mode) {
@@ -3369,6 +3373,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             app.toggle_web_mode();
             app.ui_open = false;
         }
+        if (ImGui::Button("Web Swing settings", ImVec2(-1,0))) {
+            app.active_ui_tab=11;
+            ImGui::SetScrollHereY(0);
+        }
         // The mode tabs are a long scroll away on a phone
         if (ImGui::Button("Play Parkour", ImVec2(-1.0f, 0.0f))) app.enter_parkour();
         if (ImGui::Button(app.rope.active ? "Leave Rope Swing" : "Play Rope Swing", ImVec2(-1.0f, 0.0f))) {
@@ -4418,10 +4426,23 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 app.toggle_web_mode();
                 if (app.touch_controls_enabled) app.ui_open = false;
             }
-            ImGui::TextWrapped("Aim high on a building. Hold Fire (RT or Swing) to cast, steer with movement and release on the rise. Tap for lift. V switches view.");
+            ImGui::TextWrapped("Aim high on a building. Hold Fire (RT or Swing) to cast, steer with movement and release on the rise. Tap for lift. V or F9 toggles the dynamic camera. F8 equips or stows the shooters. Aim at the moving orange van to tow.");
+            ImGui::Checkbox("Dynamic swing camera", &web.camera);
+            ImGui::Checkbox("Avenue traffic", &web.vehicle);
+            if (web.active && ImGui::Button("Start behind the van")) {
+                web.vehicle=true;
+                web.reset(app.physics,{3,-1280,.05f});
+                app.cam_yaw_rad=0;
+                app.cam_pitch_rad=-.06f;
+                app.ui_open=false;
+            }
+            ImGui::Checkbox("Alternate skid set", &web.female);
+            if (web.active && ImGui::Button(web.enabled ? "Stow shooters" : "Equip shooters")) web.switchEquip=true;
             if (web.active && ImGui::Button("Restart (R)")) app.reset_player();
             if (ImGui::Button("Reset to source defaults")) web.reset_settings();
             ImGui::TextWrapped("Use Save Settings to keep changes.");
+            if (ImGui::CollapsingHeader("Web Swing credits and licenses"))
+                ImGui::TextWrapped("%s", WebMode::notices());
             const char* group = nullptr;
             bool open = false;
             for (const auto& c : webs::controls) {

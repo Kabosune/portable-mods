@@ -22,6 +22,7 @@ void SDLCALL SandboxApp::weapon_audio_callback(void* userdata, SDL_AudioStream* 
     if (frames <= 0) return;
     pcm.resize(static_cast<size_t>(frames) * WeaponAudioSynth::kChannels);
     app->weapon_audio.render_stereo(pcm.data(), frames);
+    app->web.audio.mix(pcm.data(), frames, WeaponAudioSynth::kSampleRate);
     app->rope.fx.sound.mix(pcm.data(), frames, WeaponAudioSynth::kSampleRate);
     app->gear.fx.sound.mix(pcm.data(), frames, WeaponAudioSynth::kSampleRate);
     app->movement.audio.mix(pcm.data(), frames, WeaponAudioSynth::kSampleRate);
@@ -173,6 +174,7 @@ void SandboxApp::sync_player_body() {
 
 void SandboxApp::set_movement_muted(bool muted) {
     movement.audio.set_muted(muted);
+    web.audio.muted=muted;
     rope.fx.sound.set_muted(muted);
     gear.fx.sound.set_muted(muted);
 }
@@ -359,6 +361,7 @@ void SandboxApp::perform_apex_quick_reset() {
 
 void SandboxApp::teleport(TeleportId id) {
     leave_parkour();
+    if (web.active) web.close();
     web.active = false;
     rope.active   = false; // Every teleport leaves the rope district
     gear.active   = false; // and the gear town
@@ -836,6 +839,7 @@ void SandboxApp::toggle_web_mode() {
         touch.clear_ads_toggle();
     } else {
         web.active = false;
+        web.close();
         physics.teleport_player(web.return_feet);
         cam_yaw_rad = web.return_yaw;
         cam_pitch_rad = web.return_pitch;
@@ -1186,6 +1190,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.pogo_preset     = static_cast<int>(pogo.preset);
     s.pogo_quirks     = pogo.quirk_mask();
     s.web = web.settings;
+    s.web_vehicle=web.vehicle; s.web_female=web.female; s.web_camera=web.camera;
     s.rope_preset     = static_cast<int>(rope.preset);
     s.rope_params     = rope.params;
     s.rope_fx_camera  = rope.fx.camera_strength;
@@ -1456,6 +1461,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
     pogo.apply_quirk_mask(std::clamp(s.pogo_quirks, 0, 255));
     web.settings = s.web;
+    web.vehicle=s.web_vehicle; web.female=s.web_female; web.camera=s.web_camera;
     rope.params = s.rope_params;
     rope.fx.camera_strength = s.rope_fx_camera;
     rope.fx.wind_lines      = s.rope_fx_wind;
@@ -3381,7 +3387,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                 reset_player();
             }
         }
-        if (touch_out.view_pressed && web.active) web.chase = !web.chase;
+        if (touch_out.view_pressed && web.active) web.switchCamera = true;
         if (touch_out.view_pressed && rope.active) rope.first_person = !rope.first_person;
         if (touch_out.view_pressed && gear.active) gear.first_person = !gear.first_person;
         if (touch_out.gear_auto_pressed && gear.active) gear.toggle_auto();
@@ -3603,7 +3609,8 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         const bool l_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
         if (!modal_ui_open && !pogo.active && !rope.active && !gear.active && !parkour.active &&
             !fpv_mode && in.gp_lb && r_now && !prev_gp_dpad_right) {
-            toggle_web_mode();
+            if (web.active) web.switchEquip = true;
+            else toggle_web_mode();
         } else if (!pogo.active && !swinging() && !parkour.active && !gear.active && !fpv_mode && r_now && !prev_gp_dpad_right) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
         }
@@ -3715,7 +3722,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         if (web.active) {
             if (!modal_ui_open || (routing.allow_gamepad && input.has_gamepad()))
                 web.step(physics, dt, camera_basis_from_yaw_pitch(cam_yaw_rad,cam_pitch_rad),
-                         rin.move_x, rin.move_y, in.fire_held || in.fire_pressed, rin.jump_pressed);
+                         rin.move_x, rin.move_y, in.fire_held || in.fire_pressed, rin.jump_pressed || rin.jump_held);
         } else if (rope.autopilot || !modal_ui_open || (routing.allow_gamepad && input.has_gamepad())) {
             rope.step(physics, rin, dt, cam_yaw_rad, cam_pitch_rad);
         }
@@ -3962,28 +3969,32 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         render_parkour(eye, view, proj, aspect, ascii ? renderer.fbo_handle() : 0, fb_w, fb_h);
     } else if (web.active && !fpv_mode) {
         const auto b = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
-        eye = web.feet + Vec3{0,0,1.62f};
+        eye = web.eye;
         std::vector<RenderBox> boxes;
         std::vector<OrientedBeam> beams;
-        const Vec3 hand = eye + b.right * .28f - b.up * .3f + b.forward * .42f;
-        if (web.chase) {
-            const auto wall = physics.raycast_world(eye, -b.forward, 5.f);
-            eye = eye - b.forward * (wall.hit ? std::max(0.f,wall.distance-.25f) : 5.f);
-            boxes.push_back({web.feet + Vec3{0,0,1}, {.25f,.18f,.5f}, cam_yaw_rad, {.12f,.58f,.78f}, 1});
-            boxes.push_back({web.feet + Vec3{0,0,1.66f}, {.16f,.16f,.16f}, cam_yaw_rad, {.95f,.8f,.5f}, 1});
-            for (float side : {-1.f,1.f}) {
-                const Vec3 hip = web.feet + b.right * (.14f*side) + Vec3{0,0,.6f};
-                beams.push_back({hip,hip - Vec3{0,0,.54f},.1f,{.14f,.2f,.3f},1});
-                beams.push_back({hip + Vec3{0,0,.76f},side > 0 ? hand : hip,.09f,{.12f,.58f,.78f},1});
+        for (auto& line:web.lines) beams.push_back({line.a,line.b,line.width,line.color,.9f});
+        for (auto& dust:web.dust) {
+            float r=dust.size*dust.life/.34f;
+            boxes.push_back({dust.p,{r,r,r},dust.life*11,Vec3{1,.94f,.86f}*dust.shade,.15f});
+        }
+        if (web.vehicle) {
+            Vec3 c=web.car;
+            boxes.push_back({c+Vec3{0,0,-.17f},{1,2.2f,.42f},0,{.91f,.29f,.06f},.05f});
+            boxes.push_back({c+Vec3{0,-.15f,.54f},{.92f,1.25f,.31f},0,{.08f,.22f,.31f},.08f});
+            for (float side:{-1.f,1.f}) for (float end:{-1.f,1.f}) {
+                boxes.push_back({c+Vec3{side*.89f,end*1.42f,-.51f},{.17f,.36f,.36f},0,{.045f,.045f,.05f},0});
+                boxes.push_back({c+Vec3{side*.7f,end*2.21f,0},{.21f,.025f,.11f},0,end>0?Vec3{1,1,.7f}:Vec3{1,.08f,.02f},1});
             }
         }
-        if (web.flight.attached) beams.push_back({hand,web.flight.anchor,.025f,{1,1,1},1});
-        else if (web.target.hit) boxes.push_back({web.target.point,{.17f,.17f,.17f},0,{.2f,1,.8f},1});
         view = mat4_view_from_basis(eye,b.right,b.up,b.forward);
-        proj = mat4_perspective(base_world_fovy_deg,aspect,.08f,450.f);
+        proj = mat4_perspective(web.fov,aspect,.08f,450.f);
+        web.actor.mesh(web.character);
+        renderer.moving_mesh=&web.character;
         glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
         renderer.render_world(view,proj,eye,{},{},{},fb_w,fb_h,&boxes,nullptr,false,&beams);
+        renderer.moving_mesh=nullptr;
         if (ascii) renderer.render_ascii_to_screen(fb_w,fb_h,ascii_cell,ascii_edges);
+        web.paint(fb_w,fb_h);
     } else if (rope.active && !fpv_mode) {
         const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
         float fovy = base_world_fovy_deg;

@@ -1,0 +1,13 @@
+GTA VI Web Shooters script
+
+source/web_swing.luau comes from WebShooters-GTA6.zip, WebShooters-GTA6/Webs/web_swing.luau.
+The supplied mod is unversioned. Its own distribution terms apply to this file, separately
+from the sandbox's MIT license. The WebShooters-GTA6/README.txt in the corrected package says:
+
+"You are free to redistribute, modify, and port this mod without asking.
+VISE and OpenRage (Patcher) are MIT licensed, see their folders."
+
+The package does not identify a script copyright holder in that header or notice. The
+separate Switch port credits dreddsy for GTA-6-Webshooters. No GTA installer, VISE,
+OpenRage, original character, model patch, animation or sound files are included.
+The sandbox supplies its own character, animations and synthesized sounds.

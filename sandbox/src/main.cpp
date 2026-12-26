@@ -981,6 +981,11 @@ struct MainLoopState {
                     continue;
                 }
 
+                if (app.web.active && !e.key.repeat && (key == SDLK_F8 || key == SDLK_F9)) {
+                    if (key == SDLK_F8) app.web.switchEquip = true;
+                    else app.web.switchCamera = true;
+                    continue;
+                }
 #if SB_WITH_FPV
                 // F8 toggles libfpv's built-in overlay; close Tuning Panel so overlay input is never trapped
                 if (key == SDLK_F8) {
@@ -1045,7 +1050,7 @@ struct MainLoopState {
                         continue;
                     }
                     if (app.web.active && key == SDLK_V) {
-                        app.web.chase = !app.web.chase;
+                        app.web.switchCamera = true;
                         continue;
                     }
                     if (key == SDLK_O) {
@@ -1451,6 +1456,9 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 152: return st.app.web.flight.attached ? 1.f : 0.f;
     case 153: return length(st.app.web.flight.velocity);
     case 154: return st.app.web.flight.remaining;
+    case 155: return st.app.web.fov;
+    case 156: return st.app.web.actor.state.ready;
+    case 157: return st.app.web.tow;
     default: return 0.0f;
     }
 }

@@ -164,6 +164,8 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "tower_best=" << s.tower_best << "\n";
     oss << "pogo_preset=" << s.pogo_preset << "\n";
     oss << "pogo_quirks=" << s.pogo_quirks << "\n";
+    oss << "web_vehicle=" << s.web_vehicle << "\nweb_camera=" << s.web_camera
+        << "\nweb_female=" << s.web_female << "\n";
     for (const auto& c : webs::controls) oss << c.key << "=" << s.web.*c.field << "\n";
     oss << "rope_preset=" << s.rope_preset << "\n";
     oss << "rope_anim=" << s.rope_anim << "\nrope_fx_line=" << (s.rope_fx_line ? 1 : 0) << "\nrope_fx_dust=" << (s.rope_fx_dust ? 1 : 0)
@@ -491,6 +493,9 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "qm_preset")                 { s.qm_preset = parse_int(val, s.qm_preset, 0, QM_PRESET_COUNT - 1); saw_qm_preset = true; parsed_keys++; }
         else if (key == "tower_best") { s.tower_best = parse_float(val,0,0,86400); parsed_keys++; }
         else if (key == "pogo_preset")               { s.pogo_preset = parse_int(val, s.pogo_preset, 0, 1); parsed_keys++; }
+        else if (key == "web_vehicle") { s.web_vehicle = parse_bool(val,s.web_vehicle); ++parsed_keys; }
+        else if (key == "web_camera") { s.web_camera = parse_bool(val,s.web_camera); ++parsed_keys; }
+        else if (key == "web_female") { s.web_female = parse_bool(val,s.web_female); ++parsed_keys; }
         else if (key.rfind("web_", 0) == 0) {
             for (const auto& c : webs::controls) {
                 if (key != c.key) continue;

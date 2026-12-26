@@ -230,7 +230,39 @@ add_custom_command(
           -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake"
   DEPENDS "${_sb_hornet_glb}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake"
   VERBATIM)
+# Web Swing runs the supplied script. Pin the compiler and VM to the same Luau revision.
+set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(luau
+  URL https://codeload.github.com/luau-lang/luau/tar.gz/e190754565fd9aae95d81007902fe184193b0689
+  URL_HASH SHA256=f21288333abf5e82993b252508bbd1efe9be305482995c54115644976f3463c1
+  SOURCE_SUBDIR skip_automatic_add)
+FetchContent_MakeAvailable(luau)
+add_subdirectory("${luau_SOURCE_DIR}" "${luau_BINARY_DIR}" EXCLUDE_FROM_ALL)
+target_compile_definitions(Luau.VM PUBLIC LUA_USE_LONGJMP=1)
+if(EMSCRIPTEN)
+  target_compile_options(Luau.Compiler PRIVATE -fexceptions -include stdlib.h)
+  target_compile_options(Luau.Ast PRIVATE -fexceptions -include stdlib.h)
+  target_link_options(Luau.Compiler INTERFACE -fexceptions)
+endif()
+set(WEB_MOD "${MODS_DIR}/web-swing-inbox")
+set(WEB_SCRIPT "")
+foreach(part host web_swing connect)
+  set(path "${WEB_MOD}/source/${part}.luau")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+  file(READ "${path}" contents)
+  string(APPEND WEB_SCRIPT "${contents}\n")
+endforeach()
+string(HEX "${WEB_SCRIPT}" WEB_HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," WEB_BYTES "${WEB_HEX}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WEB_MOD}/NOTICE.txt")
+file(READ "${WEB_MOD}/NOTICE.txt" WEB_NOTICE)
+file(READ "${luau_SOURCE_DIR}/LICENSE.txt" LUAU_NOTICE)
+file(READ "${luau_SOURCE_DIR}/lua_LICENSE.txt" LUA_NOTICE)
+configure_file("${WEB_MOD}/source/web_script.inc.in" generated/web_script.inc @ONLY)
 add_library(sandbox_sim STATIC
+  src/web_mode.cpp
+  src/web_character.cpp
   src/gym_map.cpp
   src/movement_audio.cpp
   src/range_dummy.cpp
@@ -263,7 +295,9 @@ target_include_directories(sandbox_sim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(sandbox_sim PUBLIC
   SB_WITH_FPV=$<IF:$<BOOL:${SANDBOX_WITH_FPV}>,1,0>
 )
+target_include_directories(sandbox_sim PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(sandbox_sim PUBLIC
+  Luau.VM Luau.Compiler
   portable_mod_cores
   Jolt
 )

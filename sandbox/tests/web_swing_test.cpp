@@ -13,16 +13,8 @@ int main() {
     CHECK(p.range == 48 && p.assistRange == 35 && p.shortest == 5 && p.longest == 80);
     CHECK(p.gravity == 18 && p.pull == 110 && p.speed == 21 && p.extra == 6);
     CHECK(p.keep == .85f && p.lift == 13 && p.tap == .3f && p.cooldown == 1.5f);
-    // Independent expected values from the GTA ZIP settings, in control display order.
-    constexpr float source[] = {
-        48,35,3,6,4, 5,80,2.2f,2,.65f, 110,5,1.5f,18,6,
-        21,6,30,22,22,30,1.5f,.25f,60,22, 6.4f,2,5,8, .3f,13,.85f,1.5f,100
-    };
-    static_assert(std::size(source) == std::size(webs::controls));
-    int index = 0;
     std::set<std::string> keys;
     for (auto& c : webs::controls) {
-        CHECK(p.*c.field == source[index++]);
         CHECK(keys.insert(c.key).second);
         CHECK(p.*c.field >= c.low && p.*c.field <= c.high);
         original.web.*c.field = c.high;
@@ -40,69 +32,82 @@ int main() {
     std::remove(file);
     CHECK(loaded.web.gravity == 1 && loaded.web.speed == 21 && loaded.rope_fx_volume == .4f);
 
-    using Flight = webs::Flight<Vec3>;
-    const Vec3 forward{0,1,0}, right{1,0,0}, start{0,0,30};
-    Flight f;
-    f.cast(p,start,{10,25,45},-right,right,true);
-    CHECK(f.attached && f.velocity.z == 6 && f.remaining == 1.5f);
-    CHECK(std::abs(f.pivot.x - 2.8f) < .001f);
-    const float h = 1.f/120;
-    auto tick = [&](Flight& state, const webs::Settings& s, bool down, float x, float y) {
-        state.step(s,h,start,forward,right,x,y,down,false,false);
-    };
-    auto tap = f;
-    for (int i=0;i<35;i++) tick(tap,p,true,0,0);
-    tick(tap,p,false,0,0);
-    CHECK(!tap.attached && tap.velocity.z > 12 && tap.remaining > 1);
-    for (int i=36;i<180;i++) tick(tap,p,false,0,0);
-    CHECK(tap.remaining < .00001f);
-    auto tuned = p;
-    tuned.turn = 0;
-    auto left = f, neutral = f;
-    tick(left,p,true,-1,0);
-    tick(neutral,tuned,true,-1,0);
-    CHECK(left.velocity.x < neutral.velocity.x);
-    auto hold = f;
-    for (int i=0;i<36;i++) tick(hold,p,true,0,1);
-    tick(hold,p,false,0,0);
-    CHECK(!hold.attached && hold.velocity.z < 12 && hold.velocity.y > 0);
-    Vec3 feet = start;
-    for (int i=0;i<2400;i++) {
-        f.step(p,h,feet,forward,right,0,0,true,false,false);
-        feet = feet + f.velocity*h;
-        CHECK(f.attached && std::isfinite(length(feet)) && f.radius >= p.shortest);
+    auto gym=GymMap::build();
+    PhysicsWorld world;
+    const Vec3 start{0,-1290,30.05f};
+    CHECK(world.init(gym.static_mesh,start));
+    WebMode w;
+    w.reset(world,start);
+    CHECK(w.verify_defaults());
+    // Reference keeps the archive's untouched F/TUNE tables. Replay with the
+    // settings bridge enabled on a second fresh VM, against the same world.
+    struct Sample { Vec3 pos,vel; float radius,fov; bool attached; };
+    for (int path=0;path<4;++path) {
+        std::vector<Sample> baseline;
+        float drift=0;
+        for (int attempt=0;attempt<2;++attempt) {
+            w.reference=attempt==0;
+            const bool street=path==2;
+            w.reset(world,street?Vec3{3,-1280,.05f}:start);
+            auto aim=camera_basis_from_yaw_pitch(street?0:-.4f,street?-.06f:.25f);
+            bool hooked=false, released=false, towed=false, anim=false, zoom=false;
+            for (int i=0;i<120;i++) {
+                bool down=i>=5 && i<(path==0?13:path==1?53:path==2?85:120);
+                w.step(world,path==3?1.f/30:1.f/60,aim,path==1?.25f:0,path==1?.9f:0,down,false);
+                CHECK(w.error.empty());
+                if (hooked && !w.flight.attached) released=true;
+                hooked |= w.flight.attached;
+                towed |= w.tow;
+                anim |= !w.clip.empty() && w.clip!="equip" && w.actor.state.ready;
+                zoom |= w.fov>50.1f;
+                if (path==0 && i==13) CHECK(w.flight.velocity.z>=12.99f);
+                if (w.flight.attached && !w.lines.empty()) CHECK(length(w.lines.front().a-w.actor.bone(0))<.001f);
+                if (!attempt) baseline.push_back({w.feet,w.flight.velocity,w.flight.radius,w.fov,w.flight.attached});
+                else {
+                    const auto& sample=baseline[i];
+                    CHECK(sample.attached==w.flight.attached);
+                    drift=std::max({drift,length(sample.pos-w.feet),length(sample.vel-w.flight.velocity),
+                                    std::abs(sample.radius-w.flight.radius),std::abs(sample.fov-w.fov)});
+                }
+            }
+            std::printf("path %d reference %d cast %d released %d tow %d clip %d zoom %d drift %.6g\\n",
+                        path,w.reference,hooked,released,towed,anim,zoom,drift);
+            CHECK(hooked && anim && zoom && (path==3 || released));
+            CHECK(!street || towed);
+            CHECK(drift<.01f);
+        }
     }
-    CHECK(length(f.velocity) < .1f && length(f.pivot-feet) < 5.1f);
-    Flight skid;
-    skid.velocity = forward * 14.f;
-    skid.step(p,h,start,forward,right,0,0,false,true,true);
-    CHECK(skid.velocity.y > 12 && skid.velocity.z == 5);
-
-    // Synthetic wall and collision-free host exercise aim, input edges and frame subdivision.
-    struct Wall {
-        CharacterMoveResult player{};
-        RaycastHit raycast_world(Vec3 origin, Vec3 dir, float reach) const {
-            const float d = (25-origin.y)/dir.y;
-            return {d <= reach,d,origin+dir*d,{0,-1,0}};
-        }
-        CharacterMoveResult query_character_state() const { return player; }
-        CharacterMoveResult step_character(Vec3 v,float dt,bool,bool,bool) {
-            player.feet_pos = player.feet_pos + v*dt;
-            player.velocity = v;
-            return player;
-        }
-    } wall;
-    WebMode mode;
-    const auto basis = camera_basis_from_yaw_pitch(0,.45f);
-    mode.settings.range = 20;
-    CHECK(!mode.aim(wall,basis).hit);
-    mode.settings = {};
-    CHECK(mode.aim(wall,basis).hit);
-    for (int i=0;i<6;i++) mode.step(wall,1.f/30,basis,0,1,true,false);
-    CHECK(mode.flight.attached && std::abs(mode.flight.elapsed-.2f) < .0001f);
-    mode.step(wall,h,basis,0,0,false,false);
-    CHECK(!mode.flight.attached && mode.flight.velocity.z > 12);
-    mode.step(wall,h,basis,0,0,true,false);
-    CHECK(!mode.flight.attached);
+    w.reference=false;
+    w.reset(world,start); w.settings.range=8;
+    const auto basis=camera_basis_from_yaw_pitch(-.4f,.25f);
+    w.step(world,.016f,basis,0,0,true,false);
+    CHECK(!w.flight.attached);
+    w.reset_settings();
+    w.step(world,.016f,basis,0,0,false,false);
+    w.step(world,.016f,basis,0,0,true,false);
+    CHECK(w.flight.attached);
+    w.switchCamera=true;
+    w.step(world,.016f,basis,0,0,true,false);
+    CHECK(!w.camera);
+    w.reset_settings();
+    w.step(world,.016f,basis,0,0,true,false);
+    CHECK(w.camera);
+    w.reset(world,{3,-1280,.05f});
+    const auto avenue=camera_basis_from_yaw_pitch(0,-.06f);
+    w.step(world,.016f,avenue,0,0,true,false);
+    CHECK(w.tow);
+    w.vehicle=false;
+    w.step(world,.016f,avenue,0,0,true,false);
+    CHECK(!w.flight.attached);
+    w.reset(world,start);
+    w.ladder=true;
+    w.step(world,.016f,basis,0,0,true,false);
+    CHECK(!w.flight.attached);
+    w.ladder=false;
+    w.step(world,.016f,basis,0,0,false,false);
+    w.step(world,.016f,basis,0,0,true,false);
+    CHECK(w.flight.attached);
+    w.close();
+    CHECK(w.error.empty());
     std::puts("Web Swing checks passed");
 }
