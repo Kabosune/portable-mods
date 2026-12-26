@@ -438,8 +438,11 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     // The body and the effects read a copy with the events of the whole frame; nothing here goes back into the movement
     mg_state_t seen = state;
     seen.events = events;
-    if (rush_events & (GM_EVENT_TAP_BOOST | GM_EVENT_EDGE)) seen.events |= MG_EVENT_JUMPED; // Looks and sounds like a jump
     for (int k = 0; k < 2; ++k) seen.hook[k].events = hook_events[k];
+    const bool launched = (rush_events & (GM_EVENT_TAP_BOOST | GM_EVENT_EDGE)) != 0;
+    anim.tricks    = !classic && moves.trick_on;
+    anim.over_edge = (rush_events & GM_EVENT_EDGE) != 0;
+    if (launched && !(anim.tricks && style == GA_STYLE_FULL)) seen.events |= MG_EVENT_JUMPED; // Looks like a jump
     if (style != GA_STYLE_OFF) {
         if (dummies.began()) ga_slash(&anim);
         ga_near_t around;
@@ -448,6 +451,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     } else if (anim.ready) {
         ga_cut(&anim);
     }
+    if (launched) seen.events |= MG_EVENT_JUMPED; // And sounds like one
     Vec3 hip[2], back;
     outlets(cam_yaw_rad, hip, back);
     fx.cable_life = style == GA_STYLE_OFF ? 0.0f : style == GA_STYLE_CALM ? 0.4f : 1.0f;

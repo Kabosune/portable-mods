@@ -6,6 +6,7 @@ Two hooks on cables, one from each hip, a winch and a bottle of gas. Fly between
 - **Tap boost:** tap a hook instead of holding it, and it throws you upward.
 - **Rush:** land fast and you skid. Jump in time and you keep all of it, as often as you like.
 - **Edge launch:** let go in front of a wall and you fly over its top.
+- **Release tricks:** letting go shows a trick that fits the place in the arc.
 - **Cinematic camera:** it falls back with speed, leans into turns and widens the view.
 - **Clear aim:** a mark per side shows where that hook would land.
 - **Pure C11:** no engine or OS code. You supply raycasts, input, delta time and player state; you get movement and events back.
@@ -67,6 +68,12 @@ Let go of your last hook with a wall in front of you and its top within reach (1
 - **Pull the stick back** while letting go to drop instead. Taps and automatic hooks do not launch.
 - A hook, gas or a dive on the way up ends it. On a narrow ledge under a higher wall you arrive slowly.
 
+## Release tricks
+
+Let go of your last cable and the character does a trick: a dive forward early in the arc, a roll or a long leap at the bottom, a flip on the way up, and the big somersaults at the end or over an edge. With little time in the air it is a quick one.
+
+Each place in the arc has its own small deck. No trick comes back before the others had their turn, and none comes twice in a row. They are only shown and never change the flight. They need **Animation: Full**. Turned off, you see a flip now and then, as in Classic.
+
 ## Cinematic camera
 
 On by default. It only watches the flight and never changes it. A catch or release gives a small kick; kicks replace each other and never add up. **Cinematic camera** turns it off and leaves a plain camera behind you.
@@ -90,6 +97,7 @@ On by default. It only watches the flight and never changes it. A catch or relea
 | Edge launch | on / off | on |
 | Edge height | 2–25 m | 12 |
 | Edge speed | 5–40 m/s | 18 |
+| Release tricks | on / off | on |
 | Cinematic camera | on / off | on |
 | Camera movement | 0–1.5 | 1 |
 | Speed view | 0–1.5 | 1 |
@@ -111,6 +119,7 @@ The town, the [obstacle course](../maneuver-gear-classic/README.md#obstacle-cour
 | `core/practice_town.h`, `core/practice_course.h`, `training/` | The practice places and their rules |
 | `core/flight.h`, `core/course_run.h` | Scripted players for the tests |
 | `anim/gear_anim.h/.c` | Optional character animation, using the clips of [`swing-poses`](../swing-poses/README.md) |
+| `anim/gear_tricks.h/.c` | Which trick to show for a release |
 | [`PORTING.md`](PORTING.md) | Putting it in a game |
 | [`DESIGN.md`](DESIGN.md) | Why the flight works the way it does |
 
@@ -122,6 +131,6 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror mods/maneuver-gear/core/maneuver_gear.c m
 
 - **Author & Maintainer:** KaboWabo/Kabosune (me :3)
 - **AI Assistance:** Claude Opus 5.6
-- **From Web Swing** (MIT, Copyright (c) 2026 Web Swing contributors): the tap boost, the skid with the jump out of it, the launch over an edge, and the camera's movement, view and kick. Rewritten in C and retuned for the gear. No animations or other assets were taken.
+- **From Web Swing** (MIT, Copyright (c) 2026 Web Swing contributors): the tap boost, the skid with the jump out of it, the launch over an edge, how release tricks are picked, and the camera's movement, view and kick. Rewritten in C and retuned for the gear. No animations or other assets were taken.
 
 [MIT](LICENSE)

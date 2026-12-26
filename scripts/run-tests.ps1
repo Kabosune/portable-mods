@@ -179,6 +179,7 @@ $tests = @(
             (Join-Path $RepoRoot 'mods\swing-poses\core\sp_clips_data.c'),
             (Join-Path $RepoRoot 'mods\swing-poses\courier\courier.c'),
             (Join-Path $RepoRoot 'mods\maneuver-gear\anim\gear_anim.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\anim\gear_tricks.c'),
             (Join-Path $RepoRoot 'mods\maneuver-gear\anim\test_gear_anim.c')
         )
         Include = (Join-Path $RepoRoot 'mods\maneuver-gear\anim')

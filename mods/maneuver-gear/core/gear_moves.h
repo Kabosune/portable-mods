@@ -42,6 +42,7 @@ typedef struct gm_params {
     int   edge_on;
     float edge_height;   /* m: how far above you the top of the wall may be */
     float edge_speed;    /* m/s ahead over the edge at least. More if you came with more */
+    int   trick_on;      /* Only for the body: gm_step does not look at it. Hand it to ga_state_t.tricks */
 
     /* Camera */
     int   camera_on;

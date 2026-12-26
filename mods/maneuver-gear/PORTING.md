@@ -107,7 +107,7 @@ For each hook, draw from that hip to `hook[k].tip` while `phase` is not `MG_HOOK
 
 ### The ready-made character
 
-`anim/gear_anim` chooses and places clips of [`mods/swing-poses`](../swing-poses/README.md). Add `gear_anim.c`, `swing_poses.c`, `sp_clips_data.c` and `courier.c` to the build. Once per rendered frame, after the last `mg_step()`:
+`anim/gear_anim` chooses and places clips of [`mods/swing-poses`](../swing-poses/README.md). Add `gear_anim.c`, `gear_tricks.c`, `swing_poses.c`, `sp_clips_data.c` and `courier.c` to the build. Once per rendered frame, after the last `mg_step()`:
 
 ```c
 ga_near_t around;
@@ -117,6 +117,7 @@ ga_step(GA_STYLE_FULL, &params, &state, &around, camera_yaw, dt, &anim);
 ```
 
 - `anim.effort` runs from -1 (on the way down: small and tucked) to 1 (climbing: big swings). It follows the flight, with a small hint from `state.look_climb`.
+- **Release tricks:** set `anim.tricks` from `moves.trick_on`, and `anim.over_edge = 1` in the frame of a `GM_EVENT_EDGE`.
 - `GA_STYLE_CALM` leaves out the flips. For Off, do not call `ga_step` and draw your own figure.
 - Every movement argument is `const`. Call `ga_init()` once, and `ga_cut()` after a teleport.
 - `ga_gear_parts()` gives the shape of the gear, to draw with `courier_parts()`.

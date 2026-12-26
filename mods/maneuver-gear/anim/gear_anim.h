@@ -12,6 +12,7 @@
 #ifndef GEAR_ANIM_H
 #define GEAR_ANIM_H
 
+#include "gear_tricks.h"
 #include "../core/maneuver_gear.h"
 #include "../../swing-poses/core/swing_poses.h"
 #include "../../swing-poses/courier/courier.h"
@@ -39,6 +40,10 @@ typedef struct ga_near { int planes; sp_plane_t plane[GA_PLANES]; } ga_near_t;
 
 /* Plain data without pointers. */
 typedef struct ga_state {
+    /* Input: set these before ga_step, if at all */
+    int         tricks;      /* 1 = letting go shows a trick picked by gear_tricks.h. 0 = a flip now and then. Not with GA_STYLE_CALM */
+    int         over_edge;   /* 1 = in this frame the player was launched over the edge of a wall. Counts as the top of the arc */
+
     /* Output */
     sp_output_t body;
     courier_t   courier;
@@ -63,6 +68,11 @@ typedef struct ga_state {
     float      behind[GA_PLANES]; /* and how far each still stands back: limbs give way over a few frames */
     int        last_clip, side;
     uint32_t   seed;
+    gk_deck_t  deck;
+    gk_place_t trick_at;    /* The trick that waits for its moment, */
+    float      trick_wait;  /* for how long (s), */
+    float      trick_air;   /* and the time in the air it may take at most (s) */
+    int        lines;       /* Bits of the hooks that held in the last frame */
 
     /* A slash (ga_slash). blade: 0 folded away .. 1 out; from the hand to the tip, in the world */
     float      slash, blade, blade_hand[3], blade_tip[3], blade_edge[3];
