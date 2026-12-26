@@ -52,6 +52,9 @@ typedef struct gm_params {
     int   kick_on;       /* 0 = the gear's own: only while you touch the wall, and with no hook out */
     float kick_reach;    /* m from the body to a wall that can be kicked. Up to 1.5 m more at high speed */
 
+    /* Training machines */
+    int   seek_on;       /* Hooks like machines (gm_vehicle_t.round) near the crosshair, and hold on their plate's side */
+
     /* Camera */
     int   camera_on;
     float camera_move;   /* 0..1.5: how far it falls back, leans and rises */
@@ -59,7 +62,7 @@ typedef struct gm_params {
     float camera_kick;   /* 0..1.5: the pull back when a hook catches or lets go */
 } gm_params_t;
 
-typedef enum gm_group { GM_GROUP_TAP = 0, GM_GROUP_RUSH = 1, GM_GROUP_CAMERA = 2, GM_GROUP_RELEASE = 3, GM_GROUP_TOW = 4, GM_GROUP_KICK = 5, GM_GROUP_COUNT = 6 } gm_group_t;
+typedef enum gm_group { GM_GROUP_TAP = 0, GM_GROUP_RUSH = 1, GM_GROUP_CAMERA = 2, GM_GROUP_RELEASE = 3, GM_GROUP_TOW = 4, GM_GROUP_KICK = 5, GM_GROUP_SEEK = 6, GM_GROUP_COUNT = 7 } gm_group_t;
 
 /* One menu row, like mg_setting_t. */
 typedef struct gm_setting {
@@ -99,6 +102,7 @@ typedef struct gm_vehicle {
     float half[3];       /* m: half its width, length and height */
     float vel[3];
     int   hold;          /* 1 = never tows: a hook in it holds and swings you like any other, and goes along with it */
+    float round;         /* m: radius of an upright round body with its weak side to the back; 0 = just a box. For seek_on */
 } gm_vehicle_t;
 
 /* The host's list, for this step only. One that is missing the next time is gone, and its hook lets go. Leave vehicles out of

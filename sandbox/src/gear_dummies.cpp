@@ -147,7 +147,7 @@ void GearDummies::start() {
     hits = bounces = 0;
     last = {};
     preset_ = -1;
-    auto_ = false;
+    auto_ = aimed_ = false;
     pause_ = 0.0f;
     cut();
 }
@@ -197,6 +197,7 @@ Vec3 GearDummies::lead(Vec3 body, mg_state_t& s, float dt) const {
         if (run.target[i].health <= 0.0f) continue;
         const pd_spot_t where = spot(i);
         if (carts) tc_lead_round(i, &cart[i], at.v, s.vel, dt);
+        else if (machine_aim) tc_lead(&where, Local{}.v, at.v, s.vel, dt); // Pulled toward them: no hard bump
         else pd_lead_round(&where, at.v, s.vel, dt);
         float dir[3];
         const float over = pd_overlap(&where, at.v, dir);
@@ -207,27 +208,30 @@ Vec3 GearDummies::lead(Vec3 body, mg_state_t& s, float dt) const {
 
 gm_traffic_t GearDummies::holds() {
     int n = 0;
-    for (int i = 0; i < TC_COUNT && on && carts; ++i) {
+    for (int i = 0; i < count() && on && (carts || machine_aim); ++i) {
         if (run.target[i].health <= 0.0f) continue;
         gm_vehicle_t& v = hold_[n++];
-        v = tc_hold(i, &cart[i]);
+        v = carts ? tc_hold(i, &cart[i]) : tc_hold_still(i);
         v.pos[0] += origin.x;
         v.pos[1] += origin.y;
         v.pos[2] += origin.z;
     }
+    holds_ = n;
     return {hold_, n};
 }
 
-float GearDummies::best_time() const { return preset_ >= 0 ? (carts ? best_carts : best)[auto_][preset_] : 0.0f; }
+float GearDummies::best_time() const { return preset_ >= 0 ? records()[auto_][preset_] : 0.0f; }
 
 std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool left_start, const mg_params_t& p, mg_preset_id_t preset, bool automatic, bool counts, float dt, Sight sees, void* sees_ctx) {
     if (!run.started) { // Whatever is chosen before the clock runs is what counts
         preset_ = preset;
         params_ = p;
         auto_   = automatic;
+        aimed_  = machine_aim && !automatic; // Automatic hooks do not use it
     } else if (!run.done) {
         if (preset != preset_ || std::memcmp(&params_, &p, sizeof p) != 0) preset_ = -2;
         auto_ = auto_ || automatic;
+        aimed_ = aimed_ || (machine_aim && !automatic);
     }
     gs_params_t g;
     gs_params_default(&g);
@@ -259,10 +263,10 @@ std::string GearDummies::step(bool pressed, Vec3 body, const mg_state_t& s, bool
     }
     if (finished) {
         const bool valid = counts && preset_ >= 0;
-        float* record = valid ? &(carts ? best_carts : best)[auto_][preset_] : nullptr;
+        float* record = valid ? &(aimed_ ? best_aimed[carts] : carts ? best_carts : best)[auto_][preset_] : nullptr;
         const bool better = record && (*record <= 0.0f || run.time < *record);
         if (better) *record = run.time;
-        std::snprintf(text, sizeof text, better ? "All down in %.1f s, your best" : "All down in %.1f s", run.time);
+        std::snprintf(text, sizeof text, better ? "All down in %.1f s, your best%s" : "All down in %.1f s", run.time, aimed_ ? " with machine aim" : "");
     }
     return text;
 }

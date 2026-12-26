@@ -129,6 +129,7 @@ On by default. It only watches the flight and never changes it. A catch or relea
 | Release tricks | on / off | on |
 | Easy wall kick | on / off | on |
 | Kick distance | 0–4 m | 1.5 |
+| Machine aim | on / off | on |
 | Hook vehicles | on / off | on |
 | Tow length | 5–20 m | 7.5 |
 | Cinematic camera | on / off | on |
@@ -141,6 +142,41 @@ Maneuver Gear and Classic keep separate settings and best times. Those saved bef
 ## Practice places
 
 The town, the [obstacle course](../maneuver-gear-classic/README.md#obstacle-course) and the [training dummies](../maneuver-gear-classic/README.md#training-dummies) are all here. Use the buttons in the **Maneuver Gear** tab, or start with `--mode gear-course` or `--mode gear-dummies` (`?mode=` in the browser). The course was built for the Nimble preset.
+
+## Machine aim
+
+Look straight at a training machine, a cart or a standing one, and your hooks want it.
+
+- **The marks jump to it** and grow, and four white corners stand round it, before you fire. The crosshair may be about 5 degrees beside it close by, and 3 at 70 m, the furthest it works.
+- **Each hook button sends its own hook;** both send both. The machine wins over walls behind it and beside it.
+- **Walls stay yours.** Look at a building in front of a machine, or anywhere away from it, and the hook goes there. Nothing is hooked through a wall.
+- **The reel brings you past, not into it.** The hook bites the upper hoop on the plate's side, as far round as it reaches, and you are pulled to a point beside or behind the drum. From behind or beside, keep reeling and slash as the plate goes by. From dead ahead you come out at its side with the plate still turned away: a cart that sees you is no free hit.
+- **No added speed.** The reel pulls as hard as it always does, and drums never stop you dead.
+- **Automatic hooks do not use it.** Turn it off under **Training machines** in the **Maneuver Gear** tab.
+- **Best times are kept apart.** A round in which it was on at any time by hand counts as one with machine aim, and says so. Times saved before stay as they are, and count as without.
+
+A scripted player that hooks the machines themselves, by hand, 24 rounds each, without and with machine aim:
+
+| Preset | Machines | Hooks them | All down in 3 min, without | With | Down on average, without | With |
+|---|---|---|---|---|---|---|
+| Flow | Carts (6) | From behind or beside | 7 of 24 | 11 of 24 | 4.3 | 4.9 |
+| Flow | Carts (6) | From anywhere | 5 of 24 | 12 of 24 | 3.8 | 4.9 |
+| Flow | Standing (7) | From behind or beside | 0 of 24 | 3 of 24 | 2.5 | 4.0 |
+| Flow | Standing (7) | From anywhere | 0 of 24 | 2 of 24 | 2.9 | 3.9 |
+| Glide | Carts (6) | From behind or beside | 0 of 24 | 9 of 24 | 2.7 | 4.2 |
+| Glide | Carts (6) | From anywhere | 1 of 24 | 5 of 24 | 3.1 | 4.2 |
+| Glide | Standing (7) | From behind or beside | 0 of 24 | 0 of 24 | 2.3 | 3.0 |
+| Glide | Standing (7) | From anywhere | 1 of 24 | 3 of 24 | 2.7 | 4.3 |
+| Heavy | Carts (6) | From behind or beside | 0 of 24 | 1 of 24 | 2.0 | 3.2 |
+| Heavy | Carts (6) | From anywhere | 2 of 24 | 9 of 24 | 3.1 | 4.5 |
+| Heavy | Standing (7) | From behind or beside | 1 of 24 | 3 of 24 | 2.9 | 3.6 |
+| Heavy | Standing (7) | From anywhere | 1 of 24 | 6 of 24 | 3.3 | 5.0 |
+| Nimble | Carts (6) | From behind or beside | 9 of 24 | 23 of 24 | 4.5 | 5.9 |
+| Nimble | Carts (6) | From anywhere | 7 of 24 | 20 of 24 | 4.5 | 5.7 |
+| Nimble | Standing (7) | From behind or beside | 13 of 24 | 13 of 24 | 6.1 | 6.1 |
+| Nimble | Standing (7) | From anywhere | 12 of 24 | 13 of 24 | 6.0 | 6.1 |
+
+It is not a master of it: with Flow, Glide and Heavy, the same player does better when it swings on buildings only and lines up behind each machine, as in the table of the carts below.
 
 ## Moving carts
 
@@ -162,7 +198,7 @@ The light on the boom and the beam above each cart show what it is about to do:
 - **You never crash into one.** Flight is led round the drum, and a hard bump becomes a slide along it. Neither adds speed.
 - **The carts wait until you leave the roof,** so every round begins alike. Best times are kept for each preset, with and without automatic hooks, apart from those of the standing dummies. There is no other traffic meanwhile, and none of this in Classic.
 
-The scripted player of the standing dummies, 12 rounds each. Its numbers there are in the [Classic README](../maneuver-gear-classic/README.md#training-dummies); with seven targets instead of six, it finished 5 of 12 rounds with Flow by hand, and took 89 s with automatic hooks:
+The scripted player of the standing dummies, which never hooks a machine, 12 rounds each. Its numbers there are in the [Classic README](../maneuver-gear-classic/README.md#training-dummies); with seven targets instead of six, it finished 5 of 12 rounds with Flow by hand, and took 89 s with automatic hooks:
 
 | Preset | Hooks | All six down in 3 min | Time, middle | Down on average | Speed of the hits | Slashes for one hit |
 |---|---|---|---|---|---|---|

@@ -89,6 +89,7 @@ gm_camera_step(&moves, &params, &state, hook_events_since_last_frame, cam_yaw_ra
 - **Wall kick:** while `rush.kick_ready` is 1 a press of jump kicks off the wall with the normal `rush.kick_normal`: show that. The kick is the usual `MG_EVENT_WALL_KICK`. `jump_is_down` tells a tap from reeling, so pass the real button.
 - **Vehicles:** list all of them at every tick, or those within 1.2 times the cable's reach, each with an `id` above 0 that stays its own. Leave them out of the raycasts: what lies between you and one counts as a building. Leave one out of the list and it is gone: its hook lets go. More than 25 m in one step counts as gone too.
 - **Aiming at them:** while `rush.aim_vehicle` is not 0, a hook would catch that vehicle at `rush.aim_spot`: show the marks there. `rush.towed_by` is the one that tows you.
+- **Machines:** set `round` to the radius of a round target whose weak spot looks along its own -Y, with `hold = 1`, and machine aim (`moves.seek_on`) covers it. Leave `round` at 0 for anything else. `practice_carts.h` fills it in `tc_hold()` and `tc_hold_still()`. Keep best times with and without it apart.
 - **Bumping into them** is yours to handle, as in `sandbox/src/gear_traffic.cpp`.
 - **Camera:** add `cine.back` along the view, `cine.side` to the right and `cine.up`, then multiply the vertical field of view by `cine.fov_scale`. Sweep the result against walls as you do your own camera.
 - **Events:** `rush.events` holds `GM_EVENT_*` bits. Do not trigger a second landing or jump sound of your own for them.

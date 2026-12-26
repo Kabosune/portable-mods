@@ -139,6 +139,7 @@ private:
     float view_speed_ = 0.0f;   // Smoothed, for camera distance and field of view
     float arm_        = 1.0f;   // Share of the camera arm that is free of walls: in at once, out slowly
     int   bot_goal_   = 0;
+    bool  on_machine_ = false;  // The marks are on a training machine
     bool  in_lava_    = false;  // On the course: the feet touched it in this frame
 
     void put_at(PhysicsWorld& phys, Vec3 where);

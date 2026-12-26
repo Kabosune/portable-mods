@@ -19,6 +19,7 @@ struct GearSetup {
     float course_best[2] = {};                  // s, by hand and with automatic hooks; 0 = none yet
     float dummies_best[2][MG_PRESET_COUNT] = {}; // s, the same for each preset
     float carts_best[2][MG_PRESET_COUNT] = {};   // and for the moving carts
+    float aimed_best[2][2][MG_PRESET_COUNT] = {}; // Both once more, with machine aim
 };
 
 } // namespace sb

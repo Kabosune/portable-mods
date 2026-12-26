@@ -39,6 +39,17 @@
 #define GM_TOW_PULL     70.0f /* m/s2 it can pull */
 #define GM_TOW_JUMP     25.0f /* m: a vehicle that moves this far at once was put somewhere else */
 #define GM_TOW_BLOCKED  0.35f /* s a building may be in between */
+#define GM_SEEK_FAR     70.0f /* m: machines further off are only something to look at */
+#define GM_SEEK_NEAR    0.09f /* rad beside a machine that still aim at it, close by */
+#define GM_SEEK_THIN    0.05f /* and at the far end */
+#define GM_SEEK_KEEP    0.02f /* rad more for the one that has the marks already */
+#define GM_SEEK_BODY    1.2f  /* m that count as part of it: the camera sits higher than the hooks */
+#define GM_SEEK_FRONT   4.0f  /* m a building has to stand before it to be what the crosshair is on */
+#define GM_SEEK_ROUND   1.45f /* rad the hook reaches round it toward its back. Less than half way: from dead ahead only to its side */
+#define GM_SEEK_BESIDE  2.0f  /* m off its skin the reel pulls to at its side: past it, not into it, */
+#define GM_SEEK_BEHIND  3.5f  /* and behind it, where the plate has to come into reach */
+#define GM_SEEK_OVER    0.8f  /* Times the radius above its middle, */
+#define GM_SEEK_SAG     0.2f  /* and more for every m away: a cable sags */
 #define GM_TOW_CRASH    14.0f /* m/s into a wall that end it */
 
 #define GM_KICK_MORE   0.03f /* s: reach that speed adds, */
@@ -85,6 +96,7 @@ static const gm_setting_t k_settings[] = {
     GM_F(tow_length, "Tow length", "m", GM_GROUP_TOW, 5.0f, 20.0f, "How far behind the vehicle you slide."),
     GM_T(kick_on, "Easy wall kick", GM_GROUP_KICK, "Press jump close to a wall and you kick off it, without having to touch it. With a hook out, tap jump: holding it reels. Off: only while you touch the wall, with no hook out."),
     GM_F(kick_reach, "Kick distance", "m", GM_GROUP_KICK, 0.0f, 4.0f, "How close the wall must be. High speed adds up to 1.5 m."),
+    GM_T(seek_on, "Machine aim", GM_GROUP_SEEK, "With the crosshair on or close to a training machine, hooks go to it before any wall. They hold on the side of its plate as far as they reach, so reeling in carries you past it. From straight ahead you still have to come round. Automatic hooks do not use it. Best times with and without it are kept apart."),
     GM_T(camera_on, "Cinematic camera", GM_GROUP_CAMERA, "Falls back with speed, leans into turns, climbs and dives, and widens the view. Off: a plain camera behind you."),
     GM_F(camera_move, "Camera movement", "", GM_GROUP_CAMERA, 0.0f, 1.5f, "How far the camera falls back, leans and rises."),
     GM_F(camera_wide, "Speed view", "", GM_GROUP_CAMERA, 0.0f, 1.5f, "How much the view widens with speed."),
@@ -116,6 +128,7 @@ void gm_params_defaults(gm_params_t* out) {
         1, 12.0f, 18.0f, 1,
         1, 7.5f,
         1, 1.5f,
+        1,
         1, 1.0f, 1.0f, 1.0f,
     };
     if (out) *out = k;
@@ -337,28 +350,60 @@ static void gm_on_vehicle(const gm_vehicle_t* v, const float local[3], float lat
     out[2] = v->pos[2] + v->vel[2] * later + local[2];
 }
 
+/* Where a hook holds on a machine: its upper hoop, from the player's side as far round to the back as it reaches */
+static void gm_seek_spot(const gm_vehicle_t* v, const float from[3], const float was[3], int keeps, float local[3]) {
+    float a = atan2f(from[0], -from[1]), side = a < 0.0f ? -1.0f : 1.0f; /* 0 = right behind it */
+    if (keeps && fabsf(a) > 2.6f && fabsf(was[0]) > 0.1f) side = was[0] < 0.0f ? -1.0f : 1.0f; /* Dead ahead: no flicker from side to side */
+    a = side * fmaxf(0.0f, fabsf(a) - GM_SEEK_ROUND);
+    local[0] = sinf(a) * v->round;
+    local[1] = -cosf(a) * v->round;
+    local[2] = v->half[2] + 0.85f * v->half[2];
+}
+
+/* And where the reel pulls to: level with its middle, a body's width off its skin */
+static void gm_seek_past(const gm_vehicle_t* v, const float local[3], const float body[3], float later, float out[3]) {
+    const float back = gm_clamp(-local[1] / v->round, 0.0f, 1.0f); /* 1 = right behind it */
+    const float wide = (v->round + GM_SEEK_BESIDE + (GM_SEEK_BEHIND - GM_SEEK_BESIDE) * back) / v->round;
+    const float at[3] = {local[0] * wide, local[1] * wide, v->half[2] + GM_SEEK_OVER * v->round};
+    gm_on_vehicle(v, at, later, out);
+    out[2] += GM_SEEK_SAG * hypotf(out[0] - body[0], out[1] - body[1]);
+}
+
 /* The vehicle in the crosshair, if there is one. Its spot is on the side that faces the player */
-static void gm_aim_vehicle(const mg_params_t* gp, const mg_input_t* in, const gm_traffic_t* t, gm_state_t* s) {
+static void gm_aim_vehicle(const gm_params_t* p, const mg_params_t* gp, const mg_input_t* in, const gm_traffic_t* t, gm_state_t* s) {
     const float cp = cosf(in->cam_pitch_rad), body[3] = {in->pos[0], in->pos[1], in->pos[2] + MG_BODY_HEIGHT};
     const float look[3] = {-sinf(in->cam_yaw_rad) * cp, cosf(in->cam_yaw_rad) * cp, sinf(in->cam_pitch_rad)};
     /* Looking level down a street the hooks are for the buildings, so there only near ones count */
-    const float reach = gm_remap(-in->cam_pitch_rad, 0.10f, 0.35f, fminf(GM_TOW_NEAR, gp->cable_reach), gp->cable_reach);
-    float best = GM_TOW_AIM;
+    const float usual = gm_remap(-in->cam_pitch_rad, 0.10f, 0.35f, fminf(GM_TOW_NEAR, gp->cable_reach), gp->cable_reach);
+    float best = 1e9f;
+    const int was = s->aim_vehicle;
+    const float old[3] = {s->aim_local[0], s->aim_local[1], s->aim_local[2]};
     int i;
     s->aim_vehicle = 0;
     if (in->auto_hooks || !isfinite(look[0] + look[1] + look[2] + body[0] + body[1] + body[2])) return;
     for (i = 0; t && i < t->count; ++i) {
         const gm_vehicle_t* v = &t->vehicle[i];
         const float c = cosf(v->yaw), sn = sinf(v->yaw);
+        const int seek = p->seek_on && v->round > 0.0f;
+        const float reach = seek ? fminf(GM_SEEK_FAR, gp->cable_reach) : usual;
         float to[3], from[3], way[3], d, off, enter = 0.0f;
         int k;
         mg_ray_hit_t hit;
-        if (!v->id || v->id == s->vehicle[0] || v->id == s->vehicle[1]) continue; /* That one holds already: the other hook is the way out */
+        if (!v->id || (!seek && (v->id == s->vehicle[0] || v->id == s->vehicle[1]))) continue; /* That one holds already: the other hook is the way out */
         for (k = 0; k < 3; ++k) to[k] = v->pos[k] + (k == 2 ? v->half[2] : 0.0f) - body[k];
         d = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
         if (!(d > 2.0f) || d > reach) continue;
-        off = acosf(gm_clamp((to[0] * look[0] + to[1] * look[1] + to[2] * look[2]) / d, -1.0f, 1.0f)) - atanf(hypotf(v->half[0], v->half[1]) / d);
-        if (off >= best) continue;
+        off = acosf(gm_clamp((to[0] * look[0] + to[1] * look[1] + to[2] * look[2]) / d, -1.0f, 1.0f));
+        if (seek) {
+            const float edge = atanf(v->round / d);
+            const int beside = off > edge;
+            off -= atanf((v->round + GM_SEEK_BODY) / d);
+            if (off >= best || off >= gm_remap(d, 20.0f, GM_SEEK_FAR, GM_SEEK_NEAR, GM_SEEK_THIN) + (v->id == was ? GM_SEEK_KEEP : 0.0f)) continue;
+            if (beside && gm_ray(in, body, look[0], look[1], look[2], d, &hit) && hit.distance_m < d - v->round - GM_SEEK_FRONT) continue; /* A building before it */
+        } else {
+            off -= atanf(hypotf(v->half[0], v->half[1]) / d);
+            if (off >= best || off >= GM_TOW_AIM) continue;
+        }
         if (gm_ray(in, body, to[0] / d, to[1] / d, to[2] / d, d, &hit) && hit.distance_m < d - v->half[1] - 1.0f) continue;
         /* Where the line to its middle enters the box */
         from[0] = -(to[0] * c + to[1] * sn);
@@ -369,7 +414,8 @@ static void gm_aim_vehicle(const mg_params_t* gp, const mg_input_t* in, const gm
             if (fabsf(way[k]) > 1e-4f) enter = fmaxf(enter, (fabsf(from[k]) - v->half[k]) / fabsf(way[k]));
         }
         enter = gm_clamp(enter, 0.0f, 1.0f);
-        for (k = 0; k < 3; ++k) s->aim_local[k] = from[k] + way[k] * enter + (k == 2 ? v->half[2] : 0.0f);
+        if (seek) gm_seek_spot(v, from, old, v->id == was, s->aim_local);
+        else for (k = 0; k < 3; ++k) s->aim_local[k] = from[k] + way[k] * enter + (k == 2 ? v->half[2] : 0.0f);
         s->aim_vehicle = v->id;
         best = off;
     }
@@ -655,6 +701,8 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
         mg_params_t now = gp;
         int hooked, attached, stands, brakes, skids, let_go = 0, tow, held, kicks;
         uint32_t lost[2] = {0, 0};
+        int past[2];
+        float spot[2][3];
         float had, to[3] = {0.0f, 0.0f, 0.0f}, dist = 0.0f, after = h_sec * (float)(k + 1);
         const gm_vehicle_t* by;
         in.dt_sec = h_sec;
@@ -666,7 +714,7 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
             if (in.on_ground >= 0) in.on_ground = g.on_ground;
         }
         if (isfinite(in.pos[0] + in.pos[1] + in.pos[2])) memcpy(g.pos, in.pos, sizeof(g.pos));
-        if (k == 0) gm_aim_vehicle(&gp, &in, traffic, &s);
+        if (k == 0) gm_aim_vehicle(&p, &gp, &in, traffic, &s);
         by = gm_vehicle(traffic, s.aim_vehicle);
         if (by) gm_on_vehicle(by, s.aim_local, after, s.aim_spot);
         gm_ride(traffic, &g, &s, after, h_sec, lost);
@@ -745,6 +793,15 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
             for (i = 0; i < 2; ++i) if (s.vehicle[i]) g.hook[i].length = fmaxf(g.hook[i].length, dist + 3.0f);
         }
 
+        for (i = 0; i < 2; ++i) { /* The gear pulls past a machine; the hook itself is on it */
+            const gm_vehicle_t* v = p.seek_on ? gm_vehicle(traffic, s.vehicle[i]) : NULL;
+            past[i] = v && v->round > 0.0f && g.hook[i].phase != MG_HOOK_READY;
+            if (!past[i]) continue;
+            memcpy(spot[i], g.hook[i].anchor, sizeof(spot[i]));
+            gm_seek_past(v, s.local[i], g.pos, after, g.hook[i].anchor);
+            memset(g.hook[i].normal, 0, sizeof(g.hook[i].normal)); /* Its own way of pulling past a wall would come on top */
+        }
+
         mg_step(&now, &in, &g, &g);
 
         for (i = 0; i < 2; ++i) { /* Vehicles: fire at them, hold on to them, leave them */
@@ -773,6 +830,11 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
             }
         } else {
             gm_hang(traffic, &g, &s, h_sec);
+        }
+        for (i = 0; i < 2; ++i) {
+            if (!past[i] || !s.vehicle[i] || g.hook[i].phase == MG_HOOK_READY || (g.hook[i].events & MG_HOOK_FIRED)) continue;
+            memcpy(g.hook[i].anchor, spot[i], sizeof(spot[i]));
+            if (g.hook[i].phase == MG_HOOK_ATTACHED) memcpy(g.hook[i].tip, spot[i], sizeof(spot[i]));
         }
 
         for (i = 0; i < 2; ++i) { /* Hooks that held and were let go by the player, not just tapped */
