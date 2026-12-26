@@ -140,6 +140,8 @@ It raises some settings of the preset while it is on (at least 1.2 times gravity
 
 Gas once followed the exact view, so the usual slightly lowered camera pushed you down. Now the direction comes from the stick and is tilted by the view outside a small band, which also makes backward and sideways gas rise when you look up.
 
+In Flow gas is nearly free: eight seconds of it, refilled between pulls, so there is little reason not to tap all the time. Pulse asks what gas is like as a decision. A wait alone was not enough: the push of each tap still added up, and weakening it only made tapping duller. So a press during the wait does nothing at all, uses no gas, and the display says when the next one works. A push that began with a burst may be held, which keeps the long climb out of a street.
+
 ## Frame rate
 
 Everything runs in steps of at most 1/240 s. The tests fly the same input at 30, 60, 144 fps and with uneven frames, and compare where it ends.

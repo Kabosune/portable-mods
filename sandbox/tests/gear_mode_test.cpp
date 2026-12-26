@@ -760,6 +760,38 @@ void test_bounce(SandboxApp& app) {
     gear.set_preset(MG_PRESET_FLOW);
 }
 
+// Gas in single bursts: the display fills up and lights, and the preset survives a restart
+void test_pulse(SandboxApp& app) {
+    GearMode& gear = app.gear;
+    if (gear.active) app.toggle_gear_mode();
+    gear.set_preset(MG_PRESET_PULSE);
+    app.toggle_gear_mode();
+    InputFrame in{};
+    in.move_forward = 1.0f;
+    frames(app, in, 5);
+    CHECK(mg_burst_ready(&gear.params, &gear.state) == 1.0f, "a burst is ready at the start");
+    int bursts = 0;
+    float least = 1.0f, was = 1.0f;
+    for (int i = 0; i < 480; ++i) { // Tapped as fast as it goes, 8 s
+        in.gp_lb = i % 6 < 3;
+        frames(app, in, 1);
+        const float ready = mg_burst_ready(&gear.params, &gear.state);
+        bursts += ready < was - 0.5f;
+        was = ready;
+        least = std::min(least, ready);
+    }
+    CHECK(bursts == 3 && least < 0.05f, "tapping for 8 s gives %d bursts (%.2f)", bursts, least);
+    in.gp_lb = false;
+    frames(app, in, 200);
+    CHECK(mg_burst_ready(&gear.params, &gear.state) == 1.0f, "and the next one comes back");
+    app.settings_path = "gear_mode_test_settings.ini";
+    CHECK(app.save_settings(), "settings save");
+    gear.set_preset(MG_PRESET_FLOW);
+    CHECK(app.load_settings(false) && gear.preset == MG_PRESET_PULSE && gear.params.burst_wait == 3.0f, "Pulse survives a restart");
+    app.toggle_gear_mode();
+    gear.set_preset(MG_PRESET_FLOW);
+}
+
 void test_marks(SandboxApp& app) {
     const mg_preset_id_t presets[] = {MG_PRESET_FLOW, MG_PRESET_NIMBLE};
     for (mg_preset_id_t id : presets) {
@@ -871,7 +903,7 @@ void test_settings(SandboxApp& app) {
         {
             std::ifstream file(app.settings_path);
             for (std::string line; std::getline(file, line);)
-                if (line.rfind("gear_reel_bite", 0) && line.rfind("gear_reel_grip", 0) && line.rfind("gear_cable_steering", 0) && line.rfind("gear_long_pulls", 0) && line.rfind("gear_cables_pass", 0) && line.rfind("gear_hook_spread", 0) && line.rfind("gear_hooks_let_go", 0)) old << line << "\n";
+                if (line.rfind("gear_reel_bite", 0) && line.rfind("gear_reel_grip", 0) && line.rfind("gear_cable_steering", 0) && line.rfind("gear_long_pulls", 0) && line.rfind("gear_cables_pass", 0) && line.rfind("gear_hook_spread", 0) && line.rfind("gear_burst_wait", 0) && line.rfind("gear_hooks_let_go", 0)) old << line << "\n";
             old << "gear_auto_release=1\n"; // How it was called while it was part of a preset
         }
         std::ofstream(app.settings_path) << old.str();
@@ -883,6 +915,7 @@ void test_settings(SandboxApp& app) {
         const mg_params_t& p = app.gear.params;
         CHECK(app.gear.preset == MG_PRESET_CUSTOM && p.reel_bite == 0.0f && p.reel_grip == 0.0f && p.cable_steering == 1.0f && p.long_pulls == 0.0f && std::fabs(p.reel_power - want.reel_power) < 0.01f,
               "an older Custom flies as it did");
+        CHECK(std::fabs(p.burst_wait - 0.3f) < 0.001f, "its gas comes as often as it did (%.2f s)", p.burst_wait);
         CHECK(p.hook_spread > 20.0f, "but its two hooks look for two places (%.0f degrees)", p.hook_spread);
     }
     for (const bool custom : {false, true}) { // Saved with the small tank of before: a Custom keeps it, a built-in preset has the new one
@@ -1238,6 +1271,7 @@ int main() {
     test_cable_strain();
     test_cable_marks();
     test_marks_in_flight(app);
+    test_pulse(app);
     test_marks(app);
     test_settings(app);
     test_course(app);

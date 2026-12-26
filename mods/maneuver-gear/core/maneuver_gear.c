@@ -53,7 +53,7 @@ enum { MG_SLIP_NONE = 0, MG_SLIP_UP, MG_SLIP_OUT, MG_SLIP_OVER }; /* Up a wall, 
 #define MG_PAY_OUT     16.0f   /* Crouch lets cable out (m/s) */
 #define MG_TAKE_IN     14.0f   /* Shortens a swing that would touch the ground (m/s) */
 #define MG_BURST_COST  0.35f   /* s of gas */
-#define MG_BURST_WAIT  0.30f
+#define MG_BURST_WAIT  0.30f   /* The shortest wait between bursts (s). At this value a press during it still pushes */
 #define MG_CATCH_GAS   0.25f   /* s of gas given back by every caught hook */
 #define MG_COYOTE      0.12f
 #define MG_JUMP_BUFFER 0.12f
@@ -177,6 +177,7 @@ static const mg_setting_t k_settings[] = {
     MG_F(camera_help, "Camera help", "", MG_GROUP_BODY, 0.0f, 1.0f, "How strongly the view drifts toward your travel direction."),
     MG_F(precision, "Precision", "", MG_GROUP_BODY, 0.0f, 1.0f, "For tight courses: hooks take near spots right where you aim, cables get shorter, and you stop quickly when you let go of the stick."),
     MG_F(hook_spread, "Hook spread", "deg", MG_GROUP_MAIN, 0.0f, 60.0f, "How far apart the two hooks look for their places. In tight spots they may come closer, but never share one. 0: each hook looks for itself."),
+    MG_F(burst_wait, "Burst wait", "s", MG_GROUP_MAIN, 0.3f, 6.0f, "Time from one burst of gas to the next. A press before that does nothing, but a push you hold goes on. At 0.3 every press pushes."),
 };
 
 typedef struct mg_preset { const char* name; const char* help; mg_params_t p; } mg_preset_t;
@@ -184,27 +185,31 @@ typedef struct mg_preset { const char* name; const char* help; mg_params_t p; } 
 #define MG_FLOW_VALUES \
     46.0f, 56.0f, 48.0f, 34.0f, 7.0f, 8.0f, 1.0f, 0, 20.0f, 95.0f, 0.75f, MG_HOOKS_HOLD, 0, \
     340.0f, 0.12f, 0.95f, 4.0f, 55.0f, 1.2f, 0.8f, 0.35f, 1.0f, 0, \
-    65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 26.0f
+    65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 26.0f, 0.3f
 
 static const mg_preset_t k_presets[MG_PRESET_COUNT] = {
     {"Flow", "Hooks bite and haul you to them, then you fly on your own speed. Bends around walls.", {MG_FLOW_VALUES}},
     {"Heavy", "Physical. Gas is short, gravity heavy, and swings and timing make the speed.",
      {44.0f, 34.0f, 31.0f, 22.0f, 5.0f, 4.5f, 0.5f, 0, 25.0f, 70.0f, 0.45f, MG_HOOKS_HOLD, 0,
       200.0f, 0.10f, 0.80f, 1.5f, 50.0f, 1.2f, 0.8f, 0.3f, 1.0f, 0,
-      40.0f, 7.0f, 0.07f, 8.0f, 8.5f, 8.0f, 0.35f, 9.0f, 0.2f, 0.0f, 26.0f}},
+      40.0f, 7.0f, 0.07f, 8.0f, 8.5f, 8.0f, 0.35f, 9.0f, 0.2f, 0.0f, 26.0f, 0.3f}},
     {"Storm", "Long cables, a violent winch and plenty of gas.",
      {78.0f, 84.0f, 76.0f, 60.0f, 12.0f, 10.0f, 1.7f, 0, 20.0f, 120.0f, 0.85f, MG_HOOKS_HOLD, 0,
       600.0f, 0.10f, 0.97f, 5.5f, 55.0f, 1.2f, 0.8f, 0.35f, 1.0f, 0,
-      95.0f, 14.0f, 0.09f, 11.0f, 11.0f, 14.0f, 0.95f, 6.0f, 0.3f, 0.0f, 26.0f}},
+      95.0f, 14.0f, 0.09f, 11.0f, 11.0f, 14.0f, 0.95f, 6.0f, 0.3f, 0.0f, 26.0f, 0.3f}},
     {"Custom", "Your own values.", {MG_FLOW_VALUES}},
     {"Glide", "Light and even, steered mostly by the stick, with many short hooks. The Flow of earlier versions.",
      {46.0f, 44.0f, 42.0f, 34.0f, 7.0f, 8.0f, 1.0f, 0, 17.0f, 80.0f, 0.75f, MG_HOOKS_HOLD, 0,
       340.0f, 0.14f, 0.95f, 5.0f, 60.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0,
-      80.0f, 11.0f, 0.05f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 28.0f}},
+      80.0f, 11.0f, 0.05f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 28.0f, 0.3f}},
     {"Nimble", "For tight courses: short, exact hooks, quick tugs, strong brakes, and good legs.",
      {26.0f, 62.0f, 22.0f, 8.0f, 4.0f, 1.5f, 0.35f, 0, 22.0f, 34.0f, 0.25f, MG_HOOKS_HOLD, 0,
       400.0f, 0.06f, 0.90f, 1.2f, 35.0f, 1.0f, 0.8f, 0.7f, 0.0f, 0,
-      170.0f, 26.0f, 0.15f, 10.0f, 10.0f, 10.0f, 0.25f, 22.0f, 0.1f, 1.0f, 18.0f}},
+      170.0f, 26.0f, 0.15f, 10.0f, 10.0f, 10.0f, 0.25f, 22.0f, 0.1f, 1.0f, 18.0f, 0.3f}},
+    {"Pulse", "Flow, but gas is one strong burst every few seconds. Time it well and let the hooks make the speed.",
+     {46.0f, 56.0f, 48.0f, 34.0f, 14.0f, 8.0f, 1.0f, 0, 20.0f, 95.0f, 0.75f, MG_HOOKS_HOLD, 0,
+      340.0f, 0.12f, 0.95f, 4.0f, 55.0f, 1.2f, 0.8f, 0.35f, 1.0f, 0,
+      65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 26.0f, 3.0f}},
 };
 
 const mg_setting_t* mg_settings(int* out_count) {
@@ -254,6 +259,11 @@ int mg_preset_from_name(const char* name, mg_preset_id_t* out) {
         }
     }
     return 0;
+}
+
+float mg_burst_ready(const mg_params_t* p, const mg_state_t* s) {
+    if (!p || !s || s->gas < MG_BURST_COST) return 0.0f;
+    return 1.0f - mg_clamp(s->gas_wait / fmaxf(p->burst_wait, 0.01f), 0.0f, 1.0f);
 }
 
 const char* mg_phase_name(mg_phase_t phase) {
@@ -1746,7 +1756,7 @@ static void mg_move(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, c
 
 static void mg_gas(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float acc[3], float h_sec, int first) {
     float fade;
-    s->gas_wait = fmaxf(0.0f, s->gas_wait - h_sec);
+    s->gas_wait = fmaxf(0.0f, fminf(s->gas_wait, p->burst_wait) - h_sec); /* A shorter wait counts at once when the preset changes */
     s->gas_idle += h_sec;
     if (p->gas_unlimited) s->gas = p->gas_tank;
     if (in->gas_held || (first && in->gas_pressed)) { /* Where you move, tilted up or down by where you look */
@@ -1762,13 +1772,16 @@ static void mg_gas(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, fl
         const float room = p->top_speed - mg_dot(s->vel, s->gas_dir);
         mg_add(s->vel, s->gas_dir, mg_clamp(room, 0.0f, p->gas_burst));
         s->gas -= MG_BURST_COST;
-        s->gas_wait = MG_BURST_WAIT;
+        s->gas_wait = p->burst_wait;
         s->gas_idle = 0.0f;
         s->events |= MG_EVENT_GAS_BURST;
         s->on_ground = 0;
         s->ground_lock = 0.12f;
     }
-    s->gas_on = in->gas_held && s->gas > 0.0f;
+    /* A push goes on for as long as the button stays down. A press during the wait does nothing until the wait is over */
+    if (!in->gas_held) s->gas_push = 0;
+    else if (p->burst_wait <= MG_BURST_WAIT || s->gas_wait <= 0.0f || (s->events & MG_EVENT_GAS_BURST)) s->gas_push = 1;
+    s->gas_on = s->gas_push && s->gas > 0.0f;
     if (s->gas_on) {
         fade = mg_clamp((p->top_speed - mg_dot(s->vel, s->gas_dir)) / (0.25f * p->top_speed), 0.0f, 1.0f);
         mg_add(acc, s->gas_dir, p->gas_power * fade);
