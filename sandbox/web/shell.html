@@ -422,8 +422,8 @@
       </div>
 
       <div class="controls-summary" id="controls-summary">
-        <div id="desktop-controls-line"><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
-        <div><b>Mobile:</b> Landscape &bull; Tap Pogo for platforming, or Menu &rarr; Play Rope Swing &bull; FPS Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
+        <div id="desktop-controls-line"><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; M for Maneuver Gear &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
+        <div><b>Mobile:</b> Landscape &bull; Tap Pogo for platforming, or Menu &rarr; Play Rope Swing or Play Maneuver Gear &bull; FPS Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
         <div><b>Controller:</b> D-pad Up for Pogo / FPS &bull; Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
         <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead, so a stick bound to the mouse turns the camera). Sticks the wrong way round? Tab &rarr; Sandbox &rarr; <b>Controller</b>: <b>Swap sticks</b>, and <b>Controller diagnostics</b> &rarr; Copy report shows exactly what the browser sends.</div>
         <div class="help" id="mouse-input-status"><b>Mouse:</b> Raw input: on</div>
@@ -517,12 +517,12 @@
         }
         if (desktopControlsLine) {
           desktopControlsLine.innerHTML = esdf
-            ? '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; <b>ESDF</b> + Space + Shift &bull; <b>Z</b> (Ctrl) / C Crouch &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen'
-            : '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen';
+            ? '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; M for Maneuver Gear &bull; <b>ESDF</b> + Space + Shift &bull; <b>Z</b> (Ctrl) / C Crouch &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen'
+            : '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; M for Maneuver Gear &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen';
         }
         if (crouchHelpLine) {
           crouchHelpLine.innerHTML = esdf
-            ? '<b>ESDF layout:</b> Move with <b>E/S/D/F</b>, crouch/slide with <b>Z</b> (acts as Ctrl), <b>C</b>, or Left Ctrl &bull; <b>W/G</b> Grapple &bull; <b>T</b> Reset &bull; <b>Y</b> Slow-Mo / Lock &bull; <b>B</b> Drill / Bookmark &bull; Pogo <b>W</b> Dive / <b>R</b> Dash. Change anytime in Tab &rarr; Sandbox.'
+            ? '<b>ESDF layout:</b> Move with <b>E/S/D/F</b>, crouch/slide with <b>Z</b> (acts as Ctrl), <b>C</b>, or Left Ctrl &bull; <b>W/G</b> Grapple &bull; <b>T</b> Reset &bull; <b>Y</b> Slow-Mo / Lock &bull; <b>B</b> Drill / Bookmark &bull; Pogo <b>W</b> Dive / <b>R</b> Dash &bull; Maneuver Gear <b>W/R</b> hooks, <b>G</b> both, <b>B</b> auto. Change anytime in Tab &rarr; Sandbox.'
             : '<b>Crouch:</b> <b>C</b> or <b>Left Ctrl</b>; on a controller <b>B / Circle</b> or <b>R3</b> (remap: Tab &rarr; Sandbox &rarr; <b>Controller &amp; Button Mapping</b>). Holding Ctrl while pressing W triggers the browser&rsquo;s <b>Ctrl+W</b> close-tab shortcut: in fullscreen Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt. Switch to <b>ESDF</b> below or crouch with <b>C</b> to avoid it.';
         }
       }
@@ -1307,12 +1307,12 @@
       };
 
       let totalDeps = 0;
-      // ?mode=rope (or pogo, tower, crown, prism) starts in that mode
+      // ?mode=rope (or gear, gear-course, gear-dummies, pogo, tower, crown, prism) starts in that mode
       const linkMode = (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase();
 
       window.Module = {
         canvas: canvas,
-        arguments: /^(rope|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode] : [],
+        arguments: /^(rope|gear|gear-course|gear-dummies|pogo|tower|crown|prism)$/.test(linkMode) ? ['--mode', linkMode] : [],
         print: function (text) { console.log(text); },
         printErr: function (text) {
           if (typeof text === 'string' && /^\[(sandbox|input)\]/.test(text) && !/error|fail|abort/i.test(text)) {

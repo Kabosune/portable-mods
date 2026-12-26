@@ -28,7 +28,7 @@ void RopeBody::step(PhysicsWorld& phys, const rs_params_t& p, const rs_state_t& 
 }
 
 // A rounded cone, wider along `side`: a cap, the walls and a cap, with normals that round it off
-static void add_part(MeshData& m, const courier_part_t& p) {
+void add_courier_part(MeshData& m, const courier_part_t& p) {
     const Vec3 a{p.a[0], p.a[1], p.a[2]}, b{p.b[0], p.b[1], p.b[2]};
     Vec3 axis = b - a, x{p.side[0], p.side[1], p.side[2]};
     const float len = length(axis), wide = std::max(1.0f, std::fabs(p.flat));
@@ -68,7 +68,7 @@ void RopeBody::build_mesh(MeshData& out) const {
     if (!visible()) return;
     courier_part_t part[COURIER_PARTS];
     const int n = courier_parts(&state_.courier, &state_.body, part);
-    for (int i = 0; i < n; ++i) add_part(out, part[i]);
+    for (int i = 0; i < n; ++i) add_courier_part(out, part[i]);
 }
 
 } // namespace sb

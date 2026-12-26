@@ -37,6 +37,8 @@ struct CliOptions {
     std::string teleport      = "hub";      // hub | movement | aim | fpv | trainer | duel | apex_playground | apex_course
     bool        rope_bot      = false;      // --rope-bot PRESET: rope-swing mode that swings by itself
     std::string rope_preset;
+    bool        gear_bot      = false;      // --gear-bot PRESET: Maneuver Gear that flies by itself
+    std::string gear_preset;
     std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
@@ -108,6 +110,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--screenshot")    o.screenshot_path = next();
         else if (a == "--mode")          o.mode = next();
         else if (a == "--rope-bot")      { o.mode = "rope"; o.rope_bot = true; o.rope_preset = next(); }
+        else if (a == "--gear-bot")      { o.mode = "gear"; o.gear_bot = true; o.gear_preset = next(); }
         else if (a == "--fpv-view")      o.fpv_view = next();
         else if (a == "--teleport")      o.teleport = next();
         else if (a == "--preset")        o.preset = next();
@@ -193,6 +196,7 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "pogo" || name == "pogo-action") return 6;
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     if (name == "rope" || name == "rope-swing") return 8;
+    if (name == "gear" || name == "maneuver-gear") return 9;
     return -1;
 }
 
@@ -991,6 +995,7 @@ struct MainLoopState {
                 if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.touch_editor.active && !app.fpv.overlay_wants_input()) {
                     const int sc = static_cast<int>(e.key.scancode);
                     const auto& kb = app.input.bindings;
+                    const sb::GearKeys gear_key = sb::gear_keys(kb.keyboard_layout);
                     if (key == SDLK_F1) {
                         app.show_hud = !app.show_hud;
                         continue;
@@ -1004,7 +1009,8 @@ struct MainLoopState {
                                             sc == kb.move_left || sc == kb.move_right);
                     const bool f_is_grapple = !app.fpv_mode && app.grapple_active() &&
                         (sc == kb.grapple || sc == kb.grapple_alt);
-                    const bool fpv_key = kb.is_esdf() ? (key == SDLK_U) : (key == SDLK_F && !f_is_grapple && !f_is_move);
+                    // In Maneuver Gear F fires both hooks
+                    const bool fpv_key = kb.is_esdf() ? (key == SDLK_U) : (key == SDLK_F && !f_is_grapple && !f_is_move && !app.gear.active);
                     if (fpv_key) {
                         app.toggle_fpv_mode();
                         sync_mouse_capture();
@@ -1019,6 +1025,19 @@ struct MainLoopState {
                     if (key == SDLK_O) {
                         app.toggle_rope_mode();
                         sync_mouse_capture();
+                        continue;
+                    }
+                    if (key == SDLK_M) {
+                        app.toggle_gear_mode();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.gear.active && sc == gear_key.auto_hooks) {
+                        app.gear.toggle_auto();
+                        continue;
+                    }
+                    if (app.gear.active && sc == gear_key.view) {
+                        app.gear.first_person = !app.gear.first_person;
                         continue;
                     }
                     if (app.rope.active && key == SDLK_V) {
@@ -1044,7 +1063,7 @@ struct MainLoopState {
                         else app.pogo.retry();
                         continue;
                     }
-                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.rope.active || !app.is_in_apex_context())) {
+                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.rope.active || app.gear.active || !app.is_in_apex_context())) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
@@ -1053,11 +1072,11 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.rope.active) {
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active) {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.is_in_apex_context()) {
+                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
                     }
@@ -1354,6 +1373,20 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 75: return st.app.rope.first_person ? 1.0f : 0.0f;
     case 76: return static_cast<float>(st.app.touch.active_finger_count());
     case 77: return st.app.rope.state.vel[2];
+    case 80: return st.app.gear.active ? 1.0f : 0.0f;
+    case 81: return static_cast<float>(st.app.gear.state.phase);
+    case 82: return st.app.gear.state.speed;
+    case 83: return static_cast<float>(st.app.gear.caught);
+    case 84: return st.app.gear.top_speed_seen;
+    case 85: return static_cast<float>(st.app.gear.state.hook[0].phase * 10 + st.app.gear.state.hook[1].phase);
+    case 86: return st.app.gear.state.gas;
+    case 87: return st.app.gear.first_person ? 1.0f : 0.0f;
+    case 88: return st.app.gear.auto_hooks ? 1.0f : 0.0f;
+    case 89: return st.app.gear.state.pos[2];
+    case 90: return st.app.gear.dummies.on ? static_cast<float>(st.app.gear.dummies.run.left) : -1.0f;
+    case 93: return static_cast<float>(st.app.gear.timed);
+    case 91: return static_cast<float>(st.app.gear.dummies.run.slashes);
+    case 92: return static_cast<float>(st.app.gear.dummies.hits * 100 + st.app.gear.dummies.bounces);
     default: return 0.0f;
     }
 }
@@ -1512,6 +1545,7 @@ int main(int argc, char** argv) {
 #if defined(__ANDROID__)
     win_flags |= SDL_WINDOW_FULLSCREEN;
 #endif
+    if (cli.smoke_frames > 0) win_flags |= SDL_WINDOW_HIDDEN; // A test run must not take the focus or the mouse
 
     int req_w = cli.width;
     int req_h = cli.height;
@@ -1722,6 +1756,13 @@ int main(int argc, char** argv) {
         app.rope.autopilot = cli.rope_bot;
         rs_preset_id_t id = app.rope.preset;
         if (rs_preset_from_name(cli.rope_preset.c_str(), &id)) app.rope.set_preset(id);
+    }
+    if (cli.mode == "gear" || cli.mode == "gear-course" || cli.mode == "gear-dummies") {
+        app.open_gear(cli.mode == "gear-course");
+        app.gear.autopilot = cli.gear_bot;
+        mg_preset_id_t id = app.gear.preset;
+        if (mg_preset_from_name(cli.gear_preset.c_str(), &id)) app.gear.set_preset(id);
+        if (cli.mode == "gear-dummies") app.train_gear(true);
     }
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;

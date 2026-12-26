@@ -63,7 +63,8 @@ public:
     PhysicsWorld(const PhysicsWorld&) = delete;
     PhysicsWorld& operator=(const PhysicsWorld&) = delete;
 
-    bool init(const MeshData& gym_mesh, Vec3 spawn_feet_pos);
+    // Triangles from second_body_index on become a second static body, those from third_body_index on a third
+    bool init(const MeshData& gym_mesh, Vec3 spawn_feet_pos, size_t second_body_index = SIZE_MAX, size_t third_body_index = SIZE_MAX);
     void shutdown();
 
     // Live change, feet stay put. Returns false and keeps the old body while the new one has no headroom.

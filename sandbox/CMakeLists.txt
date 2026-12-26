@@ -192,6 +192,10 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/rope-swing/core/rope_swing.c"
   "${MODS_DIR}/rope-swing/core/rope_motion.c"
   "${MODS_DIR}/rope-swing/anim/rope_anim.c"
+  "${MODS_DIR}/maneuver-gear/core/maneuver_gear.c"
+  "${MODS_DIR}/maneuver-gear/anim/gear_anim.c"
+  "${MODS_DIR}/maneuver-gear/training/gear_strike.c"
+  "${MODS_DIR}/maneuver-gear/training/gear_release.c"
   "${MODS_DIR}/swing-poses/core/swing_poses.c"
   "${MODS_DIR}/swing-poses/core/sp_clips_data.c"
   "${MODS_DIR}/swing-poses/courier/courier.c"
@@ -208,6 +212,9 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/pogo-action/core"
   "${MODS_DIR}/rope-swing/core"
   "${MODS_DIR}/rope-swing/anim"
+  "${MODS_DIR}/maneuver-gear/core"
+  "${MODS_DIR}/maneuver-gear/anim"
+  "${MODS_DIR}/maneuver-gear/training"
 )
 if(NOT MSVC)
   target_compile_options(portable_mod_cores PRIVATE -Wall -Wextra)
@@ -240,6 +247,9 @@ add_library(sandbox_sim STATIC
   src/rope_body.cpp
   src/rope_fx.cpp
   src/rope_mode.cpp
+  src/gear_mode.cpp
+  src/gear_fx.cpp
+  src/gear_dummies.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
   src/touch_input_adapter.cpp
@@ -400,8 +410,8 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
 
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
-  # Headless SandboxApp integration suites (Apex Legends, Titanfall 2 and Rope Swing movement)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test)
+  # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Rope Swing and Maneuver Gear movement)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test gear_mode_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp

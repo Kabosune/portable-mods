@@ -1,5 +1,6 @@
 #include "gym_map.h"
 #include "range_discs.h"
+#include "gear_mode.h"
 #include "rope_mode.h"
 
 #include <cmath>
@@ -988,6 +989,10 @@ GymMap GymMap::build() {
     }
 
     add_rope_district(m);
+    gym.gear_town_index = m.indices.size();
+    add_gear_town(m);
+    gym.gear_course_index = m.indices.size();
+    add_gear_course(m);
     return gym;
 }
 

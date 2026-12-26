@@ -5,6 +5,7 @@
 #include "grapple_physics.h"
 #include "qm_physics.h"
 #include "qm_traversal.h"
+#include "maneuver_gear.h"
 #include "rope_swing.h"
 #include "touch_input_adapter.h"
 #include "trackpad_aim.h"
@@ -154,6 +155,29 @@ struct SandboxSettings {
     bool  rope_fx_line   = true;
     bool  rope_fx_dust   = true;
     bool  rope_fx_marker = true;
+    int   gear_preset     = 0;   // mods/maneuver-gear preset (mg_preset_id_t)
+    mg_params_t gear_params = [] { mg_params_t p; mg_params_defaults(MG_PRESET_FLOW, &p); return p; }();
+    bool  gear_markers    = true;
+    bool  gear_touch_easy = true;
+    bool  gear_auto       = false; // automatic hooks, with any preset
+    float gear_auto_look  = MG_AUTO_LOOK;
+    bool  gear_cables_pass = true; // cables pass through buildings, with any preset
+    bool  gear_hooks_let_go = false; // cables end by themselves past the hook, with any preset. Older files have gear_auto_release, which is left unread
+    float gear_course_best[2] = {}; // s, by hand and with automatic hooks; 0 = none yet
+    float gear_dummies_best[2][MG_PRESET_COUNT] = {}; // s, the same for the training dummies, for each preset
+    bool  gear_release_cue = true; // a sound and a flash for a well-timed release
+    bool  gear_hit_pause = true; // a blink of slow motion on a good hit
+    float gear_air_control = 1.0f;   // times the steering of any preset, free
+    float gear_cable_control = 1.0f; // and hooked
+    float gear_fall_brake = 0.0f; // hooks take away a share of the fall, with any preset
+    float gear_cable_bounce = 0.0f; // cables stretch and spring back, with any preset
+    float gear_hook_steer = 0.0f; // hooks bend momentum toward look and stick, with any preset
+    int   gear_anim       = 2;    // ga_style_t: 0 off, 1 calm, 2 full
+    bool  gear_fx_smoke   = true;
+    bool  gear_fx_marks   = true;
+    float gear_fx_camera  = 0.5f;
+    float gear_fx_wind    = 0.5f;
+    float gear_fx_volume  = 0.5f;
     int   physics_tick_hz = 120;
     int   fa_preset       = static_cast<int>(FA_PRESET_WEIGHTY);
     bool  fa_force_original_aim = true; // free-aim Force Original Aim (bypass free-aim; L1 toggles in play)

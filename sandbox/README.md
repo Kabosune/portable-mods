@@ -170,6 +170,28 @@ On a phone, open the page with `?mode=rope` or tap Menu, then **Play Rope Swing*
 
 Check it with `ctest -R rope_mode_test` in the build directory.
 
+## Maneuver Gear Mode (`M`)
+
+Fly on two hooks with [`mods/maneuver-gear`](../mods/maneuver-gear/README.md). Press `M`, or hold `L3` and press D-pad Down. You start on a roof above a practice town of its own; leaving puts you back where you were.
+
+`LMB` or `Q` is the left hook, `RMB` or `E` the right one (`LT`, `RT`), and `F` or the middle mouse button (`Y`) fires both. `Space` (`RB`) reels in, and jumps when no hook is out. `Shift` (`LB`) is gas, `Ctrl` or `C` (`B`) lets cable out, dives and slides, `V` switches first person, `R` restarts. The blue and orange marks show where each hook would land, always two different places; a white mark means there is only one, or with Nimble where a single hook goes. **Hook spread** sets how far apart they look. A cable holds until you let go; **Hooks let go by themselves** changes that. With the **Pulse** preset gas is one strong burst every three seconds: the strip under the gas bar fills up and lights when the next one is ready. With **Pendulum** only gas, reel and jumps make you faster: without them each swing gets a little lower. Presets, every setting, the animation style and the effects are in the **Maneuver Gear** tab and are saved.
+
+With the **ESDF** layout the hooks are `W` and `R`, `G` fires both, `B` switches automatic hooks, `T` restarts and `Z` is `Ctrl`; the other keys stay. The help line at the top always shows the keys of the active layout.
+
+On a phone, open the page with `?mode=gear` or tap Menu, then **Play Maneuver Gear**. Tap **Hook L**, **Hook R** or **Both** to hook, tap again to let go; cables reel in by themselves and hold until that tap. Hold **Gas** to boost, and drag anywhere to look.
+
+`G`, D-pad Right or **Auto** on a phone switches **automatic hooks**: you only steer, jump and use gas. Jump while moving to start, let go of the stick to stop, and look up or down to fly higher or lower. In this mode `F` does not open FPV; with ESDF, `U` does.
+
+The bands and coloured rings on a cable are fixed to it. They run into the gear at your hip while it reels in, come out while it lets cable out, and rest otherwise. Turn them off with **Marks on the cables** in the **Maneuver Gear** tab.
+
+**Obstacle course:** press **Go to the obstacle course** in the **Maneuver Gear** tab, start with `--mode gear-course`, or open the page with `?mode=gear-course`. It is made for the **Nimble** preset, which you choose in the same tab. Falling into the lava puts you back on the last platform, `R` restarts, and your best times are saved.
+
+**Training dummies:** press **Start the training dummies** in the **Maneuver Gear** tab, start with `--mode gear-dummies`, or open the page with `?mode=gear-dummies`. Fly past the glowing plate on the back of each of the seven machines and slash with `X`, a mouse side button (not in the browser), D-pad Left, `L3` or the **Slash** button on a touch screen. The faster you are, the harder you hit. The clock stops when all are down, and the best time is kept for each preset.
+
+Let the last cable go at the best moment of a swing and two soft notes and a small flash tell you so. **Cue for a well-timed release** in the same tab turns it off.
+
+`--gear-bot flow` flies by itself. Check it with `ctest -R gear_mode_test` in the build directory.
+
 ## Pogo Action Mode (`P`)
 
 Third-person mode driven by `mods/pogo-action` (pure C11 core, Y-up meters, converted at the adapter boundary in `src/pogo_mode.cpp`: `zup = (x, -z, y)`). Press `P`, D-pad Up, or tap **Pogo** to switch from FPS at your current spot. Six red ground posts (3 hits each, respawn after 3 s) and 5 amber lanterns stacked upward spawn around you. `R` resets to the active teleport and respawns them.
@@ -325,7 +347,7 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ## Player Height
 
-**Player Height** in the `Quake Move` tab sets the full body height from feet to top of head, 0 to 4 m, 1.6 m by default, and is saved. Below 1.4 m the body gets narrower too; the physics body is never shorter than 1 cm, and the camera sits at the floor at 0 m. Expect odd movement at the extremes. The collision capsule, crouch height, eye level (1.50 m at 1.6 m tall) and the hitbox the duel bot shoots at follow it; speeds, jumps and ledge reach do not. A taller body waits until there is headroom. Pogo Action and Rope Swing keep their own characters.
+**Player Height** in the `Quake Move` tab sets the full body height from feet to top of head, 0 to 4 m, 1.6 m by default, and is saved. Below 1.4 m the body gets narrower too; the physics body is never shorter than 1 cm, and the camera sits at the floor at 0 m. Expect odd movement at the extremes. The collision capsule, crouch height, eye level (1.50 m at 1.6 m tall) and the hitbox the duel bot shoots at follow it; speeds, jumps and ledge reach do not. A taller body waits until there is headroom. Pogo Action, Rope Swing and Maneuver Gear keep their own characters.
 
 ---
 

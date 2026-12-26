@@ -19,6 +19,8 @@
 #include "range_discs.h"
 #include "range_dummy.h"
 #include "renderer.h"
+#include "gear_hints.h"
+#include "gear_mode.h"
 #include "rope_mode.h"
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
@@ -45,7 +47,7 @@ struct SandboxApp {
     WeaponAudioSynth  weapon_audio;
     SDL_AudioStream*  weapon_audio_stream = nullptr; // Carries weapon, rope and movement sounds
     MovementSounds    movement;
-    void              set_movement_muted(bool muted);    // Includes the Rope Swing sounds
+    void              set_movement_muted(bool muted);    // Includes the Rope Swing and Maneuver Gear sounds
 
     // Mode & UI state
     bool       fpv_mode                 = false;
@@ -72,7 +74,7 @@ struct SandboxApp {
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        active_ui_tab            = 0;     // Currently selected Tuning Panel tab
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Maneuver Gear
     bool       touch_ui_active() const { return mobile_ui_mode || touch_controls_enabled || imgui_touch_detected; }
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
@@ -100,7 +102,7 @@ struct SandboxApp {
     // Player physical state (Z-up meters)
     CharacterMoveResult  player_char{};
     float                smoothed_eye_h = PhysicsWorld::kStandEyeHeight;
-    float                player_height_m = PlayerBody::kDefaultHeight; // First-person modes; Pogo and Rope Swing keep their own body
+    float                player_height_m = PlayerBody::kDefaultHeight; // First-person modes; Pogo, Rope Swing and Maneuver Gear keep their own body
     void                 sync_player_body(); // Applies it as soon as there is headroom
     WeaponFireController weapon_fire{};
     // Weapons: per-weapon stats (editable), selection, host-owned ADS, camera recoil & spread
@@ -222,6 +224,11 @@ struct SandboxApp {
     // Rope Swing: third-person line swinging mode (mods/rope-swing)
     RopeMode rope;
     MeshData rope_character_; // Rebuilt per frame; kept for its memory
+
+    // Maneuver Gear: third-person two-hook flying mode (mods/maneuver-gear)
+    GearMode gear;
+    MeshData gear_character_;
+    bool     prev_gp_dpad_down = false;
 
     // 2. weighty-aim state
     wa_player_t wa_player{};
@@ -399,6 +406,9 @@ struct SandboxApp {
     void toggle_fpv_mode();
     void toggle_pogo_mode();
     void toggle_rope_mode();
+    void toggle_gear_mode();
+    void train_gear(bool start); // The training dummies in the town, or free flight again
+    void open_gear(bool course); // Into the mode, in the town or at the start of its obstacle course
     void toggle_csv_logging(bool enable);
     void set_audio_paused(bool paused);
     void resume_audio_on_gesture();
