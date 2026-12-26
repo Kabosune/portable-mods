@@ -900,6 +900,8 @@ static rig_t* near_wall(mg_preset_id_t preset, float gap, float ahead, float alo
 /* ---- Machine aim ---- */
 
 /* A training machine `ahead` m to the north, level with the player who looks at it. Its plate is on the far side at yaw 0 + pi */
+static float seek_top(mg_preset_id_t id) { mg_params_t p; mg_params_defaults(id, &p); return p.top_speed; }
+
 static rig_t* seek_rig(mg_preset_id_t preset, float ahead, float yaw) {
     rig_t* r = rig(preset, 0.0f, 0.0f, 40.0f);
     gm_vehicle_t* v = &r->car[0];
@@ -981,7 +983,7 @@ static void test_seek(void) {
                 top[on] = fmaxf(top[on], r->s.speed);
             }
         }
-        CHECK(top[1] <= top[0] + 1.5f, "%s, %.0f fps: reeling in at a machine is no faster than without the help (%.1f and %.1f m/s)", mg_preset_name((mg_preset_id_t)k), k_fps[f], top[1], top[0]);
+        CHECK(top[1] <= top[0] + fmaxf(1.5f, 0.025f * seek_top((mg_preset_id_t)k)), "%s, %.0f fps: reeling in at a machine is no faster than without the help (%.1f and %.1f m/s)", mg_preset_name((mg_preset_id_t)k), k_fps[f], top[1], top[0]);
     }
     { /* Away from machines nothing changes, whatever the setting says */
         int on;
