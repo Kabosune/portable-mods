@@ -61,6 +61,7 @@ On touch, a tap on a hook stays hooked until the next tap, and a longer press le
 | :--- | :--- |
 | **Flow** (default) | Strong pulls to hooks far ahead, then free flight on the speed they gave you. Flight bends around walls |
 | **Pulse** | Flow, but gas is one strong burst every few seconds. Time it well and let the hooks make the speed |
+| **Pendulum** | Speed is earned. Without gas or reel every swing gets a little lower: drop to get fast, and let go in time |
 | **Nimble** | For tight places. Short, quick hooks right where you aim, strong control in the air, quick stops, and more use of your legs |
 | **Glide** | The Flow of earlier versions: light and even, steered mostly by the stick, with many short hooks |
 | **Heavy** | Physical. Gas is shorter, gravity heavier, and swings and timing make the speed. The reel bites, but gravity stays in charge |
@@ -79,6 +80,35 @@ What a pull does, in every preset but Glide and Nimble:
 - A press during the wait does nothing and costs nothing, so quick tapping is no way to travel. Keep the burst for a corner, a late hook or a fall.
 - A push you hold after a burst goes on at full strength, for as long as the 8 s tank lasts.
 - The strip under the gas bar fills up during the wait. It lights up when the next burst is ready.
+
+**Pendulum** is Flow without free speed. In the air and on a cable only gas, the reel, jumps and wall kicks add energy. Without them speed and height together never rise, and slowly run down:
+
+- **Height is your fuel.** Drop to get fast, swing up to get high, and let go at the right moment to go far.
+- **Each swing gets a little lower,** by a tenth to a sixth on short and middle cables and up to a quarter on a very wide swing. It ends with you hanging still.
+- **The stick steers and brakes,** but no longer pushes you along. Nor does holding crouch make you fall faster than you should.
+- **Gas and reel are as strong as in Flow,** so a pull or a puff of gas brings the speed back.
+- The sliders for air control, bounce and hooks that steer keep to the same rule.
+- Automatic hooks and the easy touch controls reel by themselves, so there you fly about as fast as in Flow. To feel the rule, use the normal hook buttons and leave the reel alone.
+
+Swings without touching anything, and scripted players in the practice town (40 s each at 30, 60 and 144 fps):
+
+| Cable | Starts at | The next swings reach | Swings | Hangs still after |
+| ---: | ---: | :--- | ---: | ---: |
+| 15 m | 3.5 m | 3.1, 2.7, 2.4, 2.1, 1.9 m | 22 | 74 s |
+| 15 m | 12.4 m | 10.9, 9.7, 8.6, 7.6, 6.8 m | 32 | 105 s |
+| 30 m | 7.0 m | 6.0, 5.1, 4.3, 3.6, 3.1 m | 20 | 92 s |
+| 30 m | 24.8 m | 20.7, 17.3, 14.6, 12.3, 10.5 m | 27 | 121 s |
+| 60 m | 14.0 m | 11.1, 8.9, 7.0, 5.6, 4.4 m | 17 | 109 s |
+| 60 m | 49.6 m | 37.5, 28.8, 22.4, 17.6, 13.9 m | 22 | 138 s |
+
+| Average speed | Pendulum | Flow |
+| :--- | ---: | ---: |
+| Hooks only, no gas or reel | 7 m/s | 21 m/s |
+| One side after the other, reel | 45 m/s | 43 m/s |
+| Rides every pull in, reel | 40 m/s | 39 m/s |
+| Plays well, reel and gas | 45 m/s | 45 m/s |
+| Automatic hooks | 45 m/s | 43 m/s |
+| Automatic hooks and gas | 46 m/s | 45 m/s |
 
 **Nimble** is a different way to play. The others travel; this one goes round corners, through gaps and onto small platforms:
 
@@ -176,6 +206,8 @@ A scripted player with a slow reaction and an unsteady aim, at 30, 60 and 144 fp
 | Flow | Automatic | 12 of 12 | 89 s | 7.0 | 45 m/s | 1.6 |
 | Pulse | By hand | 1 of 12 | 180 s | 4.2 | 44 m/s | 1.9 |
 | Pulse | Automatic | 7 of 12 | 180 s | 6.3 | 44 m/s | 1.8 |
+| Pendulum | By hand | 5 of 12 | 180 s | 5.6 | 46 m/s | 1.7 |
+| Pendulum | Automatic | 12 of 12 | 106 s | 7.0 | 46 m/s | 1.6 |
 | Nimble | By hand | 1 of 12 | 180 s | 4.2 | 24 m/s | 1.9 |
 | Nimble | Automatic | 10 of 12 | 168 s | 6.8 | 25 m/s | 1.4 |
 | Glide | By hand | 11 of 12 | 116 s | 6.9 | 45 m/s | 1.3 |
@@ -274,6 +306,8 @@ Swings and pulls in the town, let go at that moment and a quarter of a second to
 | Flow | Yes | 106 | 96% | 82% | 13 m, 16 m | 11% |
 | Pulse | No | 100 | 96% | 95% | 6 m, 4 m | 7% |
 | Pulse | Yes | 106 | 96% | 82% | 13 m, 16 m | 11% |
+| Pendulum | No | 94 | 93% | 98% | 5 m, 7 m | 7% |
+| Pendulum | Yes | 104 | 95% | 90% | 15 m, 20 m | 11% |
 | Nimble | No | 9 | 100% | 100% | 6 m, 4 m | 10% |
 | Nimble | Yes | 19 | 100% | 74% | 4 m, 5 m | 9% |
 | Glide | No | 111 | 100% | 99% | 15 m, 7 m | 8% |
@@ -342,49 +376,50 @@ Flow, falling at 20 m/s into 40 m of cable:
 
 ## Settings
 
-| Main | Range | Flow | Pulse | Nimble | Glide | Heavy | Storm | What it does |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| Top speed | 15–120 m/s | 46 | 46 | 26 | 46 | 44 | 78 | Speed that gas can reach. Dives and good reeling may pass it and ease back. |
-| Reel power | 0–120 m/s² | 56 | 56 | 62 | 44 | 34 | 84 | How hard the winch pulls you toward your hooks. |
-| Reel speed | 5–110 m/s | 48 | 48 | 22 | 42 | 31 | 76 | Speed the winch can pull you to. Faster than that it only holds on. |
-| Gas power | 0–120 m/s² | 34 | 34 | 8 | 34 | 22 | 60 | Push while you hold gas, toward your move direction or where you look. |
-| Gas burst | 0–30 m/s | 7 | 14 | 4 | 7 | 5 | 12 | Speed added at once each time you press gas. |
-| Burst wait | 0.3–6 s | 0.3 | 3 | 0.3 | 0.3 | 0.3 | 0.3 | Time from one burst of gas to the next. A press before that does nothing, but a push you hold goes on. At 0.3 every press pushes. |
-| Gas tank | 0.5–20 s | 8 | 8 | 1.5 | 8 | 4.5 | 10 | How long a full tank lasts. |
-| Gas refill | 0–5 x | 1 | 1 | 0.35 | 1 | 0.5 | 1.7 | Seconds of gas regained per second in the air. Four times that on the ground. |
-| Unlimited gas | on / off | off | off | off | off | off | off | The tank never empties. |
-| Gravity | 4–40 m/s² | 20 | 20 | 22 | 17 | 25 | 20 | Higher feels heavier, lower gives more hang time. |
-| Cable reach | 20–160 m | 95 | 95 | 34 | 80 | 70 | 120 | Farthest surface a hook can catch. |
-| Aim assist | 0–1 | 0.75 | 0.75 | 0.25 | 0.75 | 0.45 | 0.85 | 0 hooks exactly where you point. Higher searches more of each side for a good spot. |
-| Hook spread | 0–60 deg | 26 | 26 | 18 | 28 | 26 | 26 | How far apart the two hooks look for their places. In tight spots they may come closer, but never share one. 0: each hook looks for itself. |
-| Hook buttons | Hold / Press / Tap or hold | Hold | Hold | Hold | Hold | Hold | Hold | Hold: hooked while pressed. Press: again to let go. Tap or hold: a tap stays hooked, a longer press lets go with the button. |
-| Reel by itself | on / off | off | off | off | off | off | off | Cables reel in as soon as they catch, without the reel button. |
+| Main | Range | Flow | Pulse | Pendulum | Nimble | Glide | Heavy | Storm | What it does |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| Top speed | 15–120 m/s | 46 | 46 | 46 | 26 | 46 | 44 | 78 | Speed that gas can reach. Dives and good reeling may pass it and ease back. |
+| Reel power | 0–120 m/s² | 56 | 56 | 56 | 62 | 44 | 34 | 84 | How hard the winch pulls you toward your hooks. |
+| Reel speed | 5–110 m/s | 48 | 48 | 48 | 22 | 42 | 31 | 76 | Speed the winch can pull you to. Faster than that it only holds on. |
+| Gas power | 0–120 m/s² | 34 | 34 | 34 | 8 | 34 | 22 | 60 | Push while you hold gas, toward your move direction or where you look. |
+| Gas burst | 0–30 m/s | 7 | 14 | 7 | 4 | 7 | 5 | 12 | Speed added at once each time you press gas. |
+| Burst wait | 0.3–6 s | 0.3 | 3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | Time from one burst of gas to the next. A press before that does nothing, but a push you hold goes on. At 0.3 every press pushes. |
+| Gas tank | 0.5–20 s | 8 | 8 | 8 | 1.5 | 8 | 4.5 | 10 | How long a full tank lasts. |
+| Gas refill | 0–5 x | 1 | 1 | 1 | 0.35 | 1 | 0.5 | 1.7 | Seconds of gas regained per second in the air. Four times that on the ground. |
+| Unlimited gas | on / off | off | off | off | off | off | off | off | The tank never empties. |
+| Gravity | 4–40 m/s² | 20 | 20 | 20 | 22 | 17 | 25 | 20 | Higher feels heavier, lower gives more hang time. |
+| Cable reach | 20–160 m | 95 | 95 | 95 | 34 | 80 | 70 | 120 | Farthest surface a hook can catch. |
+| Aim assist | 0–1 | 0.75 | 0.75 | 0.75 | 0.25 | 0.75 | 0.45 | 0.85 | 0 hooks exactly where you point. Higher searches more of each side for a good spot. |
+| Hook spread | 0–60 deg | 26 | 26 | 26 | 18 | 28 | 26 | 26 | How far apart the two hooks look for their places. In tight spots they may come closer, but never share one. 0: each hook looks for itself. |
+| Hook buttons | Hold / Press / Tap or hold | Hold | Hold | Hold | Hold | Hold | Hold | Hold | Hold: hooked while pressed. Press: again to let go. Tap or hold: a tap stays hooked, a longer press lets go with the button. |
+| Reel by itself | on / off | off | off | off | off | off | off | off | Cables reel in as soon as they catch, without the reel button. |
 
-| Cables | Range | Flow | Pulse | Nimble | Glide | Heavy | Storm | What it does |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| Hook speed | 60–1000 m/s | 340 | 340 | 400 | 340 | 200 | 600 | How fast a hook flies out. |
-| Catch softness | 0.02–0.5 s | 0.12 | 0.12 | 0.06 | 0.14 | 0.1 | 0.1 | How gently a cable pulls tight. |
-| Momentum kept | 0–1 | 0.95 | 0.95 | 0.9 | 0.95 | 0.8 | 0.97 | Share of your speed that survives when a cable pulls tight. |
-| Passing distance | 0–12 m | 4 | 4 | 1.2 | 5 | 1.5 | 5.5 | Reeling flies past a hook this far from its wall. 0 pulls straight at it. |
-| Search width | 10–85 deg | 55 | 55 | 35 | 60 | 50 | 55 | How far to its own side each hook looks at full aim assist. |
-| Reel bite | 0–2 | 1.2 | 1.2 | 1 | 0 | 1.2 | 1.2 | Extra pull at the moment the reel takes the load. Gone after about half a second. |
-| Pull to the hook | 0–1 | 0.8 | 0.8 | 0.8 | 0 | 0.8 | 0.8 | How much the reel pulls you round toward the hook when you are already fast. |
-| Steering on a cable | 0–1 | 0.35 | 0.35 | 0.7 | 1 | 0.3 | 0.35 | Share of air steering and air push that is left while hooked. Air control while hooked multiplies the result, with any preset. |
-| Long pulls | 0–1 | 1 | 1 | 0 | 0 | 1 | 1 | Hooks look further ahead. Automatic hooks stay with one until you get there, then let you fly. |
-| Re-hook while held | on / off | off | off | off | off | off | off | Off: one press, one hook. On: a held button hooks the next spot after a cable ended by itself. |
+| Cables | Range | Flow | Pulse | Pendulum | Nimble | Glide | Heavy | Storm | What it does |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| Hook speed | 60–1000 m/s | 340 | 340 | 340 | 400 | 340 | 200 | 600 | How fast a hook flies out. |
+| Catch softness | 0.02–0.5 s | 0.12 | 0.12 | 0.12 | 0.06 | 0.14 | 0.1 | 0.1 | How gently a cable pulls tight. |
+| Momentum kept | 0–1 | 0.95 | 0.95 | 0.95 | 0.9 | 0.95 | 0.8 | 0.97 | Share of your speed that survives when a cable pulls tight. |
+| Passing distance | 0–12 m | 4 | 4 | 4 | 1.2 | 5 | 1.5 | 5.5 | Reeling flies past a hook this far from its wall. 0 pulls straight at it. |
+| Search width | 10–85 deg | 55 | 55 | 55 | 35 | 60 | 50 | 55 | How far to its own side each hook looks at full aim assist. |
+| Reel bite | 0–2 | 1.2 | 1.2 | 1.2 | 1 | 0 | 1.2 | 1.2 | Extra pull at the moment the reel takes the load. Gone after about half a second. |
+| Pull to the hook | 0–1 | 0.8 | 0.8 | 0.8 | 0.8 | 0 | 0.8 | 0.8 | How much the reel pulls you round toward the hook when you are already fast. |
+| Steering on a cable | 0–1 | 0.35 | 0.35 | 0.35 | 0.7 | 1 | 0.3 | 0.35 | Share of air steering and air push that is left while hooked. Air control while hooked multiplies the result, with any preset. |
+| Long pulls | 0–1 | 1 | 1 | 1 | 0 | 0 | 1 | 1 | Hooks look further ahead. Automatic hooks stay with one until you get there, then let you fly. |
+| Re-hook while held | on / off | off | off | off | off | off | off | off | Off: one press, one hook. On: a held button hooks the next spot after a cable ended by itself. |
 
-| Body and camera | Range | Flow | Pulse | Nimble | Glide | Heavy | Storm | What it does |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| Air steering | 0–240 deg/s | 65 | 65 | 170 | 80 | 40 | 95 | How fast flight turns toward the direction you hold. Costs no speed. The two Air control sliders multiply it, with any preset. |
-| Air push | 0–40 m/s² | 9 | 9 | 26 | 11 | 7 | 14 | How hard holding a direction pushes you in the air. The two Air control sliders multiply it, but add no speed. |
-| Air resistance | 0–0.6 /s | 0.1 | 0.1 | 0.15 | 0.05 | 0.07 | 0.09 | Share of your speed lost every second at top speed. |
-| Run speed | 3–20 m/s | 9 | 9 | 10 | 9 | 8 | 11 | Speed on foot. |
-| Jump speed | 3–20 m/s | 9 | 9 | 10 | 9 | 8.5 | 11 | Upward speed of a jump. |
-| Wall kick | 0–20 m/s | 10 | 10 | 10 | 10 | 8 | 14 | Push off a wall when you jump against it. 0 turns it off. |
-| Wall and ground help | 0–1 | 0.85 | 0.85 | 0.25 | 0.85 | 0.35 | 0.95 | How much flight bends along walls and the ground instead of crashing. |
-| Slide braking | 1–40 m/s² | 7 | 7 | 22 | 7 | 9 | 6 | How quickly you slow down after a fast landing. |
-| Camera help | 0–1 | 0.3 | 0.3 | 0.1 | 0.3 | 0.2 | 0.3 | How strongly the view drifts toward your travel direction. |
-| Precision | 0–1 | 0 | 0 | 1 | 0 | 0 | 0 | For tight courses: hooks take near spots right where you aim, cables get shorter, and you stop quickly when you let go of the stick. |
+| Body and camera | Range | Flow | Pulse | Pendulum | Nimble | Glide | Heavy | Storm | What it does |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| Air steering | 0–240 deg/s | 65 | 65 | 65 | 170 | 80 | 40 | 95 | How fast flight turns toward the direction you hold. Costs no speed. The two Air control sliders multiply it, with any preset. |
+| Air push | 0–40 m/s² | 9 | 9 | 9 | 26 | 11 | 7 | 14 | How hard holding a direction pushes you in the air. The two Air control sliders multiply it, but add no speed. |
+| Air resistance | 0–0.6 /s | 0.1 | 0.1 | 0.03 | 0.15 | 0.05 | 0.07 | 0.09 | Share of your speed lost every second at top speed. |
+| Run speed | 3–20 m/s | 9 | 9 | 9 | 10 | 9 | 8 | 11 | Speed on foot. |
+| Jump speed | 3–20 m/s | 9 | 9 | 9 | 10 | 9 | 8.5 | 11 | Upward speed of a jump. |
+| Wall kick | 0–20 m/s | 10 | 10 | 10 | 10 | 10 | 8 | 14 | Push off a wall when you jump against it. 0 turns it off. |
+| Wall and ground help | 0–1 | 0.85 | 0.85 | 0.85 | 0.25 | 0.85 | 0.35 | 0.95 | How much flight bends along walls and the ground instead of crashing. |
+| Slide braking | 1–40 m/s² | 7 | 7 | 7 | 22 | 7 | 9 | 6 | How quickly you slow down after a fast landing. |
+| Camera help | 0–1 | 0.3 | 0.3 | 0.3 | 0.1 | 0.3 | 0.2 | 0.3 | How strongly the view drifts toward your travel direction. |
+| Precision | 0–1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | For tight courses: hooks take near spots right where you aim, cables get shorter, and you stop quickly when you let go of the stick. |
+| Speed is earned | on / off | off | off | on | off | off | off | off | Without gas or reel, speed and height together never rise in flight and slowly run down. The stick steers and brakes, but does not push. |
 
 ## Files
 

@@ -39,6 +39,8 @@ enum { MG_SLIP_NONE = 0, MG_SLIP_UP, MG_SLIP_OUT, MG_SLIP_OVER }; /* Up a wall, 
 #define MG_ROUND_CALM  1.6f    /* ... and after a while, close to the hook or between two, it takes your speed out (1/s): holding on ends in hanging there */
 #define MG_STRETCH     0.12f   /* cable_bounce at 1: this share of a long cable is what your weight stretches it by, a little more of a short one */
 #define MG_BOB         0.20f   /* ... and how quickly the bouncing dies down: share of critical damping at 1 */
+#define MG_EARNED_DRAG 0.7f    /* earned_speed: share of air_resistance that slow flight feels as well */
+#define MG_EARNED_RUB  0.15f   /* ... and the last bit that brings a swing to rest (m/s^2) */
 #define MG_REHOOK      0.10f   /* Before a held button hooks again (s) */
 #define MG_LATCH_WAIT  1.5f    /* A latched hook gives up after this long with nothing in range (s) */
 #define MG_AUTO_HOP    0.45f   /* Automatic hooks wait this long after a jump off the cables (s) */
@@ -178,6 +180,7 @@ static const mg_setting_t k_settings[] = {
     MG_F(precision, "Precision", "", MG_GROUP_BODY, 0.0f, 1.0f, "For tight courses: hooks take near spots right where you aim, cables get shorter, and you stop quickly when you let go of the stick."),
     MG_F(hook_spread, "Hook spread", "deg", MG_GROUP_MAIN, 0.0f, 60.0f, "How far apart the two hooks look for their places. In tight spots they may come closer, but never share one. 0: each hook looks for itself."),
     MG_F(burst_wait, "Burst wait", "s", MG_GROUP_MAIN, 0.3f, 6.0f, "Time from one burst of gas to the next. A press before that does nothing, but a push you hold goes on. At 0.3 every press pushes."),
+    MG_T(earned_speed, "Speed is earned", MG_GROUP_BODY, "Without gas or reel, speed and height together never rise in flight and slowly run down. The stick steers and brakes, but does not push."),
 };
 
 typedef struct mg_preset { const char* name; const char* help; mg_params_t p; } mg_preset_t;
@@ -185,31 +188,35 @@ typedef struct mg_preset { const char* name; const char* help; mg_params_t p; } 
 #define MG_FLOW_VALUES \
     46.0f, 56.0f, 48.0f, 34.0f, 7.0f, 8.0f, 1.0f, 0, 20.0f, 95.0f, 0.75f, MG_HOOKS_HOLD, 0, \
     340.0f, 0.12f, 0.95f, 4.0f, 55.0f, 1.2f, 0.8f, 0.35f, 1.0f, 0, \
-    65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 26.0f, 0.3f
+    65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 26.0f, 0.3f, 0
 
 static const mg_preset_t k_presets[MG_PRESET_COUNT] = {
     {"Flow", "Hooks bite and haul you to them, then you fly on your own speed. Bends around walls.", {MG_FLOW_VALUES}},
     {"Heavy", "Physical. Gas is short, gravity heavy, and swings and timing make the speed.",
      {44.0f, 34.0f, 31.0f, 22.0f, 5.0f, 4.5f, 0.5f, 0, 25.0f, 70.0f, 0.45f, MG_HOOKS_HOLD, 0,
       200.0f, 0.10f, 0.80f, 1.5f, 50.0f, 1.2f, 0.8f, 0.3f, 1.0f, 0,
-      40.0f, 7.0f, 0.07f, 8.0f, 8.5f, 8.0f, 0.35f, 9.0f, 0.2f, 0.0f, 26.0f, 0.3f}},
+      40.0f, 7.0f, 0.07f, 8.0f, 8.5f, 8.0f, 0.35f, 9.0f, 0.2f, 0.0f, 26.0f, 0.3f, 0}},
     {"Storm", "Long cables, a violent winch and plenty of gas.",
      {78.0f, 84.0f, 76.0f, 60.0f, 12.0f, 10.0f, 1.7f, 0, 20.0f, 120.0f, 0.85f, MG_HOOKS_HOLD, 0,
       600.0f, 0.10f, 0.97f, 5.5f, 55.0f, 1.2f, 0.8f, 0.35f, 1.0f, 0,
-      95.0f, 14.0f, 0.09f, 11.0f, 11.0f, 14.0f, 0.95f, 6.0f, 0.3f, 0.0f, 26.0f, 0.3f}},
+      95.0f, 14.0f, 0.09f, 11.0f, 11.0f, 14.0f, 0.95f, 6.0f, 0.3f, 0.0f, 26.0f, 0.3f, 0}},
     {"Custom", "Your own values.", {MG_FLOW_VALUES}},
     {"Glide", "Light and even, steered mostly by the stick, with many short hooks. The Flow of earlier versions.",
      {46.0f, 44.0f, 42.0f, 34.0f, 7.0f, 8.0f, 1.0f, 0, 17.0f, 80.0f, 0.75f, MG_HOOKS_HOLD, 0,
       340.0f, 0.14f, 0.95f, 5.0f, 60.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0,
-      80.0f, 11.0f, 0.05f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 28.0f, 0.3f}},
+      80.0f, 11.0f, 0.05f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 28.0f, 0.3f, 0}},
     {"Nimble", "For tight courses: short, exact hooks, quick tugs, strong brakes, and good legs.",
      {26.0f, 62.0f, 22.0f, 8.0f, 4.0f, 1.5f, 0.35f, 0, 22.0f, 34.0f, 0.25f, MG_HOOKS_HOLD, 0,
       400.0f, 0.06f, 0.90f, 1.2f, 35.0f, 1.0f, 0.8f, 0.7f, 0.0f, 0,
-      170.0f, 26.0f, 0.15f, 10.0f, 10.0f, 10.0f, 0.25f, 22.0f, 0.1f, 1.0f, 18.0f, 0.3f}},
+      170.0f, 26.0f, 0.15f, 10.0f, 10.0f, 10.0f, 0.25f, 22.0f, 0.1f, 1.0f, 18.0f, 0.3f, 0}},
     {"Pulse", "Flow, but gas is one strong burst every few seconds. Time it well and let the hooks make the speed.",
      {46.0f, 56.0f, 48.0f, 34.0f, 14.0f, 8.0f, 1.0f, 0, 20.0f, 95.0f, 0.75f, MG_HOOKS_HOLD, 0,
       340.0f, 0.12f, 0.95f, 4.0f, 55.0f, 1.2f, 0.8f, 0.35f, 1.0f, 0,
-      65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 26.0f, 3.0f}},
+      65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 26.0f, 3.0f, 0}},
+    {"Pendulum", "Speed is earned. Without gas or reel every swing gets a little lower: drop to get fast, and let go in time.",
+     {46.0f, 56.0f, 48.0f, 34.0f, 7.0f, 8.0f, 1.0f, 0, 20.0f, 95.0f, 0.75f, MG_HOOKS_HOLD, 0,
+      340.0f, 0.12f, 0.95f, 4.0f, 55.0f, 1.2f, 0.8f, 0.35f, 1.0f, 0,
+      65.0f, 9.0f, 0.03f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 26.0f, 0.3f, 1}},
 };
 
 const mg_setting_t* mg_settings(int* out_count) {
@@ -1470,8 +1477,13 @@ static int mg_springs(const mg_input_t* in, const mg_hook_t* h) {
     return in->cable_bounce > 0.0f && h->phase == MG_HOOK_ATTACHED && !h->passed && h->slips <= 0.0f;
 }
 
-static void mg_spring(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3], float h_sec) {
+/* m your own weight stretches it by */
+static float mg_spring_rest(const mg_input_t* in, const mg_hook_t* h) {
     const float soft = in->cable_bounce * sqrtf(in->cable_bounce);
+    return fmaxf(MG_STRETCH * soft * (0.7f * h->length + 6.0f), 0.2f); /* Stiffer than that would catch harder than a cable that does not stretch */
+}
+
+static void mg_spring(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3], float h_sec) {
     int i;
     for (i = 0; i < 2; ++i) {
         mg_hook_t* h = &s->hook[i];
@@ -1479,7 +1491,7 @@ static void mg_spring(const mg_params_t* p, const mg_input_t* in, mg_state_t* s,
         if (!mg_springs(in, h) || s->on_ground) continue;
         x = mg_toward(h->anchor, body, n) - h->length;
         if (x <= 0.0f) continue;
-        rest = fmaxf(MG_STRETCH * soft * (0.7f * h->length + 6.0f), 0.2f); /* Stiffer than that would catch harder than a cable that does not stretch */
+        rest = mg_spring_rest(in, h);
         stiff = p->gravity / rest;
         more = x * x / (rest * rest);
         damp = 2.0f * sqrtf(stiff) * (MG_BOB + 0.5f * (1.0f - in->cable_bounce) * (1.0f - in->cable_bounce));
@@ -1518,7 +1530,7 @@ static void mg_cable_lengths(const mg_params_t* p, const mg_input_t* in, mg_stat
             h->length = fmaxf(mg_min_cable(p), fminf(h->length, d));
         }
         if (in->crouch_held && !s->on_ground) h->length = fminf(p->cable_reach, h->length + MG_PAY_OUT * h_sec);
-        if (!h->reeling && !in->crouch_held && !s->on_ground && s->ground_gap < 25.0f && p->wall_help > 0.0f) {
+        if (!h->reeling && !in->crouch_held && !s->on_ground && s->ground_gap < 25.0f && p->wall_help > 0.0f && !(p->earned_speed && s->speed < 8.0f)) {
             /* Take in enough to swing over the ground instead of into it */
             const float fit = fmaxf(MG_MIN_CABLE, h->anchor[2] - (s->pos[2] - s->ground_gap) - MG_BODY_HEIGHT - 1.5f);
             if (h->length > fit + 0.1f && h->anchor[2] > body[2]) {
@@ -1608,7 +1620,8 @@ static void mg_cable_velocity(const mg_params_t* p, const mg_input_t* in, mg_sta
     for (i = 0; i < 2; ++i) {
         mg_hook_t* h = &s->hook[i];
         if (h->phase != MG_HOOK_ATTACHED || mg_springs(in, h)) continue;
-        if (mg_toward(h->anchor, body, n[i]) > h->length) h->length = fminf(h->length + 0.5f, mg_toward(h->anchor, body, n[i]));
+        /* Rounding alone would let out a metre in a few minutes, and that height would keep a swing going for ever */
+        if (mg_toward(h->anchor, body, n[i]) > h->length + (p->earned_speed ? 0.001f : 0.0f)) h->length = fminf(h->length + 0.5f, mg_toward(h->anchor, body, n[i]));
         if (h->slips > 0.0f) {
             mg_slip_round(p, s, h, n[i], h_sec);
             s0 = mg_len(s->vel);
@@ -1635,6 +1648,50 @@ static void mg_cable_velocity(const mg_params_t* p, const mg_input_t* in, mg_sta
         const float now = mg_len(s->vel), most = fmaxf(s0 + 60.0f * h_sec, MG_TAKE_IN);
         if (now > most) mg_set(s->vel, s->vel[0] * most / now, s->vel[1] * most / now, s->vel[2] * most / now);
     }
+}
+
+/* ---- Earned speed ------------------------------------------------------------------------- */
+
+/* What the air leaves of a speed. Slow swings run down too, and end */
+static float mg_run_down(const mg_params_t* p, float speed, float h_sec) {
+    speed *= expf(-p->air_resistance * (speed / p->top_speed + MG_EARNED_DRAG) * h_sec);
+    return fmaxf(0.0f, speed - MG_EARNED_RUB * h_sec);
+}
+
+/* Speed, height above `level` and what stretched cables hold, in m^2/s^2 */
+static float mg_energy(const mg_params_t* p, const mg_input_t* in, const mg_state_t* s, float level) {
+    float body[3], n[3], sum = 0.5f * mg_dot(s->vel, s->vel) + p->gravity * (s->pos[2] - level);
+    int i;
+    if (in->cable_bounce <= 0.0f) return sum;
+    mg_body(s, body);
+    for (i = 0; i < 2; ++i) { /* The work of the force in mg_spring */
+        const mg_hook_t* h = &s->hook[i];
+        const float x = mg_toward(h->anchor, body, n) - h->length, rest = mg_spring_rest(in, h);
+        if (mg_springs(in, h) && x > 0.0f) sum += p->gravity / rest * x * x * (0.5f + 0.25f * x * x / (rest * rest));
+    }
+    return sum;
+}
+
+/* earned_speed: a step that had nothing to add ends with no more than `most`. Whatever lifted the player is paid with speed. */
+static void mg_no_more(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float level, float most) {
+    const float speed2 = mg_dot(s->vel, s->vel), over = 2.0f * (mg_energy(p, in, s, level) - most);
+    if (over <= 0.0f || speed2 <= 0.0f) return;
+    {
+        const float keep = sqrtf(fmaxf(0.0f, speed2 - over) / speed2);
+        mg_set(s->vel, s->vel[0] * keep, s->vel[1] * keep, s->vel[2] * keep);
+    }
+}
+
+/* What the stick pushes, without the part that would make the flight faster: it may bend it and brake it */
+static void mg_only_bend(const mg_state_t* s, float push[3]) {
+    float way[3], ahead;
+    mg_copy(way, s->vel);
+    if (mg_unit(way) < 0.5f) { /* Hanging still: nothing to bend */
+        mg_set(push, 0.0f, 0.0f, 0.0f);
+        return;
+    }
+    ahead = mg_dot(push, way);
+    if (ahead > 0.0f) mg_add(push, way, -ahead);
 }
 
 /* ---- Walls and ground -------------------------------------------------------------------- */
@@ -1922,7 +1979,7 @@ static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* 
     const float base = 1.0f + fminf(control, 0.0f); /* 1, or less for less than the preset */
     float hands = 1.0f, extra;
     s->phase = hooked ? MG_CABLE : MG_AIR;
-    acc[2] -= p->gravity * (in->crouch_held && !hooked ? 1.8f : 1.0f);
+    acc[2] -= p->gravity * (in->crouch_held && !hooked && !p->earned_speed ? 1.8f : 1.0f);
 
     /* Steering turns the flight and keeps its speed; pushing only helps slow flight along */
     mg_wish(in, wish, &amount);
@@ -1945,7 +2002,8 @@ static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* 
         }
         {
             const float push = hands * p->air_push * amount * mg_clamp((limit - along) / 4.0f, 0.0f, 1.0f);
-            mg_add(acc, wish, push * base);
+            float stick[3] = {0.0f, 0.0f, 0.0f};
+            mg_add(p->earned_speed ? stick : acc, wish, push * base);
             if (extra > 0.0f) { /* Only across the flight, where it turns and adds no speed; slow flight gets all of it */
                 float way[3], more[3], ahead;
                 mg_copy(way, s->vel);
@@ -1953,7 +2011,11 @@ static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* 
                 mg_copy(more, wish);
                 ahead = mg_dot(more, way);
                 if (ahead > 0.0f) mg_add(more, way, -ahead * mg_smooth(0.5f * p->run_speed, p->run_speed, speed));
-                mg_add(acc, more, push * extra);
+                mg_add(p->earned_speed ? stick : acc, more, push * extra);
+            }
+            if (p->earned_speed) {
+                mg_only_bend(s, stick);
+                mg_add(acc, stick, 1.0f);
             }
         }
     }
@@ -1978,7 +2040,7 @@ static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* 
     speed = mg_len(s->vel);
     if (speed > 0.01f) {
         const float share = speed / p->top_speed;
-        float slower = speed * expf(-p->air_resistance * share * h_sec);
+        float slower = p->earned_speed ? mg_run_down(p, speed, h_sec) : speed * expf(-p->air_resistance * share * h_sec);
         if (slower > p->top_speed) slower = p->top_speed + (slower - p->top_speed) * expf(-1.2f * h_sec);
         mg_set(s->vel, s->vel[0] * slower / speed, s->vel[1] * slower / speed, s->vel[2] * slower / speed);
     }
@@ -2102,6 +2164,11 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
         float acc[3] = {0.0f, 0.0f, 0.0f};
         float body[3];
         mg_params_t now = p; /* Automatic flight adjusts it from step to step */
+        const float level = s.pos[2], had = mg_len(s.vel), left = p.earned_speed ? mg_run_down(&p, had, h_sec) : had;
+        const float most = p.earned_speed ? mg_energy(&p, &in, &s, level) - 0.5f * (had - left) * (had + left) : 0.0f; /* What the air takes stays gone */
+        const float sank = s.vel[2];
+        const int stood = s.on_ground;
+        const uint32_t events = s.events;
         s.speed = mg_len(s.vel);
         s.look_climb += (mg_look_share(&in, 38.0f) - s.look_climb) * (1.0f - expf(-5.0f * h_sec));
         if (in.auto_hooks) {
@@ -2132,6 +2199,16 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
         }
         if (s.on_ground) mg_step_ground(&now, &in, &s, h_sec);
         else mg_step_air(&now, &in, &s, acc, h_sec);
+        if (p.earned_speed && !stood && !s.on_ground && !s.gas_on && !s.hook[0].reeling && !s.hook[1].reeling &&
+            !(s.events & ~events & (MG_EVENT_JUMPED | MG_EVENT_WALL_KICK | MG_EVENT_GAS_BURST))) {
+            /* Where a swing turns, one step drops it by less than a position can tell, and it would stick there. The speed can tell.
+               What a stretching cable holds is as coarse, so there the most that rounding can hide goes for all of it */
+            const float drop = -0.5f * (sank + s.vel[2]) * h_sec, seen = level - s.pos[2];
+            float unseen = 0.0f;
+            if (had < 0.5f && in.cable_bounce > 0.0f) unseen = 1e-4f;
+            else if (had < 0.5f && drop > seen && drop - seen < 1e-4f) unseen = drop - seen;
+            mg_no_more(&p, &in, &s, level, most + p.gravity * unseen);
+        }
         if (in.on_ground < 0 && s.on_ground && s.ground_gap > 0.15f) {
             s.on_ground = 0;
             s.coyote = MG_COYOTE;

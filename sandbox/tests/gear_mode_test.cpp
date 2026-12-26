@@ -793,6 +793,64 @@ void test_pulse(SandboxApp& app) {
     gear.set_preset(MG_PRESET_FLOW);
 }
 
+// Pendulum with the capsule and the real walls: hooks, stick and sliders, but no gas or reel, never find energy in the air
+void test_earned(SandboxApp& app) {
+    GearMode& gear = app.gear;
+    if (gear.active) app.toggle_gear_mode();
+    for (const mg_preset_id_t id : {MG_PRESET_PENDULUM, MG_PRESET_FLOW}) for (int sliders = 0; sliders < 2; ++sliders) for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        if (id == MG_PRESET_FLOW && (sliders || fps != 60.0f)) continue; // Only to see that the test can fail
+        gear.set_preset(id);
+        app.toggle_gear_mode();
+        gear.air_control = gear.cable_control = sliders ? MG_CONTROL_MAX : 1.0f;
+        gear.hook_steer = gear.cable_bounce = static_cast<float>(sliders);
+        InputFrame in{};
+        unsigned seed = 5u;
+        const auto dice = [&seed] { seed = seed * 1664525u + 1013904223u; return static_cast<float>((seed >> 8) & 0xFFFF) / 65535.0f; };
+        float top = 0.0f, before = 0.0f, worst = 0.0f, next = 0.0f;
+        int   flown = 0, given = 0;
+        bool  flew = false;
+        for (int i = 0; i < static_cast<int>(40.0f * fps); ++i) {
+            if (static_cast<float>(i) / fps >= next) {
+                next += 0.3f + 1.2f * dice();
+                in.move_forward = 1.4f * dice() - 0.4f;
+                in.move_right   = 2.0f * dice() - 1.0f;
+                in.fire_held    = dice() < 0.6f;
+                in.ads_held     = dice() < 0.4f;
+                if (dice() < 0.1f) app.reset_player(); // Back up on the roof
+            }
+            app.step_frame(in, 1.0f / fps);
+            const mg_state_t& s = gear.state;
+            const float now = 0.5f * dot(Vec3{s.vel[0], s.vel[1], s.vel[2]}, Vec3{s.vel[0], s.vel[1], s.vel[2]}) + gear.params.gravity * gear.feet.z;
+            bool slack = true; // What a stretched cable gives back it has taken before
+            for (const mg_hook_t& h : s.hook) slack = slack && (h.phase != MG_HOOK_ATTACHED || length(Vec3{h.anchor[0], h.anchor[1], h.anchor[2]} - gear.feet - Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}) < h.length + 0.001f);
+            const bool fell_back = near(gear.feet, kGearSpawn, 1.0f);
+            if (gear.on_floor || s.on_ground || !flew || fell_back || (gear.events & (MG_EVENT_JUMPED | MG_EVENT_WALL_KICK))) {
+                top = before = now;
+                flew = !gear.on_floor && !s.on_ground;
+                continue;
+            }
+            ++flown;
+            // A wall takes speed at the end of one frame and the next one turns it along the wall: then the frame before the hit counts
+            const float had = s.wall_near > 0.0f ? std::max(top, before) : top;
+            given += now > had + 0.1f;
+            worst = std::max(worst, now - had);
+            before = top;
+            if (slack || !sliders) top = now > top && now <= had + 0.1f ? now : std::min(top, now);
+        }
+        CHECK(flown > static_cast<int>(5.0f * fps) && (id == MG_PRESET_FLOW ? given > 20 : given == 0), "%s, sliders %s, %.0f fps: at most %.2f more than there was, in %d of %d frames",
+              mg_preset_name(id), sliders ? "up" : "as they are", fps, worst, given, flown);
+        app.toggle_gear_mode();
+    }
+    gear.air_control = gear.cable_control = 1.0f;
+    gear.hook_steer = gear.cable_bounce = 0.0f;
+    app.settings_path = "gear_mode_test_settings.ini";
+    gear.set_preset(MG_PRESET_PENDULUM);
+    CHECK(app.save_settings(), "settings save");
+    gear.set_preset(MG_PRESET_FLOW);
+    CHECK(app.load_settings(false) && gear.preset == MG_PRESET_PENDULUM && gear.params.earned_speed == 1, "Pendulum survives a restart");
+    gear.set_preset(MG_PRESET_FLOW);
+}
+
 void test_marks(SandboxApp& app) {
     const mg_preset_id_t presets[] = {MG_PRESET_FLOW, MG_PRESET_NIMBLE};
     for (mg_preset_id_t id : presets) {
@@ -1560,7 +1618,7 @@ void test_release_cue(SandboxApp& app) {
 
 } // namespace
 
-int main(int argc, char**) { // With any argument: only the dummies, the release cue and the touch layout
+int main(int argc, char**) { // With any argument: only the dummies, the release cue, earned speed and the touch layout
     SandboxApp app;
     if (!app.init_headless()) {
         std::fprintf(stderr, "headless init failed\n");
@@ -1570,6 +1628,7 @@ int main(int argc, char**) { // With any argument: only the dummies, the release
         test_touch_layout();
         test_dummies(app);
         test_release_cue(app);
+        test_earned(app);
         std::printf("Gear mode, dummies: %d passed, %d failed\n", g_pass, g_fail);
         return g_fail ? 1 : 0;
     }
@@ -1588,6 +1647,7 @@ int main(int argc, char**) { // With any argument: only the dummies, the release
     test_cable_marks();
     test_marks_in_flight(app);
     test_pulse(app);
+    test_earned(app);
     test_marks(app);
     test_settings(app);
     test_course(app);
