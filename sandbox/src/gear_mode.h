@@ -8,6 +8,7 @@
 #include "gear_fx.h"
 #include "gear_release.h"
 #include "gear_setup.h"
+#include "gear_traffic.h"
 #include "maneuver_gear.h"
 #include "practice_course.h"
 #include "physics_world.h"
@@ -78,11 +79,12 @@ public:
 
     bool           classic = false;        // Maneuver Gear Classic: the flight alone, without the moves below. set_classic swaps the settings
     gm_params_t    moves = [] { gm_params_t p; gm_params_defaults(&p); return p; }();
-    gm_state_t     rush{};                 // Tap boost, rush and edge launch
+    gm_state_t     rush{};                 // Tap boost, rush, edge launch and tow
     gm_camera_t    cine{};                 // Cinematic camera
     uint32_t       rush_events  = 0;       // gm_event_t bits of the last frame
     int            best_chain   = 0;       // Fast jumps in a row, since the mode began
 
+    GearTraffic    traffic;                // Vehicles in the town, to be hooked
     GearDummies    dummies;                // Training dummies in the town
 
     ga_style_t     style        = GA_STYLE_FULL; // mods/maneuver-gear/anim; Off: a simple figure

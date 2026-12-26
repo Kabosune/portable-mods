@@ -24,6 +24,7 @@
 #  include <windows.h>
 #endif
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
 
@@ -1396,20 +1397,72 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 75: return st.app.rope.first_person ? 1.0f : 0.0f;
     case 76: return static_cast<float>(st.app.touch.active_finger_count());
     case 77: return st.app.rope.state.vel[2];
-    case 80: return st.app.gear.active ? 1.0f : 0.0f;
-    case 81: return static_cast<float>(st.app.gear.state.phase);
-    case 82: return st.app.gear.state.speed;
-    case 83: return static_cast<float>(st.app.gear.caught);
-    case 84: return st.app.gear.top_speed_seen;
-    case 85: return static_cast<float>(st.app.gear.state.hook[0].phase * 10 + st.app.gear.state.hook[1].phase);
-    case 86: return st.app.gear.state.gas;
-    case 87: return st.app.gear.first_person ? 1.0f : 0.0f;
-    case 88: return st.app.gear.auto_hooks ? 1.0f : 0.0f;
-    case 89: return st.app.gear.state.pos[2];
-    case 90: return st.app.gear.dummies.on ? static_cast<float>(st.app.gear.dummies.run.left) : -1.0f;
-    case 93: return static_cast<float>(st.app.gear.timed);
-    case 91: return static_cast<float>(st.app.gear.dummies.run.slashes);
-    case 92: return static_cast<float>(st.app.gear.dummies.hits * 100 + st.app.gear.dummies.bounces);
+    case 90: return st.app.gear.active ? 1.0f : 0.0f;
+    case 91: return static_cast<float>(st.app.gear.state.phase);
+    case 92: return st.app.gear.state.speed;
+    case 93: return static_cast<float>(st.app.gear.caught);
+    case 94: return st.app.gear.top_speed_seen;
+    case 95: return static_cast<float>(st.app.gear.state.hook[0].phase * 10 + st.app.gear.state.hook[1].phase);
+    case 96: return st.app.gear.state.gas;
+    case 97: return st.app.gear.first_person ? 1.0f : 0.0f;
+    case 98: return st.app.gear.auto_hooks ? 1.0f : 0.0f;
+    case 99: return st.app.gear.state.pos[2];
+    case 100: return st.app.gear.course ? 1.0f : 0.0f;
+    case 101: return static_cast<float>(st.app.gear.run.at);
+    case 102: return static_cast<float>(st.app.gear.run.falls);
+    case 103: return st.app.gear.run.time;
+    case 104: return static_cast<float>(st.app.gear.preset);
+    case 105: return st.app.gear.state.vel[0];
+    case 106: return st.app.gear.state.vel[1];
+    case 107: return st.app.gear.state.vel[2];
+    case 108: return st.app.gear.state.wall_near > 0.0f ? std::atan2(st.app.gear.state.wall_normal[1], st.app.gear.state.wall_normal[0]) : -10.0f;
+    case 109: return st.app.gear.on_floor ? 1.0f : 0.0f;
+    case 110: case 111: case 112: return st.app.gear.state.hook[0].anchor[field - 110];
+    case 113: case 114: case 115: return st.app.gear.state.hook[1].anchor[field - 113];
+    case 116: return static_cast<float>(st.app.active_ui_tab);
+    case 117: {
+        const ImGuiWindow* panel = ImGui::FindWindowByName("Portable Mods Testing Sandbox - Tuning Panel");
+        return panel ? panel->Scroll.y : -1.0f;
+    }
+    case 118: return st.app.gear.params.hook_spread;
+    case 119: return st.app.gear.fall_brake;
+    case 120: return st.app.gear.params.gas_tank;
+    case 121: case 122: return st.app.gear.fx.cable_sag(field - 121);
+    case 123: case 124: return st.app.gear.fx.cable_strain(field - 123);
+    case 125: case 126: return st.app.gear.fx.cable_quiver(field - 125);
+    case 127: return st.app.gear.fx.cable_marks ? 1.0f : 0.0f;
+    case 128: case 129: return st.app.gear.fx.cable_feed(field - 128);
+    case 130: return st.app.gear.air_control;
+    case 131: return st.app.gear.cable_control;
+    case 132: return st.app.gear.hooks_let_go ? 1.0f : 0.0f;
+    case 133: return st.app.gear.cable_bounce;
+    case 134: return mg_burst_ready(&st.app.gear.params, &st.app.gear.state);
+    case 135: case 136: { // m the cable is longer than what is let out
+        const mg_state_t& gs = st.app.gear.state;
+        const mg_hook_t& h = gs.hook[field - 135];
+        return h.phase != MG_HOOK_ATTACHED ? 0.0f : length(sb::Vec3{h.anchor[0] - gs.pos[0], h.anchor[1] - gs.pos[1], h.anchor[2] - gs.pos[2] - MG_BODY_HEIGHT}) - h.length;
+    }
+    case 137: case 138: return st.app.gear.state.hook[field - 137].length;
+    case 140: return st.app.gear.dummies.on ? static_cast<float>(st.app.gear.dummies.run.left) : -1.0f;
+    case 141: return static_cast<float>(st.app.gear.dummies.run.slashes);
+    case 142: return static_cast<float>(st.app.gear.dummies.hits * 100 + st.app.gear.dummies.bounces);
+    case 143: return static_cast<float>(st.app.gear.timed);
+    case 144: return st.app.gear.release_cue ? 1.0f : 0.0f;
+    case 145: case 146: case 147: { // The weak spot of the nearest dummy that stands
+        const int i = st.app.gear.dummies.nearest(st.app.gear.feet);
+        if (i < 0) return 0.0f;
+        const sb::Vec3 w = st.app.gear.dummies.weak_spot(i);
+        return field == 145 ? w.x : field == 146 ? w.y : w.z;
+    }
+    case 148: return st.app.gear.timed_age;
+    case 160: return st.app.gear.classic ? 1.0f : 0.0f;
+    case 161: return static_cast<float>(st.app.gear.rush.chain);
+    case 162: return static_cast<float>(st.app.gear.best_chain);
+    case 163: return gm_tap_ready(&st.app.gear.moves, &st.app.gear.params, &st.app.gear.rush);
+    case 164: return st.app.gear.cine.back;
+    case 165: return st.app.gear.cine.fov_scale;
+    case 166: return static_cast<float>(st.app.gear.rush.towed_by);
+    case 167: return static_cast<float>(st.app.gear.rush.aim_vehicle);
     default: return 0.0f;
     }
 }
