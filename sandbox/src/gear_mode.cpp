@@ -194,6 +194,8 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         in.auto_look    = auto_look;
         in.hook_steer   = hook_steer;
         in.fall_brake   = fall_brake;
+        in.air_control_extra   = air_control - 1.0f;
+        in.cable_control_extra = cable_control - 1.0f;
         in.cable_blocking = !cables_pass;
         in.reel_held    = use.reel_held;
         in.gas_held     = use.gas_held;

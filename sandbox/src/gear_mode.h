@@ -53,6 +53,8 @@ public:
     float          auto_look    = MG_AUTO_LOOK; // how much looking up and down steers its height
     bool           cables_pass  = true;  // buildings never end a cable; not part of a preset
     float          hook_steer   = 0.0f;  // how far a catching hook bends the flight toward look and stick; not part of a preset
+    float          air_control  = 1.0f;  // times the steering of the preset, with no hook attached; not part of a preset
+    float          cable_control = 1.0f; // the same while hooked
     float          fall_brake   = 0.0f;  // how much of the fall a catching hook takes away; not part of a preset
     bool           trigger[2]   = {};    // LT, RT count as pressed: pressed a little deeper than let go, or a resting finger fires again
     bool           autopilot    = false; // --gear-bot: flies by itself for captures and tests

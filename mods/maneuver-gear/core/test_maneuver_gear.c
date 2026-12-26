@@ -2323,6 +2323,106 @@ static void test_fall_brake(void) {
     }
 }
 
+/* ---- Air control ---- */
+
+/* One second with the stick to the right, free or on a cable to a post ahead, and what the flight did meanwhile */
+typedef struct swerve { float turn, side, speed, top, left; mg_state_t end; } swerve_t;
+
+static swerve_t swerve(mg_preset_id_t preset, int hooks, int reel, float speed, float forward, float air, float cable, float seconds, float fps) {
+    rig_t* r = rig(preset, 0.0f, 0.0f, 100.0f);
+    const float ahead = reel ? (preset == MG_PRESET_NIMBLE ? 30.0f : 70.0f) : 25.0f, high = reel ? 125.0f : 135.0f;
+    swerve_t out;
+    float was;
+    int i, k;
+    memset(&out, 0, sizeof(out));
+    for (k = 0; k < hooks; ++k) {
+        const float x = hooks == 1 ? 0.0f : k ? 20.0f : -20.0f;
+        add_box(r, x, ahead + 0.5f, high, 1.0f, 0.5f, 3.0f);
+        hang(r, k, x, ahead, high);
+        r->s.hook[k].normal[1] = -1.0f;
+    }
+    r->s.vel[1] = speed;
+    if (hooks && !reel) { /* On the way down in a swing, so the cable is tight */
+        r->s.vel[1] = 0.8f * speed;
+        r->s.vel[2] = -0.6f * speed;
+    }
+    r->in.reel_held = reel;
+    r->in.wish_right = forward > 0.0f ? 0.7071f : 1.0f;
+    r->in.wish_forward = forward > 0.0f ? 0.7071f : 0.0f;
+    r->in.air_control_extra = air - 1.0f;
+    r->in.cable_control_extra = cable - 1.0f;
+    was = heading(r);
+    for (i = 0; i < (int)(seconds * fps + 0.5f); ++i) {
+        tick(r, 1.0f / fps);
+        out.turn -= fl_wrap((heading(r) - was) / 57.29578f) * 57.29578f;
+        was = heading(r);
+        out.top = fmaxf(out.top, r->s.speed);
+    }
+    out.side = r->s.pos[0];
+    out.speed = r->s.speed;
+    out.left = r->s.hook[0].phase == MG_HOOK_ATTACHED ? ahead - r->s.pos[1] : -1.0f;
+    out.end = r->s;
+    return out;
+}
+
+static void test_air_control(void) {
+    static const float speeds[2] = {20.0f, 45.0f}, much[4] = {0.0f, 1.0f, 2.0f, 3.0f};
+    int preset, i, k, hooks, reel, forward;
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) for (i = 0; i < 2; ++i) { /* Free */
+        const mg_preset_id_t id = (mg_preset_id_t)preset;
+        swerve_t s[4], other = swerve(id, 0, 0, speeds[i], 0.0f, 1.0f, 3.0f, 0.3f, 60.0f), broken = swerve(id, 0, 0, speeds[i], 0.0f, NAN, INFINITY, 0.3f, 60.0f), far = swerve(id, 0, 0, speeds[i], 0.0f, 99.0f, 1.0f, 0.3f, 60.0f);
+        for (k = 0; k < 4; ++k) s[k] = swerve(id, 0, 0, speeds[i], 0.0f, much[k], 1.0f, 0.3f, 60.0f);
+        CHECK(fabsf(s[0].turn) < 0.1f && s[2].turn > 1.35f * s[1].turn - (s[1].turn > 45.0f ? 20.0f : 0.0f) && s[3].turn >= s[2].turn - 0.1f, "%s free at %.0f m/s: turns %.1f, %.1f, %.1f and %.1f degrees in 0.3 s", mg_preset_name(id), speeds[i], s[0].turn, s[1].turn, s[2].turn, s[3].turn);
+        CHECK(s[3].top < s[1].top + 0.5f, "and no faster (%.1f, was %.1f)", s[3].top, s[1].top);
+        CHECK(memcmp(&s[1].end, &other.end, sizeof(other.end)) == 0, "the slider for cables does nothing here");
+        CHECK(memcmp(&s[1].end, &broken.end, sizeof(broken.end)) == 0 && memcmp(&s[3].end, &far.end, sizeof(far.end)) == 0, "no number is 1, too much is the most");
+    }
+    for (preset = 0; preset < MG_PRESET_COUNT; ++preset) for (hooks = 1; hooks < 3; ++hooks) for (reel = 0; reel < 2; ++reel) for (i = 0; i < 2; ++i) for (forward = 0; forward < 2; ++forward) { /* Hooked */
+        const mg_preset_id_t id = (mg_preset_id_t)preset;
+        const float t = 0.4f;
+        swerve_t s[4], other = swerve(id, hooks, reel, speeds[i], (float)forward, 3.0f, 1.0f, t, 60.0f);
+        for (k = 0; k < 4; ++k) s[k] = swerve(id, hooks, reel, speeds[i], (float)forward, 1.0f, much[k], t, 60.0f);
+        mg_params_t p;
+        const int pinned = hooks == 2 && !reel; /* Two tight cables from both sides leave little room */
+        CHECK(fabsf(s[0].side) < 0.5f && (pinned || s[1].side > s[0].side + 0.1f) && s[2].side > 1.12f * s[1].side - 0.01f && s[3].side > 1.03f * s[2].side && s[3].side > s[0].side + 1.0f, "%s, %d hooks, %s, %.0f m/s, %s: %.1f, %.1f, %.1f and %.1f m to the side", mg_preset_name(id), hooks,
+              reel ? "reeling" : "hanging", speeds[i], forward ? "forward and right" : "right", s[0].side, s[1].side, s[2].side, s[3].side);
+        mg_params_defaults(id, &p);
+        CHECK(s[3].top < s[1].top + 1.5f || (s[3].top < 1.15f * p.top_speed && s[3].top < s[1].top + 3.5f), "%s, %d hooks, reel %d: no faster than the reel (%.1f, was %.1f)", mg_preset_name(id), hooks, reel, s[3].top, s[1].top); /* It pulls a little longer when the flight is not straight at the hook */
+        if (s[1].left >= 0.0f) CHECK(memcmp(&s[1].end, &other.end, sizeof(other.end)) == 0, "the slider for free flight does nothing here");
+    }
+    { /* The hook still pulls: forward and to the side at full control goes on toward it, not past across */
+        const swerve_t s = swerve(MG_PRESET_FLOW, 1, 1, 45.0f, 1.0f, 1.0f, 3.0f, 1.0f, 60.0f), a = swerve(MG_PRESET_FLOW, 1, 1, 45.0f, 0.0f, 1.0f, 3.0f, 1.0f, 60.0f);
+        CHECK(s.left > 0.0f && s.left < 40.0f && a.left > 0.0f && a.left < 48.0f && a.turn < 60.0f, "a hook 70 m ahead: %.0f and %.0f m left after 1 s", s.left, a.left);
+    }
+    for (hooks = 0; hooks < 3; ++hooks) for (reel = 0; reel < 2; ++reel) for (k = 0; k < 4; ++k) { /* Frame rates */
+        const swerve_t a = swerve(MG_PRESET_FLOW, hooks, reel, 40.0f, 1.0f, much[k], much[k], 0.5f, 30.0f), b = swerve(MG_PRESET_FLOW, hooks, reel, 40.0f, 1.0f, much[k], much[k], 0.5f, 60.0f),
+                       c = swerve(MG_PRESET_FLOW, hooks, reel, 40.0f, 1.0f, much[k], much[k], 0.5f, 144.0f);
+        CHECK(fabsf(a.turn - b.turn) < 1.0f && fabsf(c.turn - b.turn) < 1.0f && fabsf(a.side - b.side) < 0.3f && fabsf(c.side - b.side) < 0.3f, "%d hooks, %.0fx: %.1f, %.1f and %.1f degrees at 30, 60 and 144 fps", hooks, much[k], a.turn, b.turn, c.turn);
+    }
+    { /* Town flights, by hand and automatic: steadier turns, not more speed */
+        static fl_world_t town;
+        static const float rates[3] = {30.0f, 60.0f, 144.0f};
+        town.count = pt_build(town.box);
+        for (preset = 0; preset < 2; ++preset) for (k = 0; k < 2; ++k) {
+            const mg_preset_id_t id = preset ? MG_PRESET_STORM : MG_PRESET_FLOW;
+            mg_params_t p;
+            float average[2] = {0.0f, 0.0f}, peak[2] = {0.0f, 0.0f};
+            int bad = 0;
+            mg_params_defaults(id, &p);
+            for (i = 0; i < 6; ++i) {
+                fl_result_t r;
+                fl_air = fl_cable = i & 1 ? 2.0f : 0.0f;
+                r = fl_fly(&town, &p, k ? FL_AUTO : FL_GOOD, 40.0f, rates[i / 2]);
+                average[i & 1] += r.average / 3.0f;
+                peak[i & 1] = fmaxf(peak[i & 1], r.peak);
+                bad += !r.finite || r.inside || r.crashes > 2;
+            }
+            fl_air = fl_cable = 0.0f;
+            CHECK(!bad && average[1] < 1.05f * average[0] && peak[1] < 1.12f * peak[0], "%s %s, both at 3x: %.1f m/s, was %.1f, top %.0f, was %.0f", mg_preset_name(id), k ? "automatic" : "by hand", average[1], average[0], peak[1], peak[0]);
+        }
+    }
+}
+
 static void report_course(void) {
     static const char* names[3] = {"By hand", "By hand, other line", "Automatic"};
     int k, i, j;
@@ -2360,6 +2460,7 @@ int main(int argc, char** argv) {
     test_auto_off();
     test_hook_steer();
     test_fall_brake();
+    test_air_control();
     test_pull();
     test_through();
     test_commitment();

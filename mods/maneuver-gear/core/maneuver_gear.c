@@ -25,6 +25,9 @@
 #define MG_AIM_PERIOD  (1.0f / 15.0f)
 #define MG_CHECK_TIME  (1.0f / 60.0f)
 #define MG_GRACE       0.35f   /* Blocked cables are forgiven this long (s) */
+#define MG_CONTROL_SHARE 0.25f /* cable_control_extra: times this, the share of what the cable takes from the stick that comes back */
+#define MG_ACROSS     0.65f /* ... and cosines of the angle to the hook between which the extra control fades out */
+#define MG_ACROSS_END 0.15f
 #define MG_LEAN 0.75f /* How much of its pull a cable gives up while the stick asks for the other one */
 #define MG_TWO_SPEED 0.975f /* Of the reel speed, on two cables: places far apart waste less of the pull, which must not make two hooks faster */
 #define MG_LEDGE 1.9f /* m above the feet: as high as a ledge may be to hop onto it */
@@ -155,12 +158,12 @@ static const mg_setting_t k_settings[] = {
     MG_T(auto_release, "Let go when past", MG_GROUP_CABLE, "A cable you are reeling lets go once you have flown past its hook."),
     MG_F(reel_bite, "Reel bite", "", MG_GROUP_CABLE, 0.0f, 2.0f, "Extra pull at the moment the reel takes the load. Gone after about half a second."),
     MG_F(reel_grip, "Pull to the hook", "", MG_GROUP_CABLE, 0.0f, 1.0f, "How much the reel pulls you round toward the hook when you are already fast."),
-    MG_F(cable_steering, "Steering on a cable", "", MG_GROUP_CABLE, 0.0f, 1.0f, "Share of air steering and air push that is left while hooked."),
+    MG_F(cable_steering, "Steering on a cable", "", MG_GROUP_CABLE, 0.0f, 1.0f, "Share of air steering and air push that is left while hooked. Air control while hooked multiplies the result, with any preset."),
     MG_F(long_pulls, "Long pulls", "", MG_GROUP_CABLE, 0.0f, 1.0f, "Hooks look further ahead. Automatic hooks stay with one until you get there, then let you fly."),
     MG_T(rehook, "Re-hook while held", MG_GROUP_CABLE, "Off: one press, one hook. On: a held button hooks the next spot after a cable ended by itself."),
 
-    MG_F(air_steering, "Air steering", "deg/s", MG_GROUP_BODY, 0.0f, 240.0f, "How fast flight turns toward the direction you hold. Costs no speed."),
-    MG_F(air_push, "Air push", "m/s2", MG_GROUP_BODY, 0.0f, 40.0f, "How hard holding a direction pushes you in the air."),
+    MG_F(air_steering, "Air steering", "deg/s", MG_GROUP_BODY, 0.0f, 240.0f, "How fast flight turns toward the direction you hold. Costs no speed. The two Air control sliders multiply it, with any preset."),
+    MG_F(air_push, "Air push", "m/s2", MG_GROUP_BODY, 0.0f, 40.0f, "How hard holding a direction pushes you in the air. The two Air control sliders multiply it, but add no speed."),
     MG_F(air_resistance, "Air resistance", "/s", MG_GROUP_BODY, 0.0f, 0.6f, "Share of your speed lost every second at top speed."),
     MG_F(run_speed, "Run speed", "m/s", MG_GROUP_BODY, 3.0f, 20.0f, "Speed on foot."),
     MG_F(jump_speed, "Jump speed", "m/s", MG_GROUP_BODY, 3.0f, 20.0f, "Upward speed of a jump."),
@@ -805,7 +808,7 @@ static int mg_auto_lands(const mg_params_t* p, const mg_input_t* in, const mg_st
     mg_copy(v, s->vel);
     for (i = 0; i < 19; ++i) {
         const float along = mg_dot(v, wish);
-        mg_add(v, wish, mg_clamp(p->run_speed - along, 0.0f, 0.6f * p->air_push * amount * t));
+        mg_add(v, wish, mg_clamp(p->run_speed - along, 0.0f, 0.6f * p->air_push * amount * t * (1.0f + in->air_control_extra)));
         v[0] *= 0.98f; /* The air */
         v[1] *= 0.98f;
         v[2] -= p->gravity * t;
@@ -1263,7 +1266,7 @@ static void mg_lean(const mg_input_t* in, const mg_state_t* s, const float body[
     mg_set(across, to[0][0] - to[1][0], to[0][1] - to[1][1], 0.0f);
     if (amount < 0.1f || mg_unit(across) < 0.15f) return;
     lean = amount * mg_dot(wish, across);
-    share = MG_LEAN * mg_smooth(0.25f, 0.9f, fabsf(lean));
+    share = MG_LEAN * mg_smooth(0.25f, 0.9f, fabsf(lean)) * (1.0f + fminf(in->cable_control_extra, 0.0f));
     if (share <= 0.0f) return;
     mg_add(sum, to[lean > 0.0f ? 1 : 0], -share);
     now = mg_len(sum);
@@ -1771,19 +1774,44 @@ static void mg_step_ground(const mg_params_t* p, const mg_input_t* in, mg_state_
     mg_move(p, in, s, body);
 }
 
+/* What air_control_extra or cable_control_extra add to the preset. On a pulling cable it fades as the flight comes to point across the
+   way to the hook: it bends that way far out, but never flies sideways past it. */
+static float mg_extra_control(const mg_state_t* s, const float wish[3], float extra) {
+    float body[3], to[3], sum[3] = {0.0f, 0.0f, 0.0f}, way[3], now;
+    int i, pulling = 0;
+    if (extra <= 0.0f) return 0.0f;
+    mg_body(s, body);
+    for (i = 0; i < 2; ++i) {
+        if (s->hook[i].phase != MG_HOOK_ATTACHED || !s->hook[i].reeling) continue;
+        mg_toward(body, s->hook[i].anchor, to);
+        mg_add(sum, to, 1.0f);
+        pulling = 1;
+    }
+    mg_set(way, s->vel[0], s->vel[1], 0.0f);
+    sum[2] = 0.0f;
+    if (!pulling || mg_unit(sum) < 0.2f || mg_unit(way) < 3.0f) return extra;
+    now = mg_dot(way, sum);
+    if (mg_dot(wish, sum) >= now) return extra; /* Back toward the hook */
+    return extra * mg_smooth(MG_ACROSS_END, MG_ACROSS, now);
+}
+
 static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, float acc[3], float h_sec) {
     float wish[3], amount, body[3], flat[3], speed;
     const int hooked = s->hook[0].phase == MG_HOOK_ATTACHED || s->hook[1].phase == MG_HOOK_ATTACHED;
-    float hands = 1.0f;
+    const float control = hooked ? in->cable_control_extra : in->air_control_extra;
+    const float base = 1.0f + fminf(control, 0.0f); /* 1, or less for less than the preset */
+    float hands = 1.0f, extra;
     s->phase = hooked ? MG_CABLE : MG_AIR;
     acc[2] -= p->gravity * (in->crouch_held && !hooked ? 1.8f : 1.0f);
 
     /* Steering turns the flight and keeps its speed; pushing only helps slow flight along */
     mg_wish(in, wish, &amount);
+    extra = mg_extra_control(s, wish, control);
     if (hooked) { /* The cable decides and the stick bends the way there, unless it asks for quite another way */
         const float level = hypotf(s->vel[0], s->vel[1]);
         const float same = level > 5.0f ? mg_dot(s->vel, wish) / level : 1.0f;
-        hands = p->cable_steering + (1.0f - p->cable_steering) * (1.0f - mg_smooth(0.3f, 0.8f, same));
+        const float share = p->cable_steering + (1.0f - p->cable_steering) * MG_CONTROL_SHARE * extra; /* More control also gives less of it up */
+        hands = share + (1.0f - share) * (1.0f - mg_smooth(0.3f, 0.8f, same));
     }
     if (amount > 0.05f) {
         const float limit = hooked ? 0.6f * p->top_speed : fmaxf(14.0f, 1.3f * p->run_speed);
@@ -1791,11 +1819,23 @@ static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* 
         mg_set(flat, s->vel[0], s->vel[1], 0.0f);
         speed = mg_len(flat);
         if (along > -0.6f * speed) {
-            mg_turn(flat, wish, hands * p->air_steering * MG_DEG * amount * h_sec);
+            mg_turn(flat, wish, hands * p->air_steering * MG_DEG * amount * h_sec * (base + extra));
             s->vel[0] = flat[0];
             s->vel[1] = flat[1];
         }
-        mg_add(acc, wish, hands * p->air_push * amount * mg_clamp((limit - along) / 4.0f, 0.0f, 1.0f));
+        {
+            const float push = hands * p->air_push * amount * mg_clamp((limit - along) / 4.0f, 0.0f, 1.0f);
+            mg_add(acc, wish, push * base);
+            if (extra > 0.0f) { /* Only across the flight, where it turns and adds no speed; slow flight gets all of it */
+                float way[3], more[3], ahead;
+                mg_copy(way, s->vel);
+                speed = mg_unit(way);
+                mg_copy(more, wish);
+                ahead = mg_dot(more, way);
+                if (ahead > 0.0f) mg_add(more, way, -ahead * mg_smooth(0.5f * p->run_speed, p->run_speed, speed));
+                mg_add(acc, more, push * extra);
+            }
+        }
     }
 
     if (p->precision > 0.0f && !hooked && !s->gas_on && !in->crouch_held) { /* The stick places you: released it stops you, across it takes the rest of the old way out */
@@ -1803,7 +1843,7 @@ static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* 
         mg_set(brake, s->vel[0], s->vel[1], 0.0f);
         mg_add(brake, wish, -fmaxf(0.0f, mg_dot(brake, wish)) * mg_smooth(0.05f, 0.4f, amount));
         speed = mg_unit(brake);
-        mg_add(acc, brake, -p->precision * 0.7f * p->air_push * mg_smooth(0.0f, 3.0f, speed));
+        mg_add(acc, brake, -p->precision * 0.7f * p->air_push * mg_smooth(0.0f, 3.0f, speed) * (1.0f + (base - 1.0f) * mg_smooth(0.05f, 0.4f, amount)));
     }
     if (in->auto_hooks && !hooked) { /* Without hooks to let go of, the stick is the brake: released or pulled back */
         mg_set(flat, s->vel[0], s->vel[1], 0.0f);
@@ -1883,6 +1923,8 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
     if (!isfinite(in.cam_yaw_rad)) in.cam_yaw_rad = 0.0f;
     in.cam_pitch_rad = isfinite(in.cam_pitch_rad) ? mg_clamp(in.cam_pitch_rad, -1.55f, 1.55f) : 0.0f;
     in.hook_steer = isfinite(in.hook_steer) ? mg_clamp(in.hook_steer, 0.0f, 1.0f) : 0.0f;
+    in.air_control_extra = isfinite(in.air_control_extra) ? mg_clamp(in.air_control_extra, -1.0f, MG_CONTROL_MAX - 1.0f) : 0.0f;
+    in.cable_control_extra = isfinite(in.cable_control_extra) ? mg_clamp(in.cable_control_extra, -1.0f, MG_CONTROL_MAX - 1.0f) : 0.0f;
     in.fall_brake = isfinite(in.fall_brake) ? mg_clamp(in.fall_brake, 0.0f, 1.0f) : 0.0f;
     mg_copy(from, s.pos);
     s.gas = isfinite(s.gas) ? mg_clamp(s.gas, 0.0f, p.gas_tank) : p.gas_tank;

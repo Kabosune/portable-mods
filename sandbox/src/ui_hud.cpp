@@ -4501,6 +4501,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SliderFloat("Hook steers momentum##gear", &gear.hook_steer, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::SameLine();
             draw_help_marker("Each hook that catches bends your flight toward where you look and steer. It turns your speed and never adds any. Works with every preset. 0 is off.");
+            ImGui::SliderFloat("Air control##gear", &gear.air_control, 0.0f, MG_CONTROL_MAX, "%.1fx", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SameLine();
+            draw_help_marker("How strongly you steer in free flight, with no hook attached. 1.0x is the preset as it is, 0 is none. Turns you, never makes you faster. Works with every preset.");
+            ImGui::SliderFloat("Air control while hooked##gear", &gear.cable_control, 0.0f, MG_CONTROL_MAX, "%.1fx", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SameLine();
+            draw_help_marker("How strongly you steer while a cable holds you. 1.0x is the preset as it is, 0 is none. The hook still pulls you in. Works with every preset.");
             ImGui::SliderFloat("Hook breaks your fall##gear", &gear.fall_brake, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::SameLine();
             draw_help_marker("Each hook that catches takes away this share of your falling speed: 0.5 halves it, 1 stops the fall. Speed ahead and upward stays. Not while you hold crouch to dive, and it needs 1.5 s to be back at full strength. Works with every preset. 0 is off.");
