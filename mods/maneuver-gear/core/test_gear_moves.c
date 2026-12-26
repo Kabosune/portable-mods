@@ -27,7 +27,7 @@ typedef struct rig {
     mg_input_t   in;
     gm_camera_t  cam;
     int          jump_held;
-    int          boosts, jumps, skids, hook_outs, caught;
+    int          boosts, jumps, skids, hook_outs, edges, caught;
     uint32_t     hook_events; /* Of the last tick */
 } rig_t;
 
@@ -76,6 +76,7 @@ static void tick(rig_t* r, float dt) {
     r->jumps += (r->ds.events & GM_EVENT_RUSH_JUMP) != 0;
     r->skids += (r->ds.events & GM_EVENT_SKID) != 0;
     r->hook_outs += (r->ds.events & GM_EVENT_HOOK_OUT) != 0;
+    r->edges += (r->ds.events & GM_EVENT_EDGE) != 0;
     r->caught += (r->hook_events & MG_HOOK_CAUGHT) != 0;
 }
 
@@ -116,7 +117,7 @@ static void test_off_is_the_gear(void) {
     mg_state_t alone;
     int i, same = 1;
     street(r);
-    r->d.tap_on = r->d.rush_on = 0;
+    r->d.tap_on = r->d.rush_on = r->d.edge_on = 0;
     alone = r->s;
     r->in.wish_forward = 1.0f;
     for (i = 0; i < 600; ++i) {
@@ -133,7 +134,7 @@ static void test_off_is_the_gear(void) {
         tick(r, 1.0f / 60.0f);
         same &= !memcmp(r->s.pos, alone.pos, sizeof(alone.pos)) && !memcmp(r->s.vel, alone.vel, sizeof(alone.vel));
     }
-    CHECK(same, "tap boost and rush off: exactly the flight of the gear");
+    CHECK(same, "everything off: exactly the flight of the gear");
 }
 
 /* With both on, a flight without taps and fast landings is still the gear's */
@@ -464,6 +465,146 @@ static void test_reel_is_no_jump(void) {
     CHECK(r->jumps == 0, "a button still held from reeling does not jump");
 }
 
+/* ---- Edge launch ---- */
+
+/* A hook out in a wall that starts at y = 20, the body `gap` m in front of it and its feet `below` m under the top */
+static rig_t* at_wall(mg_preset_id_t preset, float gap, float below, float ahead, float up, int side) {
+    rig_t* r = rig(preset, 0, 20.0f - gap, 40.0f - below);
+    mg_hook_t* h = &r->s.hook[side];
+    add_box(r, 0.0f, 60.0f, 20.0f, 60.0f, 40.0f, 20.0f);
+    r->s.vel[1] = ahead;
+    r->s.vel[2] = up;
+    r->in.wish_forward = 1.0f;
+    r->in.hook_held[side] = h->was_held = h->wants = 1;
+    h->phase = MG_HOOK_ATTACHED;
+    h->anchor[1] = 20.0f;
+    h->anchor[2] = h->tip[2] = 38.0f;
+    h->tip[1] = 20.0f;
+    h->normal[1] = -1.0f;
+    h->length = 60.0f;
+    h->time = 1.0f;
+    return r;
+}
+
+static void let_go(rig_t* r, float fps) {
+    tick(r, 1.0f / fps);
+    r->in.hook_held[0] = r->in.hook_held[1] = r->in.both_held = 0;
+    tick(r, 1.0f / fps);
+}
+
+static void test_edge(void) {
+    static const float gaps[4] = {0.36f, 2.0f, 6.0f, 12.0f}, belows[3] = {1.0f, 5.0f, 11.0f};
+    int f, k, b, i;
+    for (f = 0; f < 3; ++f) for (k = 0; k < 4; ++k) for (b = 0; b < 3; ++b) {
+        rig_t* r = at_wall(MG_PRESET_FLOW, gaps[k], belows[b], k ? 25.0f : 0.0f, 4.0f, k & 1);
+        float top = 0.0f, hit = 0.0f, over = 0.0f;
+        const float want = k ? fmaxf(18.0f, sqrtf(25.0f * 25.0f - 2.0f * r->p.gravity * (belows[b] + 0.6f))) : 18.0f; /* What the climb leaves of it, if the wall has taken nothing yet */
+        let_go(r, k_fps[f]);
+        for (i = 0; i < (int)(3.0f * k_fps[f]) && !r->s.on_ground; ++i) {
+            tick(r, 1.0f / k_fps[f]);
+            top = fmaxf(top, r->s.pos[2]);
+            if (r->s.events & MG_EVENT_WALL_HIT) hit = fmaxf(hit, r->s.wall_speed);
+            if (r->s.pos[1] > 20.0f && over == 0.0f) over = flat(r);
+        }
+        CHECK(r->edges == 1 && r->s.on_ground && r->s.pos[2] > 39.9f && r->s.pos[1] > 20.0f, "%.0f fps, %.1f m off, %.0f m below: lands on top (%.1f, %.1f)", k_fps[f], gaps[k], belows[b], r->s.pos[1], r->s.pos[2]);
+        CHECK(hit == 0.0f && top > 40.3f && top < 42.5f, "without hitting the wall, and low over the edge (hit %.1f, top %.1f)", hit, top);
+        CHECK(flat(r) > want - 2.8f && flat(r) > 17.5f && flat(r) < 25.5f && r->skids == 1, "with its speed, into the skid (%.1f)", flat(r));
+        r->in.jump_pressed = 1;
+        run(r, 0.1f, k_fps[f]);
+        CHECK(r->jumps == 1 && flat(r) > want - 3.0f, "and a jump there rushes on (%.1f)", flat(r));
+    }
+    for (k = 0; k < MG_PRESET_COUNT; ++k) {
+        rig_t* r = at_wall((mg_preset_id_t)k, 1.0f, 8.0f, 0.0f, 0.0f, 0);
+        let_go(r, 60);
+        run(r, 2.2f, 60);
+        CHECK(r->edges == 1 && r->s.pos[2] > 39.9f && r->s.pos[1] > 21.0f, "%s gets over too (%.1f, %.1f)", mg_preset_name((mg_preset_id_t)k), r->s.pos[1], r->s.pos[2]);
+    }
+    { /* Drifting towards the corner of the building */
+        rig_t* r = at_wall(MG_PRESET_FLOW, 3.0f, 8.0f, 20.0f, 0.0f, 0);
+        r->s.pos[0] = 57.0f;
+        r->s.vel[0] = 12.0f;
+        let_go(r, 60);
+        run(r, 1.2f, 60);
+        CHECK(r->edges == 1 && r->s.pos[2] > 39.9f && r->s.pos[1] > 21.0f && r->s.pos[0] < 60.0f, "the corner does not come before the edge (%.1f, %.1f, %.1f)", r->s.pos[0], r->s.pos[1], r->s.pos[2]);
+    }
+    { /* A roof that sticks out, touching the wall under it; a tower on the roof */
+        rig_t* r = at_wall(MG_PRESET_FLOW, 0.36f, 5.0f, 0.0f, 0.0f, 0);
+        add_box(r, 0.0f, 60.0f, 40.35f, 60.5f, 40.5f, 0.35f);
+        let_go(r, 60);
+        run(r, 1.2f, 60);
+        CHECK(r->edges == 1 && r->s.pos[2] > 40.6f && r->s.pos[1] > 21.0f, "a roof that sticks out does not hold it back (%.1f, %.1f)", r->s.pos[1], r->s.pos[2]);
+        r = at_wall(MG_PRESET_FLOW, 0.36f, 5.0f, 0.0f, 0.0f, 0);
+        add_box(r, 0.0f, 60.0f, 60.0f, 56.0f, 36.0f, 20.0f);
+        let_go(r, 60);
+        run(r, 0.9f, 60);
+        CHECK(r->edges == 1 && fabsf(r->s.pos[2] - 40.0f) < 2.0f && r->s.pos[1] > 20.4f && flat(r) < 8.0f, "a ledge under a higher wall is reached slowly (%.1f, %.1f)", r->s.pos[1], r->s.pos[2]);
+    }
+}
+
+static void test_no_edge(void) {
+    rig_t* r = at_wall(MG_PRESET_FLOW, 1.0f, 5.0f, 0.0f, 0.0f, 0);
+    r->d.edge_on = 0;
+    let_go(r, 60);
+    run(r, 0.5f, 60);
+    CHECK(r->edges == 0 && r->s.pos[2] < 35.0f, "turned off it drops");
+    r = at_wall(MG_PRESET_FLOW, 1.0f, 20.0f, 0.0f, 0.0f, 0);
+    let_go(r, 60);
+    CHECK(r->edges == 0, "the top is too far up");
+    r = at_wall(MG_PRESET_FLOW, 1.0f, 5.0f, 0.0f, 0.0f, 0);
+    r->in.wish_forward = -1.0f;
+    let_go(r, 60);
+    CHECK(r->edges == 0, "pulled back it drops");
+    r = at_wall(MG_PRESET_FLOW, 3.0f, 5.0f, 0.0f, 0.0f, 0);
+    r->s.vel[0] = 25.0f;
+    r->in.wish_forward = 0.0f;
+    let_go(r, 60);
+    CHECK(r->edges == 0, "a wall flown past is none to go over");
+    r = at_wall(MG_PRESET_FLOW, 30.0f, 5.0f, 20.0f, 0.0f, 0);
+    let_go(r, 60);
+    CHECK(r->edges == 0, "neither is one far away");
+    r = at_wall(MG_PRESET_FLOW, 1.0f, 5.0f, 0.0f, 0.0f, 0);
+    add_box(r, 0.0f, 0.0f, 41.0f, 60.0f, 60.0f, 1.0f);
+    let_go(r, 60);
+    CHECK(r->edges == 0, "nor with a roof overhead");
+    r = at_wall(MG_PRESET_FLOW, 1.0f, 5.0f, 0.0f, 0.0f, 0);
+    r->s.hook[1] = r->s.hook[0];
+    r->in.hook_held[1] = 1;
+    tick(r, 1.0f / 60.0f);
+    r->in.hook_held[0] = 0;
+    run(r, 0.1f, 60);
+    CHECK(r->edges == 0, "not while the other hook holds");
+    r->in.hook_held[1] = 0;
+    run(r, 0.1f, 60);
+    CHECK(r->edges == 1, "but when it lets go as well");
+    r = at_wall(MG_PRESET_FLOW, 1.0f, 5.0f, 0.0f, 0.0f, 0);
+    r->ds.hook_age[0] = 0.1f;
+    r->ds.tap_wait = 1.0f;
+    let_go(r, 60);
+    CHECK(r->edges == 0, "a tap stays a tap, also while the boost waits");
+    { /* Something else ends it */
+        r = at_wall(MG_PRESET_FLOW, 6.0f, 8.0f, 20.0f, 0.0f, 0);
+        let_go(r, 60);
+        r->in.crouch_held = 1;
+        run(r, 0.1f, 60);
+        CHECK(r->edges == 1 && r->ds.edge_time == 0.0f, "a dive ends the launch");
+    }
+}
+
+/* On the screen a tap keeps the hook, and a later tap lets go */
+static void test_edge_latched(void) {
+    rig_t* r = at_wall(MG_PRESET_FLOW, 1.0f, 5.0f, 0.0f, 0.0f, 0);
+    r->p.hook_mode = MG_HOOKS_EITHER;
+    r->p.auto_reel = 1;
+    r->s.hook[0].latched = 1;
+    r->in.hook_held[0] = r->s.hook[0].was_held = 0;
+    tick(r, 1.0f / 60.0f);
+    r->in.hook_held[0] = 1;
+    tick(r, 1.0f / 60.0f);
+    r->in.hook_held[0] = 0;
+    run(r, 1.0f, 60);
+    CHECK(r->edges == 1 && r->s.pos[2] > 39.9f && r->s.pos[1] > 21.0f, "a tap that lets go launches as well (%.1f, %.1f)", r->s.pos[1], r->s.pos[2]);
+}
+
 /* ---- Camera ---- */
 
 static void test_camera(void) {
@@ -529,7 +670,7 @@ static void test_bad_input(void) {
     tick(r, 0.0f);
     CHECK(!memcmp(before.pos, r->s.pos, sizeof(before.pos)), "no time, no movement");
     memset(&r->d, 0xFF, sizeof(r->d));
-    r->d.tap_on = r->d.rush_on = r->d.camera_on = 1;
+    r->d.tap_on = r->d.rush_on = r->d.edge_on = r->d.camera_on = 1;
     for (i = 0; i < 200; ++i) {
         r->in.hook_held[0] = i % 9 < 4;
         r->in.jump_pressed = i % 5 == 0;
@@ -557,6 +698,9 @@ int main(void) {
     test_wall_ends_rush();
     test_hook_out();
     test_reel_is_no_jump();
+    test_edge();
+    test_no_edge();
+    test_edge_latched();
     test_camera();
     test_kicks_do_not_stack();
     test_bad_input();

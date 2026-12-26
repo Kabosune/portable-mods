@@ -5,7 +5,7 @@ You are porting a standalone, toggleable two-cable movement mode into **[GAME]**
 ## 1. Three layers
 
 1. **Flight** (`core/maneuver_gear.*`): pure C11. Compile it as is; do not edit it to match one game's axes or units.
-2. **Moves** (`core/gear_moves.*`): the tap boost, rush and camera on top of it, also pure C11. Leave it out and call `mg_step` yourself to get Maneuver Gear Classic.
+2. **Moves** (`core/gear_moves.*`): the tap boost, rush, edge launch and camera on top of it, also pure C11. Leave it out and call `mg_step` yourself to get Maneuver Gear Classic.
 3. **[GAME] adapter** (you write this): converts units, axes and input, answers raycasts, moves the player and draws the cables. `sandbox/src/gear_mode.cpp` is a complete example.
 
 ## 2. Axes and units
@@ -69,7 +69,7 @@ camera_yaw += state.camera_yaw_delta_rad;
 - **Moving geometry:** hooks stay where they landed. Release them yourself when the thing they hold moves away.
 - **Rays:** each ready hook searches its side 15 times a second, so use a query against static geometry.
 
-### With the tap boost, rush and camera
+### With the tap boost, rush, edge launch and camera
 
 Sections 4 to 7 hold for both. Call `gm_step` in place of `mg_step`, with the same input:
 

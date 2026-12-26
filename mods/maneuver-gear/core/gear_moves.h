@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 /*
  * gear_moves.h - What Maneuver Gear does on top of the flight in maneuver_gear.h: a tap boost, a
- * rush that carries speed along the floor from jump to jump, and a cinematic camera.
+ * rush that carries speed along the floor from jump to jump, a launch over the edge of a wall, and
+ * a cinematic camera.
  *
  * Call gm_step instead of mg_step, with the same settings, input and state. The flight itself is
  * not changed: Maneuver Gear Classic is mg_step alone. Same frame (Z-up meters), same rules: no
  * allocation, no globals, no OS. C11.
  *
- * The tap boost, the skid with its jump and the camera come from Web Swing (MIT, Copyright (c) 2026
+ * The tap boost, the skid with its jump, the edge launch and the camera come from Web Swing (MIT, Copyright (c) 2026
  * Web Swing contributors). See ../LICENSE and the credits in ../README.md.
  */
 
@@ -37,6 +38,11 @@ typedef struct gm_params {
     float skid_friction; /* 1/s: share of speed the skid loses */
     int   rush_hold;     /* 1 = holding jump keeps hopping while you are fast */
 
+    /* Letting go */
+    int   edge_on;
+    float edge_height;   /* m: how far above you the top of the wall may be */
+    float edge_speed;    /* m/s ahead over the edge at least. More if you came with more */
+
     /* Camera */
     int   camera_on;
     float camera_move;   /* 0..1.5: how far it falls back, leans and rises */
@@ -44,7 +50,7 @@ typedef struct gm_params {
     float camera_kick;   /* 0..1.5: the pull back when a hook catches or lets go */
 } gm_params_t;
 
-typedef enum gm_group { GM_GROUP_TAP = 0, GM_GROUP_RUSH = 1, GM_GROUP_CAMERA = 2, GM_GROUP_COUNT = 3 } gm_group_t;
+typedef enum gm_group { GM_GROUP_TAP = 0, GM_GROUP_RUSH = 1, GM_GROUP_CAMERA = 2, GM_GROUP_RELEASE = 3, GM_GROUP_COUNT = 4 } gm_group_t;
 
 /* One menu row, like mg_setting_t. */
 typedef struct gm_setting {
@@ -70,7 +76,8 @@ typedef enum gm_event {
     GM_EVENT_TAP_BOOST = 1 << 0,
     GM_EVENT_SKID      = 1 << 1, /* A landing fast enough to skid */
     GM_EVENT_RUSH_JUMP = 1 << 2, /* A jump that carried that speed on; chain counts them */
-    GM_EVENT_HOOK_OUT  = 1 << 3  /* A hook caught during a skid and lifted you off with your speed */
+    GM_EVENT_HOOK_OUT  = 1 << 3, /* A hook caught during a skid and lifted you off with your speed */
+    GM_EVENT_EDGE      = 1 << 4  /* Let go against a wall: on the way over its top */
 } gm_event_t;
 
 /* Plain data without pointers. Lives beside mg_state_t. */
@@ -83,13 +90,15 @@ typedef struct gm_state {
     /* Internal */
     float jump_buffer, carry, hook_age[2];
     int   jump_mine, tapped[2];
+    float edge_time;     /* Edge launch: s left to get over it, 0 = none */
+    float edge_top, edge_go, edge_dir[2], edge_side[2], edge_at; /* Height of the edge, speed ahead beyond it, way over it, speed along it, where along that way to rise */
 } gm_state_t;
 
 void gm_state_init(gm_state_t* state);
 
 /*
- * Advance one frame: mg_step with the tap boost and the rush. Takes exactly what mg_step takes, and
- * with both turned off gives exactly what it gives.
+ * Advance one frame: mg_step with the tap boost, the rush and the edge launch. Takes exactly what
+ * mg_step takes, and with all of them turned off gives exactly what it gives.
  * jump_held: the jump button is down (rush_hold). gear_in and gear_out may alias.
  */
 void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg_input_t* input, int jump_held,

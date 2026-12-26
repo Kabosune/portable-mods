@@ -5,11 +5,12 @@ Two hooks on cables, one from each hip, a winch and a bottle of gas. Fly between
 - **Two real cables:** each side fires, holds, reels and lets go on its own. Letting go keeps your speed.
 - **Tap boost:** tap a hook instead of holding it, and it throws you upward.
 - **Rush:** land fast and you skid. Jump in time and you keep all of it, as often as you like.
+- **Edge launch:** let go in front of a wall and you fly over its top.
 - **Cinematic camera:** it falls back with speed, leans into turns and widens the view.
 - **Clear aim:** a mark per side shows where that hook would land.
 - **Pure C11:** no engine or OS code. You supply raycasts, input, delta time and player state; you get movement and events back.
 
-The original, without the tap boost, rush and camera, is kept as [Maneuver Gear Classic](../maneuver-gear-classic/README.md).
+The original, without the tap boost, rush, edge launch and camera, is kept as [Maneuver Gear Classic](../maneuver-gear-classic/README.md).
 
 ## Try it
 
@@ -22,6 +23,7 @@ Run the [sandbox](../../sandbox/README.md) and press `M`, or start it with `--mo
 | Both hooks | `F` or middle mouse | `Y` | Both |
 | **Tap boost** | Tap a hook button | Tap a hook button | Double tap a hook button |
 | **Rush:** keep speed on the floor | `Space` at each landing, or hold it | `A`, the same | Jump, the same |
+| **Edge launch** | Let go of a hook in front of a wall | The same | Tap the hook to let go |
 | Reel in | `Space` | `RB` or `A` | By itself |
 | Jump, wall kick (no hook out) | `Space` | `A` | Jump |
 | Gas | `Shift` | `LB` or `X` | Gas |
@@ -56,6 +58,15 @@ Land faster than you can run and you skid, losing speed quickly until you are do
 - These jumps are low, 7 m/s, so you are soon back on the floor. The screen counts them as RUSH x2, x3 and so on.
 - **Fire a hook** out of a skid and it lifts you off with your speed.
 
+## Edge launch
+
+Let go of your last hook with a wall in front of you and its top within reach (12 m), and you rise along the wall, over the edge and onto the roof.
+
+- You cross the edge with at least 18 m/s. If you were faster, you keep what the climb did not need, and land in a skid: jump and the rush goes on.
+- It takes a wall you fly at within 14 m, or one within 6 m that the stick points to.
+- **Pull the stick back** while letting go to drop instead. Taps and automatic hooks do not launch.
+- A hook, gas or a dive on the way up ends it. On a narrow ledge under a higher wall you arrive slowly.
+
 ## Cinematic camera
 
 On by default. It only watches the flight and never changes it. A catch or release gives a small kick; kicks replace each other and never add up. **Cinematic camera** turns it off and leaves a plain camera behind you.
@@ -76,6 +87,9 @@ On by default. It only watches the flight and never changes it. A catch or relea
 | Rush jump | 3–20 m/s | 7 |
 | Skid braking | 0.1–6 /s | 2 |
 | Hold to keep hopping | on / off | on |
+| Edge launch | on / off | on |
+| Edge height | 2–25 m | 12 |
+| Edge speed | 5–40 m/s | 18 |
 | Cinematic camera | on / off | on |
 | Camera movement | 0–1.5 | 1 |
 | Speed view | 0–1.5 | 1 |
@@ -91,7 +105,7 @@ The town, the [obstacle course](../maneuver-gear-classic/README.md#obstacle-cour
 
 | File | What it is |
 | :--- | :--- |
-| `core/gear_moves.h/.c` | Tap boost, rush and camera, as a layer over the flight |
+| `core/gear_moves.h/.c` | Tap boost, rush, edge launch and camera, as a layer over the flight |
 | `core/maneuver_gear.h/.c` | The flight: hooks, cables, winch, gas, ground, settings, presets, events. Classic is this alone |
 | `core/test_gear_moves.c`, `core/test_maneuver_gear.c` | Tests of each |
 | `core/practice_town.h`, `core/practice_course.h`, `training/` | The practice places and their rules |
@@ -108,6 +122,6 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror mods/maneuver-gear/core/maneuver_gear.c m
 
 - **Author & Maintainer:** KaboWabo/Kabosune (me :3)
 - **AI Assistance:** Claude Opus 5.6
-- **From Web Swing** (MIT, Copyright (c) 2026 Web Swing contributors): the tap boost, the skid with the jump out of it, and the camera's movement, view and kick. Rewritten in C and retuned for the gear. No animations or other assets were taken.
+- **From Web Swing** (MIT, Copyright (c) 2026 Web Swing contributors): the tap boost, the skid with the jump out of it, the launch over an edge, and the camera's movement, view and kick. Rewritten in C and retuned for the gear. No animations or other assets were taken.
 
 [MIT](LICENSE)
