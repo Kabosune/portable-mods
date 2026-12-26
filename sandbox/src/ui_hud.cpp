@@ -2,6 +2,7 @@
 
 #include "imgui.h"
 #include "imgui_touch.h"
+#include "parkour_ui.h"
 #include "trainer_ui.h"
 
 #include <algorithm>
@@ -233,7 +234,7 @@ static void draw_movement_touch_card(const SandboxApp& app, ImDrawList* dl, floa
     const char* state_str = movement_hud_state(app, state_col);
     const bool pilot = app.pilot_preset_active();
     char slide[24] = "ready";
-    if (app.slide_boost_classic && app.qm_state.slide_cooldown > 0.0f) std::snprintf(slide, sizeof(slide), "%.1fs", app.qm_state.slide_cooldown);
+    if (!app.qm_params.slide_no_cooldown && app.qm_state.slide_cooldown > 0.0f) std::snprintf(slide, sizeof(slide), "%.1fs", app.qm_state.slide_cooldown);
     char line[96];
     if (pilot) {
         const bool dj_ready = app.qm_state.air_jumps_used < app.qm_params.air_jump_count;
@@ -407,7 +408,7 @@ static void draw_apex_movement_hud(
         if (pilot) {
             char pl[96];
             const bool dj_ready = app.qm_state.air_jumps_used < app.qm_params.air_jump_count;
-            if (app.slide_boost_classic && app.qm_state.slide_cooldown > 0.0f) {
+            if (!app.qm_params.slide_no_cooldown && app.qm_state.slide_cooldown > 0.0f) {
                 std::snprintf(pl, sizeof(pl), "Double jump %s | Slide boost %.1fs", dj_ready ? "ready" : "used",
                               app.qm_state.slide_cooldown);
             } else {
@@ -984,16 +985,25 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         char buf[128];
         if (pg.spar.active) {
             const auto& s=pg.spar;
-            const char* moves[]={"Orbit  /  T or LB to lock","CHARGE  /  Sidestep","Rush!",
-                                 "PULSE  /  Jump","Pulse!","OPEN  /  Strike for +1"};
-            std::snprintf(buf,sizeof(buf),"YOU %d/5    /    PRISM %d/18   %s",s.life,s.shell,st.locked ? "LOCK" : "");
+            const char* names[]={"PRISM","CINDER LOCK","TIDE MILL","BELLKEEPER I","BELLKEEPER II"};
+            const char* moves[]={"T / LB lock   |   Air RMB / Y to pogo","LANE   /   Dodge sideways","RUSH",
+                                 "RING   /   Jump then downstrike","PULSE","OPEN   /   Slash now!",
+                                 "TOLL   /   Dash out of the circle","IMPACT"};
+            std::snprintf(buf,sizeof(buf),"HP %d/5    %s  %d/%d    Focus %d/6",s.life,names[s.fierce()?4:s.room],s.shell,s.capacity,s.charge);
             line(buf,0,s.grace>0 ? IM_COL32(255,106,79,255) : IM_COL32_WHITE);
-            line(!s.life ? "DEFEAT" : !s.shell ? "VICTORY" : moves[s.phase],lh+4,
+            const char* hint=moves[s.phase];
+            if (s.workshop() && pg.feet.y<1) hint=s.room==1 ?
+                (pg.shortcut ? "Gold lift left to keeper  /  Jump ahead" : "Run to lip, then hold Space + W") :
+                "Cross via the jade ferry  /  Jump the ring";
+            if (!s.shell) hint=s.workshop() ? "Checkpoint ahead  /  Enter the jade gate" :
+                s.room==3 ? "VICTORY   /   Gilded crest earned" : "VICTORY";
+            line(!s.life ? "DEFEAT" : hint,lh+4,
                  s.phase==Spar::Recover ? IM_COL32(86,246,214,255) : IM_COL32(255,188,98,255));
             if (s.over()) line("Rematch   R / Down / Again",2*lh+8,IM_COL32_WHITE);
             else {
-                std::snprintf(buf,sizeof(buf),"%.1fs   /   %s",s.left,s.flash>0 ? "HIT!" :
-                    s.grace>0 ? "Shielded" : "Combo or bounce");
+                std::snprintf(buf,sizeof(buf),"%.1fs   /   %s",std::max(0.f,s.left),
+                    s.focus>0 ? "Healing... stay still" : s.flash>0 ? "Contact!" :
+                    s.grace>0 ? "Shielded" : "3 hits + hold Q / LT still to heal");
                 line(buf,2*lh+8,IM_COL32_WHITE);
             }
             return;
@@ -1012,15 +1022,15 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         else std::snprintf(buf,sizeof(buf),"Free climb    /    Chain %d    /    Longest %d",t.streak,t.longest);
         if (t.hard) std::snprintf(buf,sizeof(buf),"Arches %d/4    Hits %d/6    %.2fs",t.gate,t.strikes,t.elapsed);
         line(buf,lh+8,IM_COL32_WHITE);
-        const char* hint = app.touch_controls_enabled ? "Jump + hold Attack  /  Pink shortcut" :
-            "Space / A + hold RMB / Y    R / Down retry";
+        const bool esdf = app.input.bindings.is_esdf();
+        const char* hint = app.touch_controls_enabled ? "Jump + tap Attack  /  Pink shortcut" :
+            (esdf ? "Space / A + tap RMB / Y    T / Down retry" : "Space / A + tap RMB / Y    R / Down retry");
         if (t.streak==3 && t.burst.x*(t.gate==1 ? -1 : 1)<0)
             hint = "Dash toward the arch!";
         if (pg.last_event_timer>0 && t.started && t.streak!=3) hint = pg.last_event.c_str();
         if (t.finished()) hint = "J / LB+Left / Crown to climb higher";
         if (t.hard) {
-            hint = "Jump + hold Attack   /   Follow gold";
-            const bool esdf = app.input.bindings.is_esdf();
+            hint = "Jump + tap Attack   /   Follow gold";
             if (t.strikes==3 && !t.ferry) hint="Land on the moving jade tile";
             if (t.strikes==6) hint=t.gate>=2 && !t.dashed ? (esdf ? "Dash to arch!   R / RB / Dash" : "Dash to arch!   E / RB / Dash") : "Land under the arch";
             if (t.finished()) hint=esdf ? "All 24 lit!   T / Down / Retry" : "All 24 lit!   R / Down / Retry";
@@ -1036,7 +1046,7 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         const float y = app.touch.top_pills_bottom_y() + 4.0f;
         dl->AddText(ImVec2(x, y), IM_COL32_WHITE, status);
         if (app.hud_expanded) {
-            std::snprintf(status, sizeof(status), "%.1f m/s   Vy %.1f   Combo %d", hs, st.vel[1], st.combo_count);
+            std::snprintf(status, sizeof(status), "%.1f m/s   Vy %.1f   Swings %d", hs, st.vel[1], pg.swings);
             dl->AddText(ImVec2(x, y + lh), IM_COL32_WHITE, status);
         }
         return;
@@ -1044,13 +1054,13 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
 
     const bool esdf = app.input.bindings.is_esdf();
     char line1[200], line2[220], line3[200];
-    std::snprintf(line1, sizeof(line1), "POGO %s %.0f FPS | V/Left Tower | B/Right Race | J/LB+Left Crown | K/LB+Right Spar | P FPS",
+    std::snprintf(line1, sizeof(line1), "POGO %s %.0f FPS | V/Left Tower | B/Right Race | J/LB+Left Crown | K Spar | N Foundry | M Keeper | P FPS",
                   pa_preset_name(pg.preset), app.fps_smoothed);
     std::snprintf(line2, sizeof(line2), "%s",
-                  esdf ? "ESDF move | Space jump | Shift sprint | R dash | W dive | RMB attack/pogo | LMB combo | Y/Z lock"
-                       : "WASD move | Space jump | Shift sprint | E dash | Q dive | RMB attack/pogo | LMB combo | T/Ctrl lock");
+                  esdf ? "ESDF move | Space jump | Shift sprint | R dash | W dive | RMB attack/pogo | LMB slash | Y/Z lock"
+                       : "WASD move | Space jump | Shift sprint | E dash | Q dive | RMB attack/pogo | LMB slash | T/Ctrl lock");
     std::snprintf(line3, sizeof(line3),
-                  "Pad: D-up mode | A jump | RT sprint | RB dash | LT dive | Y attack/pogo | X combo | LB lock");
+                  "Pad: D-up mode | A jump | RT sprint | RB dash | LT dive | Y attack/pogo | X slash | LB lock");
     const int lines = app.hud_expanded ? 3 : 1;
     float box_w = ImGui::CalcTextSize(line1).x;
     if (lines > 1) box_w = std::max({box_w, ImGui::CalcTextSize(line2).x, ImGui::CalcTextSize(line3).x});
@@ -1074,8 +1084,7 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     std::snprintf(r[n++], sizeof(r[0]), "%s%s%s%s", pg.on_floor ? "GROUND" : "AIR",
                   st.dashing ? "  DASH" : "", st.pogo_boosting ? "  POGO-RISE" : "", st.dive_locked ? "  dive-lock" : "");
     std::snprintf(r[n++], sizeof(r[0]), "Pogos %d   Hits %d   Peak %.1f m", pg.pogo_total, pg.hit_total, pg.peak_height);
-    std::snprintf(r[n++], sizeof(r[0]), "Combo %d/%d   cooldown %.2f s", st.combo_count, pg.params.combo_hits,
-                  std::max(0.0f, st.combo_cooldown_timer));
+    std::snprintf(r[n++], sizeof(r[0]), "Slash recovery %.2f s",pg.recovery);
     std::snprintf(r[n++], sizeof(r[0]), "Burst cd %.2f   Stall cd %.2f", std::max(0.0f, st.sprint_burst_timer),
                   std::max(0.0f, st.sprint_stall_timer));
     std::snprintf(r[n++], sizeof(r[0]), "Time scale %.2f   Hit-stops %d", pg.time_scale, pg.hitstop_total);
@@ -1440,6 +1449,10 @@ static void draw_rope_settings(RopeMode& rope, rs_setting_group_t group) {
 }
 
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
+    if (app.parkour.active && !app.fpv_mode) {
+        draw_parkour_hud(app, win_w, win_h);
+        return;
+    }
     if (!app.show_hud) return;
 
     // Draw HUD behind ImGui windows while the Tuning Panel or Trainer Analytics popups are open so reticle/speedometer never obscure controls
@@ -1447,6 +1460,23 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     ImDrawList* dl = any_ui_modal ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
     if (app.pogo.active && !app.fpv_mode) {
         draw_pogo_hud(app, dl, win_w, win_h);
+        return;
+    }
+    if (app.web.active && !app.fpv_mode) {
+        const auto& f = app.web.flight;
+        const float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.f : 14.f;
+        char line[128];
+        std::snprintf(line,sizeof line,"WEB SWING   %.1f m/s   %s   %.1f s",length(f.velocity),
+                      !app.web.enabled ? "Off (F8)" : app.web.tow ? "Towing" : f.attached ? "Attached" : f.remaining > 0 ? "Cooling" : app.web.target.hit ? "Ready" : "Aim at a wall", f.remaining);
+        const ImVec2 pos{(win_w - ImGui::CalcTextSize(line).x)*.5f,y};
+        dl->AddText({pos.x+1,pos.y+1},IM_COL32_BLACK,line);
+        dl->AddText(pos,IM_COL32_WHITE,line);
+        for (const auto& m:app.web.marks) {
+            const auto white=IM_COL32(255,255,255,int(m.alpha*255));
+            if (m.rect) dl->AddRectFilled({m.x,m.y},{m.x+m.u,m.y+m.v},white,m.width);
+            else dl->AddLine({m.x,m.y},{m.u,m.v},white,m.width);
+        }
+        if (!app.web.error.empty()) dl->AddText({20,y+28},IM_COL32(255,100,100,255),app.web.error.c_str());
         return;
     }
     if (app.rope.active && !app.fpv_mode) {
@@ -3481,6 +3511,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     draw_trainer_overlays_and_windows(app, win_w, win_h);
 
     if (!app.ui_open) return;
+    if (app.parkour.active && !app.parkour.tuning) {
+        draw_parkour_menu(app, win_w, win_h);
+        return;
+    }
 
     const float s = std::max(1.0f, app.ui_layout_scale);
     const bool touch_ui = app.touch_ui_active();
@@ -3519,8 +3553,21 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         ImGui::Separator();
     }
 
-    if (app.touch_controls_enabled) {
+    if (app.parkour.active) {
+        if (ImGui::Button("Back to the Parkour menu", ImVec2(-1.0f, 0.0f))) app.parkour.tuning = false;
+        ImGui::TextWrapped("Parkour always uses Titanfall 2 movement and its own grapple setting. Your movement settings come back unchanged when you leave.");
+        ImGui::Separator();
+    } else if (app.touch_controls_enabled) {
+        if (ImGui::Button(app.web.active ? "Leave Web Swing" : "Play Web Swing", ImVec2(-1,0))) {
+            app.toggle_web_mode();
+            app.ui_open = false;
+        }
+        if (ImGui::Button("Web Swing settings", ImVec2(-1,0))) {
+            app.active_ui_tab=11;
+            ImGui::SetScrollHereY(0);
+        }
         // The mode tabs are a long scroll away on a phone
+        if (ImGui::Button("Play Parkour", ImVec2(-1.0f, 0.0f))) app.enter_parkour();
         if (ImGui::Button(app.rope.active ? "Leave Rope Swing" : "Play Rope Swing", ImVec2(-1.0f, 0.0f))) {
             app.toggle_rope_mode();
             app.ui_open = false;
@@ -3535,18 +3582,20 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     ImGui::PushItemWidth(compact_mobile ? -std::min(190.0f * s, panel_w * 0.36f) : -185.0f);
 
     static constexpr UiTabItem kSandboxTabs[] = {
-        {0, "Sandbox"},
-        {1, "Quake Move"},
-        {2, "Weighty Aim"},
-        {3, "Free-Aim"},
+        {0,  "Sandbox"},
+        {1,  "Quake Move"},
+        {2,  "Weighty Aim"},
+        {3,  "Free-Aim"},
 #if SB_WITH_FPV
-        {4, "FPV Drone"},
+        {4,  "FPV Drone"},
 #endif
-        {5, "Trainer"},
-        {6, "Pogo Action"},
-        {8, "Rope Swing"},
-        {9, "Maneuver Gear"},
-        {7, "Apex & Grapple"},
+        {5,  "Trainer"},
+        {9,  "Parkour"},
+        {6,  "Pogo Action"},
+        {8,  "Rope Swing"},
+        {10, "Maneuver Gear"},
+        {7,  "Apex & Grapple"},
+        {11, "Web Swing"},
     };
     static constexpr int kSandboxTabCount = static_cast<int>(sizeof(kSandboxTabs) / sizeof(kSandboxTabs[0]));
 
@@ -3913,7 +3962,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SliderFloat("Player Height", &app.player_height_m, PlayerBody::kMinHeight, PlayerBody::kMaxHeight, "%.2f m",
                                ImGuiSliderFlags_AlwaysClamp);
             const PlayerBody body = PlayerBody::of_height(app.player_height_m);
-            ImGui::TextDisabled("Eyes at %.2f m, crouched %.2f m tall. Pogo, Rope Swing and Maneuver Gear keep their own body.", body.eye, body.crouch);
+            ImGui::TextDisabled("Eyes at %.2f m, crouched %.2f m tall. Pogo, the swing and gear modes and Parkour keep their own body.", body.eye, body.crouch);
 
             int slide_mode = app.slide_boost_classic ? 1 : 0;
             if (ImGui::Combo("Slide Boost", &slide_mode, "No cooldown\0Classic\0")) app.slide_boost_classic = slide_mode == 1;
@@ -4386,6 +4435,16 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             draw_trainer_tab(app);
         }
 
+        if (app.active_ui_tab == 9) {
+            if (app.parkour.active) {
+                if (ImGui::Button("Leave Parkour (K)")) app.leave_parkour();
+            } else if (ImGui::Button("Play Parkour (K)")) {
+                app.enter_parkour();
+            }
+            ImGui::TextWrapped("Endless or timed courses for Titanfall 2 movement, new every run. Wall run, slide, double jump and mantle; "
+                               "fall into the void and the run is over. Difficulty, seed and grapple are in the Parkour menu.");
+        }
+
         // ===================================================================
         // TAB 7: pogo-action (third-person pogo-bounce platformer core)
         // ===================================================================
@@ -4398,6 +4457,25 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 if (ImGui::Button("Respawn Targets")) pg.spawn_posts(app.physics);
             }
+            ImGui::SeparatorText("Travel / fresh start");
+            if (ImGui::Button("Range start")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.enter(app.physics,app.cam_yaw_rad);
+            }
+            if (ImGui::Button("Bellfoundry  N")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.start_spar(1);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Tide Mill")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.start_spar(2);
+            }
+            if (ImGui::Button("Bellkeeper  M")) {
+                if (!pg.active) app.toggle_pogo_mode();
+                pg.start_spar(3);
+            }
+            ImGui::TextWrapped("LMB / X slash. Air RMB / Y pogo. E / RB evade. Stand still and hold Q / LT to heal. Break bronze guards, then enter the green arch.");
             if (ImGui::Button("Free climb")) {
                 if (!pg.active) app.toggle_pogo_mode();
                 pg.start_tower(false);
@@ -4409,7 +4487,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             if (pg.tower.active) {
                 ImGui::SameLine();
-                if (ImGui::Button("Range")) pg.enter(app.physics,app.cam_yaw_rad);
+                ImGui::TextDisabled("R to retry");
             }
             if (ImGui::Button("Crown (hard)  J / LB + Left")) {
                 if (!pg.active) app.toggle_pogo_mode();
@@ -4419,7 +4497,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 if (!pg.active) app.toggle_pogo_mode();
                 pg.start_spar();
             }
-            ImGui::TextWrapped("Hold Jump and Attack. Follow gold or dash after the third pink bounce. Land at arches to save.");
+            ImGui::TextWrapped("Hold Jump and tap Attack on descent. Follow gold or dash after the third pink bounce. Land at arches to save.");
             ImGui::Checkbox("Bounce camera impulse",&pg.tower.impulse);
             if (ImGui::CollapsingHeader("Tower tuning & sharing")) {
                 auto& p = pg.params;
@@ -4452,7 +4530,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::TextWrapped("Export shares the preset plus these four values. Apply resets other tweaks.");
             }
             ImGui::TextWrapped("Third-person pogo-bounce action platformer feel. Attack (RMB / Y) in the air to pogo off "
-                               "targets; hold attack to bounce higher. Red posts take 3 hits, amber lanterns climb upward.");
+                               "targets. Tap once per bounce. Red posts take 3 hits, amber lanterns climb upward.");
 
             int p_idx = static_cast<int>(pg.preset);
             if (ImGui::BeginCombo("Preset##pogo", pa_preset_name(pg.preset))) {
@@ -4478,6 +4556,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     {"No-stick dash braked by friction", "A dash with no move input loses speed to ground friction (120) every tick: ~3.3 m. Off: full distance."},
                 };
                 for (int i = 0; i < PogoMode::kQuirkCount; ++i) {
+                    if (i==3 || i==4) continue; // Legacy double bounce and combo are disabled.
                     int* f = pg.quirk_field(i);
                     bool on = *f != 0;
                     if (ImGui::Checkbox(kQuirks[i][0], &on)) {
@@ -4531,6 +4610,46 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         }
 
         // ===================================================================
+        if (app.active_ui_tab == 11) {
+            auto& web = app.web;
+            if (ImGui::Button(web.active ? "Leave Web Swing (I)" : "Play Web Swing (I)")) {
+                app.toggle_web_mode();
+                if (app.touch_controls_enabled) app.ui_open = false;
+            }
+            ImGui::TextWrapped("Aim high on a building. Hold Fire (RT or Swing) to cast, steer with movement and release on the rise. Tap for lift. V or F9 toggles the dynamic camera. F8 equips or stows the shooters. Aim at the moving orange van to tow.");
+            ImGui::Checkbox("Dynamic swing camera", &web.camera);
+            ImGui::Checkbox("Avenue traffic", &web.vehicle);
+            if (web.active && ImGui::Button("Start behind the van")) {
+                web.vehicle=true;
+                web.reset(app.physics,{3,-1280,.05f});
+                app.cam_yaw_rad=0;
+                app.cam_pitch_rad=-.06f;
+                app.ui_open=false;
+            }
+            ImGui::Checkbox("Alternate skid set", &web.female);
+            if (web.active && ImGui::Button(web.enabled ? "Stow shooters" : "Equip shooters")) web.switchEquip=true;
+            if (web.active) {
+                char web_rst[48];
+                std::snprintf(web_rst, sizeof(web_rst), "Restart (%s)##web_rst", key_short_label(app.input.bindings.quick_reset));
+                if (ImGui::Button(web_rst)) app.reset_player();
+            }
+            if (ImGui::Button("Reset to source defaults")) web.reset_settings();
+            ImGui::TextWrapped("Use Save Settings to keep changes.");
+            if (ImGui::CollapsingHeader("Web Swing credits and licenses"))
+                ImGui::TextWrapped("%s", WebMode::notices());
+            const char* group = nullptr;
+            bool open = false;
+            for (const auto& c : webs::controls) {
+                if (!group || std::string(group) != c.group) {
+                    group = c.group;
+                    open = ImGui::CollapsingHeader(group);
+                }
+                if (!open) continue;
+                ImGui::SliderFloat(c.label, &(web.settings.*c.field), c.low, c.high, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::TextWrapped("%s", c.help);
+            }
+        }
+
         // Rope Swing (mods/rope-swing)
         // ===================================================================
         if (app.active_ui_tab == 8) {
@@ -4584,7 +4703,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // ===================================================================
         // Maneuver Gear (mods/maneuver-gear). While the archived Classic is running, this tab shows its settings instead
         // ===================================================================
-        if (app.active_ui_tab == 9) {
+        if (app.active_ui_tab == 10) {
             GearMode& gear = app.gear;
             if (!gear.active) gear.set_classic(false);
             const bool classic = gear.classic;
@@ -4715,24 +4834,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             // Quick Zone Teleports inside the Apex Playground
             if (ImGui::TreeNode("Apex Playground Zones")) {
-                auto tp_zone = [&](const TeleportPoint& tp) {
-                    if (!app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
-                    if (app.rope.active) app.toggle_rope_mode();
-                    if (app.gear.active) app.toggle_gear_mode();
-                    if (app.pogo.active) app.toggle_pogo_mode();
-                    if (app.fpv_mode) app.toggle_fpv_mode();
-                    app.last_teleport = TeleportId::ApexPlayground;
-                    app.physics.teleport_player(tp.position);
-                    app.player_char = app.physics.query_character_state();
-                    qm_state_init(&app.qm_state, &app.qm_params);
-                    app.qm_state.pos[0] = app.player_char.feet_pos.x;
-                    app.qm_state.pos[1] = app.player_char.feet_pos.y;
-                    app.qm_state.pos[2] = app.player_char.feet_pos.z;
-                    app.cam_yaw_rad    = tp.yaw_rad;
-                    app.cam_pitch_rad  = tp.pitch_rad;
-                    app.smoothed_eye_h = app.player_char.eye_height;
-                    app.reset_apex_subsystems();
-                };
+                auto tp_zone = [&](const TeleportPoint& tp) { app.enter_apex_zone(tp); };
                 const auto& ap = app.gym.apex_playground;
                 auto zone_btn = [&](const char* lbl, const TeleportPoint& tp, bool first) {
                     if (!first) touch_same_line_or_wrap(auto_btn_w(lbl, 86.0f));

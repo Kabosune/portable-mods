@@ -566,6 +566,15 @@ static void test_camera(void) {
     cam_frames(&p, &s, 120, kDt, -1.0f, 0, 0, 0, 0);
     CHECK(NEAR(s.cam_roll_deg, 2.0f, 1e-3f), "strafe tilt +2 deg for left input");
 
+    /* Crossing neutral between keys must still cancel the old turn. */
+    cam_frames(&p, &s, 4, kDt, 0, 0, 0, 0, 0);
+    float coast_yaw = s.cam_yaw_deg;
+    CHECK(s.turn_speed > 0, "releasing the stick preserves smooth coast");
+    cam_frames(&p, &s, 1, kDt, 1, 0, 0, 0, 0);
+    CHECK(s.turn_speed == 0, "opposite input cancels coast across neutral");
+    cam_frames(&p, &s, 24, kDt, 1, 0, 0, 0, 0);
+    CHECK(s.cam_yaw_deg < coast_yaw, "camera follows the new direction after the delay");
+
     /* Manual override */
     pa_state_init(&s, &p, 0, 0);
     pa_camera_input_t ci;

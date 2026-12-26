@@ -392,6 +392,14 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             add_rrect(l, TC_ACTION_GYRO_TOGGLE, 0.91f, 0.052f, 0.060f, 0.032f, glbl);
         }
     }
+    if (parkour_mode_) { // Always last, so the other buttons keep their place when a run ends
+        // Clear of the move thumb, which is usually still down when a run ends; upright they go below the stick
+        const float short_px = std::max(1.0f, std::min(vp_w_, vp_h_));
+        const bool  upright  = vp_h_ > vp_w_;
+        const float half_w   = (upright ? 0.21f : 0.125f) * vp_w_ / short_px / std::max(0.1f, scale_);
+        add_rrect(l, TC_ACTION_USE, upright ? 0.27f : 0.52f, upright ? 0.88f : 0.84f, half_w, 0.085f, "New course");
+        add_rrect(l, TC_ACTION_JUMP, upright ? 0.73f : 0.80f, upright ? 0.88f : 0.84f, half_w, 0.085f, "Again");
+    }
     // Compact HUD expand/collapse toggle pill on the top utility bar
     const bool rope = (rope_mode_ || gear_mode_) && !fpv_mode_; // A layout of its own
     if (!rope) add_rrect(l, TC_ACTION_HUD_TOGGLE, 0.553f, 0.052f, 0.060f, 0.032f, hud_expanded_ ? "HUD -" : "HUD +");
@@ -478,6 +486,30 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             if (b.action == TC_ACTION_WEAPON_NEXT) set_label(b, "Lock");
         }
 
+        if (parkour_mode_) {
+            const bool result_button = b.shape == TC_SHAPE_RRECT && (b.action == TC_ACTION_JUMP || b.action == TC_ACTION_USE);
+            const bool pill = b.action == TC_ACTION_MENU || b.action == TC_ACTION_RESET;
+            if (result_button) {
+                b.enabled = parkour_result_ ? 1 : 0;
+                continue;
+            }
+            if (b.action == TC_ACTION_RESET) set_label(b, "Restart");
+            // The browser's own buttons fill the top left corner
+            if (vp_h_ > vp_w_) {
+                if (pill) b.pos[1] = safe_[2] + 0.21f * short_px / vp_h_;
+            } else if (b.action == TC_ACTION_RESET) {
+                b.pos[0] = 0.447f;
+            }
+            if (b.action == TC_ACTION_FIRE) { // the thumb's own button, and dragging it still aims
+                set_label(b, "Grapple");
+                b.behavior = TC_BEHAVIOR_MOMENTARY;
+                b.secondary_action = TC_ACTION_NONE;
+            }
+            const bool play = b.action == TC_ACTION_JUMP || b.action == TC_ACTION_CROUCH || b.action == TC_ACTION_GYRO_TOGGLE ||
+                              (b.action == TC_ACTION_FIRE && grapple_available_);
+            if (!layout_edit_mode_) b.enabled = (pill || (play && !parkour_result_)) ? 1 : 0;
+        }
+
         if (b.shape == TC_SHAPE_CIRCLE) {
             b.radius = std::max(b.radius, need_r);
         } else {
@@ -555,6 +587,8 @@ void TouchInputAdapter::apply_overrides_to_ctx() {
 
     for (int i = 0; i < ctx_.layout.num_buttons && i < TC_MAX_BUTTONS; ++i) {
         const TouchControlSlot slot = button_slot_for_index(i);
+        const tc_button_cfg_t& b = ctx_.layout.buttons[i];
+        if (parkour_mode_ && b.shape == TC_SHAPE_RRECT && (b.action == TC_ACTION_JUMP || b.action == TC_ACTION_USE)) continue;
         if (slot != TouchControlSlot::Count) {
             copy_slot(slot, ctx_.overrides.buttons[i]);
         }
@@ -617,7 +651,7 @@ void TouchInputAdapter::set_safe_area(float l, float r, float t, float b) {
     }
     if (changed) {
         apply_settings();
-        if (rope_mode_ || gear_mode_) refresh_layout(false);
+        if (rope_mode_ || gear_mode_ || parkour_mode_) refresh_layout(false);
     }
 }
 
@@ -627,6 +661,14 @@ void TouchInputAdapter::set_pogo_mode(bool active, bool fpv_available, bool crow
     pogo_mode_ = active;
     fpv_available_ = fpv_available;
     refresh_layout(true);
+}
+
+void TouchInputAdapter::set_parkour_mode(bool active, bool result) {
+    if (parkour_mode_ == active && parkour_result_ == result) return;
+    const bool switched = parkour_mode_ != active;
+    parkour_mode_   = active;
+    parkour_result_ = result;
+    refresh_layout(switched); // The move thumb may stay down through a restart
 }
 
 void TouchInputAdapter::set_fpv_mode(bool fpv_mode) {

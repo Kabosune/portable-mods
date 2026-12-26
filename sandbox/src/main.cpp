@@ -15,6 +15,7 @@
 #  include <emscripten/html5.h>
 #endif
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
 
@@ -40,6 +41,9 @@ struct CliOptions {
     bool        gear_bot      = false;      // --gear-bot PRESET: Maneuver Gear that flies by itself
     std::string gear_preset;
     std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
+    float       parkour_at = -1.0f;         // --parkour-at <m>: stand this far along the first stretch (captures)
+    std::string parkour_seed;               // --parkour-seed <text>: with --mode parkour, run this seed at once
+    std::string parkour_style;              // --parkour-style mixed|walls|climb: with --mode parkour, choose this course style
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
     bool        ui_open       = false;
@@ -115,6 +119,9 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--teleport")      o.teleport = next();
         else if (a == "--preset")        o.preset = next();
         else if (a == "--ui-tab")        o.ui_tab = next();
+        else if (a == "--parkour-seed")  o.parkour_seed = next();
+        else if (a == "--parkour-style") o.parkour_style = next();
+        else if (a == "--parkour-at")    o.parkour_at = static_cast<float>(std::atof(next().c_str()));
         else if (a == "--fpv-data-dir")  o.fpv_data_dir = next();
         else if (a == "--ui-open")       o.ui_open = true;
         else if (a == "--debug-ellipse") o.debug_ellipse = true;
@@ -195,8 +202,10 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "trainer" || name == "adv" || name == "advanced") return 5;
     if (name == "pogo" || name == "pogo-action") return 6;
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
+    if (name == "parkour") return 9;
+    if (name == "web" || name == "web-swing") return 11;
     if (name == "rope" || name == "rope-swing") return 8;
-    if (name == "gear" || name == "maneuver-gear") return 9;
+    if (name == "gear" || name == "maneuver-gear") return 10;
     return -1;
 }
 
@@ -972,6 +981,11 @@ struct MainLoopState {
                     continue;
                 }
 
+                if (app.web.active && !e.key.repeat && (key == SDLK_F8 || key == SDLK_F9)) {
+                    if (key == SDLK_F8) app.web.switchEquip = true;
+                    else app.web.switchCamera = true;
+                    continue;
+                }
 #if SB_WITH_FPV
                 // F8 toggles libfpv's built-in overlay; close Tuning Panel so overlay input is never trapped
                 if (key == SDLK_F8) {
@@ -1009,8 +1023,8 @@ struct MainLoopState {
                                             sc == kb.move_left || sc == kb.move_right);
                     const bool f_is_grapple = !app.fpv_mode && app.grapple_active() &&
                         (sc == kb.grapple || sc == kb.grapple_alt);
-                    // In Maneuver Gear F fires both hooks
-                    const bool fpv_key = kb.is_esdf() ? (key == SDLK_U) : (key == SDLK_F && !f_is_grapple && !f_is_move && !app.gear.active);
+                    const bool fpv_key = kb.is_esdf() ? (key == SDLK_U)
+                                                      : (key == SDLK_F && !f_is_grapple && !f_is_move && !app.gear.active);
                     if (fpv_key) {
                         app.toggle_fpv_mode();
                         sync_mouse_capture();
@@ -1020,6 +1034,29 @@ struct MainLoopState {
                     if (key == SDLK_P) {
                         app.toggle_pogo_mode();
                         sync_mouse_capture();
+                        continue;
+                    }
+                    if (!app.pogo.active && key == SDLK_K) {
+                        if (app.parkour.active) app.leave_parkour();
+                        else app.enter_parkour();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.parkour.active && !e.key.repeat && key == SDLK_N) {
+                        app.parkour_restart(true);
+                        continue;
+                    }
+                    if (app.pogo.active && (key==SDLK_N || key==SDLK_M)) {
+                        app.pogo.start_spar(key==SDLK_N ? 1 : 3);
+                        continue;
+                    }
+                    if (key == SDLK_I) {
+                        app.toggle_web_mode();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.web.active && key == SDLK_V) {
+                        app.web.switchCamera = true;
                         continue;
                     }
                     if (key == SDLK_O) {
@@ -1058,12 +1095,12 @@ struct MainLoopState {
                         continue;
                     }
                     if (sc == kb.quick_reset && app.pogo.tower.active) {
-                        if (app.pogo.spar.active) app.pogo.start_spar();
+                        if (app.pogo.spar.active) app.pogo.start_spar(app.pogo.spar.room);
                         else if (app.pogo.tower.finished()) app.pogo.start_tower(app.pogo.tower.timed,app.pogo.tower.hard);
                         else app.pogo.retry();
                         continue;
                     }
-                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.rope.active || app.gear.active || !app.is_in_apex_context())) {
+                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.swinging() || app.gear.active || !app.is_in_apex_context())) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
@@ -1072,11 +1109,11 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active) {
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active) {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active && !app.is_in_apex_context()) {
+                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
                     }
@@ -1351,6 +1388,15 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 49: return st.app.pogo.motion.hits;
     case 50: return st.app.pogo.motion.misses;
     case 51: return st.app.pogo.motion.time;
+    case 52: return st.app.pogo.spar.room;
+    case 53: return st.app.pogo.swings;
+    case 54: return st.app.pogo.feet.y;
+    case 55: return st.app.pogo.spar.phase;
+    case 56: return st.app.pogo.spar.charge;
+    case 57: return st.app.pogo.state.cam_yaw_deg;
+    case 58: return st.app.pogo.state.cam_pitch_deg;
+    case 59: return st.app.pogo.feet.x;
+    case 68: return st.app.pogo.on_floor;
     case 21: return ImGui::GetIO().MouseDown[0] ? 1.0f : 0.0f;
     case 22: return static_cast<float>(st.app.active_ui_tab);
     case 23: return st.app.input.bindings.is_esdf() ? 1.0f : 0.0f;
@@ -1373,20 +1419,82 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 75: return st.app.rope.first_person ? 1.0f : 0.0f;
     case 76: return static_cast<float>(st.app.touch.active_finger_count());
     case 77: return st.app.rope.state.vel[2];
-    case 80: return st.app.gear.active ? 1.0f : 0.0f;
-    case 81: return static_cast<float>(st.app.gear.state.phase);
-    case 82: return st.app.gear.state.speed;
-    case 83: return static_cast<float>(st.app.gear.caught);
-    case 84: return st.app.gear.top_speed_seen;
-    case 85: return static_cast<float>(st.app.gear.state.hook[0].phase * 10 + st.app.gear.state.hook[1].phase);
-    case 86: return st.app.gear.state.gas;
-    case 87: return st.app.gear.first_person ? 1.0f : 0.0f;
-    case 88: return st.app.gear.auto_hooks ? 1.0f : 0.0f;
-    case 89: return st.app.gear.state.pos[2];
-    case 90: return st.app.gear.dummies.on ? static_cast<float>(st.app.gear.dummies.run.left) : -1.0f;
-    case 93: return static_cast<float>(st.app.gear.timed);
-    case 91: return static_cast<float>(st.app.gear.dummies.run.slashes);
-    case 92: return static_cast<float>(st.app.gear.dummies.hits * 100 + st.app.gear.dummies.bounces);
+    case 80: return st.app.parkour.active ? 1.0f + static_cast<float>(st.app.parkour.phase) : 0.0f;
+    case 81: return st.app.parkour.distance;
+    case 82: return st.app.parkour.time_sec;
+    case 83: return static_cast<float>(st.app.parkour.pieces.size());
+    case 90: return st.app.gear.active ? 1.0f : 0.0f;
+    case 91: return static_cast<float>(st.app.gear.state.phase);
+    case 92: return st.app.gear.state.speed;
+    case 93: return static_cast<float>(st.app.gear.caught);
+    case 94: return st.app.gear.top_speed_seen;
+    case 95: return static_cast<float>(st.app.gear.state.hook[0].phase * 10 + st.app.gear.state.hook[1].phase);
+    case 96: return st.app.gear.state.gas;
+    case 97: return st.app.gear.first_person ? 1.0f : 0.0f;
+    case 98: return st.app.gear.auto_hooks ? 1.0f : 0.0f;
+    case 99: return st.app.gear.state.pos[2];
+    case 100: return st.app.gear.course ? 1.0f : 0.0f;
+    case 101: return static_cast<float>(st.app.gear.run.at);
+    case 102: return static_cast<float>(st.app.gear.run.falls);
+    case 103: return st.app.gear.run.time;
+    case 104: return static_cast<float>(st.app.gear.preset);
+    case 105: return st.app.gear.state.vel[0];
+    case 106: return st.app.gear.state.vel[1];
+    case 107: return st.app.gear.state.vel[2];
+    case 108: return st.app.gear.state.wall_near > 0.0f ? std::atan2(st.app.gear.state.wall_normal[1], st.app.gear.state.wall_normal[0]) : -10.0f;
+    case 109: return st.app.gear.on_floor ? 1.0f : 0.0f;
+    case 110: case 111: case 112: return st.app.gear.state.hook[0].anchor[field - 110];
+    case 113: case 114: case 115: return st.app.gear.state.hook[1].anchor[field - 113];
+    case 116: return static_cast<float>(st.app.active_ui_tab);
+    case 117: {
+        const ImGuiWindow* panel = ImGui::FindWindowByName("Portable Mods Testing Sandbox - Tuning Panel");
+        return panel ? panel->Scroll.y : -1.0f;
+    }
+    case 118: return st.app.gear.params.hook_spread;
+    case 119: return st.app.gear.fall_brake;
+    case 120: return st.app.gear.params.gas_tank;
+    case 121: case 122: return st.app.gear.fx.cable_sag(field - 121);
+    case 123: case 124: return st.app.gear.fx.cable_strain(field - 123);
+    case 125: case 126: return st.app.gear.fx.cable_quiver(field - 125);
+    case 127: return st.app.gear.fx.cable_marks ? 1.0f : 0.0f;
+    case 128: case 129: return st.app.gear.fx.cable_feed(field - 128);
+    case 130: return st.app.gear.air_control;
+    case 131: return st.app.gear.cable_control;
+    case 132: return st.app.gear.hooks_let_go ? 1.0f : 0.0f;
+    case 133: return st.app.gear.cable_bounce;
+    case 134: return mg_burst_ready(&st.app.gear.params, &st.app.gear.state);
+    case 135: case 136: { // m the cable is longer than what is let out
+        const mg_state_t& gs = st.app.gear.state;
+        const mg_hook_t& h = gs.hook[field - 135];
+        return h.phase != MG_HOOK_ATTACHED ? 0.0f : length(sb::Vec3{h.anchor[0] - gs.pos[0], h.anchor[1] - gs.pos[1], h.anchor[2] - gs.pos[2] - MG_BODY_HEIGHT}) - h.length;
+    }
+    case 137: case 138: return st.app.gear.state.hook[field - 137].length;
+    case 140: return st.app.gear.dummies.on ? static_cast<float>(st.app.gear.dummies.run.left) : -1.0f;
+    case 141: return static_cast<float>(st.app.gear.dummies.run.slashes);
+    case 142: return static_cast<float>(st.app.gear.dummies.hits * 100 + st.app.gear.dummies.bounces);
+    case 143: return static_cast<float>(st.app.gear.timed);
+    case 144: return st.app.gear.release_cue ? 1.0f : 0.0f;
+    case 145: case 146: case 147: { // The weak spot of the nearest dummy that stands
+        const int i = st.app.gear.dummies.nearest(st.app.gear.feet);
+        if (i < 0) return 0.0f;
+        const sb::Vec3 w = st.app.gear.dummies.weak_spot(i);
+        return field == 145 ? w.x : field == 146 ? w.y : w.z;
+    }
+    case 148: return st.app.gear.timed_age;
+    case 150: return st.app.web.active ? 1.f : 0.f;
+    case 151: return st.app.web.target.hit ? 1.f : 0.f;
+    case 152: return st.app.web.flight.attached ? 1.f : 0.f;
+    case 153: return length(st.app.web.flight.velocity);
+    case 154: return st.app.web.flight.remaining;
+    case 155: return st.app.web.fov;
+    case 156: return st.app.web.actor.state.ready;
+    case 157: return st.app.web.tow;
+    case 160: return st.app.gear.classic ? 1.0f : 0.0f;
+    case 161: return static_cast<float>(st.app.gear.rush.chain);
+    case 162: return static_cast<float>(st.app.gear.best_chain);
+    case 163: return gm_tap_ready(&st.app.gear.moves, &st.app.gear.params, &st.app.gear.rush);
+    case 164: return st.app.gear.cine.back;
+    case 165: return st.app.gear.cine.fov_scale;
     default: return 0.0f;
     }
 }
@@ -1694,6 +1802,7 @@ int main(int argc, char** argv) {
     // Interactive desktop launches default to borderless fullscreen (fresh install / missing key);
     // a saved fullscreen=0 keeps players who chose windowed in a window. Smoke runs & web stay windowed.
     if (cli.smoke_frames == 0) {
+        app.parkour.load(app.data_dir + "parkour.txt");
 #if defined(__EMSCRIPTEN__)
         app.fullscreen = false;
         app.load_settings(false);
@@ -1751,6 +1860,7 @@ int main(int argc, char** argv) {
     if (cli.mode == "crown") app.pogo.start_tower(false,true);
     if (cli.mode == "prism") app.pogo.start_spar();
     if (cli.mode == "tower") app.pogo.start_tower(false);
+    if (cli.mode == "web" || cli.mode == "web-swing") app.toggle_web_mode();
     if (cli.mode == "rope") {
         app.toggle_rope_mode();
         app.rope.autopilot = cli.rope_bot;
@@ -1767,6 +1877,25 @@ int main(int argc, char** argv) {
         if (place == "-dummies") app.train_gear(true, classic);
     }
     app.ui_open          = cli.ui_open;
+    if (cli.mode == "parkour") {
+        for (int i = 0; i < PKG_STYLE_COUNT; ++i) {
+            std::string name = pkg_style_name(static_cast<PkgCourseStyle>(i));
+            for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (name == cli.parkour_style) app.parkour.options.style = i;
+        }
+        app.enter_parkour();
+        if (!cli.parkour_seed.empty()) {
+            app.parkour.seed_text = cli.parkour_seed;
+            app.parkour_restart(false);
+            app.parkour_play();
+            for (const auto& item : app.parkour.pieces) {
+                const PkgPiece& p = item.piece;
+                if (cli.parkour_at < 0.0f || p.distance < cli.parkour_at || p.kind == PKG_WALL || p.kind == PKG_ANCHOR) continue;
+                app.place_player({p.entry[0], p.entry[1], p.entry[2] + 0.05f}, p.yaw, 0.0f);
+                break;
+            }
+        }
+    }
     app.fa_debug_ellipse = cli.debug_ellipse;
     if (cli.ascii_mode > 0) {
         app.ascii_mode  = true;

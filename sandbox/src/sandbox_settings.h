@@ -7,6 +7,7 @@
 #include "qm_traversal.h"
 #include "gear_setup.h"
 #include "rope_swing.h"
+#include "../../mods/web-swing-inbox/core/web_swing.h"
 #include "touch_input_adapter.h"
 #include "trackpad_aim.h"
 #include "weapons.h"
@@ -146,6 +147,8 @@ struct SandboxSettings {
     float tower_best = 0;
     int   pogo_preset     = 0;   // mods/pogo-action preset (0 = Prototype, 1 = Fixed)
     int   pogo_quirks     = 255; // quirk toggles as bits (Prototype = all on)
+    webs::Settings web;
+    bool web_vehicle=true, web_camera=true, web_female=false;
     int   rope_preset     = 0;   // mods/rope-swing preset (rs_preset_id_t)
     rs_params_t rope_params = [] { rs_params_t p; rs_params_defaults(RS_PRESET_RELAXED, &p); return p; }();
     float rope_fx_camera = 0.5f;

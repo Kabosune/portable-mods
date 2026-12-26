@@ -52,7 +52,10 @@ public:
     TowerRun tower;
     PlayerMotion motion;
     Spar spar;
-    void start_spar();
+    void start_spar(int room=0);
+    bool shortcut=false, medal=false, down=false;
+    float recovery=0, swing_yaw=0;
+    int swings=0;
     bool retry_down = false;
     float camera_lift = 0;
     void start_tower(bool timed, bool hard=false);
@@ -77,10 +80,8 @@ public:
     // Telemetry
     int         pogo_total     = 0;
     int         hit_total      = 0;
-    int         combo_last     = 0;
     int         hitstop_total  = 0;
     float       slash_timer    = 0.0f;
-    float       combo_timer_fx = 0.0f;
     float       pogo_fx        = 0.0f;
     bool        use_model      = false; // host loaded the player model: skip the box actor
     float       peak_height    = 0.0f; // above the entry floor
@@ -131,6 +132,16 @@ public:
     }
 
 private:
+    struct Spark {
+        Vec3 pos, velocity, color;
+        float life, duration, stretch;
+    };
+    Spark sparks_[48]{};
+    unsigned next_spark_=0;
+    float trail_delay_=0;
+    Vec3 lead_{};
+    void burst(Vec3 origin, Vec3 color, int count, float spread, float rise, float duration);
+    void reset_effects();
     uint32_t prev_held_       = 0;
     uint32_t latch_pressed_   = 0;
     uint32_t latch_released_  = 0;

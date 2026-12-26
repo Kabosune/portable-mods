@@ -179,6 +179,9 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "tower_best=" << s.tower_best << "\n";
     oss << "pogo_preset=" << s.pogo_preset << "\n";
     oss << "pogo_quirks=" << s.pogo_quirks << "\n";
+    oss << "web_vehicle=" << s.web_vehicle << "\nweb_camera=" << s.web_camera
+        << "\nweb_female=" << s.web_female << "\n";
+    for (const auto& c : webs::controls) oss << c.key << "=" << s.web.*c.field << "\n";
     oss << "rope_preset=" << s.rope_preset << "\n";
     oss << "rope_anim=" << s.rope_anim << "\nrope_fx_line=" << (s.rope_fx_line ? 1 : 0) << "\nrope_fx_dust=" << (s.rope_fx_dust ? 1 : 0)
         << "\nrope_fx_marker=" << (s.rope_fx_marker ? 1 : 0) << "\n";
@@ -490,7 +493,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "trackpad_friction")         { s.trackpad_friction = parse_float(val, s.trackpad_friction, 0.5f, 10.0f); parsed_keys++; }
         else if (key == "trackpad_area")             { s.trackpad_area = parse_int(val, s.trackpad_area, 0, TPA_AREA_COUNT - 1); parsed_keys++; }
         else if (key == "trackpad_pad")              { s.trackpad_pad = parse_int(val, s.trackpad_pad, 0, TPA_PAD_COUNT - 1); parsed_keys++; }
-        else if (key == "wa_curve")                  { s.wa_curve = parse_int(val, s.wa_curve, 0, WA_CURVE_COUNT - 1); parsed_keys++; }
+        if (key == "wa_curve")                       { s.wa_curve = parse_int(val, s.wa_curve, 0, WA_CURVE_COUNT - 1); parsed_keys++; }
         else if (key == "wa_inner_deadzone")         { s.wa_inner_deadzone = parse_float(val, s.wa_inner_deadzone, 0.0f, 0.40f); parsed_keys++; }
         else if (key == "wa_outer_deadzone")         { s.wa_outer_deadzone = parse_float(val, s.wa_outer_deadzone, 0.10f, 1.00f); parsed_keys++; }
         else if (key == "wa_sensitivity")            { s.wa_sensitivity = parse_float(val, s.wa_sensitivity, 0.25f, 2.50f); parsed_keys++; }
@@ -527,6 +530,18 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "qm_preset")                 { s.qm_preset = parse_int(val, s.qm_preset, 0, QM_PRESET_COUNT - 1); saw_qm_preset = true; parsed_keys++; }
         else if (key == "tower_best") { s.tower_best = parse_float(val,0,0,86400); parsed_keys++; }
         else if (key == "pogo_preset")               { s.pogo_preset = parse_int(val, s.pogo_preset, 0, 1); parsed_keys++; }
+        else if (key == "web_vehicle") { s.web_vehicle = parse_bool(val,s.web_vehicle); ++parsed_keys; }
+        else if (key == "web_camera") { s.web_camera = parse_bool(val,s.web_camera); ++parsed_keys; }
+        else if (key == "web_female") { s.web_female = parse_bool(val,s.web_female); ++parsed_keys; }
+        else if (key.rfind("web_", 0) == 0) {
+            for (const auto& c : webs::controls) {
+                if (key != c.key) continue;
+                float& value = s.web.*c.field;
+                value = parse_float(val, value, c.low, c.high);
+                ++parsed_keys;
+                break;
+            }
+        }
         else if (key == "rope_preset")               { s.rope_preset = parse_int(val, s.rope_preset, 0, RS_PRESET_COUNT - 1); parsed_keys++; }
         else if (key == "rope_anim")                 { s.rope_anim = parse_int(val, s.rope_anim, 0, 2); parsed_keys++; }
         else if (key == "rope_fx_line")              { s.rope_fx_line = parse_int(val, s.rope_fx_line, 0, 1) != 0; parsed_keys++; }
@@ -545,7 +560,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
                 parsed_keys++;
             }
         }
-        else if (key == "gear_preset")               { s.gear_preset = parse_int(val, s.gear_preset, 0, MG_PRESET_COUNT - 1); parsed_keys++; }
+        if (key == "gear_preset")                    { s.gear_preset = parse_int(val, s.gear_preset, 0, MG_PRESET_COUNT - 1); parsed_keys++; }
         else if (key == "gear_markers")              { s.gear_markers = parse_int(val, s.gear_markers, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_touch_easy")           { s.gear_touch_easy = parse_int(val, s.gear_touch_easy, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_auto")                 { s.gear_auto = parse_int(val, s.gear_auto, 0, 1) != 0; parsed_keys++; }

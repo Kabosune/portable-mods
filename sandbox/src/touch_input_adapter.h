@@ -195,6 +195,7 @@ public:
 
     // Mode / UI / contextual gating
     void set_pogo_mode(bool active, bool fpv_available, bool crown=false);
+    void set_parkour_mode(bool active, bool result); // No weapons: Fire is the grapple; two big buttons on the result
     void set_fpv_mode(bool fpv_mode);
     void set_rope_mode(bool active);            // Rope Swing layout; a change releases every finger
     void set_gear_mode(bool active, bool left_on, bool right_on, bool automatic = false, bool training = false); // Maneuver Gear layout; on: that hook is out; training: a slash button
@@ -318,6 +319,8 @@ private:
 
     bool crown_=false;
     bool pogo_mode_ = false;
+    bool parkour_mode_ = false;
+    bool parkour_result_ = false;
     bool rope_mode_ = false;
     bool gear_mode_ = false;
     bool hook_on_[2] = {false, false};

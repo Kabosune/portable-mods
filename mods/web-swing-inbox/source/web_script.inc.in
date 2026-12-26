@@ -1,0 +1,8 @@
+// Configure-time embedding for platforms without a filesystem.
+static const unsigned char scriptBytes[] = { @WEB_BYTES@ };
+static const char webNotices[] = R"notice(@WEB_NOTICE@
+@WEB_LICENSE@
+Luau runtime and compiler
+@LUAU_NOTICE@
+Lua
+@LUA_NOTICE@)notice";

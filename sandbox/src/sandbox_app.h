@@ -12,6 +12,8 @@
 #include "gym_map.h"
 #include "input_manager.h"
 #include "math_types.h"
+#include "parkour_mode.h"
+#include "parkour_view.h"
 #include "physics_world.h"
 #include "pogo_mode.h"
 #include "qm_physics.h"
@@ -22,6 +24,7 @@
 #include "gear_hints.h"
 #include "gear_mode.h"
 #include "rope_mode.h"
+#include "web_mode.h"
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
 #include "movement_audio.h"
@@ -74,7 +77,7 @@ struct SandboxApp {
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        active_ui_tab            = 0;     // Currently selected Tuning Panel tab
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Maneuver Gear
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Parkour, 10=Maneuver Gear, 11=Web Swing
     bool       touch_ui_active() const { return mobile_ui_mode || touch_controls_enabled || imgui_touch_detected; }
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
@@ -221,8 +224,35 @@ struct SandboxApp {
     // Pogo Action: third-person pogo-bounce platformer mode (mods/pogo-action)
     PogoMode pogo;
 
+    // Parkour: Titanfall 2 movement on generated courses (mods/parkour-gen, parkour_app.cpp)
+    ParkourMode parkour;
+    ParkourView parkour_view;
+    struct PlayerMovement {
+        qm_preset_id_t      preset = kSandboxDefaultQmPreset;
+        qm_params_t         params{};
+        float               speed_scale     = 1.0f;
+        bool                grapple_enabled = true;
+        bool                grapple_extra   = false;
+        gr_params_t         pilot_grapple{};
+        ApexTraversalConfig pilot_mantle{};
+        ApexTraversalConfig apex_traversal{};
+        bool                practice     = false;
+        bool                slowmo       = false;
+        bool                original_aim = true;
+    };
+    PlayerMovement parkour_saved;                  // the player's own movement while parkour runs
+    Vec3  parkour_return_feet{};
+    float parkour_return_look[2] = {0.0f, 0.0f};
+    bool  parkour_wait_release   = false;          // ignore jump until it is let go
+    bool  parkour_menu_was_open  = false;
+    bool  parkour_pad_back = false, parkour_pad_retry = false, parkour_pad_new = false;
+
     // Rope Swing: third-person line swinging mode (mods/rope-swing)
     RopeMode rope;
+    WebMode web;
+    bool swinging() const { return rope.active || web.active; }
+    void toggle_web_mode();
+    void sync_swing_player();
     MeshData rope_character_; // Rebuilt per frame; kept for its memory
 
     // Maneuver Gear: third-person two-hook flying mode (mods/maneuver-gear). and Maneuver Gear Classic
@@ -371,6 +401,7 @@ struct SandboxApp {
     void set_qm_preset(qm_preset_id_t preset);
     void set_gr_preset(gr_preset_id_t preset);
     void enter_apex_playground(bool start_course = false);
+    void enter_apex_zone(const TeleportPoint& tp); // Tuning Panel zone buttons
     bool is_in_apex_context() const;
     void enter_pilot_course(bool yard = false);
     bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2; }
@@ -405,6 +436,15 @@ struct SandboxApp {
     void push_timing_feedback(const char* text, float delta_ms, TimingGradeKind grade);
     void toggle_fpv_mode();
     void toggle_pogo_mode();
+    void enter_parkour();
+    void leave_parkour();
+    void parkour_restart(bool new_seed);
+    void parkour_play();
+    void stash_player_movement();
+    void restore_player_movement();
+    void keep_player_movement(SandboxSettings& s) const;
+    void force_parkour_movement();
+    void place_player(Vec3 feet, float yaw, float pitch);
     void toggle_rope_mode();
     void toggle_gear_mode(bool classic = false); // Leaves it, or enters Maneuver Gear or the archived Classic
     void train_gear(bool start, bool classic = false); // The training dummies in the town, or free flight again
@@ -486,6 +526,8 @@ private:
     void step_frame_impl(float real_dt_sec, bool window_focused, const InputFrame* scripted_in);
     void step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay, float touch_look_dx_deg = 0.0f, float touch_look_dy_deg = 0.0f);
     void step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec);
+    void step_parkour(InputFrame in, float dt, bool window_focused, bool gameplay_active, float touch_look_dx, float touch_look_dy);
+    void render_parkour(Vec3& eye, Mat4& view, Mat4& proj, float aspect, unsigned framebuffer, int fb_w, int fb_h);
     void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
     bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
