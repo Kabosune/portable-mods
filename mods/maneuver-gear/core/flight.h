@@ -164,6 +164,7 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
 #ifndef FL_PILOT_ONLY
 static int fl_blocking; /* cable_blocking of every flight here */
 static float fl_brake;  /* fall_brake, too */
+static float fl_air, fl_cable; /* air_control_extra, cable_control_extra */
 
 typedef struct fl_result {
     float to_speed;   /* s until 30 m/s, 99 = never */
@@ -203,6 +204,8 @@ static inline fl_result_t fl_fly_with(const fl_world_t* w, const mg_params_t* p,
     in.on_ground = -1;
     in.cable_blocking = fl_blocking;
     in.fall_brake = fl_brake;
+    in.air_control_extra = fl_air;
+    in.cable_control_extra = fl_cable;
     for (i = 0; i < n; ++i) {
         float body[3];
         memcpy(in.pos, s.pos, sizeof(in.pos));

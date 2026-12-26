@@ -68,7 +68,7 @@ typedef struct mg_params {
     int   auto_release;    /* 1 = a cable that is being reeled lets go once you have flown past it */
     float reel_bite;       /* 0..2: extra pull when the reel takes the load, gone after about half a second */
     float reel_grip;       /* 0..1: how much the reel still pulls you round to the hook at full speed */
-    float cable_steering;  /* 0..1: share of air steering and air push left on a cable */
+    float cable_steering;  /* 0..1: share of air steering and air push left on a cable, before cable_control_extra */
     float long_pulls;      /* 0..1: hooks prefer places further ahead; automatic hooks stay with one, then fly free */
     int   rehook;          /* 0 = one press, one hook. 1 = a held or latched button hooks again after the cable ended by itself */
 
@@ -143,6 +143,8 @@ typedef struct mg_input {
     float auto_look;        /* 0..1: how much looking up and down asks auto_hooks for height. MG_AUTO_LOOK is a good value */
     float hook_steer;       /* 0..1: how far a catching hook bends the flight toward where you look and steer. Adds no speed. 0 = off */
     float fall_brake;       /* 0..1: how much of its downward speed a flight loses when a hook catches. Nothing else changes. 0 = off */
+    float air_control_extra;   /* Steering with no hook attached, on top of the preset: 0 = as it is, -1 = none, 1 = twice, up to MG_CONTROL_MAX - 1 */
+    float cable_control_extra; /* The same while hooked. Neither makes the flight faster */
     int   cable_blocking;   /* 0 = a cable passes through whatever comes between player and hook. 1 = that ends it after a moment */
     int   reel_held;
     int   gas_held;
@@ -264,6 +266,7 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
 #define MG_AUTO_LOOK 0.7f
 
 /* Body point the cables pull on, above the feet (m) */
+#define MG_CONTROL_MAX 3.0f /* Most steering, times that of the preset */
 #define MG_BODY_HEIGHT 1.0f
 #define MG_BODY_RADIUS 0.35f
 

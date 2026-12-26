@@ -645,6 +645,59 @@ void test_marks_in_flight(SandboxApp& app) {
     app.toggle_gear_mode();
 }
 
+// The two sliders reach the flight, by hand and with automatic hooks, each in its own case only
+void test_air_control(SandboxApp& app) {
+    GearMode& gear = app.gear;
+    if (gear.active) app.toggle_gear_mode();
+    gear.set_preset(MG_PRESET_FLOW);
+    app.toggle_gear_mode();
+    auto turned = [&](bool automatic, float air, float cable, int& hooked) { // Degrees while holding right for a moment: after a jump off the roof, or on a cable in full flight
+        const InputFrame none{};
+        frames(app, none, 2);
+        gear.auto_hooks = automatic;
+        app.reset_player();
+        app.cam_yaw_rad = 0.0f;
+        app.cam_pitch_rad = 0.2f;
+        InputFrame in{};
+        in.move_forward = 1.0f;
+        in.jump_held = in.jump_pressed = true;
+        frames(app, in, 1);
+        in.jump_held = in.jump_pressed = false;
+        const bool wants = hooked != 0;
+        in.fire_held = in.ads_held = wants && !automatic;
+        for (int i = 0; i < 60; ++i) {
+            frames(app, in, 1);
+            const bool on = gear.state.hook[0].phase == MG_HOOK_ATTACHED || gear.state.hook[1].phase == MG_HOOK_ATTACHED;
+            in.gp_rb = on && !automatic;
+            if (wants && on && gear.state.speed > (automatic ? 0.0f : 25.0f)) break;
+            if (!wants && i > 10) break;
+        }
+        gear.air_control = air;
+        gear.cable_control = cable;
+        const float was = std::atan2(gear.state.vel[0], gear.state.vel[1]);
+        in.move_right = 1.0f;
+        hooked = 0;
+        const int held = wants ? 12 : 4;
+        for (int i = 0; i < held; ++i) {
+            frames(app, in, 1);
+            hooked += gear.state.hook[0].phase == MG_HOOK_ATTACHED || gear.state.hook[1].phase == MG_HOOK_ATTACHED;
+        }
+        gear.air_control = gear.cable_control = 1.0f;
+        const float now = std::atan2(gear.state.vel[0], gear.state.vel[1]);
+        gear.auto_hooks = false;
+        return std::remainder(now - was, 2.0f * kPi) * kRadToDeg;
+    };
+    int h[4] = {0, 0, 0, 0};
+    const float a = turned(false, 0, 1, h[0]), b = turned(false, 1, 1, h[1]), c = turned(false, 3, 1, h[2]), d = turned(false, 1, 3, h[3]);
+    CHECK(h[0] + h[1] + h[2] + h[3] == 0 && std::fabs(a) < 0.5f && b > 4.0f && c > 1.4f * b && b == d, "free: %.1f, %.1f and %.1f degrees; the other slider changes nothing (%.1f)", a, b, c, d);
+    for (const bool automatic : {false, true}) {
+        int g[4] = {1, 1, 1, 1};
+        const float e = turned(automatic, 1, 0, g[0]), f = turned(automatic, 1, 1, g[1]), m = turned(automatic, 1, 3, g[2]), o = turned(automatic, 3, 1, g[3]);
+        CHECK(g[0] == 12 && g[1] == 12 && g[2] == 12 && std::fabs(e) < f && f > e + 1.0f && m > 1.3f * f && f == o, "hooked, %s: %.1f, %.1f and %.1f degrees; the other slider changes nothing (%.1f)", automatic ? "automatic" : "by hand", e, f, m, o);
+    }
+    app.toggle_gear_mode();
+}
+
 // The markers: two places, the left one on the left, sliding instead of jumping
 void test_marks(SandboxApp& app) {
     const mg_preset_id_t presets[] = {MG_PRESET_FLOW, MG_PRESET_NIMBLE};
@@ -692,6 +745,9 @@ void test_settings(SandboxApp& app) {
     app.gear.hook_steer = 0.65f;
     CHECK(app.gear.fall_brake == 0.0f, "hooks break no fall by default");
     app.gear.fall_brake = 0.35f;
+    CHECK(app.gear.air_control == 1.0f && app.gear.cable_control == 1.0f, "the presets steer as they are by default");
+    app.gear.air_control = 1.7f;
+    app.gear.cable_control = 2.4f;
     CHECK(app.gear.cables_pass, "cables pass through buildings by default");
     app.gear.cables_pass = false;
     app.gear.style = GA_STYLE_CALM;
@@ -704,7 +760,8 @@ void test_settings(SandboxApp& app) {
     CHECK(app.save_settings(), "settings save");
     app.gear.set_preset(MG_PRESET_STORM);
     app.gear.show_markers = app.gear.touch_easy = true;
-    CHECK(app.gear.auto_hooks && app.gear.hook_steer == 0.65f && app.gear.fall_brake == 0.35f, "a preset leaves automatic hooks, hook steering and the fall alone");
+    CHECK(app.gear.auto_hooks && app.gear.hook_steer == 0.65f && app.gear.fall_brake == 0.35f && app.gear.air_control == 1.7f && app.gear.cable_control == 2.4f, "a preset leaves automatic hooks, hook steering, air control and the fall alone");
+    app.gear.air_control = app.gear.cable_control = 1.0f;
     CHECK(!app.gear.cables_pass, "and the choice about buildings");
     app.gear.cables_pass = true;
     app.gear.hook_steer = app.gear.fall_brake = 0.0f;
@@ -723,6 +780,8 @@ void test_settings(SandboxApp& app) {
     app.gear.auto_look = MG_AUTO_LOOK;
     CHECK(std::fabs(app.gear.hook_steer - 0.65f) < 0.001f, "so does hook steering");
     CHECK(std::fabs(app.gear.fall_brake - 0.35f) < 0.001f, "and how much of a fall a hook breaks");
+    CHECK(std::fabs(app.gear.air_control - 1.7f) < 0.001f && std::fabs(app.gear.cable_control - 2.4f) < 0.001f, "and both air controls");
+    app.gear.air_control = app.gear.cable_control = 1.0f;
     app.gear.fall_brake = 0.0f;
     CHECK(!app.gear.cables_pass, "so does the choice about buildings");
     app.gear.hook_steer = 0.0f;
@@ -766,6 +825,10 @@ void test_settings(SandboxApp& app) {
     }
     std::remove(app.settings_path.c_str());
     app.gear.set_preset(MG_PRESET_FLOW);
+    app.gear.air_control = app.gear.cable_control = 1.0f; // The file still had them; the course is for the presets as they are
+    app.gear.hook_steer = app.gear.fall_brake = 0.0f;
+    app.gear.auto_hooks = false;
+    app.gear.auto_look = MG_AUTO_LOOK;
     app.gear.show_markers = app.gear.touch_easy = true;
 }
 
@@ -1086,6 +1149,7 @@ int main() {
     test_touch(app);
     test_isolation(app);
     test_looks(app);
+    test_air_control(app);
     test_cable_strain();
     test_cable_marks();
     test_marks_in_flight(app);

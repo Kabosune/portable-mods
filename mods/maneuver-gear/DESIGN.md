@@ -53,6 +53,12 @@ A held button once hooked again a tenth of a second after its cable had ended, a
 
 The catch sets a goal and an angle; the turn then eases in and out like a damped spring. Turning a velocity cannot change its size, so chaining hooks cannot gain speed from it. The allowance is shared by both hooks and refills slowly: otherwise two hooks at once, or mashing, would turn on the spot. The goal is flattened along any wall ahead and never points away from the new cable, because either would only turn the speed into a hard pull. The cables and walls are solved after it, as always.
 
+## Air control
+
+Both sliders multiply what the preset gives, so one value fits them all. Turning a velocity adds no speed; the extra push counts only across the flight, except for flight slower than running.
+
+On a cable, multiplying alone did too little for small angles, where Steering on a cable leaves a third of the stick. Each 1x above the preset therefore also gives back a quarter of what is held back. The pull itself is never made weaker. Instead the extra fades out between about 50 and 80 degrees away from the hook, so the top value bends the way there but does not fly sideways past it.
+
 ## Hook breaks your fall
 
 During the brake the downward speed is multiplied by a falling factor, whatever gravity or the winch add meanwhile. At the end exactly the chosen share is gone at any frame rate, and a factor below one cannot add energy. A second catch in that time changes nothing, so both hooks count once. The strength then rests: a brake every 1.5 s is the best that tapping can do, and under Flow's gravity that still sinks at about 16 m/s. The turn of Hook steers momentum waits for the brake to end and is planned with the velocity that will be left.

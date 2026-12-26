@@ -220,6 +220,22 @@ A slider above the presets, 0 by default. Each hook that catches bends your flig
 - It never turns you round to straight behind, into a wall, or away from the cable that caught.
 - It works by hand and with automatic hooks, with every preset. **0.5** is a good first value.
 
+## Air control
+
+Two sliders above the presets, from 0 to 3.0x. They multiply the steering of whatever preset you fly: 1.0x is the preset as it is, 0 is none. Neither makes you faster, and switching presets leaves them alone.
+
+- **Air control** is for free flight, with no hook attached. It does not change where gas pushes.
+- **Air control while hooked** is for flying on a cable. The hook still pulls you in; more control lets you swing out further on the way. When the flight points across the way to the hook, the extra fades. On two cables, 0 also stops the stick from choosing between them.
+
+Flow, one second of holding forward and right at 45 m/s while one hook reels you in:
+
+| Air control while hooked | 0 | 1.0x | 2.0x | 3.0x |
+| :--- | ---: | ---: | ---: | ---: |
+| Turned | 0° | 11° | 32° | 38° |
+| To the side | 0 m | 6 m | 17 m | 26 m |
+
+For Flow, **1.5x** in the air and **2.0x** while hooked are good first values. With automatic hooks the stick still picks where the hooks go, also at 0.
+
 ## Hook breaks your fall
 
 Another slider above the presets, 0 by default. Each hook that catches takes this share out of your falling speed: 0.5 halves it, 1 stops the fall.
@@ -259,14 +275,14 @@ Another slider above the presets, 0 by default. Each hook that catches takes thi
 | Let go when past | on / off | on | on | on | off | on | A cable you are reeling lets go once you have flown past its hook. |
 | Reel bite | 0–2 | 1.2 | 1 | 0 | 1.2 | 1.2 | Extra pull at the moment the reel takes the load. Gone after about half a second. |
 | Pull to the hook | 0–1 | 0.8 | 0.8 | 0 | 0.8 | 0.8 | How much the reel pulls you round toward the hook when you are already fast. |
-| Steering on a cable | 0–1 | 0.35 | 0.7 | 1 | 0.3 | 0.35 | Share of air steering and air push that is left while hooked. |
+| Steering on a cable | 0–1 | 0.35 | 0.7 | 1 | 0.3 | 0.35 | Share of air steering and air push that is left while hooked. Air control while hooked multiplies the result, with any preset. |
 | Long pulls | 0–1 | 1 | 0 | 0 | 1 | 1 | Hooks look further ahead. Automatic hooks stay with one until you get there, then let you fly. |
 | Re-hook while held | on / off | off | off | off | off | off | Off: one press, one hook. On: a held button hooks the next spot after a cable ended by itself. |
 
 | Body and camera | Range | Flow | Nimble | Glide | Heavy | Storm | What it does |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| Air steering | 0–240 deg/s | 65 | 170 | 80 | 40 | 95 | How fast flight turns toward the direction you hold. Costs no speed. |
-| Air push | 0–40 m/s² | 9 | 26 | 11 | 7 | 14 | How hard holding a direction pushes you in the air. |
+| Air steering | 0–240 deg/s | 65 | 170 | 80 | 40 | 95 | How fast flight turns toward the direction you hold. Costs no speed. The two Air control sliders multiply it, with any preset. |
+| Air push | 0–40 m/s² | 9 | 26 | 11 | 7 | 14 | How hard holding a direction pushes you in the air. The two Air control sliders multiply it, but add no speed. |
 | Air resistance | 0–0.6 /s | 0.1 | 0.15 | 0.05 | 0.07 | 0.09 | Share of your speed lost every second at top speed. |
 | Run speed | 3–20 m/s | 9 | 10 | 9 | 8 | 11 | Speed on foot. |
 | Jump speed | 3–20 m/s | 9 | 10 | 9 | 8.5 | 11 | Upward speed of a jump. |
