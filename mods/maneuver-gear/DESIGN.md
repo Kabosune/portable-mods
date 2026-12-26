@@ -150,6 +150,18 @@ A target that turns away is only fun when the player can see it coming and beat 
 - **Aim forgives, but asks who is in front.** With the crosshair beside a drum, a building more than 4 m nearer wins. The line to the drum's middle must be free in any case.
 - **The same round every time.** Where the carts are depends on the clock and the player alone. They wait for the clock.
 
+## The tall walkers
+
+The carts' rules on a machine that is as tall as a house. Size has to come from how it moves, and must never be what beats the player.
+
+- **Feet stand still.** The body follows its street at an even speed, and one foot at a time steps to where it will be needed half a stride later. A foot on the ground is not moved at all, which the tests check to the bit. It rises slowly and drops fast; body and weight lean over the two that stand.
+- **It turns with its feet.** The body turns at a limited rate and the feet step after it, so a turn is seen and heard. It never walks and turns to the player at once.
+- **Shins slide in brass sleeves.** Legs of fixed length would need knees 12 m out to the side when it kneels, through the houses. So the knee has a set way out, and the sleeve explains the rest.
+- **Two stages.** A plate 25 to 36 m up is hard to reach twice. Kneeling brings it down to 11 to 16 m, holds the shield still, and lets it look up a little. A knee does the same, for whoever comes in low. The first version could be felled in one pass by two quick slashes; now it has to reach its knees first.
+- **Turning is slow on purpose.** 14 to 23 degrees a second against 67 for a player who flies round it 24 m off at 28 m/s: the back is open within 4 s in the tests.
+- **Ten shapes, one rule.** The body, thighs, shins and feet each lead the flight round them as the drums of the carts do, seen from the part that moves. Within 3.5 m of the street nobody is pushed down, only to the side, so a foot cannot pin anybody. What is falling for good touches nobody.
+- **Hooks need no new code in the moves.** Each walker is 13 entries in the traffic list with `hold = 1`: the body, and four places along each leg.
+
 ## Walls and ground
 
 A few rays look ahead along the flight. **Wall and ground help** turns the speed along a surface before it is reached, or up a wall that is met head on, without changing the speed. It never turns it downward.

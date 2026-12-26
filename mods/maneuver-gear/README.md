@@ -10,6 +10,7 @@ Two hooks on cables, one from each hip, a winch and a bottle of gas. Fly between
 - **Easy wall kick:** jump close to a wall and you kick off it, without having to touch it.
 - **Towing:** hook a moving vehicle and skid along behind it.
 - **Flow score:** chain different moves at speed for a combo that fades when you slow down.
+- **Training machines:** standing dummies, moving carts and tall walkers to bring down with a slash, against the clock.
 - **Cinematic camera:** it falls back with speed, leans into turns and widens the view.
 - **Clear aim:** a mark per side shows where that hook would land.
 - **Pure C11:** no engine or OS code. You supply raycasts, input, delta time and player state; you get movement and events back.
@@ -173,7 +174,7 @@ The town, the [obstacle course](../maneuver-gear-classic/README.md#obstacle-cour
 
 ## Machine aim
 
-Look straight at a training machine, a cart or a standing one, and your hooks want it.
+Look straight at a training machine, standing, on a cart or on legs, and your hooks want it.
 
 - **The marks jump to it** and grow, and four white corners stand round it, before you fire. The crosshair may be about 5 degrees beside it close by, and 3 at 70 m, the furthest it works.
 - **Each hook button sends its own hook;** both send both. The machine wins over walls behind it and beside it.
@@ -245,6 +246,48 @@ The scripted player of the standing dummies, which never hooks a machine, 12 rou
 | Storm | By hand | 9 of 12 | 163 s | 5.8 | 76 m/s | 1.8 |
 | Storm | Automatic | 12 of 12 | 92 s | 6.0 | 74 m/s | 1.9 |
 
+## Tall walkers
+
+Four big three-legged training machines, 30 to 44 m tall, that stomp up and down the streets, against the clock. Press **Start the tall walkers** in the **Maneuver Gear** tab, start with `--mode gear-walkers`, or add `?mode=gear-walkers` to the address. They never attack.
+
+**To beat one:** slash a glowing knee, or the glowing plate on its back. It goes down on its knees for 6 to 9 s and brings the plate down with it. Slash the plate once more and it buckles.
+
+- **It has to kneel first.** No hit fells one before its knees have reached the street, however fast. If it gets up again, a cracked plate stays cracked, and the next good hit on it is the last. Slow hits add up.
+- **The lights are those of the carts.** Rose: calm. A yellow flare and a rising note: it has seen you, stops and plants its feet. The lantern swings, and arrows run round its roof, to the side it will turn to. Yellow, blinking: it turns, stepping round with 14 to 23 degrees a second at most. Green: it does not follow you.
+- **A blow on the shield** makes it sway for 1.6 s, and then it rests.
+- **Fly round it.** Hooks hold on the body and on all three legs and go along with them. Machine aim works on both, and pulls you past on the plate's side. They never tow, and automatic hooks leave them alone.
+- **Legs only push.** Flight is led round legs, feet and body, and somebody standing where a foot comes down is moved aside. One that is down is no obstacle.
+- **The first is the easiest:** slow, with the widest plate, and it walks away from the start roof with its back to you. It notices you late and falls to a slower hit.
+- **Best times** are kept for each preset, with and without automatic hooks and machine aim, apart from all other rounds. The flow score counts hits on knees and plates. None of this is in Classic.
+
+The scripted player, 12 rounds each. It only goes for the plates, never on purpose for a knee, so each walker takes it two good passes. The rows with machine aim are the player that hooks the machines from anywhere:
+
+| Preset | Hooks | All four down in 3 min | Time, middle | Down on average | Speed of the hits |
+|---|---|---|---|---|---|
+| Flow | By hand | 9 of 12 | 126 s | 3.6 | 47 m/s |
+| Flow | Automatic | 12 of 12 | 66 s | 4.0 | 46 m/s |
+| Flow | With machine aim | 7 of 12 | 176 s | 3.2 | 45 m/s |
+| Pulse | By hand | 2 of 12 | 180 s | 1.8 | 45 m/s |
+| Pulse | Automatic | 10 of 12 | 145 s | 3.8 | 46 m/s |
+| Pulse | With machine aim | 8 of 12 | 149 s | 3.6 | 46 m/s |
+| Pendulum | By hand | 8 of 12 | 169 s | 3.6 | 48 m/s |
+| Pendulum | Automatic | 12 of 12 | 66 s | 4.0 | 47 m/s |
+| Pendulum | With machine aim | 5 of 12 | 180 s | 2.8 | 45 m/s |
+| Nimble | By hand | 3 of 12 | 180 s | 2.2 | 20 m/s |
+| Nimble | Automatic | 12 of 12 | 122 s | 4.0 | 26 m/s |
+| Nimble | With machine aim | 12 of 12 | 79 s | 4.0 | 22 m/s |
+| Glide | By hand | 11 of 12 | 117 s | 3.9 | 47 m/s |
+| Glide | Automatic | 11 of 12 | 86 s | 3.9 | 48 m/s |
+| Glide | With machine aim | 9 of 12 | 146 s | 3.3 | 46 m/s |
+| Heavy | By hand | 6 of 12 | 180 s | 2.9 | 39 m/s |
+| Heavy | Automatic | 12 of 12 | 83 s | 4.0 | 39 m/s |
+| Heavy | With machine aim | 7 of 12 | 170 s | 3.4 | 35 m/s |
+| Storm | By hand | 7 of 12 | 177 s | 3.3 | 76 m/s |
+| Storm | Automatic | 10 of 12 | 92 s | 3.7 | 75 m/s |
+| Storm | With machine aim | 0 of 12 | 180 s | 1.3 | 58 m/s |
+
+By hand with Flow that is close to the carts (10 of 12, 128 s). With Storm and machine aim it is too fast for its own reactions.
+
 ## Files
 
 | File | What it is |
@@ -254,6 +297,7 @@ The scripted player of the standing dummies, which never hooks a machine, 12 rou
 | `core/test_gear_moves.c`, `core/test_maneuver_gear.c` | Tests of each |
 | `core/practice_town.h`, `core/practice_traffic.h`, `core/practice_course.h`, `training/` | The practice places and their rules |
 | `core/flight.h`, `core/course_run.h` | Scripted players for the tests |
+| `training/gear_walker.h/.c`, `training/practice_walkers.h` | The tall walkers, and their round. `training/test_gear_walkers.c` tests them, and prints the table above with `--report` |
 | `score/gear_flow.h/.c` | Optional flow score. `score/test_gear_flow.c` tests it, and prints the table above with `--table` and a preset |
 | `anim/gear_anim.h/.c` | Optional character animation, using the clips of [`swing-poses`](../swing-poses/README.md) |
 | `anim/gear_tricks.h/.c` | Which trick to show for a release |

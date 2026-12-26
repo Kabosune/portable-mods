@@ -117,7 +117,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
-- `--mode fps|fpv|pogo|tower|crown|prism|rope|gear|gear-course|gear-dummies|gear-carts|gear-classic` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown, Prism, Rope Swing, Maneuver Gear (or its course, dummies or moving carts) or Maneuver Gear Classic
+- `--mode fps|fpv|pogo|tower|crown|prism|rope|gear|gear-course|gear-dummies|gear-carts|gear-walkers|gear-classic` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown, Prism, Rope Swing, Maneuver Gear (or its course, dummies, moving carts or tall walkers) or Maneuver Gear Classic
 - `--rope-bot relaxed|lively|heavy|swift|rocket` — Start in Rope Swing with a scripted player using that preset
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
@@ -207,7 +207,9 @@ The bands and coloured rings on a cable are fixed to it. They run into the gear 
 
 **Moving carts:** press **Start the moving carts** in the same tab, start with `--mode gear-carts`, or open the page with `?mode=gear-carts`. Six training drums roll through the streets. One that sees you flares yellow, then turns its shield to you; when its light is green it rests, so fly behind it and slash. They never attack, hooks hold on them, and the best times are their own.
 
-**Machine aim:** with the crosshair on or close to a cart or a standing dummy, the hook marks jump to it and your hooks hold on it. Come from behind or beside it, reel in, and slash as the plate goes by. Turn it off under **Training machines** in the same tab. Best times with and without it are kept apart, and Classic does not have it.
+**Tall walkers:** press **Start the tall walkers** in the same tab, start with `--mode gear-walkers`, or open the page with `?mode=gear-walkers`. Four three-legged machines, up to 44 m tall, stomp through the streets. Slash a glowing knee or the plate on the back and one goes down on its knees; the plate once more fells it. Yellow light and arrows show which way it will turn, green means it does not follow you. Hooks hold on legs and body. They never attack, and the best times are their own.
+
+**Machine aim:** with the crosshair on or close to a walker, a cart or a standing dummy, the hook marks jump to it and your hooks hold on it. Come from behind or beside it, reel in, and slash as the plate goes by. Turn it off under **Training machines** in the same tab. Best times with and without it are kept apart, and Classic does not have it.
 
 Let the last cable go at the best moment of a swing and two soft notes and a small flash tell you so. **Cue for a well-timed release** in the same tab turns it off.
 
