@@ -257,6 +257,34 @@ A checkbox above the presets, **off by default**, also for people with older set
 
 If you keep reeling past a hook, the winch gives way instead of whirling you round on a few metres of cable. You swing round the hook, about 10 m from it with Flow, and can let go in any direction. Hold on longer and you slow down and end up hanging at the hook, or between two of them. On touch the cables reel by themselves, so the same happens there until you tap the hook again.
 
+## Well-timed release
+
+Let the last cable go at the best moment and you hear two soft notes and see a small flash at your hip. That moment is where the cable stops helping: before it the pull still carries you further, after it the hook behind you already holds you back. Letting go there flies further than a bit earlier or later.
+
+- It needs a real swing or pull: 0.45 s and 10 m on the cable, and half the top speed. The window is 0.1 s to each side.
+- **It only tells you.** It never changes your speed or your flight.
+- No cue for cables that end by themselves, for quick taps, for swings where the moment makes no difference, or with automatic hooks.
+- Turn it off with **Cue for a well-timed release** in the **Maneuver Gear** tab.
+
+Swings and pulls in the town, let go at that moment and a quarter of a second to each side, then flown on until 10 m below the swing:
+
+| Preset | Reeling | Swings | Further than 0.25 s earlier | Further than 0.25 s later | Gain on average, over earlier and later | Part of the swing that gets the cue |
+|---|---|---|---|---|---|---|
+| Flow | No | 100 | 96% | 95% | 6 m, 4 m | 7% |
+| Flow | Yes | 106 | 96% | 82% | 13 m, 16 m | 11% |
+| Pulse | No | 100 | 96% | 95% | 6 m, 4 m | 7% |
+| Pulse | Yes | 106 | 96% | 82% | 13 m, 16 m | 11% |
+| Nimble | No | 9 | 100% | 100% | 6 m, 4 m | 10% |
+| Nimble | Yes | 19 | 100% | 74% | 4 m, 5 m | 9% |
+| Glide | No | 111 | 100% | 99% | 15 m, 7 m | 8% |
+| Glide | Yes | 84 | 100% | 93% | 41 m, 28 m | 13% |
+| Heavy | No | 97 | 100% | 84% | 7 m, 3 m | 9% |
+| Heavy | Yes | 97 | 96% | 84% | 10 m, 6 m | 10% |
+| Storm | No | 87 | 98% | 90% | 28 m, 12 m | 8% |
+| Storm | Yes | 96 | 98% | 81% | 43 m, 48 m | 14% |
+
+Scripted players that do not aim for it get it on 1 to 8 % of their releases.
+
 ## Hook steers momentum
 
 A slider above the presets, 0 by default. Each hook that catches bends your flight toward where you look, or halfway between that and the stick when you steer.
@@ -368,8 +396,9 @@ Flow, falling at 20 m/s into 40 m of cable:
 | `core/practice_course.h` | The obstacle course: its boxes, platforms, and the rules of a run |
 | `core/course_run.h` | A scripted player for it, for the tests |
 | `training/gear_strike.h/.c` | Optional: what a slash meets along the way flown, and how hard. Knows nothing of the movement; targets may move |
+| `training/gear_release.h/.c` | Optional: whether a cable was let go at the best moment. Reads the state and changes nothing |
 | `training/practice_dummies.h` | The training dummies: places, sizes, hooks on them, the way round them, and the rules of a round |
-| `training/dummy_pilot.h`, `training/test_gear_training.c` | A scripted player for them and the tests. `--report` prints the table above |
+| `training/dummy_pilot.h`, `training/test_gear_training.c` | A scripted player for them and the tests. `--report` prints the table above, `--release` that of the well-timed release |
 | `core/flight.h` | Scripted players for the tests |
 | `core/test_maneuver_gear.c` | Tests. `--report` prints the flight tables above |
 | `anim/test_gear_anim.c` | Tests of the animation. `--report` prints what was measured |

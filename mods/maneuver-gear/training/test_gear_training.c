@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 /* test_gear_training.c - Slashes, the training machines and a scripted round. --report prints the rounds of all presets. */
 #include "dummy_pilot.h"
+#include "gear_release.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -235,6 +236,174 @@ static void test_run(void) {
     CHECK(r.left == PD_COUNT && r.time == 0.0f && r.target[3].health == 1.0f, "they stand up again");
 }
 
+/* ---- The well-timed release ---- */
+
+typedef struct swing { mg_params_t gear; mg_state_t s[700]; gt_state_t judge[700]; mg_input_t in; int n, best; } swing_t;
+
+static float rl_random(unsigned* r) { *r = *r * 1664525u + 1013904223u; return (float)(*r >> 12) / 1048576.0f; }
+
+/* One swing or pull on held cables through the town, with a judge that watches. best: where its cable stops helping */
+static int rl_swing(const fl_world_t* w, mg_preset_id_t preset, unsigned seed, int reel, float fps, swing_t* o) {
+    gt_params_t g;
+    gt_state_t j;
+    mg_state_t s;
+    unsigned r = seed * 2654435u + 77u;
+    const int side = (int)(seed & 1u), two = seed % 5u == 0u;
+    float v;
+    int i, after = (int)(0.4f * fps);
+    mg_params_defaults(preset, &o->gear);
+    gt_params_default(&g);
+    gt_reset(&j);
+    mg_state_init(&s);
+    memset(&o->in, 0, sizeof o->in);
+    s.pos[0] = (rl_random(&r) - 0.5f) * 16.0f;
+    s.pos[1] = -300.0f + rl_random(&r) * 480.0f;
+    s.pos[2] = 25.0f + rl_random(&r) * 35.0f;
+    o->in.cam_yaw_rad = (rl_random(&r) - 0.5f) * 0.5f;
+    v = o->gear.top_speed * (0.4f + 0.5f * rl_random(&r));
+    s.vel[0] = -sinf(o->in.cam_yaw_rad) * v;
+    s.vel[1] = cosf(o->in.cam_yaw_rad) * v;
+    s.vel[2] = -5.0f + 10.0f * rl_random(&r);
+    o->in.cam_pitch_rad = 0.1f;
+    o->in.dt_sec = 1.0f / fps;
+    o->in.reel_held = reel;
+    o->in.wish_forward = 1.0f;
+    o->in.on_ground = -1;
+    o->in.raycast = fl_ray;
+    o->in.raycast_ctx = (void*)w;
+    o->in.hook_held[side] = 1;
+    o->in.hook_held[!side] = two;
+    o->n = 0;
+    o->best = -1;
+    for (i = 0; i < (int)(4.0f * fps) && o->n < 700; ++i) {
+        memcpy(o->in.pos, s.pos, sizeof s.pos);
+        memcpy(o->in.vel, s.vel, sizeof s.vel);
+        mg_step(&o->gear, &o->in, &s, &s);
+        gt_step(&g, &o->gear, &j, &s, 0, 1.0f / fps);
+        if (j.on_cable) {
+            o->s[o->n] = s;
+            o->judge[o->n] = j;
+            if (o->best < 0 && j.since >= 0.0f && j.time > g.held + 0.1f) o->best = o->n;
+            o->n++;
+        } else if (o->n) break;
+        if (o->best >= 0 && o->n > o->best + after) break;
+    }
+    return o->best >= (int)(0.3f * fps) && o->n > o->best + after - 1 && o->judge[o->best].time > g.held + 0.1f && o->judge[o->best].way > g.way + 3.0f && o->judge[o->best].sharp > g.turn && o->s[o->best].speed > 0.6f * o->gear.top_speed;
+}
+
+/* Lets go by the button after step k. Returns whether that was well timed; carry: m ahead until down again */
+static int rl_let_go(const swing_t* w, int k, float down, const float dir[2], float* carry) {
+    static const fl_world_t nothing;
+    mg_state_t s = w->s[k];
+    gt_state_t j = w->judge[k];
+    gt_params_t g;
+    mg_input_t in = w->in;
+    int i, cue = 0;
+    gt_params_default(&g);
+    in.hook_held[0] = in.hook_held[1] = 0;
+    in.raycast_ctx = (void*)&nothing; /* Open sky from here */
+    for (i = 0; i < 900 && (i == 0 || (carry && (s.pos[2] > down || s.vel[2] > 0.0f))); ++i) {
+        memcpy(in.pos, s.pos, sizeof s.pos);
+        memcpy(in.vel, s.vel, sizeof s.vel);
+        mg_step(&w->gear, &in, &s, &s);
+        cue |= gt_step(&g, &w->gear, &j, &s, 0, in.dt_sec);
+        in.on_ground = 0;
+        in.dt_sec = 1.0f / 60.0f;
+    }
+    if (carry) *carry = (s.pos[0] - w->s[0].pos[0]) * dir[0] + (s.pos[1] - w->s[0].pos[1]) * dir[1];
+    return cue;
+}
+
+static void test_release(const fl_world_t* w, int print, const char* only) {
+    static const int order[6] = { MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM };
+    static swing_t a;
+    int i, reel, f;
+    if (print) printf("| Preset | Reeling | Swings | Further than 0.25 s earlier | than 0.25 s later | Gain | Share of a swing that counts |\n");
+    for (i = 0; i < 6; ++i) for (reel = 0; reel < 2; ++reel) {
+        int n = 0, early = 0, late = 0, cued = 0, holes = 0;
+        float gain[2] = { 0.0f, 0.0f }, share = 0.0f;
+        unsigned seed;
+        if (only && strcmp(only, mg_preset_name((mg_preset_id_t)order[i]))) continue;
+        for (seed = 1; seed < (print || order[i] == MG_PRESET_NIMBLE ? 120u : 24u); ++seed) {
+            float dir[2], len, down, at[3];
+            int k, q, on = 0, turns = 0, was = -9;
+            if (!rl_swing(w, (mg_preset_id_t)order[i], seed, reel, 60.0f, &a)) continue;
+            dir[0] = a.s[a.best].vel[0]; dir[1] = a.s[a.best].vel[1];
+            len = fmaxf(hypotf(dir[0], dir[1]), 0.1f);
+            dir[0] /= len; dir[1] /= len;
+            down = a.judge[a.best].lowest - 10.0f;
+            for (q = 0; q < 3; ++q) {
+                const int cue = rl_let_go(&a, a.best + (q - 1) * 15, down, dir, &at[q]);
+                if (q == 1) cued += cue;
+                else CHECK(!cue, "%s: no cue a quarter second off", mg_preset_name((mg_preset_id_t)order[i]));
+            }
+            ++n;
+            early += at[1] > at[0];
+            late += at[1] > at[2];
+            gain[0] += at[1] - at[0];
+            gain[1] += at[1] - at[2];
+            for (k = 0; k < a.n; ++k) { /* Every moment to let go of this swing: one stretch of about 0.2 s */
+                const int cue = rl_let_go(&a, k, 0.0f, dir, NULL);
+                on += cue;
+                turns += cue && k > was + 2;
+                if (cue) was = k;
+            }
+            holes += turns != 1 || on < 7 || on > 17;
+            share += (float)on / (float)a.n;
+        }
+        if (print) printf("| %s | %s | %d | %.0f%% | %.0f%% | %.0f m, %.0f m | %.0f%% |\n", mg_preset_name((mg_preset_id_t)order[i]), reel ? "Yes" : "No", n, 100.0f * (float)early / (float)n, 100.0f * (float)late / (float)n,
+                          gain[0] / (float)n, gain[1] / (float)n, 100.0f * share / (float)n);
+        CHECK(n >= 5 && cued == n, "%s, reel %d: %d of %d swings cue at the best moment", mg_preset_name((mg_preset_id_t)order[i]), reel, cued, n);
+        CHECK((float)early >= 0.85f * (float)n && (float)late >= 0.65f * (float)n && gain[0] > 0.0f && gain[1] > 0.0f, "%s, reel %d: further than earlier %d, than later %d of %d", mg_preset_name((mg_preset_id_t)order[i]), reel, early, late, n);
+        CHECK((float)holes <= 0.2f * (float)n && share < 0.25f * (float)n, "%s, reel %d: %d of %d without one clear moment, %.0f%% of the time counts", mg_preset_name((mg_preset_id_t)order[i]), reel, holes, n, 100.0f * share / fmaxf(1.0f, (float)n));
+    }
+    for (f = 0; f < 3; ++f) { /* The same moment at any frame rate */
+        static swing_t b;
+        unsigned seed;
+        int n = 0, same = 0;
+        float apart = 0.0f;
+        for (seed = 1; seed < 40u; ++seed) {
+            if (!rl_swing(w, MG_PRESET_FLOW, seed, 1, 240.0f, &a) || !rl_swing(w, MG_PRESET_FLOW, seed, 1, rates[f], &b)) continue;
+            ++n;
+            apart = fmaxf(apart, fabsf((float)a.best / 240.0f - (float)b.best / rates[f]));
+            same += rl_let_go(&b, b.best, 0.0f, NULL, NULL);
+        }
+        CHECK(n > 8 && same == n && apart < 0.06f, "%.0f fps: %d of %d cue, at most %.3f s from 240 fps", rates[f], same, n, apart);
+    }
+    { /* Never: automatic hooks, a tap, a cable that ends by itself, on the ground */
+        unsigned seed;
+        int n = 0, cues = 0, early = 0;
+        gt_params_t g;
+        gt_params_default(&g);
+        for (seed = 1; seed < 40u; ++seed) {
+            gt_state_t j;
+            mg_state_t s;
+            if (!rl_swing(w, MG_PRESET_FLOW, seed, 1, 60.0f, &a)) continue;
+            ++n;
+            s = a.s[a.best];
+            s.hook[0].phase = s.hook[1].phase = MG_HOOK_READY;
+            s.hook[0].events = MG_HOOK_RELEASED;
+            s.hook[0].release = MG_RELEASE_BUTTON;
+            j = a.judge[a.best];
+            cues += gt_step(&g, &a.gear, &j, &s, 1, 1.0f / 60.0f);
+            j = a.judge[a.best];
+            s.hook[0].release = MG_RELEASE_PASSED;
+            cues += gt_step(&g, &a.gear, &j, &s, 0, 1.0f / 60.0f);
+            s.hook[0].release = MG_RELEASE_BUTTON;
+            j = a.judge[a.best];
+            j.time = 0.3f;
+            cues += gt_step(&g, &a.gear, &j, &s, 0, 1.0f / 60.0f);
+            s.on_ground = 1;
+            j = a.judge[a.best];
+            cues += gt_step(&g, &a.gear, &j, &s, 0, 1.0f / 60.0f);
+            s.on_ground = 0;
+            j = a.judge[a.best];
+            early += gt_step(&g, &a.gear, &j, &s, 0, 1.0f / 60.0f);
+        }
+        CHECK(cues == 0 && early == n && n > 8, "%d swings: %d cues where there should be none, %d where there should", n, cues, early);
+    }
+}
+
 static void report(const fl_world_t* w, int seeds, int check, const char* only) {
     static const int order[6] = { MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM };
     int i, a, k;
@@ -262,6 +431,11 @@ static void report(const fl_world_t* w, int seeds, int check, const char* only) 
 int main(int argc, char** argv) {
     static fl_world_t w;
     w.count = pt_build(w.box);
+    if (argc > 1 && !strcmp(argv[1], "--release")) {
+        test_release(&w, 1, argc > 2 ? argv[2] : NULL);
+        printf("%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail != 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "--report")) {
         report(&w, 12, 0, argc > 2 ? argv[2] : NULL); /* Of one preset, or all */
         return 0;
@@ -275,6 +449,7 @@ int main(int argc, char** argv) {
     test_places(&w);
     test_no_crash();
     test_run();
+    test_release(&w, 0, NULL);
     report(&w, 2, 1, NULL);
     printf("gear_training: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

@@ -6,6 +6,7 @@
 
 #include "gear_dummies.h"
 #include "gear_fx.h"
+#include "gear_release.h"
 #include "maneuver_gear.h"
 #include "practice_course.h"
 #include "physics_world.h"
@@ -68,6 +69,11 @@ public:
     float          course_best[2] = {};  // s: by hand, with automatic hooks
     bool           run_auto     = false; // Automatic hooks were on at some time in this run
 
+    bool           release_cue  = true;     // A sound and a flash when a cable is let go at the best moment
+    gt_state_t     release{};
+    int            timed        = 0;        // How many of them, since the mode began
+    float          timed_age    = 9.0f;     // s since the last
+
     GearDummies    dummies;                // Training dummies in the town
 
     ga_style_t     style        = GA_STYLE_FULL; // mods/maneuver-gear/anim; Off: a simple figure
@@ -109,6 +115,7 @@ public:
 
 private:
     bool  reel_was_ = false, gas_was_ = false, both_was_ = false, slash_was_ = false, hook_was_[2] = {};
+    int   timed_side_ = 0;      // The hook it was
     Vec3  wall_lost_{};         // Speed the character shape lost on a wall in the last step
     Vec3  trail_{};             // The camera follows a little behind changes of speed
     float view_speed_ = 0.0f;   // Smoothed, for camera distance and field of view

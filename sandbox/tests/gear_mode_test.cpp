@@ -1459,18 +1459,18 @@ void test_dummies(SandboxApp& app) {
 
     // Saved and loaded again
     app.settings_path = "gear_dummies_test.ini";
-    dum.hit_pause = false;
+    dum.hit_pause = gear.release_cue = false;
     float kept[2][MG_PRESET_COUNT];
     std::copy(&dum.best[0][0], &dum.best[0][0] + 2 * MG_PRESET_COUNT, &kept[0][0]);
     app.save_settings();
     std::copy(&zero[0][0], &zero[0][0] + 2 * MG_PRESET_COUNT, &dum.best[0][0]);
-    dum.hit_pause = true;
+    dum.hit_pause = gear.release_cue = true;
     app.load_settings();
     float off = 0.0f;
     for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) off = std::max(off, std::fabs((&dum.best[0][0])[i] - (&kept[0][0])[i]));
-    CHECK(off < 0.01f && !dum.hit_pause, "best times and the hit pause survive a restart of the game");
+    CHECK(off < 0.01f && !dum.hit_pause && !gear.release_cue, "best times, the hit pause and the release cue survive a restart of the game");
     std::remove(app.settings_path.c_str());
-    dum.hit_pause = true;
+    dum.hit_pause = gear.release_cue = true;
 
     // Falling out of the town keeps the round
     app.train_gear(true);
@@ -1499,9 +1499,68 @@ void test_dummies(SandboxApp& app) {
     app.toggle_gear_mode();
 }
 
+// The cue comes with a release at the best moment only, never in automatic mode, and changes nothing about the flight
+void test_release_cue(SandboxApp& app) {
+    GearMode& gear = app.gear;
+    if (gear.active) app.toggle_gear_mode();
+    app.touch_controls_enabled = false;
+    gear.set_preset(MG_PRESET_FLOW);
+    gear.auto_hooks = false;
+    CHECK(gear.release_cue, "the release cue is on by default");
+    app.open_gear(false);
+    struct End { Vec3 feet; float best; bool cue; };
+    auto swing = [&](float hold, bool cue, bool automatic, float fps) { // One hook from the start; hold: s until it lets go
+        gear.release_cue = cue;
+        gear.auto_hooks  = automatic;
+        app.reset_player();
+        app.cam_yaw_rad = app.cam_pitch_rad = 0.0f;
+        gear.timed = 0;
+        gear.state.vel[1] = 30.0f;
+        gear.state.vel[2] = 8.0f;
+        gear.on_floor = false;
+        End e{{}, -1.0f, false};
+        float yaw = 0.0f;
+        for (int f = 0; f < static_cast<int>(4.2f * fps); ++f) {
+            const float t = static_cast<float>(f) / fps;
+            GearFrameInput in{};
+            in.move_y    = 1.0f;
+            in.hook[0]   = t > 0.1f && t < hold;
+
+            gear.step(app.physics, in, 1.0f / fps, yaw, 0.1f);
+            if (e.best < 0.0f && gear.release.on_cable && gear.release.since >= 0.0f) e.best = t - gear.release.since;
+        }
+        e.feet = gear.feet;
+        e.cue  = gear.timed == 1;
+        return e;
+    };
+    const float best = swing(9.0f, true, false, 60.0f).best;
+    CHECK(best > 0.5f, "a pull has a best moment (%.2f s)", best);
+    for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        int right = 0, wrong = 0;
+        for (const float off : {-0.05f, 0.0f, 0.05f}) right += swing(best + off, true, false, fps).cue;
+        for (const float off : {-0.30f, -0.20f, 0.20f, 0.30f}) wrong += swing(best + off, true, false, fps).cue;
+        CHECK(right == 3 && wrong == 0, "%.0f fps: cues on time %d of 3, off time %d of 4", fps, right, wrong);
+    }
+    const End with = swing(best, true, false, 60.0f), without = swing(best, false, false, 60.0f), automatic = swing(best, true, true, 60.0f);
+    CHECK(with.cue && !without.cue && !automatic.cue && length(with.feet - without.feet) == 0.0f, "off or automatic: none, and the flight is the same to the last bit");
+    gear.release_cue = true;
+    gear.auto_hooks = false;
+    std::vector<float> sound(2 * 4800, 0.0f);
+    float loud = 0.0f;
+    gear.fx.sound.mix(sound.data(), 4800, 48000);
+    std::fill(sound.begin(), sound.end(), 0.0f);
+    RopeSound alone;
+    alone.play(RopeSound::Kind::Timed, 0.0f);
+    alone.play(RopeSound::Kind::Timed, 1.0f);
+    alone.mix(sound.data(), 4800, 48000);
+    for (const float v : sound) loud = std::max(loud, std::fabs(v));
+    CHECK(loud > 0.03f && loud < 0.35f, "its sound is soft (%.2f)", loud);
+    app.toggle_gear_mode();
+}
+
 } // namespace
 
-int main(int argc, char**) { // With any argument: only the dummies and the touch layout
+int main(int argc, char**) { // With any argument: only the dummies, the release cue and the touch layout
     SandboxApp app;
     if (!app.init_headless()) {
         std::fprintf(stderr, "headless init failed\n");
@@ -1510,6 +1569,7 @@ int main(int argc, char**) { // With any argument: only the dummies and the touc
     if (argc > 1) {
         test_touch_layout();
         test_dummies(app);
+        test_release_cue(app);
         std::printf("Gear mode, dummies: %d passed, %d failed\n", g_pass, g_fail);
         return g_fail ? 1 : 0;
     }
@@ -1532,6 +1592,7 @@ int main(int argc, char**) { // With any argument: only the dummies and the touc
     test_settings(app);
     test_course(app);
     test_dummies(app);
+    test_release_cue(app);
     std::printf("Gear mode: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

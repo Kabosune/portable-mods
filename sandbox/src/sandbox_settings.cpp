@@ -184,6 +184,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         const float t = s.gear_dummies_best[i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
         if (t > 0.0f) oss << (i < MG_PRESET_COUNT ? "gear_dummies_best_" : "gear_dummies_best_auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << t << "\n";
     }
+    oss << "gear_release_cue=" << (s.gear_release_cue ? 1 : 0) << "\n";
     oss << "gear_hit_pause=" << (s.gear_hit_pause ? 1 : 0) << "\n";
     oss << "gear_anim=" << s.gear_anim << "\ngear_fx_smoke=" << (s.gear_fx_smoke ? 1 : 0) << "\ngear_fx_marks=" << (s.gear_fx_marks ? 1 : 0) << "\ngear_fx_camera=" << s.gear_fx_camera
         << "\ngear_fx_wind=" << s.gear_fx_wind << "\ngear_fx_volume=" << s.gear_fx_volume << "\n";
@@ -537,6 +538,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "gear_hooks_let_go")         { s.gear_hooks_let_go = parse_int(val, s.gear_hooks_let_go, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_course_best")          { s.gear_course_best[0] = parse_float(val, s.gear_course_best[0], 0.0f, 36000.0f); parsed_keys++; }
         else if (key == "gear_course_best_auto")     { s.gear_course_best[1] = parse_float(val, s.gear_course_best[1], 0.0f, 36000.0f); parsed_keys++; }
+        else if (key == "gear_release_cue")          { s.gear_release_cue = parse_int(val, s.gear_release_cue, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_hit_pause")            { s.gear_hit_pause = parse_int(val, s.gear_hit_pause, 0, 1) != 0; parsed_keys++; }
         else if (key.rfind("gear_dummies_best_", 0) == 0) {
             const bool with_auto = key.rfind("gear_dummies_best_auto_", 0) == 0;

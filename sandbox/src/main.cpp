@@ -1463,6 +1463,7 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 140: return st.app.gear.dummies.on ? static_cast<float>(st.app.gear.dummies.run.left) : -1.0f;
     case 141: return static_cast<float>(st.app.gear.dummies.run.slashes);
     case 142: return static_cast<float>(st.app.gear.dummies.hits * 100 + st.app.gear.dummies.bounces);
+    case 143: return static_cast<float>(st.app.gear.timed);
     case 150: return st.app.web.active ? 1.f : 0.f;
     case 151: return st.app.web.target.hit ? 1.f : 0.f;
     case 152: return st.app.web.flight.attached ? 1.f : 0.f;

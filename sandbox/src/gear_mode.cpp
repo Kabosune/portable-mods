@@ -90,7 +90,7 @@ void GearMode::enter(PhysicsWorld& phys) {
     active = true;
     dummies.stop(); // The town begins as free flight
     top_speed_seen = 0.0f;
-    caught = 0;
+    caught = timed = 0;
     slash_was_ = both_was_ = hook_was_[0] = hook_was_[1] = true; // Whatever was held before is not a press here
     respawn(phys);
 }
@@ -137,6 +137,8 @@ void GearMode::put_at(PhysicsWorld& phys, Vec3 where) {
     ga_cut(&anim);
     fx.reset();
     dummies.cut();
+    gt_reset(&release);
+    timed_age = 9.0f;
 }
 
 void GearMode::say(const char* text) {
@@ -292,6 +294,18 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
             }
         }
 
+        if (release_cue) {
+            gt_params_t g;
+            gt_params_default(&g);
+            if (gt_step(&g, &p, &release, &state, auto_hooks || autopilot, h)) {
+                ++timed;
+                timed_age   = 0.0f;
+                timed_side_ = (state.hook[1].events & MG_HOOK_RELEASED) != 0;
+                fx.sound.play(RopeSound::Kind::Timed, 0.0f);
+                fx.sound.play(RopeSound::Kind::Timed, 1.0f);
+            }
+        }
+
         events |= state.events;
         for (int k = 0; k < 2; ++k) {
             hook_events[k] |= state.hook[k].events;
@@ -309,6 +323,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     if (events & MG_EVENT_GAS_EMPTY) say("Out of gas");
 
     step_marks(dt);
+    timed_age += dt;
     note_timer     = std::max(0.0f, note_timer - dt);
     top_speed_seen = std::max(top_speed_seen, state.speed);
     view_speed_   += (state.speed - view_speed_) * (1.0f - std::exp(-3.0f * dt));
@@ -411,6 +426,15 @@ void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
     }
     fx.draw(state, hip, boxes, beams);
     dummies.draw(body, props, boxes, beams);
+    if (timed_age < 0.22f) { // A small star at the gear that let go
+        const float t = timed_age / 0.22f, in = 0.10f + 0.35f * t, out = in + 0.30f * (1.0f - t);
+        const CameraBasis view = camera_basis_from_yaw_pitch(cam_yaw_rad, 0.0f);
+        for (int k = 0; k < 6; ++k) {
+            const float a = kPi / 3.0f * static_cast<float>(k) + 0.3f;
+            const Vec3  d = view.right * std::cos(a) + Vec3{0.0f, 0.0f, 1.0f} * std::sin(a);
+            beams.push_back({hip[timed_side_] + d * in, hip[timed_side_] + d * out, 0.028f * (1.0f - t) + 0.006f, {0.80f, 1.0f, 0.72f}, 1.0f});
+        }
+    }
     if (course && run.at < PC_SPOTS - 1) { // Over the next platform
         const pc_spot_t& next = pc_spots[run.at + 1];
         boxes.push_back({kGearCourse + to_vec(next.pos) + Vec3{0.0f, 0.0f, 2.6f}, {0.3f, 0.3f, 0.3f}, 0.785f, {1.0f, 0.85f, 0.35f}, 1.0f});

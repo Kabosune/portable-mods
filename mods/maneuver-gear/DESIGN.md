@@ -52,6 +52,15 @@ Letting go is the skill of this kind of flight, so by default no cable does it f
 
 This starts only once a hook has been passed or is being circled fast. The way there is the same with the setting on or off.
 
+## When to let go
+
+How far a flight still goes, from a point and a velocity down to some height, is `x + v_ahead * t`, with `t` the time to fall there. Free flight keeps that sum constant. A cable changes it by its pull times the gradient of the sum: a metre per second ahead is worth `t` metres, one upward `v_ahead / g * (1 + v_up / sqrt(v_up² + 2gh))`. So the best moment is where the pull stands square to that gradient, and the judge only has to watch one sign change. No table of angles, and it holds for a swing, a reel, one cable or two.
+
+- **Before the moment** the judge can only estimate how far off it is, from how fast the value falls. After it, the time is known.
+- **Only a clear change counts.** If the value creeps through zero, the moment to let go makes no difference, and a cue would teach nothing.
+- **Nimble brakes in the air,** so speed ahead is soon gone there and counts for a tenth. Height is what lasts.
+- **Checked by flying.** The tests let go at the moment and 0.25 s to each side in the real movement, and compare how far each flight gets. In the ideal case, with the stick at rest, the moment is within 0.05 s of the best one on average; pushing the stick ahead moves the best a little later.
+
 ## One press, one hook
 
 A held button once hooked again a tenth of a second after its cable had ended, and a tapped one did so with no finger down. That flew by itself, which is what automatic hooks are for. Now a cable that ends takes its press with it. The shared button then adds what is missing instead of taking the other cable in, so one press is enough to go on.

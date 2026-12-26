@@ -208,6 +208,8 @@ The bands and coloured rings on a cable are fixed to it. They run into the gear 
 
 **Training dummies:** press **Start the training dummies** in the **Maneuver Gear** tab, start with `--mode gear-dummies`, or open the page with `?mode=gear-dummies`. Fly past the glowing plate on the back of each of the seven machines and slash with `X`, a mouse side button (not in the browser), D-pad Left, `L3` or the **Slash** button on a touch screen. The faster you are, the harder you hit. The clock stops when all are down, and the best time is kept for each preset.
 
+Let the last cable go at the best moment of a swing and two soft notes and a small flash tell you so. **Cue for a well-timed release** in the same tab turns it off.
+
 `--gear-bot flow` flies by itself. Check it with `ctest -R gear_mode_test` in the build directory.
 
 ## Pogo Action Mode (`P`)
