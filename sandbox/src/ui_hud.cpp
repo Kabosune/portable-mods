@@ -1133,6 +1133,7 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
         std::string more;
         if (moves.tap_on && !app.gear.auto_hooks) more = app.gear.params.hook_mode == MG_HOOKS_HOLD ? "Tap a hook: boost up" : "Tap a hook twice quickly: boost up";
         if (moves.rush_on) more += (more.empty() ? "" : gap) + (moves.rush_hold ? "Land fast and tap or hold jump: keep your speed" : "Land fast and jump again: keep your speed");
+        if (moves.edge_on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Let go at a wall: over its top";
         if (!more.empty()) {
             t.keys = more + gap + t.keys;
             t.pad  = more + gap + t.pad;
@@ -4740,15 +4741,17 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             std::snprintf(auto_label, sizeof(auto_label), "Automatic hooks (%s, D-pad Right)###gear_auto", key_short_label(gk.auto_hooks));
             ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, %s or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.", key_short_label(gk.both));
             if (!classic) {
-                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid.",
+                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid. Let go in front of a wall to fly over its top.",
                                    gear.touch_easy ? " (on a touch screen: tap it twice)" : "");
                 ImGui::SeparatorText("Tap boost##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_TAP);
                 ImGui::SeparatorText("Rush##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_RUSH);
+                ImGui::SeparatorText("Letting go##moves");
+                draw_gear_moves(gear.moves, GM_GROUP_RELEASE);
                 ImGui::SeparatorText("Camera##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_CAMERA);
-                if (ImGui::Button("Reset these three##moves")) gm_params_defaults(&gear.moves);
+                if (ImGui::Button("Reset these moves##moves")) gm_params_defaults(&gear.moves);
                 ImGui::SeparatorText("Hooks and flight##moves");
             }
             ImGui::Checkbox(auto_label, &gear.auto_hooks);
@@ -4791,7 +4794,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (!classic) {
                 if (ImGui::Button("Copy my Classic settings##gear")) gear.copy_from_classic();
                 ImGui::SameLine();
-                draw_help_marker("Takes over the preset, sliders and switches you saved for the earlier Maneuver Gear, which is now Maneuver Gear Classic. Tap boost, rush and camera stay as they are, and so do your best times.");
+                draw_help_marker("Takes over the preset, sliders and switches you saved for the earlier Maneuver Gear, which is now Maneuver Gear Classic. The moves above stay as they are, and so do your best times.");
             }
             ImGui::SeparatorText("Main##gear");
             draw_gear_settings(gear, MG_GROUP_MAIN);

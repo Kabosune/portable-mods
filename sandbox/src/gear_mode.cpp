@@ -409,6 +409,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     slash_was_   = use.slash;
     if (events & MG_EVENT_WALL_KICK) say("Wall kick");
     if (events & MG_EVENT_GAS_EMPTY) say("Out of gas");
+    if (rush_events & GM_EVENT_EDGE) say("Over the edge");
 
     step_marks(dt);
     timed_age += dt;
@@ -437,7 +438,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     // The body and the effects read a copy with the events of the whole frame; nothing here goes back into the movement
     mg_state_t seen = state;
     seen.events = events;
-    if (rush_events & GM_EVENT_TAP_BOOST) seen.events |= MG_EVENT_JUMPED; // Looks and sounds like a jump
+    if (rush_events & (GM_EVENT_TAP_BOOST | GM_EVENT_EDGE)) seen.events |= MG_EVENT_JUMPED; // Looks and sounds like a jump
     for (int k = 0; k < 2; ++k) seen.hook[k].events = hook_events[k];
     if (style != GA_STYLE_OFF) {
         if (dummies.began()) ga_slash(&anim);

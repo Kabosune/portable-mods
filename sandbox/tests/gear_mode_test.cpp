@@ -29,7 +29,7 @@ int g_fail = 0;
         std::printf("\n");                                        \
     } while (0)
 
-struct Seen { int boosts = 0, jumps = 0, skids = 0, hook_outs = 0; float up = -99.0f; };
+struct Seen { int boosts = 0, jumps = 0, skids = 0, hook_outs = 0, edges = 0; float up = -99.0f; };
 
 void frames(SandboxApp& app, const InputFrame& in, int n, Seen* seen = nullptr, float dt = 1.0f / 60.0f) {
     for (int i = 0; i < n; ++i) {
@@ -40,6 +40,7 @@ void frames(SandboxApp& app, const InputFrame& in, int n, Seen* seen = nullptr, 
         seen->jumps += (e & GM_EVENT_RUSH_JUMP) != 0;
         seen->skids += (e & GM_EVENT_SKID) != 0;
         seen->hook_outs += (e & GM_EVENT_HOOK_OUT) != 0;
+        seen->edges += (e & GM_EVENT_EDGE) != 0;
         seen->up = std::max(seen->up, app.gear.state.vel[2]);
     }
 }
@@ -212,6 +213,61 @@ void test_rush(SandboxApp& app) {
     app.toggle_gear_mode();
 }
 
+// Hook the wall of a tower, let go in front of it, and end up on its roof: with every kind of button
+void test_edge(SandboxApp& app) {
+    static pt_box_t box[PT_MAX_BOXES];
+    const int boxes = pt_build(box);
+    int tower = -1;
+    for (int i = 0; i + 1 < boxes && tower < 0; ++i) // One with a flat roof
+        if (box[i].kind == PT_TOWER && box[i].half[0] > 9.0f && box[i + 1].kind == PT_TRIM && (i + 2 == boxes || box[i + 2].center[0] != box[i].center[0] || box[i + 2].center[1] != box[i].center[1])) tower = i;
+    CHECK(tower >= 0, "a tower with a flat roof");
+    if (tower < 0) return;
+    const pt_box_t& t = box[tower];
+    const float top = 2.0f * t.half[2] + 0.7f, face = kGearTown.y + t.center[1] - t.half[1];
+    const Vec3 start{kGearTown.x + t.center[0], face - 14.0f, top - 6.0f};
+
+    enum Way { Mouse, Pad, Touch, Off, OldGear };
+    const char* names[] = {"left mouse", "RT", "touch", "turned off", "Classic"};
+    for (const Way way : {Mouse, Pad, Touch, Off, OldGear}) for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        app.touch_controls_enabled = way == Touch;
+        if (way == Touch) app.touch.set_viewport(844, 390);
+        app.toggle_gear_mode(way == OldGear);
+        app.gear.moves.edge_on = way != Off;
+        frames(app, {}, 12);
+        place(app, start - Vec3{0.0f, way == Touch ? 10.0f : 0.0f, 0.0f}, 16.0f, 6.0f); // Its cables reel by themselves: faster there
+        InputFrame none{}, in{};
+        none.move_forward = in.move_forward = 1.0f;
+        if (way == Pad) in.right_trigger = 1.0f;
+        if (way != Pad && way != Touch) in.fire_held = true;
+        const int hold = static_cast<int>(0.55f * fps), tap = std::max(2, static_cast<int>(0.06f * fps));
+        Seen seen;
+        float x = 0, y = 0;
+        app.gear.caught = 0;
+        if (way == Touch) { // One tap hooks, a later one lets go
+            app.touch.slot_screen_center(TouchControlSlot::HookRight, x, y);
+            app.touch.on_finger_down(1, x, y);
+            frames(app, none, tap, &seen, 1.0f / fps);
+            app.touch.on_finger_up(1);
+            frames(app, none, hold, &seen, 1.0f / fps);
+            app.touch.on_finger_down(1, x, y);
+            frames(app, none, tap, &seen, 1.0f / fps);
+            app.touch.on_finger_up(1);
+        } else {
+            frames(app, in, hold, &seen, 1.0f / fps);
+        }
+        float over = 0.0f; // Speed above the roof
+        for (int i = 0; i < static_cast<int>(1.6f * fps); ++i) {
+            frames(app, none, 1, &seen, 1.0f / fps);
+            if (over == 0.0f && app.gear.feet.z > top - 0.1f && app.gear.feet.y > face + 2.0f) over = flat(app);
+        }
+        if (way < Off) CHECK(app.gear.caught >= 1 && seen.edges == 1 && (way == Touch || app.gear.feet.z > top - 0.3f) && over > 17.0f, "%s, %.0f fps: over the edge and across the roof (%.1f m/s)", names[way], fps, over);
+        else CHECK(app.gear.caught >= 1 && seen.edges == 0 && app.gear.feet.z < top - 0.5f, "%s, %.0f fps: no launch", names[way], fps);
+        app.gear.moves.edge_on = 1;
+        app.toggle_gear_mode();
+    }
+    app.touch_controls_enabled = false;
+}
+
 void test_camera(SandboxApp& app) {
     app.toggle_gear_mode();
     frames(app, {}, 60);
@@ -341,6 +397,7 @@ int main() {
     test_tap(app);
     test_touch(app);
     test_rush(app);
+    test_edge(app);
     test_camera(app);
     test_settings(app);
     test_flying(app);

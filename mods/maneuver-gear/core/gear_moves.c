@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 /*
- * gear_moves.c - Tap boost, rush and cinematic camera on top of maneuver_gear.c.
+ * gear_moves.c - Tap boost, rush, edge launch and cinematic camera on top of maneuver_gear.c.
  *
  * Ported from Web Swing (MIT, Copyright (c) 2026 Web Swing contributors): the tap boost, the skid and
- * the jump out of it, and the swing camera with its zoom curve. What had to change for two hooks at the
+ * the jump out of it, the launch over an edge, and the swing camera with its zoom curve. What had to change for two hooks at the
  * gear's speeds, and why: ../README.md
  */
 
@@ -21,6 +21,15 @@
 #define GM_NEVER     9.0f
 #define GM_DOUBLE    1.5f   /* Times tap_time: a hook that stays out by itself takes two taps, fire and let go */
 #define GM_NO_CLIMB  2.1f   /* tap_wait is at least this times lift / gravity. At 2 the boosts end at the same height */
+
+#define GM_EDGE_FAR    14.0f /* m: a wall this close ahead is one to go over */
+#define GM_EDGE_NEAR   6.0f  /* The same for one that only the stick points at */
+#define GM_EDGE_FACING 0.6f  /* Only a wall flown at, not one flown past */
+#define GM_EDGE_OVER   0.6f  /* m the feet rise above the edge: low, so that the landing on top comes soon */
+#define GM_EDGE_STEP   0.5f  /* m between the rays that look for the top */
+#define GM_EDGE_CLEAR  4     /* So many free ones in a row are room for the body */
+#define GM_EDGE_DEEP   8.0f  /* m of free way wanted behind the edge */
+#define GM_EDGE_LONG   2.5f  /* s until it is given up */
 
 #define GM_REF_SPEED 21.0f  /* m/s: the top speed the camera numbers were made for */
 #define GM_CATCH_FAR  1.8f
@@ -49,6 +58,9 @@ static const gm_setting_t k_settings[] = {
     GM_F(rush_jump, "Rush jump", "m/s", GM_GROUP_RUSH, 3.0f, 20.0f, "Upward speed of a jump out of a fast landing. Lower keeps you closer to the floor."),
     GM_F(skid_friction, "Skid braking", "/s", GM_GROUP_RUSH, 0.1f, 6.0f, "How quickly the skid slows you when you stop jumping."),
     GM_T(rush_hold, "Hold to keep hopping", GM_GROUP_RUSH, "Holding jump jumps again at every fast landing. Off: press for each one."),
+    GM_T(edge_on, "Edge launch", GM_GROUP_RELEASE, "Let go of a hook in front of a wall and you fly over its top edge. Pull the stick back to drop instead."),
+    GM_F(edge_height, "Edge height", "m", GM_GROUP_RELEASE, 2.0f, 25.0f, "How far above you the top edge may be."),
+    GM_F(edge_speed, "Edge speed", "m/s", GM_GROUP_RELEASE, 5.0f, 40.0f, "Speed over the edge. If you came in faster, you keep that."),
     GM_T(camera_on, "Cinematic camera", GM_GROUP_CAMERA, "Falls back with speed, leans into turns, climbs and dives, and widens the view. Off: a plain camera behind you."),
     GM_F(camera_move, "Camera movement", "", GM_GROUP_CAMERA, 0.0f, 1.5f, "How far the camera falls back, leans and rises."),
     GM_F(camera_wide, "Speed view", "", GM_GROUP_CAMERA, 0.0f, 1.5f, "How much the view widens with speed."),
@@ -77,6 +89,7 @@ void gm_params_defaults(gm_params_t* out) {
     static const gm_params_t k = {
         1, 0.3f, 13.0f, 1.5f,
         1, 0.15f, 0.20f, 7.0f, 2.0f, 1,
+        1, 12.0f, 18.0f,
         1, 1.0f, 1.0f, 1.0f,
     };
     if (out) *out = k;
@@ -136,15 +149,18 @@ static void gm_hold_taps(const gm_params_t* p, const mg_params_t* gp, const mg_s
     }
 }
 
+static int gm_tapped(const gm_params_t* p, const mg_params_t* gp, const gm_state_t* s, int i) {
+    return p->tap_on && (s->tapped[i] || s->hook_age[i] <= p->tap_time * (gp->hook_mode == MG_HOOKS_HOLD ? 1.0f : GM_DOUBLE));
+}
+
 static void gm_tap_boost(const gm_params_t* p, const mg_params_t* gp, const mg_input_t* in, mg_state_t* g, gm_state_t* s, float h_sec) {
-    const float window = p->tap_time * (gp->hook_mode == MG_HOOKS_HOLD ? 1.0f : GM_DOUBLE);
     int i;
     s->tap_wait = fmaxf(0.0f, s->tap_wait - h_sec);
     for (i = 0; i < 2; ++i) {
         const mg_hook_t* h = &g->hook[i];
         const int let_go = (h->events & MG_HOOK_RELEASED) && h->release == MG_RELEASE_BUTTON;
         /* Two hooks tapped together are one boost: after the first there is a wait. One that would add nothing costs nothing */
-        if (let_go && p->tap_on && !in->auto_hooks && s->tap_wait <= 0.0f && (s->tapped[i] || s->hook_age[i] <= window) && g->vel[2] < p->tap_lift) {
+        if (let_go && !in->auto_hooks && s->tap_wait <= 0.0f && gm_tapped(p, gp, s, i) && g->vel[2] < p->tap_lift) {
             gm_lift_off(g, p->tap_lift);
             s->tap_wait = gm_tap_pause(p, gp);
             s->events |= GM_EVENT_TAP_BOOST;
@@ -152,6 +168,131 @@ static void gm_tap_boost(const gm_params_t* p, const mg_params_t* gp, const mg_i
         s->hook_age[i] = (h->events & MG_HOOK_FIRED) ? 0.0f : fminf(GM_NEVER, s->hook_age[i] + h_sec);
         if (h->phase == MG_HOOK_READY) s->tapped[i] = 0;
     }
+}
+
+/* ---- Edge launch ---- */
+
+static int gm_ray(const mg_input_t* in, const float from[3], float x, float y, float z, float dist, mg_ray_hit_t* hit) {
+    const float dir[3] = {x, y, z};
+    memset(hit, 0, sizeof(*hit));
+    return in->raycast && in->raycast(from, dir, dist, hit, in->raycast_ctx) && isfinite(hit->distance_m) && isfinite(hit->normal[0] + hit->normal[1] + hit->normal[2]);
+}
+
+/* Rays straight ahead, higher and higher, until the way is free for a whole body. Gives the height of the last thing in the way
+   and the least distance to any of it (roofs stick out). 0 = no top within reach. */
+static int gm_find_top(const mg_input_t* in, const float low[3], const float d[2], float reach, float height, float* top, float* room) {
+    const int n = (int)(height / GM_EDGE_STEP) + GM_EDGE_CLEAR + 1;
+    int i, open = 0, any = 0;
+    for (i = 0; i < n; ++i) {
+        const float from[3] = {low[0], low[1], low[2] + GM_EDGE_STEP * (float)i};
+        mg_ray_hit_t hit;
+        if (gm_ray(in, from, d[0], d[1], 0.0f, reach, &hit)) {
+            *room = any ? fminf(*room, hit.distance_m) : hit.distance_m;
+            *top = from[2];
+            any = 1;
+            open = 0;
+        } else if (any && ++open >= GM_EDGE_CLEAR) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void gm_edge_launch(const gm_params_t* p, const mg_params_t* gp, const mg_input_t* in, mg_state_t* g, gm_state_t* s) {
+    const float ahead[2] = {-sinf(in->cam_yaw_rad), cosf(in->cam_yaw_rad)};
+    float wish[2] = {ahead[0] * in->wish_forward + ahead[1] * in->wish_right, ahead[1] * in->wish_forward - ahead[0] * in->wish_right};
+    const float asked = hypotf(wish[0], wish[1]), level = gm_flat(g->vel);
+    const float body[3] = {g->pos[0], g->pos[1], g->pos[2] + MG_BODY_HEIGHT};
+    float d[2] = {0.0f, 0.0f}, n[2] = {0.0f, 0.0f}, low[3], size, back, top, room, rise, up, cross, over, spare;
+    int k, found = 0;
+    mg_ray_hit_t hit;
+    memcpy(low, g->pos, sizeof(low));
+    low[2] += 0.3f; /* From the shins: with the hands over the edge it still counts */
+    for (k = 0; k < 2 && !found; ++k) { /* A wall in the way of the flight, or one close by that the stick points at */
+        const int flight = k == 0;
+        if (flight ? level < 6.0f : asked < 0.3f && level >= 6.0f && g->wall_near <= 0.0f) continue;
+        d[0] = flight ? g->vel[0] / level : asked > 0.3f ? wish[0] / asked : ahead[0];
+        d[1] = flight ? g->vel[1] / level : asked > 0.3f ? wish[1] / asked : ahead[1];
+        if (!gm_ray(in, low, d[0], d[1], 0.0f, flight ? GM_EDGE_FAR : GM_EDGE_NEAR, &hit) || fabsf(hit.normal[2]) > 0.5f) continue;
+        size = hypotf(hit.normal[0], hit.normal[1]);
+        n[0] = -hit.normal[0] / size;
+        n[1] = -hit.normal[1] / size;
+        found = n[0] * d[0] + n[1] * d[1] >= GM_EDGE_FACING;
+    }
+    if (!found || (asked > 0.3f && wish[0] * n[0] + wish[1] * n[1] < -0.3f * asked)) return; /* Pulled back: drop */
+    room = hit.distance_m * (n[0] * d[0] + n[1] * d[1]);
+    back = gm_ray(in, body, -n[0], -n[1], 0.0f, 1.8f, &hit) ? fmaxf(0.0f, hit.distance_m - 0.3f) : 1.5f; /* Looks from a step back: a roof may stick out over the head */
+    low[0] -= n[0] * back;
+    low[1] -= n[1] * back;
+    room += back;
+    /* Best is a top with a way beyond it. A ledge with more wall behind it will do */
+    if (!gm_find_top(in, low, n, room + GM_EDGE_DEEP, p->edge_height, &top, &room) && !gm_find_top(in, low, n, room + 1.5f, p->edge_height, &top, &room)) return;
+    room -= back;
+    { /* Its exact height, from above */
+        const float from[3] = {body[0] + n[0] * (room + 0.3f), body[1] + n[1] * (room + 0.3f), top + 1.5f * GM_EDGE_STEP};
+        top = gm_ray(in, from, 0.0f, 0.0f, -1.0f, 2.0f * GM_EDGE_STEP, &hit) && hit.normal[2] > 0.5f ? hit.point[2] : top + GM_EDGE_STEP;
+    }
+    rise = fmaxf(0.0f, top - g->pos[2]) + GM_EDGE_OVER;
+    over = room - MG_BODY_RADIUS - 0.15f;
+    {
+        const float from[3] = {body[0] + n[0] * fminf(over, 0.0f), body[1] + n[1] * fminf(over, 0.0f), body[2]};
+        if (gm_ray(in, from, 0.0f, 0.0f, 1.0f, rise + 1.0f, &hit)) return; /* A roof overhead */
+    }
+    up = sqrtf(2.0f * gp->gravity * rise);
+
+    cross = g->vel[0] * n[1] - g->vel[1] * n[0]; /* Along the wall: that stays */
+    s->edge_dir[0] = n[0];
+    s->edge_dir[1] = n[1];
+    { /* Drifting along the wall, but not so far that the corner comes before the edge */
+        const float there = (up - sqrtf(2.0f * gp->gravity * (GM_EDGE_OVER - 0.1f))) / gp->gravity + 0.1f;
+        float side = cross;
+        for (k = 0; k < 4; ++k) {
+            const float off = side * there, from[3] = {body[0] + n[1] * off + n[0] * fminf(over, 0.0f), body[1] - n[0] * off + n[1] * fminf(over, 0.0f), top - 0.3f};
+            if (gm_ray(in, from, n[0], n[1], 0.0f, room + 1.5f, &hit)) break;
+            side = k < 2 ? 0.5f * side : 0.0f;
+        }
+        s->edge_side[0] = n[1] * side;
+        s->edge_side[1] = -n[0] * side;
+    }
+    /* A wall turns speed upward. What the climb over the edge does not need of it goes on ahead */
+    spare = g->vel[0] * g->vel[0] + g->vel[1] * g->vel[1] + g->vel[2] * g->vel[2] - cross * cross - up * up;
+    s->edge_go = fmaxf(p->edge_speed, sqrtf(fmaxf(0.0f, spare)));
+    { /* Another wall close behind the edge: no faster than fits on the ledge */
+        const float from[3] = {body[0], body[1], top + MG_BODY_HEIGHT};
+        if (gm_ray(in, from, n[0], n[1], 0.0f, room + 10.0f, &hit)) s->edge_go = fminf(s->edge_go, fmaxf(4.0f, 1.5f * (hit.distance_m - room)));
+    }
+    s->edge_top = top;
+    s->edge_at = body[0] * n[0] + body[1] * n[1] + over;
+    s->edge_time = GM_EDGE_LONG;
+    g->vel[2] = up;
+    gm_lift_off(g, up);
+    s->events |= GM_EVENT_EDGE;
+}
+
+/* Up in front of the wall without touching it, and with the whole speed ahead once the feet are over the edge */
+static void gm_edge_flight(const mg_params_t* gp, const mg_input_t* in, mg_state_t* g, gm_state_t* s, float h_sec) {
+    float ahead, left, up = 0.0f, there;
+    if (s->edge_time <= 0.0f) return;
+    s->edge_time = fmaxf(0.0f, s->edge_time - h_sec);
+    left = s->edge_top + 0.1f - g->pos[2];
+    if (left > 0.0f) up = sqrtf(2.0f * gp->gravity * (left + GM_EDGE_OVER - 0.1f)); /* What the rest of the climb needs, whatever air and walls took */
+    if (g->on_ground || g->hook[0].phase == MG_HOOK_ATTACHED || g->hook[1].phase == MG_HOOK_ATTACHED || in->gas_held || in->crouch_held || (g->events & (MG_EVENT_JUMPED | MG_EVENT_WALL_KICK)) ||
+        (left > 0.0f && g->vel[2] < 0.5f * up)) {
+        s->edge_time = 0.0f; /* The player does something else, or something was in the way */
+        return;
+    }
+    if (left <= 0.0f) {
+        ahead = s->edge_go;
+        s->edge_time = 0.0f;
+        s->carry = GM_CARRY;
+    } else {
+        g->vel[2] = up;
+        there = (up - sqrtf(fmaxf(0.0f, up * up - 2.0f * gp->gravity * left))) / gp->gravity; /* s until the feet are up there */
+        ahead = s->edge_at - g->pos[0] * s->edge_dir[0] - g->pos[1] * s->edge_dir[1];
+        ahead = ahead < 0.0f ? fmaxf(ahead / 0.05f, -9.0f) : fminf(ahead / fmaxf(there, h_sec), s->edge_go);
+    }
+    g->vel[0] = s->edge_dir[0] * ahead + s->edge_side[0];
+    g->vel[1] = s->edge_dir[1] * ahead + s->edge_side[1];
 }
 
 void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg_input_t* input, int jump_held,
@@ -165,7 +306,7 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
     int i, k, steps;
     if (state) state->events = 0;
     if (!gear_out) return;
-    if (!params || !gear_params || !input || !state || !isfinite(input->dt_sec) || input->dt_sec <= 0.0f || input->safety_abort || (!params->tap_on && !params->rush_on)) {
+    if (!params || !gear_params || !input || !state || !isfinite(input->dt_sec) || input->dt_sec <= 0.0f || input->safety_abort || (!params->tap_on && !params->rush_on && !params->edge_on)) {
         mg_step(gear_params, input, gear_in, gear_out);
         if (state && input && input->safety_abort) gm_state_init(state);
         return;
@@ -187,7 +328,7 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
     for (k = 0; k < steps; ++k) {
         mg_input_t in = *input;
         mg_params_t now = gp;
-        int hooked, attached, stands, brakes, skids;
+        int hooked, attached, stands, brakes, skids, let_go = 0;
         float had;
         in.dt_sec = h_sec;
         if (k > 0) {
@@ -223,7 +364,14 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
             if (s.carry > 0.0f && !stands && !hooked) now.air_resistance = 0.0f; /* A chain of jumps does not wear out in the air */
         }
 
+        for (i = 0; i < 2; ++i) if (g.hook[i].phase == MG_HOOK_ATTACHED) let_go |= 1 << i;
+
         mg_step(&now, &in, &g, &g);
+
+        for (i = 0; i < 2; ++i) { /* Hooks that held and were let go by the player, not just tapped */
+            const mg_hook_t* h = &g.hook[i];
+            if (!(h->events & MG_HOOK_RELEASED) || h->release != MG_RELEASE_BUTTON || in.auto_hooks || gm_tapped(&p, &gp, &s, i)) let_go &= ~(1 << i);
+        }
 
         if (p.rush_on) {
             const int caught = ((g.hook[0].events | g.hook[1].events) & MG_HOOK_CAUGHT) != 0;
@@ -270,6 +418,8 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
             s.chain = 0;
         }
         gm_tap_boost(&p, &gp, &in, &g, &s, h_sec);
+        gm_edge_flight(&gp, &in, &g, &s, h_sec);
+        if (p.edge_on && let_go && g.hook[0].phase != MG_HOOK_ATTACHED && g.hook[1].phase != MG_HOOK_ATTACHED) gm_edge_launch(&p, &gp, &in, &g, &s);
 
         events |= g.events;
         for (i = 0; i < 2; ++i) hook_events[i] |= g.hook[i].events;
