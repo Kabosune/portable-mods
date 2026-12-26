@@ -1451,6 +1451,15 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 128: case 129: return st.app.gear.fx.cable_feed(field - 128);
     case 130: return st.app.gear.air_control;
     case 131: return st.app.gear.cable_control;
+    case 132: return st.app.gear.hooks_let_go ? 1.0f : 0.0f;
+    case 133: return st.app.gear.cable_bounce;
+    case 134: return mg_burst_ready(&st.app.gear.params, &st.app.gear.state);
+    case 135: case 136: { // m the cable is longer than what is let out
+        const mg_state_t& gs = st.app.gear.state;
+        const mg_hook_t& h = gs.hook[field - 135];
+        return h.phase != MG_HOOK_ATTACHED ? 0.0f : length(sb::Vec3{h.anchor[0] - gs.pos[0], h.anchor[1] - gs.pos[1], h.anchor[2] - gs.pos[2] - MG_BODY_HEIGHT}) - h.length;
+    }
+    case 137: case 138: return st.app.gear.state.hook[field - 137].length;
     case 150: return st.app.web.active ? 1.f : 0.f;
     case 151: return st.app.web.target.hit ? 1.f : 0.f;
     case 152: return st.app.web.flight.attached ? 1.f : 0.f;
