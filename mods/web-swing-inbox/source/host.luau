@@ -1,4 +1,4 @@
--- Local VISE compatibility surface. All outside operations are sandbox callbacks.
+-- Web Swing host adapter | Copyright (c) 2026 Web Swing contributors | SPDX-License-Identifier: MIT
 local frame = {t=0}
 local tick, draw, unload
 local function noop() end

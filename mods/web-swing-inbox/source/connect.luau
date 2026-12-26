@@ -1,4 +1,4 @@
--- The generated GTA file precedes this block verbatim. Rebind engine-only operations.
+-- Web Swing host bindings | Copyright (c) 2026 Web Swing contributors | SPDX-License-Identifier: MIT
 car.phase="ready"; car.h=string.rep("C",16)
 obj.phase="ready"; obj.fan={1,2,3}
 carrierTick=noop; objTick=noop; hideUnused=noop

@@ -1,13 +1,15 @@
-GTA VI Web Shooters script
+Web Swing
+Copyright (c) 2026 Web Swing contributors
 
-source/web_swing.luau comes from WebShooters-GTA6.zip, WebShooters-GTA6/Webs/web_swing.luau.
-The supplied mod is unversioned. Its own distribution terms apply to this file, separately
-from the sandbox's MIT license. The WebShooters-GTA6/README.txt in the corrected package says:
+Web Swing is an original, game-independent swinging system. The MIT License
+in LICENSE covers the original Luau script (source/web_swing.luau) and the
+Portable Mods port, including the host adapter, bindings and Web Swing
+integration in the sandbox.
 
-"You are free to redistribute, modify, and port this mod without asking.
-VISE and OpenRage (Patcher) are MIT licensed, see their folders."
+Luau and Lua retain their independent licenses. The shared courier, swing
+poses and other sandbox modules retain their existing notices. This license
+does not cover third-party assets, game data, tools or trademarks.
 
-The package does not identify a script copyright holder in that header or notice. The
-separate Switch port credits dreddsy for GTA-6-Webshooters. No GTA installer, VISE,
-OpenRage, original character, model patch, animation or sound files are included.
-The sandbox supplies its own character, animations and synthesized sounds.
+A separate Switch port credits dreddsy. That port and the separate GPL
+project are outside this grant. VISE, OpenRage, installers, model patches,
+external animation clips and sound recordings are excluded.

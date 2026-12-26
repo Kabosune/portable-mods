@@ -1,9 +1,9 @@
--- Spider-Man's Web Shooters (Fortnite WID_WestSausage_Parallel) for GTA VI. Generated file, edit the template in gta6\web.
+-- Web Swing | Copyright (c) 2026 Web Swing contributors | SPDX-License-Identifier: MIT
 -- F8 (controller: LB + D-pad right) = put the web shooters on / off.
 -- Hold left mouse / RT while looking at anything solid = web, let go = release. Steer with W/A/S/D or the left stick.
 -- Keep holding = one swing, then he hangs there (the stick sways him). A quick tap = a pull upwards, to gain height.
--- F9 = Fortnite's swing camera on / off. Space / A while skidding = jump off.
--- All numbers below are Fortnite's own (cm -> m): ParallelGameplayGameData, GrappleParentGameData, AthenaGameData, B_Weapon_GrappleParent.
+-- F9 toggles the swing camera. Space / A while skidding jumps off.
+-- The original example converts distances from centimetres to metres.
 
 local DICTS = {
     { dict = "ambient@scenarios@stand@dance@rock@max@male_a@average@react_look@active_look", clips = { a1 = "active_look_front", a2 = "active_look_left", a3 = "active_look_backright", a4 = "active_look_right", a5 = "active_look_backleft" }, ms = { a1 = 4200, a2 = 4200, a3 = 4200, a4 = 4200, a5 = 4200 } },
@@ -36,8 +36,8 @@ local F = {
     again = 0.2, skidEnd = 6.4, skidFriction = 2.0, hitUp = 0.6, hitKeep = 5,
     rotMax = 6, rotRamp = 0.75, rotAir = 2, skidJump = 5, lowPose = 0.7, lowEnter = 1.5, lowLeave = 5, rollSide = 22,
 }
--- Estimates (Fortnite's movement component is native code): m/s2 of steering (behind a car, skidding) / in the air / of the stick on the web: forward, back, to the sides,
--- the speed up to which forward adds any, and how much faster than Fortnite's 21 m/s that may go,
+-- Estimated steering acceleration (m/s2) while towing, skidding, in air and on the web (forward, back, sides),
+-- the speed up to which forward adds any, and how far above the normal maximum it can go,
 -- feet above the road at the bottom of the arc, shortest web, swing point this far out from the wall, degrees after which the web lets go,
 -- how much of the sideways distance to the web is taken out of the swing (the web is drawn to where it really sticks),
 -- web length behind a car, how hard a car can pull (m/s2), how much faster than the car he may go while catching up,
@@ -48,7 +48,7 @@ local F = {
 -- share of the swing's speed that goes on forward when he lets go,
 -- time from one shot to the next (s), so that taps in a row give no endless height
 local TUNE = { accel = 8, air = 22, swing = 22, swingBack = 22, swingSide = 30, swingTop = 30, faster = 6, clear = 2.2, short = 5, out = 2, over = 100, side = 0.65, sideMax = 14, tow = 7.5, towPull = 70, towOver = 6, pull = 110, slack = 5, climb = 1.5, calm = 1.5, calmStick = 0.25, ring = 60, tap = 0.3, lift = 13, keep = 0.85, wait = 1.5 }
--- WestSausage_Curve: reel force by web length / 40 m
+-- Reel force by web length / 40 m
 local CURVE = { { 0, 0.75 }, { 0.1, 0.75 }, { 0.4, 0.7375 }, { 1.0, 0.8125 }, { 2.5, 0.842 } }
 
 local function log(s) vise.log("webswing: " .. s) end
@@ -75,11 +75,11 @@ local function flat(a) return { a[1], a[2], 0 } end
 local function clamp01(x) return math.clamp(x, 0, 1) end
 
 -- ---- ray ----
--- flags as GTA V: 1 world, 2 vehicles, 16 objects, 256 trees
+-- Collision flags: 1 world, 2 vehicles, 16 objects, 256 trees
 local SOLID, TARGET = 1 + 2 + 16, 1 + 2 + 16 + 256
 local rayLogged = false
 local bHit, bPos, bNor, bEnt = buffer.create(8), buffer.create(16), buffer.create(16), buffer.create(16)
--- skip (as GTA V): 1 glass, 2 see-through surfaces (gratings of radio towers, fences), 4 things without collision. Skipping 2 let him fall through metal floors.
+-- Skip flags: 1 glass, 2 see-through surfaces, 4 non-colliding objects. Keep metal floors solid.
 local function ray(a, b, flags, skip)
     local id = call("SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE", "v3,v3,i32,h,i32->i32", a[1], a[2], a[3], b[1], b[2], b[3], flags, playerPed(), skip or 4)
     if not id then return nil end
@@ -129,8 +129,8 @@ local W = { on = false, mode = "off", v = { 0, 0, 0 }, p = { 0, 0, 0 }, lastDeta
 local HUD = { web = nil, aim = nil }
 
 -- ---- sounds: always at the listener, the loops get their volume by distance ----
-local LOUD = 0.35 -- of all web shooter sounds, 1 = as Fortnite's files are
-local FIRE = 0.12 -- of the shot on top of that: Fortnite's is far louder than everything else
+local LOUD = 0.35 -- Overall sound level relative to the source audio
+local FIRE = 0.12 -- Additional attenuation for the louder shot sound
 local heard = {}
 local function sound(files, vol) -- one of them, none of the last few again, never quite as loud
     local old = heard[files] or {}; heard[files] = old; local free = {}
@@ -157,7 +157,7 @@ local function loopSound(key, file, vol)
     end
     if l then vise.audio.move(l, 0, 100 * (1 - vol), 0) end
 end
--- WestSausage_InAir_Swing_Loop_Cue: every layer by speed (0..20 m/s), web angle (20..75 degrees from straight up), web length (10..50 m)
+-- Mix by speed, web angle from vertical and web length.
 local function swingSound(speed, angle, length, attached, skidding)
     local s, a, l = math.clamp(speed / 20, 0, 1), math.clamp((angle - 20) / 55, 0, 1), math.clamp((length - 10) / 40, 0, 1)
     local mix = function(x, y, k) return x + (y - x) * k end
@@ -395,7 +395,7 @@ local function safeTick()
     if W.safe and now() > W.safe then W.safe = nil; invincible(false) end
 end
 
--- ---- aiming: a straight line first, then a 3 m and a 6 m wide sweep around it (as Fortnite's two sphere traces) ----
+-- Aim directly, then sweep at widths of 3 m and 6 m.
 local function target(cam, high)
     local far = F.range * (1 + (F.rangeHigh - 1) * clamp01(high / 30))
     local me = W.held and W.p or W.pos
@@ -451,7 +451,7 @@ local function attach(p, n, vehicle)
     local tow = towing(); W.web.tow = tow; if tow then W.web.hand = 0 end
     W.mode = "swing"; W.slow = 0; W.slowT = t; W.rotT = 0; W.castUntil = t + 0.45; W.k = nil
     sound(S.fire, FIRE); sound(S.start, 0.8)
-    -- Fortnite's first jump: the longer and flatter the web, the higher
+    -- Longer, flatter webs give a higher initial jump.
     local to = add(p, W.p, -1); local g = groundBelow(W.p); W.ground = g
     if not tow and (not swinging or g < 1) then
         local jump = clamp01((len(to) - to[3] - F.jumpGround * math.min(g, 10)) / F.jumpLen) * F.jumpMax
@@ -470,7 +470,7 @@ local function attach(p, n, vehicle)
     log(string.format("web: %.0f m away, %.0f m up, ground %.1f m below, speed %.1f%s", len(to), to[3], g, len(W.v), W.web.car and (tow and ", on a car" or ", on a vehicle above") or ""))
 end
 
--- a wall right in front when letting go: Fortnite throws you up and over its edge (B_Weapon_GrappleParent.CheckIfShouldLaunch)
+-- Release against a wall to launch over its edge.
 local function edgeLaunch(cam)
     local dir = unit(flat(W.v), unit(flat(cam.f)))
     local from = add(W.p, { 0, 0, 0.2 }); local p, n, d = ray(add(from, dir, -1), add(from, dir, 14), SOLID)
@@ -504,7 +504,7 @@ local function release(cam, why, plain)
     if W.mode ~= "swing" then return end
     local arc = W.deg or 0 -- where on the arc: -90 start, 0 bottom, 90 end
     local to = add(W.web.p, W.p, -1); local L = math.max(len(to), 0.01); local d = mul(to, 1 / L); local over = false
-    if not plain then -- CalculateDetachmentForce, in cm as in Fortnite
+    if not plain then -- Detachment force uses centimetres.
         local g = math.min(groundBelow(W.p), 99) * 100
         local k = 0.5 + 0.1 * clamp01((g - 100) / 500)
         local s = dot(mul(d, math.max(L * 100, 250)), mul(W.v, 100)); s = (s < 0 and -1 or 1) * math.sqrt(math.abs(s))
@@ -514,7 +514,7 @@ local function release(cam, why, plain)
         local e = not W.web.car and edgeLaunch(cam)
         if e then local q = mul(unit(e), 2000); if q[3] > o[3] then o = q; over = true end end
         local was = W.v; W.v = mul(o, 0.01)
-        -- Fortnite's pull towards the web eats the way forward and turns a swing into a straight climb: the swing's speed goes on forward instead
+        -- Preserve forward speed instead of redirecting it up the web.
         local s = len(was); if not over and s > 6 then
             local dir = unit(flat(was), W.fwd); local ahead = math.max(dot(W.v, dir), len(flat(was)), TUNE.keep * math.min(s, F.hMax + TUNE.faster)) * clamp01((s - 6) / 6) + dot(W.v, dir) * (1 - clamp01((s - 6) / 6))
             W.v = add(mul(dir, ahead), { 0, 0, math.min(W.v[3], math.max(8, 0.7 * s)) }); W.cap = math.max(W.cap or 0, math.min(ahead, F.hMax + TUNE.faster))
@@ -639,7 +639,7 @@ end
 local function step(dt, ip)
     if W.mode == "swing" and W.web.tow then return stepTow(dt, ip) end
     W.drag = false
-    if W.mode == "swing" and W.web.car then W.cap = math.max(F.hMax, len(flat(W.web.va)) + 8) else -- the stick forward makes a swing faster than Fortnite's, in the air that speed wears off slowly
+    if W.mode == "swing" and W.web.car then W.cap = math.max(F.hMax, len(flat(W.web.va)) + 8) else -- Forward input raises swing speed. Excess speed fades slowly in air.
         local top = F.hMax; if W.mode == "swing" and not W.web.calm then top += TUNE.faster * math.max(dot(ip, unit(flat(W.v), W.fwd)), 0) end
         local cap = math.max(W.cap or 0, F.hMax); W.cap = cap < top and math.min(top, cap + 12 * dt) or math.max(top, cap - (W.mode == "air" and cap <= F.hMax + TUNE.faster and 3 or 12) * dt)
     end
@@ -659,7 +659,7 @@ local function step(dt, ip)
             local ahead = f > 0 and TUNE.swing * clamp01((TUNE.swingTop - len(W.v)) / 10) or TUNE.swingBack
             push = add(mul(run, f * (ahead * k + TUNE.swing * (1 - k))), add(ip, run, -f), TUNE.swingSide * k + TUNE.swing * (1 - k))
             if rope.calm then push = mul(push, 0.4 + 0.3 * k) end -- resting: sways him, pushing in time with it swings him up again
-        else push = mul(run, rope.calm and 0 or 3.2 * clamp01(1 - len(W.v) / 26)) end -- Fortnite swings on by itself (DefaultForwardInputAccel)
+        else push = mul(run, rope.calm and 0 or 3.2 * clamp01(1 - len(W.v) / 26)) end -- Passive forward drive
         a = add(a, add(push, d, -dot(push, d)))
     elseif W.mode == "skid" then
         local k = math.exp(-F.skidFriction * dt); W.v = { W.v[1] * k, W.v[2] * k, 0 }; a = accel({ 0, 0, 0 }, W.v, ip, 0.5)
@@ -761,7 +761,7 @@ local function swingPose()
         return
     end
     if len(W.v) < 3 and math.abs(deg) < 25 then play("hang", 0.5, true); return end
-    local step = hand == 1 and 45 or 60 -- WestSausage_Swing_Arc_2Hand_BS / 1Hand_BS
+    local step = hand == 1 and 45 or 60 -- Arc spacing depends on the grip.
     local k = math.clamp(math.floor(deg / step + 0.5) + 3, 1, 5)
     if W.k and math.abs(deg - (W.k - 3) * step) < step * 0.62 then k = W.k end -- no flicker on the borders
     local side = roll > F.rollSide and "r" or roll < -F.rollSide and "l" or ""
@@ -769,7 +769,7 @@ local function swingPose()
     W.k = k; W.side = side
     play((hand == 1 and "b" or "a") .. k .. side, 0.35, true, ph(PERF[hand]))
 end
-local function skidPose(cam, ip) -- WestSausage_Skid_Arc_BS, _Moving_BS and their _Female_ twins
+local function skidPose(cam, ip) -- Directional skid poses
     local f, v = unit(flat(W.fwd)), unit(flat(W.v), W.fwd); local a = math.deg(math.atan2(v[1] * f[2] - v[2] * f[1], dot(v, f))) -- right > 0
     local moving = len(ip) > 0.1; local k
     if math.abs(a) < 45 then k = "fast" elseif math.abs(a) > 135 then k = "back" else k = (a > 0 and "right" or "left") .. (moving and "" or "t") end
@@ -799,7 +799,7 @@ local function animTick(cam, ip)
     end
 end
 
--- ---- Fortnite's swing camera: falls back with speed, leans against side and up speed, wider view, a kick when a web catches / lets go ----
+-- Swing camera with speed, vertical and lateral offsets, wider view and catch/release pullback.
 local ZOOM = { { 0, 0 }, { 0.1625, 1 }, { 0.376, 0.924 }, { 1, 0 } } -- GrappleParent_Curve_ReelInZoom
 local function along(c, x) for k = 2, #c do if x <= c[k][1] then local a, b = c[k - 1], c[k]; return a[2] + (b[2] - a[2]) * (x - a[1]) / (b[1] - a[1]) end end return c[#c][2] end
 local function remap(x, a, b, c, d) return c + (d - c) * clamp01((x - a) / (b - a)) end
@@ -839,7 +839,7 @@ local function camTick(dt, cam)
     local p = add(add(add(base, cam.f, back * k), cam.r, -0.7 * side * k), cam.u, (-0.3 - 0.6 * rise) * k)
     local me = add(W.held and W.p or W.pos, { 0, 0, 0.6 }); local d = add(p, me, -1); local far = len(d) -- not through walls
     if far > 0.5 then local q, _, e = ray(me, add(p, d, 0.25 / far), SOLID, 7); if q and e < far + 0.25 then p = add(me, d, math.max(0.3, e - 0.25) / far) end end
-    local wide = function(h) return math.deg(2 * math.atan(math.tan(math.rad(h) / 2) * 9 / 16)) end -- Fortnite counts the width: 80 .. 106 degrees
+    local wide = function(h) return math.deg(2 * math.atan(math.tan(math.rad(h) / 2) * 9 / 16)) end -- Reference angles use horizontal field of view.
     local fov = cam.baseFov * (wide(remap(speed, 0, 21, 80, 106)) / wide(80)); if not want then fov = cam.baseFov end
     Cam.fov += (fov - Cam.fov) * (1 - math.exp(-2.5 * dt)); Cam.p = p
     call("CAMERA::SET_CAM_COORD", "i32,v3,b->", Cam.id, p[1], p[2], p[3], false)

@@ -39,7 +39,7 @@ int main() {
     WebMode w;
     w.reset(world,start);
     CHECK(w.verify_defaults());
-    // Reference keeps the archive's untouched F/TUNE tables. Replay with the
+    // Reference keeps the original Web Swing F/TUNE tables. Replay with the
     // settings bridge enabled on a second fresh VM, against the same world.
     struct Sample { Vec3 pos,vel; float radius,fov; bool attached; };
     for (int path=0;path<4;++path) {
