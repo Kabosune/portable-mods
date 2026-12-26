@@ -29,7 +29,7 @@ int g_fail = 0;
         std::printf("\n");                                        \
     } while (0)
 
-struct Seen { int boosts = 0, jumps = 0, skids = 0, hook_outs = 0, edges = 0; float up = -99.0f; };
+struct Seen { int boosts = 0, jumps = 0, skids = 0, hook_outs = 0, edges = 0, tows = 0, tow_outs = 0; float up = -99.0f; };
 
 void frames(SandboxApp& app, const InputFrame& in, int n, Seen* seen = nullptr, float dt = 1.0f / 60.0f) {
     for (int i = 0; i < n; ++i) {
@@ -41,6 +41,8 @@ void frames(SandboxApp& app, const InputFrame& in, int n, Seen* seen = nullptr, 
         seen->skids += (e & GM_EVENT_SKID) != 0;
         seen->hook_outs += (e & GM_EVENT_HOOK_OUT) != 0;
         seen->edges += (e & GM_EVENT_EDGE) != 0;
+        seen->tows += (e & GM_EVENT_TOW) != 0;
+        seen->tow_outs += (e & GM_EVENT_TOW_OUT) != 0;
         seen->up = std::max(seen->up, app.gear.state.vel[2]);
     }
 }
@@ -167,6 +169,7 @@ void test_touch(SandboxApp& app) {
 
 void test_rush(SandboxApp& app) {
     app.toggle_gear_mode();
+    app.gear.moves.tow_on = 0; // An empty street: running into a vehicle costs speed
     for (const float fps : {30.0f, 60.0f, 144.0f}) for (const bool hold : {false, true}) {
         place(app, kAvenue, 30.0f, -5.0f);
         Seen seen;
@@ -210,6 +213,7 @@ void test_rush(SandboxApp& app) {
         frames(app, in, 15, &seen);
         CHECK(app.gear.state.phase == MG_CABLE && app.gear.feet.z > 0.2f, "and lifts off");
     }
+    app.gear.moves.tow_on = 1;
     app.toggle_gear_mode();
 }
 
@@ -299,6 +303,124 @@ void test_tricks(SandboxApp& app) {
     frames(app, {}, 2);
     CHECK(!app.gear.anim.tricks, "Classic keeps its flips");
     app.toggle_gear_mode();
+}
+
+// Behind a vehicle on the avenue, for every kind of button: hook it, be towed, and jump off
+void test_tow(SandboxApp& app) {
+    enum Way { Mouse, Pad, Both, Touch };
+    const char* names[] = {"right mouse", "RT", "Y, both hooks", "touch"};
+    const auto behind = [&](float back) { // The player on the street, `back` m behind one that drives north in the south of the avenue
+        frames(app, {}, 2);
+        int best = -1;
+        for (size_t i = 0; i < app.gear.traffic.list.size(); ++i) {
+            const gm_vehicle_t& v = app.gear.traffic.list[i];
+            if (std::fabs(v.pos[0] - 4.0f) < 0.1f && v.yaw == 0.0f && (best < 0 || v.pos[1] < app.gear.traffic.list[static_cast<size_t>(best)].pos[1])) best = static_cast<int>(i);
+        }
+        if (best < 0) return 0;
+        const gm_vehicle_t v = app.gear.traffic.list[static_cast<size_t>(best)];
+        place(app, Vec3{v.pos[0], v.pos[1] - back, 0.05f}, 0.0f, 0.0f);
+        return v.id;
+    };
+    for (const Way way : {Mouse, Pad, Both, Touch}) for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        app.touch_controls_enabled = way == Touch;
+        if (way == Touch) app.touch.set_viewport(844, 390);
+        app.toggle_gear_mode();
+        frames(app, {}, 12);
+        const int id = behind(18.0f);
+        InputFrame none{}, in{};
+        if (way == Mouse) in.ads_held = true;
+        if (way == Pad) in.right_trigger = 1.0f;
+        if (way == Both) in.gp_north = true;
+        Seen seen;
+        float x = 0, y = 0;
+        const int tap = std::max(2, static_cast<int>(0.06f * fps));
+        frames(app, none, 2, &seen, 1.0f / fps);
+        CHECK(id && app.gear.traffic.list.size() == 40 && app.gear.rush.aim_vehicle == id, "%s, %.0f fps: vehicle %d is in the crosshair", names[way], fps, id);
+        if (way == Touch) {
+            app.touch.slot_screen_center(TouchControlSlot::HookRight, x, y);
+            app.touch.on_finger_down(1, x, y);
+            frames(app, in, tap, &seen, 1.0f / fps);
+            app.touch.on_finger_up(1);
+        }
+        frames(app, in, static_cast<int>(3.0f * fps), &seen, 1.0f / fps);
+        const float towed = flat(app);
+        CHECK(seen.tows == 1 && app.gear.rush.towed_by == id && std::fabs(towed - 20.0f) < 1.0f && app.gear.on_floor && app.gear.anim.mode == GA_SLIDE, "it tows the player in a skid (%.1f m/s)", towed);
+        if (way == Touch) {
+            app.touch.slot_screen_center(TouchControlSlot::GearJump, x, y);
+            app.touch.on_finger_down(2, x, y);
+        } else {
+            in.jump_pressed = in.jump_held = true;
+        }
+        frames(app, in, 1, &seen, 1.0f / fps);
+        in.jump_pressed = in.jump_held = false;
+        frames(app, in, tap, &seen, 1.0f / fps);
+        app.touch.on_finger_up(2);
+        CHECK(seen.tow_outs == 1 && seen.jumps == 1 && !app.gear.rush.towed_by && app.gear.state.vel[2] > 2.0f && flat(app) > 19.0f, "and a jump leaves with the speed (%.1f m/s, up %.1f)", flat(app), app.gear.state.vel[2]);
+        app.toggle_gear_mode();
+    }
+    app.touch_controls_enabled = false;
+
+    app.toggle_gear_mode();
+    behind(18.0f);
+    InputFrame in{};
+    in.fire_held = true;
+    frames(app, in, 150);
+    CHECK(app.gear.rush.towed_by != 0, "towed again");
+    { // Out of it with the other hook: aim at a tower beside the avenue
+        Seen seen;
+        in.ads_held = true;
+        app.cam_yaw_rad = -0.5f;
+        app.cam_pitch_rad = 0.35f;
+        frames(app, in, 30, &seen);
+        CHECK(seen.tow_outs == 1 && !app.gear.rush.towed_by && app.gear.state.hook[1].phase == MG_HOOK_ATTACHED && app.gear.state.speed > 17.0f, "the other hook takes the speed up and away (%.1f m/s)", app.gear.state.speed);
+    }
+    behind(18.0f);
+    frames(app, {}, 3);
+    in = {};
+    in.fire_held = true;
+    frames(app, in, 150);
+    CHECK(app.gear.rush.towed_by != 0, "towed once more");
+    const float before = flat(app);
+    app.gear.moves.tow_on = 0; // All vehicles are gone at once
+    frames(app, in, 2);
+    CHECK(!app.gear.rush.towed_by && app.gear.traffic.list.empty() && app.gear.state.hook[0].phase == MG_HOOK_READY && std::fabs(flat(app) - before) < 1.0f, "when the vehicle is gone the hook lets go and the speed stays (%.1f -> %.1f)", before, flat(app));
+    app.gear.moves.tow_on = 1;
+
+    // Stood in the way of the traffic for a while: shoved aside, never through a wall, the floor or out of the world
+    place(app, kGearTown + Vec3{4.0f, 0.0f, 0.05f}, 0.0f, 0.0f);
+    bool fine = true;
+    float shoved = 0.0f;
+    for (int i = 0; i < 900; ++i) {
+        frames(app, {}, 1);
+        shoved = std::max(shoved, flat(app));
+        fine = fine && std::isfinite(app.gear.feet.x) && app.gear.feet.z > -0.2f && std::fabs(app.gear.feet.x) < 16.5f;
+    }
+    CHECK(fine && shoved > 5.0f, "a vehicle shoves the player aside (%.1f m/s)", shoved);
+    { // From above, onto a roof
+        frames(app, {}, 1);
+        const gm_vehicle_t v = app.gear.traffic.list[0];
+        place(app, Vec3{v.pos[0] + v.vel[0] * 0.3f, v.pos[1] + v.vel[1] * 0.3f, 2.0f * v.half[2] + 1.0f}, 0.0f, 0.0f);
+        float up = 0.0f;
+        for (int i = 0; i < 40; ++i) {
+            frames(app, {}, 1);
+            up = std::max(up, app.gear.state.vel[2]);
+        }
+        CHECK(up > 3.0f && app.gear.feet.z > -0.1f, "landing on one is a hop (%.1f m/s up)", up);
+    }
+    app.toggle_gear_mode();
+    app.train_gear(true);
+    frames(app, {}, 2);
+    CHECK(app.gear.traffic.list.empty(), "no traffic with the training dummies");
+    app.open_gear(true);
+    frames(app, {}, 2);
+    CHECK(app.gear.traffic.list.empty(), "nor on the course");
+    app.open_gear(false, true);
+    if (!app.gear.active) app.toggle_gear_mode(true);
+    frames(app, {}, 2);
+    CHECK(app.gear.classic && !app.gear.traffic.on, "nor in Classic");
+    app.toggle_gear_mode();
+    app.open_gear(false);
+    if (app.gear.active) app.toggle_gear_mode();
 }
 
 void test_camera(SandboxApp& app) {
@@ -432,6 +554,7 @@ int main() {
     test_rush(app);
     test_edge(app);
     test_tricks(app);
+    test_tow(app);
     test_camera(app);
     test_settings(app);
     test_flying(app);

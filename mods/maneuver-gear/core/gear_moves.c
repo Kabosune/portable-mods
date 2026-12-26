@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 /*
- * gear_moves.c - Tap boost, rush, edge launch and cinematic camera on top of maneuver_gear.c.
+ * gear_moves.c - Tap boost, rush, edge launch, tow and cinematic camera on top of maneuver_gear.c.
  *
  * Ported from Web Swing (MIT, Copyright (c) 2026 Web Swing contributors): the tap boost, the skid and
- * the jump out of it, the launch over an edge, and the swing camera with its zoom curve. What had to change for two hooks at the
+ * the jump out of it, the launch over an edge, the tow behind a vehicle, and the swing camera with its zoom curve. What had to change for two hooks at the
  * gear's speeds, and why: ../README.md
  */
 
@@ -30,6 +30,16 @@
 #define GM_EDGE_CLEAR  4     /* So many free ones in a row are room for the body */
 #define GM_EDGE_DEEP   8.0f  /* m of free way wanted behind the edge */
 #define GM_EDGE_LONG   2.5f  /* s until it is given up */
+
+#define GM_TOW_NEAR     40.0f /* m: vehicles count this far when you look level. Looking down, as far as the cable reaches */
+#define GM_TOW_AIM      0.055f /* rad beside a vehicle that still aim at it */
+#define GM_TOW_STEER    12.0f /* m/s2 to the sides */
+#define GM_TOW_FRICTION 0.2f  /* 1/s */
+#define GM_TOW_REEL     20.0f /* m/s the cable shortens at most */
+#define GM_TOW_PULL     70.0f /* m/s2 it can pull */
+#define GM_TOW_JUMP     25.0f /* m: a vehicle that moves this far at once was put somewhere else */
+#define GM_TOW_BLOCKED  0.35f /* s a building may be in between */
+#define GM_TOW_CRASH    14.0f /* m/s into a wall that end it */
 
 #define GM_REF_SPEED 21.0f  /* m/s: the top speed the camera numbers were made for */
 #define GM_CATCH_FAR  1.8f
@@ -62,6 +72,8 @@ static const gm_setting_t k_settings[] = {
     GM_F(edge_height, "Edge height", "m", GM_GROUP_RELEASE, 2.0f, 25.0f, "How far above you the top edge may be."),
     GM_F(edge_speed, "Edge speed", "m/s", GM_GROUP_RELEASE, 5.0f, 40.0f, "Speed over the edge. If you came in faster, you keep that."),
     GM_T(trick_on, "Release tricks", GM_GROUP_RELEASE, "Letting go shows a trick that depends on where in the arc you were. It never changes the flight. Off: a flip now and then. Needs Animation: Full."),
+    GM_T(tow_on, "Hook vehicles", GM_GROUP_TOW, "Hooks catch moving vehicles and they tow you in a skid. Steer to swing out to the side; jump or hook a building to leave with the speed. Off: no traffic in the town."),
+    GM_F(tow_length, "Tow length", "m", GM_GROUP_TOW, 5.0f, 20.0f, "How far behind the vehicle you slide."),
     GM_T(camera_on, "Cinematic camera", GM_GROUP_CAMERA, "Falls back with speed, leans into turns, climbs and dives, and widens the view. Off: a plain camera behind you."),
     GM_F(camera_move, "Camera movement", "", GM_GROUP_CAMERA, 0.0f, 1.5f, "How far the camera falls back, leans and rises."),
     GM_F(camera_wide, "Speed view", "", GM_GROUP_CAMERA, 0.0f, 1.5f, "How much the view widens with speed."),
@@ -91,6 +103,7 @@ void gm_params_defaults(gm_params_t* out) {
         1, 0.3f, 13.0f, 1.5f,
         1, 0.15f, 0.20f, 7.0f, 2.0f, 1,
         1, 12.0f, 18.0f, 1,
+        1, 7.5f,
         1, 1.0f, 1.0f, 1.0f,
     };
     if (out) *out = k;
@@ -141,7 +154,7 @@ static void gm_hold_taps(const gm_params_t* p, const mg_params_t* gp, const mg_s
     int i;
     for (i = 0; i < 2; ++i) {
         const mg_hook_t* h = &g->hook[i];
-        if (in->hook_held[i] || in->both_held || h->phase == MG_HOOK_READY) {
+        if (in->hook_held[i] || in->both_held || h->phase == MG_HOOK_READY || s->vehicle[i]) {
             s->tapped[i] = 0;
         } else if (h->phase == MG_HOOK_FLYING) {
             s->tapped[i] = p->tap_on && !in->auto_hooks && gp->hook_mode == MG_HOOKS_HOLD && h->wants && s->tap_wait <= 0.0f && s->hook_age[i] <= p->tap_time;
@@ -151,7 +164,7 @@ static void gm_hold_taps(const gm_params_t* p, const mg_params_t* gp, const mg_s
 }
 
 static int gm_tapped(const gm_params_t* p, const mg_params_t* gp, const gm_state_t* s, int i) {
-    return p->tap_on && (s->tapped[i] || s->hook_age[i] <= p->tap_time * (gp->hook_mode == MG_HOOKS_HOLD ? 1.0f : GM_DOUBLE));
+    return p->tap_on && !s->vehicle[i] && (s->tapped[i] || s->hook_age[i] <= p->tap_time * (gp->hook_mode == MG_HOOKS_HOLD ? 1.0f : GM_DOUBLE));
 }
 
 static void gm_tap_boost(const gm_params_t* p, const mg_params_t* gp, const mg_input_t* in, mg_state_t* g, gm_state_t* s, float h_sec) {
@@ -296,8 +309,184 @@ static void gm_edge_flight(const mg_params_t* gp, const mg_input_t* in, mg_state
     g->vel[1] = s->edge_dir[1] * ahead + s->edge_side[1];
 }
 
+/* ---- Tow ---- */
+
+static const gm_vehicle_t* gm_vehicle(const gm_traffic_t* t, int id) {
+    int i;
+    for (i = 0; t && id && i < t->count; ++i) if (t->vehicle[i].id == id) return &t->vehicle[i];
+    return NULL;
+}
+
+/* A place on it, `later` seconds after the start of this frame. Local: right, forward, up from the middle of its floor */
+static void gm_on_vehicle(const gm_vehicle_t* v, const float local[3], float later, float out[3]) {
+    const float c = cosf(v->yaw), s = sinf(v->yaw);
+    out[0] = v->pos[0] + v->vel[0] * later + c * local[0] - s * local[1];
+    out[1] = v->pos[1] + v->vel[1] * later + s * local[0] + c * local[1];
+    out[2] = v->pos[2] + v->vel[2] * later + local[2];
+}
+
+/* The vehicle in the crosshair, if there is one. Its spot is on the side that faces the player */
+static void gm_aim_vehicle(const mg_params_t* gp, const mg_input_t* in, const gm_traffic_t* t, gm_state_t* s) {
+    const float cp = cosf(in->cam_pitch_rad), body[3] = {in->pos[0], in->pos[1], in->pos[2] + MG_BODY_HEIGHT};
+    const float look[3] = {-sinf(in->cam_yaw_rad) * cp, cosf(in->cam_yaw_rad) * cp, sinf(in->cam_pitch_rad)};
+    /* Looking level down a street the hooks are for the buildings, so there only near ones count */
+    const float reach = gm_remap(-in->cam_pitch_rad, 0.10f, 0.35f, fminf(GM_TOW_NEAR, gp->cable_reach), gp->cable_reach);
+    float best = GM_TOW_AIM;
+    int i;
+    s->aim_vehicle = 0;
+    if (in->auto_hooks || !isfinite(look[0] + look[1] + look[2] + body[0] + body[1] + body[2])) return;
+    for (i = 0; t && i < t->count; ++i) {
+        const gm_vehicle_t* v = &t->vehicle[i];
+        const float c = cosf(v->yaw), sn = sinf(v->yaw);
+        float to[3], from[3], way[3], d, off, enter = 0.0f;
+        int k;
+        mg_ray_hit_t hit;
+        if (!v->id || v->id == s->vehicle[0] || v->id == s->vehicle[1]) continue; /* That one holds already: the other hook is the way out */
+        for (k = 0; k < 3; ++k) to[k] = v->pos[k] + (k == 2 ? v->half[2] : 0.0f) - body[k];
+        d = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+        if (!(d > 2.0f) || d > reach) continue;
+        off = acosf(gm_clamp((to[0] * look[0] + to[1] * look[1] + to[2] * look[2]) / d, -1.0f, 1.0f)) - atanf(hypotf(v->half[0], v->half[1]) / d);
+        if (off >= best) continue;
+        if (gm_ray(in, body, to[0] / d, to[1] / d, to[2] / d, d, &hit) && hit.distance_m < d - v->half[1] - 1.0f) continue;
+        /* Where the line to its middle enters the box */
+        from[0] = -(to[0] * c + to[1] * sn);
+        from[1] = -(-to[0] * sn + to[1] * c);
+        from[2] = -to[2];
+        for (k = 0; k < 3; ++k) {
+            way[k] = -from[k];
+            if (fabsf(way[k]) > 1e-4f) enter = fmaxf(enter, (fabsf(from[k]) - v->half[k]) / fabsf(way[k]));
+        }
+        enter = gm_clamp(enter, 0.0f, 1.0f);
+        for (k = 0; k < 3; ++k) s->aim_local[k] = from[k] + way[k] * enter + (k == 2 ? v->half[2] : 0.0f);
+        s->aim_vehicle = v->id;
+        best = off;
+    }
+}
+
+static void gm_fire_at_vehicle(mg_state_t* g, gm_state_t* s, int i) {
+    mg_hook_t* h = &g->hook[i];
+    if (h->phase == MG_HOOK_READY) { /* The gear found nothing to hook there */
+        h->events = (h->events & ~(uint32_t)MG_HOOK_MISSED) | MG_HOOK_FIRED;
+        h->ahead = h->passed = h->pulled = h->aim_valid = h->aim_shared = h->solo_valid = 0;
+        h->blocked = h->rate = h->tension = h->load = h->slips = h->around = 0.0f;
+    }
+    h->events &= ~(uint32_t)MG_HOOK_CAUGHT;
+    h->phase = MG_HOOK_FLYING;
+    h->time = 0.0f;
+    h->missed = 0;
+    memcpy(h->tip, g->pos, sizeof(h->tip));
+    h->tip[2] += MG_BODY_HEIGHT;
+    memcpy(h->anchor, s->aim_spot, sizeof(h->anchor));
+    memcpy(s->local[i], s->aim_local, sizeof(s->local[i]));
+    s->vehicle[i] = s->aim_vehicle;
+    s->blocked = 0.0f;
+}
+
+/* Like a cable that ends by itself: the button has to be pressed anew */
+static uint32_t gm_drop(mg_state_t* g, gm_state_t* s, int i, mg_release_t why) {
+    mg_hook_t* h = &g->hook[i];
+    const int was = h->phase != MG_HOOK_READY;
+    h->phase = MG_HOOK_READY;
+    h->release = why;
+    h->time = h->wait = h->search = h->rate = h->load = h->around = h->slips = h->tension = 0.0f;
+    h->taut = h->reeling = h->through = h->aim_valid = h->solo_valid = h->wants = h->latched = 0;
+    g->both_on = 0;
+    s->vehicle[i] = 0;
+    return was ? MG_HOOK_RELEASED : 0u;
+}
+
+/* The hooks go along with their vehicles. One that is gone, or suddenly somewhere else, lets go */
+static void gm_ride(const gm_traffic_t* t, mg_state_t* g, gm_state_t* s, float later, float h_sec, uint32_t lost[2]) {
+    int i;
+    for (i = 0; i < 2; ++i) {
+        mg_hook_t* h = &g->hook[i];
+        const gm_vehicle_t* v;
+        float spot[3], moved;
+        if (!s->vehicle[i]) continue;
+        v = gm_vehicle(t, s->vehicle[i]);
+        if (v) gm_on_vehicle(v, s->local[i], later, spot);
+        moved = v ? sqrtf((spot[0] - h->anchor[0]) * (spot[0] - h->anchor[0]) + (spot[1] - h->anchor[1]) * (spot[1] - h->anchor[1]) + (spot[2] - h->anchor[2]) * (spot[2] - h->anchor[2])) : 0.0f;
+        if (!v || !(moved < GM_TOW_JUMP + gm_flat(v->vel) * h_sec)) {
+            lost[i] |= gm_drop(g, s, i, MG_RELEASE_GONE);
+            continue;
+        }
+        memcpy(h->anchor, spot, sizeof(spot));
+        if (h->phase == MG_HOOK_ATTACHED) memcpy(h->tip, spot, sizeof(spot));
+        h->normal[0] = -sinf(v->yaw) * (s->local[i][1] < 0.0f ? -1.0f : 1.0f);
+        h->normal[1] = cosf(v->yaw) * (s->local[i][1] < 0.0f ? -1.0f : 1.0f);
+        h->normal[2] = 0.0f;
+        h->check = 1.0f; /* The gear would look for a wall there */
+    }
+}
+
+/* Which hook tows: one in a vehicle that is about level or below. One above only lifts, like any other hook. -1 = none */
+static int gm_towing(const mg_state_t* g, const gm_state_t* s, float to[3], float* dist) {
+    int i, k;
+    for (i = 0; i < 2; ++i) {
+        const mg_hook_t* h = &g->hook[i];
+        if (!s->vehicle[i] || h->phase != MG_HOOK_ATTACHED) continue;
+        for (k = 0; k < 3; ++k) to[k] = h->anchor[k] - g->pos[k] - (k == 2 ? MG_BODY_HEIGHT : 0.0f);
+        *dist = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+        if (to[2] < 5.0f || to[2] < 0.35f * *dist) return i;
+    }
+    return -1;
+}
+
+/* Dragged behind it over the ground: the cable pulls and shortens, the stick swings you out to the sides. Changes vel only */
+static void gm_tow(const gm_params_t* p, const mg_input_t* in, const float va[3], const float to[3], float dist, gm_state_t* s, float vel[3], float h_sec) {
+    const float L = fmaxf(dist, 0.01f), d[3] = {to[0] / L, to[1] / L, to[2] / L}, size = hypotf(d[0], d[1]), fast = gm_flat(va);
+    const float hd[2] = {size > 0.05f ? d[0] / size : 0.0f, size > 0.05f ? d[1] / size : 1.0f}, side[2] = {hd[1], -hd[0]};
+    const float wish[2] = {-sinf(in->cam_yaw_rad) * in->wish_forward + cosf(in->cam_yaw_rad) * in->wish_right, cosf(in->cam_yaw_rad) * in->wish_forward + sinf(in->cam_yaw_rad) * in->wish_right};
+    const float push = gm_clamp(wish[0] * side[0] + wish[1] * side[1], -1.0f, 1.0f) * GM_TOW_STEER;
+    const float out = (vel[0] - va[0]) * side[0] + (vel[1] - va[1]) * side[1];
+    const float drag = expf(-GM_TOW_FRICTION * h_sec);
+    float across = push * h_sec + out * (expf(-(fabsf(push) > 1.0f ? 0.4f : 1.4f) * h_sec) - 1.0f), rate = 0.0f, close, most, now;
+    const int comes = fast > 3.0f && va[0] * hd[0] + va[1] * hd[1] < -0.3f * fast;
+    int k;
+    if (fast > 3.0f && fabsf(push) < 1.0f) across -= (va[0] * side[0] + va[1] * side[1]) / fast * 7.0f * h_sec; /* Trails back behind it */
+    vel[0] = (vel[0] + side[0] * across) * drag;
+    vel[1] = (vel[1] + side[1] * across) * drag;
+    close = (vel[0] - va[0]) * hd[0] + (vel[1] - va[1]) * hd[1];
+    if (comes) { /* It drives up from behind or ahead: the cable goes loose until it is past */
+        s->tow_length = fmaxf(p->tow_length, fminf(s->tow_length, L));
+    } else if (close > 0.0f && L < s->tow_length + 0.5f) { /* Loose cable, running up on it: heels in */
+        const float brake = fminf(close, (L - 4.5f < 0.8f * close ? 30.0f : 12.0f) * h_sec);
+        vel[0] -= hd[0] * brake;
+        vel[1] -= hd[1] * brake;
+    }
+    if (s->tow_length > p->tow_length && !comes) rate = gm_clamp(0.8f * (s->tow_length - p->tow_length), 4.8f, GM_TOW_REEL) * gm_clamp((s->tow_length - p->tow_length) / 3.0f, 0.0f, 1.0f);
+    s->tow_length = s->tow_length > p->tow_length ? fmaxf(p->tow_length, s->tow_length - rate * h_sec) : fminf(p->tow_length, s->tow_length + 5.0f * h_sec); /* Caught from close by: falls back */
+    if (L > s->tow_length) { /* Keep up, and win back what it stretched */
+        const float need = va[0] * d[0] + va[1] * d[1] + va[2] * d[2] + rate + fminf((L - s->tow_length) * 2.5f, 8.0f) - (vel[0] * d[0] + vel[1] * d[1] + vel[2] * d[2]);
+        if (need > 0.0f) for (k = 0; k < 3; ++k) vel[k] += d[k] * fminf(need, GM_TOW_PULL * h_sec);
+    }
+    most = fmaxf(16.0f, fast + 6.0f + rate + gm_clamp(L - s->tow_length, 0.0f, 10.0f));
+    now = gm_flat(vel);
+    if (now > most) { /* Came in faster than it drives: that runs out */
+        const float keep = (most + (now - most) * expf(-3.0f * h_sec)) / now;
+        vel[0] *= keep;
+        vel[1] *= keep;
+    }
+}
+
+/* The gear holds you to a spot that stands still. In a vehicle overhead it moves: what the cable then pulls more */
+static void gm_hang(const gm_traffic_t* t, mg_state_t* g, const gm_state_t* s, float h_sec) {
+    int i, k;
+    for (i = 0; i < 2; ++i) {
+        const mg_hook_t* h = &g->hook[i];
+        const gm_vehicle_t* v = h->phase == MG_HOOK_ATTACHED ? gm_vehicle(t, s->vehicle[i]) : NULL;
+        float n[3], d = 0.0f, out = 0.0f;
+        if (!v) continue;
+        for (k = 0; k < 3; ++k) n[k] = g->pos[k] + (k == 2 ? MG_BODY_HEIGHT : 0.0f) - h->anchor[k];
+        d = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (d < 0.5f || d < h->length - 0.1f) continue;
+        for (k = 0; k < 3; ++k) out += (g->vel[k] - v->vel[k]) * n[k] / d;
+        for (k = 0; k < 3 && out > 0.0f; ++k) g->vel[k] -= n[k] / d * fminf(out, 2.0f * GM_TOW_PULL * h_sec);
+    }
+}
+
 void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg_input_t* input, int jump_held,
-             gm_state_t* state, const mg_state_t* gear_in, mg_state_t* gear_out) {
+             const gm_traffic_t* traffic, gm_state_t* state, const mg_state_t* gear_in, mg_state_t* gear_out) {
     gm_params_t p;
     mg_params_t gp;
     mg_state_t g;
@@ -307,7 +496,7 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
     int i, k, steps;
     if (state) state->events = 0;
     if (!gear_out) return;
-    if (!params || !gear_params || !input || !state || !isfinite(input->dt_sec) || input->dt_sec <= 0.0f || input->safety_abort || (!params->tap_on && !params->rush_on && !params->edge_on)) {
+    if (!params || !gear_params || !input || !state || !isfinite(input->dt_sec) || input->dt_sec <= 0.0f || input->safety_abort || (!params->tap_on && !params->rush_on && !params->edge_on && !params->tow_on)) {
         mg_step(gear_params, input, gear_in, gear_out);
         if (state && input && input->safety_abort) gm_state_init(state);
         return;
@@ -320,6 +509,7 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
     if (gear_in) g = *gear_in;
     else mg_state_init(&g);
     fast = GM_FAST * gp.run_speed;
+    if (!p.tow_on) traffic = NULL;
 
     /* The gear's own steps, one at a time, so that nothing depends on the frame rate */
     dt = fminf(input->dt_sec, 0.1f);
@@ -329,8 +519,10 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
     for (k = 0; k < steps; ++k) {
         mg_input_t in = *input;
         mg_params_t now = gp;
-        int hooked, attached, stands, brakes, skids, let_go = 0;
-        float had;
+        int hooked, attached, stands, brakes, skids, let_go = 0, tow, held;
+        uint32_t lost[2] = {0, 0};
+        float had, to[3] = {0.0f, 0.0f, 0.0f}, dist = 0.0f, after = h_sec * (float)(k + 1);
+        const gm_vehicle_t* by;
         in.dt_sec = h_sec;
         if (k > 0) {
             memcpy(in.pos, g.pos, sizeof(in.pos));
@@ -338,6 +530,35 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
             in.hook_pressed[0] = in.hook_pressed[1] = in.both_pressed = in.gas_pressed = in.jump_pressed = 0;
             in.wall_speed = 0.0f;
             if (in.on_ground >= 0) in.on_ground = g.on_ground;
+        }
+        if (isfinite(in.pos[0] + in.pos[1] + in.pos[2])) memcpy(g.pos, in.pos, sizeof(g.pos));
+        if (k == 0) gm_aim_vehicle(&gp, &in, traffic, &s);
+        by = gm_vehicle(traffic, s.aim_vehicle);
+        if (by) gm_on_vehicle(by, s.aim_local, after, s.aim_spot);
+        gm_ride(traffic, &g, &s, after, h_sec, lost);
+        tow = gm_towing(&g, &s, to, &dist);
+        by = tow >= 0 ? gm_vehicle(traffic, s.vehicle[tow]) : NULL;
+        if (by) {
+            mg_ray_hit_t hit;
+            if (s.towed_by != by->id) {
+                s.events |= GM_EVENT_TOW;
+                s.tow_length = dist;
+            }
+            s.towed_by = by->id;
+            s.blocked = dist > 1.5f && gm_ray(&in, (const float[3]){in.pos[0], in.pos[1], in.pos[2] + MG_BODY_HEIGHT}, to[0] / dist, to[1] / dist, to[2] / dist, dist, &hit) && hit.distance_m < dist - 1.0f ? s.blocked + h_sec : 0.0f;
+            if (s.blocked > GM_TOW_BLOCKED || dist > 1.2f * gp.cable_reach) {
+                const mg_release_t why = s.blocked > GM_TOW_BLOCKED ? MG_RELEASE_BLOCKED : MG_RELEASE_GONE;
+                for (i = 0; i < 2; ++i) if (s.vehicle[i]) lost[i] |= gm_drop(&g, &s, i, why);
+                by = NULL;
+            } else if (in.jump_pressed && (g.on_ground || in.on_ground > 0 || g.ground_gap < 1.5f)) { /* Off it. The jump itself is the usual one */
+                for (i = 0; i < 2; ++i) if (s.vehicle[i]) lost[i] |= gm_drop(&g, &s, i, MG_RELEASE_PASSED);
+                s.events |= GM_EVENT_TOW_OUT;
+                by = NULL;
+            }
+        }
+        if (!by) {
+            if (s.towed_by) s.skid_time = 0.0f; /* However it ended: a moment to jump with the whole speed */
+            s.towed_by = 0;
         }
         had = isfinite(in.vel[0]) && isfinite(in.vel[1]) ? gm_flat(in.vel) : gm_flat(g.vel);
         hooked   = g.hook[0].phase != MG_HOOK_READY || g.hook[1].phase != MG_HOOK_READY;
@@ -365,9 +586,52 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
             if (s.carry > 0.0f && !stands && !hooked) now.air_resistance = 0.0f; /* A chain of jumps does not wear out in the air */
         }
 
-        for (i = 0; i < 2; ++i) if (g.hook[i].phase == MG_HOOK_ATTACHED) let_go |= 1 << i;
+        held = 0;
+        for (i = 0; i < 2; ++i) if (g.hook[i].phase == MG_HOOK_ATTACHED) held |= 1 << i;
+        let_go = held;
+
+        if (by) { /* The tow decides the speed; the gear moves the body by it, stops it at walls and lets it fall */
+            float speed;
+            gm_tow(&p, &in, by->vel, to, dist, &s, in.vel, h_sec);
+            speed = gm_flat(in.vel);
+            now.run_speed = 3.0f; /* The least there is: the gear slides, and does not brake */
+            now.slide_friction = 0.0f;
+            now.auto_reel = 0;
+            in.wish_forward = speed > 0.01f ? (-sinf(in.cam_yaw_rad) * in.vel[0] + cosf(in.cam_yaw_rad) * in.vel[1]) / fmaxf(speed, 3.0f) : 0.0f;
+            in.wish_right = speed > 0.01f ? (cosf(in.cam_yaw_rad) * in.vel[0] + sinf(in.cam_yaw_rad) * in.vel[1]) / fmaxf(speed, 3.0f) : 0.0f;
+            in.reel_held = in.gas_held = in.gas_pressed = in.crouch_held = in.auto_release = in.jump_pressed = 0;
+            for (i = 0; i < 2; ++i) if (s.vehicle[i]) g.hook[i].length = fmaxf(g.hook[i].length, dist + 3.0f);
+        }
 
         mg_step(&now, &in, &g, &g);
+
+        for (i = 0; i < 2; ++i) { /* Vehicles: fire at them, hold on to them, leave them */
+            mg_hook_t* h = &g.hook[i];
+            h->events |= lost[i];
+            if (s.vehicle[i] && h->phase == MG_HOOK_READY) let_go &= ~(1 << i);
+            if (s.aim_vehicle && !s.vehicle[i] && ((h->events & MG_HOOK_FIRED) || (h->phase == MG_HOOK_READY && h->wants && h->missed))) gm_fire_at_vehicle(&g, &s, i);
+        }
+        if (by) {
+            const mg_hook_t* other = &g.hook[!tow];
+            if (g.on_ground) {
+                g.phase = MG_SLIDE;
+                if (gm_flat(g.vel) > gm_flat(in.vel) - 0.4f) memcpy(g.vel, in.vel, 2 * sizeof(float)); /* Small losses are the gear's. A wall takes more */
+            }
+            g.hook[tow].length = dist; /* For whoever draws it */
+            g.hook[tow].taut = dist > s.tow_length - 0.3f;
+            g.hook[tow].tension = g.hook[tow].taut ? 0.4f * gp.reel_power : 0.0f;
+            if ((other->events & MG_HOOK_CAUGHT) && s.vehicle[!tow] != by->id) { /* Out of it by the other hook, or over to another vehicle */
+                g.hook[tow].events |= gm_drop(&g, &s, tow, MG_RELEASE_PASSED);
+                if (!s.vehicle[!tow]) {
+                    gm_lift_off(&g, GM_HOOK_HOP);
+                    s.events |= GM_EVENT_TOW_OUT;
+                }
+            } else if ((g.events & MG_EVENT_WALL_HIT) && g.wall_speed > GM_TOW_CRASH) {
+                for (i = 0; i < 2; ++i) if (s.vehicle[i]) g.hook[i].events |= gm_drop(&g, &s, i, MG_RELEASE_BLOCKED);
+            }
+        } else {
+            gm_hang(traffic, &g, &s, h_sec);
+        }
 
         for (i = 0; i < 2; ++i) { /* Hooks that held and were let go by the player, not just tapped */
             const mg_hook_t* h = &g.hook[i];
@@ -420,6 +684,7 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
         }
         gm_tap_boost(&p, &gp, &in, &g, &s, h_sec);
         gm_edge_flight(&gp, &in, &g, &s, h_sec);
+        for (i = 0; i < 2; ++i) if (g.hook[i].phase == MG_HOOK_READY) s.vehicle[i] = 0;
         if (p.edge_on && let_go && g.hook[0].phase != MG_HOOK_ATTACHED && g.hook[1].phase != MG_HOOK_ATTACHED) gm_edge_launch(&p, &gp, &in, &g, &s);
 
         events |= g.events;

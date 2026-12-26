@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 /*
  * gear_moves.h - What Maneuver Gear does on top of the flight in maneuver_gear.h: a tap boost, a
- * rush that carries speed along the floor from jump to jump, a launch over the edge of a wall, and
- * a cinematic camera.
+ * rush that carries speed along the floor from jump to jump, a launch over the edge of a wall,
+ * a tow behind vehicles, and a cinematic camera.
  *
  * Call gm_step instead of mg_step, with the same settings, input and state. The flight itself is
  * not changed: Maneuver Gear Classic is mg_step alone. Same frame (Z-up meters), same rules: no
  * allocation, no globals, no OS. C11.
  *
- * The tap boost, the skid with its jump, the edge launch and the camera come from Web Swing (MIT, Copyright (c) 2026
+ * The tap boost, the skid with its jump, the edge launch, the tow and the camera come from Web Swing (MIT, Copyright (c) 2026
  * Web Swing contributors). See ../LICENSE and the credits in ../README.md.
  */
 
@@ -44,6 +44,10 @@ typedef struct gm_params {
     float edge_speed;    /* m/s ahead over the edge at least. More if you came with more */
     int   trick_on;      /* Only for the body: gm_step does not look at it. Hand it to ga_state_t.tricks */
 
+    /* Vehicles */
+    int   tow_on;
+    float tow_length;    /* m of cable behind a vehicle, once it is reeled in */
+
     /* Camera */
     int   camera_on;
     float camera_move;   /* 0..1.5: how far it falls back, leans and rises */
@@ -51,7 +55,7 @@ typedef struct gm_params {
     float camera_kick;   /* 0..1.5: the pull back when a hook catches or lets go */
 } gm_params_t;
 
-typedef enum gm_group { GM_GROUP_TAP = 0, GM_GROUP_RUSH = 1, GM_GROUP_CAMERA = 2, GM_GROUP_RELEASE = 3, GM_GROUP_COUNT = 4 } gm_group_t;
+typedef enum gm_group { GM_GROUP_TAP = 0, GM_GROUP_RUSH = 1, GM_GROUP_CAMERA = 2, GM_GROUP_RELEASE = 3, GM_GROUP_TOW = 4, GM_GROUP_COUNT = 5 } gm_group_t;
 
 /* One menu row, like mg_setting_t. */
 typedef struct gm_setting {
@@ -78,8 +82,23 @@ typedef enum gm_event {
     GM_EVENT_SKID      = 1 << 1, /* A landing fast enough to skid */
     GM_EVENT_RUSH_JUMP = 1 << 2, /* A jump that carried that speed on; chain counts them */
     GM_EVENT_HOOK_OUT  = 1 << 3, /* A hook caught during a skid and lifted you off with your speed */
-    GM_EVENT_EDGE      = 1 << 4  /* Let go against a wall: on the way over its top */
+    GM_EVENT_EDGE      = 1 << 4, /* Let go against a wall: on the way over its top */
+    GM_EVENT_TOW       = 1 << 5, /* A hook caught a vehicle and tows you */
+    GM_EVENT_TOW_OUT   = 1 << 6  /* Off it with the speed, by a jump or by a hook somewhere else */
 } gm_event_t;
+
+/* Something that drives and can be hooked: a box. All of it is as it is at the start of the step; gm_step moves it on by vel. */
+typedef struct gm_vehicle {
+    int   id;            /* Not 0, and the same for as long as it exists */
+    float pos[3];        /* The middle of its floor */
+    float yaw;           /* 0 = its front faces +Y, like the camera */
+    float half[3];       /* m: half its width, length and height */
+    float vel[3];
+} gm_vehicle_t;
+
+/* The host's list, for this step only. One that is missing the next time is gone, and its hook lets go. Leave vehicles out of
+   the raycasts: a building between you and one ends the tow. */
+typedef struct gm_traffic { const gm_vehicle_t* vehicle; int count; } gm_traffic_t;
 
 /* Plain data without pointers. Lives beside mg_state_t. */
 typedef struct gm_state {
@@ -88,7 +107,13 @@ typedef struct gm_state {
     float    tap_wait;   /* s until the next boost */
     float    skid_time;  /* s since the fast landing, while on the ground */
 
+    int      towed_by;   /* id of the vehicle that tows you, 0 = none */
+    int      vehicle[2]; /* id of the vehicle each hook is in or on its way to, 0 = none */
+    int      aim_vehicle; /* id of the one a hook would catch right now, 0 = none, */
+    float    aim_spot[3]; /* and where */
+
     /* Internal */
+    float tow_length, blocked, local[2][3], aim_local[3];
     float jump_buffer, carry, hook_age[2];
     int   jump_mine, tapped[2];
     float edge_time;     /* Edge launch: s left to get over it, 0 = none */
@@ -98,12 +123,12 @@ typedef struct gm_state {
 void gm_state_init(gm_state_t* state);
 
 /*
- * Advance one frame: mg_step with the tap boost, the rush and the edge launch. Takes exactly what
- * mg_step takes, and with all of them turned off gives exactly what it gives.
- * jump_held: the jump button is down (rush_hold). gear_in and gear_out may alias.
+ * Advance one frame: mg_step with the tap boost, the rush, the edge launch and the tow. Takes
+ * exactly what mg_step takes, and with all of them turned off gives exactly what it gives.
+ * jump_held: the jump button is down (rush_hold). traffic: what drives around, or NULL. gear_in and gear_out may alias.
  */
 void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg_input_t* input, int jump_held,
-             gm_state_t* state, const mg_state_t* gear_in, mg_state_t* gear_out);
+             const gm_traffic_t* traffic, gm_state_t* state, const mg_state_t* gear_in, mg_state_t* gear_out);
 
 /* 0..1: how far the next tap boost has come. 1 = a tap gives one now */
 float gm_tap_ready(const gm_params_t* params, const mg_params_t* gear_params, const gm_state_t* state);

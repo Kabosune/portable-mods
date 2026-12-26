@@ -198,7 +198,7 @@ Fly on two hooks with [`mods/maneuver-gear`](../mods/maneuver-gear/README.md). P
 
 `LMB` or `Q` is the left hook, `RMB` or `E` the right one (`LT`, `RT`), and `F` or the middle mouse button (`Y`) fires both. `Space` (`RB`) reels in, and jumps when no hook is out. `Shift` (`LB`) is gas, `Ctrl` or `C` (`B`) lets cable out, dives and slides, `V` switches first person, `R` restarts.
 
-**Tap** a hook button instead of holding it and the hook throws you up; on touch, double tap. **Jump at each landing**, or hold jump, to keep your speed along the floor; without jumps you skid down to a run. The camera falls back, leans and widens with speed; **Cinematic camera** in the tab turns that off.
+**Tap** a hook button instead of holding it and the hook throws you up; on touch, double tap. **Jump at each landing**, or hold jump, to keep your speed along the floor; without jumps you skid down to a run. **Let go in front of a wall** to fly over its top. **Hook a car or van** in the town to be towed behind it, and jump to leave with the speed. The camera falls back, leans and widens with speed; **Cinematic camera** in the tab turns that off.
 
 The blue and orange marks show where each hook would land, always two different places; a white mark means there is only one, or with Nimble where a single hook goes. **Hook spread** sets how far apart they look. A cable holds until you let go; **Hooks let go by themselves** changes that. With the **Pulse** preset gas is one strong burst every three seconds: the strip under the gas bar fills up and lights when the next one is ready. With **Pendulum** only gas, reel and jumps make you faster: without them each swing gets a little lower. Presets, every setting, the animation style and the effects are in the **Maneuver Gear** tab and are saved.
 
@@ -216,7 +216,7 @@ The bands and coloured rings on a cable are fixed to it. They run into the gear 
 
 Let the last cable go at the best moment of a swing and two soft notes and a small flash tell you so. **Cue for a well-timed release** in the same tab turns it off.
 
-**Maneuver Gear Classic**, the original without those three, is [archived](../mods/maneuver-gear-classic/README.md) and starts only with `--mode gear-classic` or `?mode=gear-classic`. It has its own settings and best times; settings saved before the split are its own, and **Copy my Classic settings** in the tab brings them over.
+**Maneuver Gear Classic**, the original without these moves, is [archived](../mods/maneuver-gear-classic/README.md) and starts only with `--mode gear-classic` or `?mode=gear-classic`. It has its own settings and best times; settings saved before the split are its own, and **Copy my Classic settings** in the tab brings them over.
 
 `--gear-bot flow` flies by itself. Check both with `ctest -R gear` in the build directory.
 

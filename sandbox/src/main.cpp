@@ -1495,6 +1495,8 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 163: return gm_tap_ready(&st.app.gear.moves, &st.app.gear.params, &st.app.gear.rush);
     case 164: return st.app.gear.cine.back;
     case 165: return st.app.gear.cine.fov_scale;
+    case 166: return static_cast<float>(st.app.gear.rush.towed_by);
+    case 167: return static_cast<float>(st.app.gear.rush.aim_vehicle);
     default: return 0.0f;
     }
 }

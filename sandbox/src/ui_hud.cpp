@@ -1134,6 +1134,7 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
         if (moves.tap_on && !app.gear.auto_hooks) more = app.gear.params.hook_mode == MG_HOOKS_HOLD ? "Tap a hook: boost up" : "Tap a hook twice quickly: boost up";
         if (moves.rush_on) more += (more.empty() ? "" : gap) + (moves.rush_hold ? "Land fast and tap or hold jump: keep your speed" : "Land fast and jump again: keep your speed");
         if (moves.edge_on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Let go at a wall: over its top";
+        if (app.gear.traffic.on && !app.gear.auto_hooks) more += (more.empty() ? "" : gap) + "Hook a vehicle: towed, jump to leave";
         if (!more.empty()) {
             t.keys = more + gap + t.keys;
             t.pad  = more + gap + t.pad;
@@ -1231,6 +1232,7 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         if (!gear.classic && gear.top_speed_seen < 60.0f && gear.best_chain < 3) {
             if (gear.moves.tap_on && !gear.auto_hooks) add_help(gear.touch_easy ? "Double-tap a hook for a boost up." : "Tap a hook for a boost up.", plain);
             if (gear.moves.rush_on) add_help("Land fast and tap Jump: you keep your speed.", plain);
+            if (gear.traffic.on && !gear.auto_hooks) add_help("Hook a car to be towed. Tap Jump to leave.", plain);
         }
     } else if (app.hud_expanded) {
         const GearHelpText t = gear_help_text(app);
@@ -1256,10 +1258,10 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         const mg_hook_t& h = st.hook[k];
         const float mid = k ? 0.0f : sb::kPi, r = 17.0f * s;
         const ImU32 col = k ? IM_COL32(255, 158, 51, 255) : IM_COL32(64, 217, 255, 255);
-        const bool out = h.phase != MG_HOOK_READY;
+        const bool out = h.phase != MG_HOOK_READY, aims = h.aim_valid || (!gear.classic && gear.rush.aim_vehicle);
         dl->PathArcTo(ImVec2(cx, cy), r, mid - 0.75f, mid + 0.75f, 14);
-        dl->PathStroke(out || h.aim_valid ? col : IM_COL32(150, 156, 164, 110), 0, (h.phase == MG_HOOK_ATTACHED ? 5.0f : (out || h.aim_valid ? 2.2f : 1.4f)) * s);
-        if (!out && !h.aim_valid) { // A small cross: out of reach
+        dl->PathStroke(out || aims ? col : IM_COL32(150, 156, 164, 110), 0, (h.phase == MG_HOOK_ATTACHED ? 5.0f : (out || aims ? 2.2f : 1.4f)) * s);
+        if (!out && !aims) { // A small cross: out of reach
             const ImVec2 c(cx + (k ? r + 9.0f * s : -r - 9.0f * s), cy);
             const float d = 2.6f * s;
             dl->AddLine(ImVec2(c.x - d, c.y - d), ImVec2(c.x + d, c.y + d), IM_COL32(190, 196, 204, 150), 1.4f * s);
@@ -4741,7 +4743,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             std::snprintf(auto_label, sizeof(auto_label), "Automatic hooks (%s, D-pad Right)###gear_auto", key_short_label(gk.auto_hooks));
             ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, %s or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.", key_short_label(gk.both));
             if (!classic) {
-                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid. Let go in front of a wall to fly over its top.",
+                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid. Let go in front of a wall to fly over its top. Hook a vehicle to be towed behind it.",
                                    gear.touch_easy ? " (on a touch screen: tap it twice)" : "");
                 ImGui::SeparatorText("Tap boost##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_TAP);
@@ -4749,6 +4751,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 draw_gear_moves(gear.moves, GM_GROUP_RUSH);
                 ImGui::SeparatorText("Letting go##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_RELEASE);
+                ImGui::SeparatorText("Vehicles##moves");
+                draw_gear_moves(gear.moves, GM_GROUP_TOW);
                 ImGui::SeparatorText("Camera##moves");
                 draw_gear_moves(gear.moves, GM_GROUP_CAMERA);
                 if (ImGui::Button("Reset these moves##moves")) gm_params_defaults(&gear.moves);

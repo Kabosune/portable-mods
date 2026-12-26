@@ -288,6 +288,7 @@ add_library(sandbox_sim STATIC
   src/gear_mode.cpp
   src/gear_fx.cpp
   src/gear_dummies.cpp
+  src/gear_traffic.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
   src/touch_input_adapter.cpp

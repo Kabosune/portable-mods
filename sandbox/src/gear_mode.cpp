@@ -297,6 +297,8 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     }
 
     events = hook_events[0] = hook_events[1] = rush_events = 0;
+    traffic.origin = kGearTown;
+    traffic.on     = !classic && moves.tow_on && !course && !dummies.on; // The clocks of the course and the dummies run without it
     // Split long frames so the character sweep stays short; the core splits further on its own.
     const int   parts = std::max(1, static_cast<int>(std::ceil(dt * 120.0f - 0.01f)));
     const float h     = dt / static_cast<float>(parts);
@@ -344,7 +346,9 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
             in.wall_speed = 0.0f;
         }
         if (!classic) {
-            gm_step(&moves, &p, &in, use.jump_held, &rush, &state, &state);
+            traffic.place();
+            const gm_traffic_t vehicles = traffic.view();
+            gm_step(&moves, &p, &in, use.jump_held, &vehicles, &rush, &state, &state);
             rush_events |= rush.events;
             best_chain = std::max(best_chain, rush.chain);
         } else {
@@ -356,6 +360,10 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         // Jolt owns the real collision: move by the core's step, then keep what the capsule lost.
         Vec3 want           = to_vec(state.move_delta) / h;
         if (dummies.on) want = want + dummies.lead(feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}, state, h);
+        if (traffic.on) {
+            traffic.drive(h);
+            want = want + traffic.shove(feet, state.vel, h);
+        }
         const bool airborne = !state.on_ground;
         const CharacterMoveResult moved = phys.step_character(want, h, use.crouch_held && !airborne, airborne, airborne);
         feet     = moved.feet_pos;
@@ -410,6 +418,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     if (events & MG_EVENT_WALL_KICK) say("Wall kick");
     if (events & MG_EVENT_GAS_EMPTY) say("Out of gas");
     if (rush_events & GM_EVENT_EDGE) say("Over the edge");
+    if (rush_events & GM_EVENT_TOW) say("Towed: jump to leave with the speed");
 
     step_marks(dt);
     timed_age += dt;
@@ -520,6 +529,7 @@ void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
         }
     }
     fx.draw(state, hip, boxes, beams);
+    if (traffic.on) traffic.draw(feet, rush.aim_vehicle, boxes);
     dummies.draw(body, props, boxes, beams);
     if (timed_age < 0.22f) { // A small star at the gear that let go
         const float t = timed_age / 0.22f, in = 0.10f + 0.35f * t, out = in + 0.30f * (1.0f - t);
@@ -553,6 +563,11 @@ void GearMode::step_marks(float dt) {
     if (h[0].phase == MG_HOOK_READY && h[1].phase == MG_HOOK_READY && (h[0].solo_valid || h[1].solo_valid)) {
         want[2] = {to_vec(h[h[0].solo_valid ? 0 : 1].solo_point), true};
         want[3] = {to_vec(h[1].solo_point), h[0].solo_valid && h[1].solo_valid && length(to_vec(h[1].solo_point) - want[2].at) > 0.5f};
+    }
+    if (traffic.on && rush.aim_vehicle) { // A vehicle in the crosshair comes before any wall
+        const Vec3 spot{rush.aim_spot[0], rush.aim_spot[1], rush.aim_spot[2]};
+        want[2] = want[3] = {};
+        for (int k = 0; k < 2; ++k) if (h[k].phase == MG_HOOK_READY) want[k] = {spot + Vec3{k ? 0.4f : -0.4f, 0.0f, 0.0f}, true};
     }
     const float ease = params.hook_spread > 0.0f ? 1.0f - std::exp(-dt / 0.05f) : 1.0f;
     for (int k = 0; k < 4; ++k) {

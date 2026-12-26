@@ -2,6 +2,7 @@
 /* test_gear_moves.c - Tests for gear_moves.c, in the test world of flight.h. */
 #include "gear_moves.h"
 #include "flight.h"
+#include "practice_traffic.h"
 
 #include <stdio.h>
 
@@ -26,8 +27,10 @@ typedef struct rig {
     mg_state_t   s;
     mg_input_t   in;
     gm_camera_t  cam;
+    gm_vehicle_t car[PV_COUNT];
+    gm_traffic_t traffic;
     int          jump_held;
-    int          boosts, jumps, skids, hook_outs, edges, caught;
+    int          boosts, jumps, skids, hook_outs, edges, tows, tow_outs, caught;
     uint32_t     hook_events; /* Of the last tick */
 } rig_t;
 
@@ -52,6 +55,7 @@ static rig_t* rig(mg_preset_id_t preset, float x, float y, float z) {
     r.in.raycast = fl_ray;
     r.in.raycast_ctx = &r.w;
     r.in.on_ground = -1;
+    r.traffic.vehicle = r.car;
     add_box(&r, 0.0f, 0.0f, -5.0f, 3000.0f, 3000.0f, 5.0f);
     return &r;
 }
@@ -65,10 +69,12 @@ static void street(rig_t* r) {
 }
 
 static void tick(rig_t* r, float dt) {
+    int i, k;
     memcpy(r->in.pos, r->s.pos, sizeof(r->in.pos));
     memcpy(r->in.vel, r->s.vel, sizeof(r->in.vel));
     r->in.dt_sec = dt;
-    gm_step(&r->d, &r->p, &r->in, r->jump_held, &r->ds, &r->s, &r->s);
+    gm_step(&r->d, &r->p, &r->in, r->jump_held, &r->traffic, &r->ds, &r->s, &r->s);
+    for (i = 0; i < r->traffic.count; ++i) for (k = 0; k < 3; ++k) r->car[i].pos[k] += r->car[i].vel[k] * dt;
     r->in.jump_pressed = 0;
     r->hook_events = r->s.hook[0].events | r->s.hook[1].events;
     gm_camera_step(&r->d, &r->p, &r->s, r->hook_events, r->in.cam_yaw_rad, dt, &r->cam);
@@ -76,6 +82,8 @@ static void tick(rig_t* r, float dt) {
     r->jumps += (r->ds.events & GM_EVENT_RUSH_JUMP) != 0;
     r->skids += (r->ds.events & GM_EVENT_SKID) != 0;
     r->hook_outs += (r->ds.events & GM_EVENT_HOOK_OUT) != 0;
+    r->tows += (r->ds.events & GM_EVENT_TOW) != 0;
+    r->tow_outs += (r->ds.events & GM_EVENT_TOW_OUT) != 0;
     r->edges += (r->ds.events & GM_EVENT_EDGE) != 0;
     r->caught += (r->hook_events & MG_HOOK_CAUGHT) != 0;
 }
@@ -117,7 +125,7 @@ static void test_off_is_the_gear(void) {
     mg_state_t alone;
     int i, same = 1;
     street(r);
-    r->d.tap_on = r->d.rush_on = r->d.edge_on = 0;
+    r->d.tap_on = r->d.rush_on = r->d.edge_on = r->d.tow_on = 0;
     alone = r->s;
     r->in.wish_forward = 1.0f;
     for (i = 0; i < 600; ++i) {
@@ -605,6 +613,278 @@ static void test_edge_latched(void) {
     CHECK(r->edges == 1 && r->s.pos[2] > 39.9f && r->s.pos[1] > 21.0f, "a tap that lets go launches as well (%.1f, %.1f)", r->s.pos[1], r->s.pos[2]);
 }
 
+/* ---- Tow ---- */
+
+/* On an open floor, behind a car that drives north. The hook goes to it as soon as it is pressed */
+static rig_t* road(float back, float high, float speed) {
+    rig_t* r = rig(MG_PRESET_FLOW, 0, -1000, high);
+    r->traffic.count = 1;
+    r->car[0].id = 7;
+    r->car[0].pos[1] = -1000.0f + back;
+    r->car[0].half[0] = 1.0f;
+    r->car[0].half[1] = 2.2f;
+    r->car[0].half[2] = 0.75f;
+    r->car[0].vel[1] = speed;
+    r->in.cam_pitch_rad = -atan2f(high + 0.25f, back);
+    return r;
+}
+
+static float behind(const rig_t* r) { return r->car[0].pos[1] - r->s.pos[1]; }
+
+static void test_tow(void) {
+    int f, way;
+    for (f = 0; f < 3; ++f) for (way = 0; way < 4; ++way) { /* Each hook, both, and by a tap that stays (touch) */
+        rig_t* r = road(20.0f, 0.0f, 20.0f);
+        float most = 0.0f, least = 99.0f, quick = 0.0f, was;
+        int i, slides = 0;
+        const int n = (int)(2.0f * k_fps[f]);
+        run(r, 0.1f, k_fps[f]);
+        CHECK(r->ds.aim_vehicle == 7, "it is in the crosshair");
+        if (way == 3) {
+            r->p.hook_mode = MG_HOOKS_EITHER;
+            r->p.auto_reel = 1;
+        }
+        if (way == 2) r->in.both_held = 1;
+        else r->in.hook_held[way == 1] = 1;
+        run(r, 0.1f, k_fps[f]);
+        if (way == 3) r->in.hook_held[0] = 0;
+        run(r, 3.0f, k_fps[f]);
+        CHECK(r->tows == 1 && r->ds.towed_by == 7, "%.0f fps, way %d: towed (%d)", k_fps[f], way, r->tows);
+        for (i = 0; i < n; ++i) {
+            was = flat(r);
+            tick(r, 1.0f / k_fps[f]);
+            quick = fmaxf(quick, fabsf(flat(r) - was) * k_fps[f]);
+            most = fmaxf(most, behind(r));
+            least = fminf(least, behind(r));
+            slides += r->s.phase == MG_SLIDE && r->s.on_ground;
+        }
+        CHECK(least > 6.5f && most < 12.0f && most - least < 0.5f, "%.0f fps, way %d: it stays behind it (%.1f to %.1f m)", k_fps[f], way, least, most);
+        CHECK(fabsf(flat(r) - 20.0f) < 0.5f && quick < 6.0f && slides == n && r->boosts == 0, "at its speed, sliding (%.1f m/s, %d of %d)", flat(r), slides, n);
+    }
+    { /* The stick swings out to the side, and back */
+        rig_t* r = road(20.0f, 0.0f, 20.0f);
+        r->in.hook_held[0] = 1;
+        run(r, 3.0f, 60);
+        r->in.wish_right = 1.0f;
+        run(r, 1.5f, 60);
+        CHECK(r->s.pos[0] > 2.0f && r->s.pos[0] < 9.0f && r->ds.towed_by == 7, "steering right swings out (%.1f m)", r->s.pos[0]);
+        r->in.wish_right = 0.0f;
+        run(r, 4.0f, 60);
+        CHECK(fabsf(r->s.pos[0]) < 1.5f, "and it trails back behind (%.1f m)", r->s.pos[0]);
+    }
+    { /* From a roof, and at high speed */
+        rig_t* r = road(25.0f, 40.0f, 20.0f);
+        r->in.hook_held[1] = 1;
+        run(r, 5.0f, 60);
+        CHECK(r->ds.towed_by == 7 && r->s.on_ground && behind(r) < 13.0f && fabsf(flat(r) - 20.0f) < 1.5f, "from high up it reels you down to it (%.1f m behind, %.1f m/s)", behind(r), flat(r));
+        r = road(38.0f, 2.0f, 20.0f);
+        r->s.vel[1] = 45.0f;
+        r->in.hook_held[1] = 1;
+        run(r, 3.0f, 60);
+        CHECK(r->ds.towed_by == 7 && behind(r) > 2.5f && behind(r) < 13.0f && flat(r) < 25.0f, "caught at 45 m/s it slows you down to it (%.1f m behind, %.1f m/s)", behind(r), flat(r));
+    }
+    { /* Slow and standing vehicles, and one that comes the other way */
+        rig_t* r = road(20.0f, 0.0f, 2.0f);
+        r->in.hook_held[0] = 1;
+        run(r, 4.0f, 60);
+        CHECK(r->ds.towed_by == 7 && behind(r) < 12.5f && fabsf(flat(r) - 2.0f) < 1.0f, "behind a slow one (%.1f m, %.1f m/s)", behind(r), flat(r));
+        r = road(30.0f, 0.0f, -20.0f);
+        r->in.hook_held[0] = 1;
+        run(r, 5.0f, 60);
+        CHECK(r->ds.towed_by == 7 && r->s.vel[1] < -18.0f && behind(r) > -13.0f && behind(r) < -4.0f, "one that comes towards you takes you along (%.1f m, %.1f m/s)", behind(r), r->s.vel[1]);
+    }
+}
+
+static rig_t* towed(void) {
+    rig_t* r = road(20.0f, 0.0f, 20.0f);
+    r->in.hook_held[0] = 1;
+    r->in.wish_forward = 1.0f;
+    run(r, 3.0f, 60);
+    r->tow_outs = r->jumps = r->hook_outs = 0;
+    return r;
+}
+
+static void test_tow_out(void) {
+    int f;
+    for (f = 0; f < 3; ++f) { /* Jump off, with the hook button still down */
+        rig_t* r = towed();
+        r->in.jump_pressed = 1;
+        r->jump_held = 1;
+        tick(r, 1.0f / k_fps[f]);
+        CHECK(r->tow_outs == 1 && r->jumps == 1 && r->s.vel[2] > 5.0f && flat(r) > 19.5f && !r->ds.towed_by && r->s.hook[0].phase == MG_HOOK_READY, "%.0f fps: a jump leaves with the speed (%.1f m/s, up %.1f)", k_fps[f], flat(r), r->s.vel[2]);
+        run(r, 3.0f, k_fps[f]);
+        CHECK(r->jumps >= 3 && r->ds.chain == r->jumps && flat(r) > 19.0f && r->tows == 1, "and the rush goes on (%d jumps, %.1f m/s)", r->jumps, flat(r));
+    }
+    { /* Let go: a skid, with a moment to jump from it */
+        rig_t* r = towed();
+        r->in.hook_held[0] = 0;
+        run(r, 0.1f, 60);
+        CHECK(!r->ds.towed_by && flat(r) > 19.5f && r->boosts == 0 && r->edges == 0, "letting go keeps the speed (%.1f)", flat(r));
+        r->in.jump_pressed = 1;
+        tick(r, 1.0f / 60.0f);
+        CHECK(r->jumps == 1 && flat(r) > 19.5f, "for a jump (%.1f)", flat(r));
+        r = towed();
+        r->in.hook_held[0] = 0;
+        run(r, 1.5f, 60);
+        CHECK(fabsf(flat(r) - r->p.run_speed) < 0.2f, "without one it ends in a run (%.1f)", flat(r));
+    }
+    { /* The other hook, in a building */
+        rig_t* r = towed();
+        float before;
+        add_box(r, 25.0f, r->s.pos[1] + 40.0f, 40.0f, 10.0f, 30.0f, 40.0f);
+        before = flat(r);
+        r->in.cam_pitch_rad = 0.2f;
+        r->in.cam_yaw_rad = -0.4f;
+        r->in.hook_held[1] = 1;
+        run(r, 0.3f, 60);
+        CHECK(r->tow_outs == 1 && !r->ds.towed_by && r->s.hook[0].phase == MG_HOOK_READY && r->s.hook[1].phase == MG_HOOK_ATTACHED && !r->s.on_ground, "the other hook takes you out of it");
+        CHECK(flat(r) > 0.95f * before && r->s.pos[2] > 0.2f, "with the speed (%.1f -> %.1f)", before, flat(r));
+    }
+    { /* Over to another vehicle */
+        rig_t* r = towed();
+        r->traffic.count = 2;
+        r->car[1] = r->car[0];
+        r->car[1].id = 8;
+        r->car[1].pos[0] = 8.0f;
+        r->car[1].pos[1] += 10.0f;
+        r->in.cam_yaw_rad = -atan2f(8.0f, behind(r) + 10.0f);
+        r->in.cam_pitch_rad = 0.0f;
+        r->in.hook_held[1] = 1;
+        run(r, 3.0f, 60);
+        CHECK(r->ds.towed_by == 8 && r->s.pos[0] > 5.0f && r->tow_outs == 0, "a hook in another one changes over (%d, %.1f)", r->ds.towed_by, r->s.pos[0]);
+    }
+}
+
+static void test_tow_ends(void) {
+    rig_t* r = towed();
+    float before = flat(r);
+    r->traffic.count = 0;
+    tick(r, 1.0f / 60.0f);
+    CHECK(!r->ds.towed_by && r->s.hook[0].phase == MG_HOOK_READY && r->s.hook[0].release == MG_RELEASE_GONE && (r->hook_events & MG_HOOK_RELEASED), "a vehicle that is gone lets go");
+    CHECK(fabsf(flat(r) - before) < 0.5f && r->edges == 0 && r->boosts == 0, "and nothing else changes (%.1f -> %.1f)", before, flat(r));
+    run(r, 0.5f, 60);
+    CHECK(r->s.hook[0].phase == MG_HOOK_READY && isfinite(r->s.pos[0]), "the button has to be pressed anew");
+
+    r = towed();
+    before = r->s.pos[1];
+    r->car[0].pos[1] += 300.0f; /* Put back to the start of its round */
+    tick(r, 1.0f / 60.0f);
+    CHECK(!r->ds.towed_by && r->s.pos[1] - before < 1.0f && flat(r) < 21.0f, "one that is put somewhere else does not fling you there");
+
+    r = road(35.0f, 0.0f, 20.0f); /* Gone while the hook flies */
+    r->p.hook_speed = 60.0f;
+    r->in.hook_held[0] = 1;
+    run(r, 0.1f, 60);
+    CHECK(r->s.hook[0].phase == MG_HOOK_FLYING && r->ds.vehicle[0] == 7, "on its way");
+    r->traffic.count = 0;
+    tick(r, 1.0f / 60.0f);
+    CHECK(r->s.hook[0].phase == MG_HOOK_READY && !r->ds.vehicle[0], "a hook in flight comes back as well");
+
+    r = road(20.0f, 0.0f, 0.0f); /* Behind a building, before the player gets anywhere near it */
+    r->in.hook_held[0] = 1;
+    run(r, 0.3f, 60);
+    CHECK(r->ds.towed_by == 7, "a parked one pulls you in");
+    add_box(r, 0.0f, r->car[0].pos[1] - 4.0f, 5.0f, 5.0f, 0.5f, 5.0f);
+    run(r, 0.25f, 60);
+    CHECK(r->ds.towed_by == 7, "a lamp post does not end it at once");
+    run(r, 0.25f, 60);
+    CHECK(!r->ds.towed_by && r->s.hook[0].release == MG_RELEASE_BLOCKED && r->s.pos[1] < r->car[0].pos[1] - 5.0f, "a building in between does (%d)", r->s.hook[0].release);
+
+    r = towed(); /* Dragged into a wall that did not stop the vehicle */
+    add_box(r, 0.0f, r->s.pos[1] + 30.0f, 10.0f, 20.0f, 1.0f, 10.0f);
+    run(r, 2.5f, 60);
+    CHECK(!r->ds.towed_by && r->s.pos[1] < r->w.box[r->w.count - 1].center[1], "a wall in the way ends it too");
+}
+
+static void test_no_tow(void) {
+    rig_t* r = road(20.0f, 0.0f, 20.0f);
+    int k;
+    r->d.tow_on = 0;
+    r->in.hook_held[0] = 1;
+    run(r, 1.0f, 60);
+    CHECK(r->tows == 0 && flat(r) < 0.1f, "turned off, vehicles are not there");
+    r = road(20.0f, 0.0f, 20.0f);
+    r->in.auto_hooks = 1;
+    r->in.wish_forward = 1.0f;
+    run(r, 2.0f, 60);
+    CHECK(r->tows == 0, "automatic hooks leave them alone");
+    r = road(60.0f, 0.0f, 20.0f);
+    r->in.hook_held[0] = 1;
+    run(r, 0.5f, 60);
+    CHECK(r->tows == 0, "looking level down the street a far one does not take the hook");
+    r = road(20.0f, 0.0f, 20.0f);
+    add_box(r, 0.0f, -990.0f, 5.0f, 5.0f, 1.0f, 5.0f);
+    r->car[0].vel[1] = 0.0f;
+    tick(r, 1.0f / 60.0f);
+    CHECK(r->ds.aim_vehicle == 0, "nor one behind a wall");
+    r = road(20.0f, 0.0f, 20.0f); /* Nonsense in the list */
+    r->car[0].vel[1] = NAN;
+    r->in.hook_held[0] = 1;
+    for (k = 0; k < 60; ++k) tick(r, 1.0f / 60.0f);
+    CHECK(isfinite(r->s.pos[0] + r->s.pos[1] + r->s.pos[2] + r->s.vel[0] + r->s.vel[1]), "broken vehicles do no harm");
+}
+
+/* One that flies overhead lifts you like any other hook, and takes you along */
+static void test_carried(void) {
+    rig_t* r = road(15.0f, 0.0f, 12.0f);
+    r->car[0].pos[2] = 25.0f;
+    r->in.cam_pitch_rad = atan2f(25.0f, 15.0f);
+    r->in.hook_held[0] = r->in.reel_held = 1;
+    run(r, 2.0f, 60);
+    r->in.reel_held = 0;
+    run(r, 6.0f, 60);
+    CHECK(r->ds.vehicle[0] == 7 && !r->ds.towed_by && r->s.pos[2] > 2.0f && fabsf(behind(r)) < 24.0f && r->s.vel[1] > 0.0f, "carried along under it (%.1f m up, %.1f m behind, %.1f m/s)", r->s.pos[2], behind(r), flat(r));
+}
+
+/* The traffic of the town: smooth, never in a building or in another vehicle */
+static void test_traffic(void) {
+    static pt_box_t box[PT_MAX_BOXES];
+    const int boxes = pt_build(box);
+    float nearest = 1e9f, jump = 0.0f, off = -99.0f;
+    int i, k, f, inside = 0;
+    for (f = 0; f < 1200; ++f) {
+        gm_vehicle_t v[PV_COUNT], next;
+        const float t = 0.05f * (float)f;
+        for (i = 0; i < PV_COUNT; ++i) {
+            const gm_vehicle_t* a = &v[i];
+            float c, s;
+            pv_vehicle(i, t, &v[i]);
+            pv_vehicle(i, t + 0.01f, &next);
+            jump = fmaxf(jump, hypotf(next.pos[0] - a->pos[0] - 0.01f * a->vel[0], next.pos[1] - a->pos[1] - 0.01f * a->vel[1]));
+            off = fmaxf(off, fmaxf(fabsf(a->pos[0]) - PT_HALF_X, fabsf(a->pos[1]) - PT_HALF_Y) + 5.0f);
+            c = fabsf(cosf(a->yaw));
+            s = fabsf(sinf(a->yaw));
+            for (k = 0; k < boxes; ++k) {
+                const pt_box_t* b = &box[k];
+                if (b->kind == PT_GROUND || b->center[2] - b->half[2] > 4.0f) continue;
+                inside += fabsf(a->pos[0] - b->center[0]) < b->half[0] + a->half[0] * c + a->half[1] * s && fabsf(a->pos[1] - b->center[1]) < b->half[1] + a->half[0] * s + a->half[1] * c;
+            }
+            for (k = 0; k < i; ++k) nearest = fminf(nearest, hypotf(a->pos[0] - v[k].pos[0], a->pos[1] - v[k].pos[1]));
+        }
+    }
+    CHECK(inside == 0 && off < 0.0f, "no vehicle in a building (%d) or off the ground", inside);
+    CHECK(nearest > 7.0f, "none in another (%.1f m)", nearest);
+    CHECK(jump < 0.02f, "and they drive smoothly (%.3f m)", jump);
+    { /* Once round behind one, corners and all */
+        rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 0);
+        int lost = 0;
+        r->w.count = 0;
+        for (k = 0; k < boxes; ++k) r->w.box[r->w.count++] = box[k];
+        r->traffic.count = PV_COUNT;
+        for (f = 0; f < 60 * 57; ++f) {
+            for (i = 0; i < PV_COUNT; ++i) pv_vehicle(i, (float)f / 60.0f, &r->car[i]);
+            if (f == 0) {
+                r->s.pos[0] = r->car[12].pos[0];
+                r->s.pos[1] = r->car[12].pos[1] - 15.0f;
+                r->in.hook_held[0] = 1;
+            }
+            tick(r, 1.0f / 60.0f);
+            if (f > 60 && !r->ds.towed_by && !lost) lost = f;
+        }
+        CHECK(!lost, "towed all the way round the town (lost after %.1f s at %.0f, %.0f, why %d)", (float)lost / 60.0f, r->s.pos[0], r->s.pos[1], r->s.hook[0].release);
+    }
+}
+
 /* ---- Camera ---- */
 
 static void test_camera(void) {
@@ -670,7 +950,7 @@ static void test_bad_input(void) {
     tick(r, 0.0f);
     CHECK(!memcmp(before.pos, r->s.pos, sizeof(before.pos)), "no time, no movement");
     memset(&r->d, 0xFF, sizeof(r->d));
-    r->d.tap_on = r->d.rush_on = r->d.edge_on = r->d.camera_on = 1;
+    r->d.tap_on = r->d.rush_on = r->d.edge_on = r->d.tow_on = r->d.camera_on = 1;
     for (i = 0; i < 200; ++i) {
         r->in.hook_held[0] = i % 9 < 4;
         r->in.jump_pressed = i % 5 == 0;
@@ -701,6 +981,12 @@ int main(void) {
     test_edge();
     test_no_edge();
     test_edge_latched();
+    test_tow();
+    test_tow_out();
+    test_tow_ends();
+    test_no_tow();
+    test_carried();
+    test_traffic();
     test_camera();
     test_kicks_do_not_stack();
     test_bad_input();
