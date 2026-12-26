@@ -1576,6 +1576,22 @@ bool SandboxApp::load_settings(bool apply_fullscreen) {
     return false;
 }
 
+void SandboxApp::set_keyboard_layout(KeyboardLayout layout, bool notify_web) {
+    input.bindings.apply_keyboard_layout(layout);
+    rebind_action_id = -1;
+#if defined(__EMSCRIPTEN__)
+    if (notify_web) {
+        EM_ASM({
+            if (window.onSandboxKeyboardLayout) {
+                window.onSandboxKeyboardLayout($0 !== 0);
+            }
+        }, input.bindings.is_esdf() ? 1 : 0);
+    }
+#else
+    (void)notify_web;
+#endif
+}
+
 void SandboxApp::reset_all_defaults() {
     SandboxSettings def{};
 #if defined(__EMSCRIPTEN__)
@@ -1600,6 +1616,7 @@ void SandboxApp::reset_all_defaults() {
     weapon_fire.reset();
     input.reset_bindings();
     apply_settings(def, true);
+    set_keyboard_layout(input.bindings.keyboard_layout, true);
     settings_status = "Reset all settings to defaults";
 }
 
@@ -3420,26 +3437,31 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     const bool drill_was_active = drill.active();
 
     if (pogo.active && !fpv_mode) {
-        // Pogo Action: map inputs to pogo actions (prototype layout + E/Q/T keys for dash/dive/lock-on)
+        // Pogo Action: map inputs to pogo actions (WASD: E/Q/T/Ctrl; ESDF: R/W/Y/Z/Ctrl)
         const bool kbm = routing.allow_kbm;
         const bool gp  = routing.allow_gamepad;
-        const bool* keys = kbm ? SDL_GetKeyboardState(nullptr) : nullptr;
+        const bool esdf = input.bindings.is_esdf();
+        int num_keys = 0;
+        const bool* keys = kbm ? SDL_GetKeyboardState(&num_keys) : nullptr;
+        auto key_held = [&](int sc) -> bool { return keys && sc > 0 && sc < num_keys && keys[sc]; };
         SDL_MouseButtonFlags mb = 0;
         if (kbm && !touch_controls_enabled) mb = SDL_GetMouseState(nullptr, nullptr);
         uint32_t held = 0;
         if (in.jump_held || (allow_touch_gameplay && touch_out.jump_pressed)) held |= PA_BTN_JUMP;
-        if ((keys && keys[SDL_SCANCODE_LSHIFT]) || (gp && in.right_trigger > 0.35f) ||
+        if (key_held(input.bindings.sprint) || (gp && in.right_trigger > 0.35f) ||
             (allow_touch_gameplay && touch_out.sprint_held)) held |= PA_BTN_SPRINT;
-        if ((keys && keys[SDL_SCANCODE_E]) || (gp && in.gp_rb) || (allow_touch_gameplay && touch_out.dash_pressed))
+        if (key_held(esdf ? SDL_SCANCODE_R : SDL_SCANCODE_E) || (gp && in.gp_rb) ||
+            (allow_touch_gameplay && touch_out.dash_pressed))
             held |= PA_BTN_DASH;
-        if ((keys && keys[SDL_SCANCODE_Q]) || (gp && in.left_trigger > 0.35f) ||
+        if (key_held(esdf ? SDL_SCANCODE_W : SDL_SCANCODE_Q) || (gp && in.left_trigger > 0.35f) ||
             (allow_touch_gameplay && (touch_out.crouch_held || touch_out.crouch_pressed)))
             held |= PA_BTN_DIVE;
         if ((mb & SDL_BUTTON_RMASK) || (gp && in.gp_north) || (allow_touch_gameplay && (touch_out.fire_held || touch_out.fire_pressed)))
             held |= PA_BTN_ATTACK;
         if ((mb & SDL_BUTTON_LMASK) || (gp && in.gp_west) ||
             (allow_touch_gameplay && touch_out.ads_pressed)) held |= PA_BTN_COMBO;
-        if ((keys && (keys[SDL_SCANCODE_T] || keys[SDL_SCANCODE_LCTRL])) || (mb & SDL_BUTTON_MMASK) || (gp && in.gp_lb) ||
+        if (key_held(esdf ? SDL_SCANCODE_Y : SDL_SCANCODE_T) || key_held(SDL_SCANCODE_LCTRL) ||
+            (esdf && key_held(SDL_SCANCODE_Z)) || (mb & SDL_BUTTON_MMASK) || (gp && in.gp_lb) ||
             (allow_touch_gameplay && touch_out.lock_held))
             held |= PA_BTN_LOCK_ON;
 

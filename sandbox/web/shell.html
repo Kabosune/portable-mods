@@ -353,6 +353,57 @@
       opacity: 0.8;
       font-size: 0.9em;
     }
+
+    .layout-box {
+      margin: 0 0 14px;
+      padding: 11px 13px;
+      border-radius: 10px;
+      background: rgba(59, 130, 246, 0.10);
+      border: 1px solid rgba(96, 165, 250, 0.36);
+      text-align: left;
+      font-size: 0.82rem;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    .layout-box b {
+      color: var(--text);
+    }
+
+    .layout-picker {
+      display: flex;
+      gap: 8px;
+      margin-top: 9px;
+    }
+
+    .layout-btn {
+      flex: 1 1 0;
+      appearance: none;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.05);
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .layout-btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      color: var(--text);
+    }
+
+    .layout-btn.active {
+      background: rgba(34, 197, 94, 0.18);
+      border-color: rgba(34, 197, 94, 0.72);
+      color: #dcfce7;
+    }
+
+    @media (pointer: coarse) {
+      .layout-box { display: none; }
+    }
   </style>
 </head>
 <body>
@@ -371,13 +422,21 @@
       </div>
 
       <div class="controls-summary" id="controls-summary">
-        <div><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
+        <div id="desktop-controls-line"><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
         <div><b>Mobile:</b> Landscape &bull; Tap Pogo for platforming, or Menu &rarr; Play Rope Swing &bull; FPS Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
         <div><b>Controller:</b> D-pad Up for Pogo / FPS &bull; Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
         <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead, so a stick bound to the mouse turns the camera). Sticks the wrong way round? Tab &rarr; Sandbox &rarr; <b>Controller</b>: <b>Swap sticks</b>, and <b>Controller diagnostics</b> &rarr; Copy report shows exactly what the browser sends.</div>
         <div class="help" id="mouse-input-status"><b>Mouse:</b> Raw input: on</div>
         <div class="help"><b>Firefox + display scaling / zoom:</b> mouse sensitivity is corrected to match Chrome at any zoom, but Firefox rounds movement to whole CSS pixels, so very slow fine aim needs zoom = 100 &divide; scale % (200% scaling &rarr; 50% zoom, 150% &rarr; 67%).</div>
-        <div class="help"><b>Crouch:</b> <b>C</b> or <b>Left Ctrl</b>; on a controller <b>B / Circle</b> or <b>R3</b> (remap: Tab &rarr; Sandbox &rarr; <b>Controller &amp; Button Mapping</b>). Holding Ctrl while pressing W triggers the browser's <b>Ctrl+W</b> close-tab shortcut: in fullscreen Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt. Crouch with C to avoid it.</div>
+        <div class="help" id="crouch-help-line"><b>Crouch:</b> <b>C</b> or <b>Left Ctrl</b>; on a controller <b>B / Circle</b> or <b>R3</b> (remap: Tab &rarr; Sandbox &rarr; <b>Controller &amp; Button Mapping</b>). Holding Ctrl while pressing W triggers the browser's <b>Ctrl+W</b> close-tab shortcut: in fullscreen Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt. Switch to <b>ESDF</b> below or crouch with <b>C</b> to avoid it.</div>
+      </div>
+
+      <div class="layout-box" id="keyboard-layout-box">
+        <div><b>Browser keyboard tip:</b> We recommend <b>ESDF</b> (<code>E/S/D/F</code> move + <code>Z</code> as <code>Ctrl</code>) because <b>Ctrl+W closes the browser tab</b>.</div>
+        <div class="layout-picker" role="group" aria-label="Keyboard layout">
+          <button id="layout-wasd-btn" class="layout-btn active" type="button" aria-pressed="true">WASD</button>
+          <button id="layout-esdf-btn" class="layout-btn" type="button" aria-pressed="false">ESDF + Z as Ctrl (Recommended)</button>
+        </div>
       </div>
 
       <div class="btn-row">
@@ -425,6 +484,62 @@
       const toolWebhid = document.getElementById('tool-webhid');
       const webToast = document.getElementById('web-toast');
       const lockHint = document.getElementById('lock-hint');
+      const desktopControlsLine = document.getElementById('desktop-controls-line');
+      const crouchHelpLine = document.getElementById('crouch-help-line');
+      const layoutWasdBtn = document.getElementById('layout-wasd-btn');
+      const layoutEsdfBtn = document.getElementById('layout-esdf-btn');
+
+      const KB_LAYOUT_KEY = 'sb_keyboard_layout';
+      function readStoredKeyboardLayout() {
+        try {
+          const v = localStorage.getItem(KB_LAYOUT_KEY);
+          if (v === 'esdf' || v === 'wasd') return v;
+        } catch (_) {}
+        return null;
+      }
+      function writeStoredKeyboardLayout(layout) {
+        try { localStorage.setItem(KB_LAYOUT_KEY, layout); } catch (_) {}
+      }
+
+      let storedLayout = readStoredKeyboardLayout();
+      let keyboardLayout = storedLayout || 'wasd';
+      let userPickedLayoutOnCard = false;
+
+      function renderKeyboardLayoutUi() {
+        const esdf = keyboardLayout === 'esdf';
+        if (layoutWasdBtn) {
+          layoutWasdBtn.classList.toggle('active', !esdf);
+          layoutWasdBtn.setAttribute('aria-pressed', esdf ? 'false' : 'true');
+        }
+        if (layoutEsdfBtn) {
+          layoutEsdfBtn.classList.toggle('active', esdf);
+          layoutEsdfBtn.setAttribute('aria-pressed', esdf ? 'true' : 'false');
+        }
+        if (desktopControlsLine) {
+          desktopControlsLine.innerHTML = esdf
+            ? '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; <b>ESDF</b> + Space + Shift &bull; <b>Z</b> (Ctrl) / C Crouch &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen'
+            : '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; O for Rope Swing &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen';
+        }
+        if (crouchHelpLine) {
+          crouchHelpLine.innerHTML = esdf
+            ? '<b>ESDF layout:</b> Move with <b>E/S/D/F</b>, crouch/slide with <b>Z</b> (acts as Ctrl), <b>C</b>, or Left Ctrl &bull; <b>W/G</b> Grapple &bull; <b>T</b> Reset &bull; <b>Y</b> Slow-Mo / Lock &bull; <b>B</b> Drill / Bookmark &bull; Pogo <b>W</b> Dive / <b>R</b> Dash. Change anytime in Tab &rarr; Sandbox.'
+            : '<b>Crouch:</b> <b>C</b> or <b>Left Ctrl</b>; on a controller <b>B / Circle</b> or <b>R3</b> (remap: Tab &rarr; Sandbox &rarr; <b>Controller &amp; Button Mapping</b>). Holding Ctrl while pressing W triggers the browser&rsquo;s <b>Ctrl+W</b> close-tab shortcut: in fullscreen Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt. Switch to <b>ESDF</b> below or crouch with <b>C</b> to avoid it.';
+        }
+      }
+
+      function applyKeyboardLayoutFromUi(layout, fromUserClick) {
+        keyboardLayout = (layout === 'esdf') ? 'esdf' : 'wasd';
+        if (fromUserClick) userPickedLayoutOnCard = true;
+        writeStoredKeyboardLayout(keyboardLayout);
+        renderKeyboardLayoutUi();
+        if (sandboxReady && window.Module && window.Module._sb_web_set_keyboard_layout) {
+          window.Module._sb_web_set_keyboard_layout(keyboardLayout === 'esdf' ? 1 : 0);
+        }
+      }
+
+      if (layoutWasdBtn) layoutWasdBtn.addEventListener('click', function () { applyKeyboardLayoutFromUi('wasd', true); });
+      if (layoutEsdfBtn) layoutEsdfBtn.addEventListener('click', function () { applyKeyboardLayoutFromUi('esdf', true); });
+      renderKeyboardLayoutUi();
 
       // Touch-first device: primary pointer is coarse, or touch with no fine pointer at all. Touchscreen
       // laptops / Steam Deck desktop report maxTouchPoints > 0 but keep a mouse/trackpad: they get desktop
@@ -1160,7 +1275,29 @@
         if (isTouchDevice && window.Module && window.Module._sb_web_enable_touch_ui) {
           window.Module._sb_web_enable_touch_ui(1);
         }
+        if (window.Module && window.Module._sb_web_set_keyboard_layout && (userPickedLayoutOnCard || storedLayout !== null)) {
+          window.Module._sb_web_set_keyboard_layout(keyboardLayout === 'esdf' ? 1 : 0);
+        }
         syncCanvasSize();
+      };
+
+      window.onSandboxStorageReady = function (isEsdfFromIni) {
+        if (userPickedLayoutOnCard || storedLayout !== null) {
+          if (window.Module && window.Module._sb_web_set_keyboard_layout) {
+            window.Module._sb_web_set_keyboard_layout(keyboardLayout === 'esdf' ? 1 : 0);
+          }
+        } else {
+          keyboardLayout = isEsdfFromIni ? 'esdf' : 'wasd';
+          writeStoredKeyboardLayout(keyboardLayout);
+          renderKeyboardLayoutUi();
+        }
+      };
+
+      window.onSandboxKeyboardLayout = function (isEsdf) {
+        keyboardLayout = isEsdf ? 'esdf' : 'wasd';
+        storedLayout = keyboardLayout;
+        writeStoredKeyboardLayout(keyboardLayout);
+        renderKeyboardLayoutUi();
       };
 
       window.onSandboxUiState = function (isOpen, isTouch) {
