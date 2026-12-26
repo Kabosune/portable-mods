@@ -9,6 +9,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace sb {
 
@@ -1153,8 +1154,20 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
     const float gas = st.gas / std::max(0.1f, gear.params.gas_tank);
     bar(by, st.speed / std::max(1.0f, 1.25f * gear.params.top_speed), IM_COL32(86, 246, 214, 235));
     bar(by + 10.0f, gas, gas < 0.2f ? IM_COL32(255, 96, 80, 235) : (st.gas_on ? IM_COL32(255, 255, 255, 245) : IM_COL32(196, 208, 226, 225)));
+    const float ready = mg_burst_ready(&gear.params, &st);
+    const bool waits = gear.params.burst_wait > 0.5f; // Gas that comes in bursts: a strip under the bar fills up, then lights
+    if (waits) {
+        const float top = by + 18.0f, h = ready >= 1.0f ? 5.0f : 3.0f;
+        dl->AddRectFilled(ImVec2(cx - w * 0.5f, top), ImVec2(cx + w * 0.5f, top + h), IM_COL32(14, 18, 24, 190), 2.0f);
+        if (ready > 0.01f) dl->AddRectFilled(ImVec2(cx - w * 0.5f, top), ImVec2(cx - w * 0.5f + w * ready, top + h), ready >= 1.0f ? IM_COL32(255, 214, 92, 255) : IM_COL32(176, 138, 70, 220), 2.0f);
+    }
     std::snprintf(buf, sizeof(buf), gear.params.gas_unlimited ? "%.0f m/s   %s   best %.0f" : "%.0f m/s   %s   best %.0f   gas %.0f%%",
                   st.speed, mg_phase_name(st.phase), gear.top_speed_seen, 100.0f * std::clamp(gas, 0.0f, 1.0f));
+    if (waits) {
+        const size_t used = std::strlen(buf);
+        std::snprintf(buf + used, sizeof(buf) - used, ready >= 1.0f ? "   burst ready" : "   burst %.0f%%", 100.0f * ready);
+        if (ImGui::CalcTextSize(buf).x > 0.94f * static_cast<float>(win_w)) buf[used] = 0; // A narrow phone: the strip tells it
+    }
     centered(buf, by - lh - 6.0f, IM_COL32_WHITE);
     if (gear.note_timer > 0.0f) {
         const int a = static_cast<int>(255.0f * std::clamp(gear.note_timer / 0.4f, 0.0f, 1.0f));
@@ -4553,7 +4566,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SameLine();
             draw_help_marker("How springy the cables are. They stretch when they take your weight and lift you back: 0.5 is easy to feel, 1 is like a bungee. It gives back what it took and adds nothing. Works with every preset. 0 is off.");
             if (ImGui::BeginCombo("Preset##gear", mg_preset_name(gear.preset))) {
-                for (const mg_preset_id_t id : {MG_PRESET_FLOW, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM, MG_PRESET_CUSTOM}) {
+                for (const mg_preset_id_t id : {MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM, MG_PRESET_CUSTOM}) {
                     if (ImGui::Selectable(mg_preset_name(id), gear.preset == id)) gear.set_preset(id);
                 }
                 ImGui::EndCombo();

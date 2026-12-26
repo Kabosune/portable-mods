@@ -33,7 +33,8 @@ typedef enum mg_preset_id {
     MG_PRESET_CUSTOM = 3, /* Starts from Flow; the host keeps the player's values */
     MG_PRESET_GLIDE  = 4, /* The first Flow: light, even and steered by the stick. The later ones come last, so saved numbers keep their meaning */
     MG_PRESET_NIMBLE = 5, /* Short, exact hooks and strong brakes, for tight courses on foot and in the air */
-    MG_PRESET_COUNT  = 6
+    MG_PRESET_PULSE  = 6, /* Flow with gas that comes in single strong bursts */
+    MG_PRESET_COUNT  = 7
 } mg_preset_id_t;
 
 typedef enum mg_hook_mode {
@@ -84,6 +85,7 @@ typedef struct mg_params {
     float precision;       /* 0..1: near anchors and the spot aimed at, shorter cables, brakes in the air and after landing. Automatic hooks place instead of travel */
 
     float hook_spread;     /* deg: how far apart the two hooks look for their places, as seen from the player. 0 = each looks for itself */
+    float burst_wait;      /* s from one burst of gas to the next. A press before that does nothing until the wait is over; at 0.3 or less it still pushes. A push that is held goes on */
 } mg_params_t;
 
 typedef enum mg_setting_kind  { MG_SETTING_FLOAT = 0, MG_SETTING_TOGGLE = 1, MG_SETTING_CHOICE = 2 } mg_setting_kind_t;
@@ -252,10 +254,14 @@ typedef struct mg_state {
     float pressed; /* s held against a building by a cable that goes through it */
     int   slipping;
     float slip[3], slip_wall[3], slip_time; /* The way along it, the wall, s in this part of the way */
+    int   gas_push;  /* This press of gas pushes: not one that came during burst_wait */
     float gas_idle, gas_wait, coyote, jump_buffer, ground_lock, kick_wait, look_idle, wall_event_wait, fall_speed;
 } mg_state_t;
 
 void        mg_state_init(mg_state_t* state);
+/* 0..1: how far the next burst of gas has come. 1 = a press gives one now */
+float       mg_burst_ready(const mg_params_t* params, const mg_state_t* state);
+
 const char* mg_phase_name(mg_phase_t phase);
 const char* mg_release_name(mg_release_t release);
 

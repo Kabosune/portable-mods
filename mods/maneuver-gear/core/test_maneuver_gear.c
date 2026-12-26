@@ -355,6 +355,108 @@ static void test_gas(void) {
     }
 }
 
+/* 0: no gas, 1: tapped as fast as it goes, 2: a push of up to half a second when a burst is ready and no cable holds */
+static float gas_flight(mg_preset_id_t preset, int how, float* used) {
+    static const float rates[4] = {30.0f, 60.0f, 90.0f, 144.0f};
+    static fl_world_t w;
+    float sum = 0.0f;
+    int i, n;
+    w.count = pt_build(w.box);
+    *used = 0.0f;
+    for (i = 0; i < 4; ++i) {
+        fl_pilot_t b = {0};
+        mg_params_t p;
+        mg_state_t s;
+        mg_input_t in = {0};
+        const float dt = 1.0f / rates[i];
+        const int frames = (int)(40.0f * rates[i]);
+        float free_for = 9.0f, held = 0.0f;
+        int was = 0;
+        mg_params_defaults(preset, &p);
+        mg_state_init(&s);
+        s.pos[0] = PT_START_X; s.pos[1] = PT_START_Y + 8.0f; s.pos[2] = PT_START_Z + 0.05f;
+        b.style = FL_GOOD;
+        in.raycast = fl_ray; in.raycast_ctx = &w; in.on_ground = -1; in.dt_sec = dt;
+        for (n = 0; n < frames; ++n) {
+            const float before = s.gas;
+            int gas = 0;
+            memcpy(in.pos, s.pos, sizeof(in.pos));
+            memcpy(in.vel, s.vel, sizeof(in.vel));
+            fl_steer(&b, &p, &s, dt, &in);
+            free_for = s.hook[0].phase == MG_HOOK_ATTACHED || s.hook[1].phase == MG_HOOK_ATTACHED ? 0.0f : free_for + dt;
+            if (how == 1) gas = fmodf((float)n * dt, 0.16f) < 0.08f;
+            if (how == 2) gas = free_for > 0.05f && free_for < 0.9f && held < 0.5f && (was || mg_burst_ready(&p, &s) >= 1.0f) && (s.speed < p.top_speed || s.vel[2] < -5.0f);
+            held = gas ? held + dt : 0.0f;
+            in.gas_held = gas;
+            in.gas_pressed = gas && !was;
+            was = gas;
+            mg_step(&p, &in, &s, &s);
+            in.cam_yaw_rad += s.camera_yaw_delta_rad;
+            *used += fmaxf(0.0f, before - s.gas) / 4.0f;
+            sum += s.speed / (float)frames / 4.0f;
+        }
+    }
+    return sum;
+}
+
+/* Pulse: Flow in everything but gas, which is worth a thought */
+static void test_pulse(void) {
+    static const float rates[3] = {30.0f, 60.0f, 144.0f};
+    const mg_setting_t* all;
+    mg_params_t flow, p;
+    int i, n, preset, differ = 0;
+    all = mg_settings(&n);
+    mg_params_defaults(MG_PRESET_FLOW, &flow);
+    mg_params_defaults(MG_PRESET_PULSE, &p);
+    for (i = 0; i < n; ++i) differ += mg_setting_get(&flow, &all[i]) != mg_setting_get(&p, &all[i]);
+    CHECK(differ == 2 && p.gas_burst > flow.gas_burst && p.burst_wait > flow.burst_wait && p.gas_tank == 8.0f, "Pulse is Flow with other gas (%d settings differ)", differ);
+    for (preset = 0; preset < MG_PRESET_PULSE; ++preset) {
+        mg_params_defaults((mg_preset_id_t)preset, &p);
+        CHECK(p.burst_wait == 0.3f, "%s gives gas as often as ever", mg_preset_name((mg_preset_id_t)preset));
+    }
+    for (i = 0; i < 3; ++i) {
+        const float dt = 1.0f / rates[i];
+        rig_t* r = rig(MG_PRESET_PULSE, 0, 0, 5000);
+        float speed, gas, t;
+        CHECK(mg_burst_ready(&r->p, &r->s) == 1.0f, "ready at the start");
+        r->in.wish_forward = 1.0f;
+        r->in.gas_held = r->in.gas_pressed = 1;
+        tick(r, dt);
+        CHECK((r->s.events & MG_EVENT_GAS_BURST) && r->s.vel[1] > 13.0f && mg_burst_ready(&r->p, &r->s) < 0.02f, "one strong burst (%.1f m/s)", r->s.vel[1]);
+        r->in.gas_pressed = 0;
+        run(r, 1.0f, rates[i]);
+        CHECK(r->s.gas_on && r->s.vel[1] > 35.0f, "a push that is held goes on (%.1f m/s)", r->s.vel[1]);
+        r->in.gas_held = 0;
+        tick(r, dt);
+        r->s.vel[1] = 0.0f;
+        r->in.wish_forward = 0.0f;
+        gas = r->s.gas;
+        r->in.gas_held = r->in.gas_pressed = 1;
+        tick(r, dt);
+        r->in.gas_pressed = 0;
+        run(r, 0.5f, rates[i]);
+        speed = hypotf(r->s.vel[0], r->s.vel[1]);
+        CHECK(!r->s.gas_on && r->s.gas == gas && speed < 0.5f && mg_burst_ready(&r->p, &r->s) > 0.4f && mg_burst_ready(&r->p, &r->s) < 0.6f, "a press too early does nothing and costs nothing (%.2f m/s)", speed);
+        run(r, 1.7f, rates[i]);
+        CHECK(r->s.gas_on && hypotf(r->s.vel[0], r->s.vel[1]) > 3.0f, "still held, it pushes once the wait is over");
+        for (r->in.gas_held = 0, t = 0.0f; t < 3.0f; t += dt) tick(r, dt);
+        CHECK(mg_burst_ready(&r->p, &r->s) == 1.0f, "ready again");
+        r->in.gas_held = r->in.gas_pressed = 1;
+        tick(r, dt);
+        CHECK(r->s.events & MG_EVENT_GAS_BURST, "and it comes");
+        mg_params_defaults(MG_PRESET_FLOW, &r->p); /* Another preset does not wait for the old one */
+        r->in.gas_held = r->in.gas_pressed = 0;
+        run(r, 0.35f, rates[i]);
+        CHECK(mg_burst_ready(&r->p, &r->s) == 1.0f, "Flow is ready at once");
+        r->s.gas = 0.1f;
+        CHECK(mg_burst_ready(&r->p, &r->s) == 0.0f, "never without gas");
+    }
+    {
+        float used[3], none = gas_flight(MG_PRESET_PULSE, 0, &used[0]), tap = gas_flight(MG_PRESET_PULSE, 1, &used[1]), timed = gas_flight(MG_PRESET_PULSE, 2, &used[2]);
+        CHECK(timed > none + 0.3f && tap < timed + 1.0f && used[2] < used[1], "in the town: %.1f m/s without gas, %.1f tapping (%.1f s of gas), %.1f with timed bursts (%.1f s)", none, tap, used[1], timed, used[2]);
+    }
+}
+
 static void test_ground_and_walls(void) {
     rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 0.5f);
     float top = 0.0f;
@@ -2737,6 +2839,7 @@ int main(int argc, char** argv) {
     test_momentum();
     test_two_cables();
     test_gas();
+    test_pulse();
     test_ground_and_walls();
     test_frame_rates();
     test_abuse();
