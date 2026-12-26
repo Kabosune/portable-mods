@@ -5,7 +5,7 @@
 #include "grapple_physics.h"
 #include "qm_physics.h"
 #include "qm_traversal.h"
-#include "maneuver_gear.h"
+#include "gear_setup.h"
 #include "rope_swing.h"
 #include "touch_input_adapter.h"
 #include "trackpad_aim.h"
@@ -178,6 +178,8 @@ struct SandboxSettings {
     float gear_fx_camera  = 0.5f;
     float gear_fx_wind    = 0.5f;
     float gear_fx_volume  = 0.5f;
+    GearSetup   dg_setup;          // Double Grapple: its own values of everything above
+    dg_params_t dg_params = [] { dg_params_t p; dg_params_defaults(&p); return p; }(); // and its three features
     int   physics_tick_hz = 120;
     int   fa_preset       = static_cast<int>(FA_PRESET_WEIGHTY);
     bool  fa_force_original_aim = true; // free-aim Force Original Aim (bypass free-aim; L1 toggles in play)

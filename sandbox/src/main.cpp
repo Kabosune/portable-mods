@@ -197,6 +197,7 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     if (name == "rope" || name == "rope-swing") return 8;
     if (name == "gear" || name == "maneuver-gear") return 9;
+    if (name == "double-grapple") return 10;
     return -1;
 }
 
@@ -1027,8 +1028,13 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
+                    if (key == SDLK_N) {
+                        app.play_gear(true); // Double Grapple
+                        sync_mouse_capture();
+                        continue;
+                    }
                     if (key == SDLK_M) {
-                        app.toggle_gear_mode();
+                        app.play_gear(false);
                         sync_mouse_capture();
                         continue;
                     }
@@ -1764,6 +1770,7 @@ int main(int argc, char** argv) {
         if (mg_preset_from_name(cli.gear_preset.c_str(), &id)) app.gear.set_preset(id);
         if (cli.mode == "gear-dummies") app.train_gear(true);
     }
+    if (cli.mode == "double-grapple") app.play_gear(true);
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;
     if (cli.ascii_mode > 0) {

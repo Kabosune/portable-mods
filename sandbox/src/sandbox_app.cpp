@@ -331,6 +331,7 @@ void SandboxApp::perform_apex_quick_reset() {
 void SandboxApp::teleport(TeleportId id) {
     rope.active   = false; // Every teleport leaves the rope district
     gear.active   = false; // and the gear town
+    gear.set_double_grapple(false);
     sync_player_body();
     last_teleport = id;
     const TeleportPoint tp = GymMap::get_teleport(id);
@@ -781,6 +782,7 @@ void SandboxApp::set_drone_spawn_at_player() {
 }
 
 void SandboxApp::open_gear(bool course) {
+    if (gear.active && gear.double_grapple) toggle_gear_mode(); // The course belongs to Maneuver Gear
     gear.course = course;
     gear.dummies.stop(); // Free flight, or the course
     if (gear.active) reset_player();
@@ -788,6 +790,7 @@ void SandboxApp::open_gear(bool course) {
 }
 
 void SandboxApp::train_gear(bool start) {
+    if (gear.active && gear.double_grapple) toggle_gear_mode();
     if (!gear.active) toggle_gear_mode();
     gear.train(physics, start);
     player_char   = physics.query_character_state();
@@ -795,7 +798,13 @@ void SandboxApp::train_gear(bool start) {
     cam_pitch_rad = 0.0f;
 }
 
-void SandboxApp::toggle_gear_mode() {
+void SandboxApp::play_gear(bool double_grapple) {
+    const bool leave = gear.active && gear.double_grapple == double_grapple;
+    if (gear.active) toggle_gear_mode();
+    if (!leave) toggle_gear_mode(double_grapple);
+}
+
+void SandboxApp::toggle_gear_mode(bool double_grapple) {
     if (!gear.active) {
         if (rope.active) toggle_rope_mode();
         if (pogo.active) toggle_pogo_mode();
@@ -807,6 +816,7 @@ void SandboxApp::toggle_gear_mode() {
         gear.return_yaw   = cam_yaw_rad;
         gear.return_pitch = cam_pitch_rad;
         gear.active = true;
+        gear.set_double_grapple(double_grapple);
         sync_player_body(); // The gear's own body, before it stands on the roof
         gear.enter(physics);
         cam_yaw_rad = cam_pitch_rad = 0.0f;
@@ -814,6 +824,7 @@ void SandboxApp::toggle_gear_mode() {
     } else {
         // Back to FPS exactly where the player left it
         gear.active = false;
+        gear.set_double_grapple(false);
         physics.teleport_player(gear.return_feet);
         cam_yaw_rad   = gear.return_yaw;
         cam_pitch_rad = gear.return_pitch;
@@ -1128,30 +1139,33 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.rope_fx_line    = rope.fx.show_line;
     s.rope_fx_dust    = rope.fx.show_dust;
     s.rope_fx_marker  = rope.show_marker;
-    s.gear_preset     = static_cast<int>(gear.preset);
-    s.gear_params     = gear.params;
-    s.gear_markers    = gear.show_markers;
-    s.gear_touch_easy = gear.touch_easy;
-    s.gear_auto       = gear.auto_hooks;
-    s.gear_auto_look  = gear.auto_look;
-    s.gear_hook_steer = gear.hook_steer;
-    s.gear_fall_brake = gear.fall_brake;
-    s.gear_cable_bounce = gear.cable_bounce;
-    s.gear_air_control = gear.air_control;
-    s.gear_cable_control = gear.cable_control;
-    s.gear_cables_pass = gear.cables_pass;
-    s.gear_hooks_let_go = gear.hooks_let_go;
+    const GearSetup mg = gear.setup(false); // Double Grapple may be the one in use
+    s.gear_preset     = mg.preset;
+    s.gear_params     = mg.params;
+    s.gear_markers    = mg.show_markers;
+    s.gear_touch_easy = mg.touch_easy;
+    s.gear_auto       = mg.auto_hooks;
+    s.gear_auto_look  = mg.auto_look;
+    s.gear_hook_steer = mg.hook_steer;
+    s.gear_fall_brake = mg.fall_brake;
+    s.gear_cable_bounce = mg.cable_bounce;
+    s.gear_air_control = mg.air_control;
+    s.gear_cable_control = mg.cable_control;
+    s.gear_cables_pass = mg.cables_pass;
+    s.gear_hooks_let_go = mg.hooks_let_go;
     s.gear_course_best[0] = gear.course_best[0];
     s.gear_course_best[1] = gear.course_best[1];
     std::copy(&gear.dummies.best[0][0], &gear.dummies.best[0][0] + 2 * MG_PRESET_COUNT, &s.gear_dummies_best[0][0]);
     s.gear_hit_pause  = gear.dummies.hit_pause;
-    s.gear_release_cue = gear.release_cue;
-    s.gear_anim       = static_cast<int>(gear.style);
-    s.gear_fx_camera  = gear.fx.camera_strength;
-    s.gear_fx_wind    = gear.fx.wind_lines;
-    s.gear_fx_smoke   = gear.fx.show_smoke;
-    s.gear_fx_marks   = gear.fx.cable_marks;
+    s.gear_release_cue = mg.release_cue;
+    s.gear_anim       = mg.style;
+    s.gear_fx_camera  = mg.camera_strength;
+    s.gear_fx_wind    = mg.wind_lines;
+    s.gear_fx_smoke   = mg.smoke;
+    s.gear_fx_marks   = mg.cable_marks;
     s.gear_fx_volume  = gear.fx.sound.volume();
+    s.dg_setup        = gear.setup(true);
+    s.dg_params       = gear.dg_params;
     s.physics_tick_hz = physics_tick_hz;
     s.fa_preset       = static_cast<int>(fa_bank.cfg.preset);
     s.fa_force_original_aim = fa_force_original_aim;
@@ -1395,30 +1409,37 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     rope.fx.show_dust = s.rope_fx_dust;
     rope.show_marker  = s.rope_fx_marker;
     rope.set_preset(static_cast<rs_preset_id_t>(std::clamp(s.rope_preset, 0, RS_PRESET_COUNT - 1)));
-    gear.params       = s.gear_params;
-    gear.show_markers = s.gear_markers;
-    gear.touch_easy   = s.gear_touch_easy;
-    gear.auto_hooks   = s.gear_auto;
-    gear.auto_look    = s.gear_auto_look;
-    gear.hook_steer   = s.gear_hook_steer;
-    gear.fall_brake   = s.gear_fall_brake;
-    gear.cable_bounce = s.gear_cable_bounce;
-    gear.air_control  = s.gear_air_control;
-    gear.cable_control = s.gear_cable_control;
-    gear.cables_pass  = s.gear_cables_pass;
-    gear.hooks_let_go = s.gear_hooks_let_go;
+    GearSetup mg = gear.setup(false); // Course and view stay as they are
+    mg.preset          = std::clamp(s.gear_preset, 0, MG_PRESET_COUNT - 1);
+    mg.params          = s.gear_params;
+    mg.show_markers    = s.gear_markers;
+    mg.touch_easy      = s.gear_touch_easy;
+    mg.auto_hooks      = s.gear_auto;
+    mg.auto_look       = s.gear_auto_look;
+    mg.hook_steer      = s.gear_hook_steer;
+    mg.fall_brake      = s.gear_fall_brake;
+    mg.cable_bounce    = s.gear_cable_bounce;
+    mg.air_control     = s.gear_air_control;
+    mg.cable_control   = s.gear_cable_control;
+    mg.cables_pass     = s.gear_cables_pass;
+    mg.hooks_let_go    = s.gear_hooks_let_go;
+    mg.release_cue     = s.gear_release_cue;
+    mg.style           = std::clamp(s.gear_anim, 0, 2);
+    mg.camera_strength = s.gear_fx_camera;
+    mg.wind_lines      = s.gear_fx_wind;
+    mg.smoke           = s.gear_fx_smoke;
+    mg.cable_marks     = s.gear_fx_marks;
+    gear.use_setup(false, mg);
+    GearSetup dg = s.dg_setup;
+    dg.course       = false;
+    dg.first_person = gear.setup(true).first_person;
+    gear.use_setup(true, dg);
+    gear.dg_params = s.dg_params;
     gear.course_best[0] = s.gear_course_best[0];
     gear.course_best[1] = s.gear_course_best[1];
     std::copy(&s.gear_dummies_best[0][0], &s.gear_dummies_best[0][0] + 2 * MG_PRESET_COUNT, &gear.dummies.best[0][0]);
-    gear.dummies.hit_pause  = s.gear_hit_pause;
-    gear.release_cue        = s.gear_release_cue;
-    gear.style              = static_cast<ga_style_t>(std::clamp(s.gear_anim, 0, 2));
-    gear.fx.camera_strength = s.gear_fx_camera;
-    gear.fx.wind_lines      = s.gear_fx_wind;
-    gear.fx.show_smoke      = s.gear_fx_smoke;
-    gear.fx.cable_marks     = s.gear_fx_marks;
+    gear.dummies.hit_pause = s.gear_hit_pause;
     gear.fx.sound.set_volume(s.gear_fx_volume);
-    gear.set_preset(static_cast<mg_preset_id_t>(std::clamp(s.gear_preset, 0, MG_PRESET_COUNT - 1)));
     physics_tick_hz = (s.physics_tick_hz == 60 || s.physics_tick_hz == 240) ? s.physics_tick_hz : 120;
     fa_profile_apply_preset(&fa_bank, static_cast<fa_preset_t>(std::clamp(s.fa_preset, 0, FA_PRESET_COUNT - 1)));
     fa_force_original_aim = s.fa_force_original_aim;
@@ -3542,10 +3563,13 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     {
         const bool r_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
         const bool l_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
-        if (!pogo.active && !rope.active && !gear.active && !fpv_mode && r_now && !prev_gp_dpad_right) {
+        if (!pogo.active && !rope.active && !gear.active && !fpv_mode && !modal_ui_open && r_now && !prev_gp_dpad_right &&
+            input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_STICK)) { // L3 + Right starts Double Grapple
+            toggle_gear_mode(true);
+        } else if (!pogo.active && !rope.active && !gear.active && !fpv_mode && r_now && !prev_gp_dpad_right) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
         }
-        if (gear.active && !modal_ui_open && r_now && !prev_gp_dpad_right) gear.toggle_auto();
+        else if (gear.active && !modal_ui_open && r_now && !prev_gp_dpad_right) gear.toggle_auto();
         if (!pogo.active && !rope.active && !gear.active && !fpv_mode && l_now && !prev_gp_dpad_left) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
         }
@@ -3678,6 +3702,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         gin.reel_held    = in.jump_held || in.gp_rb;
         gin.gas_held     = key(SDL_SCANCODE_LSHIFT) || in.gp_lb || in.gp_west || (allow_touch_gameplay && touch_out.sprint_held);
         gin.jump_pressed = in.jump_pressed;
+        gin.jump_held    = in.jump_held;
         gin.crouch_held  = in.crouch_held;
         gin.looking      = std::fabs(in.mouse_dx) + std::fabs(in.mouse_dy) > 0.5f || last_look_stick_mag > 0.12f ||
                            std::fabs(touch_look_dx) + std::fabs(touch_look_dy) > 0.05f;

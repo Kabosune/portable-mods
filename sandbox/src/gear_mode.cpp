@@ -81,6 +81,69 @@ void GearMode::set_preset(mg_preset_id_t p) {
     if (preset != MG_PRESET_CUSTOM) mg_params_defaults(preset, &params);
 }
 
+GearSetup GearMode::setup(bool of_double_grapple) const {
+    if (of_double_grapple != double_grapple) return parked_;
+    GearSetup s;
+    s.preset          = static_cast<int>(preset);
+    s.params          = params;
+    s.touch_easy      = touch_easy;
+    s.show_markers    = show_markers;
+    s.first_person    = first_person;
+    s.auto_hooks      = auto_hooks;
+    s.cables_pass     = cables_pass;
+    s.hooks_let_go    = hooks_let_go;
+    s.release_cue     = release_cue;
+    s.smoke           = fx.show_smoke;
+    s.cable_marks     = fx.cable_marks;
+    s.course          = course;
+    s.auto_look       = auto_look;
+    s.hook_steer      = hook_steer;
+    s.air_control     = air_control;
+    s.cable_control   = cable_control;
+    s.fall_brake      = fall_brake;
+    s.cable_bounce    = cable_bounce;
+    s.camera_strength = fx.camera_strength;
+    s.wind_lines      = fx.wind_lines;
+    s.style           = static_cast<int>(style);
+    return s;
+}
+
+void GearMode::use_setup(bool of_double_grapple, const GearSetup& s) {
+    if (of_double_grapple != double_grapple) {
+        parked_ = s;
+        return;
+    }
+    params             = s.params;
+    set_preset(static_cast<mg_preset_id_t>(s.preset));
+    touch_easy         = s.touch_easy;
+    show_markers       = s.show_markers;
+    first_person       = s.first_person;
+    auto_hooks         = s.auto_hooks;
+    cables_pass        = s.cables_pass;
+    hooks_let_go       = s.hooks_let_go;
+    release_cue        = s.release_cue;
+    fx.show_smoke      = s.smoke;
+    fx.cable_marks     = s.cable_marks;
+    course             = s.course;
+    auto_look          = s.auto_look;
+    hook_steer         = s.hook_steer;
+    air_control        = s.air_control;
+    cable_control      = s.cable_control;
+    fall_brake         = s.fall_brake;
+    cable_bounce       = s.cable_bounce;
+    fx.camera_strength = s.camera_strength;
+    fx.wind_lines      = s.wind_lines;
+    style              = static_cast<ga_style_t>(std::clamp(s.style, 0, 2));
+}
+
+void GearMode::set_double_grapple(bool on) {
+    if (on == double_grapple) return;
+    const GearSetup mine = setup(double_grapple), other = parked_;
+    double_grapple = on;
+    use_setup(on, other);
+    parked_ = mine;
+}
+
 void GearMode::toggle_auto() {
     auto_hooks = !auto_hooks;
     say(auto_hooks ? "Automatic hooks on" : "Automatic hooks off");
@@ -90,7 +153,7 @@ void GearMode::enter(PhysicsWorld& phys) {
     active = true;
     dummies.stop(); // The town begins as free flight
     top_speed_seen = 0.0f;
-    caught = timed = 0;
+    caught = timed = best_chain = 0;
     slash_was_ = both_was_ = hook_was_[0] = hook_was_[1] = true; // Whatever was held before is not a press here
     respawn(phys);
 }
@@ -121,6 +184,9 @@ void GearMode::put_at(PhysicsWorld& phys, Vec3 where) {
     phys.teleport_player(where);
     const CharacterMoveResult c = phys.query_character_state();
     mg_state_init(&state);
+    dg_state_init(&rush);
+    dg_camera_init(&cine);
+    rush_events = 0;
     feet     = c.feet_pos;
     on_floor = c.on_ground;
     reel_was_ = gas_was_ = false;
@@ -214,7 +280,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         aim_pitch = std::asin(std::clamp(to.z, -1.0f, 1.0f));
     }
 
-    events = hook_events[0] = hook_events[1] = 0;
+    events = hook_events[0] = hook_events[1] = rush_events = 0;
     // Split long frames so the character sweep stays short; the core splits further on its own.
     const int   parts = std::max(1, static_cast<int>(std::ceil(dt * 120.0f - 0.01f)));
     const float h     = dt / static_cast<float>(parts);
@@ -261,7 +327,13 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         } else {
             in.wall_speed = 0.0f;
         }
-        mg_step(&p, &in, &state, &state);
+        if (double_grapple) {
+            dg_step(&dg_params, &p, &in, use.jump_held, &rush, &state, &state);
+            rush_events |= rush.events;
+            best_chain = std::max(best_chain, rush.chain);
+        } else {
+            mg_step(&p, &in, &state, &state);
+        }
         cam_yaw_rad += state.camera_yaw_delta_rad;
         aim_yaw     += state.camera_yaw_delta_rad;
 
@@ -327,6 +399,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     note_timer     = std::max(0.0f, note_timer - dt);
     top_speed_seen = std::max(top_speed_seen, state.speed);
     view_speed_   += (state.speed - view_speed_) * (1.0f - std::exp(-3.0f * dt));
+    dg_camera_step(&dg_params, &p, &state, hook_events[0] | hook_events[1], cam_yaw_rad, dt, &cine);
     trail_         = trail_ + (to_vec(state.vel) * -0.022f - trail_) * (1.0f - std::exp(-7.0f * dt));
 
     // Camera arm: how much of it is free
@@ -348,6 +421,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     // The body and the effects read a copy with the events of the whole frame; nothing here goes back into the movement
     mg_state_t seen = state;
     seen.events = events;
+    if (rush_events & DG_EVENT_TAP_BOOST) seen.events |= MG_EVENT_JUMPED; // Looks and sounds like a jump
     for (int k = 0; k < 2; ++k) seen.hook[k].events = hook_events[k];
     if (style != GA_STYLE_OFF) {
         if (dummies.began()) ga_slash(&anim);
@@ -474,6 +548,15 @@ void GearMode::camera(Vec3 forward, float base_fovy, Vec3& eye, float& fovy) con
         return;
     }
     const Vec3 pivot = feet + Vec3{0.0f, 0.0f, 1.7f} + fx.camera_offset() + dummies.shake() * fx.camera_strength;
+    if (cinematic()) {
+        const float level = std::max(1e-4f, std::hypot(forward.x, forward.y));
+        const Vec3  right{forward.y / level, -forward.x / level, 0.0f};
+        const Vec3  up  = cross(right, forward);
+        const Vec3  out = forward * (cine.back - 5.2f) + right * cine.side + up * cine.up + Vec3{0.0f, 0.0f, 0.75f};
+        fovy = std::min(112.0f, base_fovy * cine.fov_scale);
+        eye  = pivot + out * arm_;
+        return;
+    }
     const Vec3 arm   = forward * -(5.2f + 1.6f * rush) + Vec3{0.0f, 0.0f, 0.75f} + trail_;
     eye = pivot + arm * arm_;
 }

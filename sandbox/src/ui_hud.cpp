@@ -1108,7 +1108,7 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
     const GearKeys gk = gear_keys(kb.keyboard_layout);
     const auto name = [](int scancode) { return std::string(key_short_label(scancode)); };
     const std::string gap = "  |  ", move = kb.is_esdf() ? "ESDF steer" : "WASD steer", crouch = name(kb.crouch) + " / " + name(kb.crouch_alt);
-    const std::string rest = name(gk.view) + " view" + gap + name(kb.quick_reset) + " restart" + gap + "M exit";
+    const std::string rest = name(gk.view) + " view" + gap + name(kb.quick_reset) + " restart" + gap + (app.gear.double_grapple ? "N exit" : "M exit");
     GearHelpText t;
     if (app.gear.auto_hooks) {
         t.keys = move + gap + "Space jump, also off a cable" + gap + "Shift gas" + gap + "Look up or down for height" + gap + crouch + " let go, dive, slide" + gap +
@@ -1118,6 +1118,16 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
         t.keys = "LMB / " + name(gk.left) + " left hook" + gap + "RMB / " + name(gk.right) + " right hook" + gap + name(gk.both) + " or middle mouse both" + gap +
                  "Space reel, jump" + gap + "Shift gas" + gap + move + gap + crouch + " let cable out, dive, slide" + gap + name(gk.auto_hooks) + " auto" + gap + rest;
         t.pad  = "Pad: LT / RT hooks  |  Y both  |  RB or A reel  |  LB or X gas  |  B let cable out  |  D-pad Right auto  |  D-pad Up exit";
+    }
+    if (app.gear.double_grapple) {
+        const dg_params_t& dg = app.gear.dg_params;
+        std::string more;
+        if (dg.tap_on && !app.gear.auto_hooks) more = app.gear.params.hook_mode == MG_HOOKS_HOLD ? "Tap a hook: boost up" : "Tap a hook twice quickly: boost up";
+        if (dg.rush_on) more += (more.empty() ? "" : gap) + (dg.rush_hold ? "Land fast and tap or hold jump: keep your speed" : "Land fast and jump again: keep your speed");
+        if (!more.empty()) {
+            t.keys = more + gap + t.keys;
+            t.pad  = more + gap + t.pad;
+        }
     }
 #if defined(__EMSCRIPTEN__) // A browser goes back and forward with the side buttons
     t.slash_key = name(gk.slash) + " slash";
@@ -1142,7 +1152,7 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         dl->AddText(ImVec2(x, y), col, text);
     };
     float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.0f : 14.0f;
-    std::snprintf(buf, sizeof(buf), "MANEUVER GEAR  %s", mg_preset_name(gear.preset));
+    std::snprintf(buf, sizeof(buf), "%s  %s", gear.double_grapple ? "DOUBLE GRAPPLE" : "MANEUVER GEAR", mg_preset_name(gear.preset));
     if (!gear.auto_hooks) {
         centered(buf, y, IM_COL32(255, 214, 137, 255));
     } else { // Always shown while it is on, right of the title
@@ -1208,6 +1218,10 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
             add_help(gear.auto_hooks ? "Steer and tap Jump: the hooks do the rest. Look up to climb, hold Gas to boost."
                      : gear.touch_easy ? "Tap a hook to hold on, tap again to let go. Drag to look, hold Gas to boost."
                                      : "Hold a hook, hold Jump to reel, hold Gas to boost.", plain);
+        if (gear.double_grapple && gear.top_speed_seen < 60.0f && gear.best_chain < 3) {
+            if (gear.dg_params.tap_on && !gear.auto_hooks) add_help(gear.touch_easy ? "Double-tap a hook for a boost up." : "Tap a hook for a boost up.", plain);
+            if (gear.dg_params.rush_on) add_help("Land fast and tap Jump: you keep your speed.", plain);
+        }
     } else if (app.hud_expanded) {
         const GearHelpText t = gear_help_text(app);
         const ImU32 pad_col = IM_COL32(170, 190, 212, 225), slash_col = IM_COL32(255, 176, 208, 235);
@@ -1263,6 +1277,16 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         dl->AddRectFilled(ImVec2(cx - w * 0.5f, top), ImVec2(cx + w * 0.5f, top + h), IM_COL32(14, 18, 24, 190), 2.0f);
         if (ready > 0.01f) dl->AddRectFilled(ImVec2(cx - w * 0.5f, top), ImVec2(cx - w * 0.5f + w * ready, top + h), ready >= 1.0f ? IM_COL32(255, 214, 92, 255) : IM_COL32(176, 138, 70, 220), 2.0f);
     }
+    if (gear.double_grapple && gear.dg_params.tap_on && !gear.auto_hooks) { // The tap boost: a thin green strip, bright when it is ready
+        const float tap = dg_tap_ready(&gear.dg_params, &gear.params, &gear.rush), top = by + (waits ? 26.0f : 18.0f);
+        dl->AddRectFilled(ImVec2(cx - w * 0.5f, top), ImVec2(cx + w * 0.5f, top + 3.0f), IM_COL32(14, 18, 24, 190), 1.5f);
+        if (tap > 0.01f) dl->AddRectFilled(ImVec2(cx - w * 0.5f, top), ImVec2(cx - w * 0.5f + w * tap, top + 3.0f), tap >= 1.0f ? IM_COL32(150, 255, 150, 245) : IM_COL32(84, 140, 92, 210), 1.5f);
+    }
+    if (gear.double_grapple && gear.rush.chain > 0) {
+        char rush[32];
+        std::snprintf(rush, sizeof(rush), "RUSH x%d", gear.rush.chain);
+        centered(rush, by - 2.0f * lh - 10.0f, IM_COL32(150, 255, 214, 255));
+    }
     std::snprintf(buf, sizeof(buf), gear.params.gas_unlimited ? "%.0f m/s   %s   best %.0f" : "%.0f m/s   %s   best %.0f   gas %.0f%%",
                   st.speed, mg_phase_name(st.phase), gear.top_speed_seen, 100.0f * std::clamp(gas, 0.0f, 1.0f));
     if (waits) {
@@ -1311,6 +1335,28 @@ static void draw_gear_settings(GearMode& gear, mg_setting_group_t group) {
             mg_setting_set(&gear.params, &s, v);
             gear.preset = MG_PRESET_CUSTOM;
         }
+    }
+}
+
+static void draw_double_grapple_settings(dg_params_t& params, dg_group_t group) {
+    int n = 0;
+    const dg_setting_t* all = dg_settings(&n);
+    for (int i = 0; i < n; ++i) {
+        const dg_setting_t& s = all[i];
+        if (s.group != group) continue;
+        float v = dg_setting_get(&params, &s);
+        char label[96];
+        std::snprintf(label, sizeof(label), "%s##dg_%s", s.label, s.key);
+        if (s.toggle) {
+            bool on = v > 0.5f;
+            if (ImGui::Checkbox(label, &on)) dg_setting_set(&params, &s, on ? 1.0f : 0.0f);
+        } else {
+            char fmt[32];
+            std::snprintf(fmt, sizeof(fmt), "%%.2f %s", s.unit);
+            if (ImGui::SliderFloat(label, &v, s.min_value, s.max_value, fmt, ImGuiSliderFlags_AlwaysClamp)) dg_setting_set(&params, &s, v);
+        }
+        ImGui::SameLine();
+        draw_help_marker(s.help);
     }
 }
 
@@ -3479,9 +3525,13 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             app.toggle_rope_mode();
             app.ui_open = false;
         }
-        if (ImGui::Button(app.gear.active ? "Leave Maneuver Gear" : "Play Maneuver Gear", ImVec2(-1.0f, 0.0f))) {
-            app.toggle_gear_mode();
-            app.ui_open = false;
+        for (const bool dg : {false, true}) {
+            const bool here = app.gear.active && app.gear.double_grapple == dg;
+            const char* label = dg ? (here ? "Leave Double Grapple" : "Play Double Grapple") : (here ? "Leave Maneuver Gear" : "Play Maneuver Gear");
+            if (ImGui::Button(label, ImVec2(-1.0f, 0.0f))) {
+                app.play_gear(dg);
+                app.ui_open = false;
+            }
         }
         ImGui::Separator();
     }
@@ -3500,6 +3550,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         {6, "Pogo Action"},
         {8, "Rope Swing"},
         {9, "Maneuver Gear"},
+        {10, "Double Grapple"},
         {7, "Apex & Grapple"},
     };
     static constexpr int kSandboxTabCount = static_cast<int>(sizeof(kSandboxTabs) / sizeof(kSandboxTabs[0]));
@@ -4536,28 +4587,32 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         }
 
         // ===================================================================
-        // Maneuver Gear (mods/maneuver-gear)
+        // Maneuver Gear (mods/maneuver-gear) and Double Grapple (mods/double-grapple)
         // ===================================================================
-        if (app.active_ui_tab == 9) {
+        if (app.active_ui_tab == 9 || app.active_ui_tab == 10) {
             GearMode& gear = app.gear;
-            if (ImGui::Button(gear.active ? "Return to FPS Mode (M)" : "Enter Maneuver Gear Mode (M)")) {
-                app.toggle_gear_mode();
+            const bool dg = app.active_ui_tab == 10, was = gear.double_grapple, here = gear.active && was == dg;
+            enum class Do { Nothing, Play, Restart, Course, Dummies } todo = Do::Nothing; // Done once the settings are back in place
+            gear.set_double_grapple(dg); // This tab shows and changes the settings of its own mode, whichever is active
+            if (ImGui::Button(here ? (dg ? "Return to FPS Mode (N)" : "Return to FPS Mode (M)") : dg ? "Enter Double Grapple Mode (N)" : "Enter Maneuver Gear Mode (M)")) {
+                todo = Do::Play;
                 if (app.touch_controls_enabled) app.ui_open = false; // Straight into the game
             }
-            if (gear.active) {
+            if (here) {
                 ImGui::SameLine();
                 char restart[48];
                 std::snprintf(restart, sizeof(restart), "Restart (%s)##gear", key_short_label(app.input.bindings.quick_reset));
-                if (ImGui::Button(restart)) app.reset_player();
+                if (ImGui::Button(restart)) todo = Do::Restart;
             }
+            if (!dg) {
             if (ImGui::Button(gear.course ? "Go to the town##gear" : "Go to the obstacle course##gear")) {
-                app.open_gear(!gear.course);
+                todo = Do::Course;
                 app.ui_open = false;
             }
             ImGui::SameLine();
             draw_help_marker("A small course for tight flying: eight platforms in order, with a clock. After a fall you go on from the last one you stood on. The Nimble preset is made for it.");
-            if (ImGui::Button(gear.active && gear.dummies.on ? "Stop the training dummies##gear" : "Start the training dummies##gear")) {
-                app.train_gear(!(gear.active && gear.dummies.on));
+            if (ImGui::Button(here && gear.dummies.on ? "Stop the training dummies##gear" : "Start the training dummies##gear")) {
+                todo = Do::Dummies;
                 app.ui_open = false;
             }
             ImGui::SameLine();
@@ -4567,10 +4622,23 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 draw_help_marker("Time almost stops for a blink when you hit a glowing plate.");
             }
+            }
             const GearKeys gk = gear_keys(app.input.bindings.keyboard_layout);
             char auto_label[64];
             std::snprintf(auto_label, sizeof(auto_label), "Automatic hooks (%s, D-pad Right)###gear_auto", key_short_label(gk.auto_hooks));
             ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, %s or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.", key_short_label(gk.both));
+            if (dg) {
+                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid.",
+                                   gear.touch_easy ? " (on a touch screen: tap it twice)" : "");
+                ImGui::SeparatorText("Tap boost##dg");
+                draw_double_grapple_settings(gear.dg_params, DG_GROUP_TAP);
+                ImGui::SeparatorText("Rush##dg");
+                draw_double_grapple_settings(gear.dg_params, DG_GROUP_RUSH);
+                ImGui::SeparatorText("Camera##dg");
+                draw_double_grapple_settings(gear.dg_params, DG_GROUP_CAMERA);
+                if (ImGui::Button("Reset these three##dg")) dg_params_defaults(&gear.dg_params);
+                ImGui::SeparatorText("Hooks and flight##dg");
+            }
             ImGui::Checkbox(auto_label, &gear.auto_hooks);
             ImGui::SameLine();
             draw_help_marker("The hooks fire, reel and let go by themselves, with any preset. You steer, jump and use gas. Jump while moving to start; let go of the stick to stop.");
@@ -4633,6 +4701,12 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::Checkbox("Easy touch controls##gear", &gear.touch_easy);
             ImGui::SameLine();
             draw_help_marker("On a touch screen a tap keeps a hook out until the next tap, and cables reel by themselves.");
+            const bool to_course = !gear.course;
+            gear.set_double_grapple(was);
+            if (todo == Do::Play) app.play_gear(dg);
+            if (todo == Do::Restart) app.reset_player();
+            if (todo == Do::Course) app.open_gear(to_course);
+            if (todo == Do::Dummies) app.train_gear(!(here && gear.dummies.on));
         }
 
         // ===================================================================

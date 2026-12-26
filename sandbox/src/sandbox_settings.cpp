@@ -19,6 +19,21 @@ static std::string trim_ws(const std::string& s) {
     return s.substr(a, b - a);
 }
 
+// Double Grapple's own values of the switches and sliders that are not part of a gear preset
+struct DgFlag { const char* key; bool GearSetup::*field; };
+struct DgValue { const char* key; float GearSetup::*field; float most; };
+static constexpr DgFlag kDgFlags[] = {
+    {"dg_markers", &GearSetup::show_markers}, {"dg_touch_easy", &GearSetup::touch_easy}, {"dg_auto", &GearSetup::auto_hooks},
+    {"dg_cables_pass", &GearSetup::cables_pass}, {"dg_hooks_let_go", &GearSetup::hooks_let_go}, {"dg_release_cue", &GearSetup::release_cue},
+    {"dg_fx_smoke", &GearSetup::smoke}, {"dg_fx_marks", &GearSetup::cable_marks},
+};
+static constexpr DgValue kDgValues[] = {
+    {"dg_auto_look", &GearSetup::auto_look, 1.0f}, {"dg_hook_steer", &GearSetup::hook_steer, 1.0f}, {"dg_fall_brake", &GearSetup::fall_brake, 1.0f},
+    {"dg_cable_bounce", &GearSetup::cable_bounce, 1.0f}, {"dg_air_control", &GearSetup::air_control, MG_CONTROL_MAX},
+    {"dg_cable_control", &GearSetup::cable_control, MG_CONTROL_MAX}, {"dg_fx_camera", &GearSetup::camera_strength, 1.0f},
+    {"dg_fx_wind", &GearSetup::wind_lines, 1.0f},
+};
+
 static bool parse_bool(const std::string& val, bool fallback) {
     if (val == "1" || val == "true" || val == "TRUE" || val == "on" || val == "ON") return true;
     if (val == "0" || val == "false" || val == "FALSE" || val == "off" || val == "OFF") return false;
@@ -189,6 +204,16 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         int n = 0;
         const mg_setting_t* all = mg_settings(&n);
         for (int i = 0; i < n; ++i) oss << "gear_" << all[i].key << "=" << mg_setting_get(&s.gear_params, &all[i]) << "\n";
+    }
+    { // Double Grapple
+        int n = 0;
+        oss << "dg_preset=" << s.dg_setup.preset << "\ndg_anim=" << s.dg_setup.style << "\n";
+        for (const DgFlag& f : kDgFlags) oss << f.key << "=" << (s.dg_setup.*f.field ? 1 : 0) << "\n";
+        for (const DgValue& f : kDgValues) oss << f.key << "=" << s.dg_setup.*f.field << "\n";
+        const mg_setting_t* gear = mg_settings(&n);
+        for (int i = 0; i < n; ++i) oss << "dg_gear_" << gear[i].key << "=" << mg_setting_get(&s.dg_setup.params, &gear[i]) << "\n";
+        const dg_setting_t* own = dg_settings(&n);
+        for (int i = 0; i < n; ++i) oss << "dg_" << own[i].key << "=" << dg_setting_get(&s.dg_params, &own[i]) << "\n";
     }
     oss << "physics_tick_hz=" << s.physics_tick_hz << "\n";
     oss << "fa_preset=" << s.fa_preset << "\n";
@@ -554,6 +579,25 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
                 if (key.compare(5, std::string::npos, all[i].key) != 0) continue;
                 mg_setting_set(&s.gear_params, &all[i], parse_float(val, mg_setting_get(&s.gear_params, &all[i]),
                                                                     all[i].min_value, all[i].max_value));
+                parsed_keys++;
+            }
+        }
+        else if (key == "dg_preset")                 { s.dg_setup.preset = parse_int(val, s.dg_setup.preset, 0, MG_PRESET_COUNT - 1); parsed_keys++; }
+        else if (key == "dg_anim")                   { s.dg_setup.style = parse_int(val, s.dg_setup.style, 0, 2); parsed_keys++; }
+        else if (key.rfind("dg_", 0) == 0) {
+            int n = 0;
+            for (const DgFlag& f : kDgFlags) if (key == f.key) { s.dg_setup.*f.field = parse_int(val, s.dg_setup.*f.field, 0, 1) != 0; parsed_keys++; }
+            for (const DgValue& f : kDgValues) if (key == f.key) { s.dg_setup.*f.field = parse_float(val, s.dg_setup.*f.field, 0.0f, f.most); parsed_keys++; }
+            const mg_setting_t* gear = mg_settings(&n);
+            for (int i = 0; i < n; ++i) {
+                if (key.rfind("dg_gear_", 0) != 0 || key.compare(8, std::string::npos, gear[i].key) != 0) continue;
+                mg_setting_set(&s.dg_setup.params, &gear[i], parse_float(val, mg_setting_get(&s.dg_setup.params, &gear[i]), gear[i].min_value, gear[i].max_value));
+                parsed_keys++;
+            }
+            const dg_setting_t* own = dg_settings(&n);
+            for (int i = 0; i < n; ++i) {
+                if (key.compare(3, std::string::npos, own[i].key) != 0) continue;
+                dg_setting_set(&s.dg_params, &own[i], parse_float(val, dg_setting_get(&s.dg_params, &own[i]), own[i].min_value, own[i].max_value));
                 parsed_keys++;
             }
         }

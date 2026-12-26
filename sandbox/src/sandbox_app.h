@@ -74,7 +74,7 @@ struct SandboxApp {
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        active_ui_tab            = 0;     // Currently selected Tuning Panel tab
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Maneuver Gear
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Maneuver Gear, 10=Double Grapple
     bool       touch_ui_active() const { return mobile_ui_mode || touch_controls_enabled || imgui_touch_detected; }
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
@@ -225,7 +225,7 @@ struct SandboxApp {
     RopeMode rope;
     MeshData rope_character_; // Rebuilt per frame; kept for its memory
 
-    // Maneuver Gear: third-person two-hook flying mode (mods/maneuver-gear)
+    // Maneuver Gear: third-person two-hook flying mode (mods/maneuver-gear). Also Double Grapple (mods/double-grapple)
     GearMode gear;
     MeshData gear_character_;
     bool     prev_gp_dpad_down = false;
@@ -406,7 +406,8 @@ struct SandboxApp {
     void toggle_fpv_mode();
     void toggle_pogo_mode();
     void toggle_rope_mode();
-    void toggle_gear_mode();
+    void toggle_gear_mode(bool double_grapple = false); // Leaves whichever of the two is active, or enters the one asked for
+    void play_gear(bool double_grapple); // Enters that one, also from the other, or leaves it
     void train_gear(bool start); // The training dummies in the town, or free flight again
     void open_gear(bool course); // Into the mode, in the town or at the start of its obstacle course
     void toggle_csv_logging(bool enable);

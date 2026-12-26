@@ -1,12 +1,13 @@
 #pragma once
 
-// Maneuver Gear mode: host adapter for mods/maneuver-gear. Both sides use Z-up meters, so nothing is
+// Maneuver Gear mode: host adapter for mods/maneuver-gear, and for mods/double-grapple on top of it. Both sides use Z-up meters, so nothing is
 // converted. While active it is the only thing moving the player: quake-movement, grapple, traversal
 // and Rope Swing are not stepped.
 
 #include "gear_dummies.h"
 #include "gear_fx.h"
 #include "gear_release.h"
+#include "gear_setup.h"
 #include "maneuver_gear.h"
 #include "practice_course.h"
 #include "physics_world.h"
@@ -37,6 +38,7 @@ struct GearFrameInput {
     bool  reel_held    = false;
     bool  gas_held     = false;
     bool  jump_pressed = false;
+    bool  jump_held    = false; // only used by Double Grapple
     bool  crouch_held  = false;
     bool  looking      = false; // the player is turning the camera
     bool  slash        = false; // held; only used with the training dummies
@@ -74,6 +76,13 @@ public:
     int            timed        = 0;        // How many of them, since the mode began
     float          timed_age    = 9.0f;     // s since the last
 
+    bool           double_grapple = false; // Only while its mode is active. Swaps the settings above and below with its own
+    dg_params_t    dg_params = [] { dg_params_t p; dg_params_defaults(&p); return p; }();
+    dg_state_t     rush{};                 // Tap boost and rush
+    dg_camera_t    cine{};                 // Cinematic camera
+    uint32_t       rush_events  = 0;       // dg_event_t bits of the last frame
+    int            best_chain   = 0;       // Fast jumps in a row, since the mode began
+
     GearDummies    dummies;                // Training dummies in the town
 
     ga_style_t     style        = GA_STYLE_FULL; // mods/maneuver-gear/anim; Off: a simple figure
@@ -104,6 +113,10 @@ public:
     GearMode() { set_preset(MG_PRESET_FLOW); ga_init(&anim, 0x6EA2u); }
 
     void set_preset(mg_preset_id_t p); // Custom keeps the current values
+    void set_double_grapple(bool on);
+    GearSetup setup(bool of_double_grapple) const; // The settings of either, whichever is in use
+    void      use_setup(bool of_double_grapple, const GearSetup& s);
+    bool cinematic() const { return double_grapple && dg_params.camera_on && !first_person; }
     void toggle_auto();
     void enter(PhysicsWorld& phys);
     void respawn(PhysicsWorld& phys); // To the start of the town or the course, and a new run
@@ -114,6 +127,7 @@ public:
     void camera(Vec3 forward, float base_fovy, Vec3& eye, float& fovy) const;
 
 private:
+    GearSetup parked_; // Settings of the one that is not in use
     bool  reel_was_ = false, gas_was_ = false, both_was_ = false, slash_was_ = false, hook_was_[2] = {};
     int   timed_side_ = 0;      // The hook it was
     Vec3  wall_lost_{};         // Speed the character shape lost on a wall in the last step
