@@ -162,6 +162,15 @@ void SandboxApp::shutdown() {
     input.shutdown();
 }
 
+void SandboxApp::sync_player_body() {
+    // Parkour courses are built around the 1.80 m body; the others have a character of their own
+    const bool own_character = pogo.active || swinging() || gear.active || parkour.active;
+    physics.set_player_body(own_character ? PlayerBody{} : PlayerBody::of_height(player_height_m));
+    const PlayerBody& body = physics.player_body();
+    duel.player_scale = std::max(body.height, PlayerBody::kMinSolid) / PlayerBody{}.height;
+    duel.player_width = body.radius / PlayerBody{}.radius;
+}
+
 void SandboxApp::set_movement_muted(bool muted) {
     movement.audio.set_muted(muted);
     rope.fx.sound.set_muted(muted);
@@ -353,6 +362,7 @@ void SandboxApp::teleport(TeleportId id) {
     web.active = false;
     rope.active   = false; // Every teleport leaves the rope district
     gear.active   = false; // and the gear town
+    sync_player_body();
     last_teleport = id;
     const TeleportPoint tp = GymMap::get_teleport(id);
     physics.teleport_player(tp.position);
@@ -511,7 +521,7 @@ void SandboxApp::start_drill() {
     if (adv_trainer.active()) stop_adv_trainer();
     if (duel.active()) stop_duel();
     teleport(TeleportId::AimingRange);
-    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + physics.player_body().eye};
     drill.start(drill_cfg, eye, cam_yaw_rad);
     drill_summary_open = false;
     drill_input_time[0] = drill_input_time[1] = drill_input_time[2] = 0.0f;
@@ -581,7 +591,7 @@ void SandboxApp::start_adv_trainer() {
     if (drill.active()) stop_drill();
     if (duel.active()) stop_duel();
     teleport(TeleportId::AdvancedTrainer);
-    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + physics.player_body().eye};
     adv_trainer.start(adv_trainer_cfg, eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time);
     adv_report_open    = false;
     adv_trends_open    = false;
@@ -603,7 +613,7 @@ void SandboxApp::start_adv_auto_routine() {
     if (drill.active()) stop_drill();
     if (duel.active()) stop_duel();
     teleport(TeleportId::AdvancedTrainer);
-    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + physics.player_body().eye};
     adv_trainer.start_auto_routine(eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time);
     adv_trainer_cfg.scenario = adv_trainer.config().scenario;
     adv_report_open    = false;
@@ -616,7 +626,7 @@ void SandboxApp::advance_adv_auto_routine() {
     if (fpv_mode) return;
     if (drill.active()) stop_drill();
     teleport(TeleportId::AdvancedTrainer);
-    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + PhysicsWorld::kStandEyeHeight};
+    const Vec3 eye{player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + physics.player_body().eye};
     if (adv_trainer.advance_auto_routine(eye, cam_yaw_rad, build_adv_settings_snapshot(), range_sim_time)) {
         adv_trainer_cfg.scenario = adv_trainer.config().scenario;
         adv_report_open    = false;
@@ -862,6 +872,7 @@ void SandboxApp::toggle_gear_mode() {
         cam_yaw_rad   = gear.return_yaw;
         cam_pitch_rad = gear.return_pitch;
     }
+    sync_player_body();
     player_char = physics.query_character_state();
     qm_state_init(&qm_state, &qm_params);
     qm_state.pos[0] = player_char.feet_pos.x;
@@ -904,6 +915,7 @@ void SandboxApp::toggle_rope_mode() {
 }
 
 void SandboxApp::sync_swing_player() {
+    sync_player_body();
     player_char = physics.query_character_state();
     qm_state_init(&qm_state, &qm_params);
     qm_state.pos[0] = player_char.feet_pos.x;
@@ -928,6 +940,7 @@ void SandboxApp::toggle_pogo_mode() {
     reset_apex_subsystems();
     if (!pogo.active) {
         pogo.enter(physics, cam_yaw_rad);
+        sync_player_body();
         touch.clear_ads_toggle();
         ads_toggled_on = false;
         return;
@@ -936,6 +949,7 @@ void SandboxApp::toggle_pogo_mode() {
     pogo.active   = false;
     pogo.tower.active = false;
     pogo.spar = {};
+    sync_player_body();
     player_char   = physics.query_character_state();
     cam_yaw_rad   = pogo.fps_yaw_rad();
     cam_pitch_rad = 0.0f;
@@ -966,6 +980,7 @@ void SandboxApp::toggle_fpv_mode() {
         qm_state.vel[0] = qm_state.vel[1] = qm_state.vel[2] = 0.0f;
         qm_state.sliding = 0;
         qm_state.dash_timer = 0.0f;
+        qm_state.wall_coyote_timer = 0.0f;
         touch.clear_ads_toggle();
     }
 }
@@ -1070,6 +1085,9 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.gun_audio_volume         = weapon_audio.volume();
     s.gun_audio_muted          = weapon_audio.muted();
     s.hit_confirm_sound        = weapon_audio.hit_confirm_enabled();
+    s.slide_boost_classic      = slide_boost_classic;
+    s.controller_lurch         = controller_lurch;
+    s.player_height_m          = player_height_m;
     s.movement_volume          = movement.audio.volume();
     s.movement_muted           = movement.audio.muted();
     s.hip_fire_spread          = hip_fire_spread;
@@ -1320,6 +1338,9 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     weapon_audio.set_volume(s.gun_audio_volume);
     weapon_audio.set_muted(s.gun_audio_muted);
     weapon_audio.set_hit_confirm_enabled(s.hit_confirm_sound);
+    slide_boost_classic = s.slide_boost_classic;
+    controller_lurch    = s.controller_lurch;
+    player_height_m = PlayerBody::of_height(s.player_height_m).height;
     movement.audio.set_volume(s.movement_volume);
     set_movement_muted(s.movement_muted);
     hip_fire_spread       = s.hip_fire_spread;
@@ -1934,6 +1955,7 @@ void SandboxApp::step_movement_sounds(float dt_sec, bool audible) {
         m.wall_run_started = q.wall_run_started != 0;
         m.wall_running     = q.wall_running != 0;
         m.sliding          = q.sliding != 0;
+        m.slide_boosted    = q.slide_started != 0 && q.slide_boost_given > 0.0f;
         // The wall is opposite its normal; camera right is (cos, sin) of the yaw
         if (q.wall_running) m.wall_pan = -(q.wall_normal[0] * std::cos(cam_yaw_rad) + q.wall_normal[1] * std::sin(cam_yaw_rad));
     }
@@ -1958,6 +1980,7 @@ void SandboxApp::step_movement_sounds(float dt_sec, bool audible) {
 
 void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec) {
     qm_stepped_ = false;
+    qm_params.slide_no_cooldown = slide_boost_classic || parkour.active ? 0 : 1; // The player's choice, whatever preset is loaded; parkour keeps its own
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     const bool sprint_held = in.sprint_held ||
         (input.bindings.auto_sprint_apex && (apex_preset_active() || pilot_preset_active()) &&
@@ -2096,6 +2119,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             qm_state.tap_strafe_timer = qm_params.tap_strafe_window_sec;
         }
         if (gr_state.just_attached) {
+            qm_state.wall_coyote_timer = 0.0f; // On the rope a jump is a double jump again
             if (gr_state.last_jump_grade == GR_JUMP_EARLY) {
                 char msg[64];
                 std::snprintf(msg, sizeof(msg), "GRAPPLE JUMP EARLY (%+.0f ms)", gr_state.last_jump_delta_ms);
@@ -3269,6 +3293,7 @@ void SandboxApp::step_frame(const InputFrame& scripted_in, float real_dt_sec, bo
 void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const InputFrame* scripted_in) {
     const float dt = std::clamp(real_dt_sec, 0.0001f, 0.1f);
     sim_time_sec += dt;
+    sync_player_body();
     if (real_dt_sec > 0.0001f) {
         fps_smoothed = fps_smoothed * 0.92f + (1.0f / real_dt_sec) * 0.08f;
     }
@@ -3781,6 +3806,13 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
 
         // 2b. Advance player movement physics to Frame N+1 so eye_position() matches the rendered frame
         // Latch rising-edge presses so 0-substep frames (when render FPS > physics tick Hz) never drop inputs
+        // Controller Lurch: the pad's own stick only (the touch stick has its own path), and never over held keys
+        int move_presses = in.digital_move_press_count;
+        if (!controller_lurch || !active_fps) {
+            move_stick_press = {};
+        } else if (qm_stick_press_step(&move_stick_press, in.left_stick_x, in.left_stick_y, dt) && in.analog_move_active) {
+            ++move_presses;
+        }
         if (active_fps && !did_quick_reset) {
             edge_latch.accumulate_extended(
                 in.jump_pressed,
@@ -3792,7 +3824,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                 false,
                 false,
                 in.tap_strafe_w_pulses,
-                in.digital_move_press_count,
+                move_presses,
                 in.jump_before_crouch_this_frame,
                 in.move_forward,
                 in.move_right);
@@ -3988,7 +4020,10 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         };
         const CameraBasis basis = view_basis();
         view = mat4_view_from_basis(eye, basis.right, basis.up, basis.forward);
-        proj = mat4_perspective(current_world_fovy, aspect, 0.08f, 450.0f);
+        // A tiny player's eye is closer to the floor and walls than the usual near plane
+        const PlayerBody& body = physics.player_body();
+        const float near_z = std::clamp(std::min(0.4f * body.crouch_eye, 0.4f * (body.radius + 0.02f)), 0.005f, 0.08f);
+        proj = mat4_perspective(current_world_fovy, aspect, near_z, 450.0f);
 
         std::vector<RenderBox> fps_boxes = range_boxes;
         build_grapple_visuals(eye, basis, fps_boxes, grapple_beams);

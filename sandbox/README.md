@@ -353,6 +353,20 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ---
 
+## Controller Lurch
+
+**Controller Lurch** in the `Quake Move` tab, under the lurch sliders, is off by default and saved. When on, a flick of the move stick from the centre, or a quick snap to a clearly different direction, lurches just after a jump exactly like a fresh key press. It needs a preset with lurch: Titanfall 2, Apex Legends (both sets of values), Deadlock and Custom. `mods/quake-movement/core/qm_stick.h` holds the thresholds.
+
+## Slide Boost
+
+**Slide Boost** in the `Quake Move` tab sets how often sliding from a sprint gives a speed boost, and is saved. *No cooldown* (default) boosts every new slide; *Classic* keeps each preset's own cooldown (2 s between slide starts in Titanfall 2 and Apex Legends). Boost size, required speed and boost cap are the same in both.
+
+## Player Height
+
+**Player Height** in the `Quake Move` tab sets the full body height from feet to top of head, 0 to 4 m, 1.6 m by default, and is saved. Below 1.4 m the body gets narrower too; the physics body is never shorter than 1 cm, and the camera sits at the floor at 0 m. Expect odd movement at the extremes. The collision capsule, crouch height, eye level (1.50 m at 1.6 m tall) and the hitbox the duel bot shoots at follow it; speeds, jumps and ledge reach do not. A taller body waits until there is headroom. Pogo Action, Rope Swing, Web Swing and Maneuver Gear keep their own characters. Parkour keeps the 1.8 m body, no wall jump grace and the classic slide boost its courses were built for (`mods/parkour-gen/core/parkour_movement.h`).
+
+---
+
 ## Movement Sounds
 
 Jumps, double jumps, wall runs, slides, landings, the grapple, mantles, boosts, dashes and Pogo Action moves have synthesized sounds (no audio files). `src/movement_audio.cpp` holds the recipes and the rules that read the solvers' state; the `mods/` cores know nothing about audio. **Movement Volume** and **Mute Movement Sounds** are in the `Sandbox` tab under *Movement Sounds* and are saved with the other settings. The mute also covers Rope Swing, which keeps its own volume slider in its tab. `movement_audio_test --report` prints peak, loudness, length and brightness of every sound for tuning.

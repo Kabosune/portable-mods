@@ -42,6 +42,9 @@ struct SandboxSettings {
     float gun_audio_volume     = 0.70f;
     bool  gun_audio_muted      = false;
     bool  hit_confirm_sound    = true;
+    bool  controller_lurch     = false;  // stick flicks lurch like key presses
+    bool  slide_boost_classic  = false;  // false = no cooldown between slide boosts
+    float player_height_m      = 1.60f;  // feet to top of head
     float movement_volume      = 0.70f;
     bool  movement_muted       = false;
 

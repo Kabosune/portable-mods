@@ -1,6 +1,7 @@
 // Headless integration test for the parkour mode: the real SandboxApp + Jolt world on generated courses.
 
 #define SB_GL_LOADER_IMPLEMENTATION
+#include "parkour_movement.h"
 #include "gl_loader.h"
 #include "imgui.h"
 #include "parkour_ui.h"
@@ -312,7 +313,7 @@ void test_settings(SandboxApp& a) {
     const Vec3 home = a.player_char.feet_pos;
     begin(a, with_grapple(), "9");
     qm_params_t tf{};
-    qm_preset_defaults(QM_PRESET_TITANFALL2, &tf);
+    pkg_movement_params(&tf);
     CHECK(a.pilot_preset_active() && std::memcmp(&a.qm_params, &tf, sizeof(tf)) == 0, "parkour plays the Titanfall 2 preset");
     CHECK(a.grapple_active() && a.pilot_gr_params.cooldown_scale == 0.5f, "grapple on at half recharge whatever the sandbox has");
     const SandboxSettings saved = a.capture_settings();
@@ -321,6 +322,8 @@ void test_settings(SandboxApp& a) {
     a.qm_params.gravity = 1.0f;
     run(a, drive(0), 0.05f);
     CHECK(std::memcmp(&a.qm_params, &tf, sizeof(tf)) == 0, "the preset cannot be bent mid-run");
+    CHECK(a.qm_params.wall_coyote_sec == 0.0f && !a.qm_params.slide_no_cooldown && !a.slide_boost_classic && a.physics.player_body().height == 1.8f,
+          "no wall jump grace, classic slide boost and the 1.80 m body, whatever the sandbox has");
 
     a.parkour.options.grapple = ParkourGrapple::Original;
     run(a, drive(0), 0.05f);

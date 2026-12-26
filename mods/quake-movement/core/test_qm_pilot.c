@@ -288,6 +288,94 @@ static void test_crouch_slide(void) {
     CHECK(s.st.vel[0] > 0.2f && s.st.vel[0] < 1.0f, "steering is mild");
 }
 
+static void sim_preset(sim_t* s, qm_preset_id_t id, int no_cooldown) {
+    sim_init(s, 120);
+    qm_preset_defaults(id, &s->p);
+    s->p.slide_no_cooldown = no_cooldown;
+    qm_state_init(&s->st, &s->p);
+}
+
+static int boosted(const sim_t* s) { return s->st.slide_started && s->st.slide_boost_given > 0.1f; }
+
+/* Hold crouch and count boosts */
+static int hold_slide(sim_t* s, float sec) {
+    ctl_t slide = { 1, 0, 0, 0, 1, 1 };
+    int n = 0;
+    for (int i = 0; i < (int)(sec / s->dt); ++i) { tick(s, slide); n += boosted(s); }
+    return n;
+}
+
+/* Ten seconds of crouch tapping (and hopping) on flat ground; returns the top speed */
+static float spam_slides(qm_preset_id_t id, int no_cooldown, int down, int up, int hop) {
+    sim_t s;
+    sim_preset(&s, id, no_cooldown);
+    ctl_t c = { 1, 0, 0, 0, 0, 1 };
+    run(&s, c, 1.0f);
+    float top = 0.0f;
+    for (int i = 0; i < 1200; ++i) {
+        c.crouch = i % (down + up) < down;
+        c.jump = hop && i % (down + up) == down - 1;
+        tick(&s, c);
+        top = fmaxf(top, spd(&s));
+    }
+    return top;
+}
+
+static void test_slide_boost_cooldown(void) {
+    static const qm_preset_id_t games[] = { QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS };
+    ctl_t run_c = { 1, 0, 0, 0, 0, 1 };
+    for (int g = 0; g < 2; ++g) {
+        for (int free_boost = 0; free_boost < 2; ++free_boost) {
+            sim_t s;
+            sim_preset(&s, games[g], free_boost);
+            CHECK(near(s.p.slide_cooldown_sec, 2.0f, 1e-6f) && s.p.slide_cooldown_on_start, "both games: 2 s between slide starts");
+            run(&s, run_c, 1.0f);
+            float before = spd(&s);
+            CHECK(hold_slide(&s, 0.2f) == 1 && near(s.st.slide_boost_given, fminf(HU(150.0f), HU(400.0f) - before), 0.05f), "first slide boosts");
+            for (int i = 0; i < 240 && s.st.sliding; ++i) tick(&s, run_c);
+            run(&s, run_c, 0.1f);
+            CHECK(hold_slide(&s, 0.2f) == free_boost, free_boost ? "a new slide boosts again at once" : "Classic: no boost inside 2 s");
+            for (int i = 0; i < 240 && s.st.sliding; ++i) tick(&s, run_c);
+            run(&s, run_c, 2.1f);
+            CHECK(hold_slide(&s, 0.2f) == 1, "after the cooldown both boost");
+        }
+        /* One press, one boost: holding, and losing the floor for a moment, never boost again */
+        sim_t s;
+        sim_preset(&s, games[g], 1);
+        run(&s, run_c, 1.0f);
+        int n = hold_slide(&s, 0.3f);
+        for (int k = 0; k < 6; ++k) {
+            s.st.pos[2] = 0.01f;
+            s.st.vel[2] = 0.3f;
+            n += hold_slide(&s, 0.2f);
+        }
+        CHECK(n + hold_slide(&s, 3.0f) == 1, "one crouch press gives one boost, bumps or not");
+        /* Landing from a real hop with crouch held is a new slide */
+        sim_preset(&s, games[g], 1);
+        run(&s, run_c, 1.0f);
+        n = hold_slide(&s, 0.6f);
+        s.st.pos[2] = 0.5f;
+        CHECK(n == 1 && hold_slide(&s, 1.0f) == 1, "a landing slide can boost again");
+    }
+    /* Spamming cannot run away: never faster than the best Classic reaches by tapping or slide hopping */
+    static const int rhythm[][2] = { { 1, 1 }, { 6, 6 }, { 12, 12 }, { 24, 12 }, { 50, 30 }, { 60, 90 } };
+    for (int id = 0; id < QM_PRESET_COUNT; ++id) {
+        qm_params_t p;
+        qm_preset_defaults((qm_preset_id_t)id, &p);
+        CHECK(!p.slide_no_cooldown, "presets are Classic");
+        if (!p.slide_enabled) continue;
+        float best[2] = { 0, 0 };
+        for (int hop = 0; hop < 2; ++hop) {
+            float top[2] = { 0, 0 };
+            for (int m = 0; m < 2; ++m)
+                for (int k = 0; k < 6; ++k) top[m] = fmaxf(top[m], spam_slides((qm_preset_id_t)id, m, rhythm[k][0], rhythm[k][1], hop));
+            printf("%-22s %s: top %.1f m/s without cooldown, %.1f Classic\n", qm_preset_name((qm_preset_id_t)id), hop ? "slide hops" : "crouch taps", top[1], top[0]);
+            for (int m = 0; m < 2; ++m) best[m] = fmaxf(best[m], top[m]);
+        }
+        CHECK(best[1] <= best[0] + 0.1f, "slide spam is never faster than the best of Classic");
+    }
+}
+
 static float slope_slide(float ny, float seconds) {
     sim_t s;
     sim_init(&s, 120);
@@ -532,6 +620,93 @@ static void test_wall_jump(void) {
     CHECK(s.st.wall_running, "same wall accepts from below");
 }
 
+/* A run that ends by itself in one of five ways, then a jump `late` seconds after the end. */
+enum { END_EDGE, END_TIMEOUT, END_AWAY, END_CROUCH, END_CORNER, END_COUNT };
+static void end_run(sim_t* s, int how, float hz) {
+    ctl_t c = { 1, 0, 0, 0, 0, 1 };
+    sim_beside_wall(s, hz, 6.6f);
+    s->st.pos[2] = 20.0f;
+    if (how == END_EDGE || how == END_CORNER) s->w.walls[0].s0 = -4.0f;
+    if (how == END_CORNER) add_wall(s, 0.0f, 1.0f, 4.0f, -1000.0f, -1.05f); /* turns away past the edge */
+    run(s, c, 0.3f);
+    if (how == END_AWAY) c.r = -1, c.f = 0;
+    if (how == END_CROUCH) c.crouch = 1;
+    for (int i = 0; i < (int)(3.0f * hz) && s->st.wall_running; ++i) tick(s, c);
+}
+
+static void test_wall_coyote(void) {
+    static const char* const names[END_COUNT] = { "edge", "timeout", "steering away", "crouch", "corner" };
+    static const float rates[] = { 30.0f, 60.0f, 120.0f, 240.0f };
+    ctl_t fwd = { 1, 0, 0, 0, 0, 1 }, jump = { 1, 0, 0, 1, 0, 1 };
+    sim_t s;
+    for (int r = 0; r < 4; ++r) {
+        for (int how = 0; how < END_COUNT; ++how) {
+            char msg[128];
+            end_run(&s, how, rates[r]);
+            int ended = !s.st.wall_running && s.st.wall_coyote_timer > 0.0f;
+            sim_t late = s, none = s;
+            run(&s, fwd, 0.14f);
+            tick(&s, jump);
+            snprintf(msg, sizeof(msg), "%s at %.0f Hz: jump 0.15 s later is a full wall jump", names[how], rates[r]);
+            CHECK(ended && s.st.wall_jumped && !s.st.air_jumped && s.st.air_jumps_used == 0 &&
+                  near(s.st.vel[0], -HU(205.0f), 0.4f) && near(s.st.vel[2], HU(230.0f), 0.7f), msg);
+            tick(&s, jump);
+            snprintf(msg, sizeof(msg), "%s at %.0f Hz: then one double jump, no second wall jump", names[how], rates[r]);
+            int once = s.st.air_jumped && !s.st.wall_jumped;
+            tick(&s, jump);
+            CHECK(once && !s.st.air_jumped && !s.st.wall_jumped, msg);
+            run(&late, fwd, 0.24f);
+            tick(&late, jump);
+            snprintf(msg, sizeof(msg), "%s at %.0f Hz: after the window it is a double jump", names[how], rates[r]);
+            CHECK(late.st.air_jumped && !late.st.wall_jumped, msg);
+            none.p.wall_coyote_sec = 0.0f;
+            none.st.wall_coyote_timer = 0.0f;
+            tick(&none, jump);
+            CHECK(none.st.air_jumped && !none.st.wall_jumped, "without a window it is a double jump");
+        }
+    }
+
+    /* A jump made on the wall leaves no window behind */
+    sim_beside_wall(&s, 120, 6.6f);
+    run(&s, fwd, 0.3f);
+    tick(&s, jump);
+    CHECK(s.st.wall_jumped && s.st.wall_coyote_timer == 0.0f, "a wall jump leaves no second one");
+
+    /* Everything else that closes the window */
+    end_run(&s, END_EDGE, 120);
+    s.st.pos[2] = 0.0f; s.st.vel[2] = -1.0f;
+    tick(&s, fwd);
+    CHECK(s.st.wall_coyote_timer == 0.0f, "landing closes the window");
+    tick(&s, jump);
+    CHECK(s.st.jumped && !s.st.wall_jumped, "a jump after landing is a ground jump");
+
+    end_run(&s, END_EDGE, 120);
+    add_wall(&s, 1.0f, 0.0f, s.st.pos[0] - 0.05f, -1000.0f, 1000.0f);
+    s.st.vel[0] = -1.0f;
+    tick(&s, fwd);
+    CHECK(s.st.wall_running && s.st.wall_coyote_timer == 0.0f, "the next wall replaces the old one");
+    tick(&s, jump);
+    CHECK(s.st.wall_jumped && s.st.vel[0] > 4.0f, "and is the one jumped off");
+
+    end_run(&s, END_EDGE, 120);
+    qm_input_t in;
+    memset(&in, 0, sizeof(in));
+    in.dt_sec = s.dt;
+    in.wish_forward = 1.0f;
+    in.jump_pressed = in.leave_wall = 1;
+    qm_step(&s.p, &in, &s.st, &s.st);
+    CHECK(s.st.air_jumped && !s.st.wall_jumped, "a grapple pulling off the wall closes the window");
+
+    end_run(&s, END_EDGE, 120);
+    s.p.wall_run_enabled = 0;
+    tick(&s, jump);
+    CHECK(s.st.air_jumped && !s.st.wall_jumped, "switching wall running off closes the window");
+
+    end_run(&s, END_EDGE, 120);
+    qm_state_init(&s.st, &s.p);
+    CHECK(s.st.wall_coyote_timer == 0.0f, "a reset closes the window");
+}
+
 /* Bounce between two facing walls 3.6 m apart, holding forward. Returns final along-wall speed. */
 static float chain(float hz, int* walls, float* max_y, float* z) {
     sim_t s;
@@ -624,6 +799,7 @@ int main(void) {
     test_coyote_jump_is_not_a_double_jump();
     test_sprint_slide();
     test_crouch_slide();
+    test_slide_boost_cooldown();
     test_slope_slide();
     test_slide_hop();
     test_air_control();
@@ -632,6 +808,7 @@ int main(void) {
     test_wall_gravity_and_limit();
     test_wall_fall_off();
     test_wall_jump();
+    test_wall_coyote();
     test_wall_chain();
     test_tick_rates();
     if (g_failures) {

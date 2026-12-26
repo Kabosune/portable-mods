@@ -1,5 +1,6 @@
 // SandboxApp side of the parkour mode: entering and leaving, the movement it forces, input and stepping.
 #include "sandbox_app.h"
+#include "parkour_movement.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,7 +54,7 @@ void SandboxApp::keep_player_movement(SandboxSettings& s) const {
 // Runs every frame, so a slider moved in the Tuning Panel cannot bend a run.
 void SandboxApp::force_parkour_movement() {
     qm_preset = QM_PRESET_TITANFALL2;
-    qm_preset_defaults(QM_PRESET_TITANFALL2, &qm_params);
+    pkg_movement_params(&qm_params);
     qm_speed_scale             = 1.0f;
     pilot_mantle_cfg           = pilot_mantle_defaults();
     apex_traversal_cfg.enabled = false;
@@ -110,7 +111,9 @@ void SandboxApp::leave_parkour() {
 }
 
 void SandboxApp::place_player(Vec3 feet, float yaw, float pitch) {
+    sync_player_body();
     physics.teleport_player(feet);
+    sync_player_body(); // again, in case the old spot had no room for it
     player_char = physics.query_character_state();
     qm_state_init(&qm_state, &qm_params);
     qm_state.pos[0] = player_char.feet_pos.x;

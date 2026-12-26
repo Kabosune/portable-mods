@@ -2,6 +2,7 @@
 // and the parkour mode. The bot still plans each move in its own small world; here every key press goes to the sandbox.
 
 #define SB_GL_LOADER_IMPLEMENTATION
+#include "parkour_movement.h"
 #include "gl_loader.h"
 #include "sandbox_app.h"
 
@@ -104,7 +105,7 @@ Result play(SandboxApp& a, int type, int difficulty, int seed, float goal, bool 
     for (int i = 0; i < 6; ++i) a.step_frame(InputFrame{}, BOT_DT);
 
     qm_params_t prm;
-    qm_preset_defaults(QM_PRESET_TITANFALL2, &prm);
+    pkg_movement_params(&prm);
     g_course = a.parkour.course();
     bot_start(&g_run, &g_course, &prm, static_cast<uint64_t>(seed));
     uint32_t here = 0;
