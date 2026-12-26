@@ -712,6 +712,54 @@ void test_air_control(SandboxApp& app) {
 }
 
 // The markers: two places, the left one on the left, sliding instead of jumping
+// Cable bounce in the real flight: the drawn cable reaches from hip to hook, and its length and marks stay calm
+void test_bounce(SandboxApp& app) {
+    GearMode& gear = app.gear;
+    if (gear.active) app.toggle_gear_mode();
+    gear.set_preset(MG_PRESET_FLOW);
+    app.toggle_gear_mode();
+    float most[3] = {}, jump = 0.0f;
+    for (int k = 0; k < 3; ++k) {
+        const InputFrame none{};
+        gear.cable_bounce = 0.5f * static_cast<float>(k);
+        frames(app, none, 2);
+        app.reset_player();
+        app.cam_yaw_rad = 0.0f;
+        app.cam_pitch_rad = 0.2f;
+        InputFrame in{};
+        in.move_forward = 1.0f;
+        in.jump_held = in.jump_pressed = true;
+        frames(app, in, 1);
+        in.jump_held = in.jump_pressed = false;
+        frames(app, in, 60); // Falls first, so that the cable has something to catch
+        in.fire_held = true;
+        float was = 0.0f;
+        for (int i = 0; i < 240; ++i) {
+            frames(app, in, 1);
+            if (!hooked(app, 0)) { was = 0.0f; continue; }
+            const Vec3 hook{gear.state.hook[0].anchor[0], gear.state.hook[0].anchor[1], gear.state.hook[0].anchor[2]};
+            most[k] = std::max(most[k], length(hook - gear.feet - Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}) - gear.state.hook[0].length);
+            const float now = gear.fx.cable_out(0);
+            if (was > 0.0f) jump = std::max(jump, std::fabs(now - was));
+            was = now;
+        }
+    }
+    gear.cable_bounce = 0.0f;
+    CHECK(most[0] < 0.6f && most[1] > most[0] + 0.5f && most[2] > 1.7f * most[1], "the slider stretches the cable (%.2f, %.2f, %.2f m)", most[0], most[1], most[2]);
+    CHECK(jump < 1.0f, "and its drawn length never jumps (%.2f m)", jump);
+    app.toggle_gear_mode();
+    for (const mg_preset_id_t id : {MG_PRESET_FLOW, MG_PRESET_STORM, MG_PRESET_NIMBLE}) {
+        app.toggle_gear_mode();
+        gear.cable_bounce = 1.0f;
+        const Trip t = fly(app, id, 10.0f, 30.0f);
+        gear.cable_bounce = 0.0f;
+        gear.autopilot = false;
+        CHECK(t.finite && t.inside == 0 && t.falls == 0, "%s with full bounce stays outside the walls (%.0f m/s)", mg_preset_name(id), t.average);
+        app.toggle_gear_mode();
+    }
+    gear.set_preset(MG_PRESET_FLOW);
+}
+
 void test_marks(SandboxApp& app) {
     const mg_preset_id_t presets[] = {MG_PRESET_FLOW, MG_PRESET_NIMBLE};
     for (mg_preset_id_t id : presets) {
@@ -758,6 +806,8 @@ void test_settings(SandboxApp& app) {
     app.gear.hook_steer = 0.65f;
     CHECK(app.gear.fall_brake == 0.0f, "hooks break no fall by default");
     app.gear.fall_brake = 0.35f;
+    CHECK(app.gear.cable_bounce == 0.0f, "cables do not stretch by default");
+    app.gear.cable_bounce = 0.45f;
     CHECK(app.gear.air_control == 1.0f && app.gear.cable_control == 1.0f, "the presets steer as they are by default");
     app.gear.air_control = 1.7f;
     app.gear.cable_control = 2.4f;
@@ -781,6 +831,8 @@ void test_settings(SandboxApp& app) {
     app.gear.cables_pass = true;
     CHECK(app.gear.hooks_let_go && app.gear.preset == MG_PRESET_STORM, "and who lets go");
     app.gear.hooks_let_go = false;
+    CHECK(app.gear.cable_bounce == 0.45f, "and the bounce");
+    app.gear.cable_bounce = 0.0f;
     app.gear.hook_steer = app.gear.fall_brake = 0.0f;
     app.gear.auto_hooks = false;
     app.gear.auto_look = 1.0f;
@@ -797,6 +849,8 @@ void test_settings(SandboxApp& app) {
     app.gear.auto_look = MG_AUTO_LOOK;
     CHECK(std::fabs(app.gear.hook_steer - 0.65f) < 0.001f, "so does hook steering");
     CHECK(std::fabs(app.gear.fall_brake - 0.35f) < 0.001f, "and how much of a fall a hook breaks");
+    CHECK(std::fabs(app.gear.cable_bounce - 0.45f) < 0.001f, "and the bounce of the cables");
+    app.gear.cable_bounce = 0.0f;
     CHECK(std::fabs(app.gear.air_control - 1.7f) < 0.001f && std::fabs(app.gear.cable_control - 2.4f) < 0.001f, "and both air controls");
     app.gear.air_control = app.gear.cable_control = 1.0f;
     app.gear.fall_brake = 0.0f;
@@ -847,7 +901,7 @@ void test_settings(SandboxApp& app) {
     std::remove(app.settings_path.c_str());
     app.gear.set_preset(MG_PRESET_FLOW);
     app.gear.air_control = app.gear.cable_control = 1.0f; // The file still had them; the course is for the presets as they are
-    app.gear.hook_steer = app.gear.fall_brake = 0.0f;
+    app.gear.hook_steer = app.gear.fall_brake = app.gear.cable_bounce = 0.0f;
     app.gear.auto_hooks = false;
     app.gear.auto_look = MG_AUTO_LOOK;
     app.gear.show_markers = app.gear.touch_easy = true;
@@ -1180,6 +1234,7 @@ int main() {
     test_isolation(app);
     test_looks(app);
     test_air_control(app);
+    test_bounce(app);
     test_cable_strain();
     test_cable_marks();
     test_marks_in_flight(app);

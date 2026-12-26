@@ -165,6 +165,7 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
 static int fl_blocking; /* cable_blocking of every flight here */
 static float fl_brake;  /* fall_brake, too */
 static int fl_release;  /* auto_release */
+static float fl_bounce; /* cable_bounce */
 static float fl_air, fl_cable; /* air_control_extra, cable_control_extra */
 
 typedef struct fl_result {
@@ -206,6 +207,7 @@ static inline fl_result_t fl_fly_with(const fl_world_t* w, const mg_params_t* p,
     in.cable_blocking = fl_blocking;
     in.fall_brake = fl_brake;
     in.auto_release = fl_release;
+    in.cable_bounce = fl_bounce;
     in.air_control_extra = fl_air;
     in.cable_control_extra = fl_cable;
     for (i = 0; i < n; ++i) {

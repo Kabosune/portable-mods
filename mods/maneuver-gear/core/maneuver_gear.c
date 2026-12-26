@@ -37,6 +37,8 @@ enum { MG_SLIP_NONE = 0, MG_SLIP_UP, MG_SLIP_OUT, MG_SLIP_OVER }; /* Up a wall, 
 #define MG_ROUND       2.6f    /* Without auto_release: how fast a cable reeled past its hook swings you round it (rad/s). Beyond that it slips */
 #define MG_ROUND_HOLD  3.0f    /* ... but it always holds this many times your weight */
 #define MG_ROUND_CALM  1.6f    /* ... and after a while, close to the hook or between two, it takes your speed out (1/s): holding on ends in hanging there */
+#define MG_STRETCH     0.12f   /* cable_bounce at 1: this share of a long cable is what your weight stretches it by, a little more of a short one */
+#define MG_BOB         0.20f   /* ... and how quickly the bouncing dies down: share of critical damping at 1 */
 #define MG_REHOOK      0.10f   /* Before a held button hooks again (s) */
 #define MG_LATCH_WAIT  1.5f    /* A latched hook gives up after this long with nothing in range (s) */
 #define MG_AUTO_HOP    0.45f   /* Automatic hooks wait this long after a jump off the cables (s) */
@@ -646,7 +648,7 @@ static void mg_fire_at(mg_state_t* s, int side, const float point[3], const floa
     mg_copy(h->anchor, point);
     mg_copy(h->normal, normal);
     mg_body(s, h->tip);
-    h->ahead = h->passed = 0;
+    h->ahead = h->passed = h->pulled = 0;
     h->blocked = h->check = h->rate = h->tension = h->load = h->slips = 0.0f;
 }
 
@@ -1299,6 +1301,7 @@ static void mg_winch(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, 
         mg_hook_t* h = &s->hook[i];
         float to[3], goal[3], u[3], d, along, weight;
         h->reeling = 0;
+        h->winch = 0.0f;
         if (h->phase != MG_HOOK_ATTACHED) continue;
         d = mg_toward(body, h->anchor, to);
         along = s->speed > 5.0f ? mg_dot(to, s->vel) / s->speed : 1.0f;
@@ -1366,7 +1369,12 @@ static void mg_winch(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, 
             mg_add(acc, dir, push * (1.0f + p->reel_bite * bite));
         }
         for (i = 0; i < 2; ++i) {
-            if (s->hook[i].reeling) s->hook[i].tension += (push - s->hook[i].tension) * 0.08f;
+            float to[3];
+            if (!s->hook[i].reeling) continue;
+            s->hook[i].tension += (push - s->hook[i].tension) * 0.08f;
+            if (in->cable_bounce <= 0.0f) continue;
+            mg_toward(body, s->hook[i].anchor, to);
+            s->hook[i].winch = fmaxf(0.0f, push * (p->reel_grip > 0.0f ? 1.0f : 1.0f + p->reel_bite * bite) * mg_dot(dir, to));
         }
     }
 }
@@ -1444,6 +1452,41 @@ static void mg_slip_along(const mg_params_t* p, const mg_input_t* in, mg_state_t
     if (s->slipping == MG_SLIP_OUT) acc[2] += p->gravity + mg_clamp(-6.0f * s->vel[2], -p->gravity, p->gravity); /* Keeps its height until it is out */
 }
 
+/* cable_bounce: a stretched cable pulls back harder the longer it gets, twice as hard at the stretch your weight makes and steeply
+   beyond, so fast swings stretch it only a little further. Solved for the end of the step, which can lose energy but never
+   make any. The winch pulls on that same cable: what it does already is not added again, or reeling in time with the bouncing
+   would climb higher than reeling alone. What the damping takes goes into the swing, like the rest of a catch. */
+static int mg_springs(const mg_input_t* in, const mg_hook_t* h) {
+    return in->cable_bounce > 0.0f && h->phase == MG_HOOK_ATTACHED && !h->passed && h->slips <= 0.0f;
+}
+
+static void mg_spring(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3], float h_sec) {
+    const float soft = in->cable_bounce * sqrtf(in->cable_bounce);
+    int i;
+    for (i = 0; i < 2; ++i) {
+        mg_hook_t* h = &s->hook[i];
+        float n[3], x, rest, stiff, more, damp, out, now, force;
+        if (!mg_springs(in, h) || s->on_ground) continue;
+        x = mg_toward(h->anchor, body, n) - h->length;
+        if (x <= 0.0f) continue;
+        rest = fmaxf(MG_STRETCH * soft * (0.7f * h->length + 6.0f), 0.2f); /* Stiffer than that would catch harder than a cable that does not stretch */
+        stiff = p->gravity / rest;
+        more = x * x / (rest * rest);
+        damp = 2.0f * sqrtf(stiff) * (MG_BOB + 0.5f * (1.0f - in->cable_bounce) * (1.0f - in->cable_bounce));
+        out = mg_dot(s->vel, n);
+        force = fmaxf(0.0f, stiff * x * (1.0f + more) - h->winch);
+        now = (out - h_sec * force) / (1.0f + h_sec * damp + h_sec * h_sec * stiff * (1.0f + 3.0f * more));
+        if (now >= out) continue; /* It never pushes */
+        mg_add(s->vel, n, now - out);
+        h->tension += (fminf((out - now) / h_sec, 400.0f) - h->tension) * 0.08f;
+        { /* The share the damping took */
+            const float lost = 2.0f * h_sec * damp * now * now;
+            const float was = sqrtf(mg_dot(s->vel, s->vel) + lost);
+            mg_into_swing(s->vel, n, was, p->momentum_kept);
+        }
+    }
+}
+
 static void mg_cable_lengths(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3], float h_sec) {
     int i;
     for (i = 0; i < 2; ++i) {
@@ -1477,8 +1520,12 @@ static void mg_cable_lengths(const mg_params_t* p, const mg_input_t* in, mg_stat
         }
         if (d < h->length - MG_SLOP) {
             h->rate = 0.0f;
+            h->pulled = 0;
         } else {
-            if (h->rate <= 0.0f && out > 0.5f) h->rate = out; /* Pulls tight: brake over catch_time */
+            if (in->cable_bounce > 0.0f) { /* The softer the cable, the more of the catch is left to its stretching */
+                if (!h->pulled && out > 0.5f) h->rate = out * (1.0f - in->cable_bounce);
+                h->pulled = 1;
+            } else if (h->rate <= 0.0f && out > 0.5f) h->rate = out; /* Pulls tight: brake over catch_time */
             if (h->rate > 0.0f) {
                 h->rate *= expf(-h_sec / p->catch_time);
                 if (h->rate < 0.05f) h->rate = 0.0f;
@@ -1488,7 +1535,7 @@ static void mg_cable_lengths(const mg_params_t* p, const mg_input_t* in, mg_stat
     }
 }
 
-static void mg_cable_position(mg_state_t* s, float body[3]) {
+static void mg_cable_position(const mg_input_t* in, mg_state_t* s, float body[3]) {
     int i, k;
     for (i = 0; i < 2; ++i) s->hook[i].taut = 0;
     for (k = 0; k < 6; ++k) {
@@ -1503,6 +1550,10 @@ static void mg_cable_position(mg_state_t* s, float body[3]) {
                 continue;
             }
             h->taut = 1;
+            if (mg_springs(in, h)) { /* Stretches instead, unless something carried the player off */
+                h->length = fmaxf(h->length, d - 0.5f * h->length - 5.0f);
+                continue;
+            }
             if (h->slips > 0.0f) {
                 h->length = d;
                 continue;
@@ -1546,7 +1597,7 @@ static void mg_cable_velocity(const mg_params_t* p, const mg_input_t* in, mg_sta
     int i, k, any = 0;
     for (i = 0; i < 2; ++i) {
         mg_hook_t* h = &s->hook[i];
-        if (h->phase != MG_HOOK_ATTACHED) continue;
+        if (h->phase != MG_HOOK_ATTACHED || mg_springs(in, h)) continue;
         if (mg_toward(h->anchor, body, n[i]) > h->length) h->length = fminf(h->length + 0.5f, mg_toward(h->anchor, body, n[i]));
         if (h->slips > 0.0f) {
             mg_slip_round(p, s, h, n[i], h_sec);
@@ -1560,7 +1611,7 @@ static void mg_cable_velocity(const mg_params_t* p, const mg_input_t* in, mg_sta
         for (i = 0; i < 2; ++i) {
             mg_hook_t* h = &s->hook[i];
             float out;
-            if (h->phase != MG_HOOK_ATTACHED || !h->taut || h->slips > 0.0f) continue;
+            if (h->phase != MG_HOOK_ATTACHED || !h->taut || h->slips > 0.0f || mg_springs(in, h)) continue;
             out = mg_dot(s->vel, n[i]) - h->rate;
             if (out <= 0.0f) continue;
             mg_add(s->vel, n[i], -out);
@@ -1918,10 +1969,11 @@ static void mg_step_air(const mg_params_t* p, const mg_input_t* in, mg_state_t* 
         if (slower > p->top_speed) slower = p->top_speed + (slower - p->top_speed) * expf(-1.2f * h_sec);
         mg_set(s->vel, s->vel[0] * slower / speed, s->vel[1] * slower / speed, s->vel[2] * slower / speed);
     }
+    if (in->cable_bounce > 0.0f) mg_spring(p, in, s, body, h_sec);
     mg_foresee(p, in, s, body);
     s->fall_speed = fmaxf(0.0f, -s->vel[2]);
     mg_add(body, s->vel, h_sec);
-    mg_cable_position(s, body);
+    mg_cable_position(in, s, body);
     mg_move(p, in, s, body);
     mg_body(s, body);
     if (!s->on_ground) mg_cable_velocity(p, in, s, body, h_sec);
@@ -1982,6 +2034,7 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
     in.hook_steer = isfinite(in.hook_steer) ? mg_clamp(in.hook_steer, 0.0f, 1.0f) : 0.0f;
     in.air_control_extra = isfinite(in.air_control_extra) ? mg_clamp(in.air_control_extra, -1.0f, MG_CONTROL_MAX - 1.0f) : 0.0f;
     in.cable_control_extra = isfinite(in.cable_control_extra) ? mg_clamp(in.cable_control_extra, -1.0f, MG_CONTROL_MAX - 1.0f) : 0.0f;
+    in.cable_bounce = isfinite(in.cable_bounce) ? mg_clamp(in.cable_bounce, 0.0f, 1.0f) : 0.0f;
     in.fall_brake = isfinite(in.fall_brake) ? mg_clamp(in.fall_brake, 0.0f, 1.0f) : 0.0f;
     mg_copy(from, s.pos);
     s.gas = isfinite(s.gas) ? mg_clamp(s.gas, 0.0f, p.gas_tank) : p.gas_tank;

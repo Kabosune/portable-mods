@@ -57,6 +57,7 @@ camera_yaw += state.camera_yaw_delta_rad;
 - **Who lets go:** by default a cable stays until the player lets go. Set `auto_release = 1` to end a reeled one once it is past its hook. It is an input, not a setting; `auto_hooks` always does it. It used to be a field of the presets: drop it from saved settings.
 - **Hooks that steer momentum** (optional): set `hook_steer` from 0 to 1, 0.5 to start with. It is an input too, so store it yourself.
 - **Air control** (optional): `air_control_extra` and `cable_control_extra` change the steering of the preset, free and hooked. 0 leaves it as it is, -1 is none, 2 is three times. For a slider that shows 1.0x, pass its value minus 1. They are inputs, so store them yourself.
+- **Cable bounce** (optional): set `cable_bounce` from 0 to 1. Also an input. A stretched cable is longer than `hook[k].length`; draw it from hip to hook and spread marks over all of it.
 - **Hooks that break a fall** (optional): set `fall_brake` from 0 to 1, 0.5 to start with. Also an input.
 - **One press, one hook:** feed the real button state. After a cable has ended by itself, the hook waits for a new press unless `rehook` is set. Give analog triggers a lower threshold for letting go than for pressing, or a resting finger counts as many presses.
 - **Gas** goes where the stick points, tilted by `cam_pitch_rad` once that is more than about 8 degrees from the usual view.

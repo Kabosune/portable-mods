@@ -170,6 +170,7 @@ struct SandboxSettings {
     float gear_air_control = 1.0f;   // times the steering of any preset, free
     float gear_cable_control = 1.0f; // and hooked
     float gear_fall_brake = 0.0f; // hooks take away a share of the fall, with any preset
+    float gear_cable_bounce = 0.0f; // cables stretch and spring back, with any preset
     float gear_hook_steer = 0.0f; // hooks bend momentum toward look and stick, with any preset
     int   gear_anim       = 2;    // ga_style_t: 0 off, 1 calm, 2 full
     bool  gear_fx_smoke   = true;
