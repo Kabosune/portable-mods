@@ -78,6 +78,51 @@ int main() {
         }
     }
     w.reference=false;
+    const auto wall=camera_basis_from_yaw_pitch(-.4f,.25f);
+    const auto sky=camera_basis_from_yaw_pitch(-.4f,1.55f);
+    w.reset(world,start);
+    for(int i=0;i<3;++i) w.step(world,.016f,wall,0,0,false,false);
+    CHECK(w.target.hit);
+    w.step(world,.016f,sky,0,0,false,false);
+    w.paint(844,390);
+    CHECK(!w.target.hit && w.marks.size()==1 && w.marks.back().alpha<.5f);
+    w.step(world,.016f,wall,0,0,false,false);
+    CHECK(w.target.hit);
+    const Vec3 preview=w.target.point;
+    for(auto size:{std::pair{1440,900},std::pair{844,390},std::pair{1688,780}}) {
+        auto [width,height]=size;
+        w.paint(width,height);
+        CHECK(w.marks.size()==22 && w.marks.back().rect);
+        const auto& dotMark=w.marks.back();
+        const auto d=preview-w.eye;
+        const float k=.5f*height/std::tan(.5f*w.fov*kDegToRad)/dot(d,wall.forward);
+        CHECK(std::abs(dotMark.x+.5f*dotMark.u-(.5f*width+k*dot(d,wall.right)))<.01f);
+        CHECK(std::abs(dotMark.y+.5f*dotMark.v-(.5f*height-k*dot(d,wall.up)))<.01f);
+    }
+    w.step(world,.016f,wall,0,0,true,false);
+    CHECK(w.flight.attached && length(w.flight.anchor-preview)<.01f);
+    w.paint(1440,900);
+    CHECK(!w.target.hit);
+    for(auto& m:w.marks) CHECK(!m.rect);
+    bool zoomedPreview=false, assisted=false;
+    for(int i=0;i<180;++i) {
+        if(i==105 || i==172) w.switchCamera=true;
+        auto view=camera_basis_from_yaw_pitch(-.4f+.005f*std::max(i-100,0),.25f);
+        w.step(world,1.f/60,view,0,0,false,false);
+        if(w.flight.remaining>0) CHECK(!w.target.hit);
+        if(!w.target.hit) continue;
+        w.paint(844,390);
+        CHECK(!w.marks.empty() && w.marks.back().rect);
+        const auto& m=w.marks.back();
+        const Vec3 d=w.target.point-w.eye;
+        const float k=195.f/std::tan(.5f*w.fov*kDegToRad)/dot(d,view.forward);
+        CHECK(std::abs(m.x+m.u*.5f-422-k*dot(d,view.right))<.01f);
+        CHECK(std::abs(m.y+m.v*.5f-195+k*dot(d,view.up))<.01f);
+        zoomedPreview |= w.fov>50.1f;
+        assisted |= std::abs(m.x+m.u*.5f-422)>1.f;
+    }
+    CHECK(zoomedPreview);
+    CHECK(assisted);
     w.reset(world,start); w.settings.range=8;
     const auto basis=camera_basis_from_yaw_pitch(-.4f,.25f);
     w.step(world,.016f,basis,0,0,true,false);

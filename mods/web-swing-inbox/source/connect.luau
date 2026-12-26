@@ -44,7 +44,12 @@ function advance(input)
         for key,id in tune do TUNE[id]=frame.settings[key] or defaults[key] end
     end
     if not frame.camera then Cam.wanted=frame.dynamic end
-    local controlled=W.held
+    local controlled,hadCamera=W.held,Cam.id
+    -- The script normally caches two frames between sweeps, but always
+    -- sweeps on a fresh press. Use that same path for each preview so a
+    -- quick turn or a held re-fire cannot reuse an obsolete hit.
+    W.aimN=2
+    HUD.aim=nil
     tick()
     if not frame.posed then
         W.cam=camera()
@@ -52,6 +57,14 @@ function advance(input)
     end
     local cam=W.cam
     local b=W.web
+    -- The HUD is populated before attach, movement and camera blending.
+    -- Show the next shot from the rendered eye, never a just-used target.
+    if b or not W.on or frame.t-(W.shotT or -9)<TUNE.wait then
+        HUD.aim=nil
+    elseif HUD.aim and (controlled or hadCamera or Cam.id) then
+        HUD.cam=camera()
+        HUD.aim.p=target(HUD.cam,W.held and W.ground or 0)
+    end
     return {pos=(W.held or controlled) and W.p or frame.pos, vel=(W.held or controlled) and W.v or frame.vel,
         held=W.held, on=W.on, mode=W.mode, aim=HUD.aim and HUD.aim.p, anchor=b and b.p, tow=b and b.tow,
         radius=b and b.r or 0, arc=W.deg or 0, calm=b and b.calm~=nil, ring=b and b.ring,

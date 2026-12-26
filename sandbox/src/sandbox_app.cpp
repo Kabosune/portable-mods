@@ -3998,7 +3998,8 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         renderer.render_world(view,proj,eye,{},{},{},fb_w,fb_h,&boxes,nullptr,false,&beams);
         renderer.moving_mesh=nullptr;
         if (ascii) renderer.render_ascii_to_screen(fb_w,fb_h,ascii_cell,ascii_edges);
-        web.paint(fb_w,fb_h);
+        // ImGui consumes logical window coordinates and scales to the framebuffer.
+        web.paint(win_w,win_h);
     } else if (rope.active && !fpv_mode) {
         const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
         float fovy = base_world_fovy_deg;

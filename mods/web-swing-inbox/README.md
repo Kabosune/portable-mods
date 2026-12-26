@@ -4,6 +4,8 @@ The supplied mod grants permission to redistribute, modify and port the script. 
 
 ## Play
 
+The small dot marks the center of the view. The segmented ring marks the predicted anchor and can move off center when aim assist finds a nearby surface. A dim dot alone means no hit. The sandbox bridge runs the script's normal targeting sweep every aiming frame instead of every third frame, updates the preview after camera motion and hides it immediately on a cast.
+
 - Browser: [Open the test sandbox directly in Web Swing](https://kabosune.github.io/portable-mods/test/?mode=web). Press **Play** or **Tap to Play**.
 - Desktop: start the built sandbox with `--mode web`.
 - In FPS press **I** or **LB + D-pad Right**, or open **Tab ? Web Swing ? Play Web Swing (I)**. On touch use **Menu ? Play Web Swing**. Look for the third-person courier and WEB SWING heading. **I**, D-pad Up or touch Exit returns to FPS. Rope Swing remains on **O**.
