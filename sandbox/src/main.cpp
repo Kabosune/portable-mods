@@ -1007,6 +1007,8 @@ struct MainLoopState {
                 }
 
                 if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.touch_editor.active && !app.fpv.overlay_wants_input()) {
+                    const int sc = static_cast<int>(e.key.scancode);
+                    const auto& kb = app.input.bindings;
                     if (key == SDLK_F1) {
                         app.show_hud = !app.show_hud;
                         continue;
@@ -1016,10 +1018,13 @@ struct MainLoopState {
                         continue;
                     }
 #if SB_WITH_FPV
+                    const bool f_is_move = (sc == kb.move_forward || sc == kb.move_back ||
+                                            sc == kb.move_left || sc == kb.move_right);
                     const bool f_is_grapple = !app.fpv_mode && app.grapple_active() &&
-                        (static_cast<int>(e.key.scancode) == app.input.bindings.grapple ||
-                         static_cast<int>(e.key.scancode) == app.input.bindings.grapple_alt);
-                    if (key == SDLK_F && !f_is_grapple && !app.gear.active) { // There F fires both hooks
+                        (sc == kb.grapple || sc == kb.grapple_alt);
+                    const bool fpv_key = kb.is_esdf() ? (key == SDLK_U)
+                                                      : (key == SDLK_F && !f_is_grapple && !f_is_move && !app.gear.active);
+                    if (fpv_key) {
                         app.toggle_fpv_mode();
                         sync_mouse_capture();
                         continue;
@@ -1063,7 +1068,7 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
-                    if (app.gear.active && key == SDLK_G) {
+                    if (app.gear.active && sc == kb.bookmark_save) {
                         app.gear.toggle_auto();
                         continue;
                     }
@@ -1088,13 +1093,13 @@ struct MainLoopState {
                         else app.pogo.start_tower(key == SDLK_B);
                         continue;
                     }
-                    if (key == SDLK_R && app.pogo.tower.active) {
+                    if (sc == kb.quick_reset && app.pogo.tower.active) {
                         if (app.pogo.spar.active) app.pogo.start_spar(app.pogo.spar.room);
                         else if (app.pogo.tower.finished()) app.pogo.start_tower(app.pogo.tower.timed,app.pogo.tower.hard);
                         else app.pogo.retry();
                         continue;
                     }
-                    if (key == SDLK_R && (app.fpv_mode || app.pogo.active || app.swinging() || app.gear.active || !app.is_in_apex_context())) {
+                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.swinging() || app.gear.active || !app.is_in_apex_context())) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
@@ -1107,7 +1112,7 @@ struct MainLoopState {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (key == SDLK_G && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.is_in_apex_context()) {
+                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
                     }
@@ -1393,6 +1398,9 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 68: return st.app.pogo.on_floor;
     case 21: return ImGui::GetIO().MouseDown[0] ? 1.0f : 0.0f;
     case 22: return static_cast<float>(st.app.active_ui_tab);
+    case 23: return st.app.input.bindings.is_esdf() ? 1.0f : 0.0f;
+    case 24: return st.app.player_char.crouching ? 1.0f : 0.0f;
+    case 25: return st.app.pogo.state.dashing ? 1.0f : 0.0f;
     case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
     case 60: return st.app.qm_state.horiz_speed * st.app.qm_speed_scale;
     case 61: return st.app.qm_state.vel[2];
@@ -1517,6 +1525,15 @@ EMSCRIPTEN_KEEPALIVE int sb_web_steam_desktop_hint(int op) {
     return app.steam_desktop_hint_dismissed ? 1 : 0;
 }
 
+EMSCRIPTEN_KEEPALIVE void sb_web_set_keyboard_layout(int esdf) {
+    if (!g_web_state) return;
+    const sb::KeyboardLayout layout = (esdf != 0) ? sb::KeyboardLayout::Esdf : sb::KeyboardLayout::Wasd;
+    g_web_state->app.set_keyboard_layout(layout, false);
+    if (g_web_state->app.settings_autosave) {
+        g_web_state->app.flush_settings_autosave();
+    }
+}
+
 EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
     if (!g_web_state) return;
     if (g_web_state->cli.smoke_frames == 0) {
@@ -1534,6 +1551,11 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
     // Values as loaded (or defaults on a fresh install) count as saved; changes from here on auto-save.
     g_web_state->app.reset_settings_autosave();
     g_web_state->app.settings_autosave = g_web_state->cli.smoke_frames == 0;
+    EM_ASM({
+        if (window.onSandboxStorageReady) {
+            window.onSandboxStorageReady($0 !== 0);
+        }
+    }, g_web_state->app.input.bindings.is_esdf() ? 1 : 0);
 }
 
 // beforeunload (e.g. Ctrl+W): the keyups for Ctrl / W go to the browser's "Leave page?" prompt.

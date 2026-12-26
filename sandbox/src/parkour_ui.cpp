@@ -138,7 +138,10 @@ void draw_result(const SandboxApp& app, const Pen& pen, float w, float h) {
     y = pen.centered(line, cx, y, 1.0f, kSoft) + pen.unit * 1.2f;
 
     if (app.touch_controls_enabled) return; // two big buttons do it there
-    y = pen.centered("R  same course          N  new course          Esc  menu", cx, y, 1.15f, kInk) + pen.unit * 0.4f;
+    const char* rst_prompt = app.input.bindings.is_esdf()
+        ? "T  same course          N  new course          Esc  menu"
+        : "R  same course          N  new course          Esc  menu";
+    y = pen.centered(rst_prompt, cx, y, 1.15f, kInk) + pen.unit * 0.4f;
     if (app.input.has_gamepad()) pen.centered("A  same course          Y  new course          Start  menu", cx, y, 1.15f, kSoft);
 }
 
