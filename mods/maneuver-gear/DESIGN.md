@@ -27,7 +27,7 @@ Cutting a cable at every corner is realistic and feels like a fault, because you
 A cut used to hide some cases, which now need an answer of their own:
 
 - **Pressed against a wall.** The winch would hold you there. After 0.15 s it works along the surface instead: up a wall, out from under a roof, then past the edge. The cable gets a little slack meanwhile, and the stick chooses the side. Automatic hooks let go.
-- **Whirling round a hook.** Swinging past at the right speed, you never pass it. Once all the way round counts as having passed.
+- **Whirling round a hook.** Swinging past at the right speed, you never pass it. With Hooks let go by themselves, once all the way round counts as having passed.
 - **Two short cables pulling apart** could fling you. The cables may no longer add more speed than a strong winch would.
 
 With the setting off none of this runs, and flights are identical to the version before it.
@@ -37,13 +37,20 @@ With the setting off none of this runs, and flights are identical to the version
 Reeling straight at a hook ends on the wall next to it. What makes the default preset flow:
 
 - **Passing distance** aims the winch beside the hook, away from its wall.
-- **Let go when past** releases a reeled cable once the hook is behind you. Until then a passed cable slips, or it would turn into an orbit.
+- **Hooks let go by themselves** releases a reeled cable once the hook is behind you. Until then a passed cable slips, or it would turn into an orbit. It is off by default: see below.
 - Automatic hooks, or **Re-hook while held**, find the next spot without a press.
-- With one hook ahead and one behind, the one behind lets go; otherwise the winches work against each other.
+- With one hook ahead and one behind, the one behind lets go too.
 - Without reeling, a swing takes in just enough cable to clear the ground.
 - Facing a wall with nothing else in reach, the search looks up it, so there is a way out.
 
-**Heavy** turns the first group mostly off, for players who want to do it themselves.
+## Cables that wait for you
+
+Letting go is the skill of this kind of flight, so by default no cable does it for you. Reeling past a hook then needs an answer. The winch keeps pulling and the cable is short, which made a whirl of more than one turn a second, and at the hook itself Nimble shook.
+
+- **The winch gives way.** From the moment the hook is passed, a cable may turn the flight by about 2.6 rad/s and no more. Beyond that it pays out, so the circle gets as wide as the speed needs. What the cable takes out of the speed goes into the swing, never more than was there.
+- **It comes to rest.** After about a second, close to the hook or between two that pull apart, the speed fades. Holding on ends in hanging there and not in circling for ever.
+
+This starts only once a hook has been passed or is being circled fast. The way there is the same with the setting on or off.
 
 ## One press, one hook
 

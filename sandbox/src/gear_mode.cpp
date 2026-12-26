@@ -197,6 +197,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         in.air_control_extra   = air_control - 1.0f;
         in.cable_control_extra = cable_control - 1.0f;
         in.cable_blocking = !cables_pass;
+        in.auto_release   = hooks_let_go || autopilot; // The bot never lets go
         in.reel_held    = use.reel_held;
         in.gas_held     = use.gas_held;
         in.gas_pressed  = use.gas_held && !gas_was_ && i == 0;

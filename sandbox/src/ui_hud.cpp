@@ -4522,7 +4522,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             ImGui::SameLine();
             draw_help_marker("A small course for tight flying: eight platforms in order, with a clock. After a fall you go on from the last one you stood on. The Nimble preset is made for it.");
-            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, F or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. Let go to fly on with the speed you have, and press again for the next hook.");
+            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, F or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.");
             ImGui::Checkbox("Automatic hooks (G, D-pad Right)##gear", &gear.auto_hooks);
             ImGui::SameLine();
             draw_help_marker("The hooks fire, reel and let go by themselves, with any preset. You steer, jump and use gas. Jump while moving to start; let go of the stick to stop.");
@@ -4534,6 +4534,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::Checkbox("Cables pass through buildings##gear", &gear.cables_pass);
             ImGui::SameLine();
             draw_help_marker("Nothing between you and your hook ends the cable. Your body still hits walls, and a hook still needs a spot you can see. Off: a building in between ends the cable after a moment. Works with every preset.");
+            ImGui::Checkbox("Hooks let go by themselves##gear", &gear.hooks_let_go);
+            ImGui::SameLine();
+            draw_help_marker("Off: a cable stays until you let go, so the release is yours to time. Reel past the hook and it swings you round. On: a cable you are reeling lets go once you are past its hook. Automatic hooks always let go for you. Works with every preset.");
             ImGui::SliderFloat("Hook steers momentum##gear", &gear.hook_steer, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::SameLine();
             draw_help_marker("Each hook that catches bends your flight toward where you look and steer. It turns your speed and never adds any. Works with every preset. 0 is off.");

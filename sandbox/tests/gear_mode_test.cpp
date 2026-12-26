@@ -45,7 +45,6 @@ Trip fly(SandboxApp& app, mg_preset_id_t preset, float seconds, float fps) {
     static const int boxes = pt_build(box);
     Trip t;
     app.gear.set_preset(preset);
-    if (preset == MG_PRESET_HEAVY) app.gear.params.auto_release = 1; // The bot never lets go
     app.reset_player();
     app.gear.autopilot = true;
     app.gear.caught = 0;
@@ -200,6 +199,7 @@ void test_one_press(SandboxApp& app) {
     if (!app.gear.active) app.toggle_gear_mode();
     app.gear.set_preset(MG_PRESET_FLOW);
     CHECK(!app.gear.params.rehook && app.gear.hook_steer == 0.0f, "re-hook while held and hook steering are off by default");
+    app.gear.hooks_let_go = true;
     struct Input { const char* name; InputFrame in; };
     Input inputs[4] = {{"mouse", {}}, {"triggers", {}}, {"Y", {}}, {"mouse and Y", {}}};
     inputs[0].in.fire_held = inputs[0].in.ads_held = true;
@@ -250,6 +250,19 @@ void test_one_press(SandboxApp& app) {
         fly_on(in, 1);
     }
     CHECK(fired[0] == 1 && fired[1] == 0, "a trembling trigger is one press (%d, %d)", fired[0], fired[1]);
+    app.gear.hooks_let_go = false;
+    for (const Input& input : inputs) { // By default a cable is over when the button is up, and not before
+        frames(app, none, 2);
+        app.reset_player();
+        fired[0] = fired[1] = ended[0] = ended[1] = 0;
+        InputFrame in = input.in;
+        in.gp_rb = true;
+        app.cam_yaw_rad = app.cam_pitch_rad = 0.0f;
+        fly_on(in, 300);
+        CHECK(fired[0] == 1 && fired[1] == 1 && !ended[0] && !ended[1], "%s: held on, both cables hold (fired %d, %d, ended %d, %d)", input.name, fired[0], fired[1], ended[0], ended[1]);
+        fly_on(none, 2);
+        CHECK(ended[0] == 1 && ended[1] == 1, "%s: and end with the button", input.name);
+    }
     // Automatic hooks switched off in flight, with everything held
     InputFrame in{};
     in.move_forward = 1.0f;
@@ -750,6 +763,8 @@ void test_settings(SandboxApp& app) {
     app.gear.cable_control = 2.4f;
     CHECK(app.gear.cables_pass, "cables pass through buildings by default");
     app.gear.cables_pass = false;
+    CHECK(!app.gear.hooks_let_go, "cables wait for the player by default");
+    app.gear.hooks_let_go = true;
     app.gear.style = GA_STYLE_CALM;
     app.gear.fx.show_smoke = false;
     app.gear.fx.wind_lines = 0.25f;
@@ -764,6 +779,8 @@ void test_settings(SandboxApp& app) {
     app.gear.air_control = app.gear.cable_control = 1.0f;
     CHECK(!app.gear.cables_pass, "and the choice about buildings");
     app.gear.cables_pass = true;
+    CHECK(app.gear.hooks_let_go && app.gear.preset == MG_PRESET_STORM, "and who lets go");
+    app.gear.hooks_let_go = false;
     app.gear.hook_steer = app.gear.fall_brake = 0.0f;
     app.gear.auto_hooks = false;
     app.gear.auto_look = 1.0f;
@@ -784,6 +801,8 @@ void test_settings(SandboxApp& app) {
     app.gear.air_control = app.gear.cable_control = 1.0f;
     app.gear.fall_brake = 0.0f;
     CHECK(!app.gear.cables_pass, "so does the choice about buildings");
+    CHECK(app.gear.hooks_let_go, "and the one about letting go");
+    app.gear.hooks_let_go = false;
     app.gear.hook_steer = 0.0f;
     CHECK(app.gear.style == GA_STYLE_CALM && !app.gear.fx.show_smoke && near({app.gear.fx.wind_lines, app.gear.fx.sound.volume(), 0.0f}, {0.25f, 0.75f, 0.0f}, 0.01f), "so do the looks");
     app.gear.style = GA_STYLE_FULL;
@@ -798,12 +817,14 @@ void test_settings(SandboxApp& app) {
         {
             std::ifstream file(app.settings_path);
             for (std::string line; std::getline(file, line);)
-                if (line.rfind("gear_reel_bite", 0) && line.rfind("gear_reel_grip", 0) && line.rfind("gear_cable_steering", 0) && line.rfind("gear_long_pulls", 0) && line.rfind("gear_cables_pass", 0) && line.rfind("gear_hook_spread", 0)) old << line << "\n";
+                if (line.rfind("gear_reel_bite", 0) && line.rfind("gear_reel_grip", 0) && line.rfind("gear_cable_steering", 0) && line.rfind("gear_long_pulls", 0) && line.rfind("gear_cables_pass", 0) && line.rfind("gear_hook_spread", 0) && line.rfind("gear_hooks_let_go", 0)) old << line << "\n";
+            old << "gear_auto_release=1\n"; // How it was called while it was part of a preset
         }
         std::ofstream(app.settings_path) << old.str();
         app.gear.set_preset(MG_PRESET_FLOW);
         app.gear.cables_pass = true;
         CHECK(app.load_settings(false), "older settings load");
+        CHECK(!app.gear.hooks_let_go, "cables wait for people with older settings too, whatever their Custom said");
         CHECK(app.gear.cables_pass, "cables pass through buildings for people with older settings too");
         const mg_params_t& p = app.gear.params;
         CHECK(app.gear.preset == MG_PRESET_CUSTOM && p.reel_bite == 0.0f && p.reel_grip == 0.0f && p.cable_steering == 1.0f && p.long_pulls == 0.0f && std::fabs(p.reel_power - want.reel_power) < 0.01f,
@@ -917,8 +938,11 @@ void test_touch(SandboxApp& app) {
         frames(app, none, 1);
         sum += app.gear.state.speed / 180.0f;
     }
-    CHECK(sum > 20.0f && app.gear.caught == 2 && !app.gear.state.hook[0].wants && !app.gear.state.hook[1].wants, "one tap, one cable: once past them both stay in (%.0f m/s, %d hooks)", sum,
-          app.gear.caught);
+    CHECK(sum > 12.0f && app.gear.caught == 2 && hooked(app, 0) && hooked(app, 1), "one tap, one cable: past them they still hold (%.0f m/s, %d hooks)", sum, app.gear.caught);
+    tap(TouchControlSlot::HookLeft, 5);
+    tap(TouchControlSlot::HookRight, 5);
+    CHECK(!app.gear.state.hook[0].wants && !app.gear.state.hook[1].wants, "and a tap on each takes them in");
+    app.gear.hooks_let_go = true;
     app.reset_player();
     frames(app, none, 8);
     tap(TouchControlSlot::HookLeft, 5);
@@ -942,6 +966,7 @@ void test_touch(SandboxApp& app) {
         frames(app, none, 2);
     }
     app.gear.params.rehook = 0;
+    app.gear.hooks_let_go = false;
     put(TouchControlSlot::HookLeft, 6);
     frames(app, none, 40);
     const bool held = app.gear.state.hook[0].wants != 0;
@@ -1016,6 +1041,7 @@ Course play_course(SandboxApp& app, mg_preset_id_t preset, bool automatic, int l
     in.raycast = fl_ray;
     in.raycast_ctx = &box;
     in.auto_hooks = automatic;
+    in.auto_release = gear.hooks_let_go;
     float yaw = 0.0f;
     const float dt = 1.0f / fps;
     for (float t = 0.0f; t < 60.0f && gear.run.at < PC_SPOTS - 1; t += dt) {
@@ -1059,7 +1085,9 @@ void test_course(SandboxApp& app) {
     frames(app, InputFrame{}, 10);
     CHECK(gear.active && near(gear.feet, start, 0.5f) && gear.on_floor && gear.run.time == 0.0f, "the course opens at its start, and the clock waits");
     gear.course_best[0] = gear.course_best[1] = 0.0f;
-    for (const bool automatic : {false, true}) {
+    for (const int way : {0, 1, 2}) { // By hand, by hand with hooks that let go by themselves, automatic
+        const bool automatic = way == 2;
+        gear.hooks_let_go = way == 1;
         int done = 0, falls = 0, inside = 0, runs = 0;
         float time = 0.0f;
         for (int line = 0; line < (automatic ? 1 : 2); ++line) {
@@ -1075,9 +1103,11 @@ void test_course(SandboxApp& app) {
             }
         }
         CHECK(done == runs && falls <= runs && inside == 0, "Nimble %s: %d of %d runs done, %d falls, %.1f s on average, %d frames inside walls",
-              automatic ? "automatic" : "by hand", done, runs, falls, time / static_cast<float>(runs), inside);
+              automatic ? "automatic" : way ? "by hand, hooks let go" : "by hand", done, runs, falls, time / static_cast<float>(runs), inside);
         CHECK(gear.course_best[automatic] > 10.0f && (automatic || gear.course_best[1] == 0.0f), "and its best time is kept apart (%.1f s)", gear.course_best[automatic]);
+        std::printf("  Course, way %d: %d of %d, %d falls, %.1f s\n", way, done, runs, falls, time / static_cast<float>(runs));
     }
+    gear.hooks_let_go = false;
     // A fall goes back to the last platform, a restart to the first
     app.open_gear(true);
     gear.run.at = 3;

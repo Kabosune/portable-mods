@@ -34,6 +34,9 @@
 enum { MG_SLIP_NONE = 0, MG_SLIP_UP, MG_SLIP_OUT, MG_SLIP_OVER }; /* Up a wall, out from under a roof, up past its edge */
 #define MG_PRESSED     0.15f   /* Held against a wall by a cable through it for this long, the winch pulls along the wall (s) */
 #define MG_AROUND      6.28f   /* Once all the way round a hook is having passed it (rad) */
+#define MG_ROUND       2.6f    /* Without auto_release: how fast a cable reeled past its hook swings you round it (rad/s). Beyond that it slips */
+#define MG_ROUND_HOLD  3.0f    /* ... but it always holds this many times your weight */
+#define MG_ROUND_CALM  1.6f    /* ... and after a while, close to the hook or between two, it takes your speed out (1/s): holding on ends in hanging there */
 #define MG_REHOOK      0.10f   /* Before a held button hooks again (s) */
 #define MG_LATCH_WAIT  1.5f    /* A latched hook gives up after this long with nothing in range (s) */
 #define MG_AUTO_HOP    0.45f   /* Automatic hooks wait this long after a jump off the cables (s) */
@@ -155,7 +158,6 @@ static const mg_setting_t k_settings[] = {
     MG_F(momentum_kept, "Momentum kept", "", MG_GROUP_CABLE, 0.0f, 1.0f, "Share of your speed that survives when a cable pulls tight."),
     MG_F(pass_width, "Passing distance", "m", MG_GROUP_CABLE, 0.0f, 12.0f, "Reeling flies past a hook this far from its wall. 0 pulls straight at it."),
     MG_F(search_width, "Search width", "deg", MG_GROUP_CABLE, 10.0f, 85.0f, "How far to its own side each hook looks at full aim assist."),
-    MG_T(auto_release, "Let go when past", MG_GROUP_CABLE, "A cable you are reeling lets go once you have flown past its hook."),
     MG_F(reel_bite, "Reel bite", "", MG_GROUP_CABLE, 0.0f, 2.0f, "Extra pull at the moment the reel takes the load. Gone after about half a second."),
     MG_F(reel_grip, "Pull to the hook", "", MG_GROUP_CABLE, 0.0f, 1.0f, "How much the reel pulls you round toward the hook when you are already fast."),
     MG_F(cable_steering, "Steering on a cable", "", MG_GROUP_CABLE, 0.0f, 1.0f, "Share of air steering and air push that is left while hooked. Air control while hooked multiplies the result, with any preset."),
@@ -179,27 +181,27 @@ typedef struct mg_preset { const char* name; const char* help; mg_params_t p; } 
 
 #define MG_FLOW_VALUES \
     46.0f, 56.0f, 48.0f, 34.0f, 7.0f, 8.0f, 1.0f, 0, 20.0f, 95.0f, 0.75f, MG_HOOKS_HOLD, 0, \
-    340.0f, 0.12f, 0.95f, 4.0f, 55.0f, 1, 1.2f, 0.8f, 0.35f, 1.0f, 0, \
+    340.0f, 0.12f, 0.95f, 4.0f, 55.0f, 1.2f, 0.8f, 0.35f, 1.0f, 0, \
     65.0f, 9.0f, 0.10f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 26.0f
 
 static const mg_preset_t k_presets[MG_PRESET_COUNT] = {
     {"Flow", "Hooks bite and haul you to them, then you fly on your own speed. Bends around walls.", {MG_FLOW_VALUES}},
-    {"Heavy", "Physical. Cables hold until you let go, gas is short, and swings and timing make the speed.",
+    {"Heavy", "Physical. Gas is short, gravity heavy, and swings and timing make the speed.",
      {44.0f, 34.0f, 31.0f, 22.0f, 5.0f, 4.5f, 0.5f, 0, 25.0f, 70.0f, 0.45f, MG_HOOKS_HOLD, 0,
-      200.0f, 0.10f, 0.80f, 1.5f, 50.0f, 0, 1.2f, 0.8f, 0.3f, 1.0f, 0,
+      200.0f, 0.10f, 0.80f, 1.5f, 50.0f, 1.2f, 0.8f, 0.3f, 1.0f, 0,
       40.0f, 7.0f, 0.07f, 8.0f, 8.5f, 8.0f, 0.35f, 9.0f, 0.2f, 0.0f, 26.0f}},
     {"Storm", "Long cables, a violent winch and plenty of gas.",
      {78.0f, 84.0f, 76.0f, 60.0f, 12.0f, 10.0f, 1.7f, 0, 20.0f, 120.0f, 0.85f, MG_HOOKS_HOLD, 0,
-      600.0f, 0.10f, 0.97f, 5.5f, 55.0f, 1, 1.2f, 0.8f, 0.35f, 1.0f, 0,
+      600.0f, 0.10f, 0.97f, 5.5f, 55.0f, 1.2f, 0.8f, 0.35f, 1.0f, 0,
       95.0f, 14.0f, 0.09f, 11.0f, 11.0f, 14.0f, 0.95f, 6.0f, 0.3f, 0.0f, 26.0f}},
     {"Custom", "Your own values.", {MG_FLOW_VALUES}},
     {"Glide", "Light and even, steered mostly by the stick, with many short hooks. The Flow of earlier versions.",
      {46.0f, 44.0f, 42.0f, 34.0f, 7.0f, 8.0f, 1.0f, 0, 17.0f, 80.0f, 0.75f, MG_HOOKS_HOLD, 0,
-      340.0f, 0.14f, 0.95f, 5.0f, 60.0f, 1, 0.0f, 0.0f, 1.0f, 0.0f, 0,
+      340.0f, 0.14f, 0.95f, 5.0f, 60.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0,
       80.0f, 11.0f, 0.05f, 9.0f, 9.0f, 10.0f, 0.85f, 7.0f, 0.3f, 0.0f, 28.0f}},
     {"Nimble", "For tight courses: short, exact hooks, quick tugs, strong brakes, and good legs.",
      {26.0f, 62.0f, 22.0f, 8.0f, 4.0f, 1.5f, 0.35f, 0, 22.0f, 34.0f, 0.25f, MG_HOOKS_HOLD, 0,
-      400.0f, 0.06f, 0.90f, 1.2f, 35.0f, 1, 1.0f, 0.8f, 0.7f, 0.0f, 0,
+      400.0f, 0.06f, 0.90f, 1.2f, 35.0f, 1.0f, 0.8f, 0.7f, 0.0f, 0,
       170.0f, 26.0f, 0.15f, 10.0f, 10.0f, 10.0f, 0.25f, 22.0f, 0.1f, 1.0f, 18.0f}},
 };
 
@@ -581,7 +583,7 @@ static void mg_let_go(mg_hook_t* h, mg_release_t why, float wait) {
     h->time = 0.0f;
     h->wait = wait;
     h->taut = h->reeling = h->through = 0;
-    h->rate = h->load = h->around = 0.0f;
+    h->rate = h->load = h->around = h->slips = 0.0f;
     h->search = 0.0f;
     h->aim_valid = h->solo_valid = 0;
 }
@@ -645,7 +647,7 @@ static void mg_fire_at(mg_state_t* s, int side, const float point[3], const floa
     mg_copy(h->normal, normal);
     mg_body(s, h->tip);
     h->ahead = h->passed = 0;
-    h->blocked = h->check = h->rate = h->tension = h->load = 0.0f;
+    h->blocked = h->check = h->rate = h->tension = h->load = h->slips = 0.0f;
 }
 
 static void mg_fire_none(const mg_input_t* in, const mg_params_t* p, mg_hook_t* h, int side) {
@@ -763,7 +765,7 @@ static int mg_auto_likes(const mg_state_t* s, int side, const float body[3]) {
 /* What automatic flight needs of the settings, whatever the preset leaves to the player */
 static void mg_auto_params(mg_params_t* p) {
     p->hook_mode = MG_HOOKS_HOLD;
-    p->auto_reel = p->auto_release = p->rehook = 1;
+    p->auto_reel = p->rehook = 1;
     if (p->precision > 0.5f) { /* The rest is for travelling */
         p->aim_assist = fmaxf(p->aim_assist, 0.75f);
         p->search_width = fmaxf(p->search_width, 40.0f);
@@ -1227,6 +1229,19 @@ static void mg_give_back(float v[3], float s0, float keep) {
     mg_set(v, v[0] * want / s1, v[1] * want / s1, v[2] * want / s1);
 }
 
+/* Speed that a cable along n has taken out of v goes into the swing across it: s0 is what v had, `keep` the share of that energy.
+   Straight along the cable there is no swing, and nothing comes back. */
+static void mg_into_swing(float v[3], const float n[3], float s0, float keep) {
+    const float s1 = mg_len(v), out = mg_dot(v, n);
+    float across[3], swing;
+    if (s1 >= s0) return;
+    mg_copy(across, v);
+    mg_add(across, n, -out);
+    swing = mg_unit(across);
+    keep *= mg_smooth(0.05f, 0.6f, swing / s0);
+    mg_add(v, across, sqrtf(swing * swing + keep * (s0 * s0 - s1 * s1)) - swing);
+}
+
 static float mg_min_cable(const mg_params_t* p) { return MG_MIN_CABLE - 1.8f * p->precision; }
 
 static int mg_reel_on(const mg_params_t* p, const mg_input_t* in) { return (in->reel_held || p->auto_reel) && !in->crouch_held; }
@@ -1279,7 +1294,7 @@ static void mg_winch(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, 
     float sum[3] = {0.0f, 0.0f, 0.0f};
     float dir[3], mag, bite = 0.0f;
     int i, pulling = 0;
-    if (p->auto_release && mg_reel_on(p, in)) mg_drop_opposed(p, in, s, body);
+    if (in->auto_release && mg_reel_on(p, in)) mg_drop_opposed(p, in, s, body);
     for (i = 0; i < 2; ++i) {
         mg_hook_t* h = &s->hook[i];
         float to[3], goal[3], u[3], d, along, weight;
@@ -1293,8 +1308,10 @@ static void mg_winch(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, 
             h->load = 0.0f;
             continue;
         }
-        if (p->auto_release && h->ahead && along < 0.0f && !(p->precision > 0.5f && s->slipping != MG_SLIP_NONE)) h->passed = 1; /* Climbing over a wall is not passing */
-        if (!in->cable_blocking && p->auto_release) { /* Whirling round a hook never passes it, and no building cuts that short */
+        if (in->auto_release && h->ahead && along < 0.0f && !(p->precision > 0.5f && s->slipping != MG_SLIP_NONE)) h->passed = 1; /* Climbing over a wall is not passing */
+        if (!in->auto_release && ((h->ahead && along < 0.0f) || (along < 0.35f && s->speed * sqrtf(1.0f - along * along) > MG_ROUND * d) ||
+                                  (d < mg_min_cable(p) + 3.0f && mg_dot(to, s->vel) < 0.0f))) h->slips = fmaxf(h->slips, h_sec); /* Past it, whirling round it, or bobbing at it */
+        if (!in->cable_blocking && in->auto_release) { /* Whirling round a hook never passes it, and no building cuts that short */
             h->around += s->speed * sqrtf(fmaxf(1.0f - along * along, 0.0f)) * h_sec / fmaxf(d, 1.0f);
             if (h->around > MG_AROUND) {
                 mg_end_cable(p, s, h, MG_RELEASE_PASSED);
@@ -1441,6 +1458,9 @@ static void mg_cable_lengths(const mg_params_t* p, const mg_input_t* in, mg_stat
         } else if (h->passed || s->on_ground) {
             h->length = fmaxf(h->length, d);
             h->rate = 0.0f;
+            h->slips = 0.0f;
+        } else if (h->slips > 0.0f && !h->reeling && out <= 0.0f) {
+            h->slips = 0.0f; /* It has come round: from here it holds like any other */
         } else if (h->reeling) {
             h->length = fmaxf(mg_min_cable(p), fminf(h->length, d));
         }
@@ -1483,28 +1503,64 @@ static void mg_cable_position(mg_state_t* s, float body[3]) {
                 continue;
             }
             h->taut = 1;
+            if (h->slips > 0.0f) {
+                h->length = d;
+                continue;
+            }
             mg_add(body, n, h->length - d);
         }
     }
 }
 
+/* Reeled past its hook and still held, a cable swings you round it. Tied to a few metres of cable that would be a whirl nobody
+   can follow, so the winch gives way instead of turning the flight faster than MG_ROUND, and the circle gets wider. */
+static void mg_slip_round(const mg_params_t* p, mg_state_t* s, mg_hook_t* h, const float n[3], float h_sec) {
+    const float s0 = mg_len(s->vel), out = mg_dot(s->vel, n);
+    const float most = fmaxf(MG_ROUND * s0, MG_ROUND_HOLD * p->gravity) * h_sec;
+    float rest = 1.0f - mg_smooth(mg_min_cable(p) + 2.0f, mg_min_cable(p) + 9.0f, h->length);
+    const mg_hook_t* other = h == &s->hook[0] ? &s->hook[1] : &s->hook[0];
+    if (other->phase == MG_HOOK_ATTACHED) {
+        float body[3], to[3];
+        mg_body(s, body);
+        mg_toward(body, other->anchor, to);
+        rest = fmaxf(rest, mg_smooth(0.25f, 0.8f, mg_dot(to, n))); /* n points away from this hook: the two pull against each other */
+    }
+    rest *= mg_smooth(0.3f, 1.2f, h->slips);
+    h->slips += h_sec;
+    if (h->taut && out > 0.0f) {
+        const float cut = fminf(out, most);
+        mg_add(s->vel, n, -cut);
+        mg_into_swing(s->vel, n, s0, p->momentum_kept);
+        h->tension += (cut / h_sec - h->tension) * 0.08f;
+    }
+    if (h->reeling && rest > 0.0f) {
+        const float calm = expf(-MG_ROUND_CALM * rest * h_sec);
+        mg_set(s->vel, s->vel[0] * calm, s->vel[1] * calm, s->vel[2] * calm);
+    }
+}
+
 /* No speed away from a tight cable. The energy goes into the swing. */
 static void mg_cable_velocity(const mg_params_t* p, const mg_input_t* in, mg_state_t* s, const float body[3], float h_sec) {
-    const float s0 = mg_len(s->vel);
+    float s0 = mg_len(s->vel);
     float n[2][3] = {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
     int i, k, any = 0;
     for (i = 0; i < 2; ++i) {
         mg_hook_t* h = &s->hook[i];
         if (h->phase != MG_HOOK_ATTACHED) continue;
         if (mg_toward(h->anchor, body, n[i]) > h->length) h->length = fminf(h->length + 0.5f, mg_toward(h->anchor, body, n[i]));
-        any |= h->taut;
+        if (h->slips > 0.0f) {
+            mg_slip_round(p, s, h, n[i], h_sec);
+            s0 = mg_len(s->vel);
+        } else {
+            any |= h->taut;
+        }
     }
     if (!any) return;
     for (k = 0; k < 6; ++k) {
         for (i = 0; i < 2; ++i) {
             mg_hook_t* h = &s->hook[i];
             float out;
-            if (h->phase != MG_HOOK_ATTACHED || !h->taut) continue;
+            if (h->phase != MG_HOOK_ATTACHED || !h->taut || h->slips > 0.0f) continue;
             out = mg_dot(s->vel, n[i]) - h->rate;
             if (out <= 0.0f) continue;
             mg_add(s->vel, n[i], -out);
@@ -1912,6 +1968,7 @@ void mg_step(const mg_params_t* params, const mg_input_t* input, const mg_state_
     if (in.auto_hooks) {
         mg_auto_params(&p);
         in.reel_held = 0;
+        in.auto_release = 1;
         in.auto_look = isfinite(in.auto_look) ? mg_clamp(in.auto_look, 0.0f, 1.0f) : MG_AUTO_LOOK;
     }
     if (mg_usable(in.pos)) mg_copy(s.pos, in.pos);

@@ -178,7 +178,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     }
     oss << "gear_preset=" << s.gear_preset << "\ngear_markers=" << (s.gear_markers ? 1 : 0) << "\ngear_touch_easy=" << (s.gear_touch_easy ? 1 : 0)
         << "\ngear_auto=" << (s.gear_auto ? 1 : 0) << "\ngear_auto_look=" << s.gear_auto_look
-        << "\ngear_hook_steer=" << s.gear_hook_steer << "\ngear_air_control=" << s.gear_air_control << "\ngear_cable_control=" << s.gear_cable_control << "\ngear_fall_brake=" << s.gear_fall_brake << "\ngear_cables_pass=" << (s.gear_cables_pass ? 1 : 0)
+        << "\ngear_hook_steer=" << s.gear_hook_steer << "\ngear_air_control=" << s.gear_air_control << "\ngear_cable_control=" << s.gear_cable_control << "\ngear_fall_brake=" << s.gear_fall_brake << "\ngear_cables_pass=" << (s.gear_cables_pass ? 1 : 0) << "\ngear_hooks_let_go=" << (s.gear_hooks_let_go ? 1 : 0)
         << "\ngear_course_best=" << s.gear_course_best[0] << "\ngear_course_best_auto=" << s.gear_course_best[1] << "\n";
     oss << "gear_anim=" << s.gear_anim << "\ngear_fx_smoke=" << (s.gear_fx_smoke ? 1 : 0) << "\ngear_fx_marks=" << (s.gear_fx_marks ? 1 : 0) << "\ngear_fx_camera=" << s.gear_fx_camera
         << "\ngear_fx_wind=" << s.gear_fx_wind << "\ngear_fx_volume=" << s.gear_fx_volume << "\n";
@@ -529,6 +529,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "gear_auto")                 { s.gear_auto = parse_int(val, s.gear_auto, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_auto_look")            { s.gear_auto_look = parse_float(val, s.gear_auto_look, 0.0f, 1.0f); parsed_keys++; }
         else if (key == "gear_cables_pass")          { s.gear_cables_pass = parse_int(val, s.gear_cables_pass, 0, 1) != 0; parsed_keys++; }
+        else if (key == "gear_hooks_let_go")         { s.gear_hooks_let_go = parse_int(val, s.gear_hooks_let_go, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_course_best")          { s.gear_course_best[0] = parse_float(val, s.gear_course_best[0], 0.0f, 36000.0f); parsed_keys++; }
         else if (key == "gear_course_best_auto")     { s.gear_course_best[1] = parse_float(val, s.gear_course_best[1], 0.0f, 36000.0f); parsed_keys++; }
         else if (key == "gear_air_control")          { s.gear_air_control = parse_float(val, s.gear_air_control, 0.0f, MG_CONTROL_MAX); parsed_keys++; }

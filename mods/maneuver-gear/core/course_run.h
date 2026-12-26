@@ -240,6 +240,8 @@ static void cr_steer(cr_player_t* c, const mg_params_t* p, const mg_state_t* s, 
         in->hook_held[c->hooking - 1] = 1;
         in->reel_held = 1;
         c->hang = h->phase == MG_HOOK_ATTACHED && s->speed < 3.0f ? c->hang + dt : 0.0f;
+        if (!in->auto_release && h->phase == MG_HOOK_ATTACHED && h->time > 0.15f && /* Past the hook it is up to the player */
+            (h->anchor[0] - s->pos[0]) * s->vel[0] + (h->anchor[1] - s->pos[1]) * s->vel[1] + (h->anchor[2] - s->pos[2] - MG_BODY_HEIGHT) * s->vel[2] < -0.2f * s->speed * h->length) c->hold += dt;
         if ((h->was_held && !h->wants) || c->hang > 0.6f || (h->phase == MG_HOOK_ATTACHED && h->time > 2.5f) || (past && h->phase != MG_HOOK_ATTACHED)) c->hold = 9.0f; /* It has ended, leads nowhere or comes too late */
         else if (h->phase == MG_HOOK_ATTACHED && t > 0.0f && cr_reach(p, along, 0.2f, t) > dist) c->hold += dt;
         if (c->hold > c->late) {
@@ -254,6 +256,7 @@ static void cr_steer(cr_player_t* c, const mg_params_t* p, const mg_state_t* s, 
     for (k = 0; k < 2; ++k) in->hook_pressed[k] = 0;
 }
 
+static int cr_release; /* auto_release */
 static int cr_trace; /* 1 = print the run */
 
 static inline cr_result_t cr_run(const fl_world_t* w, const mg_params_t* p, int other_line, int automatic, int blocking, float fps, unsigned seed, float limit) {
@@ -277,6 +280,7 @@ static inline cr_result_t cr_run(const fl_world_t* w, const mg_params_t* p, int 
     in.auto_hooks = automatic;
     in.auto_look = MG_AUTO_LOOK;
     in.cable_blocking = blocking;
+    in.auto_release = cr_release;
     in.dt_sec = dt;
     while (t < limit) {
         int events;

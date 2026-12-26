@@ -150,7 +150,7 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
         in->hook_held[b->side] = b->timer > 0.05f;
         break;
     }
-    if (!p->auto_release && b->style != FL_SWING) { /* Then the player has to let go once past the hook */
+    if (!in->auto_release && b->style != FL_SWING) { /* Then the player has to let go once past the hook */
         for (k = 0; k < 2; ++k) {
             const mg_hook_t* h = &s->hook[k];
             float along = 0.0f;
@@ -164,6 +164,7 @@ static void fl_steer(fl_pilot_t* b, const mg_params_t* p, const mg_state_t* s, f
 #ifndef FL_PILOT_ONLY
 static int fl_blocking; /* cable_blocking of every flight here */
 static float fl_brake;  /* fall_brake, too */
+static int fl_release;  /* auto_release */
 static float fl_air, fl_cable; /* air_control_extra, cable_control_extra */
 
 typedef struct fl_result {
@@ -204,6 +205,7 @@ static inline fl_result_t fl_fly_with(const fl_world_t* w, const mg_params_t* p,
     in.on_ground = -1;
     in.cable_blocking = fl_blocking;
     in.fall_brake = fl_brake;
+    in.auto_release = fl_release;
     in.air_control_extra = fl_air;
     in.cable_control_extra = fl_cable;
     for (i = 0; i < n; ++i) {
