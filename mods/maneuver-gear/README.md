@@ -284,9 +284,9 @@ The scripted player, 12 rounds each. It only goes for the plates, never on purpo
 | Heavy | With machine aim | 7 of 12 | 170 s | 3.4 | 35 m/s |
 | Storm | By hand | 7 of 12 | 177 s | 3.3 | 76 m/s |
 | Storm | Automatic | 10 of 12 | 92 s | 3.7 | 75 m/s |
-| Storm | With machine aim | 0 of 12 | 180 s | 1.3 | 58 m/s |
+| Storm | With machine aim | 0 of 12 | 180 s | 1.2 | 71 m/s |
 
-By hand with Flow that is close to the carts (10 of 12, 128 s). With Storm and machine aim it is too fast for its own reactions.
+By hand with Flow that is close to the carts (10 of 12, 128 s). With Storm it cannot hook a machine and still line up in time, with machine aim or without. The aim itself helps there too: of 104 pulls toward a walker at 43 m/s, 92 bring the plate into reach, and 91 without it; from further off, 79 and 19.
 
 ## Files
 

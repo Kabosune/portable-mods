@@ -50,6 +50,7 @@
 #define GM_SEEK_BEHIND  3.5f  /* and behind it, where the plate has to come into reach */
 #define GM_SEEK_OVER    0.8f  /* Times the radius above its middle, */
 #define GM_SEEK_SAG     0.2f  /* and more for every m away: a cable sags */
+#define GM_SEEK_HEAVY   0.34f /* Gravity to reel power from which it sags like that. A stronger winch hauls flat, and would lift you over the plate */
 #define GM_TOW_CRASH    14.0f /* m/s into a wall that end it */
 
 #define GM_KICK_MORE   0.03f /* s: reach that speed adds, */
@@ -361,12 +362,13 @@ static void gm_seek_spot(const gm_vehicle_t* v, const float from[3], const float
 }
 
 /* And where the reel pulls to: level with its middle, a body's width off its skin */
-static void gm_seek_past(const gm_vehicle_t* v, const float local[3], const float body[3], float later, float out[3]) {
+static void gm_seek_past(const mg_params_t* gp, const gm_vehicle_t* v, const float local[3], const float body[3], float later, float out[3]) {
     const float back = gm_clamp(-local[1] / v->round, 0.0f, 1.0f); /* 1 = right behind it */
     const float wide = (v->round + GM_SEEK_BESIDE + (GM_SEEK_BEHIND - GM_SEEK_BESIDE) * back) / v->round;
-    const float at[3] = {local[0] * wide, local[1] * wide, v->half[2] + GM_SEEK_OVER * v->round};
+    const float heavy = fminf(1.0f, gp->gravity / fmaxf(GM_SEEK_HEAVY * gp->reel_power, 0.1f)), lift = heavy * heavy;
+    const float at[3] = {local[0] * wide, local[1] * wide, v->half[2] + GM_SEEK_OVER * lift * v->round};
     gm_on_vehicle(v, at, later, out);
-    out[2] += GM_SEEK_SAG * hypotf(out[0] - body[0], out[1] - body[1]);
+    out[2] += GM_SEEK_SAG * lift * hypotf(out[0] - body[0], out[1] - body[1]);
 }
 
 /* The vehicle in the crosshair, if there is one. Its spot is on the side that faces the player */
@@ -798,7 +800,7 @@ void gm_step(const gm_params_t* params, const mg_params_t* gear_params, const mg
             past[i] = v && v->round > 0.0f && g.hook[i].phase != MG_HOOK_READY;
             if (!past[i]) continue;
             memcpy(spot[i], g.hook[i].anchor, sizeof(spot[i]));
-            gm_seek_past(v, s.local[i], g.pos, after, g.hook[i].anchor);
+            gm_seek_past(&gp, v, s.local[i], g.pos, after, g.hook[i].anchor);
             memset(g.hook[i].normal, 0, sizeof(g.hook[i].normal)); /* Its own way of pulling past a wall would come on top */
         }
 

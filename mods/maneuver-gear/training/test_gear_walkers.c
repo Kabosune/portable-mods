@@ -410,7 +410,7 @@ static void test_hook(void) {
 }
 
 /* Machine aim: one hook straight at the body and the reel held, from `bearing` round its plate. Whether the plate can be cut */
-static int approach(mg_preset_id_t preset, int i, int guards, float bearing, int seek, float fps, float* lost) {
+static int approach(mg_preset_id_t preset, int i, int guards, float bearing, float speed, int seek, float fps, float* lost) {
     static fl_world_t open;
     const gw_spec_t* s = &tw_specs[i];
     const float dt = 1.0f / fps;
@@ -437,8 +437,8 @@ static int approach(mg_preset_id_t preset, int i, int guards, float bearing, int
     g.pos[0] = c.body[0] + cosf(a) * 38.0f;
     g.pos[1] = c.body[1] + sinf(a) * 38.0f;
     g.pos[2] = s->height + 3.0f;
-    g.vel[0] = -cosf(a) * 25.0f;
-    g.vel[1] = -sinf(a) * 25.0f;
+    g.vel[0] = -cosf(a) * speed;
+    g.vel[1] = -sinf(a) * speed;
     memset(&in, 0, sizeof in);
     in.raycast = fl_ray;
     in.raycast_ctx = &open;
@@ -481,14 +481,23 @@ static void test_aim(void) {
         float lost = 0.0f;
         for (id = 0; id < MG_PRESET_COUNT; ++id) for (i = 0; i < TW_COUNT; ++i) for (k = -9; k <= 9; ++k) {
             if (abs(k) == 7) continue;
-            if (abs(k) >= 8) { ++fronts; front += approach((mg_preset_id_t)id, i, guards, 0.34907f * (float)k, 1, rates[f], &lost); continue; }
+            if (abs(k) >= 8) { ++fronts; front += approach((mg_preset_id_t)id, i, guards, 0.34907f * (float)k, 25.0f, 1, rates[f], &lost); continue; }
             ++n;
-            for (seek = 0; seek < 2; ++seek) cut[seek] += approach((mg_preset_id_t)id, i, guards, 0.34907f * (float)k, seek, rates[f], &lost);
+            for (seek = 0; seek < 2; ++seek) cut[seek] += approach((mg_preset_id_t)id, i, guards, 0.34907f * (float)k, 25.0f, seek, rates[f], &lost);
         }
         CHECK(cut[1] > cut[0] && cut[1] > n / 2, "%.0f fps, %s: with machine aim the plate comes into reach %d of %d times, %d without", rates[f], guards ? "on guard" : "calm", cut[1], n, cut[0]);
         CHECK(front < fronts / 2, "%.0f fps, %s: from dead ahead %d of %d: no free hit", rates[f], guards ? "on guard" : "calm", front, fronts);
         CHECK(lost < 16.0f, "and no hard bump on the way (%.1f m/s)", lost);
         if (f == 1) printf("  machine aim, %s: the plate comes into reach %d of %d times, %d without; from dead ahead %d of %d; at most %.1f m/s lost at once\n", guards ? "on guard" : "calm", cut[1], n, cut[0], front, fronts, lost);
+    }
+    for (id = 0; id < MG_PRESET_COUNT; ++id) { /* With no preset it is in the way, also at the speed that one flies: a strong winch must not lift you over the plate */
+        int cut[2] = { 0, 0 }, n = 0, seek, fast;
+        float lost = 0.0f;
+        mg_params_t p;
+        mg_params_defaults((mg_preset_id_t)id, &p);
+        for (fast = 0; fast < 2; ++fast) for (guards = 0; guards < 2; ++guards) for (i = 0; i < TW_COUNT; ++i) for (k = -6; k <= 6; k += 2, ++n)
+            for (seek = 0; seek < 2; ++seek) cut[seek] += approach((mg_preset_id_t)id, i, guards, 0.34907f * (float)k, fast ? 0.55f * p.top_speed : 25.0f, seek, 60.0f, &lost);
+        CHECK(cut[1] > cut[0] && cut[1] > n / 2, "%s: with machine aim the plate comes into reach %d of %d times, %d without", mg_preset_name((mg_preset_id_t)id), cut[1], n, cut[0]);
     }
 }
 
