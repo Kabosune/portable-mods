@@ -541,6 +541,28 @@
       if (layoutEsdfBtn) layoutEsdfBtn.addEventListener('click', function () { applyKeyboardLayoutFromUi('esdf', true); });
       renderKeyboardLayoutUi();
 
+      // Test runs must leave the real mouse alone: a pointer lock confines the Windows cursor to the
+      // page. ?free-mouse replaces the lock on this page with a pretend one, so the game acts
+      // as captured and takes look / clicks from mouse events sent to the page. On by itself in automated
+      // browsers; ?free-mouse=0 forces the real lock.
+      const freeMouseParam = new URLSearchParams(window.location.search).get('free-mouse');
+      const freeMouse = freeMouseParam !== null ? freeMouseParam !== '0'
+        : navigator.webdriver === true || /\bHeadlessChrome\//.test(navigator.userAgent);
+      if (freeMouse) {
+        let lockedTo = null;
+        const setLock = function (el) {
+          setTimeout(function () { // the real lock also changes after the call returns
+            if (lockedTo === el) return;
+            lockedTo = el;
+            document.dispatchEvent(new Event('pointerlockchange'));
+          }, 0);
+        };
+        Object.defineProperty(document, 'pointerLockElement', { get: function () { return lockedTo; } });
+        canvas.requestPointerLock = function () { setLock(canvas); return Promise.resolve(); };
+        document.exitPointerLock = function () { setLock(null); return Promise.resolve(); };
+        console.log('[input] free-mouse: the real mouse is never captured');
+      }
+
       // Touch-first device: primary pointer is coarse, or touch with no fine pointer at all. Touchscreen
       // laptops / Steam Deck desktop report maxTouchPoints > 0 but keep a mouse/trackpad: they get desktop
       // mode (pointer lock) rather than touch controls.
