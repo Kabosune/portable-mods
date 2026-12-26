@@ -75,6 +75,7 @@ void RopeSound::play(Kind kind, float strength) {
     case Kind::Hit:     set(0.20f + 0.18f * s, 0.22f + 0.26f * s, 0.6f, 3600, 260, 0.9f, 420 - 120 * s, 70); break;
     case Kind::Bounce:  set(0.24f, 0.18f, 0.25f, 4200, 1600, 0.8f, 1180, 1120); break; // Metal
     case Kind::Topple:  set(0.55f, 0.10f + 0.42f * s, 0.8f, 800, 130, 0.9f, 78, 36); break;
+    case Kind::Stomp:   set(0.42f, 0.04f + 0.44f * s, 0.7f, 420, 90, 1.0f, 64, 30); break; // The foot of a walker
     case Kind::Notice:  set(0.34f, 0.06f + 0.16f * s, 0.12f, 2600, 2600, 1.0f, 520, 930); break; // A cart has seen the player: up,
     case Kind::Ease:    set(0.36f, 0.04f + 0.10f * s, 0.05f, 900, 500, 1.0f, 560, 350); break;     // and gives up: down
     case Kind::Flow:    set(0.30f, 0.09f, 0.0f, 1000, 1000, 1.0f, 440 + 440 * s, 440 + 440 * s); break; // A soft note, higher with the combo

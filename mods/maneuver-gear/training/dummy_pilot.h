@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /*
- * dummy_pilot.h - For the tests: a scripted player that flies a round of practice_dummies.h, or of practice_carts.h.
+ * dummy_pilot.h - For the tests: a scripted player that flies a round of practice_dummies.h, practice_carts.h or practice_walkers.h.
  * It hooks like the players of ../core/flight.h, goes round behind the next drum, lines up, and slashes as it passes.
  */
 #ifndef DUMMY_PILOT_H
@@ -9,6 +9,7 @@
 #include "../core/flight.h"
 #include "practice_carts.h"
 #include "practice_dummies.h"
+#include "practice_walkers.h"
 
 typedef struct dp_world { const fl_world_t* town; const pd_run_t* run; } dp_world_t;
 
@@ -133,10 +134,13 @@ static int dp_steer(dp_pilot_t* b, const mg_params_t* p, const mg_state_t* s, co
     return slash;
 }
 
-/* standing: a bit for each that still does. lost: the most speed a drum took in one step, m/s */
-typedef struct dp_result { float time, damage_speed, lost; int down, hits, bounces, slashes, falls, standing; } dp_result_t;
+/* standing: a bit for each that still does. lost: the most speed a machine took in one step, m/s. Walkers only: deep: m inside one; stuck: s without moving on while
+   touching one; knees: blows at knees */
+typedef struct dp_result { float time, damage_speed, lost, deep, stuck; int down, hits, bounces, slashes, falls, standing, knees; } dp_result_t;
 
-static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_id_t preset, int automatic, dp_grab_t grab, int seek, float fps, float most, unsigned seed) {
+typedef enum dp_kind { DP_STANDING, DP_CARTS, DP_WALKERS } dp_kind_t;
+
+static inline dp_result_t dp_round(const fl_world_t* town, int kind, mg_preset_id_t preset, int automatic, dp_grab_t grab, int seek, float fps, float most, unsigned seed) {
     dp_result_t r;
     dp_pilot_t b;
     dp_world_t w;
@@ -148,9 +152,12 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
     gs_state_t gs;
     gm_params_t moves;
     gm_state_t extra;
-    gm_vehicle_t hold[PD_COUNT];
+    gm_vehicle_t hold[TW_HOLDS];
     gc_cart_t cart[TC_COUNT];
-    int i, slash = 0, said[TC_COUNT] = { 0 };
+    gw_walker_t walker[TW_COUNT];
+    const int carts = kind == DP_CARTS, walkers = kind == DP_WALKERS;
+    float still = 0.0f;
+    int i, slash = 0, said[PD_COUNT] = { 0 };
     const float dt = 1.0f / fps;
     memset(&r, 0, sizeof r);
     memset(&b, 0, sizeof b);
@@ -160,7 +167,8 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
     gs_params_default(&gp);
     gp.full_speed = fminf(28.0f, 0.62f * p.top_speed);
     gs_reset(&gs);
-    if (carts) tc_restart(&run, cart);
+    if (walkers) tw_restart(&run, walker);
+    else if (carts) tc_restart(&run, cart);
     else pd_restart(&run);
     b.target = -1;
     b.grab = grab;
@@ -174,8 +182,8 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
     s.pos[2] = PT_START_Z + 0.05f;
     w.town = town;
     w.run = &run;
-    in.raycast = carts ? fl_ray : dp_ray;
-    in.raycast_ctx = carts ? (void*)town : (void*)&w;
+    in.raycast = kind ? fl_ray : dp_ray;
+    in.raycast_ctx = kind ? (void*)town : (void*)&w;
     in.on_ground = -1;
     in.dt_sec = dt;
     while (run.time < most && !run.done) {
@@ -191,7 +199,8 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
             mg_step(&p, &in, &s, &s);
         } else {
             gm_traffic_t list = { hold, 0 };
-            for (i = 0; i < PD_COUNT && (carts || seek); ++i) if (run.target[i].health > 0.0f) hold[list.count++] = carts ? tc_hold(i, &cart[i]) : tc_hold_still(i);
+            for (i = 0; i < TW_COUNT && walkers; ++i) if (run.target[i].health > 0.0f) list.count += tw_holds(i, &walker[i], &hold[list.count]);
+            for (i = 0; i < PD_COUNT && !walkers && (carts || seek); ++i) if (run.target[i].health > 0.0f) hold[list.count++] = carts ? tc_hold(i, &cart[i]) : tc_hold_still(i);
             in.hook_pressed[0] = in.hook_held[0] && !was[0];
             in.hook_pressed[1] = in.hook_held[1] && !was[1];
             gm_step(&moves, &p, &in, 0, &list, &extra, &s, &s);
@@ -202,8 +211,18 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
             pd_spot_t spot;
             int k;
             if (run.target[i].health <= 0.0f) continue;
-            spot = carts ? tc_spot(i, &cart[i]) : pd_spots[i];
             had = sqrtf(s.vel[0] * s.vel[0] + s.vel[1] * s.vel[1] + s.vel[2] * s.vel[2]);
+            if (walkers) {
+                const int met = gw_lead_round(&tw_specs[i], &walker[i], body, s.vel, dt);
+                r.lost = fmaxf(r.lost, had - sqrtf(s.vel[0] * s.vel[0] + s.vel[1] * s.vel[1] + s.vel[2] * s.vel[2]));
+                over = gw_overlap(&tw_specs[i], &walker[i], body, dir);
+                r.deep = fmaxf(r.deep, over);
+                if (over > 0.0f) for (k = 0; k < 3; ++k) { const float by = dir[k] * fminf(over, 12.0f * dt); s.pos[k] += by; body[k] += by; } /* As the host does */
+                still = met && s.speed < 1.0f ? still + dt : over > 0.0f ? still : 0.0f;
+                r.stuck = fmaxf(r.stuck, still);
+                continue;
+            }
+            spot = carts ? tc_spot(i, &cart[i]) : pd_spots[i];
             if (carts) tc_lead_round(i, &cart[i], body, s.vel, dt);
             else if (seek) tc_lead(&spot, (const float[3]){ 0.0f, 0.0f, 0.0f }, body, s.vel, dt);
             else pd_lead_round(&spot, body, s.vel, dt);
@@ -212,7 +231,12 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
             for (k = 0; k < 3 && over > 0.0f; ++k) { s.pos[k] += dir[k] * over; body[k] += dir[k] * over; }
         }
         if (carts) tc_step(&run, cart, body, dp_sees, (void*)town, dt, said);
-        n = gs_step(&gp, &gs, slash, body, s.vel, run.target, PD_COUNT, dt, hit, 8);
+        if (walkers) {
+            gw_spot_t what[8];
+            tw_step(&run, walker, body, dp_sees, (void*)town, dt, said);
+            n = tw_slash(&gp, &gs, slash, body, s.vel, &run, walker, dt, hit, what, 8);
+            for (i = 0; i < n; ++i) r.knees += what[i] == GW_KNEE;
+        } else n = gs_step(&gp, &gs, slash, body, s.vel, run.target, PD_COUNT, dt, hit, 8);
         for (i = 0; i < n; ++i) {
             if (carts) tc_hit(cart, &hit[i], s.vel);
             if (hit[i].kind == GS_WEAK) { ++r.hits; r.damage_speed += hit[i].speed; }
@@ -229,7 +253,7 @@ static inline dp_result_t dp_round(const fl_world_t* town, int carts, mg_preset_
         pd_update(&run, hypotf(s.pos[0] - PT_START_X, s.pos[1] - PT_START_Y) > 12.0f || s.speed > 4.0f, dt);
     }
     r.time = run.time;
-    r.down = (carts ? (int)TC_COUNT : (int)PD_COUNT) - run.left;
+    r.down = (walkers ? (int)TW_COUNT : carts ? (int)TC_COUNT : (int)PD_COUNT) - run.left;
     r.slashes = gs.count;
     for (i = 0; i < PD_COUNT; ++i) r.standing |= (run.target[i].health > 0.0f) << i;
     if (r.hits) r.damage_speed /= (float)r.hits;

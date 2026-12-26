@@ -200,6 +200,7 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/maneuver-gear/score/gear_flow.c"
   "${MODS_DIR}/maneuver-gear/training/gear_strike.c"
   "${MODS_DIR}/maneuver-gear/training/gear_cart.c"
+  "${MODS_DIR}/maneuver-gear/training/gear_walker.c"
   "${MODS_DIR}/maneuver-gear/training/gear_release.c"
   "${MODS_DIR}/swing-poses/core/swing_poses.c"
   "${MODS_DIR}/swing-poses/core/sp_clips_data.c"
@@ -506,7 +507,13 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     if(NOT MSVC)
       target_compile_options(${MOVE_TEST} PRIVATE -Wall -Wextra -Wno-unused-parameter)
     endif()
-    add_test(NAME ${MOVE_TEST} COMMAND ${MOVE_TEST})
+    if(MOVE_TEST STREQUAL "gear_mode_test") # In parts, side by side
+      foreach(GEAR_PART moves carts walkers)
+        add_test(NAME ${MOVE_TEST}_${GEAR_PART} COMMAND ${MOVE_TEST} ${GEAR_PART})
+      endforeach()
+    else()
+      add_test(NAME ${MOVE_TEST} COMMAND ${MOVE_TEST})
+    endif()
   endforeach()
   add_test(NAME apex_movement_test_game COMMAND apex_movement_test game)
   # The controller test walks the real menu

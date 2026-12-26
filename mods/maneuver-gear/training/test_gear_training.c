@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-/* test_gear_training.c - Slashes, the training machines, the carts and scripted rounds. --report and --report-carts print the rounds of all presets. */
+/* test_gear_training.c - Slashes, the training machines, the carts and scripted rounds. --report and --report-carts print the rounds of all presets.
+   --standing, --carts and --aim run one part of the tests. */
 #include "dummy_pilot.h"
 #include "gear_release.h"
 
@@ -828,6 +829,7 @@ int main(int argc, char** argv) {
     test_run();
     test_release(&w, 0, NULL);
     report(&w, 0, 2, 1, NULL);
+    if (argc > 1) goto end; /* --standing */
 carts:
     test_cart_paths(&w);
     test_cart_shield();

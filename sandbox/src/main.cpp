@@ -1505,6 +1505,13 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
         const gc_cart_t& c = st.app.gear.dummies.cart[i];
         return field == 170 ? static_cast<float>(i) : field == 171 ? static_cast<float>(c.mood) : c.yaw;
     }
+    case 181: return st.app.gear.dummies.walkers ? 1.0f : 0.0f;
+    case 182: case 183: case 184: { // The nearest walker that stands: its number, its mood and how far it is down
+        const int i = st.app.gear.dummies.walkers ? st.app.gear.dummies.nearest(st.app.gear.feet) : -1;
+        if (i < 0) return -1.0f;
+        const gw_walker_t& w = st.app.gear.dummies.walker[i];
+        return field == 182 ? static_cast<float>(i) : field == 183 ? static_cast<float>(w.mood) : w.low;
+    }
     case 173: case 174: return static_cast<float>(st.app.gear.rush.vehicle[field - 173]);
     case 175: return st.app.gear.flow_shown() ? 1.0f : 0.0f;
     case 176: return static_cast<float>(st.app.gear.flow.score);
@@ -1884,7 +1891,7 @@ int main(int argc, char** argv) {
         rs_preset_id_t id = app.rope.preset;
         if (rs_preset_from_name(cli.rope_preset.c_str(), &id)) app.rope.set_preset(id);
     }
-    if (cli.mode.rfind("gear", 0) == 0) { // gear, gear-course, gear-dummies, gear-carts, and all but the last with gear-classic
+    if (cli.mode.rfind("gear", 0) == 0) { // gear, gear-course, gear-dummies, gear-carts, gear-walkers, and the first three with gear-classic
         const bool classic = cli.mode.rfind("gear-classic", 0) == 0;
         const std::string place = cli.mode.substr(classic ? 12 : 4);
         app.open_gear(place == "-course", classic);
@@ -1893,6 +1900,7 @@ int main(int argc, char** argv) {
         if (mg_preset_from_name(cli.gear_preset.c_str(), &id)) app.gear.set_preset(id);
         if (place == "-dummies") app.train_gear(true, classic);
         if (place == "-carts" && !classic) app.train_gear(true, false, true);
+        if (place == "-walkers" && !classic) app.train_gear(true, false, false, true);
     }
     app.ui_open          = cli.ui_open;
     if (cli.mode == "parkour") {

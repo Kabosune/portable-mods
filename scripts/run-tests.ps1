@@ -139,14 +139,29 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
     },
     @{
-        Name    = 'test_gear_training'
+        Name    = 'test_gear_training' # scripted rounds: one to two minutes, side by side
+        Parts   = @('--standing', '--carts', '--aim')
         Sources = @(
             (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
             (Join-Path $RepoRoot 'mods\maneuver-gear\core\gear_moves.c'),
             (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_cart.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_walker.c'),
             (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_strike.c'),
             (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_release.c'),
             (Join-Path $RepoRoot 'mods\maneuver-gear\training\test_gear_training.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
+    },
+    @{
+        Name    = 'test_gear_walkers' # the same
+        Parts   = @('--rules', '--touch', '--hooks', '--aim', '--pilot')
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\maneuver_gear.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\core\gear_moves.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_cart.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_walker.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\gear_strike.c'),
+            (Join-Path $RepoRoot 'mods\maneuver-gear\training\test_gear_walkers.c')
         )
         Include = (Join-Path $RepoRoot 'mods\maneuver-gear\core')
     },

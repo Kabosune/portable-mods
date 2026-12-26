@@ -856,10 +856,10 @@ void SandboxApp::open_gear(bool course, bool classic) {
     else toggle_gear_mode(classic);
 }
 
-void SandboxApp::train_gear(bool start, bool classic, bool carts) {
+void SandboxApp::train_gear(bool start, bool classic, bool carts, bool walkers) {
     if (gear.active && gear.classic != classic) toggle_gear_mode();
     if (!gear.active) toggle_gear_mode(classic);
-    gear.train(physics, start, carts);
+    gear.train(physics, start, carts, walkers);
     player_char   = physics.query_character_state();
     cam_yaw_rad   = 0.0f;
     cam_pitch_rad = 0.0f;

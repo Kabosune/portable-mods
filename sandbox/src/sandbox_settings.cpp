@@ -224,6 +224,10 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
                 const float a = s.maneuver.aimed_best[carts][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
                 if (a > 0.0f) oss << (carts ? "maneuver_carts_aimed_" : "maneuver_dummies_aimed_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << a << "\n";
             }
+            for (int aim = 0; aim < 2; ++aim) {
+                const float w = s.maneuver.walkers_best[aim][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
+                if (w > 0.0f) oss << (aim ? "maneuver_walkers_aimed_" : "maneuver_walkers_plain_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << w << "\n";
+            }
             for (int rounds = 0; rounds < 2; ++rounds) {
                 const int f = s.maneuver.flow_best[rounds][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
                 if (f > 0) oss << (rounds ? "maneuver_flow_rounds_" : "maneuver_flow_town_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << f << "\n";
@@ -643,6 +647,14 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
             for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) {
                 if (key.substr(at) != std::string(i < MG_PRESET_COUNT ? "hand_" : "auto_") + mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT))) continue;
                 float& best = s.maneuver.aimed_best[carts][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
+                best = parse_float(val, best, 0.0f, 36000.0f);
+                parsed_keys++;
+            }
+        }
+        else if (key.rfind("maneuver_walkers_aimed_", 0) == 0 || key.rfind("maneuver_walkers_plain_", 0) == 0) {
+            for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) {
+                if (key.substr(23) != std::string(i < MG_PRESET_COUNT ? "hand_" : "auto_") + mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT))) continue;
+                float& best = s.maneuver.walkers_best[key[17] == 'a'][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
                 best = parse_float(val, best, 0.0f, 36000.0f);
                 parsed_keys++;
             }

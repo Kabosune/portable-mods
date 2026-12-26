@@ -573,6 +573,9 @@ void test_settings(SandboxApp& app) {
     app.gear.dummies.best_aimed[0][0][MG_PRESET_FLOW] = 45.0f;
     app.gear.dummies.best_aimed[1][0][MG_PRESET_NIMBLE] = 46.0f;
     app.gear.dummies.best_aimed[1][1][MG_PRESET_GLIDE] = 47.0f;
+    app.gear.dummies.best_walkers[0][0][MG_PRESET_FLOW] = 48.0f;
+    app.gear.dummies.best_walkers[0][1][MG_PRESET_STORM] = 49.0f;
+    app.gear.dummies.best_walkers[1][0][MG_PRESET_NIMBLE] = 50.0f;
     app.gear.moves.seek_on = 0;
     app.settings_path = "gear_moves_test_settings.ini";
     CHECK(app.save_settings(), "settings save while it is active");
@@ -590,7 +593,8 @@ void test_settings(SandboxApp& app) {
     CHECK(app.gear.course_best[1] == 61.0f && app.gear.dummies.best[0][MG_PRESET_FLOW] == 41.0f && app.gear.dummies.best[1][MG_PRESET_STORM] == 42.0f &&
               app.gear.dummies.best_carts[0][MG_PRESET_FLOW] == 43.0f && app.gear.dummies.best_carts[1][MG_PRESET_HEAVY] == 44.0f && app.gear.setup(true).carts_best[0][MG_PRESET_FLOW] == 0.0f &&
               app.gear.dummies.best_aimed[0][0][MG_PRESET_FLOW] == 45.0f && app.gear.dummies.best_aimed[1][0][MG_PRESET_NIMBLE] == 46.0f && app.gear.dummies.best_aimed[1][1][MG_PRESET_GLIDE] == 47.0f && !app.gear.moves.seek_on &&
-              app.gear.setup(true).course_best[1] == 0.0f, "with its records");
+              app.gear.dummies.best_walkers[0][0][MG_PRESET_FLOW] == 48.0f && app.gear.dummies.best_walkers[0][1][MG_PRESET_STORM] == 49.0f && app.gear.dummies.best_walkers[1][0][MG_PRESET_NIMBLE] == 50.0f &&
+              app.gear.setup(true).walkers_best[0][0][MG_PRESET_FLOW] == 0.0f && app.gear.setup(true).course_best[1] == 0.0f, "with its records");
     { // A file from when Classic was Maneuver Gear
         std::ostringstream old;
         {
@@ -994,11 +998,11 @@ void test_machine_aim(SandboxApp& app) {
 }
 
 // The scripted player of mods/maneuver-gear/training, in the whole sandbox: a round it can finish with time to spare
-void test_cart_pilot(SandboxApp& app) {
+void test_pilot(SandboxApp& app, bool walkers) {
     static const struct { mg_preset_id_t preset; float fps; } kRounds[] = {{MG_PRESET_FLOW, 30.0f}, {MG_PRESET_FLOW, 60.0f}, {MG_PRESET_FLOW, 144.0f}, {MG_PRESET_HEAVY, 60.0f}};
     GearMode& gear = app.gear;
     for (const auto& r : kRounds) {
-        app.train_gear(true, false, true);
+        app.train_gear(true, false, !walkers, walkers);
         gear.set_preset(r.preset);
         gear.auto_hooks = true;
         dp_pilot_t pilot{};
@@ -1021,19 +1025,216 @@ void test_cart_pilot(SandboxApp& app) {
             gear.auto_hooks = in.auto_hooks != 0; // Off for the last stretch
             float yaw = in.cam_yaw_rad;
             gear.step(app.physics, use, in.dt_sec, yaw, in.cam_pitch_rad);
-            for (int i = 0; i < TC_COUNT; ++i) { // Speed lost while touching a drum
+            for (int i = 0; i < gear.dummies.count(); ++i) { // Speed lost while touching one
                 const pd_spot_t spot = gear.dummies.spot(i);
                 const float body[3] = {gear.feet.x - kGearTown.x, gear.feet.y - kGearTown.y, gear.feet.z + MG_BODY_HEIGHT};
                 float dir[3];
-                if (gear.dummies.health(i) > 0.0f && pd_overlap(&spot, body, dir) > 0.0f) bump = std::max(bump, before - gear.state.speed);
+                if (gear.dummies.health(i) > 0.0f && (walkers ? gw_overlap(&tw_specs[i], &gear.dummies.walker[i], body, dir) : pd_overlap(&spot, body, dir)) > 0.0f) bump = std::max(bump, before - gear.state.speed);
             }
             before = gear.state.speed;
         }
         const pd_run_t& run = gear.dummies.run;
-        CHECK(run.done && run.time < 150.0f && bump < 20.0f, "%s at %.0f fps: the scripted player has %d of %d down in %.0f s, %d slashes, at most %.1f m/s lost at a drum", mg_preset_name(r.preset), r.fps, TC_COUNT - run.left, TC_COUNT, run.time, run.slashes, bump);
+        CHECK(run.done && run.time < 150.0f && bump < 20.0f, "%s at %.0f fps: the scripted player has %d of %d down in %.0f s, %d slashes, at most %.1f m/s lost at a machine", mg_preset_name(r.preset), r.fps, gear.dummies.count() - run.left, gear.dummies.count(), run.time, run.slashes, bump);
     }
     gear.auto_hooks = false;
     gear.set_preset(MG_PRESET_FLOW);
+    app.toggle_gear_mode();
+}
+
+// ---- Tall walkers ----
+
+// Flies past a place on walker i that looks along `out`, and slashes there. leg -1: the plate. Returns the number of hits
+int slash_walker(SandboxApp& app, int i, int leg, float speed, float fps) {
+    GearMode& gear = app.gear;
+    const gw_walker_t& w = gear.dummies.walker[i];
+    float at[3], out[3];
+    gw_plate(&tw_specs[i], &w, at, out);
+    if (leg >= 0) {
+        for (int k = 0; k < 3; ++k) at[k] = w.knee[leg][k];
+        const float x = at[0] - w.body[0], y = at[1] - w.body[1], len = std::hypot(x, y);
+        out[0] = x / len;
+        out[1] = y / len;
+        out[2] = 0.0f;
+    }
+    const Vec3 way = normalize(Vec3{-out[1], out[0], 0.0f}), vel{w.vel[0], w.vel[1], 0.0f};
+    const float before = std::min(8.0f, 0.3f * speed);
+    gear.feet = kGearTown + Vec3{at[0], at[1], at[2] - MG_BODY_HEIGHT} + Vec3{out[0], out[1], out[2]} * 2.4f - way * before;
+    app.physics.teleport_player(gear.feet);
+    for (int k = 0; k < 3; ++k) gear.state.vel[k] = (&vel.x)[k] + (&way.x)[k] * speed;
+    gear.on_floor = false;
+    const int hits = gear.dummies.hits + gear.dummies.bounces;
+    float yaw = 0.0f;
+    for (int f = 0; f < static_cast<int>(0.6f * fps); ++f) {
+        GearFrameInput in{};
+        in.slash = std::fabs(static_cast<float>(f) / fps - (before - 2.0f) / speed) < 0.06f;
+        gear.step(app.physics, in, 1.0f / fps, yaw, 0.0f);
+    }
+    return gear.dummies.hits + gear.dummies.bounces - hits;
+}
+
+void test_walkers(SandboxApp& app) {
+    GearMode& gear = app.gear;
+    GearDummies& dum = gear.dummies;
+    app.touch_controls_enabled = false;
+    gear.set_classic(false);
+    gear.set_preset(MG_PRESET_FLOW);
+    app.train_gear(true, false, false, true);
+    const float at = dum.walker[0].along;
+    frames(app, {}, 60);
+    CHECK(gear.active && !gear.classic && dum.on && dum.walkers && !dum.carts && dum.run.left == TW_COUNT && dum.run.time == 0.0f && dum.walker[0].along == at && length(gear.feet - kGearSpawn) < 1.0f && !gear.traffic.on,
+          "the walker round starts on the roof, and waits for the player");
+    std::vector<RenderBox> boxes;
+    std::vector<OrientedBeam> beams;
+    std::vector<RenderProp> props;
+    MeshData mesh;
+    gear.append_visuals(boxes, beams, props, mesh, 0.0f);
+    CHECK(props.size() == 20 * TW_COUNT, "each walker is drawn with 20 parts");
+    start_clock(app);
+    frames(app, {}, 60);
+    CHECK(dum.run.started && dum.walker[0].along > at + 0.5f, "they set off with the clock");
+
+    // A knee, then the plate: down. The first hit on a plate alone never is enough. A blow on the shield is none. The flow score counts them
+    for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        const auto wait = [&](float s) { for (int f = 0; f < static_cast<int>(s * fps); ++f) frames(app, {}, 1, nullptr, 1.0f / fps); };
+        app.train_gear(true, false, false, true);
+        start_clock(app);
+        int one = slash_walker(app, 0, 1, 30.0f, fps);
+        CHECK(one >= 1 && dum.hits >= 1 && dum.health(0) == 1.0f && dum.walker[0].mood == GW_KNEEL && gear.flow.combo > 0.0f, "%.0f fps: a slash at a knee brings it to its knees, and counts for the flow", fps);
+        wait(2.5f);
+        CHECK(dum.walker[0].low > 0.5f * tw_specs[0].height, "it kneels, %.1f m lower", dum.walker[0].low);
+        one = slash_walker(app, 0, -1, 30.0f, fps);
+        CHECK(one == 1 && dum.last.kind == GS_WEAK && dum.last.down && dum.walker[0].mood == GW_DOWN && dum.run.left == TW_COUNT - 1, "then the plate, and it is down");
+        wait(4.0f);
+        CHECK(std::fabs(dum.walker[0].body[2] - GW_HALF * tw_specs[0].size) < 0.5f, "it lies on the street");
+        one = slash_walker(app, 2, -1, 45.0f, fps);
+        CHECK(one == 1 && dum.last.kind == GS_WEAK && !dum.last.down && dum.walker[2].mood == GW_KNEEL && dum.health(2) < 1.0f && dum.health(2) > 0.2f, "the plate of one that stands cracks (%.0f%% left), and it kneels", 100.0f * dum.health(2));
+        wait(2.5f);
+        slash_walker(app, 2, -1, 25.0f, fps);
+        CHECK(dum.walker[2].mood == GW_DOWN, "the second hit fells it");
+    }
+
+    // Straight at body and legs, and standing where a foot comes down: round it, never a crash, never faster, never stuck
+    for (const float fps : {30.0f, 60.0f, 144.0f}) for (int i = 0; i < TW_COUNT; ++i) for (int part = 0; part < 4; ++part) for (int way = 0; way < 4; ++way) {
+        app.train_gear(true, false, false, true);
+        start_clock(app);
+        const gw_walker_t& w = dum.walker[i];
+        const float turn = w.yaw + 0.5f * kPi * static_cast<float>(way) + 0.2f, v = 45.0f, before = way & 1 ? 8.0f : 22.0f;
+        const Vec3 along{-std::sin(turn), std::cos(turn), 0.0f};
+        const float* to = part == 0 ? w.body : part == 1 ? w.knee[way % 3] : w.foot[way % 3];
+        const Vec3 goal = kGearTown + Vec3{to[0], to[1], std::max(to[2] - MG_BODY_HEIGHT, part == 2 ? 3.0f : 0.05f)};
+        gear.feet = part == 3 ? goal + along * 2.5f : goal - along * before;
+        app.physics.teleport_player(gear.feet);
+        for (int k = 0; k < 3; ++k) gear.state.vel[k] = part == 3 ? 0.0f : (&along.x)[k] * v;
+        gear.on_floor = part == 3;
+        float yaw = 0.0f, deep = 0.0f, slow = 1e9f, fast = 0.0f, inside = 0.0f, longest = 0.0f;
+        for (int f = 0; f < static_cast<int>((part == 3 ? 4.0f : way & 1 ? 0.3f : 0.7f) * fps); ++f) {
+            gear.step(app.physics, GearFrameInput{}, 1.0f / fps, yaw, 0.0f);
+            const float body[3] = {gear.feet.x - kGearTown.x, gear.feet.y - kGearTown.y, gear.feet.z + MG_BODY_HEIGHT};
+            float dir[3];
+            const float over = gw_overlap(&tw_specs[i], &w, body, dir);
+            deep = std::max(deep, over);
+            inside = over > 0.5f ? inside + 1.0f / fps : 0.0f;
+            longest = std::max(longest, inside);
+            slow = std::min(slow, gear.state.speed);
+            fast = std::max(fast, gear.state.speed);
+        }
+        if (part == 3) CHECK(longest < 0.35f && gear.feet.z > -0.2f && gear.feet.z < 3.0f && fast < 14.0f, "%.0f fps, standing at a foot of walker %d, way %d: pushed aside, %.2f m deep, %.1f m/s", fps, i + 1, way, deep, fast);
+        else CHECK(deep < 1.2f && slow > 0.6f * v && fast < v + 8.0f, "%.0f fps, into part %d of walker %d, way %d: %.2f m deep, between %.0f and %.0f m/s", fps, part, i + 1, way, deep, slow, fast);
+    }
+
+    // Hooks hold on body and legs and go along, with every way to press
+    bool* keys = const_cast<bool*>(SDL_GetKeyboardState(nullptr));
+    static const char* names[] = {"left mouse", "LT", "Q", "W with ESDF", "touch"};
+    const KeyboardLayout layout = app.input.bindings.keyboard_layout;
+    for (int way = 0; way < 5; ++way) for (const bool leg : {false, true}) for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        app.touch_controls_enabled = way == 4;
+        if (way == 4) app.touch.set_viewport(844, 390);
+        if (way == 3) app.input.bindings.apply_keyboard_layout(KeyboardLayout::Esdf);
+        gear.moves.seek_on = way != 1;
+        app.train_gear(true, false, false, true);
+        frames(app, {}, 12);
+        start_clock(app);
+        const gw_walker_t& w = dum.walker[0];
+        const float* to = leg ? w.knee[1] : w.body;
+        const Vec3 goal = kGearTown + Vec3{to[0], to[1], to[2]};
+        gear.feet = goal + (leg ? Vec3{-8.0f, -16.0f, -3.0f} : Vec3{0.0f, -26.0f, -3.0f});
+        app.physics.teleport_player(gear.feet);
+        gear.on_floor = false;
+        for (float& v : gear.state.vel) v = 0.0f;
+        const Vec3 look = goal - gear.feet - Vec3{0.0f, 0.0f, MG_BODY_HEIGHT};
+        app.cam_yaw_rad = std::atan2(-look.x, look.y);
+        app.cam_pitch_rad = std::atan2(look.z, std::hypot(look.x, look.y));
+        InputFrame in{};
+        Seen seen;
+        float x = 0, y = 0;
+        if (way == 0) in.fire_held = true;
+        if (way == 1) { in.left_trigger = 1.0f; in.ads_held = true; }
+        if (way == 2) keys[SDL_SCANCODE_Q] = true;
+        if (way == 3) keys[SDL_SCANCODE_W] = true;
+        if (way == 4) {
+            app.touch.slot_screen_center(TouchControlSlot::HookLeft, x, y);
+            app.touch.on_finger_down(1, x, y);
+            frames(app, in, 3, &seen, 1.0f / fps);
+            app.touch.on_finger_up(1);
+        }
+        frames(app, in, static_cast<int>(0.8f * fps), &seen, 1.0f / fps);
+        const int   id = gear.rush.vehicle[0];
+        const float from = gear.state.hook[0].anchor[1], stood = w.body[1];
+        const bool  held = gear.state.hook[0].phase == MG_HOOK_ATTACHED && (leg ? id >= 100 && tw_of(id) == 0 : id == 1);
+        dum.walker[0].mood = GW_WALK; // Walks on, whatever it has seen
+        for (int f = 0; f < static_cast<int>(3.6f * fps); ++f) { if (dum.walker[0].mood == GW_SIGN) dum.walker[0].time = 0.0f, dum.walker[0].mood = GW_REST; frames(app, in, 1, &seen, 1.0f / fps); }
+        const float went = w.body[1] - stood, hook = gear.state.hook[0].anchor[1] - from;
+        CHECK(held && gear.rush.vehicle[0] == id && gear.state.hook[0].phase == MG_HOOK_ATTACHED && std::fabs(hook - went) < 5.5f && std::fabs(hook) > 0.5f && !gear.rush.towed_by && seen.tows == 0,
+              "%s, %.0f fps: the hook in its %s goes along (%.1f m, the body %.1f m), and does not tow", names[way], fps, leg ? "leg" : "body", hook, went);
+        keys[SDL_SCANCODE_Q] = keys[SDL_SCANCODE_W] = false;
+        app.input.bindings.apply_keyboard_layout(layout);
+        app.touch_controls_enabled = false;
+        frames(app, {}, 2);
+    }
+    gear.moves.seek_on = 1;
+
+    // The camera stays out of the body
+    app.train_gear(true, false, false, true);
+    start_clock(app);
+    {
+        const gw_walker_t& w = dum.walker[1];
+        const float r = tw_specs[1].size;
+        const Vec3 mid = kGearTown + Vec3{w.body[0], w.body[1], w.body[2]};
+        CHECK(std::fabs(dum.open_view(mid + Vec3{0.0f, r + 3.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 8.0f) - (3.0f - 0.05f * r)) < 0.1f && dum.open_view(mid + Vec3{0.0f, r + 3.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 8.0f) == 8.0f, "the camera arm ends before a body");
+    }
+
+    // A whole round, without and with machine aim. Its best times are its own
+    const auto all_down = [&] {
+        app.train_gear(true, false, false, true);
+        start_clock(app);
+        for (int i = 0; i < TW_COUNT; ++i) {
+            slash_walker(app, i, 2, 30.0f, 60.0f);
+            for (int n = 0; n < 9 && dum.run.target[i].health > 0.0f; ++n) slash_walker(app, i, -1, 40.0f, 60.0f);
+        }
+        return dum.run.time;
+    };
+    const float carts = dum.best_carts[0][MG_PRESET_FLOW], standing = dum.best[0][MG_PRESET_FLOW];
+    dum.best_walkers[0][0][MG_PRESET_FLOW] = dum.best_walkers[1][0][MG_PRESET_FLOW] = 0.0f;
+    gear.moves.seek_on = 0;
+    const float time = all_down();
+    CHECK(dum.run.done && dum.best_walkers[0][0][MG_PRESET_FLOW] == time && dum.best_time() == time && dum.best_walkers[1][0][MG_PRESET_FLOW] == 0.0f, "all down in %.1f s, a best time of its own", time);
+    gear.moves.seek_on = 1;
+    const float aimed = all_down();
+    CHECK(dum.run.done && dum.aimed() && dum.best_walkers[1][0][MG_PRESET_FLOW] == aimed && dum.best_time() == aimed && dum.best_walkers[0][0][MG_PRESET_FLOW] == time, "with machine aim the best time is kept apart (%.1f s)", aimed);
+    CHECK(dum.best_carts[0][MG_PRESET_FLOW] == carts && dum.best[0][MG_PRESET_FLOW] == standing, "those of the carts and dummies stay");
+    app.reset_player();
+    CHECK(dum.walkers && dum.run.left == TW_COUNT && dum.run.time == 0.0f && dum.walker[0].mood == GW_WALK && dum.walker[0].low == 0.0f, "restart: all stand again");
+    app.train_gear(true, false, true);
+    CHECK(dum.on && dum.carts && !dum.walkers && dum.run.left == TC_COUNT, "the carts are still there");
+    app.train_gear(true);
+    CHECK(dum.on && !dum.carts && !dum.walkers && dum.run.left == PD_COUNT, "and the standing dummies");
+    app.train_gear(true, true, false, true);
+    CHECK(gear.classic && dum.on && !dum.walkers && !dum.carts, "Classic has no walkers");
+    app.train_gear(true, false, false, true);
+    app.open_gear(false);
+    frames(app, {}, 2);
+    CHECK(!dum.on && !dum.walkers && gear.traffic.on, "free flight again, with its traffic");
+    dum.best_walkers[0][0][MG_PRESET_FLOW] = dum.best_walkers[1][0][MG_PRESET_FLOW] = 0.0f;
     app.toggle_gear_mode();
 }
 
@@ -1066,7 +1267,8 @@ void test_flying(SandboxApp& app) {
 
 } // namespace
 
-int main(int argc, char**) { // With any argument: only the carts
+int main(int argc, char** argv) { // One part of it: carts, walkers or moves. Without: all
+    const std::string part = argc > 1 ? argv[1] : "";
     SandboxApp app;
     if (!app.init_headless()) {
         std::fprintf(stderr, "headless init failed\n");
@@ -1074,11 +1276,17 @@ int main(int argc, char**) { // With any argument: only the carts
     }
     test_enter(app);
     test_places(app);
-    test_carts(app);
-    test_machine_aim(app);
-    test_cart_pilot(app);
-    if (argc > 1) { // Only the carts
-        std::printf("Gear mode, carts: %d passed, %d failed\n", g_pass, g_fail);
+    if (part.empty() || part == "carts") {
+        test_carts(app);
+        test_machine_aim(app);
+        test_pilot(app, false);
+    }
+    if (part.empty() || part == "walkers") {
+        test_walkers(app);
+        test_pilot(app, true);
+    }
+    if (!part.empty() && part != "moves") {
+        std::printf("Gear mode, %s: %d passed, %d failed\n", part.c_str(), g_pass, g_fail);
         return g_fail ? 1 : 0;
     }
     test_tap(app);
