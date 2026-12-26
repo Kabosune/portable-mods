@@ -31,6 +31,14 @@ struct OrientedBeam {
     float emissive = 0.85f;
 };
 
+// One of the meshes given to Renderer::load_props, put somewhere in the world.
+struct RenderProp {
+    int   mesh = 0;
+    Mat4  model{};
+    Vec3  tint{1.0f, 1.0f, 1.0f};
+    float emissive = 0.0f;
+};
+
 // Camera-space hip resting position of the viewmodel origin (+X right, +Y up, -Z forward)
 inline constexpr float kViewmodelHipBase[3] = {0.19f, -0.17f, -0.05f};
 
@@ -108,6 +116,10 @@ public:
     ActorPose actor{};
     // World-space mesh that changes every frame (Rope Swing character). Drawn when set (per frame).
     const MeshData* moving_mesh = nullptr;
+    // Meshes that stay on the GPU, and where to draw them (Maneuver Gear dummies). Drawn when set (per frame).
+    const std::vector<RenderProp>* props = nullptr;
+    bool has_props() const { return !prop_gpu_.empty(); }
+    void load_props(const std::vector<MeshData>& meshes);
 
 private:
     struct GpuMesh {
@@ -152,6 +164,7 @@ private:
     GpuMesh drone_prop_mesh_;
     GpuMesh player_mesh_;
     GpuMesh moving_gpu_;
+    std::vector<GpuMesh> prop_gpu_;
     PlayerRig player_rig_;
 };
 

@@ -74,6 +74,7 @@ const char* touch_control_slot_name(TouchControlSlot slot) {
     case TouchControlSlot::GearJump:   return "Jump (Gear)";
     case TouchControlSlot::HookBoth:   return "Both Hooks";
     case TouchControlSlot::GearAuto:   return "Auto Hooks Pill";
+    case TouchControlSlot::GearSlash:  return "Slash";
     default:                           return "Control";
     }
 }
@@ -106,6 +107,7 @@ const char* touch_control_slot_key(TouchControlSlot slot) {
     case TouchControlSlot::GearJump:   return "gear_jump";
     case TouchControlSlot::HookBoth:   return "hook_both";
     case TouchControlSlot::GearAuto:   return "gear_auto";
+    case TouchControlSlot::GearSlash:  return "gear_slash";
     default:                           return "";
     }
 }
@@ -323,26 +325,34 @@ void TouchInputAdapter::build_gear_layout(tc_layout_t& l) const {
     const float want_r = 0.095f * fit;
     float both_x = hook_x, both_y = hook_y - 2.0f * reach, both_r = std::max(want_r, need_r);
     const float top = (portrait ? safe_[2] * H + 0.21f : 0.052f) + std::max(0.032f, need_r) * k + 0.015f;
-    bool placed = false;
-    for (float far = 1.0f; far < 2.3f && !placed; far += 0.1f) {
-        for (float size = 1.0f; size > 0.55f && !placed; size -= 0.15f) {
-            for (float turn = 0.20f; turn < 1.5f && !placed; turn += 0.06f) {
-                const float r = std::max(want_r * size, need_r), d = ((hook_r + r) * k + gap) * far;
-                const float x = hook_x - d * std::cos(turn), y = hook_y - d * std::sin(turn);
-                auto clear = [&](float ox, float oy, float other) { return std::hypot(x - ox, y - oy) > (r + other) * k + 0.6f * gap; };
-                if (y - r * k < top || x - r * k < in_l + edge) continue;
-                if (!clear(jump_x, jump_y, jump_r) || !clear(hook_x - side, hook_y + drop, gas_r)) continue;
-                if (!clear(stick_x + along, stick_y - rise, hook_r) || !clear(stick_x, stick_y, stick_r)) continue;
-                both_x = x;
-                both_y = y;
-                both_r = r;
-                placed = true;
+    // Slash, while training, looks for its place in the same way, clear of Both; with automatic hooks it gets that of Both
+    float slash_x = both_x, slash_y = both_y, slash_r = both_r;
+    auto place = [&](float wanted, float& to_x, float& to_y, float& to_r, bool beside_both) {
+        bool placed = false;
+        for (float far = 1.0f; far < (beside_both ? 3.4f : 2.3f) && !placed; far += 0.1f) {
+            for (float size = 1.0f; size > 0.55f && !placed; size -= 0.15f) {
+                for (float turn = beside_both ? -0.40f : 0.20f; turn < 1.5f && !placed; turn += 0.06f) {
+                    const float r = std::max(wanted * size, need_r), d = ((hook_r + r) * k + gap) * far;
+                    const float x = hook_x - d * std::cos(turn), y = hook_y - d * std::sin(turn);
+                    auto clear = [&](float ox, float oy, float other) { return std::hypot(x - ox, y - oy) > (r + other) * k + 0.6f * gap; };
+                    if (y - r * k < top || x - r * k < in_l + edge || y + r * k > H - in_b - edge) continue;
+                    if (!clear(jump_x, jump_y, jump_r) || !clear(hook_x - side, hook_y + drop, gas_r)) continue;
+                    if (!clear(stick_x + along, stick_y - rise, hook_r) || !clear(stick_x, stick_y, stick_r)) continue;
+                    if (beside_both && !clear(both_x, both_y, both_r)) continue;
+                    to_x = x;
+                    to_y = y;
+                    to_r = r;
+                    placed = true;
+                }
             }
         }
-    }
+    };
+    place(want_r, both_x, both_y, both_r, false);
+    if (gear_slash_) place(0.105f * fit, slash_x, slash_y, slash_r, !gear_auto_);
     const bool both_out = hook_on_[0] && hook_on_[1];
     add_circle(l, kTouchActionHookBoth, both_x / W, both_y / H, both_r, both_out ? "Let go" : "Both");
-    for (int i = 0; i < 5; ++i) l.buttons[i].drag_look = 1;
+    if (gear_slash_) add_circle(l, kTouchActionSlash, slash_x / W, slash_y / H, slash_r, "Slash");
+    for (int i = 0; i < l.num_buttons; ++i) l.buttons[i].drag_look = 1;
     if (gear_auto_) l.buttons[0].enabled = l.buttons[3].enabled = l.buttons[4].enabled = 0;
 
     // Anything that is not a control looks around
@@ -504,6 +514,7 @@ TouchControlSlot TouchInputAdapter::button_slot_for_index(int index) const {
         if (b.action == TC_ACTION_JUMP) return TouchControlSlot::GearJump;
         if (b.action == kTouchActionHookBoth) return TouchControlSlot::HookBoth;
         if (b.action == kTouchActionGearAuto) return TouchControlSlot::GearAuto;
+        if (b.action == kTouchActionSlash) return TouchControlSlot::GearSlash;
         if (b.action == kTouchActionFpvCam) return TouchControlSlot::View;
     }
     switch (b.action) {
@@ -632,11 +643,12 @@ void TouchInputAdapter::set_rope_mode(bool active) {
     }
 }
 
-void TouchInputAdapter::set_gear_mode(bool active, bool left_on, bool right_on, bool automatic) {
-    const bool changed = gear_mode_ != active;
+void TouchInputAdapter::set_gear_mode(bool active, bool left_on, bool right_on, bool automatic, bool training) {
+    const bool changed = gear_mode_ != active || (active && gear_slash_ != training);
     if (automatic) left_on = right_on = false; // No buttons to label
     if (!changed && hook_on_[0] == left_on && hook_on_[1] == right_on && gear_auto_ == automatic) return;
     gear_auto_  = automatic;
+    gear_slash_ = training;
     gear_mode_  = active;
     hook_on_[0] = left_on;
     hook_on_[1] = right_on;
@@ -1040,7 +1052,8 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
         } else {
             out.weapon_next_pressed = o->just_pressed[TC_ACTION_WEAPON_NEXT] != 0;
         }
-        out.weapon_prev_pressed = o->just_pressed[TC_ACTION_WEAPON_PREV] != 0;
+        out.weapon_prev_pressed = !gear_mode_ && o->just_pressed[TC_ACTION_WEAPON_PREV] != 0;
+        out.slash_held          = gear_mode_ && (o->held[kTouchActionSlash] != 0 || o->just_pressed[kTouchActionSlash] != 0);
         out.view_pressed        = (rope_mode_ || gear_mode_) && o->just_pressed[kTouchActionFpvCam] != 0;
         out.hooks_both_held     = gear_mode_ && o->held[kTouchActionHookBoth] != 0;
         out.gear_auto_pressed   = gear_mode_ && o->just_pressed[kTouchActionGearAuto] != 0;

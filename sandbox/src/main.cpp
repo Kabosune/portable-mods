@@ -1374,6 +1374,9 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 87: return st.app.gear.first_person ? 1.0f : 0.0f;
     case 88: return st.app.gear.auto_hooks ? 1.0f : 0.0f;
     case 89: return st.app.gear.state.pos[2];
+    case 90: return st.app.gear.dummies.on ? static_cast<float>(st.app.gear.dummies.run.left) : -1.0f;
+    case 91: return static_cast<float>(st.app.gear.dummies.run.slashes);
+    case 92: return static_cast<float>(st.app.gear.dummies.hits * 100 + st.app.gear.dummies.bounces);
     default: return 0.0f;
     }
 }
@@ -1518,6 +1521,7 @@ int main(int argc, char** argv) {
 #if defined(__ANDROID__)
     win_flags |= SDL_WINDOW_FULLSCREEN;
 #endif
+    if (cli.smoke_frames > 0) win_flags |= SDL_WINDOW_HIDDEN; // A test run must not take the focus or the mouse
 
     int req_w = cli.width;
     int req_h = cli.height;
@@ -1729,11 +1733,12 @@ int main(int argc, char** argv) {
         rs_preset_id_t id = app.rope.preset;
         if (rs_preset_from_name(cli.rope_preset.c_str(), &id)) app.rope.set_preset(id);
     }
-    if (cli.mode == "gear" || cli.mode == "gear-course") {
+    if (cli.mode == "gear" || cli.mode == "gear-course" || cli.mode == "gear-dummies") {
         app.open_gear(cli.mode == "gear-course");
         app.gear.autopilot = cli.gear_bot;
         mg_preset_id_t id = app.gear.preset;
         if (mg_preset_from_name(cli.gear_preset.c_str(), &id)) app.gear.set_preset(id);
+        if (cli.mode == "gear-dummies") app.train_gear(true);
     }
     app.ui_open          = cli.ui_open;
     app.fa_debug_ellipse = cli.debug_ellipse;

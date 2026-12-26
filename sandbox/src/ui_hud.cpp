@@ -1100,6 +1100,42 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         y += lh + 4.0f;
         centered(buf, y, IM_COL32(255, 236, 160, 255));
     }
+    const GearDummies& dum = gear.dummies;
+    if (dum.on) { // How many are left, the clock, and the way to the nearest
+        const pd_run_t& run = dum.run;
+        const int n = run.done ? std::snprintf(buf, sizeof(buf), "All dummies down   %.1f s", run.time)
+                               : std::snprintf(buf, sizeof(buf), "Dummies  %d of %d left   %.1f s", run.left, PD_COUNT, run.time);
+        const float best = dum.best_time();
+        if (best > 0.0f) std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), gear.auto_hooks ? "   best with auto %.1f s" : "   best %.1f s", best);
+        y += lh + 4.0f;
+        centered(buf, y, IM_COL32(255, 236, 160, 255));
+        y += lh + 8.0f;
+        for (int i = 0; i < PD_COUNT; ++i) { // One plate for each: full, partly broken, down
+            const ImVec2 c(cx + (static_cast<float>(i) - 0.5f * static_cast<float>(PD_COUNT - 1)) * 18.0f * s, y + 3.0f * s);
+            const float health = run.target[i].health;
+            dl->AddCircleFilled(c, 6.0f * s, IM_COL32(14, 18, 24, 190));
+            if (health > 0.0f) dl->AddCircleFilled(c, (1.5f + 3.5f * health) * s, IM_COL32(255, 82, 150, 255));
+            dl->AddCircle(c, 6.0f * s, health > 0.0f ? IM_COL32(255, 150, 195, 255) : IM_COL32(120, 126, 134, 200), 0, 1.4f * s);
+        }
+        y += 4.0f;
+        const int near_one = dum.nearest(gear.feet);
+        if (near_one >= 0) {
+            const sb::Vec3 to = dum.weak_spot(near_one) - gear.feet;
+            const float away = length(to), turn = std::remainder(std::atan2(-to.x, to.y) - app.cam_yaw_rad, 2.0f * sb::kPi);
+            const float a = -turn - 0.5f * sb::kPi, r = 46.0f * s; // On a ring around the crosshair: up is ahead
+            if (std::fabs(turn) > 0.25f) {
+                const ImVec2 d(std::cos(a), std::sin(a)), tip(cx + d.x * (r + 9.0f * s), cy + d.y * (r + 9.0f * s));
+                dl->AddTriangleFilled(tip, ImVec2(cx + d.x * r - d.y * 6.0f * s, cy + d.y * r + d.x * 6.0f * s), ImVec2(cx + d.x * r + d.y * 6.0f * s, cy + d.y * r - d.x * 6.0f * s), IM_COL32(255, 82, 150, 235));
+            }
+            std::snprintf(buf, sizeof(buf), "%.0f m", away);
+            centered(buf, y + 10.0f * s, IM_COL32(255, 150, 195, 255));
+            y += 10.0f * s;
+        }
+    }
+    if (dum.on && app.touch_controls_enabled && dum.run.slashes < 3) {
+        centered("Fly past a glowing plate and tap Slash. The faster, the harder.", y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
+        y += lh + 2.0f;
+    }
     if (app.touch_controls_enabled && gear.caught < 4) {
         centered(gear.auto_hooks ? "Steer and tap Jump: the hooks do the rest. Look up to climb, hold Gas to boost."
                  : gear.touch_easy ? "Tap a hook to hold on, tap again to let go. Drag to look, hold Gas to boost."
@@ -1114,6 +1150,7 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         centered(gear.auto_hooks ? "Pad: A jump  |  LB or X gas  |  B let go, dive  |  D-pad Right auto off  |  D-pad Up exit"
                                  : "Pad: LT / RT hooks  |  Y both  |  RB or A reel  |  LB or X gas  |  B let cable out  |  D-pad Right auto  |  D-pad Up exit",
                  y + 2.0f * lh + 6.0f, IM_COL32(170, 190, 212, 225));
+        if (dum.on) centered("X or a mouse side button slash  |  Pad: D-pad Left or L3 slash  |  Fly past the glowing plate on each back. The faster, the harder", y + 3.0f * lh + 8.0f, IM_COL32(255, 176, 208, 235));
     }
 
     // One bracket per hook around the crosshair: dim = nothing in reach, outline = can hook, thick = hooked
@@ -4420,6 +4457,17 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
             ImGui::SameLine();
             draw_help_marker("A small course for tight flying: eight platforms in order, with a clock. After a fall you go on from the last one you stood on. The Nimble preset is made for it.");
+            if (ImGui::Button(gear.active && gear.dummies.on ? "Stop the training dummies##gear" : "Start the training dummies##gear")) {
+                app.train_gear(!(gear.active && gear.dummies.on));
+                app.ui_open = false;
+            }
+            ImGui::SameLine();
+            draw_help_marker("Seven wooden training machines in the town. Each has a glowing plate on its back: fly past it and slash with X, a mouse side button, D-pad Left, L3 or the Slash button on a touch screen. The faster you fly, the harder you hit, and one fast hit is enough. Hooks hold on them. The clock runs until all are down; restart to put them up again. Your best time is kept for each preset.");
+            if (gear.dummies.on) {
+                ImGui::Checkbox("Hit pause##gear", &gear.dummies.hit_pause);
+                ImGui::SameLine();
+                draw_help_marker("Time almost stops for a blink when you hit a glowing plate.");
+            }
             ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, F or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.");
             ImGui::Checkbox("Automatic hooks (G, D-pad Right)##gear", &gear.auto_hooks);
             ImGui::SameLine();

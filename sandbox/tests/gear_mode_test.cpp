@@ -393,8 +393,9 @@ void test_looks(SandboxApp& app) {
             if (!with) continue;
             std::vector<RenderBox> boxes;
             std::vector<OrientedBeam> beams;
+            std::vector<RenderProp> props;
             MeshData mesh;
-            app.gear.append_visuals(boxes, beams, mesh, app.cam_yaw_rad);
+            app.gear.append_visuals(boxes, beams, props, mesh, app.cam_yaw_rad);
             most  = std::max(most, app.gear.fx.particle_count());
             parts = std::max(parts, boxes.size() + beams.size());
             const Vec3 body = app.gear.feet + Vec3{0.0f, 0.0f, 0.95f};
@@ -945,14 +946,14 @@ void test_touch_layout() {
     const float screens[][2] = {{844, 390}, {390, 844}, {667, 375}, {375, 667}, {915, 412}, {412, 915}, {1024, 768}, {768, 1024}};
     int bad = 0, layouts = 0, wrong_side = 0, wrong_set = 0;
     float smallest = 1e9f;
-    for (const auto& wh : screens) for (float scale : {0.7f, 1.0f, 1.25f, 1.5f}) for (int left = 0; left < 2; ++left) for (int notch = 0; notch < 2; ++notch) for (int automatic = 0; automatic < 2; ++automatic) {
+    for (const auto& wh : screens) for (float scale : {0.7f, 1.0f, 1.25f, 1.5f}) for (int left = 0; left < 2; ++left) for (int notch = 0; notch < 2; ++notch) for (int automatic = 0; automatic < 2; ++automatic) for (int training = 0; training < 2; ++training) {
         TouchInputAdapter t;
         const bool wide = wh[0] > wh[1];
         t.set_viewport(wh[0], wh[1]);
         t.set_controls_scale(scale);
         t.set_left_handed(left != 0);
         if (notch) wide ? t.set_safe_area(47.0f / wh[0], 47.0f / wh[0], 0, 21.0f / wh[1]) : t.set_safe_area(0, 0, 47.0f / wh[1], 34.0f / wh[1]);
-        t.set_gear_mode(true, false, false, automatic != 0);
+        t.set_gear_mode(true, false, false, automatic != 0, training != 0);
         tc_draw_list_t list{};
         t.build_draw_list(&list);
         ++layouts;
@@ -961,7 +962,7 @@ void test_touch_layout() {
         const bool b = t.slot_screen_center(TouchControlSlot::HookBoth, y, y);
         const bool rest = t.slot_screen_center(TouchControlSlot::GearJump, y, y) && t.slot_screen_center(TouchControlSlot::Gas, y, y) &&
                           t.slot_screen_center(TouchControlSlot::GearAuto, y, y) && t.slot_screen_center(TouchControlSlot::MoveStick, y, y);
-        wrong_set += !rest || l != !automatic || rr != !automatic || b != !automatic;
+        wrong_set += !rest || l != !automatic || rr != !automatic || b != !automatic || t.slot_screen_center(TouchControlSlot::GearSlash, y, y) != (training != 0);
         wrong_side += l && lx >= rx;
         for (int i = 0; i < list.count; ++i) {
             const tc_draw_item_t& a = list.items[i];
@@ -979,7 +980,7 @@ void test_touch_layout() {
             }
             if (!ok) {
                 ++bad;
-                std::printf("  %.0fx%.0f size %.2f left %d notch %d: auto %d, %s at %.0f,%.0f on %s\n", wh[0], wh[1], scale, left, notch, automatic, a.label, a.px, a.py, other);
+                std::printf("  %.0fx%.0f size %.2f left %d notch %d: auto %d, training %d, %s at %.0f,%.0f on %s\n", wh[0], wh[1], scale, left, notch, automatic, training, a.label, a.px, a.py, other);
             }
         }
     }
@@ -1249,13 +1250,268 @@ void test_course(SandboxApp& app) {
     gear.set_preset(MG_PRESET_FLOW);
 }
 
+// ---- Training dummies ----
+
+// Behind dummy i, a little beside its plate, flying past it. side: 1 = the plate's side, -1 = the front
+void fly_past(SandboxApp& app, int i, float speed, float side = 1.0f, float before = 22.0f) {
+    const pd_spot_t& d = pd_spots[i];
+    const Vec3 out = Vec3{std::sin(d.yaw), -std::cos(d.yaw), 0.0f} * side, along{out.y, -out.x, 0.0f};
+    app.gear.feet = kGearTown + Vec3{d.foot[0], d.foot[1], d.foot[2] + d.height - MG_BODY_HEIGHT + 0.4f} + out * (d.size + 2.2f) - along * before;
+    app.physics.teleport_player(app.gear.feet);
+    for (int k = 0; k < 3; ++k) app.gear.state.vel[k] = (&along.x)[k] * speed;
+    app.gear.on_floor = false;
+}
+
+void test_dummies(SandboxApp& app) {
+    GearMode& gear = app.gear;
+    GearDummies& dum = gear.dummies;
+    const InputFrame none{};
+    if (gear.active) app.toggle_gear_mode();
+    app.touch_controls_enabled = false;
+    app.open_gear(false);
+    CHECK(gear.active && !dum.on, "the town begins as free flight");
+    std::vector<RenderBox> boxes;
+    std::vector<OrientedBeam> beams;
+    std::vector<RenderProp> props;
+    MeshData mesh;
+    gear.append_visuals(boxes, beams, props, mesh, app.cam_yaw_rad);
+    CHECK(props.empty(), "with no dummies in it");
+    app.train_gear(true);
+    frames(app, none, 30);
+    CHECK(dum.on && dum.run.left == PD_COUNT && dum.run.time == 0.0f && near(gear.feet, kGearSpawn, 1.0f), "started: %d stand, and the clock waits on the roof", dum.run.left);
+    gear.append_visuals(boxes, beams, props, mesh, app.cam_yaw_rad);
+    CHECK(props.size() == 5 * PD_COUNT, "each is drawn with 5 parts");
+    for (int i = 0; i < kDummyMeshes; ++i) {
+        MeshData part;
+        build_dummy_mesh(i, part);
+        bool good = !part.indices.empty();
+        for (const GymVertex& v : part.vertices) good = good && std::isfinite(v.pos[0] + v.pos[1] + v.pos[2] + v.normal[0]) && std::fabs(v.pos[0]) < 2.0f && std::fabs(v.pos[1]) < 2.0f && std::fabs(v.pos[2]) < 2.2f;
+        CHECK(good, "part %d is whole (%d triangles)", i, static_cast<int>(part.indices.size() / 3));
+    }
+
+    // Every input slashes; none fires or drops a hook, or a shot
+    bool* keys = const_cast<bool*>(SDL_GetKeyboardState(nullptr));
+    float x = 0, y = 0;
+    const int shots = app.aim_stats.shots_fired;
+    for (int way = 0; way < 5; ++way) for (int with_hook = 0; with_hook < 2; ++with_hook) {
+        const bool touch = way == 3 || way == 4;
+        app.touch_controls_enabled = touch;
+        app.ui_open = false;
+        app.touch.set_viewport(844, 390);
+        gear.auto_hooks = way == 4;
+        app.train_gear(true);
+        InputFrame in{};
+        frames(app, in, 12);
+        if (with_hook && way != 4) {
+            if (touch) {
+                app.touch.slot_screen_center(TouchControlSlot::HookLeft, x, y);
+                app.touch.on_finger_down(1, x, y);
+            } else {
+                in.fire_held = true;
+            }
+        }
+        frames(app, in, 20);
+        const mg_hook_phase_t was[2] = {gear.state.hook[0].phase, gear.state.hook[1].phase};
+        const int slashes = dum.run.slashes, caught = gear.caught;
+        auto hold = [&](bool on) {
+            if (way == 0) keys[SDL_SCANCODE_X] = on;
+            if (way == 1 || way == 2) {
+                app.input.set_webhid_connected(on, 0);
+                app.input.push_webhid_gamepad(0, 0, 0, 0, 0, 0, on ? (way == 1 ? kWebHidBtnLeftStick : kWebHidBtnDpadLeft) : 0);
+            }
+            if (touch && on) {
+                app.touch.slot_screen_center(TouchControlSlot::GearSlash, x, y);
+                app.touch.on_finger_down(7, x, y);
+            }
+            if (touch && !on) app.touch.on_finger_up(7);
+        };
+        hold(true);
+        frames(app, in, 1);
+        const bool shown = gear.style == GA_STYLE_OFF || gear.anim.slash > 0.0f;
+        frames(app, in, 4);
+        const int one = dum.run.slashes - slashes;
+        frames(app, in, 60);
+        const int still = dum.run.slashes - slashes; // Held on: once
+        hold(false);
+        frames(app, in, 3);
+        static const char* names[5] = {"X", "L3", "D-pad Left", "the touch button", "the touch button, automatic hooks,"};
+        const bool same = way == 4 || (gear.state.hook[0].phase == was[0] && gear.state.hook[1].phase == was[1] && gear.caught == caught);
+        CHECK(one == 1 && still == 1 && same && shown, "%s slashes once a press%s", names[way], with_hook ? " and leaves the hooks as they are" : "");
+        if (touch) app.touch.on_finger_up(1);
+        frames(app, none, 2);
+    }
+    gear.auto_hooks = false;
+    app.touch_controls_enabled = false;
+    CHECK(app.aim_stats.shots_fired == shots, "no shots fired");
+
+    // Hits: fast on the plate takes it down, slow takes a part, the front bounces off; at any frame rate
+    gear.style = GA_STYLE_FULL;
+    for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        auto pass = [&](int i, float speed, float side) {
+            const float before = std::min(22.0f, speed * 0.6f);
+            fly_past(app, i, speed, side, before);
+            const int hits = dum.hits + dum.bounces;
+            GearFrameInput in{};
+            float yaw = 0.0f, slowest = 1e9f;
+            for (int f = 0; f < static_cast<int>(1.3f * fps); ++f) {
+                in.slash = std::fabs(static_cast<float>(f) / fps - (before - 3.0f) / speed) < 0.06f;
+                gear.step(app.physics, in, 1.0f / fps, yaw, 0.0f);
+                if (dum.slash.active > 0.0f) slowest = std::min(slowest, gear.state.speed);
+            }
+            CHECK(dum.hits + dum.bounces == hits + 1, "%.0f fps: one slash at %.0f m/s, one hit (%.0f m/s after it)", fps, speed, slowest);
+        };
+        app.train_gear(true);
+        pass(3, 45.0f, 1.0f);
+        CHECK(dum.last.kind == GS_WEAK && dum.last.down && dum.run.left == PD_COUNT - 1, "fast: down at once");
+        pass(0, 14.0f, 1.0f);
+        const float slow = dum.last.damage;
+        CHECK(dum.last.kind == GS_WEAK && !dum.last.down && slow > 0.02f && slow < 0.6f, "slow: %.0f%%", 100.0f * slow);
+        pass(1, 45.0f, -1.0f);
+        CHECK(dum.last.kind == GS_BOUNCE && dum.run.target[1].health == 1.0f, "the front: nothing");
+    }
+
+    // The hit pause only holds time for a blink, and can be turned off
+    float flown[2];
+    for (int with = 0; with < 2; ++with) {
+        dum.hit_pause = with != 0;
+        app.train_gear(true);
+        fly_past(app, 3, 40.0f);
+        GearFrameInput in{};
+        float yaw = 0.0f;
+        const float from = gear.feet.y + gear.feet.x;
+        for (int f = 0; f < 45; ++f) {
+            in.slash = f > 26;
+            gear.step(app.physics, in, 1.0f / 60.0f, yaw, 0.0f);
+        }
+        flown[with] = std::fabs(gear.feet.y + gear.feet.x - from);
+        CHECK(dum.hits == 1, "hit with the pause %s", with ? "on" : "off");
+    }
+    CHECK(flown[0] - flown[1] > 1.0f && flown[0] - flown[1] < 3.0f, "the pause costs %.1f m of way", flown[0] - flown[1]);
+
+    // Straight at one at full speed: round it, on and fast
+    for (int i = 0; i < PD_COUNT; ++i) {
+        app.train_gear(true);
+        fly_past(app, i, 50.0f, 1.0f, 25.0f);
+        const pd_spot_t& d = pd_spots[i];
+        const Vec3 at = kGearTown + Vec3{d.foot[0], d.foot[1], d.foot[2] + d.height};
+        const Vec3 way = normalize(at - gear.feet - Vec3{0, 0, MG_BODY_HEIGHT});
+        for (int k = 0; k < 3; ++k) gear.state.vel[k] = (&way.x)[k] * 50.0f;
+        float yaw = 0.0f, inside = 1e9f, speed = 1e9f;
+        for (int f = 0; f < 45; ++f) {
+            gear.step(app.physics, GearFrameInput{}, 1.0f / 60.0f, yaw, 0.0f);
+            const float body[3] = {gear.feet.x - kGearTown.x, gear.feet.y - kGearTown.y, gear.feet.z + MG_BODY_HEIGHT};
+            float dir[3];
+            inside = std::min(inside, -pd_overlap(&d, body, dir));
+            speed  = std::min(speed, gear.state.speed);
+        }
+        CHECK(inside > -0.45f && speed > 30.0f, "straight at dummy %d: at most %.2f m deep, never slower than %.0f m/s", i + 1, -inside, speed);
+    }
+
+    // Hooks hold on a standing dummy, and pass over one that is down
+    app.train_gear(true);
+    {
+        const pd_spot_t& d = pd_spots[3];
+        const Vec3 at = kGearTown + Vec3{d.foot[0], d.foot[1], d.foot[2] + d.height}, from = at + Vec3{0.0f, -20.0f, 0.0f};
+        float dist = 0.0f;
+        Vec3 n{};
+        CHECK(dum.raycast(from, {0, 1, 0}, 60.0f, dist, n) && std::fabs(dist - (20.0f - d.size)) < 0.05f && n.y < -0.99f, "a hook bites the drum at %.1f m", dist);
+        dum.run.target[3].health = 0.0f;
+        CHECK(!dum.raycast(from, {0, 1, 0}, 60.0f, dist, n), "and not one that is down");
+    }
+
+    // A whole round: all down, the time saved for this preset and these hooks, and a restart that puts them up again
+    const float zero[2][MG_PRESET_COUNT] = {};
+    std::copy(&zero[0][0], &zero[0][0] + 2 * MG_PRESET_COUNT, &dum.best[0][0]);
+    auto round = [&](int switch_at) {
+        for (int i = 0; i < PD_COUNT; ++i) {
+            if (i == switch_at) gear.set_preset(MG_PRESET_STORM);
+            fly_past(app, i, 45.0f);
+            GearFrameInput in{};
+            float yaw = 0.0f;
+            for (int f = 0; f < 50; ++f) {
+                in.slash = f > 24 && f < 30;
+                gear.step(app.physics, in, 1.0f / 60.0f, yaw, 0.0f);
+            }
+        }
+    };
+    gear.set_preset(MG_PRESET_GLIDE);
+    app.train_gear(true);
+    round(-1);
+    const float time = dum.run.time;
+    CHECK(dum.run.done && dum.run.left == 0 && time > 2.0f && dum.best[0][MG_PRESET_GLIDE] == time && dum.best_time() == time, "a round of %.1f s is the best with Glide", time);
+    frames(app, none, 30);
+    CHECK(dum.run.time == time, "the clock has stopped");
+    app.reset_player();
+    CHECK(dum.on && dum.run.left == PD_COUNT && dum.run.time == 0.0f && !dum.run.done && near(gear.feet, kGearSpawn, 1.0f), "restart: all stand again");
+    gear.auto_hooks = true;
+    round(-1);
+    CHECK(dum.best[1][MG_PRESET_GLIDE] > 0.0f && dum.best[0][MG_PRESET_GLIDE] == time, "automatic hooks have their own best");
+    gear.auto_hooks = false;
+    app.reset_player();
+    round(4);
+    float others = 0.0f;
+    for (int i = 0; i < MG_PRESET_COUNT; ++i) others += i == MG_PRESET_GLIDE ? 0.0f : dum.best[0][i] + dum.best[1][i];
+    CHECK(dum.run.done && others == 0.0f && dum.best[0][MG_PRESET_GLIDE] == time, "changing the preset on the way: no best time");
+    gear.set_preset(MG_PRESET_FLOW);
+    app.reset_player();
+    round(-1);
+    CHECK(dum.best[0][MG_PRESET_FLOW] > 0.0f, "each preset has its own");
+
+    // Saved and loaded again
+    app.settings_path = "gear_dummies_test.ini";
+    dum.hit_pause = false;
+    float kept[2][MG_PRESET_COUNT];
+    std::copy(&dum.best[0][0], &dum.best[0][0] + 2 * MG_PRESET_COUNT, &kept[0][0]);
+    app.save_settings();
+    std::copy(&zero[0][0], &zero[0][0] + 2 * MG_PRESET_COUNT, &dum.best[0][0]);
+    dum.hit_pause = true;
+    app.load_settings();
+    float off = 0.0f;
+    for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) off = std::max(off, std::fabs((&dum.best[0][0])[i] - (&kept[0][0])[i]));
+    CHECK(off < 0.01f && !dum.hit_pause, "best times and the hit pause survive a restart of the game");
+    std::remove(app.settings_path.c_str());
+    dum.hit_pause = true;
+
+    // Falling out of the town keeps the round
+    app.train_gear(true);
+    fly_past(app, 0, 45.0f);
+    GearFrameInput in{};
+    float yaw = 0.0f;
+    for (int f = 0; f < 50; ++f) {
+        in.slash = f > 24;
+        gear.step(app.physics, in, 1.0f / 60.0f, yaw, 0.0f);
+    }
+    const float clock = dum.run.time;
+    gear.feet = kGearTown + Vec3{0.0f, 600.0f, -10.0f};
+    app.physics.teleport_player(gear.feet);
+    gear.state.vel[2] = -40.0f;
+    frames(app, none, 40);
+    CHECK(near(gear.feet, kGearSpawn, 2.0f) && dum.run.left == PD_COUNT - 1 && dum.run.time > clock, "after a fall the round goes on");
+    app.train_gear(false);
+    CHECK(!dum.on && gear.active, "stopped: free flight again");
+    app.open_gear(true);
+    CHECK(!dum.on && gear.course, "the course has none");
+    app.train_gear(true);
+    CHECK(dum.on && !gear.course && near(gear.feet, kGearSpawn, 1.0f), "started from the course: back in the town");
+    app.toggle_gear_mode();
+    app.toggle_gear_mode();
+    CHECK(!dum.on, "entering the mode again is free flight");
+    app.toggle_gear_mode();
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char**) { // With any argument: only the dummies and the touch layout
     SandboxApp app;
     if (!app.init_headless()) {
         std::fprintf(stderr, "headless init failed\n");
         return 1;
+    }
+    if (argc > 1) {
+        test_touch_layout();
+        test_dummies(app);
+        std::printf("Gear mode, dummies: %d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
     }
     test_far_from_everything(app);
     test_touch_layout();
@@ -1275,6 +1531,7 @@ int main() {
     test_marks(app);
     test_settings(app);
     test_course(app);
+    test_dummies(app);
     std::printf("Gear mode: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

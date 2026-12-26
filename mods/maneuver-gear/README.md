@@ -31,6 +31,7 @@ Run the [sandbox](../../sandbox/README.md) and press `M`, or start it with `--mo
 | Steer | `WASD` | Left stick | Left stick |
 | Look | Mouse | Right stick | Drag anywhere, also from the buttons |
 | First person | `V` | — | View |
+| Slash, with the training dummies | `X` or a mouse side button | D-pad Left or `L3` | Slash |
 | Restart | `R` | — | Restart |
 | Enter / leave | `M` | `L3` + D-pad Down / D-pad Up | Menu, Play Maneuver Gear / Exit |
 
@@ -155,6 +156,34 @@ A scripted player with a reaction time of 0.12 s and an unsteady aim, at 30, 60 
 | By hand, other line | Flow | 21 of 30 | 68.4 s | 2.8 | 0.23 m | 0.86 m | 26.3 m |
 | Automatic | Nimble | 30 of 30 | 26.6 s | 0.9 | 0.28 m | 0.35 m | 1.4 m |
 | Automatic | Flow | 9 of 30 | 81.1 s | 4.3 | 0.42 m | 0.24 m | 4.0 m |
+
+## Training dummies
+
+Seven training machines in the town: canvas drums on tall timber masts, with shield boards in front and a glowing rose plate on the back. Swing round behind them, line up, and slash as you fly past. In the **Maneuver Gear** tab press **Start the training dummies**, start the sandbox with `--mode gear-dummies`, or add `?mode=gear-dummies` to the address. The same button stops them, and the town is free flight again.
+
+- **Speed is the strength of your hit.** One fast hit on the plate takes a dummy down. A slow one breaks part of the plate and the rest stays for the next pass. Anywhere else the blade bounces off.
+- **Slashing is generous:** it cuts for a third of a second along the whole way you fly, reaches further the faster you are, and forgives a press that is a little early or late. It never fires or lets go of a hook.
+- **They face different ways.** The first shows its back to the start roof. The boom on top points to the plate's side and carries a lantern, and a thin light above each one that still stands shows over the roofs. The arrow at the crosshair points to the nearest.
+- **Hooks hold on the drum and the mast,** and you never crash into a drum: flight is led round it.
+- **The clock** starts when you leave the start and stops when all are down. Best times are kept for each preset, with and without automatic hooks. Changing the preset or its settings on the way gives no best time. `R` or **Restart** puts them all up again; a fall out of the town does not.
+- **Hit pause,** in the same tab while they stand, slows time for a blink on a good hit. It is on by default.
+
+A scripted player with a slow reaction and an unsteady aim, at 30, 60 and 144 fps, 12 rounds each. It flies straight at the next one with one or two hooks and turns round when it misses, so a person who plans the way will be quicker:
+
+| Preset | Hooks | All seven down in 3 min | Time, middle | Down on average | Speed of the hits | Slashes for one hit |
+|---|---|---|---|---|---|---|
+| Flow | By hand | 5 of 12 | 180 s | 6.1 | 45 m/s | 1.5 |
+| Flow | Automatic | 12 of 12 | 89 s | 7.0 | 45 m/s | 1.6 |
+| Pulse | By hand | 1 of 12 | 180 s | 4.2 | 44 m/s | 1.9 |
+| Pulse | Automatic | 7 of 12 | 180 s | 6.3 | 44 m/s | 1.8 |
+| Nimble | By hand | 1 of 12 | 180 s | 4.2 | 24 m/s | 1.9 |
+| Nimble | Automatic | 10 of 12 | 168 s | 6.8 | 25 m/s | 1.4 |
+| Glide | By hand | 11 of 12 | 116 s | 6.9 | 45 m/s | 1.3 |
+| Glide | Automatic | 10 of 12 | 137 s | 6.8 | 46 m/s | 1.5 |
+| Heavy | By hand | 1 of 12 | 180 s | 5.4 | 39 m/s | 1.5 |
+| Heavy | Automatic | 12 of 12 | 130 s | 7.0 | 40 m/s | 1.5 |
+| Storm | By hand | 1 of 12 | 180 s | 4.7 | 76 m/s | 2.5 |
+| Storm | Automatic | 11 of 12 | 144 s | 6.9 | 73 m/s | 2.1 |
 
 ## Automatic hooks
 
@@ -338,6 +367,9 @@ Flow, falling at 20 m/s into 40 m of cable:
 | `core/practice_town.h` | The town of the sandbox as a list of boxes, also used by the tests |
 | `core/practice_course.h` | The obstacle course: its boxes, platforms, and the rules of a run |
 | `core/course_run.h` | A scripted player for it, for the tests |
+| `training/gear_strike.h/.c` | Optional: what a slash meets along the way flown, and how hard. Knows nothing of the movement; targets may move |
+| `training/practice_dummies.h` | The training dummies: places, sizes, hooks on them, the way round them, and the rules of a round |
+| `training/dummy_pilot.h`, `training/test_gear_training.c` | A scripted player for them and the tests. `--report` prints the table above |
 | `core/flight.h` | Scripted players for the tests |
 | `core/test_maneuver_gear.c` | Tests. `--report` prints the flight tables above |
 | `anim/test_gear_anim.c` | Tests of the animation. `--report` prints what was measured |

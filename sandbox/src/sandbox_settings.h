@@ -164,6 +164,8 @@ struct SandboxSettings {
     bool  gear_cables_pass = true; // cables pass through buildings, with any preset
     bool  gear_hooks_let_go = false; // cables end by themselves past the hook, with any preset. Older files have gear_auto_release, which is left unread
     float gear_course_best[2] = {}; // s, by hand and with automatic hooks; 0 = none yet
+    float gear_dummies_best[2][MG_PRESET_COUNT] = {}; // s, the same for the training dummies, for each preset
+    bool  gear_hit_pause = true; // a blink of slow motion on a good hit
     float gear_air_control = 1.0f;   // times the steering of any preset, free
     float gear_cable_control = 1.0f; // and hooked
     float gear_fall_brake = 0.0f; // hooks take away a share of the fall, with any preset

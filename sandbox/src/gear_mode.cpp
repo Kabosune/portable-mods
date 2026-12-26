@@ -25,6 +25,26 @@ int raycast(const float origin[3], const float dir[3], float max_dist, mg_ray_hi
     return 1;
 }
 
+// With the training dummies: hooks bite them too
+struct World {
+    PhysicsWorld*      phys;
+    const GearDummies* dummies;
+};
+
+int raycast_training(const float origin[3], const float dir[3], float max_dist, mg_ray_hit_t* out, void* ctx) {
+    const World& w = *static_cast<const World*>(ctx);
+    const int hit = raycast(origin, dir, max_dist, out, w.phys);
+    float distance = 0.0f;
+    Vec3  normal{};
+    if (!w.dummies->raycast(to_vec(origin), to_vec(dir), hit ? out->distance_m : max_dist, distance, normal)) return hit;
+    const Vec3  at = to_vec(origin) + to_vec(dir) * distance;
+    const float p[3] = {at.x, at.y, at.z}, n[3] = {normal.x, normal.y, normal.z};
+    out->distance_m = distance;
+    std::copy(p, p + 3, out->point);
+    std::copy(n, n + 3, out->normal);
+    return 1;
+}
+
 } // namespace
 
 static void add_boxes(MeshData& m, const std::vector<pt_box_t>& box, int n, Vec3 origin) {
@@ -68,16 +88,33 @@ void GearMode::toggle_auto() {
 
 void GearMode::enter(PhysicsWorld& phys) {
     active = true;
+    dummies.stop(); // The town begins as free flight
     top_speed_seen = 0.0f;
     caught = 0;
-    both_was_ = hook_was_[0] = hook_was_[1] = true; // Whatever was held before is not a press here
+    slash_was_ = both_was_ = hook_was_[0] = hook_was_[1] = true; // Whatever was held before is not a press here
     respawn(phys);
 }
 
 void GearMode::respawn(PhysicsWorld& phys) {
     pc_restart(&run);
     run_auto = false;
+    if (dummies.on) dummies.start();
     put_at(phys, course ? kGearCourse + to_vec(pc_spots[0].pos) + Vec3{0.0f, 0.0f, 0.05f} : kGearSpawn);
+}
+
+void GearMode::train(PhysicsWorld& phys, bool start) {
+    dummies.origin = kGearTown;
+    if (start) {
+        course = false;
+        dummies.start();
+    } else {
+        dummies.stop();
+    }
+    respawn(phys);
+    if (start) {
+        say("Hit the glowing plate on each back. Fly fast");
+        note_timer = 5.0f;
+    }
 }
 
 void GearMode::put_at(PhysicsWorld& phys, Vec3 where) {
@@ -99,6 +136,7 @@ void GearMode::put_at(PhysicsWorld& phys, Vec3 where) {
     for (Mark& m : marks) m = {};
     ga_cut(&anim);
     fx.reset();
+    dummies.cut();
 }
 
 void GearMode::say(const char* text) {
@@ -147,6 +185,11 @@ void GearMode::bot(GearFrameInput& in, float dt, float& cam_yaw_rad, float& cam_
 
 void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, float& cam_yaw_rad, float cam_pitch_rad) {
     if (!(dt > 0.0f)) return;
+    const float whole = dt;
+    dt = dummies.flight_time(dt); // The same, but for a blink after a good hit
+    World world{&phys, &dummies};
+    const mg_raycast_fn_t ray = dummies.on ? &raycast_training : &raycast;
+    void* const ray_ctx = dummies.on ? static_cast<void*>(&world) : static_cast<void*>(&phys);
     GearFrameInput use = fin;
     if (autopilot) bot(use, dt, cam_yaw_rad, cam_pitch_rad);
 
@@ -206,8 +249,8 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         in.crouch_held  = use.crouch_held;
         in.looking      = use.looking;
         in.on_ground    = on_floor ? 1 : 0;
-        in.raycast      = &raycast;
-        in.raycast_ctx  = &phys;
+        in.raycast      = ray;
+        in.raycast_ctx  = ray_ctx;
         // Walls that only the capsule touched still count as walls to the core
         in.wall_speed = length(wall_lost_);
         if (in.wall_speed > 0.3f) {
@@ -221,7 +264,8 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
         aim_yaw     += state.camera_yaw_delta_rad;
 
         // Jolt owns the real collision: move by the core's step, then keep what the capsule lost.
-        const Vec3 want     = to_vec(state.move_delta) / h;
+        Vec3 want           = to_vec(state.move_delta) / h;
+        if (dummies.on) want = want + dummies.lead(feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}, state, h);
         const bool airborne = !state.on_ground;
         const CharacterMoveResult moved = phys.step_character(want, h, use.crouch_held && !airborne, airborne, airborne);
         feet     = moved.feet_pos;
@@ -239,6 +283,15 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
             if (airborne) wall_lost_ = Vec3{out.x, out.y, 0.0f} * left;
         }
 
+        if (dummies.on) {
+            const bool        left_start = length(feet - kGearSpawn) > 4.0f;
+            const std::string text = dummies.step(use.slash && !slash_was_ && i == 0, feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}, state, left_start, params, preset, auto_hooks, !autopilot, h);
+            if (!text.empty()) {
+                say(text.c_str());
+                note_timer = dummies.run.done ? 6.0f : 1.8f;
+            }
+        }
+
         events |= state.events;
         for (int k = 0; k < 2; ++k) {
             hook_events[k] |= state.hook[k].events;
@@ -251,6 +304,7 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     hook_was_[1] = use.hook[1];
     both_was_    = use.both;
     gas_was_     = use.gas_held;
+    slash_was_   = use.slash;
     if (events & MG_EVENT_WALL_KICK) say("Wall kick");
     if (events & MG_EVENT_GAS_EMPTY) say("Out of gas");
 
@@ -281,8 +335,9 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     seen.events = events;
     for (int k = 0; k < 2; ++k) seen.hook[k].events = hook_events[k];
     if (style != GA_STYLE_OFF) {
+        if (dummies.began()) ga_slash(&anim);
         ga_near_t around;
-        ga_look_around(&raycast, &phys, &seen, &around);
+        ga_look_around(ray, ray_ctx, &seen, &around);
         ga_step(style, &p, &seen, &around, cam_yaw_rad, dt, &anim);
     } else if (anim.ready) {
         ga_cut(&anim);
@@ -291,11 +346,18 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     outlets(cam_yaw_rad, hip, back);
     fx.cable_life = style == GA_STYLE_OFF ? 0.0f : style == GA_STYLE_CALM ? 0.4f : 1.0f;
     fx.step(seen, hip, back, p.top_speed, dt);
+    if (dummies.on) {
+        const Vec3 vel = to_vec(state.vel);
+        const bool body_swings = !first_person && style != GA_STYLE_OFF && anim.ready;
+        const float yaw = !first_person && length(Vec3{vel.x, vel.y, 0.0f}) > 1.0f ? dir_yaw_rad(vel) : cam_yaw_rad;
+        dummies.animate(feet + Vec3{0.0f, 0.0f, MG_BODY_HEIGHT}, yaw, body_swings ? &anim : nullptr, fx.sound, whole);
+    }
 
     if (course) {
         step_course(phys, dt, cam_yaw_rad);
     } else if (feet.z < -25.0f) { // Fell off the edge of the town
-        respawn(phys);
+        if (dummies.on) put_at(phys, kGearSpawn); // The round and its clock go on
+        else respawn(phys);
         cam_yaw_rad = 0.0f;
     }
 }
@@ -318,7 +380,7 @@ void GearMode::outlets(float cam_yaw_rad, Vec3 hip[2], Vec3& back) const {
     back = body - ahead * 0.2f;
 }
 
-void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, MeshData& character, float cam_yaw_rad) const {
+void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, std::vector<RenderProp>& props, MeshData& character, float cam_yaw_rad) const {
     character.vertices.clear();
     character.indices.clear();
     if (!active) return;
@@ -331,6 +393,8 @@ void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
         int n = courier_parts(&anim.courier, &anim.body, part);
         for (int i = 0; i < n; ++i) add_courier_part(character, part[i]);
         n = ga_gear_parts(&anim, part);
+        for (int i = 0; i < n; ++i) add_courier_part(character, part[i]);
+        n = dummies.on ? ga_blade_parts(&anim, part) : 0;
         for (int i = 0; i < n; ++i) add_courier_part(character, part[i]);
     } else if (!first_person) { // A simple figure that leans into the flight
         const float yaw = length(Vec3{vel.x, vel.y, 0.0f}) > 1.0f ? dir_yaw_rad(vel) : cam_yaw_rad;
@@ -346,6 +410,7 @@ void GearMode::append_visuals(std::vector<RenderBox>& boxes, std::vector<Oriente
         }
     }
     fx.draw(state, hip, boxes, beams);
+    dummies.draw(body, props, boxes, beams);
     if (course && run.at < PC_SPOTS - 1) { // Over the next platform
         const pc_spot_t& next = pc_spots[run.at + 1];
         boxes.push_back({kGearCourse + to_vec(next.pos) + Vec3{0.0f, 0.0f, 2.6f}, {0.3f, 0.3f, 0.3f}, 0.785f, {1.0f, 0.85f, 0.35f}, 1.0f});
@@ -381,10 +446,10 @@ void GearMode::camera(Vec3 forward, float base_fovy, Vec3& eye, float& fovy) con
     const float rush = std::clamp(view_speed_ / 70.0f, 0.0f, 1.0f);
     fovy = std::min(112.0f, base_fovy + 18.0f * rush);
     if (first_person) {
-        eye = feet + Vec3{0.0f, 0.0f, PhysicsWorld::kStandEyeHeight} + fx.camera_offset() * 0.5f;
+        eye = feet + Vec3{0.0f, 0.0f, PhysicsWorld::kStandEyeHeight} + fx.camera_offset() * 0.5f + dummies.shake() * (0.5f * fx.camera_strength);
         return;
     }
-    const Vec3 pivot = feet + Vec3{0.0f, 0.0f, 1.7f} + fx.camera_offset();
+    const Vec3 pivot = feet + Vec3{0.0f, 0.0f, 1.7f} + fx.camera_offset() + dummies.shake() * fx.camera_strength;
     const Vec3 arm   = forward * -(5.2f + 1.6f * rush) + Vec3{0.0f, 0.0f, 0.75f} + trail_;
     eye = pivot + arm * arm_;
 }
