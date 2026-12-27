@@ -4736,7 +4736,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             std::snprintf(auto_label, sizeof(auto_label), "Automatic hooks (%s, D-pad Right)###gear_auto", key_short_label(gk.auto_hooks));
             ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, %s or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.", key_short_label(gk.both));
             if (!classic) {
-                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid. Let go in front of a wall to fly over its top. Press jump close to a wall to kick off it; with a hook out tap it, because holding it reels. Hook a vehicle to be towed behind it.",
+                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s, and forward while you move toward where you look. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid. Let go in front of a wall to fly over its top. Press jump close to a wall to kick off it; with a hook out tap it, because holding it reels. Hook a vehicle to be towed behind it.",
                                    gear.touch_easy ? " (on a touch screen: tap it twice)" : "");
                 ImGui::SeparatorText("Flow score##flow");
                 ImGui::Checkbox("Show the flow score##flow", &gear.flow_on);

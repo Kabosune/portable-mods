@@ -3,7 +3,7 @@
 Two hooks on cables, one from each hip, a winch and a bottle of gas. Fly between buildings, pop up with a tap, and carry your speed along the floor from jump to jump.
 
 - **Two real cables:** each side fires, holds, reels and lets go on its own. Letting go keeps your speed.
-- **Tap boost:** tap a hook instead of holding it, and it throws you upward.
+- **Tap boost:** tap a hook instead of holding it, and it throws you upward, and forward if you move toward where you look.
 - **Rush:** land fast and you skid. Jump in time and you keep all of it, as often as you like.
 - **Edge launch:** let go in front of a wall and you fly over its top.
 - **Release tricks:** letting go shows a trick that fits the place in the arc.
@@ -48,6 +48,13 @@ With the sandbox's **ESDF** keyboard layout the clashing keys move one to the ri
 ## Tap boost
 
 Let go of a hook within 0.3 s of firing it. The hook still flies on and catches, then throws you up at 13 m/s, about 4 m under Flow's gravity.
+
+**It also pushes you forward,** by 6 m/s toward where you look, if you are moving that way. Looking up or down makes no difference.
+
+- At an angle it pushes less, sideways not at all. Looking back, you only go up and keep your speed as it is.
+- Almost standing still, the stick decides: hold forward for the push.
+- It stops at the preset's top speed (46 m/s in Flow, 26 in Nimble, 78 in Storm), as gas does. If you are faster already, you stay so.
+- **Tap push** sets how strong it is. At 0 a boost only goes up.
 
 - Two hooks tapped together give one boost.
 - The next one is ready after 1.5 s; a strip on the screen shows it. **Only the boost waits.** Hooks always fire at once.
@@ -104,14 +111,14 @@ What scripted players score in the town, the middle best run of five flights of 
 | Style | Flow | Glide | Heavy | Nimble | Pendulum | Pulse | Storm |
 |---|---|---|---|---|---|---|---|
 | Stands | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Tap boosts only | 275 | 280 | 554 | 548 | 445 | 484 | 246 |
+| Tap boosts only | 460 | 300 | 573 | 409 | 449 | 438 | 340 |
 | Rush jumps only | 188 | 219 | 197 | 206 | 190 | 183 | 60 |
 | Wall kicks only | 777 | 950 | 600 | 582 | 838 | 874 | 612 |
 | Holds both hooks | 660 | 691 | 522 | 1066 | 569 | 660 | 722 |
 | Hooks and lets go | 1693 | 1144 | 1054 | 2401 | 964 | 1769 | 843 |
 | Automatic hooks, only steers | 693 | 570 | 462 | 446 | 616 | 693 | 560 |
 | Automatic hooks, with kicks and jumps | 3487 | 3186 | 2561 | 503 | 2920 | 3487 | 3702 |
-| **Mixes everything** | **11606** | **7113** | **10803** | **18598** | **12062** | **15016** | **8745** |
+| **Mixes everything** | **11555** | **12121** | **15723** | **18931** | **9339** | **23031** | **6194** |
 
 ## Release tricks
 
@@ -145,6 +152,7 @@ On by default. It only watches the flight and never changes it. A catch or relea
 | Tap length | 0.1–0.6 s | 0.3 |
 | Tap lift | 4–30 m/s | 13 |
 | Tap wait | 0.5–5 s | 1.5 |
+| Tap push | 0–20 m/s | 6 |
 | Rush | on / off | on |
 | Landing grace | 0–0.5 s | 0.15 |
 | Early jump | 0–0.5 s | 0.2 |
