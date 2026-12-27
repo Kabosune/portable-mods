@@ -183,7 +183,7 @@ static void gm_hold_taps(const gm_params_t* p, const mg_params_t* gp, const mg_s
     int i;
     for (i = 0; i < 2; ++i) {
         const mg_hook_t* h = &g->hook[i];
-        if (in->hook_held[i] || in->both_held || h->phase == MG_HOOK_READY || s->vehicle[i]) {
+        if (in->hook_held[i] || in->both_held || h->phase == MG_HOOK_READY) {
             s->tapped[i] = 0;
         } else if (h->phase == MG_HOOK_FLYING) {
             s->tapped[i] = p->tap_on && !in->auto_hooks && gp->hook_mode == MG_HOOKS_HOLD && h->wants && s->tap_wait <= 0.0f && s->hook_age[i] <= p->tap_time;
@@ -193,7 +193,7 @@ static void gm_hold_taps(const gm_params_t* p, const mg_params_t* gp, const mg_s
 }
 
 static int gm_tapped(const gm_params_t* p, const mg_params_t* gp, const gm_state_t* s, int i) {
-    return p->tap_on && !s->vehicle[i] && (s->tapped[i] || s->hook_age[i] <= p->tap_time * (gp->hook_mode == MG_HOOKS_HOLD ? 1.0f : GM_DOUBLE));
+    return p->tap_on && (s->tapped[i] || s->hook_age[i] <= p->tap_time * (gp->hook_mode == MG_HOOKS_HOLD ? 1.0f : GM_DOUBLE));
 }
 
 /* 1 = straight toward it, 0 = across or away, without a step or a kink */
@@ -541,7 +541,7 @@ static int gm_towing(const gm_traffic_t* t, const mg_state_t* g, const gm_state_
     for (i = 0; i < 2; ++i) {
         const mg_hook_t* h = &g->hook[i];
         const gm_vehicle_t* v = h->phase == MG_HOOK_ATTACHED ? gm_vehicle(t, s->vehicle[i]) : NULL;
-        if (!v || v->hold) continue;
+        if (!v || v->hold || s->tapped[i]) continue; /* A tap is on its way off again: it boosts, and never tows */
         for (k = 0; k < 3; ++k) to[k] = h->anchor[k] - g->pos[k] - (k == 2 ? MG_BODY_HEIGHT : 0.0f);
         *dist = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
         if (to[2] < 5.0f || to[2] < 0.35f * *dist) return i;

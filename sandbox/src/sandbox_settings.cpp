@@ -223,7 +223,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
             }
             for (int aim = 0; aim < 2; ++aim) {
                 const float w = s.maneuver.walkers_best[aim][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
-                if (w > 0.0f) oss << (aim ? "maneuver_walkers_aimed_" : "maneuver_walkers_plain_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << w << "\n";
+                if (w > 0.0f) oss << (aim ? "maneuver_walkers8_aimed_" : "maneuver_walkers8_plain_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << w << "\n";
                 const float h = s.maneuver.chase_best[aim][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
                 if (h > 0.0f) oss << (aim ? "maneuver_chase_aimed_" : "maneuver_chase_plain_") << (i < MG_PRESET_COUNT ? "hand_" : "auto_") << mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT)) << "=" << h << "\n";
             }
@@ -638,10 +638,10 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
                 parsed_keys++;
             }
         }
-        else if (key.rfind("maneuver_walkers_aimed_", 0) == 0 || key.rfind("maneuver_walkers_plain_", 0) == 0) {
+        else if (key.rfind("maneuver_walkers8_aimed_", 0) == 0 || key.rfind("maneuver_walkers8_plain_", 0) == 0) { // Without the 8: times against four of them, no longer read
             for (int i = 0; i < 2 * MG_PRESET_COUNT; ++i) {
-                if (key.substr(23) != std::string(i < MG_PRESET_COUNT ? "hand_" : "auto_") + mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT))) continue;
-                float& best = s.maneuver.walkers_best[key[17] == 'a'][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
+                if (key.substr(24) != std::string(i < MG_PRESET_COUNT ? "hand_" : "auto_") + mg_preset_name(static_cast<mg_preset_id_t>(i % MG_PRESET_COUNT))) continue;
+                float& best = s.maneuver.walkers_best[key[18] == 'a'][i / MG_PRESET_COUNT][i % MG_PRESET_COUNT];
                 best = parse_float(val, best, 0.0f, 36000.0f);
                 parsed_keys++;
             }

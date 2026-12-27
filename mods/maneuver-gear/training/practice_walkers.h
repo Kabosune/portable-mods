@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /*
- * practice_walkers.h - Four tall walkers in the streets of the practice town, and their round against the clock. The first is
+ * practice_walkers.h - Eight tall walkers in the streets of the practice town, and their round against the clock. The first is
  * slow, wide and forgiving; the last is the quickest. The round itself is pd_run_t, as for the other machines. Same local
  * frame as practice_town.h.
  */
@@ -16,14 +16,18 @@
 extern "C" {
 #endif
 
-enum { TW_COUNT = 4, TW_KNOTS = 4, TW_GRIPS = 12, TW_HOLDS = 52 }; /* No more than PD_COUNT; along each leg; on all legs of one; with the bodies */
+enum { TW_COUNT = 8, TW_KNOTS = 4, TW_GRIPS = 12, TW_HOLDS = 104 }; /* No more than PD_MAX, and with their knees than GS_MAX_TARGETS; along each leg; on all legs of one; with the bodies */
 
-static const gw_spec_t tw_specs[TW_COUNT] = {
+static const gw_spec_t tw_specs[TW_COUNT] = { /* From easy to hard. No two share a stretch of street */
     /* from               to                   start speed height size  plate tough  notice sign  turn   guard rest  kneel step */
-    { {   0.0f, -278.0f }, {   0.0f, -214.0f }, 0.25f, 2.0f, 29.0f, 5.4f, 0.62f, 0.35f, 32.0f, 1.4f, 0.24f, 4.0f, 9.0f, 9.0f, 1.00f }, /* Walks away from the start roof, its plate to the player */
-    { {   0.0f, -180.0f }, {   0.0f,  -50.0f }, 0.15f, 2.4f, 36.0f, 5.2f, 0.60f, 0.45f, 52.0f, 1.2f, 0.29f, 4.5f, 8.0f, 8.0f, 1.00f }, /* The tallest, on the avenue between two crossings */
-    { { -56.0f,  120.0f }, { -56.0f,  -60.0f }, 0.20f, 2.6f, 25.0f, 4.2f, 0.60f, 0.55f, 52.0f, 1.0f, 0.34f, 5.0f, 7.0f, 7.0f, 0.90f }, /* The street to the west */
-    { {   0.0f,    0.0f }, {   0.0f,  112.0f }, 0.60f, 3.0f, 27.0f, 4.0f, 0.58f, 0.65f, 55.0f, 0.9f, 0.40f, 5.5f, 6.0f, 6.0f, 0.80f }  /* The quickest */
+    { {    0.0f, -278.0f }, {    0.0f, -214.0f }, 0.25f, 2.0f, 29.0f, 5.4f, 0.62f, 0.35f, 32.0f, 1.4f, 0.24f, 4.0f, 9.0f, 9.0f, 1.00f }, /* Walks away from the start roof, its plate to the player */
+    { {   56.0f, -225.0f }, {   56.0f,  -85.0f }, 0.30f, 2.2f, 33.0f, 5.3f, 0.61f, 0.40f, 48.0f, 1.3f, 0.26f, 4.2f, 8.5f, 8.5f, 1.00f }, /* The street to the east, in the south */
+    { {    0.0f, -180.0f }, {    0.0f,  -50.0f }, 0.15f, 2.4f, 36.0f, 5.2f, 0.60f, 0.45f, 52.0f, 1.2f, 0.29f, 4.5f, 8.0f, 8.0f, 1.00f }, /* The tallest, on the avenue between two crossings */
+    { { -112.0f, -150.0f }, { -112.0f,   20.0f }, 0.55f, 2.5f, 31.0f, 5.1f, 0.60f, 0.50f, 52.0f, 1.1f, 0.31f, 4.7f, 7.5f, 7.5f, 0.95f }, /* Two streets to the west */
+    { {  -56.0f,  120.0f }, {  -56.0f,  -60.0f }, 0.20f, 2.6f, 25.0f, 4.2f, 0.60f, 0.55f, 52.0f, 1.0f, 0.34f, 5.0f, 7.0f, 7.0f, 0.90f }, /* The street to the west */
+    { {  112.0f,  130.0f }, {  112.0f,  -30.0f }, 0.40f, 2.8f, 34.0f, 4.1f, 0.61f, 0.60f, 54.0f, 0.95f, 0.37f, 5.2f, 6.5f, 6.5f, 0.85f }, /* Two streets to the east */
+    { {    0.0f,    0.0f }, {    0.0f,  112.0f }, 0.60f, 3.0f, 27.0f, 4.0f, 0.58f, 0.65f, 55.0f, 0.9f, 0.40f, 5.5f, 6.0f, 6.0f, 0.80f }, /* The middle of the avenue */
+    { {    0.0f,  270.0f }, {    0.0f,  165.0f }, 0.35f, 3.1f, 30.0f, 4.5f, 0.51f, 0.70f, 56.0f, 0.85f, 0.42f, 5.7f, 5.7f, 5.7f, 0.78f }  /* The quickest, at the far end */
 };
 
 /* Its body where it is now, in the words of the standing machines. For drawing the way to it; it is not a drum */

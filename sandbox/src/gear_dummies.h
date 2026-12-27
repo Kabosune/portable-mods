@@ -80,7 +80,7 @@ private:
     struct Spark { Vec3 pos, vel, color; float age, life, size, glow; };
     struct Trail { Vec3 hand, tip; float age; };
     struct Ring  { Vec3 at, out; float age, size; };
-    Machine machine_[PD_COUNT];
+    Machine machine_[PD_MAX];
     int  holds_ = 0;
     int  cart_news_[TC_COUNT] = {};      // gc_event_t bits since the last animate()
     int  walker_news_[TW_COUNT] = {};    // gw_event_t bits, the same

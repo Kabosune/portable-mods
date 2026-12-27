@@ -23,7 +23,7 @@ typedef struct pd_spot {
     float size;   /* Radius of the drum, m */
 } pd_spot_t;
 
-enum { PD_COUNT = 7 };
+enum { PD_COUNT = 7, PD_MAX = 8 }; /* How many there are; how many machines of any kind a round has room for */
 #define PD_LONG 1.30f /* Half the length of the drum, */
 #define PD_DISC 0.48f /* the radius of the plate, */
 #define PD_MAST 0.13f /* and of the mast, for a drum of radius 1 */
@@ -173,7 +173,7 @@ static inline float pd_overlap(const pd_spot_t* s, const float body[3], float di
 /* ---- A round: the clock runs from leaving the start until the last one is down ---- */
 
 typedef struct pd_run {
-    gs_target_t target[PD_COUNT]; /* Local frame */
+    gs_target_t target[PD_MAX]; /* Local frame. Those not in the round have no health */
     int   left, slashes, started, done;
     float time;
 } pd_run_t;
@@ -192,7 +192,7 @@ static inline int pd_update(pd_run_t* r, int moved, float dt) {
     r->started |= moved;
     if (r->started) r->time += dt;
     r->left = 0;
-    for (i = 0; i < PD_COUNT; ++i) r->left += r->target[i].health > 0.0f;
+    for (i = 0; i < PD_MAX; ++i) r->left += r->target[i].health > 0.0f;
     r->done = r->left == 0;
     return r->done;
 }
