@@ -1155,7 +1155,7 @@ void test_pilot(SandboxApp& app, bool walkers) {
         in.on_ground = -1;
         in.dt_sec = 1.0f / r.fps;
         float before = 0.0f, bump = 0.0f;
-        for (int f = 0; f < static_cast<int>(180.0f * r.fps) && !gear.dummies.run.done; ++f) {
+        for (int f = 0; f < static_cast<int>((walkers ? 360.0f : 180.0f) * r.fps) && !gear.dummies.run.done; ++f) {
             mg_state_t s = gear.state;
             s.pos[0] = gear.feet.x - kGearTown.x;
             s.pos[1] = gear.feet.y - kGearTown.y;
@@ -1177,7 +1177,7 @@ void test_pilot(SandboxApp& app, bool walkers) {
             before = gear.state.speed;
         }
         const pd_run_t& run = gear.dummies.run;
-        CHECK(run.done && run.time < 150.0f && bump < 20.0f, "%s at %.0f fps: the scripted player has %d of %d down in %.0f s, %d slashes, at most %.1f m/s lost at a machine", mg_preset_name(r.preset), r.fps, gear.dummies.count() - run.left, gear.dummies.count(), run.time, run.slashes, bump);
+        CHECK(run.done && run.time < (walkers ? 300.0f : 150.0f) && bump < 20.0f, "%s at %.0f fps: the scripted player has %d of %d down in %.0f s, %d slashes, at most %.1f m/s lost at a machine", mg_preset_name(r.preset), r.fps, gear.dummies.count() - run.left, gear.dummies.count(), run.time, run.slashes, bump);
     }
     gear.auto_hooks = false;
     gear.set_preset(MG_PRESET_FLOW);
@@ -1625,6 +1625,18 @@ void test_walkers(SandboxApp& app) {
     const float aimed = all_down();
     CHECK(dum.run.done && dum.aimed() && dum.best_walkers[1][0][MG_PRESET_FLOW] == aimed && dum.best_time() == aimed && dum.best_walkers[0][0][MG_PRESET_FLOW] == time, "with machine aim the best time is kept apart (%.1f s)", aimed);
     CHECK(dum.best_carts[0][MG_PRESET_FLOW] == carts && dum.best[0][MG_PRESET_FLOW] == standing, "those of the carts and dummies stay");
+    { // They survive a restart. Times against the four walkers of older versions are not mistaken for one
+        const std::string was = app.settings_path;
+        app.settings_path = "gear_walkers_test_settings.ini";
+        CHECK(app.save_settings(), "settings save");
+        std::ofstream(app.settings_path, std::ios::app) << "\nmaneuver_walkers_plain_hand_flow=61\nmaneuver_walkers_plain_hand_Flow=61\nmaneuver_walkers_aimed_hand_flow=62\nmaneuver_walkers_aimed_hand_Flow=62\n";
+        dum.best_walkers[0][0][MG_PRESET_FLOW] = dum.best_walkers[1][0][MG_PRESET_FLOW] = 0.0f;
+        CHECK(app.load_settings(false) && std::fabs(dum.best_walkers[0][0][MG_PRESET_FLOW] - time) < 0.01f && std::fabs(dum.best_walkers[1][0][MG_PRESET_FLOW] - aimed) < 0.01f, "best times are kept, and older ones against four walkers left out (%.1f, %.1f s)", dum.best_walkers[0][0][MG_PRESET_FLOW], dum.best_walkers[1][0][MG_PRESET_FLOW]);
+        std::remove(app.settings_path.c_str());
+        app.settings_path = was;
+        gear.set_classic(false);
+        app.train_gear(true, false, false, true);
+    }
     app.reset_player();
     CHECK(dum.walkers && dum.run.left == TW_COUNT && dum.run.time == 0.0f && dum.walker[0].mood == GW_WALK && dum.walker[0].low == 0.0f, "restart: all stand again");
     app.train_gear(true, false, true);

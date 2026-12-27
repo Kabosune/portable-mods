@@ -1478,6 +1478,8 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
         const gw_walker_t& w = st.app.gear.dummies.walker[i];
         return field == 182 ? static_cast<float>(i) : field == 183 ? static_cast<float>(w.mood) : w.low;
     }
+    case 190: return st.app.gear.dummies.on ? static_cast<float>(st.app.gear.dummies.count()) : 0.0f; // Machines of the round, and those that stand
+    case 191: return st.app.gear.dummies.on ? static_cast<float>(st.app.gear.dummies.run.left) : 0.0f;
     case 185: return st.app.gear.dummies.chase ? 1.0f : 0.0f;
     case 186: case 187: case 188: { // The chase: the car that comes up behind the nearest cart
         const auto& gear = st.app.gear;

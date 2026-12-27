@@ -29,12 +29,15 @@ static float room(const fl_world_t* w, const float p[3]) { /* m to the nearest b
 
 /* Two walks of the street: never into a building, with room to fly by, and easy ones first */
 static void test_paths(const fl_world_t* w) {
-    int i, k;
+    float box[TW_COUNT][4]; /* All that a walker ever covers: west, south, east, north */
+    int i, k, j;
     for (i = 0; i < TW_COUNT; ++i) {
         const gw_spec_t* s = &tw_specs[i];
         gw_walker_t c;
         float feet = 1e9f, body = 1e9f, went = 0.0f;
         int n, turns = 0, way = 1;
+        box[i][0] = box[i][1] = 1e9f;
+        box[i][2] = box[i][3] = -1e9f;
         gw_reset(s, &c);
         for (n = 0; n < 60 * 200; ++n) {
             gw_step(s, &c, nobody, 0, 1.0f / 60.0f);
@@ -42,6 +45,13 @@ static void test_paths(const fl_world_t* w) {
             turns += c.way != way;
             way = c.way;
             if (n % 6) continue;
+            for (k = 0; k < 1 + GW_LEGS; ++k) {
+                const float *at = k ? c.foot[k - 1] : c.body, r = k ? GW_FOOT * s->size : 1.4f * s->size;
+                box[i][0] = fminf(box[i][0], at[0] - r);
+                box[i][1] = fminf(box[i][1], at[1] - r);
+                box[i][2] = fmaxf(box[i][2], at[0] + r);
+                box[i][3] = fmaxf(box[i][3], at[1] + r);
+            }
             body = fminf(body, room(w, c.body) - s->size);
             for (k = 0; k < GW_LEGS; ++k) feet = fminf(feet, fminf(room(w, c.foot[k]) - GW_FOOT * s->size, room(w, c.knee[k]) - GW_LEG * s->size));
         }
@@ -49,6 +59,12 @@ static void test_paths(const fl_world_t* w) {
         CHECK(turns >= 1 && went > 120.0f, "walker %d walks up and down: %.0f m, %d turns", i, went, turns);
         if (i) CHECK(s->speed >= s[-1].speed && s->turn >= s[-1].turn && s->sign <= s[-1].sign && s->rest <= s[-1].rest && s->tough >= s[-1].tough && s->plate * s->size <= s[-1].plate * s[-1].size, "walker %d is no easier than the one before", i);
         CHECK(s->height + GW_HALF * s->size > 28.0f, "walker %d is tall", i);
+        CHECK(box[i][1] > PT_START_Y + 11.0f + 8.0f && box[i][3] < PT_HALF_Y - 8.0f, "walker %d stays off the start (%.0f) and the far end (%.0f)", i, box[i][1], box[i][3]);
+        for (j = 0; j < i; ++j) { /* Wherever each of them happens to be */
+            const float gap = fmaxf(fmaxf(box[i][0] - box[j][2], box[j][0] - box[i][2]), fmaxf(box[i][1] - box[j][3], box[j][1] - box[i][3]));
+            CHECK(gap > 5.0f, "walkers %d and %d never meet: %.1f m apart at least", j, i, gap);
+            CHECK(fabsf(s->height - tw_specs[j].height) >= 1.0f, "walkers %d and %d differ in height", j, i);
+        }
     }
 }
 
@@ -524,16 +540,17 @@ static void test_round(void) {
     CHECK(r.done && r.left == 0, "all down");
 }
 
+/* Checked are rounds of 3 min, which is plenty to see that they can be beaten */
 static void report(const fl_world_t* w, int seeds, int check, const char* only) {
     static const int order[7] = { MG_PRESET_FLOW, MG_PRESET_PULSE, MG_PRESET_PENDULUM, MG_PRESET_NIMBLE, MG_PRESET_GLIDE, MG_PRESET_HEAVY, MG_PRESET_STORM };
     int i, a, k;
-    if (!check) printf("| Preset | Hooks | All four down in 3 min | Time, middle | Down on average | Speed of the hits | Lost at once, deep, stuck |\n");
+    if (!check) printf("| Preset | Hooks | All eight down in 6 min | Time, middle | Down on average | Speed of the hits | Lost at once, deep, stuck |\n");
     for (i = 0; i < 7; ++i) for (a = 0; a < 3; ++a) { /* By hand, automatic, and by hand with machine aim */
         float time[32], speed = 0.0f, lost = 0.0f, deep = 0.0f, stuck = 0.0f;
         int done = 0, down = 0;
         if (only && strcmp(only, mg_preset_name((mg_preset_id_t)order[i]))) continue;
         for (k = 0; k < seeds; ++k) {
-            const dp_result_t r = dp_round(w, DP_WALKERS, (mg_preset_id_t)order[i], a == 1, a == 2 ? DP_SIMPLE : DP_NEVER, a == 2, rates[k % 3], 180.0f, 7u * (unsigned)k + 1u);
+            const dp_result_t r = dp_round(w, DP_WALKERS, (mg_preset_id_t)order[i], a == 1, a == 2 ? DP_SIMPLE : DP_NEVER, a == 2, rates[k % 3], check ? 180.0f : 360.0f, 7u * (unsigned)k + 1u);
             int j = k;
             done += r.down == TW_COUNT;
             down += r.down;

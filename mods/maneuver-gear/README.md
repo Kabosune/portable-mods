@@ -302,45 +302,45 @@ The flying player does not hook machines or cars, and does not wait for a green 
 
 ## Tall walkers
 
-Four big three-legged training machines, 30 to 44 m tall, that stomp up and down the streets, against the clock. Press **Start the tall walkers** in the **Maneuver Gear** tab, start with `--mode gear-walkers`, or add `?mode=gear-walkers` to the address. They never attack.
+Eight big three-legged training machines, 30 to 44 m tall, that stomp up and down the streets, against the clock. Each has a stretch of street of its own, all over the town. Press **Start the tall walkers** in the **Maneuver Gear** tab, start with `--mode gear-walkers`, or add `?mode=gear-walkers` to the address. They never attack.
 
-**To beat one:** slash a glowing knee, or the glowing plate on its back. It goes down on its knees for 6 to 9 s and brings the plate down with it. Slash the plate once more and it buckles.
+**To beat one:** slash a glowing knee, or the glowing plate on its back. It goes down on its knees for 5.7 to 9 s and brings the plate down with it. Slash the plate once more and it buckles.
 
 - **It has to kneel first.** No hit fells one before its knees have reached the street, however fast. If it gets up again, a cracked plate stays cracked, and the next good hit on it is the last. Slow hits add up.
-- **The lights are those of the carts.** Rose: calm. A yellow flare and a rising note: it has seen you, stops and plants its feet. The lantern swings, and arrows run round its roof, to the side it will turn to. Yellow, blinking: it turns, stepping round with 14 to 23 degrees a second at most. Green: it does not follow you.
+- **The lights are those of the carts.** Rose: calm. A yellow flare and a rising note: it has seen you, stops and plants its feet. The lantern swings, and arrows run round its roof, to the side it will turn to. Yellow, blinking: it turns, stepping round with 14 to 24 degrees a second at most. Green: it does not follow you.
 - **A blow on the shield** makes it sway for 1.6 s, and then it rests.
 - **Fly round it.** Hooks hold on the body and on all three legs and go along with them. Machine aim works on both, and pulls you past on the plate's side. They never tow, and automatic hooks leave them alone.
 - **Legs only push.** Flight is led round legs, feet and body, and somebody standing where a foot comes down is moved aside. One that is down is no obstacle.
 - **The first is the easiest:** slow, with the widest plate, and it walks away from the start roof with its back to you. It notices you late and falls to a slower hit.
-- **Best times** are kept for each preset, with and without automatic hooks and machine aim, apart from all other rounds. The flow score counts hits on knees and plates. None of this is in Classic.
+- **Best times** are kept for each preset, with and without automatic hooks and machine aim, apart from all other rounds. Those from when there were four walkers are not comparable, so they are no longer read. The flow score counts hits on knees and plates. None of this is in Classic.
 
 The scripted player, 12 rounds each. It only goes for the plates, never on purpose for a knee, so each walker takes it two good passes. The rows with machine aim are the player that hooks the machines from anywhere:
 
-| Preset | Hooks | All four down in 3 min | Time, middle | Down on average | Speed of the hits |
+| Preset | Hooks | All eight down in 6 min | Time, middle | Down on average | Speed of the hits |
 |---|---|---|---|---|---|
-| Flow | By hand | 9 of 12 | 126 s | 3.6 | 47 m/s |
-| Flow | Automatic | 12 of 12 | 66 s | 4.0 | 46 m/s |
-| Flow | With machine aim | 7 of 12 | 176 s | 3.2 | 45 m/s |
-| Pulse | By hand | 2 of 12 | 180 s | 1.8 | 45 m/s |
-| Pulse | Automatic | 10 of 12 | 145 s | 3.8 | 46 m/s |
-| Pulse | With machine aim | 8 of 12 | 149 s | 3.6 | 46 m/s |
-| Pendulum | By hand | 8 of 12 | 169 s | 3.6 | 48 m/s |
-| Pendulum | Automatic | 12 of 12 | 66 s | 4.0 | 47 m/s |
-| Pendulum | With machine aim | 5 of 12 | 180 s | 2.8 | 45 m/s |
-| Nimble | By hand | 3 of 12 | 180 s | 2.2 | 20 m/s |
-| Nimble | Automatic | 12 of 12 | 122 s | 4.0 | 26 m/s |
-| Nimble | With machine aim | 12 of 12 | 79 s | 4.0 | 22 m/s |
-| Glide | By hand | 11 of 12 | 117 s | 3.9 | 47 m/s |
-| Glide | Automatic | 11 of 12 | 86 s | 3.9 | 48 m/s |
-| Glide | With machine aim | 9 of 12 | 146 s | 3.3 | 46 m/s |
-| Heavy | By hand | 6 of 12 | 180 s | 2.9 | 39 m/s |
-| Heavy | Automatic | 12 of 12 | 83 s | 4.0 | 39 m/s |
-| Heavy | With machine aim | 7 of 12 | 170 s | 3.4 | 35 m/s |
-| Storm | By hand | 7 of 12 | 177 s | 3.3 | 76 m/s |
-| Storm | Automatic | 10 of 12 | 92 s | 3.7 | 75 m/s |
-| Storm | With machine aim | 0 of 12 | 180 s | 1.2 | 71 m/s |
+| Flow | By hand | 12 of 12 | 282 s | 8.0 | 48 m/s |
+| Flow | Automatic | 12 of 12 | 186 s | 8.0 | 47 m/s |
+| Flow | With machine aim | 5 of 12 | 360 s | 6.7 | 46 m/s |
+| Pulse | By hand | 0 of 12 | 360 s | 3.8 | 46 m/s |
+| Pulse | Automatic | 8 of 12 | 294 s | 7.4 | 45 m/s |
+| Pulse | With machine aim | 7 of 12 | 356 s | 7.2 | 46 m/s |
+| Pendulum | By hand | 9 of 12 | 291 s | 7.8 | 48 m/s |
+| Pendulum | Automatic | 12 of 12 | 173 s | 8.0 | 48 m/s |
+| Pendulum | With machine aim | 6 of 12 | 360 s | 6.4 | 46 m/s |
+| Nimble | By hand | 0 of 12 | 360 s | 3.3 | 23 m/s |
+| Nimble | Automatic | 11 of 12 | 271 s | 7.9 | 25 m/s |
+| Nimble | With machine aim | 10 of 12 | 261 s | 7.7 | 22 m/s |
+| Glide | By hand | 12 of 12 | 226 s | 8.0 | 48 m/s |
+| Glide | Automatic | 12 of 12 | 196 s | 8.0 | 49 m/s |
+| Glide | With machine aim | 2 of 12 | 360 s | 5.6 | 45 m/s |
+| Heavy | By hand | 3 of 12 | 360 s | 5.8 | 38 m/s |
+| Heavy | Automatic | 12 of 12 | 141 s | 8.0 | 40 m/s |
+| Heavy | With machine aim | 8 of 12 | 351 s | 7.5 | 37 m/s |
+| Storm | By hand | 6 of 12 | 360 s | 6.5 | 77 m/s |
+| Storm | Automatic | 12 of 12 | 193 s | 8.0 | 75 m/s |
+| Storm | With machine aim | 0 of 12 | 360 s | 2.7 | 70 m/s |
 
-By hand with Flow that is close to the carts (10 of 12, 128 s). With Storm it cannot hook a machine and still line up in time, with machine aim or without. The aim itself helps there too: of 104 pulls toward a walker at 43 m/s, 92 bring the plate into reach, and 91 without it; from further off, 79 and 19.
+So a round takes about 3 to 5 minutes. With Storm it cannot hook a machine and still line up in time. The aim itself makes no difference there: of 208 pulls toward a walker at 43 m/s, 183 bring the plate into reach, and 182 without it.
 
 ## Files
 
