@@ -259,6 +259,7 @@ struct SandboxApp {
     GearMode gear;
     MeshData gear_character_;
     bool     prev_gp_dpad_down = false;
+    bool     gear_left_crouch  = false; // B or R3 is still down from Maneuver Gear: no crouch until it is let go
 
     // 2. weighty-aim state
     wa_player_t wa_player{};

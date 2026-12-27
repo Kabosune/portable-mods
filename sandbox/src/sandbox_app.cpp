@@ -888,6 +888,7 @@ void SandboxApp::toggle_gear_mode(bool classic) {
         // Back to FPS exactly where the player left it
         gear.end_flow();
         gear.active = false;
+        gear_left_crouch = !gear.classic;
         if (gear.flow_save) {
             gear.flow_save = false;
             flush_settings_autosave();
@@ -3520,6 +3521,8 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         in = *scripted_in;
     } else {
         in = input.sample(routing.allow_kbm, routing.allow_gamepad);
+        gear_left_crouch = gear_left_crouch && in.crouch_held && !in.key_crouch_held;
+        if (gear_left_crouch) in.crouch_held = in.crouch_pressed = false; // Still the gas or the cable of Maneuver Gear
         input.consume_mouse_delta();
     }
 
@@ -3816,14 +3819,19 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         gin.both         = key(gk.both) || in.gp_north || (allow_touch_gameplay && touch_out.hooks_both_held) ||
                            (routing.allow_kbm && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MMASK) != 0);
         gin.reel_held    = in.jump_held || in.gp_rb;
-        gin.gas_held     = key(input.bindings.sprint) || in.gp_lb || in.gp_west || (allow_touch_gameplay && touch_out.sprint_held);
+        const bool pad[2] = {in.gp_east, in.gp_west};
+        for (int i = 0; i < 2; ++i) gear.pad_wait[i] = !routing.allow_gamepad || (gear.pad_wait[i] && pad[i]);
+        const bool pad_gas = gear.classic ? in.gp_west : in.gp_east && !gear.pad_wait[0];
+        gin.gas_held     = key(input.bindings.sprint) || in.gp_lb || pad_gas || (allow_touch_gameplay && touch_out.sprint_held);
         gin.jump_pressed = in.jump_pressed;
         gin.jump_held    = in.jump_held;
         gin.crouch_held  = in.crouch_held;
+        if (!gear.classic) // B is gas here, so only R3 of the controller's crouch buttons
+            gin.crouch_held = in.key_crouch_held || (allow_touch_gameplay && touch_out.crouch_held) || (routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
         gin.looking      = std::fabs(in.mouse_dx) + std::fabs(in.mouse_dy) > 0.5f || last_look_stick_mag > 0.12f ||
                            std::fabs(touch_look_dx) + std::fabs(touch_look_dy) > 0.05f;
-        gin.slash        = key(gk.slash) || (allow_touch_gameplay && touch_out.slash_held) || // L3 or D-pad Left
-                           (routing.allow_gamepad && (input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_STICK) || input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT)));
+        gin.slash        = key(gk.slash) || (allow_touch_gameplay && touch_out.slash_held) || (!gear.classic && in.gp_west && !gear.pad_wait[1]) ||
+                           (gear.classic && routing.allow_gamepad && (input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_STICK) || input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT)));
 #if !defined(__EMSCRIPTEN__) // A browser goes back and forward with these
         gin.slash = gin.slash || (routing.allow_kbm && (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_X1MASK | SDL_BUTTON_X2MASK)) != 0);
 #endif

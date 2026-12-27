@@ -1110,7 +1110,7 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
 }
 
 // Every Maneuver Gear key with its name in the active layout
-struct GearHelpText { std::string keys, pad, slash, slash_key; };
+struct GearHelpText { std::string keys, pad, slash, slash_key, pad_slash; };
 
 static GearHelpText gear_help_text(const SandboxApp& app) {
     const ControlBindings& kb = app.input.bindings;
@@ -1122,11 +1122,11 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
     if (app.gear.auto_hooks) {
         t.keys = move + gap + "Space jump, also off a cable" + gap + "Shift gas" + gap + "Look up or down for height" + gap + crouch + " let go, dive, slide" + gap +
                  name(gk.auto_hooks) + " auto off" + gap + rest;
-        t.pad  = "Pad: A jump  |  LB or X gas  |  B let go, dive  |  D-pad Right auto off  |  D-pad Up exit";
+        t.pad  = std::string("Pad: A jump  |  ") + (app.gear.classic ? "LB or X gas  |  B let go, dive" : "B or LB gas  |  R3 let go, dive") + "  |  D-pad Right auto off  |  D-pad Up exit";
     } else {
         t.keys = "LMB / " + name(gk.left) + " left hook" + gap + "RMB / " + name(gk.right) + " right hook" + gap + name(gk.both) + " or middle mouse both" + gap +
                  "Space reel, jump" + gap + "Shift gas" + gap + move + gap + crouch + " let cable out, dive, slide" + gap + name(gk.auto_hooks) + " auto" + gap + rest;
-        t.pad  = "Pad: LT / RT hooks  |  Y both  |  RB or A reel  |  LB or X gas  |  B let cable out  |  D-pad Right auto  |  D-pad Up exit";
+        t.pad  = std::string("Pad: LT / RT hooks  |  Y both  |  RB or A reel  |  ") + (app.gear.classic ? "LB or X gas  |  B let cable out" : "B or LB gas  |  R3 let cable out") + "  |  D-pad Right auto  |  D-pad Up exit";
     }
     if (!app.gear.classic) {
         const gm_params_t& moves = app.gear.moves;
@@ -1145,12 +1145,13 @@ static GearHelpText gear_help_text(const SandboxApp& app) {
             t.pad  = more + gap + t.pad;
         }
     }
+    t.pad_slash = app.gear.classic ? "D-pad Left or L3 slash" : "X slash";
 #if defined(__EMSCRIPTEN__) // A browser goes back and forward with the side buttons
     t.slash_key = name(gk.slash) + " slash";
 #else
     t.slash_key = name(gk.slash) + " or a mouse side button slash";
 #endif
-    t.slash = t.slash_key + gap + "Pad: D-pad Left or L3 slash" + gap + (app.gear.dummies.chase ? "Yellow light: the cart has seen you, flees and turns its shield to you. Get behind a car, jump off beside the cart and slash its plate" : app.gear.dummies.walkers ? "Slash a glowing knee: it kneels. Then the glowing plate on its back. Yellow light: it turns to you. Green: go" : app.gear.dummies.carts ? "Yellow light: the shield turns to you. Green: go for the glowing plate on its back" : "Fly past the glowing plate on each back. The faster, the harder");
+    t.slash = t.slash_key + gap + "Pad: " + t.pad_slash + gap + (app.gear.dummies.chase ? "Yellow light: the cart has seen you, flees and turns its shield to you. Get behind a car, jump off beside the cart and slash its plate" : app.gear.dummies.walkers ? "Slash a glowing knee: it kneels. Then the glowing plate on its back. Yellow light: it turns to you. Green: go" : app.gear.dummies.carts ? "Yellow light: the shield turns to you. Green: go for the glowing plate on its back" : "Fly past the glowing plate on each back. The faster, the harder");
     return t;
 }
 
@@ -1319,7 +1320,7 @@ static void draw_gear_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
             help.clear();
             const bool pad = app.input.has_gamepad();
             add_help(pad ? t.pad : t.keys, pad ? pad_col : plain);
-            if (dum.on) add_help(pad ? "D-pad Left or L3 slash" : t.slash_key, slash_col);
+            if (dum.on) add_help(pad ? t.pad_slash : t.slash_key, slash_col);
         }
     }
     y += lh + 4.0f;
@@ -3267,7 +3268,7 @@ static void draw_controller_section(SandboxApp& app) {
                             "layout: switch this browser to a Gamepad layout in Steam.");
     }
     ImGui::PopTextWrapPos();
-    ImGui::TextDisabled("Crouch / slide is on two buttons: B / Circle and R3 unless changed here.");
+    ImGui::TextDisabled("Crouch / slide is on two buttons: B / Circle and R3 unless changed here. Maneuver Gear always uses R3 for it, and B / Circle for gas.");
     draw_pad_bindings(app.input.bindings);
     if (ImGui::Button("Reset Controller Buttons")) {
         const ControlBindings def{};
@@ -4821,7 +4822,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 app.ui_open = false;
             }
             ImGui::SameLine();
-            draw_help_marker("Seven wooden training machines in the town. Each has a glowing plate on its back: fly past it and slash with X, a mouse side button, D-pad Left, L3 or the Slash button on a touch screen. The faster you fly, the harder you hit, and one fast hit is enough. Hooks hold on them. The clock runs until all are down; restart to put them up again. Your best time is kept for each preset.");
+            draw_help_marker(classic ? "Seven wooden training machines in the town. Each has a glowing plate on its back: fly past it and slash with X, a mouse side button, D-pad Left, L3 or the Slash button on a touch screen. The faster you fly, the harder you hit, and one fast hit is enough. Hooks hold on them. The clock runs until all are down; restart to put them up again. Your best time is kept for each preset."
+                                     : "Seven wooden training machines in the town. Each has a glowing plate on its back: fly past it and slash with X (on the keyboard and on the controller, there also called Square), a mouse side button or the Slash button on a touch screen. The faster you fly, the harder you hit, and one fast hit is enough. Hooks hold on them. The clock runs until all are down; restart to put them up again. Your best time is kept for each preset.");
             if (!classic) {
                 const bool rolling = gear.active && gear.dummies.carts && !gear.dummies.chase;
                 if (ImGui::Button(rolling ? "Stop the moving carts##gear" : "Start the moving carts##gear")) {
@@ -4853,9 +4855,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             const GearKeys gk = gear_keys(app.input.bindings.keyboard_layout);
             char auto_label[64];
             std::snprintf(auto_label, sizeof(auto_label), "Automatic hooks (%s, D-pad Right)###gear_auto", key_short_label(gk.auto_hooks));
-            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, %s or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (LB) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.", key_short_label(gk.both));
+            ImGui::TextWrapped("Left and right mouse (LT and RT) fire a hook to each side, %s or middle mouse (Y) fires both. Hold Space (RB) to reel in, Shift (%s) for gas. A cable holds until you let go of its button: let go at the right moment to fly on with the speed you have, and press again for the next hook.", key_short_label(gk.both), classic ? "LB" : "B / Circle or LB");
             if (!classic) {
-                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid. Let go in front of a wall to fly over its top. Press jump close to a wall to kick off it; with a hook out tap it, because holding it reels. Hook a vehicle to be towed behind it.",
+                ImGui::TextWrapped("Tap a hook and let go at once for a boost upward%s, and forward while you move toward where you look. Land fast and tap or hold jump to carry your speed along the floor, or hook out of the skid. Let go in front of a wall to fly over its top. Press jump close to a wall to kick off it; with a hook out tap it, because holding it reels. Hook a vehicle to be towed behind it.",
                                    gear.touch_easy ? " (on a touch screen: tap it twice)" : "");
                 ImGui::SeparatorText("Flow score##flow");
                 ImGui::Checkbox("Show the flow score##flow", &gear.flow_on);

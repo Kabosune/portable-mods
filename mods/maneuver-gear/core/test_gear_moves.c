@@ -312,6 +312,180 @@ static void test_tap_latched(void) {
     }
 }
 
+/* One tap in a street with a given movement, look and stick, until the boost. Steps as small as the gear's own, so that nothing
+   comes after the boost in its step. Gives the velocity right after it */
+typedef struct push_try {
+    mg_preset_id_t preset;
+    float ahead, side, yaw, pitch, forward, right, push; /* Movement along the street and across it */
+    int   mode, both, autos, boosts;
+    float vel[3];
+} push_try_t;
+
+static void push_tap(push_try_t* t) {
+    rig_t* r = rig(t->preset, 0, 0, 40);
+    int i;
+    add_box(r, -11.0f, 0.0f, 60.0f, 5.0f, 300.0f, 60.0f); /* Narrow enough for the shortest cables */
+    add_box(r, 11.0f, 0.0f, 60.0f, 5.0f, 300.0f, 60.0f);
+    r->d.tap_push = t->push;
+    r->p.hook_mode = t->mode;
+    r->s.vel[0] = t->side;
+    r->s.vel[1] = t->ahead;
+    r->in.cam_yaw_rad = t->yaw;
+    r->in.cam_pitch_rad = t->pitch;
+    r->in.wish_forward = t->forward;
+    r->in.wish_right = t->right;
+    r->in.auto_hooks = t->autos;
+    for (i = 0; i < 240 && !r->boosts; ++i) {
+        const int down = i >= 5 && (i < 20 || (t->mode != MG_HOOKS_HOLD && i >= 50 && i < 65)); /* Twice where a tap holds on */
+        r->in.hook_held[0] = down;
+        r->in.hook_held[1] = down && t->both;
+        tick(r, 1.0f / 240.0f);
+    }
+    t->boosts = r->boosts;
+    memcpy(t->vel, r->s.vel, sizeof(t->vel));
+}
+
+/* The same tap without and with the push. Gives what the push added along the look and checks the rest */
+static float pushed(push_try_t t, const char* what, float base[3]) {
+    push_try_t old = t;
+    float dx, dy, along;
+    old.push = 0.0f;
+    push_tap(&old);
+    push_tap(&t);
+    dx = t.vel[0] - old.vel[0];
+    dy = t.vel[1] - old.vel[1];
+    along = -sinf(t.yaw) * dx + cosf(t.yaw) * dy;
+    CHECK(old.boosts == 1 && t.boosts == 1, "%s: boosts with and without the push (%d, %d)", what, t.boosts, old.boosts);
+    CHECK(t.vel[2] == old.vel[2] && t.vel[2] == 13.0f, "%s: up as ever (%.3f, %.3f m/s)", what, t.vel[2], old.vel[2]);
+    CHECK(fabsf(hypotf(dx, dy) - fabsf(along)) < 0.001f, "%s: only along the look", what);
+    CHECK(hypotf(t.vel[0], t.vel[1]) >= hypotf(old.vel[0], old.vel[1]) - 0.001f, "%s: never slower", what);
+    if (base) memcpy(base, old.vel, sizeof(old.vel));
+    return along;
+}
+
+static push_try_t push_try(float ahead, float yaw) {
+    push_try_t t;
+    gm_params_t d;
+    memset(&t, 0, sizeof(t));
+    gm_params_defaults(&d);
+    t.preset = MG_PRESET_FLOW;
+    t.mode = MG_HOOKS_HOLD;
+    t.ahead = ahead;
+    t.yaw = yaw;
+    t.push = d.tap_push;
+    return t;
+}
+
+static void test_tap_push(void) {
+    const float pi = 3.14159265f, full = push_try(0.0f, 0.0f).push;
+    push_try_t t;
+    float got, last, base[3];
+    int i;
+
+    /* Straight ahead, however far up or down the look goes */
+    for (i = -1; i <= 1; ++i) {
+        t = push_try(20.0f, 0.0f);
+        t.pitch = 0.9f * (float)i;
+        got = pushed(t, "ahead", NULL);
+        CHECK(full > 0.0f && fabsf(got - full) < 0.1f, "ahead, pitch %.1f: the whole push (%.2f m/s)", t.pitch, got);
+    }
+
+    /* Across and behind, with the stick forward as well: the movement decides */
+    for (i = 0; i < 2; ++i) {
+        t = push_try(20.0f, pi);
+        t.forward = (float)i;
+        CHECK(pushed(t, "looking back", NULL) == 0.0f, "looking back: neither push nor brake");
+        t = push_try(20.0f, 0.75f * pi);
+        t.forward = (float)i;
+        CHECK(pushed(t, "half back", NULL) == 0.0f, "half back: neither push nor brake");
+    }
+    for (i = -1; i <= 1; i += 2) { /* The cable itself pulls a little toward the look, so this measures the angle it leaves */
+        float across;
+        got = pushed(push_try(20.0f, 0.5f * pi * (float)i), "sideways", base);
+        across = fmaxf(0.0f, -(float)i * base[0] / hypotf(base[0], base[1]));
+        CHECK(across < 0.3f && got <= 3.0f * across * across * full + 0.001f, "sideways: nothing but what the cable's own pull turned (%.3f m/s at %.2f)", got, across);
+    }
+
+    /* All the way round: always less, and never a step */
+    last = pushed(push_try(20.0f, 0.0f), "turning", NULL);
+    for (i = 1; i <= 36; ++i) {
+        got = pushed(push_try(20.0f, pi * (float)i / 36.0f), "turning", NULL);
+        CHECK(got <= last + 0.1f && last - got < 0.12f * full, "%d degrees: fades (%.2f after %.2f m/s)", 5 * i, got, last);
+        last = got;
+    }
+
+    /* On the spot the stick decides */
+    t = push_try(0.0f, 0.0f);
+    got = pushed(t, "still", base);
+    CHECK(hypotf(base[0], base[1]) < 0.5f && got == 0.0f, "still, no stick: straight up (%.2f of %.2f m/s)", got, hypotf(base[0], base[1]));
+    t.forward = -1.0f;
+    CHECK(pushed(t, "still, stick back", NULL) < 0.01f, "still, stick back: no push");
+    t.forward = 0.0f;
+    t.right = 1.0f;
+    got = pushed(t, "still, stick aside", base);
+    CHECK(got < 0.05f * full, "still, stick aside: no push (%.3f m/s, moving %.2f aside, %.2f ahead)", got, base[0], base[1]);
+    t.forward = 1.0f;
+    t.right = 0.0f;
+    got = pushed(t, "still, stick forward", NULL);
+    CHECK(fabsf(got - full) < 0.1f, "still, stick forward: the whole push (%.2f m/s)", got);
+
+    /* Up to the top speed of each preset, and no brake beyond it */
+    for (i = 0; i < MG_PRESET_COUNT; ++i) {
+        mg_params_t p;
+        mg_params_defaults((mg_preset_id_t)i, &p);
+        t = push_try(p.top_speed - 1.0f, 0.0f);
+        t.preset = (mg_preset_id_t)i;
+        t.push = 20.0f;
+        t.forward = 1.0f;
+        pushed(t, "near the limit", base);
+        push_tap(&t);
+        got = hypotf(t.vel[0], t.vel[1]);
+        CHECK(hypotf(base[0], base[1]) < p.top_speed && fabsf(got - p.top_speed) < 0.01f, "%s: up to the top speed (%.2f of %.0f m/s)", mg_preset_name(t.preset), got, p.top_speed);
+        t.ahead = p.top_speed + 15.0f;
+        got = pushed(t, "faster already", base);
+        CHECK(hypotf(base[0], base[1]) > p.top_speed && got == 0.0f, "%s: faster already (%.1f m/s) stays so", mg_preset_name(t.preset), hypotf(base[0], base[1]));
+    }
+
+    /* Every way to use the buttons, one hook or both */
+    for (i = 0; i < 6; ++i) {
+        static const int modes[3] = {MG_HOOKS_HOLD, MG_HOOKS_TOGGLE, MG_HOOKS_EITHER};
+        t = push_try(20.0f, 0.0f);
+        t.mode = modes[i / 2];
+        t.both = i % 2;
+        push_tap(&t);
+        got = pushed(t, "buttons", NULL);
+        CHECK(fabsf(got - full) < 0.3f, "mode %d, %d hooks: one push (%.2f m/s)", t.mode, 1 + t.both, got);
+        t.autos = 1;
+        push_tap(&t);
+        CHECK(t.boosts == 0, "mode %d: automatic hooks do not boost", t.mode);
+    }
+}
+
+/* Taps as fast as they go, forward for a minute */
+static void test_no_endless_speed(void) {
+    int k;
+    for (k = 0; k < 2; ++k) {
+        rig_t* r = rig(MG_PRESET_FLOW, 0, 0, 60);
+        float most = 0.0f, broke = 0.0f;
+        int i;
+        add_box(r, -25.0f, 0.0f, 500.0f, 10.0f, 2900.0f, 500.0f);
+        add_box(r, 25.0f, 0.0f, 500.0f, 10.0f, 2900.0f, 500.0f);
+        if (k) { r->d.tap_push = 20.0f; r->d.tap_wait = 0.5f; }
+        r->in.wish_forward = 1.0f;
+        for (i = 0; i < 3600; ++i) {
+            const float had = flat(r);
+            const int boosts = r->boosts;
+            r->in.hook_held[0] = i % 12 < 6;
+            r->s.pos[0] = r->s.pos[1] = 0.0f; /* The same place of the street again */
+            r->s.vel[0] = 0.0f;
+            tick(r, 1.0f / 60.0f);
+            most = fmaxf(most, flat(r));
+            if (r->boosts > boosts && flat(r) > r->p.top_speed) broke = fmaxf(broke, flat(r) - had);
+        }
+        CHECK(r->boosts > 10 && most > 30.0f && most < r->p.top_speed + 1.0f && broke < 1.0f, "a minute of taps%s ends at the top speed (%.1f of %.0f m/s, %d boosts)", k ? ", the strongest" : "", most, r->p.top_speed, r->boosts);
+    }
+}
+
 /* ---- Rush ---- */
 
 static rig_t* landing(float speed) { /* Comes down fast on an open floor */
@@ -1251,6 +1425,8 @@ int main(void) {
     test_no_endless_height();
     test_hooks_do_not_wait();
     test_tap_latched();
+    test_tap_push();
+    test_no_endless_speed();
     test_rush_chain();
     test_skid();
     test_no_free_speed();

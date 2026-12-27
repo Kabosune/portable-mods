@@ -833,6 +833,7 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     // WASD: Left Ctrl and C crouch. ESDF: Z (acts as Ctrl), C, and Left Ctrl all crouch so Ctrl+W is avoided.
     bool crouch_now      = key_down(bindings.crouch) || key_down(bindings.crouch_alt) ||
                            (esdf && key_down(SDL_SCANCODE_LCTRL));
+    const bool key_crouch = crouch_now;
     bool sprint_now      = key_down(bindings.sprint);
     bool dash_now        = key_down(bindings.sprint);
     bool grapple_now     = key_down(bindings.grapple) || key_down(bindings.grapple_alt) ||
@@ -1023,6 +1024,7 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     out.jump_held             = jump_now;
     out.jump_pressed          = (jump_now && !prev_jump_) || kbm_jump_ev;
     out.crouch_held           = crouch_now;
+    out.key_crouch_held       = key_crouch;
     out.crouch_pressed        = (crouch_now && !prev_crouch_) || kbm_crouch_ev;
     out.dash_pressed          = dash_now && !prev_dash_;
     out.sprint_held           = sprint_now;
