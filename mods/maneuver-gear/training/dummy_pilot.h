@@ -56,7 +56,7 @@ static int dp_steer(dp_pilot_t* b, const mg_params_t* p, const mg_state_t* s, co
     if (b->target < 0 || run->target[b->target].health <= 0.0f || b->on_it > 25.0f) { /* The nearest that stands. Stuck: another */
         float best = 1e9f;
         const int was = b->target;
-        for (i = 0; i < PD_COUNT; ++i) {
+        for (i = 0; i < PD_MAX; ++i) {
             const float gap = hypotf(run->target[i].weak[0] - body[0], run->target[i].weak[1] - body[1]) + (i == was ? 400.0f : 0.0f);
             if (run->target[i].health > 0.0f && gap < best) { best = gap; b->target = i; }
         }
@@ -157,7 +157,7 @@ static inline dp_result_t dp_round(const fl_world_t* town, int kind, mg_preset_i
     gw_walker_t walker[TW_COUNT];
     const int carts = kind == DP_CARTS, walkers = kind == DP_WALKERS;
     float still = 0.0f;
-    int i, slash = 0, said[PD_COUNT] = { 0 };
+    int i, slash = 0, said[PD_MAX] = { 0 };
     const float dt = 1.0f / fps;
     memset(&r, 0, sizeof r);
     memset(&b, 0, sizeof b);
@@ -206,7 +206,7 @@ static inline dp_result_t dp_round(const fl_world_t* town, int kind, mg_preset_i
             gm_step(&moves, &p, &in, 0, &list, &extra, &s, &s);
         }
         for (i = 0; i < 3; ++i) body[i] = s.pos[i] + (i == 2 ? MG_BODY_HEIGHT : 0.0f);
-        for (i = 0; i < PD_COUNT; ++i) {
+        for (i = 0; i < PD_MAX; ++i) {
             float over, had;
             pd_spot_t spot;
             int k;
@@ -255,7 +255,7 @@ static inline dp_result_t dp_round(const fl_world_t* town, int kind, mg_preset_i
     r.time = run.time;
     r.down = (walkers ? (int)TW_COUNT : carts ? (int)TC_COUNT : (int)PD_COUNT) - run.left;
     r.slashes = gs.count;
-    for (i = 0; i < PD_COUNT; ++i) r.standing |= (run.target[i].health > 0.0f) << i;
+    for (i = 0; i < PD_MAX; ++i) r.standing |= (run.target[i].health > 0.0f) << i;
     if (r.hits) r.damage_speed /= (float)r.hits;
     return r;
 }

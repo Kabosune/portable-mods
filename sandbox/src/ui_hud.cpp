@@ -4845,7 +4845,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     app.ui_open = false;
                 }
                 ImGui::SameLine();
-                draw_help_marker("Four big three-legged training machines that stomp through the streets, the easiest first. They never attack, and their legs only push you aside. Slash one of the glowing knees, or the plate on the back, and it goes down on its knees; the plate once more fells it. One that sees you stops, flares yellow and shows with arrows which way it will turn, then turns its shield to you, more slowly than you can fly round it. Green light: it does not turn. Hooks hold on legs and body and go along. Your best time is kept for each preset, apart from the other rounds.");
+                draw_help_marker("Eight big three-legged training machines that stomp through the streets, the easiest first. They never attack, and their legs only push you aside. Slash one of the glowing knees, or the plate on the back, and it goes down on its knees; the plate once more fells it. One that sees you stops, flares yellow and shows with arrows which way it will turn, then turns its shield to you, more slowly than you can fly round it. Green light: it does not turn. Hooks hold on legs and body and go along. Your best time is kept for each preset, apart from the other rounds.");
             }
             if (gear.dummies.on) {
                 ImGui::Checkbox("Hit pause##gear", &gear.dummies.hit_pause);

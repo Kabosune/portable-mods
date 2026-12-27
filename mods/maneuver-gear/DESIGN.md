@@ -169,9 +169,10 @@ The carts' rules on a machine that is as tall as a house. Size has to come from 
 - **It turns with its feet.** The body turns at a limited rate and the feet step after it, so a turn is seen and heard. It never walks and turns to the player at once.
 - **Shins slide in brass sleeves.** Legs of fixed length would need knees 12 m out to the side when it kneels, through the houses. So the knee has a set way out, and the sleeve explains the rest.
 - **Two stages.** A plate 25 to 36 m up is hard to reach twice. Kneeling brings it down to 11 to 16 m, holds the shield still, and lets it look up a little. A knee does the same, for whoever comes in low. The first version could be felled in one pass by two quick slashes; now it has to reach its knees first.
-- **Turning is slow on purpose.** 14 to 23 degrees a second against 67 for a player who flies round it 24 m off at 28 m/s: the back is open within 4 s in the tests.
+- **Turning is slow on purpose.** 14 to 24 degrees a second against 67 for a player who flies round it 24 m off at 28 m/s: the back is open within 4 s in the tests.
 - **Ten shapes, one rule.** The body, thighs, shins and feet each lead the flight round them as the drums of the carts do, seen from the part that moves. Within 3.5 m of the street nobody is pushed down, only to the side, so a foot cannot pin anybody. What is falling for good touches nobody.
 - **Hooks need no new code in the moves.** Each walker is 13 entries in the traffic list with `hold = 1`: the body, and four places along each leg.
+- **Eight, each on its own street.** They do not know of each other, so their routes must never meet, wherever each of them happens to be. A test compares the whole ground each one covers. They get harder by number, and near the start there are the easy ones. Eight with three knees each are 32 targets for a slash, which is all `gear_strike` has room for.
 
 ## Walls and ground
 
@@ -208,6 +209,7 @@ A tap used to throw you only upward, which broke the flow of a fast flight. Now 
 - **Only with the flight.** The push follows the angle between movement and look on the level: whole straight ahead, 0.79 of it at 45 degrees, nothing from 90 on. The curve is flat at both ends, so there is no angle at which it switches on. Looking back is for a hop that keeps your speed; a brake there would punish looking round.
 - **The stick stands in for the movement** below 0.5 m/s, where velocity has no useful direction, and hands over to it by 1.5 m/s.
 - **The upward part does not know about it.** It is the same at any look, and a boost that has nothing to lift still does not fire, so the push is no way round the wait.
+- **Moving targets count too.** A tap is a request to go up, whatever the hook is in. A car tows only a hook that stays: one already let go when it catches is on its way off, so the tow never starts and there is a single launch. Holding is not delayed to find out which it will be, as that would make every tow start late.
 - **The limit is the top speed,** measured over the whole level speed and not only along the look, so turning the view gains nothing. The push is cut to what is missing. It is never negative.
 
 ## Speed that is earned

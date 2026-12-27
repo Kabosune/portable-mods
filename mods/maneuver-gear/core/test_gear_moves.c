@@ -1185,6 +1185,117 @@ static void press(rig_t* r, float fps) { /* A tap of 0.08 s */
     tick(r, 1.0f / fps);
 }
 
+/* A tap on what moves: a machine hooks hold on to, and a car that would tow. Seconds of the buttons up and down, 0.06 s each */
+enum { TAP_MACHINE, TAP_MACHINE_SEEK, TAP_CAR, TAP_CAR_BELOW, TAP_CAR_COMES, TAP_TARGETS };
+static rig_t* tap_rig(int target, int mode) {
+    rig_t* r = target <= TAP_MACHINE_SEEK ? seek_rig(MG_PRESET_FLOW, 20.0f, 0.0f)
+                                          : road(target == TAP_CAR_COMES ? 30.0f : 20.0f, target == TAP_CAR_BELOW ? 12.0f : 0.0f, target == TAP_CAR_COMES ? -12.0f : 12.0f);
+    if (target <= TAP_MACHINE_SEEK) {
+        r->d.seek_on = target == TAP_MACHINE_SEEK;
+        r->car[0].vel[1] = 3.0f;
+        r->s.vel[1] = 10.0f;
+    }
+    r->p.hook_mode = mode;
+    r->in.wish_forward = 1.0f;
+    run(r, 0.1f, 60);
+    return r;
+}
+static void taps(rig_t* r, int both, float fps) { /* Once, or twice where a tap holds on. Stops with the boost */
+    const int times = r->p.hook_mode == MG_HOOKS_HOLD ? 1 : 2, was = r->boosts;
+    int i, k, n = (int)(0.06f * fps + 0.5f);
+    for (i = 0; i < times; ++i) {
+        r->in.hook_held[0] = 1;
+        r->in.hook_held[1] = both;
+        for (k = 0; k < n && r->boosts == was; ++k) tick(r, 1.0f / fps);
+        r->in.hook_held[0] = r->in.hook_held[1] = 0;
+        for (k = 0; k < n && r->boosts == was; ++k) tick(r, 1.0f / fps);
+    }
+    for (k = 0; k < (int)(0.5f * fps) && r->boosts == was; ++k) tick(r, 1.0f / fps);
+}
+
+static void test_tap_moving(void) {
+    static const int modes[3] = {MG_HOOKS_HOLD, MG_HOOKS_TOGGLE, MG_HOOKS_EITHER};
+    int target, m, both, f;
+    for (target = 0; target < TAP_TARGETS; ++target) for (m = 0; m < 3; ++m) {
+        const int car = target >= TAP_CAR;
+        for (both = 0; both < 2; ++both) for (f = 0; f < 3; ++f) {
+            float up, on;
+            rig_t* r = tap_rig(target, modes[m]);
+            r->d.tap_push = 0.0f;
+            taps(r, both, k_fps[f]);
+            up = r->s.vel[1];
+            r = tap_rig(target, modes[m]);
+            taps(r, both, k_fps[f]);
+            CHECK(r->boosts == 1 && r->s.vel[2] > 12.0f && r->s.vel[2] < 13.01f && !r->s.on_ground, "target %d, mode %d, %d hooks, %.0f fps: boosts (%d, %.1f m/s up)", target, m, 1 + both, k_fps[f], r->boosts, r->s.vel[2]);
+            CHECK(r->s.vel[1] - up > 5.0f && r->s.vel[1] - up < 6.1f, "target %d, mode %d, %d hooks, %.0f fps: and forward (%.1f m/s more)", target, m, 1 + both, k_fps[f], r->s.vel[1] - up);
+            CHECK(!r->ds.towed_by && !r->ds.vehicle[0] && !r->ds.vehicle[1] && r->tows <= car, "target %d, mode %d: off it (%d tows)", target, m, r->tows);
+            r->in.wish_forward = 0.0f; /* No steering in the air */
+            on = r->s.vel[1];
+            run(r, 0.7f, k_fps[f]);
+            CHECK(r->boosts == 1 && r->edges + r->jumps + r->tow_outs + r->kicks == 0 && fabsf(r->s.vel[1] - on) < 2.0f && r->s.hook[0].phase == MG_HOOK_READY && r->s.hook[1].phase == MG_HOOK_READY, "target %d, mode %d: one launch and no other (%d boosts, %d edges, %d jumps, %d tow outs, %.1f -> %.1f m/s)", target, m, r->boosts, r->edges, r->jumps, r->tow_outs, on, r->s.vel[1]);
+        }
+        { /* The wait is the same one. With automatic hooks there is no boost */
+            rig_t* r = tap_rig(target, modes[m]);
+            r->ds.tap_wait = 1.4f;
+            taps(r, 0, 60);
+            CHECK(r->boosts == 0 && !r->ds.towed_by && r->s.vel[2] < 8.0f, "target %d, mode %d: not during the wait", target, m);
+            r = tap_rig(target, modes[m]);
+            r->in.auto_hooks = 1;
+            taps(r, 0, 60);
+            CHECK(r->boosts == 0, "target %d, mode %d: not with automatic hooks", target, m);
+            r = tap_rig(target, modes[m]);
+            r->d.tap_on = 0;
+            taps(r, 0, 60);
+            CHECK(r->boosts == 0, "target %d, mode %d: not when turned off", target, m);
+        }
+        { /* Held, or holding by itself after one tap: as ever, and so is letting go */
+            rig_t* r = tap_rig(target, modes[m]);
+            r->in.hook_held[0] = 1;
+            run(r, 0.06f, 60);
+            r->in.hook_held[0] = modes[m] == MG_HOOKS_HOLD;
+            run(r, 1.0f, 60);
+            CHECK(r->s.hook[0].phase == MG_HOOK_ATTACHED && r->tows == car && r->boosts == 0, "target %d, mode %d: a hook that stays holds or tows (%d tows)", target, m, r->tows);
+            r->in.hook_held[0] = !r->in.hook_held[0];
+            run(r, 0.05f, 60);
+            r->in.hook_held[0] = 0;
+            run(r, 0.3f, 60);
+            CHECK(r->s.hook[0].phase == MG_HOOK_READY && r->boosts + r->edges + r->jumps + r->tow_outs == 0, "target %d, mode %d: letting go later only lets go (%d boosts)", target, m, r->boosts);
+        }
+        if (target == TAP_CAR) { /* Hooked, and off again by jump at once, with the button up in the same moment */
+            rig_t* r = tap_rig(target, modes[m]);
+            r->in.hook_held[0] = 1;
+            for (f = 0; f < 60 && !r->tows; ++f) tick(r, 1.0f / 60.0f);
+            r->in.hook_held[0] = 0;
+            r->in.jump_pressed = r->jump_held = 1;
+            tick(r, 1.0f / 60.0f);
+            r->jump_held = 0;
+            run(r, 0.5f, 60);
+            CHECK(r->tows == 1 && r->tow_outs == 1 && r->boosts == 0, "mode %d: a jump out of the tow is that and no boost (%d, %d)", m, r->tow_outs, r->boosts);
+        }
+    }
+    { /* Let go while the hook is on its way: it flies on, catches the car, and never tows */
+        rig_t* r = tap_rig(TAP_CAR, MG_HOOKS_HOLD);
+        r->p.hook_speed = 100.0f;
+        taps(r, 0, 60);
+        CHECK(r->boosts == 1 && r->caught == 1 && r->tows == 0 && !r->ds.towed_by, "a tap ahead of its hook boosts without a tow (%d, %d tows)", r->boosts, r->tows);
+    }
+    { /* Towed, and a tap of the other hook on a second car */
+        rig_t* r = towed();
+        r->traffic.count = 2;
+        r->car[1] = r->car[0];
+        r->car[1].id = 8;
+        r->car[1].pos[0] = 8.0f;
+        r->car[1].pos[1] += 10.0f;
+        r->in.cam_yaw_rad = -atan2f(8.0f, behind(r) + 10.0f);
+        r->in.cam_pitch_rad = 0.0f;
+        r->in.hook_held[1] = 1;
+        run(r, 0.05f, 60);
+        r->in.hook_held[1] = 0;
+        run(r, 0.4f, 60);
+        CHECK(r->boosts == 1 && !r->ds.towed_by && r->tows == 1 && r->tow_outs + r->jumps + r->edges == 0, "a tap on another car leaves the tow with one boost (%d, %d tows, %d tow outs)", r->boosts, r->tows, r->tow_outs);
+    }
+}
+
 static void test_kick(void) {
     static const float speeds[5] = {0.0f, 5.0f, 15.0f, 30.0f, 50.0f};
     int f, v, a, k;
@@ -1443,6 +1554,7 @@ int main(void) {
     test_carried();
     test_traffic();
     test_seek();
+    test_tap_moving();
     test_kick();
     test_no_kick();
     test_kick_hooked();

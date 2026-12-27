@@ -509,7 +509,9 @@ void GearMode::step(PhysicsWorld& phys, const GearFrameInput& fin, float dt, flo
     if (events & MG_EVENT_WALL_KICK) say("Wall kick");
     if (events & MG_EVENT_GAS_EMPTY) say("Out of gas");
     if (rush_events & GM_EVENT_EDGE) say("Over the edge");
-    if (rush_events & GM_EVENT_TOW) say("Towed: jump to leave with the speed");
+    static constexpr const char* kTowed = "Towed: jump to leave with the speed";
+    if (rush_events & GM_EVENT_TOW) say(kTowed);
+    if ((rush_events & GM_EVENT_TAP_BOOST) && note == kTowed) note_timer = 0.0f; // It was a tap: off the vehicle again
 
     step_marks(dt);
     timed_age += dt;

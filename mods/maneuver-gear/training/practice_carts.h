@@ -15,7 +15,7 @@
 extern "C" {
 #endif
 
-enum { TC_COUNT = 6 }; /* No more than PD_COUNT: they use its round */
+enum { TC_COUNT = 6 }; /* No more than PD_MAX: they use its round */
 
 static const gc_spec_t tc_specs[TC_COUNT] = {
     /* west   south    east   north  corner start back  speed height size  plate tough  notice sign  turn  guard rest */
