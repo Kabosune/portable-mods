@@ -33,17 +33,19 @@ Run the [sandbox](../../sandbox/README.md) and press `M`, or start it with `--mo
 | **Tow** | Hook a vehicle in the crosshair; `Space` to leave | The same; `A` | The same; Jump |
 | Reel in | `Space` | `RB` or `A` | By itself |
 | Jump | `Space` | `A` | Jump |
-| Gas | `Shift` | `LB` or `X` | Gas |
-| Let cable out, dive, slide | `Ctrl` or `C` | `B` | — |
+| Gas | `Shift` | `B` or `LB` | Gas |
+| Let cable out, dive, slide | `Ctrl` or `C` | Hold `R3` | — |
 | Automatic hooks on / off | `G` | D-pad Right | Auto |
 | Steer | `WASD` | Left stick | Left stick |
 | Look | Mouse | Right stick | Drag anywhere, also from the buttons |
 | First person | `V` | — | View |
-| Slash, with the training dummies | `X` or a mouse side button | D-pad Left or `L3` | Slash |
+| Slash, with the training dummies | `X` or a mouse side button | `X` | Slash |
 | Restart | `R` | — | Restart |
 | Enter / leave | `M` | `L3` + D-pad Down / D-pad Up | Menu, Play Maneuver Gear / Exit |
 
 With the sandbox's **ESDF** keyboard layout the clashing keys move one to the right: `W` left hook, `R` right hook, `G` both, `B` automatic hooks, `T` restart, `Z` or `C` to let cable out.
+
+Controller buttons have their Xbox names. On a PlayStation controller `X` is Square, `B` Circle, `A` Cross and `Y` Triangle. Classic keeps its own [layout](../maneuver-gear-classic/README.md).
 
 ## Tap boost
 

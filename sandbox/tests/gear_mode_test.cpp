@@ -133,6 +133,95 @@ void test_tap(SandboxApp& app) {
     app.toggle_gear_mode();
 }
 
+// A real controller, so that the way from its buttons is tested as well
+void pad(SandboxApp& app, uint32_t buttons, int n = 1) {
+    app.input.push_webhid_gamepad(0, 0, 0, 0, 0, 0, buttons);
+    for (int i = 0; i < n; ++i) app.step_frame(1.0f / 60.0f, true);
+}
+
+void test_pad(SandboxApp& app) {
+    app.touch_controls_enabled = false;
+    app.ui_open = false;
+    app.input.set_webhid_connected(true, 0);
+    GearMode& gear = app.gear;
+    const auto up = [&] { pad(app, 0, 3); place(app, kGearSpawn + Vec3{0.0f, 40.0f, 60.0f}, 10.0f, 0.0f); pad(app, 0, 3); };
+
+    // In with L3 + D-pad Down, with all the others down as well
+    pad(app, 0, 3);
+    const uint32_t held = kWebHidBtnLeftStick | kWebHidBtnEast | kWebHidBtnWest;
+    pad(app, held, 2);
+    pad(app, held | kWebHidBtnDpadDown, 1);
+    CHECK(gear.active && !gear.classic, "L3 + D-pad Down starts it");
+    const float tank = gear.state.gas;
+    pad(app, held, 30);
+    CHECK(gear.state.gas >= tank && !gear.state.gas_on, "B held since before is no gas");
+    app.train_gear(true);
+    pad(app, held, 10);
+    CHECK(gear.dummies.run.slashes == 0, "and X no slash");
+
+    // Slash
+    const struct { const char* name; uint32_t button; int slashes; } slash[] = {{"X", kWebHidBtnWest, 1}, {"L3", kWebHidBtnLeftStick, 0}, {"D-pad Left", kWebHidBtnDpadLeft, 0}, {"B", kWebHidBtnEast, 0}};
+    for (const auto& b : slash) {
+        up();
+        const int before = gear.dummies.run.slashes;
+        const float gas = gear.state.gas;
+        pad(app, b.button, 40);
+        CHECK(gear.dummies.run.slashes - before == b.slashes, "%s: %d slashes", b.name, gear.dummies.run.slashes - before);
+        if (b.slashes) CHECK(gear.state.gas >= gas, "and burns no gas");
+    }
+    app.open_gear(false);
+    up();
+    pad(app, kWebHidBtnWest, 20);
+    CHECK(gear.state.gas == gear.params.gas_tank && gear.anim.slash <= 0.0f, "without targets X does nothing");
+
+    // Gas, and letting cable out
+    for (const uint32_t b : {kWebHidBtnEast, kWebHidBtnLeftShoulder}) {
+        up();
+        pad(app, b, 30);
+        CHECK(gear.state.gas < gear.params.gas_tank - 0.3f, "%s is gas", b == kWebHidBtnEast ? "B" : "LB");
+    }
+    float fall[3];
+    for (int i = 0; i < 3; ++i) { // Diving falls faster
+        up();
+        pad(app, i == 0 ? 0u : i == 1 ? kWebHidBtnRightStick : kWebHidBtnLeftStick, 40);
+        fall[i] = gear.state.vel[2];
+    }
+    CHECK(fall[1] < fall[0] - 3.0f && fall[2] == fall[0], "R3 dives, L3 does not (%.1f, %.1f, %.1f m/s)", fall[0], fall[1], fall[2]);
+
+    // Behind a menu that has the controller B means back. It is no gas afterwards either, until it is pressed again
+    up();
+    app.ui_open = app.controller_ui_focus = true;
+    pad(app, 0, 2);
+    pad(app, kWebHidBtnEast, 5);
+    app.ui_open = app.controller_ui_focus = false;
+    pad(app, kWebHidBtnEast, 20);
+    CHECK(gear.state.gas == gear.params.gas_tank, "B in a menu is no gas after it");
+    pad(app, 0, 2);
+    pad(app, kWebHidBtnEast, 20);
+    CHECK(gear.state.gas < gear.params.gas_tank - 0.2f, "pressed again it is");
+
+    // Out with B down: no crouch on the other side
+    pad(app, kWebHidBtnEast | kWebHidBtnDpadUp, 1);
+    pad(app, kWebHidBtnEast, 20);
+    CHECK(!gear.active && !app.player_char.crouching, "left with B down: standing");
+    pad(app, 0, 5);
+    pad(app, kWebHidBtnEast, 20);
+    CHECK(app.player_char.crouching, "pressed again B crouches there");
+    pad(app, 0, 20);
+
+    // Classic keeps its own
+    app.toggle_gear_mode(true);
+    up();
+    pad(app, kWebHidBtnWest, 30);
+    CHECK(gear.classic && gear.state.gas < gear.params.gas_tank - 0.3f, "Classic: X is gas");
+    up();
+    pad(app, kWebHidBtnEast, 40);
+    CHECK(gear.state.gas == gear.params.gas_tank && gear.state.vel[2] < fall[0] - 3.0f, "Classic: B dives");
+    app.toggle_gear_mode();
+    pad(app, 0, 5);
+    app.input.set_webhid_connected(false, 0);
+}
+
 void test_touch(SandboxApp& app) {
     app.touch_controls_enabled = true;
     app.touch.set_viewport(844, 390);
@@ -1526,6 +1615,7 @@ int main(int argc, char** argv) { // One part of it: carts, chase, walkers or mo
         return g_fail ? 1 : 0;
     }
     test_tap(app);
+    test_pad(app);
     test_touch(app);
     test_rush(app);
     test_edge(app);
