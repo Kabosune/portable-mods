@@ -121,6 +121,20 @@ void test_tap(SandboxApp& app) {
         if (tap) CHECK(app.gear.caught >= 1 && seen.boosts == 1 && seen.up > 12.0f && seen.up < 13.5f, "%s: a tap boosts once (%.1f m/s up)", input.name, seen.up);
         else CHECK(app.gear.caught >= 1 && seen.boosts == 0, "%s: a hold does not", input.name);
     }
+    const float push = app.gear.moves.tap_push;
+    for (const Input& input : inputs) for (const bool back : {false, true}) { // The push ahead, against the same tap without it
+        float speed[2];
+        for (const int on : {0, 1}) {
+            app.gear.moves.tap_push = on ? push : 0.0f;
+            place(app, kGearSpawn + Vec3{0.0f, 40.0f, 5.0f}, back ? -20.0f : 20.0f, -5.0f);
+            frames(app, {}, 8);
+            Seen seen;
+            frames(app, input.in, 5);
+            for (int i = 0; i < 20 && !seen.boosts; ++i) frames(app, {}, 1, &seen);
+            speed[on] = seen.boosts ? flat(app) : -1.0f;
+        }
+        CHECK(speed[0] > 0.0f && std::fabs(speed[1] - speed[0] - (back ? 0.0f : push)) < 0.5f, "%s, %s: %.1f m/s, %.1f without the push", input.name, back ? "looking back" : "ahead", speed[1], speed[0]);
+    }
     app.toggle_gear_mode();
 
     app.toggle_gear_mode(true);
