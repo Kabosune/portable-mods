@@ -197,6 +197,7 @@ void GearMode::enter(PhysicsWorld& phys) {
     top_speed_seen = 0.0f;
     caught = timed = best_chain = 0;
     slash_was_ = both_was_ = hook_was_[0] = hook_was_[1] = true; // Whatever was held before is not a press here
+    pad_wait[0] = pad_wait[1] = true;
     respawn(phys);
 }
 

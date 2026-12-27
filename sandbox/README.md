@@ -187,7 +187,7 @@ Check it with `ctest -R rope_mode_test` in the build directory.
 
 Fly on two hooks with [`mods/maneuver-gear`](../mods/maneuver-gear/README.md). Press `M`, or hold `L3` and press D-pad Down. You start on a roof above a practice town of its own; leaving puts you back where you were.
 
-`LMB` or `Q` is the left hook, `RMB` or `E` the right one (`LT`, `RT`), and `F` or the middle mouse button (`Y`) fires both. `Space` (`RB`) reels in, and jumps when no hook is out. `Shift` (`LB`) is gas, `Ctrl` or `C` (`B`) lets cable out, dives and slides, `V` switches first person, `R` restarts.
+`LMB` or `Q` is the left hook, `RMB` or `E` the right one (`LT`, `RT`), and `F` or the middle mouse button (`Y`) fires both. `Space` (`RB`) reels in, and jumps when no hook is out. `Shift` (`B` or `LB`) is gas, `Ctrl` or `C` (`R3`) lets cable out, dives and slides, `V` switches first person, `R` restarts.
 
 **Tap** a hook button instead of holding it and the hook throws you up; on touch, double tap. **Jump at each landing**, or hold jump, to keep your speed along the floor; without jumps you skid down to a run. **Let go in front of a wall** to fly over its top. **Jump close to a wall** to kick off it, when two yellow arrows show or Jump says Kick; with a hook out, tap it. **Hook a car or van** in the town to be towed behind it, and jump to leave with the speed. The camera falls back, leans and widens with speed; **Cinematic camera** in the tab turns that off.
 
@@ -203,7 +203,7 @@ The bands and coloured rings on a cable are fixed to it. They run into the gear 
 
 **Obstacle course:** press **Go to the obstacle course** in the **Maneuver Gear** tab, start with `--mode gear-course`, or open the page with `?mode=gear-course`. It is made for the **Nimble** preset, which you choose in the same tab. Falling into the lava puts you back on the last platform, `R` restarts, and your best times are saved.
 
-**Training dummies:** press **Start the training dummies** in the **Maneuver Gear** tab, start with `--mode gear-dummies`, or open the page with `?mode=gear-dummies`. Fly past the glowing plate on the back of each of the seven machines and slash with `X`, a mouse side button (not in the browser), D-pad Left, `L3` or the **Slash** button on a touch screen. The faster you are, the harder you hit. The clock stops when all are down, and the best time is kept for each preset.
+**Training dummies:** press **Start the training dummies** in the **Maneuver Gear** tab, start with `--mode gear-dummies`, or open the page with `?mode=gear-dummies`. Fly past the glowing plate on the back of each of the seven machines and slash with `X`, a mouse side button (not in the browser), `X` / Square on a controller or the **Slash** button on a touch screen. Classic uses D-pad Left or `L3` instead. The faster you are, the harder you hit. The clock stops when all are down, and the best time is kept for each preset.
 
 **Moving carts:** press **Start the moving carts** in the same tab, start with `--mode gear-carts`, or open the page with `?mode=gear-carts`. Six training drums roll through the streets. One that sees you flares yellow, then turns its shield to you; when its light is green it rests, so fly behind it and slash. They never attack, hooks hold on them, and the best times are their own.
 

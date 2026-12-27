@@ -29,6 +29,7 @@ typedef struct gm_params {
     float tap_time;      /* s from firing a hook to letting go that still count as a tap */
     float tap_lift;      /* m/s: a tap raises the upward speed to at least this */
     float tap_wait;      /* s from one boost to the next. Longer by itself where the boost would still be climbing */
+    float tap_push;      /* m/s a tap adds toward where you look, if you move that way. Up to the gear's top speed. 0 = only up */
 
     /* Rush */
     int   rush_on;

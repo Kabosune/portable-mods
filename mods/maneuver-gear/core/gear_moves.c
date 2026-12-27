@@ -21,6 +21,8 @@
 #define GM_NEVER     9.0f
 #define GM_DOUBLE    1.5f   /* Times tap_time: a hook that stays out by itself takes two taps, fire and let go */
 #define GM_NO_CLIMB  2.1f   /* tap_wait is at least this times lift / gravity. At 2 the boosts end at the same height */
+#define GM_PUSH_SLOW 0.5f   /* m/s: below this the stick says which way you are going, */
+#define GM_PUSH_MOVE 1.5f   /* and from here on only the movement does */
 
 #define GM_EDGE_FAR    14.0f /* m: a wall this close ahead is one to go over */
 #define GM_EDGE_NEAR   6.0f  /* The same for one that only the stick points at */
@@ -79,10 +81,11 @@ static float gm_remap(float x, float a, float b, float c, float d) { return c + 
 #define GM_T(field, label, group, help) {#field, label, "", help, 1, group, offsetof(gm_params_t, field), 0.0f, 1.0f}
 
 static const gm_setting_t k_settings[] = {
-    GM_T(tap_on, "Tap boost", GM_GROUP_TAP, "Tap a hook and let go at once: it catches and throws you upward."),
+    GM_T(tap_on, "Tap boost", GM_GROUP_TAP, "Tap a hook and let go at once: it catches and throws you upward, and forward too if you move toward where you look."),
     GM_F(tap_time, "Tap length", "s", GM_GROUP_TAP, 0.1f, 0.6f, "Letting go within this time counts as a tap. Longer is a normal swing."),
     GM_F(tap_lift, "Tap lift", "m/s", GM_GROUP_TAP, 4.0f, 30.0f, "Upward speed of a boost."),
     GM_F(tap_wait, "Tap wait", "s", GM_GROUP_TAP, 0.5f, 5.0f, "Time from one boost to the next, so that taps alone give no endless height. Normal hooking never waits."),
+    GM_F(tap_push, "Tap push", "m/s", GM_GROUP_TAP, 0.0f, 20.0f, "Speed a boost adds toward where you look, if you are moving that way. Less at an angle, none sideways or looking back. It never takes you past the top speed. 0: only upward."),
     GM_T(rush_on, "Rush", GM_GROUP_RUSH, "A fast landing keeps your speed, and jumping again carries it on. Stop jumping and you skid down to a run."),
     GM_F(rush_grace, "Landing grace", "s", GM_GROUP_RUSH, 0.0f, 0.5f, "How long a fast landing keeps all of its speed. Jump within it and nothing is lost."),
     GM_F(rush_buffer, "Early jump", "s", GM_GROUP_RUSH, 0.0f, 0.5f, "A jump pressed this long before touchdown still counts."),
@@ -124,7 +127,7 @@ void gm_setting_set(gm_params_t* params, const gm_setting_t* s, float value) {
 
 void gm_params_defaults(gm_params_t* out) {
     static const gm_params_t k = {
-        1, 0.3f, 13.0f, 1.5f,
+        1, 0.3f, 13.0f, 1.5f, 6.0f,
         1, 0.15f, 0.20f, 7.0f, 2.0f, 1,
         1, 12.0f, 18.0f, 1,
         1, 7.5f,
@@ -193,6 +196,30 @@ static int gm_tapped(const gm_params_t* p, const mg_params_t* gp, const gm_state
     return p->tap_on && !s->vehicle[i] && (s->tapped[i] || s->hook_age[i] <= p->tap_time * (gp->hook_mode == MG_HOOKS_HOLD ? 1.0f : GM_DOUBLE));
 }
 
+/* 1 = straight toward it, 0 = across or away, without a step or a kink */
+static float gm_toward(float along) {
+    along = gm_clamp(along, 0.0f, 1.0f);
+    return along * along * (3.0f - 2.0f * along);
+}
+
+/* The part of a boost along the floor. How far you look up or down does not matter. It only ever adds speed */
+static void gm_tap_push(const gm_params_t* p, const mg_params_t* gp, const mg_input_t* in, mg_state_t* g) {
+    const float yaw = isfinite(in->cam_yaw_rad) ? in->cam_yaw_rad : 0.0f;
+    const float look[2] = {-sinf(yaw), cosf(yaw)};
+    const float speed = gm_flat(g->vel), ahead = g->vel[0] * look[0] + g->vel[1] * look[1];
+    const float stick = hypotf(in->wish_forward, in->wish_right);
+    const float moves = gm_clamp((speed - GM_PUSH_SLOW) / (GM_PUSH_MOVE - GM_PUSH_SLOW), 0.0f, 1.0f);
+    const float room = gp->top_speed * gp->top_speed - speed * speed;
+    float push = 0.0f;
+    if (moves > 0.0f) push = moves * gm_toward(ahead / speed);
+    if (moves < 1.0f && isfinite(stick)) push += (1.0f - moves) * gm_toward(in->wish_forward / fmaxf(stick, 1.0f));
+    push *= p->tap_push;
+    if (!(push > 0.0f) || room <= 0.0f) return;
+    push = fminf(push, sqrtf(ahead * ahead + room) - ahead); /* So much makes it the top speed */
+    g->vel[0] += push * look[0];
+    g->vel[1] += push * look[1];
+}
+
 static void gm_tap_boost(const gm_params_t* p, const mg_params_t* gp, const mg_input_t* in, mg_state_t* g, gm_state_t* s, float h_sec) {
     int i;
     s->tap_wait = fmaxf(0.0f, s->tap_wait - h_sec);
@@ -202,6 +229,7 @@ static void gm_tap_boost(const gm_params_t* p, const mg_params_t* gp, const mg_i
         /* Two hooks tapped together are one boost: after the first there is a wait. One that would add nothing costs nothing */
         if (let_go && !in->auto_hooks && s->tap_wait <= 0.0f && gm_tapped(p, gp, s, i) && g->vel[2] < p->tap_lift) {
             gm_lift_off(g, p->tap_lift);
+            gm_tap_push(p, gp, in, g);
             s->tap_wait = gm_tap_pause(p, gp);
             s->events |= GM_EVENT_TAP_BOOST;
         }

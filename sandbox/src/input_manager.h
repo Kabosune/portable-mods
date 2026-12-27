@@ -19,6 +19,7 @@ struct InputFrame {
     bool jump_pressed   = false;
     bool crouch_held    = false;
     bool crouch_pressed = false;
+    bool key_crouch_held = false; // crouch_held on the keyboard: Maneuver Gear has its own controller buttons
     bool dash_pressed   = false;
     bool fire_held      = false;
     bool fire_pressed   = false;

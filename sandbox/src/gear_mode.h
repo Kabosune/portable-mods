@@ -65,6 +65,7 @@ public:
     float          cable_control = 1.0f; // the same while hooked
     float          fall_brake   = 0.0f;  // how much of the fall a catching hook takes away; not part of a preset
     float          cable_bounce = 0.0f;  // how far a loaded cable stretches and springs back; not part of a preset
+    bool           pad_wait[2]  = {};    // B, X do nothing until let go: held since before the mode began, or since a menu had the controller
     bool           trigger[2]   = {};    // LT, RT count as pressed: pressed a little deeper than let go, or a resting finger fires again
     bool           autopilot    = false; // --gear-bot: flies by itself for captures and tests
 
