@@ -466,6 +466,39 @@ void test_tow(SandboxApp& app) {
     }
     app.touch_controls_enabled = false;
 
+    // A tap on it, twice where a tap holds on: up and forward off it, and no tow
+    const int mode = app.gear.params.hook_mode;
+    for (const int hooks : {static_cast<int>(MG_HOOKS_HOLD), static_cast<int>(MG_HOOKS_TOGGLE), static_cast<int>(MG_HOOKS_EITHER)}) for (const Way way : {Mouse, Pad, Both, Touch}) for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        app.touch_controls_enabled = way == Touch;
+        if (way == Touch) app.touch.set_viewport(844, 390);
+        app.toggle_gear_mode();
+        app.gear.params.hook_mode = hooks;
+        frames(app, {}, 12);
+        const int id = behind(18.0f);
+        InputFrame none{}, in{};
+        if (way == Mouse) in.ads_held = true;
+        if (way == Pad) in.right_trigger = 1.0f;
+        if (way == Both) in.gp_north = true;
+        Seen seen;
+        float x = 0, y = 0;
+        const int tap = std::max(2, static_cast<int>(0.06f * fps));
+        frames(app, none, 2, &seen, 1.0f / fps);
+        const bool aimed = app.gear.rush.aim_vehicle == id;
+        for (int n = 0; n < (way == Touch || hooks != MG_HOOKS_HOLD ? 2 : 1) && !seen.boosts; ++n) {
+            app.touch.slot_screen_center(TouchControlSlot::HookRight, x, y);
+            if (way == Touch) app.touch.on_finger_down(1, x, y);
+            frames(app, in, tap, &seen, 1.0f / fps);
+            if (way == Touch) app.touch.on_finger_up(1);
+            frames(app, none, tap, &seen, 1.0f / fps);
+        }
+        frames(app, none, static_cast<int>(0.5f * fps), &seen, 1.0f / fps);
+        CHECK(id && aimed && seen.boosts == 1 && seen.up > 12.0f && seen.up < 13.5f && !app.gear.rush.towed_by && seen.tow_outs + seen.jumps + seen.edges == 0 && app.gear.feet.z > 3.0f,
+              "%s, hook buttons %d, %.0f fps: a tap boosts off the vehicle (%d, %.1f m/s up, %d other launches)", names[way], hooks, fps, seen.boosts, seen.up, seen.tow_outs + seen.jumps + seen.edges);
+        app.gear.params.hook_mode = mode;
+        app.toggle_gear_mode();
+    }
+    app.touch_controls_enabled = false;
+
     app.toggle_gear_mode();
     behind(18.0f);
     InputFrame in{};
@@ -1528,6 +1561,38 @@ void test_walkers(SandboxApp& app) {
         app.input.bindings.apply_keyboard_layout(layout);
         app.touch_controls_enabled = false;
         frames(app, {}, 2);
+    }
+    gear.moves.seek_on = 1;
+
+    // A tap on one boosts as on a building, with and without machine aim
+    for (const int hooks : {static_cast<int>(MG_HOOKS_HOLD), static_cast<int>(MG_HOOKS_TOGGLE), static_cast<int>(MG_HOOKS_EITHER)}) for (const int aim : {0, 1}) for (const bool leg : {false, true}) {
+        const int mode = gear.params.hook_mode;
+        gear.moves.seek_on = aim;
+        app.train_gear(true, false, false, true);
+        gear.params.hook_mode = hooks;
+        frames(app, {}, 12);
+        start_clock(app);
+        const float* to = leg ? dum.walker[0].knee[1] : dum.walker[0].body;
+        const Vec3 goal = kGearTown + Vec3{to[0], to[1], to[2]};
+        gear.feet = goal + (leg ? Vec3{-8.0f, -16.0f, -3.0f} : Vec3{0.0f, -26.0f, -3.0f});
+        app.physics.teleport_player(gear.feet);
+        gear.on_floor = false;
+        for (float& v : gear.state.vel) v = 0.0f;
+        const Vec3 look = goal - gear.feet - Vec3{0.0f, 0.0f, MG_BODY_HEIGHT};
+        app.cam_yaw_rad = std::atan2(-look.x, look.y);
+        app.cam_pitch_rad = std::atan2(look.z, std::hypot(look.x, look.y));
+        InputFrame in{};
+        in.fire_held = true;
+        Seen seen;
+        int id = 0;
+        for (int n = 0; n < (hooks == MG_HOOKS_HOLD ? 1 : 2) && !seen.boosts; ++n) {
+            frames(app, in, 4, &seen);
+            id = std::max(id, gear.rush.vehicle[0]);
+            frames(app, {}, 4, &seen);
+        }
+        frames(app, {}, 20, &seen);
+        CHECK(id && seen.boosts == 1 && seen.up > 12.0f && seen.up < 13.5f && seen.tows + seen.edges + seen.jumps == 0, "hook buttons %d, machine aim %d: a tap on its %s boosts (%d, %.1f m/s up)", hooks, aim, leg ? "leg" : "body", seen.boosts, seen.up);
+        gear.params.hook_mode = mode;
     }
     gear.moves.seek_on = 1;
 

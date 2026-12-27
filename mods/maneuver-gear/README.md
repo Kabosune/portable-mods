@@ -61,6 +61,7 @@ Let go of a hook within 0.3 s of firing it. The hook still flies on and catches,
 - Two hooks tapped together give one boost.
 - The next one is ready after 1.5 s; a strip on the screen shows it. **Only the boost waits.** Hooks always fire at once.
 - It raises you to that speed and never adds to a faster climb, so it cannot be stacked into flying.
+- **It works on everything a hook holds on to,** also on carts and walkers, and on cars: tap one to jump up and forward off it, hold the hook to be towed.
 - Where a tap already means "stay hooked" (touch, and the hook buttons set to Press or Tap or hold), a quick double tap boosts instead.
 - Automatic hooks do not boost.
 

@@ -208,6 +208,7 @@ A tap used to throw you only upward, which broke the flow of a fast flight. Now 
 - **Only with the flight.** The push follows the angle between movement and look on the level: whole straight ahead, 0.79 of it at 45 degrees, nothing from 90 on. The curve is flat at both ends, so there is no angle at which it switches on. Looking back is for a hop that keeps your speed; a brake there would punish looking round.
 - **The stick stands in for the movement** below 0.5 m/s, where velocity has no useful direction, and hands over to it by 1.5 m/s.
 - **The upward part does not know about it.** It is the same at any look, and a boost that has nothing to lift still does not fire, so the push is no way round the wait.
+- **Moving targets count too.** A tap is a request to go up, whatever the hook is in. A car tows only a hook that stays: one already let go when it catches is on its way off, so the tow never starts and there is a single launch. Holding is not delayed to find out which it will be, as that would make every tow start late.
 - **The limit is the top speed,** measured over the whole level speed and not only along the look, so turning the view gains nothing. The push is cut to what is missing. It is never negative.
 
 ## Speed that is earned
