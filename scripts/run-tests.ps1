@@ -277,6 +277,14 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\aim-analytics\core')
     },
     @{
+        Name    = 'test_wall_ride'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\wall-ride\core\wall_ride.c'),
+            (Join-Path $RepoRoot 'mods\wall-ride\core\test_wall_ride.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\wall-ride\core')
+    },
+    @{
         Name    = 'test_pogo_action'
         Sources = @(
             (Join-Path $RepoRoot 'mods\pogo-action\core\pogo_action.c'),

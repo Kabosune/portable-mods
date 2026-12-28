@@ -25,6 +25,7 @@
 #include "gear_mode.h"
 #include "rope_mode.h"
 #include "web_mode.h"
+#include "wall_ride_mode.h"
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
 #include "movement_audio.h"
@@ -77,7 +78,7 @@ struct SandboxApp {
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        active_ui_tab            = 0;     // Currently selected Tuning Panel tab
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Parkour, 10=Maneuver Gear, 11=Web Swing
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Parkour, 10=Maneuver Gear, 11=Web Swing, 12=Wall Ride
     bool       touch_ui_active() const { return mobile_ui_mode || touch_controls_enabled || imgui_touch_detected; }
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
@@ -246,6 +247,10 @@ struct SandboxApp {
     bool  parkour_wait_release   = false;          // ignore jump until it is let go
     bool  parkour_menu_was_open  = false;
     bool  parkour_pad_back = false, parkour_pad_retry = false, parkour_pad_new = false;
+
+    // Wall Ride: first-person wall riding on its own practice walls (mods/wall-ride)
+    WallRideMode wallride;
+    bool         wallride_hop_held = false;
 
     // Rope Swing: third-person line swinging mode (mods/rope-swing)
     RopeMode rope;
@@ -447,6 +452,8 @@ struct SandboxApp {
     void force_parkour_movement();
     void place_player(Vec3 feet, float yaw, float pitch);
     void toggle_rope_mode();
+    void toggle_wall_ride_mode();
+    void wall_ride_go_to(int section);
     void toggle_gear_mode(bool classic = false); // Leaves it, or enters Maneuver Gear or the archived Classic
     void train_gear(bool start, bool classic = false, bool carts = false, bool walkers = false, bool chase = false); // The training dummies, the moving carts, the tall walkers or the chase by car in the town, or free flight again
     void open_gear(bool course, bool classic = false); // Into the mode, in the town or at the start of its obstacle course

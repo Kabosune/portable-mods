@@ -165,7 +165,7 @@ void SandboxApp::shutdown() {
 
 void SandboxApp::sync_player_body() {
     // Parkour courses are built around the 1.80 m body; the others have a character of their own
-    const bool own_character = pogo.active || swinging() || gear.active || parkour.active;
+    const bool own_character = pogo.active || swinging() || gear.active || wallride.active || parkour.active;
     physics.set_player_body(own_character ? PlayerBody{} : PlayerBody::of_height(player_height_m));
     const PlayerBody& body = physics.player_body();
     duel.player_scale = std::max(body.height, PlayerBody::kMinSolid) / PlayerBody{}.height;
@@ -272,6 +272,7 @@ void SandboxApp::enter_apex_zone(const TeleportPoint& tp) {
     leave_parkour();
     if (web.active) toggle_web_mode();
     if (rope.active) toggle_rope_mode();
+    if (wallride.active) toggle_wall_ride_mode();
     if (gear.active) toggle_gear_mode();
     if (pogo.active) toggle_pogo_mode();
     if (fpv_mode) toggle_fpv_mode();
@@ -334,6 +335,7 @@ bool SandboxApp::is_in_apex_context() const {
 void SandboxApp::perform_apex_quick_reset() {
     if (web.active) toggle_web_mode();
     else if (rope.active) toggle_rope_mode();
+    if (wallride.active) toggle_wall_ride_mode();
     if (gear.active) toggle_gear_mode();
     Vec3 pos{};
     float yaw = 0.0f;
@@ -365,6 +367,7 @@ void SandboxApp::teleport(TeleportId id) {
     web.active = false;
     rope.active   = false; // Every teleport leaves the rope district
     gear.active   = false; // and the gear town
+    wallride.active = false; // and the practice walls
     sync_player_body();
     last_teleport = id;
     const TeleportPoint tp = GymMap::get_teleport(id);
@@ -390,7 +393,19 @@ void SandboxApp::teleport(TeleportId id) {
     last_on_ground = player_char.on_ground;
 }
 
+void SandboxApp::wall_ride_go_to(int section) {
+    if (!wallride.active) toggle_wall_ride_mode();
+    wallride.go_to(physics, section);
+    player_char   = physics.query_character_state();
+    cam_yaw_rad   = wall_ride_station(wallride.station).yaw_rad;
+    cam_pitch_rad = 0.0f;
+}
+
 void SandboxApp::reset_player() {
+    if (wallride.active) {
+        wall_ride_go_to(wallride.station);
+        return;
+    }
     if (parkour.active) {
         parkour_restart(false);
         return;
@@ -822,6 +837,7 @@ void SandboxApp::set_drone_spawn_at_player() {
 void SandboxApp::toggle_web_mode() {
     if (!web.active) {
         leave_parkour();
+        if (wallride.active) toggle_wall_ride_mode();
         if (gear.active) toggle_gear_mode();
         if (rope.active) toggle_rope_mode();
         if (pogo.active) toggle_pogo_mode();
@@ -870,6 +886,7 @@ void SandboxApp::toggle_gear_mode(bool classic) {
         leave_parkour();
         if (web.active) toggle_web_mode();
         if (rope.active) toggle_rope_mode();
+        if (wallride.active) toggle_wall_ride_mode();
         if (pogo.active) toggle_pogo_mode();
         if (fpv_mode) toggle_fpv_mode();
         if (drill.active()) stop_drill();
@@ -917,6 +934,7 @@ void SandboxApp::toggle_rope_mode() {
     if (web.active) toggle_web_mode();
     if (!rope.active) {
         leave_parkour();
+        if (wallride.active) toggle_wall_ride_mode();
         if (gear.active) toggle_gear_mode();
         if (pogo.active) toggle_pogo_mode();
         if (fpv_mode) toggle_fpv_mode();
@@ -956,10 +974,52 @@ void SandboxApp::sync_swing_player() {
     reset_apex_subsystems();
 }
 
+void SandboxApp::toggle_wall_ride_mode() {
+    if (!wallride.active) {
+        leave_parkour();
+        if (web.active) toggle_web_mode();
+        if (rope.active) toggle_rope_mode();
+        if (gear.active) toggle_gear_mode();
+        if (pogo.active) toggle_pogo_mode();
+        if (fpv_mode) toggle_fpv_mode();
+        if (drill.active()) stop_drill();
+        if (adv_trainer.active()) stop_adv_trainer();
+        if (duel.active()) stop_duel();
+        wallride.return_feet  = player_char.feet_pos;
+        wallride.return_yaw   = cam_yaw_rad;
+        wallride.return_pitch = cam_pitch_rad;
+        wallride.enter(physics);
+        cam_yaw_rad   = wall_ride_station(wallride.station).yaw_rad;
+        cam_pitch_rad = 0.0f;
+        touch.clear_ads_toggle();
+    } else {
+        // Back to FPS exactly where the player left it
+        wallride.active = false;
+        physics.teleport_player(wallride.return_feet);
+        cam_yaw_rad   = wallride.return_yaw;
+        cam_pitch_rad = wallride.return_pitch;
+    }
+    sync_player_body();
+    player_char = physics.query_character_state();
+    qm_state_init(&qm_state, &qm_params);
+    qm_state.pos[0] = player_char.feet_pos.x;
+    qm_state.pos[1] = player_char.feet_pos.y;
+    qm_state.pos[2] = player_char.feet_pos.z;
+    smoothed_eye_h  = player_char.eye_height;
+    last_on_ground  = player_char.on_ground;
+    sim_accumulator = 0.0;
+    ads_toggled_on  = false;
+    host_ads        = {};
+    ads_amount      = 0.0f;
+    fa_reset_state(&fa_state);
+    reset_apex_subsystems();
+}
+
 void SandboxApp::toggle_pogo_mode() {
     leave_parkour();
     if (web.active) toggle_web_mode();
     else if (rope.active) toggle_rope_mode();
+    if (wallride.active) toggle_wall_ride_mode();
     if (gear.active) toggle_gear_mode();
     if (fpv_mode) toggle_fpv_mode();
     reset_apex_subsystems();
@@ -991,6 +1051,7 @@ void SandboxApp::toggle_fpv_mode() {
     leave_parkour();
     if (web.active) toggle_web_mode();
     else if (rope.active) toggle_rope_mode();
+    if (wallride.active) toggle_wall_ride_mode();
     if (gear.active) toggle_gear_mode();
     if (!fpv_mode && pogo.active) toggle_pogo_mode();
     fpv_mode = !fpv_mode;
@@ -1214,6 +1275,8 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.web_vehicle=web.vehicle; s.web_female=web.female; s.web_camera=web.camera;
     s.rope_preset     = static_cast<int>(rope.preset);
     s.rope_params     = rope.params;
+    s.wallride_config = wallride.config;
+    s.wallride_host   = wallride.host;
     s.rope_fx_camera  = rope.fx.camera_strength;
     s.rope_fx_wind    = rope.fx.wind_lines;
     s.rope_fx_volume  = rope.fx.sound.volume();
@@ -1492,6 +1555,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     web.settings = s.web;
     web.vehicle=s.web_vehicle; web.female=s.web_female; web.camera=s.web_camera;
     rope.params = s.rope_params;
+    wallride.config = s.wallride_config;
+    wallride.host   = s.wallride_host;
     rope.fx.camera_strength = s.rope_fx_camera;
     rope.fx.wind_lines      = s.rope_fx_wind;
     rope.fx.sound.set_volume(s.rope_fx_volume);
@@ -3370,6 +3435,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     touch.set_pogo_mode(pogo.active, fpv.is_ready(),pogo.tower.active && pogo.tower.hard);
     touch.set_parkour_mode(parkour.active, parkour.has_result());
     touch.set_rope_mode(swinging());
+    touch.set_wall_ride_mode(wallride.active);
     touch.set_gear_mode(gear.active, gear.state.hook[0].wants != 0, gear.state.hook[1].wants != 0, gear.auto_hooks, gear.dummies.on, gear.kick_ready());
     touch.set_fpv_mode(fpv_mode);
     touch.set_layout_edit_mode(touch_editor.active);
@@ -3423,9 +3489,11 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             if (web.active) toggle_web_mode();
             else if (rope.active) toggle_rope_mode();
             else if (gear.active) toggle_gear_mode();
+            else if (wallride.active) toggle_wall_ride_mode();
             else if (fpv_mode || (pogo.active && fpv.is_ready())) toggle_fpv_mode();
             else toggle_pogo_mode();
             touch.set_rope_mode(swinging());
+            touch.set_wall_ride_mode(wallride.active);
             touch.set_gear_mode(gear.active, false, false, gear.auto_hooks, gear.dummies.on);
             touch.set_pogo_mode(pogo.active, fpv.is_ready());
             touch.set_fpv_mode(fpv_mode);
@@ -3446,6 +3514,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             }
         }
         if (touch_out.view_pressed && web.active) web.switchCamera = true;
+        if (touch_out.view_pressed && wallride.active) wall_ride_go_to(wallride.station + 1);
         if (touch_out.view_pressed && rope.active) rope.first_person = !rope.first_person;
         if (touch_out.view_pressed && gear.active) gear.first_person = !gear.first_person;
         if (touch_out.gear_auto_pressed && gear.active) gear.toggle_auto();
@@ -3503,6 +3572,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         // L3 + Up starts Rope Swing; Up leaves it, and otherwise switches Pogo as before
         if (web.active) toggle_web_mode();
         else if (gear.active) toggle_gear_mode();
+        else if (wallride.active) toggle_wall_ride_mode();
         else if (rope.active || (!pogo.active && input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_STICK))) toggle_rope_mode();
         else toggle_pogo_mode();
         touch_out = {};
@@ -3550,7 +3620,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                              !(grapple_active() && input.bindings.pad_grapple == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
         int force = fa_force_original_aim ? 1 : 0;
         if (fa_toggle_button_step(&fa_toggle_btn, input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) ? 1 : 0,
-                                  (routing.allow_gamepad && !pogo.active && !swinging() && !parkour.active && !gear.active && !fpv_mode && l1_free) ? 1 : 0, &force)) {
+                                  (routing.allow_gamepad && !pogo.active && !swinging() && !parkour.active && !gear.active && !wallride.active && !fpv_mode && l1_free) ? 1 : 0, &force)) {
             fa_force_original_aim = force != 0;
             fa_toggle_toast_timer = kToggleToastTotalS;
         }
@@ -3667,15 +3737,24 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     {
         const bool r_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
         const bool l_now = routing.allow_gamepad && input.is_button_held(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
-        if (!modal_ui_open && !pogo.active && !rope.active && !gear.active && !parkour.active &&
+        const bool r_new = r_now && !prev_gp_dpad_right;
+        if (wallride.active && !modal_ui_open) {
+            if (r_new) wall_ride_go_to(wallride.station + 1);
+            if (l_now && !prev_gp_dpad_left) wall_ride_go_to(wallride.station - 1);
+        } else if (r_new && !modal_ui_open && !pogo.active && !swinging() && !parkour.active && !gear.active && !fpv_mode &&
+                   input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_STICK)) { // L3 + Right starts Wall Ride
+            toggle_wall_ride_mode();
+            prev_gp_dpad_right = true;
+        }
+        if (!modal_ui_open && !pogo.active && !rope.active && !gear.active && !wallride.active && !parkour.active &&
             !fpv_mode && in.gp_lb && r_now && !prev_gp_dpad_right) {
             if (web.active) web.switchEquip = true;
             else toggle_web_mode();
-        } else if (!pogo.active && !swinging() && !parkour.active && !gear.active && !fpv_mode && r_now && !prev_gp_dpad_right) {
+        } else if (!pogo.active && !swinging() && !parkour.active && !gear.active && !wallride.active && !fpv_mode && r_now && !prev_gp_dpad_right) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + 1) % kWeaponCount));
         }
         if (gear.active && !modal_ui_open && r_now && !prev_gp_dpad_right) gear.toggle_auto();
-        if (!pogo.active && !swinging() && !parkour.active && !gear.active && !fpv_mode && l_now && !prev_gp_dpad_left) {
+        if (!pogo.active && !swinging() && !parkour.active && !gear.active && !wallride.active && !fpv_mode && l_now && !prev_gp_dpad_left) {
             select_weapon(static_cast<WeaponId>((static_cast<int>(current_weapon) + kWeaponCount - 1) % kWeaponCount));
         }
         if (pogo.active && l_now && !prev_gp_dpad_left) {
@@ -3762,6 +3841,29 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         if (pogo.tower.active && previous != pogo.pogo_total) {
             constexpr float notes[] = {.25f,.281f,.315f,.375f,.42f,.5f,.562f,.63f};
             weapon_audio.trigger_headshot_confirm(notes[std::clamp(pogo.tower.streak-1,0,7)]);
+        }
+        player_char = physics.query_character_state();
+        edge_latch.clear();
+        step_range_sim(dt, in, 0.0f, 0.0f, false);
+    } else if (wallride.active && !fpv_mode) {
+        // Wall Ride: look through the normal aim path, then let mods/wall-ride move the player
+        const bool playing = routing.allow_kbm || routing.allow_gamepad;
+        InputFrame look = in;
+        look.ads_held = look.touch_ads_held = false;
+        ads_toggled_on = false;
+        step_fps_aim(look, dt, playing, touch_look_dx, touch_look_dy);
+
+        WallRideFrameInput win{};
+        win.move_x       = in.move_right;
+        win.move_y       = in.move_forward;
+        win.jump_held    = in.jump_held;
+        win.jump_pressed = in.jump_pressed;
+        win.hop_pressed  = in.fire_held && !wallride_hop_held;
+        win.drop_held    = in.crouch_held;
+        wallride_hop_held = in.fire_held;
+        // An open menu pauses the ride, unless a controller is live-testing settings
+        if (!modal_ui_open || (routing.allow_gamepad && input.has_gamepad())) {
+            wallride.step(physics, win, dt, cam_yaw_rad, movement.audio);
         }
         player_char = physics.query_character_state();
         edge_latch.clear();
@@ -3994,7 +4096,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     }
 
     // Movement loops run only while the player is really playing the normal mode or a parkour run
-    movement.frame(dt, !pogo.active && !swinging() && !gear.active && !fpv_mode && window_focused &&
+    movement.frame(dt, !pogo.active && !swinging() && !gear.active && !wallride.active && !fpv_mode && window_focused &&
                            (!parkour.active || (parkour.in_run() && !ui_open)) &&
                            (routing.allow_kbm || routing.allow_gamepad));
 
@@ -4077,6 +4179,14 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         if (ascii) renderer.render_ascii_to_screen(fb_w,fb_h,ascii_cell,ascii_edges);
         // ImGui consumes logical window coordinates and scales to the framebuffer.
         web.paint(win_w,win_h);
+    } else if (wallride.active && !fpv_mode) {
+        const CameraBasis basis = camera_basis_rolled(camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad), wallride.lean);
+        eye  = wallride.feet + Vec3{0.0f, 0.0f, PhysicsWorld::kStandEyeHeight};
+        view = mat4_view_from_basis(eye, basis.right, basis.up, basis.forward);
+        proj = mat4_perspective(base_world_fovy_deg, aspect, 0.08f, 450.0f);
+        glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
+        renderer.render_world(view, proj, eye, {}, {}, {}, fb_w, fb_h, nullptr, nullptr, false, nullptr);
+        if (ascii) renderer.render_ascii_to_screen(fb_w, fb_h, ascii_cell, ascii_edges);
     } else if (rope.active && !fpv_mode) {
         const CameraBasis basis = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
         float fovy = base_world_fovy_deg;

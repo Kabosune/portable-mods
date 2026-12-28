@@ -27,6 +27,7 @@ Release notes and older builds: [all sandbox releases](https://github.com/Kabosu
 
 | Module | Core | Summary | Porting Blueprint |
 | :--- | :--- | :--- | :--- |
+| **`wall-ride`** | Pure C11 (`wall_ride.h` / `.c`) | Hold jump to ride, turn corners and chain boosted wall jumps in Z-up meters. Own practice walls in the sandbox (`L`, or [`?mode=wallride`](https://kabosune.github.io/portable-mods/test/?mode=wallride) on the test site). | [mods/wall-ride/PORTING.md](mods/wall-ride/PORTING.md) |
 | **`quake-movement`** | Pure C11 (`qm_physics.h` / `.c`) | 8-preset arena/movement-shooter physics solver (Quake VQ3, CPMA, Half-Life, Apex Legends, Deadlock, Titanfall 2, Custom, and the original Apex port) in Z-up meters. | [mods/quake-movement/PORTING.md](mods/quake-movement/PORTING.md) |
 | **`weighty-aim`** | Pure C11 (`weighty_aim.h` / `.c`) | Per-player stick curves (Classic, Linear, Balanced, Steady, Glide presets, Custom 1–3 cubic Bezier), radial deadzones with optional anti-deadzone, Look Acceleration turn boost, live curve graph data API with slope readout and curve warnings, Force Original Aim, GyroWiki gyro pipeline, and optional Flick Stick. | [mods/weighty-aim/PORTING.md](mods/weighty-aim/PORTING.md) |
 | **`free-aim`** | Pure C11 (`free_aim.h` / `.c`) | Unlocked free-aim / dynamic reticle system (Bodycam / Receiver / Wii-shooter style): elliptical zone, Camera Share/Lead, jerk-free C1 Catch-Up, damped weapon spring, Edge Auto-Turn, ADS scaling, delta-only sway, and debug/telemetry tools. | [mods/free-aim/PORTING.md](mods/free-aim/PORTING.md) |
@@ -85,7 +86,7 @@ A standalone **SDL3 + OpenGL 3.3 Core / OpenGL ES 3.0 + Dear ImGui + Jolt Physic
 
 ## Running Core Unit Tests
 
-The pure-C11 core libraries (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, `parkour-gen`, `rope-swing`, `maneuver-gear`, and `swing-poses`) have zero OS or third-party dependencies.
+The pure-C11 core libraries (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, `parkour-gen`, `rope-swing`, `wall-ride`, `maneuver-gear`, and `swing-poses`) have zero OS or third-party dependencies.
 
 On Windows (PowerShell), auto-detects `clang`, `gcc` (including MSYS2 MinGW64/UCRT64), `zig cc`, or MSVC `cl.exe`:
 
@@ -106,6 +107,7 @@ gcc -std=c11 -Wall -Wextra -Werror mods/aim-analytics/core/aim_analytics.c mods/
 gcc -std=c11 -Wall -Wextra -Werror mods/pogo-action/core/pogo_action.c mods/pogo-action/core/test_pogo_action.c -lm -o test_pogo_action && ./test_pogo_action
 gcc -std=c11 -Wall -Wextra -Werror mods/rope-swing/core/rope_line.c mods/rope-swing/core/rope_swing.c mods/rope-swing/core/rope_motion.c mods/rope-swing/core/test_rope_swing.c -lm -o test_rope_swing && ./test_rope_swing
 gcc -std=c11 -O2 -Wall -Wextra -Werror -Imods/quake-movement/core -Imods/grapple/core mods/parkour-gen/core/parkour_gen.c mods/quake-movement/core/qm_physics.c mods/grapple/core/grapple_physics.c mods/parkour-gen/core/test_parkour_gen.c -lm -o test_parkour_gen && ./test_parkour_gen
+gcc -std=c11 -Wall -Wextra -Werror mods/wall-ride/core/wall_ride.c mods/wall-ride/core/test_wall_ride.c -lm -o test_wall_ride && ./test_wall_ride
 gcc -std=c11 -Wall -Wextra -Werror mods/maneuver-gear/core/maneuver_gear.c mods/maneuver-gear/core/test_maneuver_gear.c -lm -o test_maneuver_gear && ./test_maneuver_gear
 gcc -std=c11 -O2 -Wall -Wextra -Werror mods/maneuver-gear/core/maneuver_gear.c mods/maneuver-gear/core/gear_moves.c mods/maneuver-gear/core/test_gear_moves.c -lm -o test_gear_moves && ./test_gear_moves
 ```

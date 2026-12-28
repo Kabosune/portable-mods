@@ -194,6 +194,12 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         const rs_setting_t* all = rs_settings(&n);
         for (int i = 0; i < n; ++i) oss << "rope_" << all[i].key << "=" << rs_setting_get(&s.rope_params, &all[i]) << "\n";
     }
+    {
+        int n = 0;
+        const WRSetting* all = wr_settings(&n);
+        for (int i = 0; i < n; ++i) oss << "wallride_" << all[i].key << "=" << wr_setting_get(&s.wallride_config, &all[i]) << "\n";
+        for (const WallRideHostSetting& row : wall_ride_host_settings()) oss << "wallride_host_" << row.key << "=" << s.wallride_host.*row.value << "\n";
+    }
     oss << "gear_preset=" << s.gear_preset << "\ngear_markers=" << (s.gear_markers ? 1 : 0) << "\ngear_touch_easy=" << (s.gear_touch_easy ? 1 : 0)
         << "\ngear_auto=" << (s.gear_auto ? 1 : 0) << "\ngear_auto_look=" << s.gear_auto_look
         << "\ngear_hook_steer=" << s.gear_hook_steer << "\ngear_air_control=" << s.gear_air_control << "\ngear_cable_control=" << s.gear_cable_control << "\ngear_fall_brake=" << s.gear_fall_brake << "\ngear_cable_bounce=" << s.gear_cable_bounce << "\ngear_cables_pass=" << (s.gear_cables_pass ? 1 : 0) << "\ngear_hooks_let_go=" << (s.gear_hooks_let_go ? 1 : 0)
@@ -579,7 +585,24 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
                 parsed_keys++;
             }
         }
-        if (key == "gear_preset")                    { s.gear_preset = parse_int(val, s.gear_preset, 0, MG_PRESET_COUNT - 1); parsed_keys++; }
+        if (key.rfind("wallride_host_", 0) == 0) {
+            for (const WallRideHostSetting& row : wall_ride_host_settings()) {
+                if (key.compare(14, std::string::npos, row.key) != 0) continue;
+                s.wallride_host.*row.value = parse_float(val, s.wallride_host.*row.value, row.min_value, row.max_value);
+                parsed_keys++;
+            }
+        }
+        else if (key.rfind("wallride_", 0) == 0) {
+            int n = 0;
+            const WRSetting* all = wr_settings(&n);
+            for (int i = 0; i < n; ++i) {
+                if (key.compare(9, std::string::npos, all[i].key) != 0) continue;
+                wr_setting_set(&s.wallride_config, &all[i], parse_float(val, wr_setting_get(&s.wallride_config, &all[i]),
+                                                                       all[i].min_value, all[i].max_value));
+                parsed_keys++;
+            }
+        }
+        else if (key == "gear_preset")               { s.gear_preset = parse_int(val, s.gear_preset, 0, MG_PRESET_COUNT - 1); parsed_keys++; }
         else if (key == "gear_markers")              { s.gear_markers = parse_int(val, s.gear_markers, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_touch_easy")           { s.gear_touch_easy = parse_int(val, s.gear_touch_easy, 0, 1) != 0; parsed_keys++; }
         else if (key == "gear_auto")                 { s.gear_auto = parse_int(val, s.gear_auto, 0, 1) != 0; parsed_keys++; }

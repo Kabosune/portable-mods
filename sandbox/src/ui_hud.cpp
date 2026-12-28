@@ -1461,6 +1461,116 @@ static void draw_gear_moves(gm_params_t& params, gm_group_t group) {
     }
 }
 
+// Wall Ride HUD: controls, section signs, speed, wall state and what still blocks the next wall.
+static void draw_wall_ride_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int win_h) {
+    const WallRideMode& ride = app.wallride;
+    const float lh = ImGui::GetTextLineHeight();
+    const float w  = static_cast<float>(win_w), h = static_cast<float>(win_h), cx = w * 0.5f;
+    char buf[240];
+    auto centered = [&](const char* text, float x, float y, ImU32 col) {
+        x -= ImGui::CalcTextSize(text).x * 0.5f;
+        dl->AddText(ImVec2(x + 1.0f, y + 1.0f), IM_COL32(0, 0, 0, 190), text);
+        dl->AddText(ImVec2(x, y), col, text);
+    };
+    // Names over the sections
+    const CameraBasis cam = camera_basis_rolled(camera_basis_from_yaw_pitch(app.cam_yaw_rad, app.cam_pitch_rad), ride.lean);
+    const Vec3  eye   = ride.feet + Vec3{0.0f, 0.0f, PhysicsWorld::kStandEyeHeight};
+    const float scale = h * 0.5f / std::tan(app.base_world_fovy_deg * 0.5f * kDegToRad);
+    for (int i = 0; i < kWallRideStations; ++i) {
+        const Vec3  to   = wall_ride_station(i).sign - eye;
+        const float deep = dot(to, cam.forward);
+        if (deep < 1.0f || deep > 90.0f) continue;
+        centered(wall_ride_station(i).name, cx + dot(to, cam.right) / deep * scale, h * 0.5f - dot(to, cam.up) / deep * scale,
+                 i == ride.station ? IM_COL32(255, 214, 137, 255) : IM_COL32(226, 236, 248, 150));
+    }
+
+    const WallRideStation& here = wall_ride_station(ride.station);
+    const float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.0f : 14.0f;
+    std::snprintf(buf, sizeof(buf), "WALL RIDE  %s", here.name);
+    centered(buf, cx, y, IM_COL32(255, 214, 137, 255));
+    centered(here.hint, cx, y + lh + 4.0f, IM_COL32(226, 236, 248, 235));
+    if (app.hud_expanded && !app.touch_controls_enabled) {
+        const auto& kb = app.input.bindings;
+        std::snprintf(buf, sizeof(buf), "%s move  |  Hold Space ride, let go to jump off  |  LMB jump off  |  %s drop  |  %s restart  |  1-%d section  |  L exit",
+                      kb.is_esdf() ? "ESDF" : "WASD", key_short_label(kb.crouch), key_short_label(kb.quick_reset), kWallRideStations);
+        centered(buf, cx, y + 2.0f * lh + 6.0f, IM_COL32(170, 190, 212, 225));
+        centered("Pad: hold A ride, let go to jump off  |  RT jump off  |  B drop  |  D-pad Left / Right section  |  D-pad Up exit", cx, y + 3.0f * lh + 8.0f, IM_COL32(170, 190, 212, 225));
+    }
+
+    // Speed against the boost limit, with a mark at plain wall speed
+    const float bar    = std::min(260.0f, w * 0.4f);
+    const float safe_b = app.touch_controls_enabled ? app.touch.ctx().settings.safe_bottom * h : 0.0f;
+    const float by     = h - safe_b - 34.0f, left = cx - bar * 0.5f;
+    const float full   = std::max({1.0f, ride.config.boost_limit, ride.config.ride_speed}) * 1.2f;
+    dl->AddRectFilled(ImVec2(left, by), ImVec2(left + bar, by + 6.0f), IM_COL32(14, 18, 24, 190), 3.0f);
+    dl->AddRectFilled(ImVec2(left, by), ImVec2(left + bar * std::clamp(ride.speed() / full, 0.0f, 1.0f), by + 6.0f),
+                      ride.riding() ? IM_COL32(86, 246, 214, 235) : IM_COL32(170, 190, 212, 235), 3.0f);
+    const float mark = left + bar * ride.config.ride_speed / full;
+    dl->AddLine(ImVec2(mark, by - 3.0f), ImVec2(mark, by + 9.0f), IM_COL32_WHITE, 2.0f);
+    std::snprintf(buf, sizeof(buf), "%.1f m/s   %s   chain %d   best %.1f", ride.speed(), ride.state_name(), ride.chain, ride.top_speed);
+    centered(buf, cx, by - lh - 6.0f, IM_COL32_WHITE);
+    const float same = ride.same_wall_left();
+    if (!ride.on_floor && !ride.riding() && (ride.state.lock > 0.0f || same > 0.0f)) {
+        std::snprintf(buf, sizeof(buf), "Reattach %.2f s   Same wall %.1f m", ride.state.lock, same);
+        centered(buf, cx, by - 2.0f * lh - 10.0f, IM_COL32(255, 190, 130, 255));
+    }
+    dl->AddCircle(ImVec2(cx, h * 0.5f), 3.0f, IM_COL32(255, 255, 255, 150));
+}
+
+static void draw_wall_ride_tab(SandboxApp& app) {
+    WallRideMode& ride = app.wallride;
+    if (ImGui::Button(ride.active ? "Return to FPS Mode (L)" : "Enter Wall Ride Mode (L)")) {
+        app.toggle_wall_ride_mode();
+        if (app.touch_controls_enabled) app.ui_open = false; // Straight into the game
+    }
+    if (ride.active) {
+        ImGui::SameLine();
+        char restart[48];
+        std::snprintf(restart, sizeof(restart), "Restart (%s)##wallride", key_short_label(app.input.bindings.quick_reset));
+        if (ImGui::Button(restart)) app.reset_player();
+    }
+    ImGui::TextWrapped("Jump beside a wall and hold Jump to ride it. Let go to jump off, or press LMB / RT / Hop. Crouch drops without a jump. Speed carries from wall to wall.");
+    if (ImGui::BeginCombo("Section##wallride", wall_ride_station(ride.station).name)) {
+        for (int i = 0; i < kWallRideStations; ++i) {
+            if (ImGui::Selectable(wall_ride_station(i).name, ride.station == i)) app.wall_ride_go_to(i);
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::Button("Reset to defaults##wallride")) ride.reset_settings();
+    ImGui::SameLine();
+    draw_help_marker("The defaults aim for Lucio in Overwatch. Which values are published and which are estimates is in mods/wall-ride/PORTING.md.");
+
+    char label[96], fmt[32];
+    int n = 0;
+    const WRSetting* all = wr_settings(&n);
+    ImGui::SeparatorText("Wall ride");
+    for (int i = 0; i < n; ++i) {
+        const WRSetting& s = all[i];
+        float v = wr_setting_get(&ride.config, &s);
+        bool changed = false;
+        std::snprintf(label, sizeof(label), "%s##wallride_%s", s.label, s.key);
+        if (s.toggle) {
+            bool on = v > 0.5f;
+            changed = ImGui::Checkbox(label, &on);
+            v = on ? 1.0f : 0.0f;
+        } else {
+            std::snprintf(fmt, sizeof(fmt), "%%.2f %s", s.unit);
+            changed = ImGui::SliderFloat(label, &v, s.min_value, s.max_value, fmt, ImGuiSliderFlags_AlwaysClamp);
+        }
+        ImGui::SameLine();
+        draw_help_marker(s.help);
+        if (changed) wr_setting_set(&ride.config, &s, v);
+    }
+    ImGui::SeparatorText("Running and flying in this mode");
+    for (const WallRideHostSetting& s : wall_ride_host_settings()) {
+        std::snprintf(label, sizeof(label), "%s##wallride_host_%s", s.label, s.key);
+        std::snprintf(fmt, sizeof(fmt), "%%.2f %s", s.unit);
+        ImGui::SliderFloat(label, &(ride.host.*s.value), s.min_value, s.max_value, fmt, ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SameLine();
+        draw_help_marker(s.help);
+    }
+}
+
 // Rope Swing HUD: controls, speed and short release notes.
 static void draw_rope_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int win_h) {
     const RopeMode& rope = app.rope;
@@ -1569,6 +1679,10 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             else dl->AddLine({m.x,m.y},{m.u,m.v},white,m.width);
         }
         if (!app.web.error.empty()) dl->AddText({20,y+28},IM_COL32(255,100,100,255),app.web.error.c_str());
+        return;
+    }
+    if (app.wallride.active && !app.fpv_mode) {
+        draw_wall_ride_hud(app, dl, win_w, win_h);
         return;
     }
     if (app.rope.active && !app.fpv_mode) {
@@ -3665,6 +3779,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             app.toggle_rope_mode();
             app.ui_open = false;
         }
+        if (ImGui::Button(app.wallride.active ? "Leave Wall Ride" : "Play Wall Ride", ImVec2(-1.0f, 0.0f))) {
+            app.toggle_wall_ride_mode();
+            app.ui_open = false;
+        }
         if (ImGui::Button(app.gear.active ? "Leave Maneuver Gear" : "Play Maneuver Gear", ImVec2(-1.0f, 0.0f))) {
             app.toggle_gear_mode();
             app.ui_open = false;
@@ -3687,6 +3805,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         {6,  "Pogo Action"},
         {8,  "Rope Swing"},
         {10, "Maneuver Gear"},
+        {12, "Wall Ride"},
         {7,  "Apex & Grapple"},
         {11, "Web Swing"},
     };
@@ -4055,7 +4174,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::SliderFloat("Player Height", &app.player_height_m, PlayerBody::kMinHeight, PlayerBody::kMaxHeight, "%.2f m",
                                ImGuiSliderFlags_AlwaysClamp);
             const PlayerBody body = PlayerBody::of_height(app.player_height_m);
-            ImGui::TextDisabled("Eyes at %.2f m, crouched %.2f m tall. Pogo, the swing and gear modes and Parkour keep their own body.", body.eye, body.crouch);
+            ImGui::TextDisabled("Eyes at %.2f m, crouched %.2f m tall. Pogo, the swing and gear modes, Parkour and Wall Ride keep their own body.", body.eye, body.crouch);
 
             int slide_mode = app.slide_boost_classic ? 1 : 0;
             if (ImGui::Combo("Slide Boost", &slide_mode, "No cooldown\0Classic\0")) app.slide_boost_classic = slide_mode == 1;
@@ -4701,6 +4820,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::TextDisabled("Physics tick: %d Hz (prototype rate)   Pogos %d   Hits %d", pg.tick_hz, pg.pogo_total,
                                 pg.hit_total);
         }
+
+        if (app.active_ui_tab == 12) draw_wall_ride_tab(app);
 
         // ===================================================================
         if (app.active_ui_tab == 11) {

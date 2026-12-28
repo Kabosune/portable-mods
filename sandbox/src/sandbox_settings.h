@@ -8,6 +8,7 @@
 #include "gear_setup.h"
 #include "rope_swing.h"
 #include "../../mods/web-swing-inbox/core/web_swing.h"
+#include "wall_ride_mode.h"
 #include "touch_input_adapter.h"
 #include "trackpad_aim.h"
 #include "weapons.h"
@@ -158,6 +159,8 @@ struct SandboxSettings {
     bool  rope_fx_line   = true;
     bool  rope_fx_dust   = true;
     bool  rope_fx_marker = true;
+    WRConfig     wallride_config = wr_defaults(); // mods/wall-ride
+    WallRideHost wallride_host;                   // Walking and flying in Wall Ride mode
     // gear_*: Maneuver Gear Classic. Files from when it was the only one hold its values, so they stay with it
     int   gear_preset     = 0;   // mods/maneuver-gear preset (mg_preset_id_t)
     mg_params_t gear_params = [] { mg_params_t p; mg_params_defaults(MG_PRESET_FLOW, &p); return p; }();

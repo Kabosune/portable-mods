@@ -1,6 +1,6 @@
 # Portable Mods Testing Sandbox
 
-Standalone C/C++20 + CMake testing gym for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, `rope-swing`, and `fpv-drone` / `libfpv`), built with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
+Standalone C/C++20 + CMake testing gym for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, `rope-swing`, `wall-ride`, and `fpv-drone` / `libfpv`), built with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design, coordinate-space contracts, and dependency graph.
 
@@ -99,6 +99,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | `P` | Toggle FPS ↔ Pogo Action (third-person) mode | — |
 | `I` / `LB` + `D-pad Right` | [Web Swing](../mods/web-swing-inbox/README.md) from FPS. Hold Fire to swing, tap for lift. | - |
 | `O` / `L3` + `D-pad Up` | Toggle Rope Swing mode | — |
+| `L` / `L3` + `D-pad Right` | Toggle Wall Ride mode | — |
 | `V` | — | Cycle FPV / Chase / LOS camera |
 | `R` | Reset player to active teleport | Repair & reset drone upright to launch pad |
 | `G` | Start / restart the selected Aim Drill (teleports to the Aiming Range) | — |
@@ -120,11 +121,11 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
 - `--parkour-seed <text>` / `--parkour-at <m>` — With `--mode parkour`: start a run on this seed at once / stand this far along it (captures)
 - `--parkour-style mixed|walls|climb` — With `--mode parkour`: choose this course style
-- `--mode fps|fpv|parkour|rope|gear|gear-course|gear-dummies|gear-carts|gear-chase|gear-walkers|gear-classic|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Parkour, Rope Swing, Maneuver Gear (or its course, dummies, moving carts, chase by car or tall walkers), Maneuver Gear Classic, Pogo Action, Pogo Tower, Crown or Prism mode. The browser build takes `?mode=` with `parkour`, `rope`, the `gear` ones, `pogo`, `tower`, `crown` or `prism`. Parkour also takes `&style=walls` or `&style=climb`
+- `--mode fps|fpv|parkour|rope|wallride|gear|gear-course|gear-dummies|gear-carts|gear-chase|gear-walkers|gear-classic|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Parkour, Rope Swing, Maneuver Gear (or its course, dummies, moving carts, chase by car or tall walkers), Maneuver Gear Classic, Pogo Action, Pogo Tower, Crown or Prism mode. The browser build takes `?mode=` with `parkour`, `rope`, the `gear` ones, `pogo`, `tower`, `crown` or `prism`. Parkour also takes `&style=walls` or `&style=climb`
 - `--rope-bot relaxed|lively|heavy|swift|rocket` — Start in Rope Swing with a scripted player using that preset
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
-- `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo|rope|parkour` — Select a specific Tuning Panel tab on startup
+- `--ui-tab sandbox|move|weighty|freeaim|fpv|trainer|pogo|rope|parkour|wallride` — Select a specific Tuning Panel tab on startup
 - `--debug-ellipse` — Enable the `free-aim` debug ellipse overlay at startup
 - `--ascii-mode [edges]` — Start in ASCII mode :3 (optionally with edge strokes) for this run
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
@@ -204,6 +205,24 @@ Hold `LMB`, `RMB` or `Q` (`RT`, `LT` or `LB`) to swing and let go on the way up.
 On a phone, open the page with `?mode=rope` or tap Menu, then **Play Rope Swing**. Hold **Swing** with the right thumb and drag from it, or anywhere else, to look. The left stick steers. There is a **Jump** beside each thumb, so you can jump off the line while still holding Swing. **Restart**, **Exit**, **View** and **Menu** are at the top. The buttons have their own places in **Customize Touch Layout** and follow the size, opacity, left-handed and look settings.
 
 Check it with `ctest -R rope_mode_test` in the build directory.
+
+## Wall Ride Mode (`L`)
+
+Ride along walls with [`mods/wall-ride`](../mods/wall-ride/PORTING.md), in first person on practice walls of their own. Press `L`, hold `L3` and press D-pad Right, use `--mode wallride`, or open the page with `?mode=wallride`. Leaving puts you back where you were, and the other modes are not affected.
+
+| | Keyboard and mouse | Controller | Touch |
+| :--- | :--- | :--- | :--- |
+| Move, look | `WASD` (`ESDF`), mouse | Left stick, right stick | Left stick, drag anywhere |
+| Jump, then ride | Hold `Space` beside a wall | Hold `A` | Hold **Jump** |
+| Wall jump | Let go of `Space`, or `LMB` | Let go of `A`, or `RT` | Lift **Jump**, or **Hop** |
+| Drop without a jump | `Ctrl` / `C` | `B` | **Drop** |
+| Restart the section | `R` | | **Restart** |
+| Choose a section | `1`-`7` | D-pad Left / Right | **Next** |
+| Leave | `L` | D-pad Up | **Exit** |
+
+Sections: a long wall, a block with four outside corners, a court with two inside corners, a 24-sided and an 8-sided tower, facing walls to chain, a wall to jump off to a ledge, and a narrow gap to climb. The line at the bottom shows speed, state and chain length, and in the air how long until a wall can be used again.
+
+Every setting is live in the **Wall Ride** tab and is saved. **Reset to defaults** goes back to the Lucio-like values; PORTING.md lists which are published and which are estimates. Check the mode with `ctest -R wall_ride_mode_test`.
 
 ## Maneuver Gear Mode (`M`)
 

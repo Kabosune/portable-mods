@@ -189,6 +189,7 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/aim-analytics/core/aim_analytics.c"
   "${MODS_DIR}/pogo-action/core/pogo_action.c"
   "${MODS_DIR}/parkour-gen/core/parkour_gen.c"
+  "${MODS_DIR}/wall-ride/core/wall_ride.c"
   "${MODS_DIR}/rope-swing/core/rope_line.c"
   "${MODS_DIR}/rope-swing/core/rope_swing.c"
   "${MODS_DIR}/rope-swing/core/rope_motion.c"
@@ -217,6 +218,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/aim-analytics/core"
   "${MODS_DIR}/pogo-action/core"
   "${MODS_DIR}/parkour-gen/core"
+  "${MODS_DIR}/wall-ride/core"
   "${MODS_DIR}/rope-swing/core"
   "${MODS_DIR}/rope-swing/anim"
   "${MODS_DIR}/maneuver-gear/core"
@@ -289,6 +291,7 @@ add_library(sandbox_sim STATIC
   src/rope_body.cpp
   src/rope_fx.cpp
   src/rope_mode.cpp
+  src/wall_ride_mode.cpp
   src/gear_mode.cpp
   src/gear_fx.cpp
   src/gear_dummies.cpp
@@ -464,8 +467,8 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
 
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
-  # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Rope Swing, Maneuver Gear and Maneuver Gear Classic, Parkour)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test gear_mode_test gear_classic_mode_test parkour_mode_test parkour_play_test web_mode_test)
+  # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Wall Ride, Rope Swing, Maneuver Gear and Maneuver Gear Classic, Parkour)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test wall_ride_mode_test rope_mode_test gear_mode_test gear_classic_mode_test parkour_mode_test parkour_play_test web_mode_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp
