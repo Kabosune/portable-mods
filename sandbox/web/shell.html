@@ -1385,6 +1385,10 @@
         },
       };
 
+      // ?weapon=r201 (or any key of --weapon) starts at the Aiming Range with that gun out
+      const linkWeapon = (new URLSearchParams(window.location.search).get('weapon') || '').toLowerCase();
+      if (!linkMode && /^[a-z0-9]+$/.test(linkWeapon)) window.Module.arguments.push('--teleport', 'aim', '--weapon', linkWeapon);
+
       window.addEventListener('error', function (ev) {
         if (!sandboxReady && ev && ev.message) {
           showError('Runtime error: ' + ev.message);

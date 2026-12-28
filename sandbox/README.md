@@ -138,7 +138,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 - `--dummy on|off` — Enable/disable the Aiming Range strafe dummies
 - `--dummy-pattern static|strafe|walk` / `--dummy-seed <N>` — Dummy movement and RNG seed
 - `--dummy-rows 10,25,50` / `--dummy-per-row 1..3` / `--dummy-dist 10|25|50` — Which rows have dummies, how many per row (`--dummy-dist` = that single row)
-- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected, or with a pilot gun: `car|alternator|r97|volt|re45|p2016|wingman|r201|flatline|hemlok|g2a5`
+- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected, or with a pilot gun: `car|alternator|r97|volt|re45|p2016|wingman|r201|flatline|hemlok|g2a5`. In a browser, `?weapon=r201` in the address also starts at the Aiming Range
 - `--ads-hold` — Hold ADS for the whole run (scripted ADS / scope captures)
 - `--force-original-aim` / `--no-force-original-aim` — Force free-aim's Force Original Aim on / off for this run (default ON; use `--no-force-original-aim` for free-aim captures; ADS still works: the sandbox owns ADS)
 - `--drill grid|track|ladder` — Auto-start an Aim Drill (with `--drill-difficulty easy|standard|hard`, `--drill-duration <s>`, `--drill-seed <N>`)

@@ -1527,6 +1527,7 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 214: return st.app.pilot_state().zoom;
     case 215: return st.app.pilot.out.reload_frac;
     case 216: return st.app.pilot_state().swap_sec;
+    case 218: { const sb::CameraBasis b = st.app.view_basis(); return std::atan2(b.right.z, b.up.z) * sb::kRadToDeg; } // the whole view's roll
     case 217: return st.app.dummies.aggregate_stats().damage;
     default: return 0.0f;
     }
