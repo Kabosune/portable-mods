@@ -27,10 +27,12 @@
 #include "movement_audio.h"
 #include "weapon_audio.h"
 #include "weapons.h"
+#include "pilot_gun_rig.h"
 #include "weighty_aim.h"
 
 #include <SDL3/SDL.h>
 #include <cstdio>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -106,10 +108,13 @@ struct SandboxApp {
     void                 sync_player_body(); // Applies it as soon as there is headroom
     WeaponFireController weapon_fire{};
     // Weapons: per-weapon stats (editable), selection, host-owned ADS, camera recoil & spread
-    WeaponStats          weapons[kWeaponCount] = {weapon_defaults(WeaponId::AutoRifle),
-                                                  weapon_defaults(WeaponId::BattleRifle),
-                                                  weapon_defaults(WeaponId::Sniper),
-                                                  weapon_defaults(WeaponId::Shotgun)};
+    struct WeaponTable {
+        WeaponStats w[kWeaponCount];
+        WeaponTable() { for (int i = 0; i < kWeaponCount; ++i) w[i] = weapon_defaults(static_cast<WeaponId>(i)); }
+        WeaponStats&       operator[](int i)       { return w[i]; }
+        const WeaponStats& operator[](int i) const { return w[i]; }
+    }                    weapons;
+    PilotGunRig          pilot;                      // live state of the mods/pilot-guns weapons
     WeaponId             current_weapon     = WeaponId::AutoRifle;
     bool                 hip_fire_spread    = false; // OFF by default: single-shot weapons fire dead-center from hip
     bool                 weapon_recoil_enabled = true; // ON by default: suppresses firing recoil kickback for all guns when OFF
@@ -337,6 +342,11 @@ struct SandboxApp {
     void reset_aim_stats();
     void reset_dummy();
     void select_weapon(WeaponId id);
+    // mods/pilot-guns: true while one of its guns is out in the normal first-person mode
+    bool pilot_gun_out() const { return weapon().gun >= 0 && !fpv_mode && !pogo.active && !rope.active && !gear.active; }
+    const pg_state& pilot_state() const { return pilot.st[std::max(0, weapon().gun)]; }
+    // The free-aim reticle plus the part of the recoil that turns the gun: {yaw right, pitch up} degrees
+    std::array<float, 2> aim_reticle_deg() const;
     const WeaponStats& weapon() const { return weapons[static_cast<int>(current_weapon)]; }
     // Effective ADS zoom / time for the current weapon (auto rifle follows the free-aim profile)
     float weapon_ads_zoom() const;
@@ -490,7 +500,9 @@ private:
     void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
     bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
-    void fire_hitscan();
+    void fire_hitscan(const pg_shot* pilot_shot = nullptr);
+    int  step_pilot_gun(float dt, const InputFrame& in, bool active);
+    Vec3 shot_dir_at(float yaw_right_deg, float pitch_up_deg) const;
     void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);
     void rebuild_range_render_items(bool drill_was_active);
     void apply_range_bot(float dt, InputFrame& in);

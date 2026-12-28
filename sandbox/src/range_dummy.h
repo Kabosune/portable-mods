@@ -83,7 +83,7 @@ struct DummyShotResult {
     float     ttk_s  = 0.0f; // first damage -> kill (valid when killed)
 };
 
-constexpr int kDummyMaxWeapons = 4;
+constexpr int kDummyMaxWeapons = 15; // every sb::WeaponId
 
 struct DummyStats {
     int   zone_hits[static_cast<int>(DummyZone::Count)] = {0, 0, 0};
@@ -146,9 +146,10 @@ public:
     // Place the dummy directly (tests / scripted captures).
     void debug_set_state(Vec3 feet, float yaw_rad) { feet_ = feet; yaw_ = yaw_rad; }
 
+    float zone_mult(DummyZone z) const;
+
 private:
     void choose_next_leg(bool force_flip);
-    float zone_mult(DummyZone z) const;
 
     RangeRng rng_{1234u};
     Vec3     feet_{0.0f, 24.0f, 0.0f};

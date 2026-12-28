@@ -1655,15 +1655,15 @@ void draw_trainer_tab(SandboxApp& app) {
         dc.apply_difficulty_preset(static_cast<DuelDifficulty>(std::clamp(ddi, 0, kDuelDifficultyCount - 1)));
     }
 
-    const char* wep_names[kWeaponCount] = {
+    const char* wep_names[kEditableWeaponCount] = {
         weapon_name(WeaponId::AutoRifle),
         weapon_name(WeaponId::BattleRifle),
         weapon_name(WeaponId::Sniper),
         weapon_name(WeaponId::Shotgun),
     };
     int bwi = static_cast<int>(dc.bot_weapon);
-    if (ImGui::Combo("Bot Weapon", &bwi, wep_names, kWeaponCount)) {
-        dc.bot_weapon = static_cast<WeaponId>(std::clamp(bwi, 0, kWeaponCount - 1));
+    if (ImGui::Combo("Bot Weapon", &bwi, wep_names, kEditableWeaponCount)) {
+        dc.bot_weapon = static_cast<WeaponId>(std::clamp(bwi, 0, kEditableWeaponCount - 1));
     }
 
     ImGui::SliderInt("First to Rounds", &dc.first_to_rounds, 1, 15);

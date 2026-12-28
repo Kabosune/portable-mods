@@ -1,0 +1,239 @@
+// Headless integration test for mods/pilot-guns: the real SandboxApp + Jolt world, scripted input only.
+// Every gun is picked, aimed, fired at the range dummies, reloaded, and compared across frame rates.
+
+#define SB_GL_LOADER_IMPLEMENTATION
+#include "gl_loader.h"
+#include "sandbox_app.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace sb;
+
+int g_pass = 0;
+int g_fail = 0;
+
+#define CHECK_F(cond, fmt, ...)                                                    \
+    do {                                                                           \
+        char _buf[512];                                                            \
+        std::snprintf(_buf, sizeof(_buf), fmt, __VA_ARGS__);                       \
+        if (cond) {                                                                \
+            g_pass++;                                                              \
+            std::printf("[PASS] %s\n", _buf);                                      \
+        } else {                                                                   \
+            g_fail++;                                                              \
+            std::fprintf(stderr, "[FAIL] %s (%s:%d)\n", _buf, __FILE__, __LINE__); \
+        }                                                                          \
+    } while (0)
+
+struct Result {
+    std::vector<float> t; // time of the frame each shot was fired in
+    float peak_up = 0.0f, side = 0.0f;
+};
+
+// One run of frames with the trigger held, tapped every frame, or left alone
+using RangeBot = SandboxApp::RangeBot;
+enum class Trigger { None, Hold, Mash };
+Result run(SandboxApp& a, float sec, float fps, Trigger trig, bool aim = false, InputFrame base = {}) {
+    Result r;
+    const float dt = 1.0f / fps, pitch0 = a.cam_pitch_rad, yaw0 = a.cam_yaw_rad;
+    const int frames = static_cast<int>(sec * fps + 0.5f);
+    for (int i = 0; i < frames; ++i) {
+        InputFrame in = base;
+        in.ads_held = aim;
+        in.fire_held = trig != Trigger::None;
+        in.fire_pressed = trig == Trigger::Mash || (trig == Trigger::Hold && i == 0);
+        a.step_frame(in, dt);
+        for (int s = 0; s < a.pilot.out.shot_count; ++s) r.t.push_back(static_cast<float>(i) * dt + a.pilot.out.shots[s].time_sec);
+        r.peak_up = std::max(r.peak_up, (a.cam_pitch_rad - pitch0) * kRadToDeg);
+        r.side = std::max(r.side, std::fabs(a.cam_yaw_rad - yaw0) * kRadToDeg);
+    }
+    return r;
+}
+
+float hspeed(const SandboxApp& a) { return qm_horiz_speed(a.qm_state.vel); }
+
+void draw(SandboxApp& a, int gun, uint32_t seed = 5) {
+    pg_init(&a.pilot.st[gun], gun, seed);
+    a.select_weapon(WeaponId::AutoRifle);
+    a.select_weapon(pilot_weapon(gun));
+    run(a, 1.4f, 120.0f, Trigger::None); // longest deploy is 1.13 s
+}
+
+void test_every_gun(SandboxApp& a) {
+    for (int i = 0; i < PG_GUN_COUNT; ++i) {
+        const pg_gun* g = pg_gun_get(i);
+        a.range_bot = RangeBot::Off;
+        a.teleport(TeleportId::AimingRange);
+        draw(a, i);
+        CHECK_F(a.weapon().gun == i && a.pilot_state().ammo == g->clip_size && a.pilot_gun_out(), "%s is out with %d rounds", g->name, a.pilot_state().ammo);
+
+        // Aim: real zoom, no cone
+        const float hip_fov = a.current_world_fovy;
+        run(a, 0.5f, 120.0f, Trigger::None, true);
+        const float zoom = std::tan(0.5f * hip_fov * kDegToRad) / std::tan(0.5f * a.current_world_fovy * kDegToRad);
+        CHECK_F(std::fabs(zoom - pg_zoom_magnification(g)) < 0.01f && a.pilot.out.spread_deg < 1e-3f, "%s aims at %.2fx", g->name, zoom);
+
+        // The scripted bot tracks a dummy and fires a string at it
+        a.dummies.rebuild();
+        a.range_bot = RangeBot::DummyBody;
+        const uint32_t before = a.pilot_state().total_shots;
+        run(a, 1.2f, 120.0f, Trigger::None, true);
+        a.range_bot = RangeBot::Off;
+        const DummyStats ds = a.dummies.aggregate_stats();
+        const uint32_t fired = a.pilot_state().total_shots - before;
+        CHECK_F(fired >= 3 && ds.total_hits() > 0 && ds.damage > 0.0f && a.pilot_state().ammo < g->clip_size,
+                "%s fired %u, hit %d, %.0f damage", g->name, fired, ds.total_hits(), ds.damage);
+
+        // R reloads and the magazine comes back on time
+        run(a, 0.4f, 120.0f, Trigger::None);
+        if (a.pilot.out.reload_frac < 0.0f && a.pilot_state().ammo < g->clip_size) a.pilot.reload_asked = true;
+        run(a, 0.05f, 120.0f, Trigger::None);
+        CHECK_F(a.pilot.out.reload_frac >= 0.0f, "%s is reloading", g->name);
+        run(a, g->reload_empty_sec + 0.1f, 120.0f, Trigger::None);
+        CHECK_F(a.pilot.out.reload_frac < 0.0f && a.pilot_state().ammo == g->clip_size, "%s has %d rounds again", g->name, a.pilot_state().ammo);
+
+        // Recoil goes away by itself; only the lasting part stays
+        const float pitch = a.cam_pitch_rad;
+        const Result kick = run(a, 0.5f, 120.0f, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash, true);
+        run(a, 2.0f, 120.0f, Trigger::None, true);
+        const float left = (a.cam_pitch_rad - pitch) * kRadToDeg;
+        const bool lasting = g->perm_pitch_deg != 0.0f || g->perm_pitch_random_deg != 0.0f;
+        CHECK_F(kick.peak_up + kick.side > 0.1f && (lasting || std::fabs(left) < 0.03f), "%s kicked %.2f up / %.2f side, %.2f left", g->name, kick.peak_up, kick.side, left);
+    }
+}
+
+void test_cadence(SandboxApp& a) {
+    a.teleport(TeleportId::AimingRange);
+    for (const int gun : {PG_CAR, PG_R97, PG_RE45, PG_FLATLINE, PG_G2A5, PG_HEMLOK}) {
+        const pg_gun* g = pg_gun_get(gun);
+        std::vector<float> ref;
+        for (const float fps : {240.0f, 144.0f, 60.0f, 30.0f}) {
+            draw(a, gun);
+            const Result r = run(a, 1.0f, fps, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash);
+            if (fps == 240.0f) ref = r.t;
+            const float tol = g->fire_mode == PG_FIRE_AUTO ? 0.001f : 0.12f; // pulls land on frames, so semi-autos drift a little
+            CHECK_F(!r.t.empty() && std::abs(static_cast<int>(r.t.size()) - static_cast<int>(ref.size())) <= (g->fire_mode == PG_FIRE_AUTO ? 0 : 1) &&
+                    std::fabs(r.t.back() - ref[std::min(r.t.size(), ref.size()) - 1]) < tol + (r.t.size() > ref.size() ? 0.5f : 0.0f),
+                    "%s: %zu shots in 1 s at %.0f fps (%zu at 240)", g->name, r.t.size(), fps, ref.size());
+        }
+    }
+    draw(a, PG_HEMLOK);
+    const Result held = run(a, 1.5f, 60.0f, Trigger::Hold);
+    CHECK_F(held.t.size() == 3, "holding the Hemlok fires one burst (%zu)", held.t.size());
+    draw(a, PG_G2A5);
+    const Result one = run(a, 1.0f, 60.0f, Trigger::Hold);
+    CHECK_F(one.t.size() == 1, "holding the G2A5 fires once (%zu)", one.t.size());
+}
+
+void test_damage(SandboxApp& a) {
+    const WeaponStats car = weapon_defaults(pilot_weapon(PG_CAR));
+    CHECK_F(std::fabs(weapon_damage_at_distance(car, 10.0f) - 25.0f) < 1e-3f && std::fabs(weapon_damage_at_distance(car, 38.1f) - 13.0f) < 0.01f,
+            "CAR %.1f at 10 m, %.1f at 38.1 m", weapon_damage_at_distance(car, 10.0f), weapon_damage_at_distance(car, 38.1f));
+    CHECK_F(std::fabs(weapon_zone_mult(car, true, 10.0f, 4.0f) - 1.5f) < 1e-4f && weapon_zone_mult(car, false, 10.0f, 0.75f) == 1.0f &&
+            weapon_zone_mult(weapon_defaults(WeaponId::AutoRifle), true, 10.0f, 4.0f) == 4.0f, "%s", "own headshot rule, others unchanged");
+    // A real hit on a dummy takes exactly the table's damage
+    a.teleport(TeleportId::AimingRange);
+    for (const RangeBot bot : {RangeBot::DummyBody, RangeBot::DummyHead}) {
+        draw(a, PG_G2A5);
+        run(a, 0.5f, 120.0f, Trigger::None, true); // sights up, so the shot goes where the bot aims
+        const DummyZone want = bot == RangeBot::DummyHead ? DummyZone::Head : DummyZone::UpperBody;
+        const float expect = bot == RangeBot::DummyHead ? 60.0f : 40.0f;
+        a.range_bot = bot;
+        DummyStats ds{};
+        for (int i = 0; i < 600 && ds.zone_hits[static_cast<int>(want)] == 0; ++i) {
+            a.dummies.rebuild(); // fresh health and counts: one shot at a time
+            InputFrame in{};
+            in.ads_held = true;
+            a.step_frame(in, 1.0f / 120.0f);
+            ds = a.dummies.aggregate_stats();
+        }
+        a.range_bot = RangeBot::Off;
+        CHECK_F(ds.total_hits() == 1 && std::fabs(ds.damage - expect) < 0.01f, "G2A5 %s hit takes %.1f",
+                bot == RangeBot::DummyHead ? "head" : "body", ds.damage);
+    }
+}
+
+void test_movement(SandboxApp& a) {
+    InputFrame fwd{};
+    fwd.move_forward = 1.0f;
+    a.teleport(TeleportId::HubSpawn);
+    draw(a, PG_R201);
+    run(a, 1.5f, 120.0f, Trigger::None, false, fwd);
+    const float sprint = hspeed(a);
+    CHECK_F(a.pilot_state().lowered > 0.99f && sprint > 5.0f, "gun lowered at a sprint, %.2f m/s", sprint);
+    const Result r = run(a, 0.6f, 120.0f, Trigger::Hold, false, fwd);
+    CHECK_F(!r.t.empty() && std::fabs(r.t[0] - pg_gun_get(PG_R201)->raise_sec) < 0.02f, "first shot %.3f s after the trigger", r.t.empty() ? -1.0f : r.t[0]);
+    a.teleport(TeleportId::HubSpawn);
+    run(a, 1.2f, 120.0f, Trigger::None, true, fwd);
+    const float aimed = hspeed(a);
+    CHECK_F(std::fabs(aimed - 0.5f * PG_RUN_SPEED_U * PG_METERS_PER_UNIT) < 0.25f && aimed < 0.5f * sprint, "aimed walk %.2f m/s", aimed);
+    // The old weapons do not touch movement
+    a.select_weapon(WeaponId::AutoRifle);
+    a.teleport(TeleportId::HubSpawn);
+    run(a, 1.5f, 120.0f, Trigger::None, true, fwd);
+    CHECK_F(std::fabs(hspeed(a) - sprint) < 0.05f, "auto rifle still runs at %.2f m/s while aiming", hspeed(a));
+}
+
+void test_selection(SandboxApp& a) {
+    WeaponId id = WeaponId::AutoRifle;
+    std::string order;
+    for (int c = 0; c < PG_CLASS_COUNT; ++c) {
+        for (int k = 0; k < 4; ++k) { id = next_pilot_weapon(id, c); order += std::string(weapon_key(id)) + " "; }
+    }
+    CHECK_F(order == "car alternator r97 volt re45 p2016 wingman re45 r201 flatline hemlok g2a5 ", "class keys: %s", order.c_str());
+    bool keys_ok = true;
+    for (int i = 0; i < kWeaponCount; ++i) {
+        WeaponId back{};
+        keys_ok = keys_ok && weapon_from_key(weapon_key(static_cast<WeaponId>(i)), back) && static_cast<int>(back) == i;
+    }
+    CHECK_F(keys_ok, "%d weapon keys are unique", kWeaponCount);
+    // Swapping mid-recoil gives the camera back
+    a.teleport(TeleportId::AimingRange);
+    draw(a, PG_R201);
+    const float pitch = a.cam_pitch_rad, yaw = a.cam_yaw_rad;
+    run(a, 0.5f, 120.0f, Trigger::Hold);
+    a.select_weapon(WeaponId::Sniper);
+    CHECK_F(std::fabs(a.cam_pitch_rad - pitch) < 1e-4f && std::fabs(a.cam_yaw_rad - yaw) < 1e-4f, "camera is %.4f rad off after a swap", a.cam_pitch_rad - pitch);
+    // A reset in the middle of a string starts with a level view and keeps it
+    draw(a, PG_R201);
+    run(a, 0.5f, 120.0f, Trigger::Hold);
+    a.reset_player();
+    const float fresh = a.cam_pitch_rad;
+    run(a, 1.0f, 120.0f, Trigger::None);
+    CHECK_F(std::fabs(a.cam_pitch_rad - fresh) < 1e-4f, "view moved %.4f rad after a reset", a.cam_pitch_rad - fresh);
+    // Saved choice survives; recoil can be switched off
+    a.select_weapon(pilot_weapon(PG_VOLT));
+    SandboxSettings back{};
+    CHECK_F(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), back) &&
+            back.weapon_selected == static_cast<int>(pilot_weapon(PG_VOLT)), "saved weapon %d", back.weapon_selected);
+    a.weapon_recoil_enabled = false;
+    draw(a, PG_WINGMAN);
+    const Result still = run(a, 1.0f, 120.0f, Trigger::Mash);
+    CHECK_F(still.t.size() >= 2 && still.peak_up == 0.0f && still.side == 0.0f, "recoil off: %.3f deg", still.peak_up);
+    a.weapon_recoil_enabled = true;
+}
+
+} // namespace
+
+int main() {
+    SandboxApp app;
+    app.settings_autosave = false;
+    app.adv_persist_to_disk = false;
+    if (!app.init_headless()) {
+        std::fprintf(stderr, "init_headless failed\n");
+        return 1;
+    }
+    test_selection(app);
+    test_every_gun(app);
+    test_cadence(app);
+    test_damage(app);
+    test_movement(app);
+    std::printf("\npilot_guns_test: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}

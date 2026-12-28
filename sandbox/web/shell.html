@@ -440,7 +440,7 @@
       </div>
 
       <div class="controls-summary" id="controls-summary">
-        <div id="desktop-controls-line"><b>Desktop:</b> Click to lock mouse &bull; P Pogo / FPS &bull; O Rope Swing &bull; M Maneuver Gear &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
+        <div id="desktop-controls-line"><b>Desktop:</b> Click to lock mouse &bull; P Pogo / FPS &bull; O Rope Swing &bull; M Maneuver Gear &bull; WASD + Space + Shift &bull; 1&ndash;7 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
         <div><b>Mobile:</b> Landscape &bull; Tap Pogo, or Menu &rarr; Rope Swing / Maneuver Gear &bull; FPS Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
         <div><b>Controller:</b> D-pad Up for Pogo / FPS &bull; Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
         <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead, so a stick bound to the mouse turns the camera). Sticks the wrong way round? Tab &rarr; Sandbox &rarr; <b>Controller</b>: <b>Swap sticks</b>, and <b>Controller diagnostics</b> &rarr; Copy report shows exactly what the browser sends.</div>
@@ -535,8 +535,8 @@
         }
         if (desktopControlsLine) {
           desktopControlsLine.innerHTML = esdf
-            ? '<b>Desktop:</b> Click to lock mouse &bull; P Pogo / FPS &bull; O Rope Swing &bull; M Maneuver Gear &bull; <b>ESDF</b> + Space + Shift &bull; <b>Z</b> (Ctrl) / C Crouch &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen'
-            : '<b>Desktop:</b> Click to lock mouse &bull; P Pogo / FPS &bull; O Rope Swing &bull; M Maneuver Gear &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen';
+            ? '<b>Desktop:</b> Click to lock mouse &bull; P Pogo / FPS &bull; O Rope Swing &bull; M Maneuver Gear &bull; <b>ESDF</b> + Space + Shift &bull; <b>Z</b> (Ctrl) / C Crouch &bull; 1&ndash;7 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen'
+            : '<b>Desktop:</b> Click to lock mouse &bull; P Pogo / FPS &bull; O Rope Swing &bull; M Maneuver Gear &bull; WASD + Space + Shift &bull; 1&ndash;7 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen';
         }
         if (crouchHelpLine) {
           crouchHelpLine.innerHTML = esdf

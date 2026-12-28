@@ -1,6 +1,7 @@
 #pragma once
 
-// Sandbox weapons (auto rifle, FAL-style semi-auto battle rifle, scoped sniper, pump shotgun),
+// Sandbox weapons (auto rifle, FAL-style semi-auto battle rifle, scoped sniper, pump shotgun, and the
+// guns of mods/pilot-guns),
 // host-owned ADS blend with true optical magnification (tan-space blend), natural focal-length
 // zoom sensitivity (mods/zoom-sens), hit-scan spread/pellets/falloff, and mouse sens conversions.
 // Pure (no GL / SDL / ImGui) so it is unit-tested headlessly.
@@ -8,6 +9,7 @@
 #include "math_types.h"
 #include "range_common.h"
 #include "zoom_sens.h"
+#include "pilot_guns.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,13 +21,21 @@ enum class WeaponId : int {
     BattleRifle,
     Sniper,
     Shotgun,
-    Count
+    PilotFirst, // the guns of mods/pilot-guns follow, in pg_gun_id order
+    Count = PilotFirst + PG_GUN_COUNT
 };
 constexpr int kWeaponCount = static_cast<int>(WeaponId::Count);
+constexpr int kEditableWeaponCount = static_cast<int>(WeaponId::PilotFirst); // stats the player can edit and save
+
+inline WeaponId pilot_weapon(int gun) { return static_cast<WeaponId>(kEditableWeaponCount + gun); }
+inline int      pilot_gun_of(WeaponId id) { return static_cast<int>(id) >= kEditableWeaponCount ? static_cast<int>(id) - kEditableWeaponCount : -1; }
+// The next gun of a class: from another class, its first gun; from inside it, the one after (wraps).
+WeaponId next_pilot_weapon(WeaponId current, int gun_class);
 
 const char* weapon_name(WeaponId id);
 const char* weapon_short_name(WeaponId id); // compact label for touch button / compact HUD
-const char* weapon_key(WeaponId id); // ini / csv token: auto | battle | sniper | shotgun
+const char* weapon_key(WeaponId id); // ini / csv token: auto | battle | sniper | shotgun | car | ...
+bool weapon_from_key(const char* key, WeaponId& out);
 
 struct WeaponStats {
     float damage            = 18.0f;  // body (upper-body x1) damage per round/pellet; zone multipliers apply on top
@@ -56,6 +66,7 @@ struct WeaponStats {
     // (front post tip / bead / scope axis) and z of the rear sight (eye relief = 0.05 m + |sight_z|)
     float sight_y           = 0.062f;
     float sight_z           = -0.14f;
+    int   gun               = -1;     // pg_gun_id when mods/pilot-guns runs this weapon, else -1
 };
 
 WeaponStats weapon_defaults(WeaponId id);
@@ -88,7 +99,15 @@ inline EffectiveWeaponRecoil effective_weapon_recoil(const WeaponStats& w, bool 
 }
 
 inline float weapon_damage_at_distance(const WeaponStats& w, float dist_m) {
+    if (w.gun >= 0) return pg_damage(pg_gun_get(w.gun), dist_m, 0);
     return w.damage * weapon_falloff_mult(w, dist_m);
+}
+
+// Hit-zone multiplier: the target's own, except that mods/pilot-guns brings its headshot rule and has no limb penalty.
+inline float weapon_zone_mult(const WeaponStats& w, bool head, float dist_m, float target_mult) {
+    if (w.gun < 0) return target_mult;
+    const pg_gun* g = pg_gun_get(w.gun);
+    return head ? pg_damage(g, dist_m, 1) / pg_damage(g, dist_m, 0) : 1.0f;
 }
 
 // Shots to kill `hp` with `damage` x `mult` per trigger pull (>= 1).

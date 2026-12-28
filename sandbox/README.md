@@ -94,12 +94,15 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | Controller touchpad | Trackpad aim (`mods/trackpad-aim`): DualSense / DS4 touchpad, Steam Deck right pad, relative like a mouse | — |
 | `LMB` / `R2` | Fire hitscan (Auto Rifle full-auto, Battle Rifle / Sniper / Pump Shotgun semi) | — |
 | `RMB` / `L2` | Aim Down Sights (ADS; true optical zoom + automatic focal-length zoom sens) | — |
-| `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles) | — |
+| `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles through all 15 weapons) | — |
+| `5` / `6` / `7` | Pilot guns (`mods/pilot-guns`): next SMG / pistol / rifle | — |
+| `R` or `X` / `Gamepad West` | Reload, with a pilot gun out (in Apex and practice places `R` keeps its reset; use `X`) | — |
+| `Backspace` | Reset player, with a pilot gun out | — |
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |
 | `P` | Toggle FPS ↔ Pogo Action (third-person) mode | — |
 | `O` / `L3` + `D-pad Up` | Toggle Rope Swing mode | — |
 | `V` | — | Cycle FPV / Chase / LOS camera |
-| `R` | Reset player to active teleport | Repair & reset drone upright to launch pad |
+| `R` | Reset player to active teleport (with a pilot gun out: reload) | Repair & reset drone upright to launch pad |
 | `G` | Start / restart the selected Aim Drill (teleports to the Aiming Range) | — |
 | `Gamepad Select / View (Back)` | Open Tuning Panel with controller UI focus; when UI is open, toggle controller between `Controller -> UI` (ImGui navigation) and `Controller -> Game` | Open Tuning Panel / toggle controller UI vs flight focus |
 | `Tab` / `Esc` / `Gamepad Start` | Unlock mouse & toggle Tuning Panel (closing UI restores gameplay focus automatically) | Unlock mouse & toggle Tuning Panel |
@@ -135,7 +138,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 - `--dummy on|off` — Enable/disable the Aiming Range strafe dummies
 - `--dummy-pattern static|strafe|walk` / `--dummy-seed <N>` — Dummy movement and RNG seed
 - `--dummy-rows 10,25,50` / `--dummy-per-row 1..3` / `--dummy-dist 10|25|50` — Which rows have dummies, how many per row (`--dummy-dist` = that single row)
-- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected
+- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected, or with a pilot gun: `car|alternator|r97|volt|re45|p2016|wingman|r201|flatline|hemlok|g2a5`
 - `--ads-hold` — Hold ADS for the whole run (scripted ADS / scope captures)
 - `--force-original-aim` / `--no-force-original-aim` — Force free-aim's Force Original Aim on / off for this run (default ON; use `--no-force-original-aim` for free-aim captures; ADS still works: the sandbox owns ADS)
 - `--drill grid|track|ladder` — Auto-start an Aim Drill (with `--drill-difficulty easy|standard|hard`, `--drill-duration <s>`, `--drill-seed <N>`)
