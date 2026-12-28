@@ -51,7 +51,7 @@ for (int i = 0; i < out.shot_count; i++) {
     /* damage = pg_damage(gun, distance_m, is_head) */
 }
 camera_pitch += out.cam_delta_deg[0];  camera_yaw += out.cam_delta_deg[1];
-camera_roll   = out.cam_roll_deg;
+camera_roll   = out.cam_roll_deg;      /* small on purpose, see section 5 */
 crosshair     = camera + out.gun_deg;  /* bullets go there, not to the middle of the screen */
 ```
 
@@ -73,6 +73,22 @@ crosshair     = camera + out.gun_deg;  /* bullets go there, not to the middle of
 3. The kick is split: one share turns the gun, the rest the camera. Aimed, nearly all of it goes to the camera, so the sights stay on target relative to the eye.
 4. Two springs pull both back to zero. Recoil therefore returns by itself, and only a **permanent** kick (Volt, Hemlok, pistols, a little sideways on the Alternator) has to be pulled down by hand.
 5. Aiming swaps the springs and the kick scale and closes the cone. **Every gun here has a cone of 0 when aimed**, moving or not. What is left is recoil, which a player can learn.
+
+6. **Roll is the one part shown smaller than the numbers say.** The game's roll springs swing about 20 times a second and hardly fade between shots (constant 20000, damping 20 on the aimed R-201). Taken as a full-size turn of the camera, its hard roll kick of 1.85 swung the view by 2.4° and shook the edges of the screen, while the Flatline, on the same springs with a hard roll kick of 0, looked steady. The core multiplies the hard roll kick of every gun by `PG_FEEL_HARD_ROLL_SCALE` (0.05, in `pilot_guns.h`), which brings them all down to the Flatline's level. Set it to 1.0 for the plain numbers. Do not add a second shake or tilt in [GAME].
+
+| Most camera roll in 1.5 s of fire, standing | Hip, full size | Hip, as shipped | Aimed, full size | Aimed, as shipped |
+| :--- | ---: | ---: | ---: | ---: |
+| CAR | 0.00° | 0.00° | 0.00° | 0.00° |
+| Alternator | 1.50° | 0.25° | 0.72° | 0.07° |
+| R-97 | 0.99° | 0.13° | 0.54° | 0.04° |
+| Volt | 0.31° | 0.12° | 0.15° | 0.04° |
+| RE-45 Auto | 0.79° | 0.05° | 1.75° | 0.11° |
+| Hammond P2016 | 0.50° | 0.03° | 1.03° | 0.05° |
+| B3 Wingman | 0.61° | 0.03° | 0.53° | 0.03° |
+| R-201 | 1.09° | 0.06° | 2.42° | 0.13° |
+| V-47 Flatline | 0.06° | 0.06° | 0.13° | 0.13° |
+| Hemlok BF-R | 0.43° | 0.02° | 1.01° | 0.05° |
+| G2A5 | 0.75° | 0.04° | 0.78° | 0.04° |
 
 What makes them feel the way they do:
 
@@ -189,7 +205,7 @@ The names were matched through each file's `printname` and the game's English te
 | `spread_decay_per_sec`, `spread_decay_delay_sec` | `spread_decay_rate`, `spread_decay_delay` |
 | `kick_pitch_*` | `viewkick_pitch_base` (sign flipped), `_random`, `_softScale`, `_hardScale` |
 | `kick_yaw_*` | `viewkick_yaw_base` (sign flipped), `_random`, `_random_innerexclude`, `_softScale`, `_hardScale` |
-| `kick_roll_*` | `viewkick_roll_randomMin`, `_randomMax`, `_softScale`, `_hardScale` |
+| `kick_roll_*` | `viewkick_roll_base`, `viewkick_roll_randomMin`, `_randomMax`, `_softScale`, `_hardScale` |
 | `perm_*` | `viewkick_perm_pitch_base` / `_random`, `viewkick_perm_yaw_base` / `_random` / `_random_innerexclude` (bases flipped) |
 | `gun_fraction_hip`, `_ads` | `viewkick_hipfire_weaponFraction`, `viewkick_ads_weaponFraction` |
 | `gun_model_scale_hip`, `_ads` | the same two with `_vmScale` |
@@ -210,7 +226,8 @@ The names were matched through each file's `printname` and the game's English te
 - A soft kick is degrees × scale × **20 per second** as a push. The 20 is **from memory** of the public Source SDK's view punch, not from the game's files.
 - A hard kick is an instant turn. The two springs follow `x'' = -constant·x - damping·x'`, which agrees with the notes in `springs.txt`.
 - The weapon share splits the kick between camera and gun, and bullets follow the gun. The program has a separate spring for each, and a crosshair that moves.
-- Random parts are even in both directions, and roll picks a side at random.
+- **How large the roll is.** The roll kicks and springs are in the files. That a hard roll kick is a full turn of the camera in degrees was this module's own reading, and it was wrong to the eye of someone who knows the game. What the engine does with it is unknown.
+- Random parts are even in both directions. Roll adds its random part to a random side of its base, which is 0 on all guns but the Hemlok (0.5).
 - The first-shot scale applies once the build-up is back at 0; after that the scale runs from min to max.
 - A spread number is the full cone, and bullets fill it evenly. A largest kick of 0 means none.
 - Hip and aimed values blend with the zoom, run spread with speed.
@@ -220,7 +237,7 @@ The names were matched through each file's `printname` and the game's English te
 - `raise_time` is the wait after a sprint.
 - Keys that a file leaves out get neutral values: scale 1, extra 0, wall cone = air cone. This concerns mostly the G2A5.
 
-**Added here, not in the files:** a trigger pull up to 0.08 s early still counts, the resting cone eases between stances (14 per second), an empty gun reloads by itself, and you may aim while reloading.
+**Added here, not in the files:** `PG_FEEL_HARD_ROLL_SCALE`, chosen so that the measured roll matches the Flatline, not taken from the game. A trigger pull up to 0.08 s early still counts, the resting cone eases between stances (14 per second), an empty gun reloads by itself, and you may aim while reloading.
 
 **Left out:** the slow drift of the view while an SMG is aimed (`viewdrift_ads_*`: its motion is unknown), the cone while hanging on a wall, damage to Titans, push on hit, weapon sway, bob and shake, attachments, and aim assist.
 
@@ -233,6 +250,7 @@ The names were matched through each file's `printname` and the game's English te
 5. Fire at 10 m and 60 m, at body and head: compare with section 6.
 6. Start a reload, swap late in it, swap back and reload: the rest is shorter.
 7. Swap in the middle of a string: the view does not stay kicked.
+8. Fire the R-201 aimed and watch the edges of the screen: no rolling shake. If there is one, look for a second shake in [GAME], or roll applied in radians or twice.
 
 ```sh
 gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/pilot-guns/core/test_pilot_guns.c -lm -o test_pilot_guns && ./test_pilot_guns

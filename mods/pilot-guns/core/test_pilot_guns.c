@@ -341,6 +341,46 @@ static void test_recoil(void) {
     CHECK(gun > 0.2f, "Flatline gun swing at the hip %.2f", gun);
 }
 
+/* Sustained fire must not shake the screen: the camera's roll stays small, whatever the gun, stance or frame rate */
+static void test_roll(void) {
+    static const float fps[] = {30.0f, 60.0f, 90.0f, 144.0f, 240.0f};
+    for (int i = 0; i < PG_GUN_COUNT; ++i) {
+        const pg_gun *g = pg_gun_get(i);
+        float most[2][2] = {{0.0f}}; /* [aimed][in the air] */
+        for (int f = 0; f < (int)(sizeof(fps) / sizeof(fps[0])); ++f) {
+            for (int way = 0; way < 16; ++way) { /* aimed, in the air, running, crouched */
+                for (uint32_t seed = 1; seed <= 8; ++seed) {
+                    pg_state st;
+                    pg_output out;
+                    pg_input in = {0};
+                    pg_init(&st, i, seed);
+                    in.dt_sec = 1.0f / fps[f];
+                    in.aim_held = way & 1;
+                    in.airborne = (way >> 1) & 1;
+                    in.speed_mps = (way & 4) ? 5.0f : 0.0f;
+                    in.crouched = (way >> 3) & 1;
+                    float fired = 0.0f;
+                    for (int k = 0; k < (int)(3.0f * fps[f]); ++k) {
+                        in.fire_held = (float)k > 0.4f * fps[f];
+                        in.fire_pressed = in.fire_held && g->fire_mode != PG_FIRE_AUTO && k % 2 == 0;
+                        st.ammo = g->clip_size; /* never stop to reload */
+                        pg_step(&st, &in, &out);
+                        fired += (float)out.shot_count;
+                        float *m = &most[in.aim_held][in.airborne];
+                        *m = fmaxf(*m, fabsf(out.cam_roll_deg));
+                    }
+                    CHECK(fired >= 5.0f, "%s keeps firing", g->name);
+                }
+            }
+        }
+        /* Hip fire may lean further on the SMGs: their hip spring returns without swinging */
+        CHECK(most[1][0] < 0.20f && most[1][1] < 0.35f, "%s aimed rolls the camera %.2f, in the air %.2f", g->name, most[1][0], most[1][1]);
+        CHECK(most[0][0] < 0.35f && most[0][1] < 0.35f, "%s at the hip rolls the camera %.2f, in the air %.2f", g->name, most[0][0], most[0][1]);
+        printf("  %-14s most camera roll in 3 s of fire: aimed %.2f deg, in the air %.2f; hip %.2f, in the air %.2f\n",
+               g->name, most[1][0], most[1][1], most[0][0], most[0][1]);
+    }
+}
+
 static void test_frame_rate(void) {
     /* The same pull at any frame rate: same shots, same directions, same view */
     for (int i = 0; i < PG_GUN_COUNT; ++i) {
@@ -377,6 +417,7 @@ int main(void) {
     test_handling();
     test_spread();
     test_recoil();
+    test_roll();
     test_frame_rate();
     printf("pilot_guns: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

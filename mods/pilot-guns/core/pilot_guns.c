@@ -124,10 +124,10 @@ static void fire_one(pg_state *st, const pg_gun *g, const pg_input *in, float ti
     const float kick[3] = {
         scale * (g->kick_pitch_deg + rnd_signed(st, g->kick_pitch_random_deg, 0.0f)),
         scale * (g->kick_yaw_deg + rnd_signed(st, g->kick_yaw_random_deg, g->kick_yaw_exclude_deg)),
-        scale * roll_side * mixf(g->kick_roll_min_deg, g->kick_roll_max_deg, rnd01(st)),
+        scale * (g->kick_roll_deg + roll_side * mixf(g->kick_roll_min_deg, g->kick_roll_max_deg, rnd01(st))),
     };
     const float soft[3] = {g->kick_pitch_soft, g->kick_yaw_soft, g->kick_roll_soft};
-    const float hard[3] = {g->kick_pitch_hard, g->kick_yaw_hard, g->kick_roll_hard};
+    const float hard[3] = {g->kick_pitch_hard, g->kick_yaw_hard, g->kick_roll_hard * PG_FEEL_HARD_ROLL_SCALE};
     for (int i = 0; i < 3; ++i) {
         st->cam_deg[i] += (1.0f - share) * kick[i] * hard[i];
         st->cam_vel[i] += (1.0f - share) * kick[i] * soft[i] * SOFT_KICK_PER_SEC;

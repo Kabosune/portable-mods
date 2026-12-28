@@ -180,6 +180,26 @@ void test_movement(SandboxApp& a) {
     CHECK_F(std::fabs(hspeed(a) - sprint) < 0.05f, "auto rifle still runs at %.2f m/s while aiming", hspeed(a));
 }
 
+// The whole camera, with everything the sandbox adds, stays level while a gun fires
+void test_roll(SandboxApp& a) {
+    a.teleport(TeleportId::AimingRange);
+    for (int i = 0; i < PG_GUN_COUNT; ++i) {
+        const pg_gun* g = pg_gun_get(i);
+        float most = 0.0f;
+        for (const float fps : {30.0f, 60.0f, 144.0f}) {
+            for (const bool aim : {false, true}) {
+                draw(a, i);
+                for (int k = 0; k < static_cast<int>(1.5f * fps); ++k) {
+                    run(a, 1.0f / fps, fps, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash, aim);
+                    const CameraBasis b = a.view_basis();
+                    most = std::max(most, std::fabs(std::atan2(b.right.z, b.up.z)) * kRadToDeg);
+                }
+            }
+        }
+        CHECK_F(most < 0.35f, "%s rolls the view by %.2f deg at most", g->name, most);
+    }
+}
+
 void test_selection(SandboxApp& a) {
     WeaponId id = WeaponId::AutoRifle;
     std::string order;
@@ -231,6 +251,7 @@ int main() {
     }
     test_selection(app);
     test_every_gun(app);
+    test_roll(app);
     test_cadence(app);
     test_damage(app);
     test_movement(app);

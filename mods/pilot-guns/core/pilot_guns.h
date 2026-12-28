@@ -34,6 +34,15 @@ extern "C" {
 #define PG_MAX_SHOTS       8       /* most shots one pg_step() can return */
 #define PG_MAX_DT          0.25f   /* longer frames are cut to this */
 
+/*
+ * Feel, not game data: how much of a gun's HARD roll kick is shown.
+ * The roll springs swing about 20 times a second and hardly fade between shots. At full size (1.0) that
+ * shakes the edges of the screen, by up to 2.4 degrees on the R-201. At this size every gun's roll stays
+ * near that of the V-47 Flatline, which has no hard roll kick and looks steady. Pitch, yaw, soft roll and
+ * the bullets do not use it.
+ */
+#define PG_FEEL_HARD_ROLL_SCALE 0.05f
+
 typedef enum pg_gun_id {
     PG_CAR = 0, PG_ALTERNATOR, PG_R97, PG_VOLT,   /* SMGs */
     PG_RE45, PG_P2016, PG_WINGMAN,                /* pistols */
@@ -83,7 +92,7 @@ typedef struct pg_gun {
     /* Kick per shot, stored + up / + right */
     float kick_pitch_deg, kick_pitch_random_deg, kick_pitch_soft, kick_pitch_hard;
     float kick_yaw_deg, kick_yaw_random_deg, kick_yaw_exclude_deg, kick_yaw_soft, kick_yaw_hard;
-    float kick_roll_min_deg, kick_roll_max_deg, kick_roll_soft, kick_roll_hard;
+    float kick_roll_deg, kick_roll_min_deg, kick_roll_max_deg, kick_roll_soft, kick_roll_hard;
     float perm_pitch_deg, perm_pitch_random_deg;            /* view change that does not spring back */
     float perm_yaw_deg, perm_yaw_random_deg, perm_yaw_exclude_deg;
     float gun_fraction_hip, gun_fraction_ads;               /* share of the kick that turns the gun, not the camera */
