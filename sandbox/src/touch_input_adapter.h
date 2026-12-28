@@ -74,6 +74,9 @@ enum class TouchControlSlot : int {
     HookBoth,      // Maneuver Gear: both hooks with one thumb
     GearAuto,      // Maneuver Gear: automatic hooks on / off pill
     GearSlash,     // Maneuver Gear: slash, with the training dummies
+    WallJump,      // Wall Ride: hold to jump and ride
+    WallDrop,      // Wall Ride: let go without a jump
+    WallHop,       // Wall Ride: wall jump for the steering thumb
     Count
 };
 constexpr int kTouchControlSlotCount = static_cast<int>(TouchControlSlot::Count);
@@ -197,6 +200,7 @@ public:
     // Mode / UI / contextual gating
     void set_pogo_mode(bool active, bool fpv_available, bool crown=false);
     void set_fpv_mode(bool fpv_mode);
+    void set_wall_ride_mode(bool active);       // Wall Ride: the Rope Swing places with Jump, Drop and Hop
     void set_rope_mode(bool active);            // Rope Swing layout; a change releases every finger
     void set_gear_mode(bool active, bool left_on, bool right_on, bool automatic = false, bool training = false, bool kick = false); // Maneuver Gear layout; on: that hook is out; training: a slash button; kick: Jump would kick off a wall now
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
@@ -246,7 +250,7 @@ public:
     bool  left_fire_button() const { return left_fire_button_; }
     void  set_release_to_fire(bool enable);     // Release-to-Fire for Shotgun / Sniper (default true)
     bool  release_to_fire() const { return release_to_fire_; }
-    bool  release_to_fire_active() const { return release_to_fire_ && release_to_fire_weapon_ && !fpv_mode_ && !pogo_mode_ && !rope_mode_ && !gear_mode_; }
+    bool  release_to_fire_active() const { return release_to_fire_ && release_to_fire_weapon_ && !fpv_mode_ && !pogo_mode_ && !rope_mode_ && !gear_mode_ && !wall_mode_; }
     void  set_floating_stick(bool floating);    // Floating (dynamic) vs Fixed left move stick (default true)
     bool  floating_stick() const { return floating_stick_; }
     void  set_look_accel(const TouchLookAccel& accel); // Clamped to the UI ranges
@@ -321,6 +325,7 @@ private:
     bool crown_=false;
     bool pogo_mode_ = false;
     bool rope_mode_ = false;
+    bool wall_mode_ = false;
     bool gear_mode_ = false;
     bool hook_on_[2] = {false, false};
     bool gear_auto_ = false;

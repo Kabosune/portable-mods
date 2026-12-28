@@ -14,6 +14,7 @@ A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`q
    - `mods/zoom-sens/core/zoom_sens.h` (header-only pure C11)
    - `mods/aim-analytics/core/aim_analytics.c`
    - `mods/pogo-action/core/pogo_action.c`
+   - `mods/wall-ride/core/wall_ride.c`
    - `mods/rope-swing/core/rope_line.c`, `rope_swing.c`, `rope_motion.c` and `mods/rope-swing/anim/rope_anim.c`
    - `mods/maneuver-gear/core/maneuver_gear.c`, `mods/maneuver-gear/core/gear_moves.c`, `mods/maneuver-gear/anim/gear_anim.c` and `gear_tricks.c`
    - `mods/swing-poses/core/swing_poses.c`, `sp_clips_data.c` and `mods/swing-poses/courier/courier.c`
@@ -93,6 +94,7 @@ sandbox/
        ├──► ../mods/zoom-sens/core/zoom_sens.h            (C11 header-only)
        ├──► ../mods/aim-analytics/core/aim_analytics.c    (C11, direct)
        ├──► ../mods/pogo-action/core/pogo_action.c        (C11, direct)
+       ├──► ../mods/wall-ride/core/wall_ride.c            (C11, direct)
        ├──► ../mods/rope-swing/core/rope_*.c, anim/       (C11, direct)
        ├──► ../mods/maneuver-gear/core/, anim/            (C11, direct)
        ├──► ../mods/swing-poses/core/, courier/           (C11, direct)
@@ -135,7 +137,7 @@ Matches `qm_physics.h` 1:1:
 
 | Boundary | Target Space | Exact Map | Handedness / Winding |
 | :--- | :--- | :--- | :--- |
-| **`qm_physics`**, **`rope_swing`**, **`maneuver_gear`** | Z-up RH meters | Identity `(x, y, z)` | Preserved |
+| **`qm_physics`**, **`rope_swing`**, **`maneuver_gear`**, **`wall_ride`** | Z-up RH meters | Identity `(x, y, z)` | Preserved |
 | **`pogo_action`** | Y-up RH meters (camera yaw/pitch in degrees) | `to_core(x, y, z) = (x, z, -y)`<br>`from_core(x, y, z) = (x, -z, y)`; core camera yaw equals the sandbox yaw | `det = +1` |
 | **`libfpv`** | Configurable `fpv_coord_system` | `{ right = POS_X, up = POS_Z, forward = POS_Y, units_per_meter = 1.0f }` | Preserved internally by `libfpv` |
 | **Jolt Physics** | Y-up RH meters | `to_jolt(x, y, z) = (x, z, -y)`<br>`from_jolt(x, y, z) = (x, -z, y)` | `det = +1` (strictly right-handed; preserves triangle winding, normals, and lengths) |

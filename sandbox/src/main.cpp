@@ -216,6 +216,7 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     if (name == "rope" || name == "rope-swing") return 8;
     if (name == "gear" || name == "maneuver-gear") return 9;
+    if (name == "wallride" || name == "wall-ride") return 12;
     return -1;
 }
 
@@ -1051,6 +1052,15 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
+                    if (key == SDLK_L) {
+                        app.toggle_wall_ride_mode();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.wallride.active && key >= SDLK_1 && key < SDLK_1 + sb::kWallRideStations) {
+                        app.wall_ride_go_to(static_cast<int>(key - SDLK_1));
+                        continue;
+                    }
                     if (key == SDLK_M) {
                         app.toggle_gear_mode();
                         sync_mouse_capture();
@@ -1087,7 +1097,7 @@ struct MainLoopState {
                         else app.pogo.retry();
                         continue;
                     }
-                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.rope.active || app.gear.active || !app.is_in_apex_context())) {
+                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.rope.active || app.gear.active || app.wallride.active || !app.is_in_apex_context())) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
@@ -1096,11 +1106,11 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active) {
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active && !app.wallride.active) {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active && !app.is_in_apex_context()) {
+                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active && !app.wallride.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
                     }
@@ -1397,6 +1407,13 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 75: return st.app.rope.first_person ? 1.0f : 0.0f;
     case 76: return static_cast<float>(st.app.touch.active_finger_count());
     case 77: return st.app.rope.state.vel[2];
+    case 200: return st.app.wallride.active ? 1.0f : 0.0f;
+    case 201: return st.app.wallride.riding() ? 1.0f : 0.0f;
+    case 202: return st.app.wallride.speed();
+    case 203: return static_cast<float>(st.app.wallride.attaches);
+    case 204: return static_cast<float>(st.app.wallride.jumps);
+    case 205: return static_cast<float>(st.app.wallride.turns);
+    case 206: return static_cast<float>(st.app.wallride.station);
     case 90: return st.app.gear.active ? 1.0f : 0.0f;
     case 91: return static_cast<float>(st.app.gear.state.phase);
     case 92: return st.app.gear.state.speed;
@@ -1878,6 +1895,7 @@ int main(int argc, char** argv) {
     if (cli.mode == "crown") app.pogo.start_tower(false,true);
     if (cli.mode == "prism") app.pogo.start_spar();
     if (cli.mode == "tower") app.pogo.start_tower(false);
+    if (cli.mode == "wallride") app.toggle_wall_ride_mode();
     if (cli.mode == "rope") {
         app.toggle_rope_mode();
         app.rope.autopilot = cli.rope_bot;
