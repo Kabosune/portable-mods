@@ -101,7 +101,7 @@ void test_every_gun(SandboxApp& a) {
         // Recoil goes away by itself; only the lasting part stays
         const float pitch = a.cam_pitch_rad;
         const Result kick = run(a, 0.5f, 120.0f, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash, true);
-        run(a, 2.0f, 120.0f, Trigger::None, true);
+        run(a, 2.0f, 120.0f, Trigger::None); // hip again: the slow drift of an aimed SMG ends too
         const float left = (a.cam_pitch_rad - pitch) * kRadToDeg;
         const bool lasting = g->perm_pitch_deg != 0.0f || g->perm_pitch_random_deg != 0.0f;
         CHECK_F(kick.peak_up + kick.side > 0.1f && (lasting || std::fabs(left) < 0.03f), "%s kicked %.2f up / %.2f side, %.2f left", g->name, kick.peak_up, kick.side, left);
@@ -180,24 +180,37 @@ void test_movement(SandboxApp& a) {
     CHECK_F(std::fabs(hspeed(a) - sprint) < 0.05f, "auto rifle still runs at %.2f m/s while aiming", hspeed(a));
 }
 
-// The whole camera, with everything the sandbox adds, stays level while a gun fires
+// The camera rolls by exactly the gun's recoil roll, nothing on top; the setting takes it away
 void test_roll(SandboxApp& a) {
     a.teleport(TeleportId::AimingRange);
     for (int i = 0; i < PG_GUN_COUNT; ++i) {
         const pg_gun* g = pg_gun_get(i);
-        float most = 0.0f;
-        for (const float fps : {30.0f, 60.0f, 144.0f}) {
-            for (const bool aim : {false, true}) {
-                draw(a, i);
-                for (int k = 0; k < static_cast<int>(1.5f * fps); ++k) {
-                    run(a, 1.0f / fps, fps, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash, aim);
-                    const CameraBasis b = a.view_basis();
-                    most = std::max(most, std::fabs(std::atan2(b.right.z, b.up.z)) * kRadToDeg);
+        const float one = g->kick_roll_hard * (g->kick_roll_deg + g->kick_roll_max_deg);
+        float most[2] = {0.0f, 0.0f}, extra = 0.0f, tilt = 0.0f;
+        for (const bool shown : {false, true}) {
+            a.pilot_gun_roll = shown ? 1.0f : 0.0f;
+            for (const float fps : {30.0f, 60.0f, 144.0f}) {
+                for (const bool aim : {false, true}) {
+                    draw(a, i);
+                    for (int k = 0; k < static_cast<int>(1.5f * fps); ++k) {
+                        run(a, 1.0f / fps, fps, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash, aim);
+                        const CameraBasis b = a.view_basis();
+                        const float roll = std::atan2(-b.right.z, b.up.z) * kRadToDeg;
+                        most[shown] = std::max(most[shown], std::fabs(roll));
+                        extra = std::max(extra, std::fabs(roll - a.pilot.out.cam_roll_deg));
+                        tilt = std::max(tilt, std::fabs(a.pilot.out.model_deg[2] + roll));
+                    }
                 }
             }
         }
-        CHECK_F(most < 0.35f, "%s rolls the view by %.2f deg at most", g->name, most);
+        CHECK_F(most[0] < 1e-3f && extra < 1e-3f && tilt < 1e-3f && most[1] >= 0.5f * one && most[1] < 2.6f * one + 0.4f,
+                "%s rolls the view by %.2f deg at most, %.3f with the setting off, gun level within %.3f", g->name, most[1], most[0], tilt);
     }
+    a.pilot_gun_roll = 0.4f;
+    SandboxSettings back{};
+    CHECK_F(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), back) && std::fabs(back.pilot_gun_roll - 0.4f) < 1e-4f &&
+            SandboxSettings{}.pilot_gun_roll == 1.0f, "roll setting is saved (%.2f)", back.pilot_gun_roll);
+    a.pilot_gun_roll = 1.0f;
 }
 
 void test_selection(SandboxApp& a) {

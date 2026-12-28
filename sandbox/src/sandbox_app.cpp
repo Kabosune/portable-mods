@@ -291,7 +291,7 @@ float SandboxApp::slide_roll_deg() const {
 CameraBasis SandboxApp::view_basis() const {
     const CameraBasis flat = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
     const float roll_deg = (qm_state.view_roll_deg - qm_state.slide_roll_deg) * pilot_camera_tilt + slide_roll_deg() +
-                           (pilot_gun_out() ? pilot_state().cam_deg[2] : 0.0f);
+                           (pilot_gun_out() ? pilot.out.cam_roll_deg : 0.0f);
     return roll_deg == 0.0f ? flat : camera_basis_rolled(flat, roll_deg * kDegToRad);
 }
 
@@ -475,11 +475,18 @@ Vec3 SandboxApp::eye_position() const {
     return {player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + smoothed_eye_h};
 }
 
+float SandboxApp::weapon_world_fovy(float amount) const {
+    if (weapon().gun < 0) return ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), amount);
+    // mods/pilot-guns weapons blend the angle itself, not its tangent
+    const float aimed = ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), 1.0f);
+    return base_world_fovy_deg + (aimed - base_world_fovy_deg) * amount;
+}
+
 std::array<float, 2> SandboxApp::aim_reticle_deg() const {
     std::array<float, 2> r{fa_out.reticle_deg[0], fa_out.reticle_deg[1]};
     if (pilot_gun_out()) {
-        r[0] += pilot_state().gun_deg[1];
-        r[1] += pilot_state().gun_deg[0];
+        r[0] += pilot.out.gun_deg[1];
+        r[1] += pilot.out.gun_deg[0];
     }
     return r;
 }
@@ -1069,6 +1076,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.movement_muted           = movement.audio.muted();
     s.hip_fire_spread          = hip_fire_spread;
     s.weapon_recoil_enabled    = weapon_recoil_enabled;
+    s.pilot_gun_roll           = pilot_gun_roll;
     s.fullscreen               = fullscreen;
     s.base_world_fovy_deg      = base_world_fovy_deg;
     s.viewmodel_fovy_deg       = viewmodel_fovy_deg;
@@ -1322,6 +1330,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     set_movement_muted(s.movement_muted);
     hip_fire_spread       = s.hip_fire_spread;
     weapon_recoil_enabled = s.weapon_recoil_enabled;
+    pilot_gun_roll        = std::clamp(s.pilot_gun_roll, 0.0f, 1.0f);
     if (!weapon_recoil_enabled) {
         recoil_debt_deg = 0.0f;
         recoil_kick     = 0.0f;
@@ -1800,7 +1809,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
 
     if (!active_gameplay) {
         // Keep World Vertical FOV preview, gyro calibration & stick curve visualizer alive while paused in menu
-        current_world_fovy = ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), ads_amount);
+        current_world_fovy = weapon_world_fovy(ads_amount);
         wa_gyro_menu_tick(&wa_player.gyro_cfg, &wa_player.gyro_state, &in.sensor, dt_sec);
         last_flick_yaw_deg = 0.0f;
         wa_stick_state_t preview_st = wa_player.stick_state;
@@ -1823,7 +1832,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
         host_ads.step(aiming_now, dt_sec, weapon_ads_time());
     }
     ads_amount = host_ads.amount();
-    current_world_fovy = ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), ads_amount);
+    current_world_fovy = weapon_world_fovy(ads_amount);
 
     // Natural focal-length (0% monitor-distance) zoom sensitivity using live mid-transition FOV:
     //   k = tan(current_world_fovy / 2) / tan(base_world_fovy_deg / 2)   (== 1/M at full zoom).
@@ -2509,6 +2518,7 @@ int SandboxApp::step_pilot_gun(float dt, const InputFrame& in, bool active) {
     gi.wallrunning = qm_state.wall_running;
     gi.speed_mps   = qm_state.horiz_speed * qm_speed_scale;
     gi.recoil_off  = !weapon_recoil_enabled;
+    gi.roll_cut    = 1.0f - pilot_gun_roll;
     pg_state& st = pilot.st[weapon().gun];
     const float reload_before = pilot.out.reload_frac;
     pg_step(&st, &gi, &pilot.out);
@@ -4089,12 +4099,12 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
                                    std::tan(0.5f * std::max(1.0f, current_world_fovy) * kDegToRad);
         float pos_off[3] = {0, 0, 0};
         float rot_deg[2] = {0, 0};
-        // A mods/pilot-guns weapon also turns with its share of the recoil: exaggerated at the hip, true when aimed.
+        // A mods/pilot-guns weapon also turns with its share of the recoil, and stays level when the camera rolls.
         float vm_reticle[2] = {fa_out.reticle_deg[0], fa_out.reticle_deg[1]};
         const float gun_drop = vw.gun >= 0 ? pilot.drop(vw.gun) : 0.0f;
         if (vw.gun >= 0) {
-            vm_reticle[0] += pilot.out.model_deg[1] + (pilot.out.gun_deg[1] - pilot.out.model_deg[1]) * ads_amount;
-            vm_reticle[1] += pilot.out.model_deg[0] + (pilot.out.gun_deg[0] - pilot.out.model_deg[0]) * ads_amount;
+            vm_reticle[0] += pilot.out.model_deg[1];
+            vm_reticle[1] += pilot.out.model_deg[0];
         }
         fa_compute_ads_sight_pose(vm_reticle, vm_tan_scale, ads_amount, sight_local,
                                   -kViewmodelHipBase[2] - vw.sight_z, kViewmodelHipBase, pos_off, rot_deg);
@@ -4115,6 +4125,7 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         vm.muzzle_z           = weapon().muzzle_z;
         vm.recoil_kick        = recoil_kick;
         vm.recoil_roll_deg    = recoil_roll_deg;
+        vm.view_roll_deg      = vw.gun >= 0 ? pilot.out.model_deg[2] : 0.0f;
         vm.muzzle_flash       = std::clamp(muzzle_flash_timer / 0.045f, 0.0f, 1.0f);
         vm.muzzle_flash_angle = muzzle_flash_angle;
         vm.viewmodel_fovy_deg = viewmodel_fovy_deg;

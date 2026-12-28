@@ -117,6 +117,7 @@ struct SandboxApp {
     PilotGunRig          pilot;                      // live state of the mods/pilot-guns weapons
     WeaponId             current_weapon     = WeaponId::AutoRifle;
     bool                 hip_fire_spread    = false; // OFF by default: single-shot weapons fire dead-center from hip
+    float                pilot_gun_roll        = 1.0f; // share of the mods/pilot-guns recoil roll shown on the camera: 1 = as in the game
     bool                 weapon_recoil_enabled = true; // ON by default: suppresses firing recoil kickback for all guns when OFF
     HostAds              host_ads{};
     bool                 force_ads_hold     = false; // CLI --ads-hold (scripted ADS captures)
@@ -347,6 +348,7 @@ struct SandboxApp {
     const pg_state& pilot_state() const { return pilot.st[std::max(0, weapon().gun)]; }
     // The free-aim reticle plus the part of the recoil that turns the gun: {yaw right, pitch up} degrees
     std::array<float, 2> aim_reticle_deg() const;
+    float weapon_world_fovy(float amount) const; // vertical FOV with the weapon in hand, 0 = hip .. 1 = aimed
     const WeaponStats& weapon() const { return weapons[static_cast<int>(current_weapon)]; }
     // Effective ADS zoom / time for the current weapon (auto rifle follows the free-aim profile)
     float weapon_ads_zoom() const;

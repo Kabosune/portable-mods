@@ -935,7 +935,7 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
     const float s = std::max(1.0f, ImGui::GetFontSize() / 16.0f);
     const float px_per_tan = 0.5f * h / std::tan(0.5f * std::max(1.0f, app.current_world_fovy) * kDegToRad);
 
-    // Four ticks on the edge of the cone: every bullet lands inside them
+    // Four ticks on the edge of the cone: about 6 bullets in 7 land inside them
     const float hip = 1.0f - st.zoom;
     if (hip > 0.02f) {
         const float r = std::max(5.0f * s, px_per_tan * std::tan(0.5f * app.pilot.out.spread_deg * kDegToRad));
@@ -3113,6 +3113,8 @@ static void draw_pilot_gun_facts(SandboxApp& app) {
     ImGui::TextDisabled("Aim %.2f s, %.2fx zoom, %.0f%% move speed", g->zoom_in_sec, pg_zoom_magnification(g), g->ads_move_scale * 100.0f);
     ImGui::TextDisabled("Hip cone %.1f deg standing, %.1f in the air, 0 when aimed", g->spread_stand_deg, g->spread_air_deg);
     ImGui::TextDisabled("R or X / pad West: reload (automatic when empty)");
+    ImGui::SliderFloat("Recoil Screen Roll", &app.pilot_gun_roll, 0.0f, 1.0f, "%.2f");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far recoil tilts the view. 1 = as in Titanfall 2, 0 = level.\nAim, bullets and the rest of the recoil stay the same.");
 }
 
 static void draw_weapon_section(SandboxApp& app) {

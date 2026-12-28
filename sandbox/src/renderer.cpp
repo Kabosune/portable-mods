@@ -699,7 +699,7 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     const Mat4 rot_y = mat4_rot_y((-vm.rot_yaw_deg + 8.0f * bolt_bring) * kDegToRad);
     const Mat4 rot_x = mat4_rot_x((vm.rot_pitch_deg + vm.recoil_kick * 3.8f - 2.5f * bolt_work + 3.5f * pump_work) * kDegToRad);
     const Mat4 rot_z = mat4_rot_z((vm.recoil_roll_deg - 14.0f * bolt_work - 5.0f * pump_work) * kDegToRad);
-    const Mat4 model = mat4_mul(mat4_translate(pos), mat4_mul(rot_y, mat4_mul(rot_x, rot_z)));
+    const Mat4 model = mat4_mul(mat4_rot_z(-vm.view_roll_deg * kDegToRad), mat4_mul(mat4_translate(pos), mat4_mul(rot_y, mat4_mul(rot_x, rot_z))));
 
     glUseProgram(scene_prog_);
     glUniformMatrix4fv(glGetUniformLocation(scene_prog_, "u_viewProj"), 1, GL_FALSE, proj.m);

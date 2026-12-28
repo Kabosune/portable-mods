@@ -95,7 +95,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | `LMB` / `R2` | Fire hitscan (Auto Rifle full-auto, Battle Rifle / Sniper / Pump Shotgun semi) | — |
 | `RMB` / `L2` | Aim Down Sights (ADS; true optical zoom + automatic focal-length zoom sens) | — |
 | `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles through all 15 weapons) | — |
-| `5` / `6` / `7` | Pilot guns (`mods/pilot-guns`): next SMG / pistol / rifle | — |
+| `5` / `6` / `7` | Pilot guns (`mods/pilot-guns`): next SMG / pistol / rifle. `Recoil Screen Roll` in the Weapon settings turns down how far their recoil tilts the view | — |
 | `R` or `X` / `Gamepad West` | Reload, with a pilot gun out (in Apex and practice places `R` keeps its reset; use `X`) | — |
 | `Backspace` | Reset player, with a pilot gun out | — |
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |

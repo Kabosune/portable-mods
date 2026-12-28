@@ -26,9 +26,10 @@ struct PilotGunRig {
 
     // The camera was placed somewhere new: drop recoil that is still springing back
     void still() {
-        for (pg_state& s : st) {
-            for (int i = 0; i < 3; ++i) s.cam_deg[i] = s.cam_vel[i] = s.gun_deg[i] = s.gun_vel[i] = 0.0f;
-        }
+        for (pg_state& s : st) pg_still(&s);
+        out.cam_roll_deg = 0.0f;
+        for (float& a : out.gun_deg) a = 0.0f;
+        for (float& a : out.model_deg) a = 0.0f;
     }
 
     // How far the drawn gun is dropped out of view: swapping, sprinting or reloading (0 = up, 1 = down)
