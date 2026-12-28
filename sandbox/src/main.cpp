@@ -1133,6 +1133,15 @@ struct MainLoopState {
                         else app.pogo.retry();
                         continue;
                     }
+                    // mods/pilot-guns: R reloads (X does too, also where R restarts a course); Backspace resets the player instead
+                    if (app.pilot_gun_out() && (key == SDLK_X || (sc == kb.quick_reset && !app.is_in_apex_context()))) {
+                        app.pilot.reload_asked = true;
+                        continue;
+                    }
+                    if (app.pilot_gun_out() && key == SDLK_BACKSPACE) {
+                        app.reset_player();
+                        continue;
+                    }
                     if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.swinging() || app.gear.active || app.wallride.active || !app.is_in_apex_context())) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
@@ -1144,6 +1153,10 @@ struct MainLoopState {
                     }
                     if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
                         app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
+                        continue;
+                    }
+                    if (key >= SDLK_5 && key <= SDLK_7 && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
+                        app.select_weapon(sb::next_pilot_weapon(app.current_weapon, static_cast<int>(key - SDLK_5))); // 5 SMGs, 6 pistols, 7 rifles
                         continue;
                     }
                     if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active && !app.is_in_apex_context()) {
@@ -1580,6 +1593,16 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 178: return st.app.gear.flow.left;
     case 179: return st.app.gear.flow.age < 99.0f ? static_cast<float>(st.app.gear.flow.move) : -1.0f;
     case 180: return static_cast<float>(st.app.gear.flow_record());
+    // mods/pilot-guns weapon in hand: weapon index, rounds, shots fired, cone, zoom, reload 0..1 or -1, seconds until ready, range damage dealt
+    case 210: return static_cast<float>(st.app.current_weapon);
+    case 211: return static_cast<float>(st.app.pilot_state().ammo);
+    case 212: return static_cast<float>(st.app.pilot_state().total_shots);
+    case 213: return st.app.pilot.out.spread_deg;
+    case 214: return st.app.pilot_state().zoom;
+    case 215: return st.app.pilot.out.reload_frac;
+    case 216: return st.app.pilot_state().swap_sec;
+    case 218: { const sb::CameraBasis b = st.app.view_basis(); return std::atan2(b.right.z, b.up.z) * sb::kRadToDeg; } // the whole view's roll
+    case 217: return st.app.dummies.aggregate_stats().damage;
     default: return 0.0f;
     }
 }
@@ -2035,10 +2058,7 @@ int main(int argc, char** argv) {
     }
     if (cli.dummy_per_row > 0) app.dummies.per_row = std::clamp(cli.dummy_per_row, 1, sb::kDummyMaxPerRow);
     if (cli.dummy_seed >= 0) app.dummies.cfg.seed = static_cast<uint32_t>(cli.dummy_seed);
-    if (cli.weapon == "battle")       app.select_weapon(sb::WeaponId::BattleRifle);
-    else if (cli.weapon == "sniper")  app.select_weapon(sb::WeaponId::Sniper);
-    else if (cli.weapon == "shotgun") app.select_weapon(sb::WeaponId::Shotgun);
-    else if (cli.weapon == "auto")    app.select_weapon(sb::WeaponId::AutoRifle);
+    if (sb::WeaponId picked{}; sb::weapon_from_key(cli.weapon.c_str(), picked)) app.select_weapon(picked);
     app.force_ads_hold = cli.ads_hold;
     if (cli.force_original_aim >= 0) app.fa_force_original_aim = cli.force_original_aim != 0;
     if (!cli.dummy.empty() || !cli.dummy_pattern.empty() || cli.dummy_dist > 0 || cli.dummy_seed >= 0 ||

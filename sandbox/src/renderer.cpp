@@ -130,6 +130,41 @@ static MeshData build_weapon_viewmodel_mesh() {
     return m;
 }
 
+// Placeholder shapes for the mods/pilot-guns classes, in near-white so each gun can be tinted.
+// Sight line Y = 0.061 with the front post tip on it. Boxes never share a face.
+static MeshData build_pilot_gun_mesh(int gun_class) {
+    MeshData m{};
+    const Vec3 body{0.62f, 0.64f, 0.68f};
+    const Vec3 dark{0.24f, 0.25f, 0.28f};
+    const Vec3 glow{0.30f, 1.00f, 0.80f};
+    float front = -0.50f, rear = -0.13f;
+    if (gun_class == 1) {        // pistol: slide, frame, grip
+        front = -0.38f;
+        rear = -0.16f;
+        m.add_box({0.0f,  0.018f, -0.27f}, {0.016f, 0.020f, 0.135f}, body);
+        m.add_box({0.0f, -0.014f, -0.26f}, {0.014f, 0.013f, 0.110f}, dark);
+        m.add_box({0.0f, -0.072f, -0.17f}, {0.0135f, 0.050f, 0.026f}, dark);
+        m.add_box({0.0f,  0.018f, -0.41f}, {0.007f, 0.007f, 0.010f}, dark);
+    } else if (gun_class == 0) { // SMG: short, magazine ahead of the grip
+        m.add_box({0.0f, -0.004f, -0.29f}, {0.025f, 0.034f, 0.160f}, body);
+        m.add_box({0.0f,  0.006f, -0.49f}, {0.012f, 0.012f, 0.045f}, dark);
+        m.add_box({0.0f, -0.098f, -0.32f}, {0.015f, 0.064f, 0.022f}, dark);
+        m.add_box({0.0f, -0.080f, -0.16f}, {0.017f, 0.046f, 0.024f}, dark);
+    } else {                     // rifle: long handguard, stock
+        front = -0.62f;
+        m.add_box({0.0f, -0.006f, -0.26f}, {0.027f, 0.038f, 0.170f}, body);
+        m.add_box({0.0f,  0.004f, -0.52f}, {0.022f, 0.022f, 0.095f}, dark);
+        m.add_box({0.0f,  0.004f, -0.66f}, {0.010f, 0.010f, 0.050f}, body);
+        m.add_box({0.0f, -0.104f, -0.30f}, {0.018f, 0.064f, 0.030f}, dark);
+        m.add_box({0.0f, -0.088f, -0.14f}, {0.018f, 0.046f, 0.025f}, dark);
+        m.add_box({0.0f, -0.030f, -0.03f}, {0.022f, 0.034f, 0.062f}, dark);
+    }
+    m.add_box({-0.013f, 0.046f, rear}, {0.004f, 0.012f, 0.007f}, dark);
+    m.add_box({ 0.013f, 0.046f, rear}, {0.004f, 0.012f, 0.007f}, dark);
+    m.add_box({ 0.000f, 0.041f, front}, {0.003f, 0.020f, 0.004f}, glow);
+    return m;
+}
+
 static MeshData build_battle_rifle_viewmodel_mesh() {
     // Original semi-auto battle rifle: long receiver, olive furniture, carry-handle-free top with an
     // aperture rear sight and hooded front post (sight line Y = 0.049 like the auto rifle). Camera space.
@@ -357,6 +392,7 @@ bool Renderer::init(const MeshData& gym_mesh) {
 
     weapon_mesh_.upload(build_weapon_viewmodel_mesh());
     battle_rifle_mesh_.upload(build_battle_rifle_viewmodel_mesh());
+    for (int i = 0; i < 3; ++i) pilot_gun_mesh_[i].upload(build_pilot_gun_mesh(i));
     sniper_mesh_.upload(build_sniper_viewmodel_mesh());
     sniper_bolt_mesh_.upload(build_sniper_bolt_mesh());
     clay_disc_mesh_.upload(build_clay_disc_mesh());
@@ -385,6 +421,7 @@ void Renderer::shutdown() {
     gym_mesh_.destroy();
     unit_box_mesh_.destroy();
     weapon_mesh_.destroy();
+    for (GpuMesh& m : pilot_gun_mesh_) m.destroy();
     battle_rifle_mesh_.destroy();
     sniper_mesh_.destroy();
     sniper_bolt_mesh_.destroy();
@@ -676,6 +713,15 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     if (vm.weapon == 1)      battle_rifle_mesh_.draw();
     else if (vm.weapon == 2) sniper_mesh_.draw();
     else if (vm.weapon == 3) shotgun_mesh_.draw();
+    else if (vm.weapon >= 4) {
+        static const Vec3 kTints[] = {{0.55f, 0.62f, 0.72f}, {0.80f, 0.62f, 0.40f}, {0.42f, 0.46f, 0.52f}, {0.40f, 0.72f, 0.86f},
+                                      {0.60f, 0.60f, 0.66f}, {0.46f, 0.50f, 0.44f}, {0.90f, 0.84f, 0.72f},
+                                      {0.52f, 0.58f, 0.48f}, {0.78f, 0.46f, 0.32f}, {0.70f, 0.68f, 0.48f}, {0.44f, 0.54f, 0.68f}};
+        const Vec3 c = kTints[std::clamp(vm.tint, 0, static_cast<int>(std::size(kTints)) - 1)];
+        glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), c.x, c.y, c.z);
+        pilot_gun_mesh_[std::min(vm.weapon - 4, 2)].draw();
+        glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), 1.0f, 1.0f, 1.0f);
+    }
     else                     weapon_mesh_.draw();
 
     // Animated shotgun pump fore-end: racks back along the mag tube during Pull and snaps forward with ready glint

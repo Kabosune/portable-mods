@@ -308,7 +308,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
 
     oss << "[weapons]\n";
     oss << "weapon_selected=" << s.weapon_selected << "\n";
-    for (int i = 0; i < kWeaponCount; ++i) {
+    for (int i = 0; i < kEditableWeaponCount; ++i) {
         const std::string k = weapon_key(static_cast<WeaponId>(i));
         oss << k << "_damage=" << s.weapon_damage[i] << "\n";
         if (i != 0) { // Auto Rifle fire mode / RPM stay in the legacy [weapon] auto_fire / fire_rpm keys
@@ -413,7 +413,7 @@ static bool parse_touch_layout_key(const std::string& key, const std::string& va
 // Per-weapon keys: <auto|battle|sniper|shotgun>_<damage|auto_fire|rpm|ads_zoom|ads_time>
 // Legacy *_ads_sens keys are accepted without error and ignored (zoom sensitivity is automatic focal-length).
 static bool parse_weapon_key(const std::string& key, const std::string& val, SandboxSettings& s) {
-    for (int i = 0; i < kWeaponCount; ++i) {
+    for (int i = 0; i < kEditableWeaponCount; ++i) {
         const std::string p = std::string(weapon_key(static_cast<WeaponId>(i))) + "_";
         if (key.compare(0, p.size(), p) != 0) continue;
         const std::string f = key.substr(p.size());

@@ -1045,7 +1045,8 @@ DuelPlayerShotFeedback DuelArena::on_player_shot_pellets(double sim_time_sec,
             if (fb.pellets_hit == 1) fb.first_dist = h.distance;
             if (h.zone == DummyZone::Head) fb.head_pellets++;
             if (static_cast<int>(h.zone) < static_cast<int>(fb.best_zone)) fb.best_zone = h.zone;
-            const float dmg = weapon_damage_at_distance(weapon_stats, h.distance) * zone_mult(h.zone);
+            const float dmg = weapon_damage_at_distance(weapon_stats, h.distance) *
+                              weapon_zone_mult(weapon_stats, h.zone == DummyZone::Head, h.distance, zone_mult(h.zone));
             fb.damage += dmg;
         }
     }

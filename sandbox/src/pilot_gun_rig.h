@@ -1,0 +1,43 @@
+#pragma once
+
+// Holds the live state of the guns from mods/pilot-guns (one magazine and reload per gun) for the sandbox.
+// SandboxApp::step_pilot_gun drives it; the module does all of the gun behaviour.
+
+#include "pilot_guns.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace sb {
+
+struct PilotGunRig {
+    pg_state  st[PG_GUN_COUNT]{};
+    pg_output out{};
+    bool      aiming         = false; // aim button this frame (hold or toggle)
+    bool      sprint_asked   = false; // the player would be sprinting if the gun allowed it
+    bool      reload_asked   = false; // latched by the reload key until the next gun step
+    bool      prev_pad_reload = false;
+
+    PilotGunRig() {
+        for (int i = 0; i < PG_GUN_COUNT; ++i) pg_init(&st[i], i, 0xC0FFEEu + static_cast<uint32_t>(i));
+        out.reload_frac = -1.0f;
+        out.move_scale = 1.0f;
+    }
+
+    // The camera was placed somewhere new: drop recoil that is still springing back
+    void still() {
+        for (pg_state& s : st) {
+            for (int i = 0; i < 3; ++i) s.cam_deg[i] = s.cam_vel[i] = s.gun_deg[i] = s.gun_vel[i] = 0.0f;
+        }
+    }
+
+    // How far the drawn gun is dropped out of view: swapping, sprinting or reloading (0 = up, 1 = down)
+    float drop(int gun) const {
+        const pg_state& s = st[gun];
+        const float swap = std::clamp(s.swap_sec / std::max(0.05f, pg_gun_get(gun)->deploy_sec), 0.0f, 1.0f);
+        const float reload = out.reload_frac >= 0.0f ? 0.55f * std::sin(out.reload_frac * 3.14159265f) : 0.0f;
+        return std::max({swap * swap, 0.35f * s.lowered, reload});
+    }
+};
+
+} // namespace sb

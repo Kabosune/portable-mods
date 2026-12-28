@@ -52,7 +52,8 @@ struct ViewmodelRenderParams {
     float muzzle_flash       = 0.0f; // 0..1 brief flash intensity
     float muzzle_flash_angle = 0.0f; // radians around barrel axis
     float viewmodel_fovy_deg = 54.0f;
-    int   weapon             = 0;        // 0 auto rifle, 1 battle rifle, 2 sniper, 3 shotgun
+    int   weapon             = 0;        // 0 auto rifle, 1 battle rifle, 2 sniper, 3 shotgun, 4 SMG, 5 pistol, 6 rifle (placeholders)
+    int   tint               = -1;       // 0.. = color of a mods/pilot-guns weapon
     float muzzle_z           = -0.605f;  // muzzle flash position along the barrel
     // Bolt-action cycle (sniper): handle lift 0..1, bolt pulled back 0..1, ready glint 0..1
     float bolt_lift          = 0.0f;
@@ -153,6 +154,7 @@ private:
     GpuMesh gym_mesh_;
     GpuMesh unit_box_mesh_;
     GpuMesh weapon_mesh_;
+    GpuMesh pilot_gun_mesh_[3]; // SMG, pistol, rifle
     GpuMesh battle_rifle_mesh_;
     GpuMesh sniper_mesh_;
     GpuMesh sniper_bolt_mesh_;

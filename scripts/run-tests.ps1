@@ -233,6 +233,15 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\weighty-aim\core')
     },
     @{
+        Name    = 'test_pilot_guns'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns_data.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_pilot_guns.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
         Name    = 'test_free_aim'
         Sources = @(
             (Join-Path $RepoRoot 'mods\free-aim\core\free_aim.c'),

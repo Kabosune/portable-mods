@@ -440,7 +440,7 @@
       </div>
 
       <div class="controls-summary" id="controls-summary">
-        <div id="desktop-controls-line"><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; K for Parkour &bull; O for Rope Swing &bull; I for Web Swing &bull; M for Maneuver Gear &bull; L for Wall Ride &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
+        <div id="desktop-controls-line"><b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; K for Parkour &bull; O for Rope Swing &bull; I for Web Swing &bull; M for Maneuver Gear &bull; L for Wall Ride &bull; WASD + Space + Shift &bull; 1&ndash;7 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen</div>
         <div><b>Mobile:</b> Landscape &bull; Tap Pogo for platforming, or Menu &rarr; Play Web Swing, Parkour, Rope Swing, Maneuver Gear or Wall Ride &bull; FPS Phone Gyro (ON by default; tap top-right Gyro pill to toggle)</div>
         <div><b>Controller:</b> D-pad Up for Pogo / FPS &bull; Web Gamepad API &bull; Optional WebHID for DualSense / DS4 full input, gyro &amp; touchpad</div>
         <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead, so a stick bound to the mouse turns the camera). Sticks the wrong way round? Tab &rarr; Sandbox &rarr; <b>Controller</b>: <b>Swap sticks</b>, and <b>Controller diagnostics</b> &rarr; Copy report shows exactly what the browser sends.</div>
@@ -535,8 +535,8 @@
         }
         if (desktopControlsLine) {
           desktopControlsLine.innerHTML = esdf
-            ? '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; K for Parkour &bull; O for Rope Swing &bull; I for Web Swing &bull; M for Maneuver Gear &bull; L for Wall Ride &bull; <b>ESDF</b> + Space + Shift &bull; <b>Z</b> (Ctrl) / C Crouch &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen'
-            : '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; K for Parkour &bull; O for Rope Swing &bull; I for Web Swing &bull; M for Maneuver Gear &bull; L for Wall Ride &bull; WASD + Space + Shift &bull; 1&ndash;4 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen';
+            ? '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; K for Parkour &bull; O for Rope Swing &bull; I for Web Swing &bull; M for Maneuver Gear &bull; L for Wall Ride &bull; <b>ESDF</b> + Space + Shift &bull; <b>Z</b> (Ctrl) / C Crouch &bull; 1&ndash;7 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen'
+            : '<b>Desktop:</b> Click to lock mouse &bull; P for Pogo / FPS &bull; K for Parkour &bull; O for Rope Swing &bull; I for Web Swing &bull; M for Maneuver Gear &bull; L for Wall Ride &bull; WASD + Space + Shift &bull; 1&ndash;7 Weapons &bull; Tab / Esc Menu &bull; F11 Fullscreen';
         }
         if (crouchHelpLine) {
           crouchHelpLine.innerHTML = esdf
@@ -1385,6 +1385,10 @@
           showError('WebAssembly aborted: ' + what);
         },
       };
+
+      // ?weapon=r201 (or any key of --weapon) starts at the Aiming Range with that gun out
+      const linkWeapon = (new URLSearchParams(window.location.search).get('weapon') || '').toLowerCase();
+      if (!linkMode && /^[a-z0-9]+$/.test(linkWeapon)) window.Module.arguments.push('--teleport', 'aim', '--weapon', linkWeapon);
 
       window.addEventListener('error', function (ev) {
         if (!sandboxReady && ev && ev.message) {

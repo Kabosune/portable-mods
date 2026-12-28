@@ -320,7 +320,8 @@ float SandboxApp::slide_roll_deg() const {
 
 CameraBasis SandboxApp::view_basis() const {
     const CameraBasis flat = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
-    const float roll_deg = (qm_state.view_roll_deg - qm_state.slide_roll_deg) * pilot_camera_tilt + slide_roll_deg();
+    const float roll_deg = (qm_state.view_roll_deg - qm_state.slide_roll_deg) * pilot_camera_tilt + slide_roll_deg() +
+                           (pilot_gun_out() ? pilot_state().cam_deg[2] : 0.0f);
     return roll_deg == 0.0f ? flat : camera_basis_rolled(flat, roll_deg * kDegToRad);
 }
 
@@ -349,6 +350,7 @@ void SandboxApp::perform_apex_quick_reset() {
     qm_state.pos[2] = player_char.feet_pos.z;
     cam_yaw_rad     = yaw;
     cam_pitch_rad   = pitch;
+    pilot.still();
     smoothed_eye_h  = player_char.eye_height;
     fa_reset_state(&fa_state);
     touch.clear_ads_toggle();
@@ -381,6 +383,7 @@ void SandboxApp::teleport(TeleportId id) {
 
     cam_yaw_rad    = tp.yaw_rad;
     cam_pitch_rad  = tp.pitch_rad;
+    pilot.still();
     smoothed_eye_h = player_char.eye_height;
     fa_reset_state(&fa_state);
     touch.clear_ads_toggle();
@@ -484,7 +487,22 @@ static bool weapon_supports_release_to_fire(WeaponId id) {
 
 void SandboxApp::select_weapon(WeaponId id) {
     const int i = std::clamp(static_cast<int>(id), 0, kWeaponCount - 1);
+    const int old_gun = weapon().gun;
     current_weapon = static_cast<WeaponId>(i);
+    const int new_gun = weapon().gun;
+    if (old_gun != new_gun) {
+        float wait = 0.0f;
+        if (old_gun >= 0) {
+            // Give back the recoil still on the camera, then put the old gun away
+            pg_state& old = pilot.st[old_gun];
+            cam_pitch_rad -= old.cam_deg[0] * kDegToRad;
+            cam_yaw_rad   += old.cam_deg[1] * kDegToRad;
+            wait = pg_holster(&old);
+        }
+        if (new_gun >= 0) pg_deploy(&pilot.st[new_gun], wait);
+        pilot.out = PilotGunRig{}.out;
+        pilot.reload_asked = false;
+    }
     const WeaponStats& w = weapons[i];
     weapon_fire.auto_fire = w.auto_fire;
     weapon_fire.fire_rpm  = w.rpm;
@@ -511,13 +529,28 @@ Vec3 SandboxApp::eye_position() const {
     return {player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + smoothed_eye_h};
 }
 
+std::array<float, 2> SandboxApp::aim_reticle_deg() const {
+    std::array<float, 2> r{fa_out.reticle_deg[0], fa_out.reticle_deg[1]};
+    if (pilot_gun_out()) {
+        r[0] += pilot_state().gun_deg[1];
+        r[1] += pilot_state().gun_deg[0];
+    }
+    return r;
+}
+
 Vec3 SandboxApp::current_shot_dir() const {
+    const auto r = aim_reticle_deg();
+    return shot_dir_at(r[0], r[1]);
+}
+
+Vec3 SandboxApp::shot_dir_at(float yaw_right_deg, float pitch_up_deg) const {
+    const float reticle[2] = {yaw_right_deg, pitch_up_deg};
     const CameraBasis basis = view_basis();
     const float cf[3] = {basis.forward.x, basis.forward.y, basis.forward.z};
     const float cr[3] = {basis.right.x,   basis.right.y,   basis.right.z};
     const float cu[3] = {basis.up.x,      basis.up.y,      basis.up.z};
     float dir_arr[3] = {};
-    fa_compute_shot_dir(cf, cr, cu, fa_out.reticle_deg, dir_arr);
+    fa_compute_shot_dir(cf, cr, cu, reticle, dir_arr);
     return {dir_arr[0], dir_arr[1], dir_arr[2]};
 }
 
@@ -1365,7 +1398,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.drill_duration_s     = drill_cfg.duration_s;
 
     s.weapon_selected = static_cast<int>(current_weapon);
-    for (int i = 0; i < kWeaponCount; ++i) {
+    for (int i = 0; i < kEditableWeaponCount; ++i) {
         s.weapon_damage[i]   = weapons[i].damage;
         s.weapon_auto[i]     = weapons[i].auto_fire;
         s.weapon_rpm[i]      = weapons[i].rpm;
@@ -1421,7 +1454,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
         parkour.active = false;
         restore_player_movement();
     }
-    for (int i = 0; i < kWeaponCount; ++i) {
+    for (int i = 0; i < kEditableWeaponCount; ++i) {
         weapons[i].damage    = std::clamp(s.weapon_damage[i], 1.0f, 500.0f);
         weapons[i].auto_fire = s.weapon_auto[i];
         weapons[i].rpm       = std::clamp(s.weapon_rpm[i], 60.0f, 1500.0f);
@@ -1943,7 +1976,16 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     const bool aiming_now = (ads_toggle_mode ? ads_toggled_on : in.ads_held) || in.touch_ads_held || force_ads_hold;
 
     // Host-owned ADS (independent of free-aim): true optical magnification blended in tan space.
-    host_ads.step(aiming_now, dt_sec, weapon_ads_time());
+    pilot.aiming = aiming_now;
+    if (pilot_gun_out()) {
+        // The gun owns the zoom (it cannot aim while being swapped in); this is where it will be after its step this frame
+        const pg_gun* g = pg_gun_get(weapon().gun);
+        const bool zooming = aiming_now && pilot_state().swap_sec <= 0.0f;
+        host_ads.blend = pilot_state().zoom;
+        host_ads.step(zooming, dt_sec, zooming ? g->zoom_in_sec : g->zoom_out_sec);
+    } else {
+        host_ads.step(aiming_now, dt_sec, weapon_ads_time());
+    }
     ads_amount = host_ads.amount();
     current_world_fovy = ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), ads_amount);
 
@@ -2111,9 +2153,14 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     qm_stepped_ = false;
     qm_params.slide_no_cooldown = slide_boost_classic || parkour.active ? 0 : 1; // The player's choice, whatever preset is loaded; parkour keeps its own
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
-    const bool sprint_held = in.sprint_held ||
+    bool sprint_held = in.sprint_held ||
         (input.bindings.auto_sprint_apex && (apex_preset_active() || pilot_preset_active()) &&
          in.move_forward > 0.1f && !in.crouch_held);
+    // Firing or aiming a mods/pilot-guns weapon ends the sprint
+    const bool gun_out = pilot_gun_out();
+    pilot.sprint_asked = gun_out && sprint_held && player_char.on_ground && in.move_forward > 0.1f &&
+                         (apex_preset_active() || pilot_preset_active());
+    if (gun_out && pilot.out.blocks_sprint) sprint_held = false;
 
     // Sync solver position with Jolt CharacterVirtual
     qm_state.pos[0] = player_char.feet_pos.x;
@@ -2464,6 +2511,10 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     }
 
     qm_input_t qin{};
+    if (gun_out && player_char.on_ground && !qm_state.sliding) { // aiming slows the feet, never the air or a slide
+        wish_fwd *= pilot.out.move_scale;
+        wish_rgt *= pilot.out.move_scale;
+    }
     qin.dt_sec          = dt_sec;
     qin.wish_forward    = wish_fwd;
     qin.wish_right      = wish_rgt;
@@ -2603,15 +2654,53 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     finish_substep_telemetry(true);
 }
 
-void SandboxApp::fire_hitscan() {
+// One frame of the mods/pilot-guns weapon in hand. Returns the shots fired.
+int SandboxApp::step_pilot_gun(float dt, const InputFrame& in, bool active) {
+    const bool pad_reload = in.gp_west && static_cast<GyroButton>(wa_gyro_button) != GyroButton::West;
+    pg_input gi{};
+    gi.dt_sec = dt;
+    if (active) {
+        gi.fire_held      = in.fire_held;
+        gi.fire_pressed   = in.fire_pressed;
+        gi.aim_held       = pilot.aiming;
+        gi.reload_pressed = pilot.reload_asked || (pad_reload && !pilot.prev_pad_reload);
+        gi.sprinting      = pilot.sprint_asked;
+    }
+    pilot.prev_pad_reload = pad_reload;
+    pilot.reload_asked    = false;
+    gi.crouched    = player_char.crouching;
+    gi.airborne    = !player_char.on_ground;
+    gi.wallrunning = qm_state.wall_running;
+    gi.speed_mps   = qm_state.horiz_speed * qm_speed_scale;
+    gi.recoil_off  = !weapon_recoil_enabled;
+    pg_state& st = pilot.st[weapon().gun];
+    const float reload_before = pilot.out.reload_frac;
+    pg_step(&st, &gi, &pilot.out);
+
+    // Shots are aimed from the camera as it was at the start of the frame; the recoil lands on it after
+    for (int i = 0; i < pilot.out.shot_count; ++i) fire_hitscan(&pilot.out.shots[i]);
+    cam_pitch_rad = std::clamp(cam_pitch_rad + pilot.out.cam_delta_deg[0] * kDegToRad, -89.0f * kDegToRad, 89.0f * kDegToRad);
+    cam_yaw_rad  -= pilot.out.cam_delta_deg[1] * kDegToRad;
+
+    // Placeholder reload sounds: magazine out, magazine in, ready
+    if (pilot.out.events & PG_EV_RELOAD_START) weapon_audio.trigger_bolt_mech(1);
+    if (reload_before >= 0.0f && reload_before < 0.55f && pilot.out.reload_frac >= 0.55f) weapon_audio.trigger_bolt_mech(3);
+    if (pilot.out.events & PG_EV_RELOAD_DONE) weapon_audio.trigger_bolt_ready();
+    return pilot.out.shot_count;
+}
+
+void SandboxApp::fire_hitscan(const pg_shot* pilot_shot) {
     const Vec3 eye = eye_position();
     const CameraBasis basis = view_basis();
     const WeaponStats& w = weapon();
     // Hip-fire cone shrinks to the ADS cone as the host ADS blend rises.
     // Single-shot weapons fire dead-center (0 deg) when hip_fire_spread is OFF; Pump Shotgun keeps its pellet cone.
     const float eff_hip_spread = (w.pellet_count > 1 || hip_fire_spread) ? w.hip_spread_deg : 0.0f;
-    const float spread = eff_hip_spread + (w.ads_spread_deg - eff_hip_spread) * ads_amount;
-    const Vec3 base_dir = current_shot_dir();
+    // A mods/pilot-guns shot already has its recoil and spread in its direction.
+    const float spread = pilot_shot ? 0.0f : eff_hip_spread + (w.ads_spread_deg - eff_hip_spread) * ads_amount;
+    const Vec3 base_dir = pilot_shot
+        ? shot_dir_at(fa_out.reticle_deg[0] + pilot_shot->offset_deg[1], fa_out.reticle_deg[1] + pilot_shot->offset_deg[0])
+        : current_shot_dir();
     const int pellets = std::max(1, w.pellet_count);
     const float max_dist = 180.0f;
     const Vec3 muzzle_world = eye + basis.forward * 0.45f + basis.right * (0.14f * (1.0f - ads_amount)) - basis.up * 0.10f;
@@ -2720,7 +2809,8 @@ void SandboxApp::fire_hitscan() {
                 pellets_hit_total++;
                 disc_pellets_hit++;
                 disc_pellets.push_back({disc_hit.index,
-                                        weapon_damage_at_distance(w, disc_hit.distance) * dummies.cfg.upper_mult,
+                                        weapon_damage_at_distance(w, disc_hit.distance) *
+                                            weapon_zone_mult(w, false, disc_hit.distance, dummies.cfg.upper_mult),
                                         disc_hit.distance, disc_hit.point});
                 const Vec3 end_pt = eye + dir * nearest;
                 tracers.push_back({muzzle_world, end_pt, true, 0.12f, 0.12f});
@@ -2734,7 +2824,9 @@ void SandboxApp::fire_hitscan() {
                 last_hit_dummy = hit_dummy_idx;
                 if (pellets_hit_dummy == 1) dummy_first_dist = dhit.distance;
                 StrafeDummy& dummy = dummies.dummies[static_cast<size_t>(hit_dummy_idx)];
-                const float dmg_at_dist = weapon_damage_at_distance(w, dhit.distance);
+                const float zone_mult = std::max(0.01f, dummy.zone_mult(dhit.zone)); // apply_hit multiplies by it
+                const float dmg_at_dist = weapon_damage_at_distance(w, dhit.distance) *
+                    weapon_zone_mult(w, dhit.zone == DummyZone::Head, dhit.distance, zone_mult) / zone_mult;
                 const DummyShotResult r = dummy.apply_hit(dhit, dmg_at_dist, static_cast<int>(current_weapon));
                 dummy_total_dmg += r.damage;
                 if (static_cast<int>(r.zone) < static_cast<int>(dummy_best_zone)) dummy_best_zone = r.zone;
@@ -2806,7 +2898,7 @@ void SandboxApp::fire_hitscan() {
             cam_yaw_rad += spread_rng.range(-rec.yaw_deg, rec.yaw_deg) * kDegToRad;
         }
         const float roll_sign = (shot_visual_seq & 1u) ? 1.0f : -1.0f;
-        recoil_roll_deg    = roll_sign * (1.1f + 0.4f * static_cast<float>(shot_visual_seq % 3u));
+        if (!pilot_shot) recoil_roll_deg = roll_sign * (1.1f + 0.4f * static_cast<float>(shot_visual_seq % 3u));
     } else {
         recoil_debt_deg = 0.0f;
         recoil_kick     = 0.0f;
@@ -2985,12 +3077,12 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
         // Drills, Advanced Trainer & Duel Arena pause while gameplay input is locked (menu open without controller bypass, FPV mode)
         if (gameplay_active) {
             drill.step(kRangeDt, eye, aim);
-            adv_trainer.step(kRangeDt, range_sim_time, eye, aim, fa_out.reticle_deg,
+            adv_trainer.step(kRangeDt, range_sim_time, eye, aim, aim_reticle_deg().data(),
                              current_world_fovy, adv_dev, adv_raw_x, adv_raw_y, adv_spd, player_char.on_ground);
             if (duel.active()) {
                 DuelStepEvents dev{};
                 duel.step(kRangeDt, range_sim_time, &physics, player_char.feet_pos, eye, aim,
-                          cam_yaw_rad, player_char.crouching, fa_out.reticle_deg, current_world_fovy,
+                          cam_yaw_rad, player_char.crouching, aim_reticle_deg().data(), current_world_fovy,
                           duel_player_bot ? AA_DEV_BOT : adv_dev, adv_raw_x, adv_raw_y, adv_spd,
                           player_char.on_ground, dev);
                 if (dev.respawn_player) {
@@ -3004,6 +3096,7 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                     qm_state.pos[2] = player_char.feet_pos.z;
                     cam_yaw_rad = dev.respawn_yaw_rad;
                     cam_pitch_rad = -0.02f;
+                    pilot.still();
                     smoothed_eye_h = player_char.eye_height;
                     fa_reset_state(&fa_state);
                     duel_damage_flash = 0.0f;
@@ -4066,9 +4159,14 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         apply_adv_bot(dt, in);
         apply_duel_player_bot(dt, in);
 
-        const int shots = weapon_fire.update(dt, active_fps, in.fire_held, in.fire_pressed);
-        for (int s = 0; s < shots; ++s) {
-            fire_hitscan();
+        int shots = 0;
+        if (weapon().gun >= 0) {
+            shots = step_pilot_gun(dt, in, active_fps);
+        } else {
+            shots = weapon_fire.update(dt, active_fps, in.fire_held, in.fire_pressed);
+            for (int s = 0; s < shots; ++s) {
+                fire_hitscan();
+            }
         }
         if (range_bot != RangeBot::Off) range_bot_shots += shots;
 
@@ -4254,20 +4352,29 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
                                    std::tan(0.5f * std::max(1.0f, current_world_fovy) * kDegToRad);
         float pos_off[3] = {0, 0, 0};
         float rot_deg[2] = {0, 0};
-        fa_compute_ads_sight_pose(fa_out.reticle_deg, vm_tan_scale, ads_amount, sight_local,
+        // A mods/pilot-guns weapon also turns with its share of the recoil: exaggerated at the hip, true when aimed.
+        float vm_reticle[2] = {fa_out.reticle_deg[0], fa_out.reticle_deg[1]};
+        const float gun_drop = vw.gun >= 0 ? pilot.drop(vw.gun) : 0.0f;
+        if (vw.gun >= 0) {
+            vm_reticle[0] += pilot.out.model_deg[1] + (pilot.out.gun_deg[1] - pilot.out.model_deg[1]) * ads_amount;
+            vm_reticle[1] += pilot.out.model_deg[0] + (pilot.out.gun_deg[0] - pilot.out.model_deg[0]) * ads_amount;
+        }
+        fa_compute_ads_sight_pose(vm_reticle, vm_tan_scale, ads_amount, sight_local,
                                   -kViewmodelHipBase[2] - vw.sight_z, kViewmodelHipBase, pos_off, rot_deg);
         // Apply editable ADS weapon position offset (+X right, +Y up, +Z forward -> -Z camera space),
         // blended smoothly with ads_amount so hip pose stays untouched and sniper scope overlay stays clean.
         pos_off[0] += ads_vm_offset[0] * ads_amount;
         pos_off[1] += ads_vm_offset[1] * ads_amount;
         pos_off[2] -= ads_vm_offset[2] * ads_amount;
+        pos_off[1] -= 0.20f * gun_drop;
 
         ViewmodelRenderParams vm{};
         vm.pos_offset_cam     = {pos_off[0], pos_off[1], pos_off[2]};
         vm.rot_yaw_deg        = rot_deg[0];
-        vm.rot_pitch_deg      = rot_deg[1];
+        vm.rot_pitch_deg      = rot_deg[1] - 35.0f * gun_drop;
         vm.ads_amount         = ads_amount;
-        vm.weapon             = static_cast<int>(current_weapon);
+        vm.weapon             = vw.gun >= 0 ? kEditableWeaponCount + static_cast<int>(pg_gun_get(vw.gun)->gun_class) : static_cast<int>(current_weapon);
+        vm.tint               = vw.gun;
         vm.muzzle_z           = weapon().muzzle_z;
         vm.recoil_kick        = recoil_kick;
         vm.recoil_roll_deg    = recoil_roll_deg;

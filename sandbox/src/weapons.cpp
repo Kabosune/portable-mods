@@ -1,8 +1,11 @@
 #include "weapons.h"
 
+#include <cstring>
+
 namespace sb {
 
 const char* weapon_name(WeaponId id) {
+    if (pilot_gun_of(id) >= 0) return pg_gun_get(pilot_gun_of(id))->name;
     switch (id) {
     case WeaponId::BattleRifle: return "Battle Rifle (semi)";
     case WeaponId::Sniper:      return "Scoped Sniper";
@@ -12,6 +15,7 @@ const char* weapon_name(WeaponId id) {
 }
 
 const char* weapon_short_name(WeaponId id) {
+    if (pilot_gun_of(id) >= 0) return pg_gun_get(pilot_gun_of(id))->name;
     switch (id) {
     case WeaponId::BattleRifle: return "Battle";
     case WeaponId::Sniper:      return "Sniper";
@@ -21,6 +25,7 @@ const char* weapon_short_name(WeaponId id) {
 }
 
 const char* weapon_key(WeaponId id) {
+    if (pilot_gun_of(id) >= 0) return pg_gun_get(pilot_gun_of(id))->key;
     switch (id) {
     case WeaponId::BattleRifle: return "battle";
     case WeaponId::Sniper:      return "sniper";
@@ -29,7 +34,49 @@ const char* weapon_key(WeaponId id) {
     }
 }
 
+bool weapon_from_key(const char* key, WeaponId& out) {
+    for (int i = 0; key && i < kWeaponCount; ++i) {
+        if (std::strcmp(key, weapon_key(static_cast<WeaponId>(i))) != 0) continue;
+        out = static_cast<WeaponId>(i);
+        return true;
+    }
+    return false;
+}
+
+WeaponId next_pilot_weapon(WeaponId current, int gun_class) {
+    const int now = pilot_gun_of(current);
+    const bool inside = now >= 0 && pg_gun_get(now)->gun_class == gun_class;
+    for (int k = 1; k <= PG_GUN_COUNT; ++k) {
+        const int g = inside ? (now + k) % PG_GUN_COUNT : k - 1;
+        if (pg_gun_get(g)->gun_class == gun_class) return pilot_weapon(g);
+    }
+    return current;
+}
+
+// What the rest of the sandbox needs to know about a mods/pilot-guns weapon. The look and sound are placeholders.
+static WeaponStats pilot_gun_stats(int gun) {
+    const pg_gun* g = pg_gun_get(gun);
+    WeaponStats w{};
+    w.gun            = gun;
+    w.damage         = g->damage_near;
+    w.auto_fire      = g->fire_mode == PG_FIRE_AUTO;
+    w.rpm            = 60.0f * g->fire_rate_per_sec;
+    w.ads_zoom       = pg_zoom_magnification(g);
+    w.ads_time       = g->zoom_in_sec;
+    w.hip_spread_deg = g->spread_stand_deg;
+    w.ads_spread_deg = g->spread_ads_deg;
+    w.viewmodel_kick = std::clamp(0.25f + 0.012f * g->damage_near, 0.4f, 0.8f);
+    // Harder hits sound lower and longer
+    w.audio_pitch    = std::clamp(1.42f - 0.014f * g->damage_near, 0.7f, 1.3f);
+    w.audio_length   = std::clamp(0.45f + 0.016f * g->damage_near, 0.6f, 1.3f);
+    w.sight_y        = 0.061f;
+    w.sight_z        = g->gun_class == PG_CLASS_PISTOL ? -0.16f : -0.13f;
+    w.muzzle_z       = g->gun_class == PG_CLASS_PISTOL ? -0.42f : (g->gun_class == PG_CLASS_SMG ? -0.55f : -0.71f);
+    return w;
+}
+
 WeaponStats weapon_defaults(WeaponId id) {
+    if (pilot_gun_of(id) >= 0) return pilot_gun_stats(pilot_gun_of(id));
     WeaponStats w{};
     switch (id) {
     case WeaponId::BattleRifle:
