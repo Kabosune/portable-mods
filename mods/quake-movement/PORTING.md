@@ -56,6 +56,7 @@ The solver ships with 8 live-switchable presets:
 | **Deadlock** | `deadlock` | Directional ground/air dash (`13.5 m/s`, 3 stamina pips, `5s` recharge, reduced air gravity during dash), timed dash-jump momentum burst (`+4.2 m/s` horizontal, `+1.0 m/s` vertical in `0.06â€“0.36s` window), crouch-slide, and wall-bounce. |
 | **Custom** | `custom` | Hybrid sandbox exposing all mechanics for live tuning via sliders or config file. |
 | **Titanfall 2** | `titanfall2` | Pilot kit: sprint, double jump, wall running and wall jumps, boosted sprint slide with fixed plus percentage decay, slide hops, camera lean output. See `TITANFALL_INTEGRATION.md` |
+| **Titanfall 2 (original port)** | `titanfall2_classic` | Our first Titanfall 2 port: mostly the same numbers under rules of our own. In the sandbox it is an option of Titanfall 2. |
 | **Apex Legends (original port)** | `apex_classic` | Our first Apex port: estimated and community values, not an older Apex. In the sandbox it is an option of Apex Legends. Sprint-to-crouch flat slide boost (`+3.8 m/s`, cooldown `1.2s`), low-friction downhill slope surfing via `slope_normal`, slide-jump boost (`+1.8 m/s`), [fresh-press tap strafing and optional traversal](AIR_MOVEMENT.md) (`0.40s` lurch window), and wall-bounce hook. |
 
 ### Solver Execution Order per Tick (`qm_step`)

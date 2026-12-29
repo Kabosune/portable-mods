@@ -12,7 +12,10 @@ would have copied all of it and hosts would have had to hand velocity back and f
 - `core/qm_pilot.h`: new mechanics (attach, wall movement, wall jump, double jump, camera lean). Private to `qm_physics.c`.
 - `core/qm_physics.h/.c`: new parameters and state. Every new parameter is inert at 0, so the other presets do not change.
   The preset sits after `CUSTOM` so preset numbers in saved settings keep their meaning.
-- `core/test_qm_pilot.c`: unit tests, including 30/60/120/240 Hz.
+- `QM_PRESET_TITANFALL2_CLASSIC` (`titanfall2_classic`) is our first port, bit for bit: mostly the same numbers under formulas of
+  our own. It is there to compare with, and is not an older version of the game.
+- `core/test_qm_pilot_game.c`: unit tests for the game's rules and for looking around, at 30/60/120/240 Hz.
+- `core/test_qm_pilot.c`: the same for our first port. Both use the small world in `core/test_pilot_world.h`.
 - `sandbox/tests/pilot_movement_test.cpp`: the real sandbox and collision world, including a scripted run of the course.
 
 ## Units
@@ -22,88 +25,124 @@ table can be compared directly. Example: 420 units/s = 10.67 m/s.
 
 ## Values
 
-**G** = read from the game's own data (player settings, console-variable defaults and startup configuration, or
-behaviour observed in the client binary) in a local Titanfall 2 install, multiplayer pilot.
+**G** = read from a local, multiplayer Titanfall 2 install: player settings, console-variable defaults, startup configuration, and
+the formulas, conditions and order of steps in the compiled client movement code. It was only read, never run or measured.
 **T** = tuned here, not a game value. No value below comes from public documentation. No game files, scripts or code are
-included in this repo; the behaviour is reimplemented.
+included in this repo; the behaviour is reimplemented from a plain-language description.
 
 | Mechanic | Value | Source |
 | --- | --- | --- |
 | Walk / sprint / crouch speed | 173.5 / 260 / 80 u/s | G |
-| Ground acceleration, friction, stop speed | 2500 u/s², 4, 100 u/s | G |
+| Ground acceleration | 2500 u/s² | G |
+| Ground braking: constant, only on speed the input does not ask for | 1500 u/s² (0.6 × acceleration). The friction and stop speed settings are not used by pilots | G |
+| Half pushed stick | length L counts as L · (2 − L), done by the host on the ground | G |
 | Gravity | 750 × 0.80 = 600 u/s² | G |
 | Jump and double jump launch | 300 u/s = sqrt(2 · 750 · 60 u height) | G |
-| Late jump grace | 0.20 s | G |
-| Early jump buffer | 0.10 s | T |
+| Gravity order | half before the move, half after, one more half on the tick of a jump | G |
+| Late jump grace | 0.20 s; the launch is added to the falling speed | G |
+| Early jump buffer | none | G |
+| Jump within 0.1 s of landing | 0.75 of the height; above 450 u/s it costs 12 u/s | G |
+| Jump while pushing into a touched wall | 30 u/s away from it | G |
 | Air acceleration, air speed cap | 500 u/s², 60 u/s | G |
 | Extra air acceleration past the cap | 2 | G value; bends the path only |
-| Lurch: window, full part, strength, limit | 0.5 s, 0.2 s, 0.7, 0.7 × sprint | G |
+| Lurch: after air acceleration; window, full part, strength, limit | 0.5 s, 0.2 s, 0.7, 0.7 × sprint | G |
 | Double jump redirect | 180 u/s toward input | G |
 | Double jump while rising fast | adds 25 % of the jump height | G |
 | Slide: start, stop speed | 200, 125 u/s | G |
 | Slide: boost, boost cap, cooldown | 150 u/s, 400 u/s, 2 s between slide starts | G |
 | Slide: decay | 50 u/s² and × 0.7 per second | G |
 | Slide: braking | 400 u/s² | G |
-| Slide: letting go of crouch above 350 u/s keeps braking in the slide | 350 u/s | G value, use inferred |
-| Slide: steering | 50 u/s² | G |
+| Slide: letting go of crouch above 350 u/s keeps braking in the slide | 350 u/s | G |
+| Slide: start | on the crouch press with the stick within about 53° of the view, or on any crouched landing | G |
+| Slide: steering | 50 u/s², sideways and backward only; forward does nothing | G |
 | Slide jump: launch, minimum speed | 273.9 u/s (50 u height), 350 u/s | G |
 | Slide jump inside 0.4 s returns the boost | 0.4 s | G |
-| Crouch slide from a walk, no boost | from 160 u/s | T (the game needs 200) |
-| Slide slope acceleration, ceiling | gravity along the slope, 17 m/s | T |
-| Wall reach | 13 u | G |
-| Wall attach: minimum speed along the wall, time off the ground | 1.5 m/s, 0.08 s | T |
-| Wall speed cap forward / backward | 420 / 50 u/s | G |
-| Wall acceleration, friction | 1500 u/s², 4 | G (settles at 375 u/s) |
-| Wall climb: cap, acceleration, automatic share | 225 u/s, 360 u/s², 0.65 | G |
-| Contact lift | up to 250 u/s | G |
-| Gravity fade-in on the wall | 0.7 s | G |
-| Time limit, slip start, slip fade, idle slip | 1.75 s, 1.5 s, 1.0 s, 0.7 | G |
-| Letting go: push, steer-away amount and time | 70 u/s, 0.7, 0.05 s | G |
+| Slide on a slope | 600 · sin · cos of the slope, no ceiling (20° settles near 400 u/s, 30° near 590) | G |
+| Wall contact | the body has to touch the wall while moving into it. No input, speed, height or air time needed | G; the 4 cm contact gap is T |
+| Wall probes: height above the feet, reach | 0 to 32 u and 36 to 68 u, 13 u | G (boxes there, rays here) |
+| Wall slant, as normal z | −0.35 (leaning over) to 0.70 (leaning away) | G |
+| Wall direction | forward follows the view in the wall plane, pitch included; more than 45.6° off the wall line it climbs, or descends when facing away | G |
+| Wall climb: cap, acceleration, automatic share | 225 u/s, 360 u/s², 0.65 of the forward input | G |
+| Level view with forward held | 0.838 along the wall, 0.545 up: settles at 352 u/s | G |
+| Wall speed cap: forward, or when the push is more than 127° from the view | 420, 50 u/s | G |
+| Wall acceleration, friction | 1500 u/s², 4 on the whole velocity; neither push may raise the total past its own cap | G |
+| Contact lift | tops the speed up the wall up to 250 u/s: falling at 300 becomes 50, not 0 | G |
+| Gravity fade-in on the wall | linear over 0.7 s; at once on a weak run | G |
+| Weak run: no lift, full gravity | after falling off a wall, walking off an edge, or going back to the same wall; any jump clears it | G |
+| Time limit, slip start, slip fade, idle slip | 1.75 s, 1.5 s, 1.0 s, 0.7. Slip takes from the climb push and from friction while falling | G |
+| Run ends by time, steering away (0.7 for 0.05 s), crouch or the end of the wall | always 70 u/s off the wall and weak | G |
 | Same wall, sharpest corner (cosines) | 0.9, 0.8 | G |
-| Wall-top climb braking | 3000 u/s² | G |
-| Wall jump: out, up, toward input | 205, 230, 80 u/s | G |
-| Wall jump grace after a run ends (`wall_coyote_sec`) | 0.2 s | T |
-| Wall repel after a jump | 0.2 s | G (the game then fades it to 0.4 s) |
+| Same wall again | only below the height where the last run **started** | G |
+| Wall-top climb braking | 3000 u/s² once the wall ends 16 u above the feet | G (we apply it every tick) |
+| Wall jump: out, up, toward input | 205, 230, 80 u/s; always the full height, also off a weak run | G |
+| Late wall jump (`wall_coyote_sec`) | 0.2 s after a run ends, not after crouching off. It adds to the 70 u/s shove | G |
+| Wall repel after a jump | none: the code is there but nothing was found that uses it | G, likely |
 | Camera lean: angle, rate, lead time | 15°, 6 /s, 0.25 s | G |
 | Slide camera lean: angle, speed range, ease in and out | 15°, 125 to 400 u/s, 5 /s in and 2.5 /s out | G |
-| Mantle: height | 80 u | G |
-| Mantle: facing angle, speed along the wall | any speed up to 20° off square, then 12 m/s falling to 3 m/s at 35° | T (the game allows 50°) |
-| Mantle: extra squareness needed during a wall run, push angle | 5°, 66° | T |
-| Mantle: climb speed, pull time | 5 m/s, 0.25 s | T |
+| Mantle: height | 80 u; one of 80, 66.5, 34.5, 26.5, 16.5 u is tried every 60th of a second | G (the rhythm is likely) |
+| Mantle: view and input, both to straight at the wall | 50°; view 45° and at most 100 u/s into the wall during a run | G |
+| Mantle: reach along the view, forward input | 4.5 u or one tick of travel, 0.3 | G |
+| Mantle: length by ledge height | 80 u 1.11 s, 70 u 1.0 s, 60 u 0.90 s, 40 u 0.44 s, 20 u 0.29 s | G |
+| Mantle: path | straight up, then straight forward | T (the game plays an animation we did not read) |
+| Mantle: speed afterwards | walk, sprint or crouch speed toward the input, or 0. The entry speed is gone | G |
+| Mantle: wait after a start, after giving up | 0.25, 0.5 s | G |
+| Mantle: wall run first (default, `wall_run_first`) | on top of the above: any speed up to 20° off square, then 12 m/s falling to 3 m/s at 35° | T |
 
 **Slide boost without a cooldown (host option):** the presets keep the 2 s cooldown. `slide_no_cooldown = 1` lets every fresh slide boost instead: a new crouch press or a real landing, never a held crouch or a bump. A boost taken inside the 2 s may not lift the speed past one boost on top of a sprint, or past the boost cap if that is lower. The sandbox switches this on by default (**Slide Boost** in the `Quake Move` tab).
 
 ## How it behaves
 
-**Attach.** In the air, not crouched, moving or pushing into a wall within reach that is upright (within about 20°) and
-tall enough to be found at two heights. Any approach angle works. The part of the velocity going into the wall is lost and
-upward speed is lifted. Attaching restores the double jump.
+**Attach.** In the air, touch a wall while moving into it. That is all it takes: a wall next to the player is not grabbed, a
+brushed one is, with or without input. Speed into the wall is lost, upward speed is lifted, and the double jump comes back.
+Someone who walks off an edge without jumping gets no lift. Holding crouch attaches and drops off a tick later.
 
-**Run.** Forward input along the wall also climbs a little. Friction acts on the whole velocity, so entries above the cap
-bleed off quickly. Gravity fades in, so a run rises, levels and sinks. Gentle curves are followed.
+**Run.** Forward goes where the player looks, up or down the wall too. A level view rises first and then sinks as gravity fades
+in; about 30° down runs flat and fastest; looking further up costs speed. Facing the wall climbs straight up.
+Friction acts on the whole velocity, so entries above the cap bleed off quickly. Gentle curves are followed.
 
-**Leave.** Jump; run out of time; steer away; crouch; or reach the end. Timing out, steering away and crouching nudge the
-player off, and the next wall gives no lift until a jump or a landing.
+**Leave.** Jump; run out of time; steer away; crouch; or reach the end. All but the jump shove the player off, and the next wall
+gives no lift until a jump.
 
-**Late wall jump.** For 0.2 s after a run ends without a jump, jump still performs the wall jump the player would have had
-on the wall and keeps the double jump. Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
+**Why looking back stops a run.** Not because of the 50 u/s cap: that one is for the back key. Forward follows the view, so once
+the view is turned past about 135° it pushes back along the wall at 1500 u/s² on top of friction, and the run stops in about
+0.2 s. Between 45° and 135° there is no push along the wall at all, and looking away from it steers the player off after 0.05 s.
 
-**Re-attach.** A wall facing the same way as the last one is only accepted from below the height where it was left. A wall
+**Looking around (`wall_run_free_look`, host option, off by default).** Each held move key keeps the direction it had when it pushed
+best along the run, and the view is free. So:
+
+- A key that stays held never brakes, drops the player or changes the path, whichever way the view turns, and turns with the wall on
+  curves. The speed cap, time limit, gravity and slip are the same.
+- A key pressed anew counts from the view of that moment. Looking back, the back key carries on along the run, forward turns it
+  round, and the key away from the wall lets go. Jump and crouch work as always.
+- A wall jump, double jump or air control with the same key still held goes on along the run until the view is back within 45°,
+  the key is let go, or the player lands. After that the keys follow the view again.
+- Looking up and down still steers while the view is within 30° of the run, and fades out by 60°.
+- Turning past the wall near its top is not a mantle. Press forward again while facing it for one.
+
+**Late wall jump.** For 0.2 s after a run ends without a jump, jump still performs a wall jump and keeps the double jump.
+Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
+
+**Re-attach.** A wall facing the same way as the last one is only accepted from below the height where that run started. A wall
 facing another way is free, which is what makes chaining work.
 
 **Speed.** Each wall jump adds 80 u/s toward the input. Short contacts keep more of it: jumping between walls 3.6 m apart
-after 0.2 s settles at about 12.1 m/s along the wall, against 9.5 m/s for one long run.
+after 0.2 s settles at about 10.8 m/s along the wall, against 8.9 m/s for one run with a level view (the original port: 12.1
+and 9.5 m/s).
 
-**Wall run or mantle.** The view decides. Looking within 20° of straight at the wall while pushing forward mantles as soon
-as the lip is within 80 u of the feet, whatever the sideways speed and even during a wall run. From 20° to 35° less and less
-sideways speed is allowed, and beyond 35° it is always a wall run. A run that has started needs the view 5° squarer, so the
-choice does not flicker. The game's 50° took every 45° approach here.
+**Wall run or mantle.** The mantle is tried first every tick. By the game's rules it wins whenever view and input are within 50° of
+straight at a wall whose top is within reach, so a 45° approach just under a wall top always mantles. We looked for a further
+condition and there is none, only the short reach and the one height per tick. In the sandbox that takes many wall runs, so the
+default keeps our limit on top: facing the wall within 20° mantles at any sideways speed, from 20° to 35° less and less speed is
+allowed, and beyond that it is a wall run. **Near a Wall Top: Like the game** switches to the exact rule.
+
+**During a mantle.** Letting go before 40 % (30 % for the highest ledges) or pulling back drops off. Jump without pushing at the
+wall kicks off it, or jumps on from the top.
 
 **Slide camera.** The camera is level when looking along the slide and leans up to 15° when looking across it, toward the
 side the player looks. It follows the slide's direction and speed, not the stick, and eases in over 0.2 s and out over 0.4 s.
 
-**Slides.** A sprint slide gets the boost. Below 200 u/s a crouch slide starts without one and leaves it ready. Landing
-with crouch held slides at landing speed. Slide jumps keep their speed.
+**Slides.** A sprint slide gets the boost. Walking is too slow to slide. Landing with crouch held slides at landing speed in any
+direction. Holding forward does not make a slide longer; slopes steeper than about 9° do. Slide jumps keep their speed.
 
 ### Grapple
 
@@ -140,22 +179,32 @@ run; one in the open pulls the player off it. Reaching a ledge hops up, and hold
 
 ### Known differences from the game
 
-- The view pitch does not steer the wall run up or down; pushing into the wall climbs instead.
-- Walls must be within about 20° of vertical. The game also accepts surfaces that slope away more.
-- After a wall jump, the repel is a plain 0.2 s block on the same wall instead of a soft push.
+- Near a wall top the default prefers the wall run (see above).
+- The mantle's path is two straight lines; only its length, limits and exit speed are the game's. Give-ups drop at once instead of
+  climbing back down, and hanging from a ledge with open space under it is left out.
+- A wall that curves turns the run at once; the game turns it by at most 172° per second.
+- Stepping up while sliding costs no speed (the game takes 10 u/s per unit of height), and speed on a slope is measured level.
+- Walls are found with rays instead of boxes, so a run ends up to 16 u earlier at a wall's end.
+- The slide boost has no cooldown, the grapple is unlimited and sprint is automatic by default in the sandbox. These are choices.
 - The grapple rope does not wrap around corners, and grappling other players, titans and pickups is left out.
 - Hanging on a wall while aiming, stim, phase shift and titans are left out.
 - `Wall Run Enabled` can be switched on in other presets from the tuning panel; it is off by default.
 
+The Apex preset uses none of the new rules yet. Those that are not about wall runs (`ground_free_decel`, `slide_game_rules`,
+`coyote_keep_fall`, `tap_strafe_after_accel`, `gravity_half_steps`, `jump_wall_push`, `land_hop_*`) are separate switches, off at 0.
+
 ## Host notes
 
-1. Pass `wall_probe`, as for wall bounce. It is called at 0.45 m above and below the usual probe height.
+1. Pass `wall_probe`, as for wall bounce, and `cam_pitch_rad` (positive = up). The game's rules expect the probe origin 0.95 m above the
+   feet and call it at heights from the feet to 1.8 m. Report walls that lean away up to a normal z of 0.7.
 2. Set `sprint_held`. Pass the real crouch button while sliding, not the capsule state, or a release is never seen.
 3. While `wall_running`, `wall_jumped` or `air_jumped` is set, do not snap the character to the floor.
 4. Roll the camera by `view_roll_deg` (positive = clockwise). Keep the aim direction unrolled.
 5. Clear `wall_running` and `wall_coyote_timer` when something else takes over the player, such as a mantle. Clear the
    timer when a grapple attaches.
-6. Grapple: call `gr_step` first and copy its velocity when `vel_modified` is set, then run `qm_step`. While `gr_is_reeling`,
+6. After moving the player by other means (mantle, teleport), set `last_vel` to the new velocity, or the speed from before can count
+   as touching a wall.
+7. Grapple: call `gr_step` first and copy its velocity when `vel_modified` is set, then run `qm_step`. While `gr_is_reeling`,
    use gravity × `gravity_frac` and the `reel_air_*` air control. Set `leave_wall` when the hook pulls off a wall, and
    `on_ground = 0` on `release_ground`. Call `gr_cancel` when a mantle starts.
 
@@ -163,7 +212,8 @@ run; one in the open pulls the player off it. Reaching a ledge hops up, and hold
 
 This is the sandbox's default movement: a fresh start and **Reset All Defaults** both lead here, while a saved preset is
 kept. To come back from another preset, choose **Titanfall 2** under **Tab > Quake Move > Preset**, or press **Pilot Course** / **Pilot Yard** in the Sandbox tab.
-From the command line: `--teleport pilot`, `--teleport pilot_yard`, `--preset titanfall2`.
+**Movement Values** right under the preset switches between *Like the game* (default) and *Original port*. It is saved.
+From the command line: `--teleport pilot`, `--teleport pilot_yard`, `--preset titanfall2`, `--preset titanfall2_classic`.
 
 | Action | Keyboard / mouse | Gamepad | Touch |
 | --- | --- | --- | --- |
@@ -181,7 +231,8 @@ and a grapple line to the right of the pair: three beams to swing under and a 14
 The existing wall-bounce corridor (6 m wide, 5.5 m tall) is short on height for a chain, so these are new.
 
 Tunables are under **Quake Move**: *Wall Run & Wall Jump* and *Double Jump, Sprint & Mantle*. Like the other movement
-sliders they reset with the preset; the preset choice, *Camera Tilt* and *Slide Camera Tilt* are saved.
+sliders they reset with the preset; the preset choice, *Camera Tilt* and *Slide Camera Tilt* are saved. So are
+**Look Around While Wall Running** (first in *Wall Run & Wall Jump*, off by default) and **Near a Wall Top** (in the mantle section).
 
 **Grapple** (under the preset in *Quake Move*, and in the Sandbox tab) switches the grapple off for Titanfall 2 and both Apex presets. It is on
 by default, saved, and nothing but the player changes it. While it is off, `F` switches to the FPV drone again, and L1 switches
