@@ -1085,8 +1085,8 @@ static void draw_aim_assist_overlay(const SandboxApp& app, ImDrawList* dl, float
         dl->PathArcTo(ImVec2(c.x, c.y + up), inner, 0.0f, kPi, 24);
         dl->PathStroke(core, ImDrawFlags_Closed, 1.5f);
     }
-    char text[96];
-    std::snprintf(text, sizeof(text), "Aim assist %s | stick x%.2f | turn %+.2f %+.2f", !app.assist.out.active ? "waiting for the stick" : (app.assist.out.target >= 0 ? "on target" : "no target"),
+    char text[160];
+    std::snprintf(text, sizeof(text), "Aim assist, %s: %s | speed x%.2f | turn %+.2f %+.2f", app.assist.out.device < 0 ? "no device yet" : asst_device_name(app.assist.out.device), !app.assist.out.active ? "off for this device" : (app.assist.out.target >= 0 ? "on target" : "no target"),
                   app.assist.out.slow, app.assist.out.turn_deg[0], app.assist.out.turn_deg[1]);
     const ImVec2 ts = ImGui::CalcTextSize(text);
     dl->AddText(ImVec2(0.5f * (w - ts.x) + 1.0f, h * 0.80f + 1.0f), IM_COL32(0, 0, 0, 190), text);

@@ -574,6 +574,129 @@ static void test_look_back(void) {
     CHECK(s.st.wall_running && spd(&s) > HU(335.0f), "looking back round a curve keeps the speed");
 }
 
+/* A run on both sides at once, one at full speed and one with wall_run_look_back_speed. The view goes the same way in both. */
+typedef struct { sim_t full, slow; float step; int apart; } pair_t;
+
+static void pair_start(pair_t* q, qm_preset_id_t preset, float hz, int side, float share, float entry) {
+    on_wall(&q->full, hz, side, entry);
+    qm_preset_defaults(preset, &q->full.p);
+    q->full.p.wall_run_free_look = 1;
+    q->slow = q->full;
+    q->slow.p.wall_run_look_back_speed = share;
+    q->step = 0.0f;
+    q->apart = 0;
+}
+
+static void pair_tick(pair_t* q, ctl_t c) {
+    const float before = q->slow.st.vel[1];
+    const int ran = q->slow.st.wall_running;
+    tick(&q->full, c);
+    tick(&q->slow, c);
+    if (ran && q->slow.st.wall_running) q->step = fmaxf(q->step, fabsf(q->slow.st.vel[1] - before) / q->slow.dt);
+    q->apart |= q->full.st.wall_running != q->slow.st.wall_running || fabsf(q->full.st.pos[2] - q->slow.st.pos[2]) > 2e-3f;
+}
+
+static void test_look_back_speed(void) {
+    static const qm_preset_id_t both[2] = { QM_PRESET_TITANFALL2, QM_PRESET_TITANFALL2_CLASSIC };
+    static const float shares[2] = { 0.10f, 0.65f };
+    ctl_t back = k_fwd;
+    back.yaw = PI_F;
+    for (int k = 0; k < 2; ++k) for (int side = -1; side <= 1; side += 2) {
+        float far_at[2][4], end_at[2][4];
+        for (int r = 0; r < 4; ++r) {
+            const float hz = k_rates[r];
+            pair_t q;
+            /* 1, and not set at all, change nothing, bit for bit; neither does any value while free look is off */
+            for (int way = 0; way < 3; ++way) {
+                pair_start(&q, both[k], hz, side, way == 0 ? 1.0f : way == 1 ? 0.0f : 0.1f, HU(420.0f));
+                if (way == 2) q.full.p.wall_run_free_look = q.slow.p.wall_run_free_look = 0;
+                for (float t = 0.0f; t < 1.5f; t += q.full.dt) {
+                    ctl_t c = k_fwd;
+                    c.yaw = 2.5f * sinf(4.0f * t);
+                    c.jump = t > 1.2f && t < 1.25f;
+                    pair_tick(&q, c);
+                    CHECK(memcmp(q.full.st.pos, q.slow.st.pos, sizeof(q.full.st.pos)) == 0 && memcmp(q.full.st.vel, q.slow.st.vel, sizeof(q.full.st.vel)) == 0, "neutral value: identical");
+                }
+            }
+            for (int n = 0; n < 2; ++n) {
+                const float share = shares[n];
+                /* Look straight back: same height, same time on the wall, the speed eases down to the share */
+                pair_start(&q, both[k], hz, side, share, HU(420.0f));
+                for (int i = 0; i < (int)(0.2f * hz + 0.5f); ++i) pair_tick(&q, k_fwd);
+                CHECK(q.slow.st.vel[1] == q.full.st.vel[1], "looking ahead: full speed");
+                for (int i = 0; i < (int)(1.2f * hz + 0.5f); ++i) pair_tick(&q, back);
+                float ratio = q.slow.st.vel[1] / q.full.st.vel[1];
+                check_f(q.slow.st.wall_running && !q.apart && near(ratio, share, 0.012f), "share of the speed looking back", hz, ratio, share);
+                check_f(q.step < 60.0f, "no jump in speed (m/s^2)", hz, q.step, 60.0f);
+                far_at[n][r] = q.slow.st.pos[1];
+                end_at[n][r] = q.slow.st.vel[1];
+                check_f(near(far_at[n][r], far_at[n][0], 0.35f) && near(end_at[n][r], end_at[n][0], 0.05f), "the same at every rate", hz, far_at[n][r], far_at[n][0]);
+                if (r == 2 && side == 1) printf("  %s, %.0f%%: %.2f m/s looking ahead, %.2f looking back (after 1.2 s)\n", qm_preset_name(both[k]), (double)(100.0f * share), (double)q.full.st.vel[1], (double)q.slow.st.vel[1]);
+
+                /* Jump off while looking back: from the speed there is, and it is not cut in the air */
+                pair_t j = q;
+                ctl_t jump = back;
+                jump.jump = 1;
+                const float before = j.slow.st.vel[1], other = j.full.st.vel[1];
+                pair_tick(&j, jump);
+                check_f(j.slow.st.wall_jumped && near(j.slow.st.vel[1] - before, j.full.st.vel[1] - other, 0.05f), "a wall jump adds the same", hz, j.slow.st.vel[1] - before, j.full.st.vel[1] - other);
+                float low = j.slow.st.vel[1];
+                const float left = low;
+                for (int i = 0; i < (int)(0.25f * hz); ++i) { pair_tick(&j, back); low = fminf(low, j.slow.st.vel[1]); }
+                check_f(low > left - 0.01f && j.slow.st.wall_look_slow == 0.0f, "nothing is cut in the air", hz, low, left);
+                const float at = j.slow.st.vel[1];
+                pair_tick(&j, jump);
+                check_f(j.slow.st.air_jumped && j.slow.st.vel[1] > at - 0.01f, "nor by the double jump", hz, j.slow.st.vel[1], at);
+
+                /* Ahead again: back to full speed, as smoothly */
+                pair_start(&q, both[k], hz, side, share, HU(420.0f));
+                for (int i = 0; i < (int)(0.1f * hz + 0.5f); ++i) pair_tick(&q, k_fwd);
+                for (int i = 0; i < (int)(0.4f * hz + 0.5f); ++i) pair_tick(&q, back);
+                const float slowest = q.slow.st.vel[1];
+                for (int i = 0; i < (int)(1.1f * hz + 0.5f); ++i) pair_tick(&q, k_fwd);
+                ratio = q.slow.st.vel[1] / q.full.st.vel[1];
+                check_f(q.slow.st.wall_running && !q.apart && slowest < 0.85f * q.full.st.vel[1] && ratio > 0.985f && q.step < 60.0f, "back to full speed", hz, ratio, 1.0f);
+
+                /* Up to 45 degrees off the run nothing is taken; up and down do not count */
+                pair_start(&q, both[k], hz, side, share, HU(420.0f));
+                ctl_t c = k_fwd;
+                c.yaw = 0.75f * (float)side; /* away from the wall is +yaw on the right side */
+                for (int i = 0; i < (int)(0.8f * hz); ++i) pair_tick(&q, c);
+                CHECK(q.slow.st.vel[1] == q.full.st.vel[1], "43 degrees off the run is still full speed");
+                pair_start(&q, both[k], hz, side, share, HU(420.0f));
+                for (int i = 0; i < (int)(0.1f * hz + 0.5f); ++i) pair_tick(&q, k_fwd);
+                pair_t up = q;
+                c = back;
+                c.pitch = 1.3f;
+                for (int i = 0; i < (int)(0.6f * hz); ++i) { pair_tick(&q, back); pair_tick(&up, c); }
+                check_f(near(q.slow.st.vel[1] / q.full.st.vel[1], up.slow.st.vel[1] / up.full.st.vel[1], 0.01f), "looking up does not matter", hz, up.slow.st.vel[1], q.slow.st.vel[1]);
+
+                /* Back and forth three times a second, and a run entered far too fast */
+                pair_start(&q, both[k], hz, side, share, HU(620.0f));
+                float least = 1.0f;
+                for (int i = 0; i < (int)(1.4f * hz); ++i) {
+                    c = k_fwd;
+                    c.yaw = 0.5f * PI_F * (1.0f - cosf(6.0f * PI_F * (float)i / hz));
+                    pair_tick(&q, c);
+                    if (q.slow.st.wall_running) least = fminf(least, q.slow.st.vel[1] / q.full.st.vel[1]);
+                }
+                check_f(!q.apart && q.slow.st.wall_running && least > share && least < 0.95f && q.step < 110.0f, "turning back and forth", hz, least, share);
+            }
+        }
+    }
+    /* Round a curve, very slowly, the run still does not turn round */
+    sim_t s;
+    on_wall(&s, 120, 1, HU(350.0f));
+    s.p.wall_run_free_look = 1;
+    s.p.wall_run_look_back_speed = 0.1f;
+    s.p.wall_run_time_limit = 5.0f;
+    s.p.wall_run_max_speed = HU(300.0f); /* below 1 m/s at 10% */
+    run(&s, k_fwd, 0.2f);
+    float worst = 100.0f;
+    for (int i = 0; i < 300 && s.st.wall_running; ++i) { tick(&s, back); worst = fminf(worst, s.st.vel[1]); }
+    check_f(s.st.wall_running && worst > 0.5f && s.st.vel[1] < 0.9f, "a very slow run keeps its direction", 120, worst, 0.76f);
+}
+
 /* Bounce between two walls 3.6 m apart; look = turn the view right round at the first wall and leave it there */
 static float chain(float hz, int look, int* walls) {
     sim_t s;
@@ -616,6 +739,7 @@ int main(void) {
     test_slides();
     test_rates_agree();
     test_look_back();
+    test_look_back_speed();
     test_chain();
     if (g_failures) {
         fprintf(stderr, "%d of %d game-rule checks failed\n", g_failures, g_checks);

@@ -119,6 +119,13 @@ best along the run, and the view is free. So:
 - Looking up and down still steers while the view is within 30° of the run, and fades out by 60°.
 - Turning past the wall near its top is not a mantle. Press forward again while facing it for one.
 
+**Slower while looking back (`wall_run_look_back_speed`, our own addition, not the game's).** A share of the run's speed from 0.1 to 1;
+1 is the default and changes nothing. It only works with `wall_run_free_look`. The angle between the view and the run is measured
+from above, so looking up or down does not count: full speed up to 45°, easing down to the share when looking straight back.
+The speed changes at the pace of the wall's friction (`wall_run_friction`, 4 per second: 87% of the way after half a second), extra
+speed brought into the run included. Height, time limit and every way of leaving the wall are those of the run at full speed. A
+wall jump or double jump starts from the speed the player really has, and nothing more is taken in the air.
+
 **Late wall jump.** For 0.2 s after a run ends without a jump, jump still performs a wall jump and keeps the double jump.
 Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
 
@@ -232,7 +239,8 @@ and a grapple line to the right of the pair: three beams to swing under and a 14
 The existing wall-bounce corridor (6 m wide, 5.5 m tall) is short on height for a chain, so these are new.
 
 All values are on that tab's *Movement* page, in groups from *Wall Running* to *Camera & HUD*, and all are saved, separately for each preset.
-**Look Around While Wall Running** (off by default) is at the top of the tab, **Near a Wall Top** in the *Mantle* group.
+**Look Around While Wall Running** (off by default) is at the top of the tab. While it is on, **Speed While Looking Back** (10 to 100%, default 100%) is below it. **Near a Wall
+Top** is in the *Mantle* group.
 
 **Grapple** (*Movement* page, *Grapple* group) switches the grapple off for Titanfall 2 and both Apex presets. It is on
 by default, saved, and nothing but the player changes it. While it is off, `F` switches to the FPV drone again, and L1 switches

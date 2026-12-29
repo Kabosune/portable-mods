@@ -37,6 +37,7 @@ static constexpr GearValue kGearValues[] = {
     {"maneuver_fx_wind", &GearSetup::wind_lines, 1.0f},
 };
 
+static bool parse_assist_device(const std::string& key, const std::string& val, AssistDevices& out);
 static bool parse_bool(const std::string& val, bool fallback) {
     if (val == "1" || val == "true" || val == "TRUE" || val == "on" || val == "ON") return true;
     if (val == "0" || val == "false" || val == "FALSE" || val == "off" || val == "OFF") return false;
@@ -57,6 +58,17 @@ static int parse_int(const std::string& val, int fallback, int lo, int hi) {
     return static_cast<int>(std::clamp<long>(v, static_cast<long>(lo), static_cast<long>(hi)));
 }
 
+static bool parse_assist_device(const std::string& key, const std::string& val, AssistDevices& out) {
+    for (int d = 0; d < ASST_DEVICE_COUNT; ++d) {
+        const std::string name = std::string("aim_assist_") + assist_device_key(d);
+        if (key == name) out.on[d] = parse_bool(val, out.on[d]);
+        else if (key == name + "_strength") out.strength[d] = parse_float(val, out.strength[d], 0.0f, 1.0f);
+        else continue;
+        return true;
+    }
+    return false;
+}
+
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     std::ostringstream oss;
     oss << "# portable-mods Testing Sandbox local settings (gitignored)\n";
@@ -70,6 +82,10 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "pilot_gun_roll=" << s.pilot_gun_roll << "\n";
     oss << "aim_assist=" << (s.aim_assist ? 1 : 0) << "\n";
     oss << "aim_assist_strength=" << s.aim_assist_strength << "\n";
+    for (int d = 0; d < ASST_DEVICE_COUNT; ++d) {
+        oss << "aim_assist_" << assist_device_key(d) << "=" << (s.aim_assist_devices.on[d] ? 1 : 0) << "\n";
+        oss << "aim_assist_" << assist_device_key(d) << "_strength=" << s.aim_assist_devices.strength[d] << "\n";
+    }
     oss << "aim_assist_overlay=" << (s.aim_assist_overlay ? 1 : 0) << "\n";
     oss << "game_stick_speeds=" << (s.game_stick_speeds ? 1 : 0) << "\n";
     oss << "game_stick_level=" << s.game_stick_level << "\n";
@@ -187,6 +203,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "pilot_slide_tilt=" << s.pilot_slide_tilt << "\n";
     oss << "pilot_original_values=" << (s.pilot_original_values ? 1 : 0) << "\n";
     oss << "pilot_mantle_exact=" << (s.pilot_mantle_exact ? 1 : 0) << "\n";
+    oss << "wall_run_look_back_speed=" << s.wall_run_look_back_speed << "\n";
     oss << "wall_run_free_look=" << (s.wall_run_free_look ? 1 : 0) << "\n";
     oss << "tower_best=" << s.tower_best << "\n";
     oss << "pogo_preset=" << s.pogo_preset << "\n";
@@ -479,6 +496,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "hip_fire_spread")           { s.hip_fire_spread = parse_bool(val, s.hip_fire_spread); parsed_keys++; }
         else if (key == "aim_assist")                { s.aim_assist = parse_bool(val, s.aim_assist); parsed_keys++; }
         else if (key == "aim_assist_strength")       { s.aim_assist_strength = parse_float(val, s.aim_assist_strength, 0.0f, 1.0f); parsed_keys++; }
+        else if (parse_assist_device(key, val, s.aim_assist_devices)) { parsed_keys++; }
         else if (key == "aim_assist_overlay")        { s.aim_assist_overlay = parse_bool(val, s.aim_assist_overlay); parsed_keys++; }
         else if (key == "game_stick_speeds")         { s.game_stick_speeds = parse_bool(val, s.game_stick_speeds); parsed_keys++; }
         else if (key == "game_stick_level")          { s.game_stick_level = parse_int(val, s.game_stick_level, 0, LS_LEVELS - 1); parsed_keys++; }
@@ -789,6 +807,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "apex_mantle_jump_up")       { s.apex_mantle_jump_up = parse_float(val, s.apex_mantle_jump_up, 2.0f, 18.0f); parsed_keys++; }
         else if (key == "pilot_original_values")     { s.pilot_original_values = parse_bool(val, s.pilot_original_values); parsed_keys++; }
         else if (key == "pilot_mantle_exact")        { s.pilot_mantle_exact = parse_bool(val, s.pilot_mantle_exact); parsed_keys++; }
+        else if (key == "wall_run_look_back_speed")  { s.wall_run_look_back_speed = parse_float(val, s.wall_run_look_back_speed, 0.1f, 1.0f); parsed_keys++; }
         else if (key == "wall_run_free_look")        { s.wall_run_free_look = parse_bool(val, s.wall_run_free_look); parsed_keys++; }
         else if (key == "apex_original_values")      { s.apex_original_values = parse_bool(val, s.apex_original_values); parsed_keys++; }
         else if (key == "apex_easy_bounce")          { s.apex_easy_bounce = parse_bool(val, s.apex_easy_bounce); parsed_keys++; }

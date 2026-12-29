@@ -1261,6 +1261,55 @@ void test_look_around(SandboxApp& a) {
         }
         CHECK_F(ran && still && !grabbed && mantled, "%s: turning past the wall keeps running, pressing forward at it mantles", qm_preset_name(preset));
     }
+    // Speed While Looking Back, on the real walls: 0.2 s ahead, 1.2 s looking straight back
+    // Heights differ by a few cm here: 1% more entry speed does the same. In the core they are equal (test_qm_pilot_game)
+    a.wall_run_free_look = true;
+    for (const qm_preset_id_t preset : {QM_PRESET_TITANFALL2, QM_PRESET_TITANFALL2_CLASSIC}) {
+        a.set_qm_preset(preset);
+        for (int hz : {30, 60, 120, 240}) {
+            a.physics_tick_hz = hz;
+            for (int side = -1; side <= 1; side += 2) {
+                float speed[3] = {}, height[3] = {}, after[3] = {};
+                bool  on = true;
+                int   n = 0;
+                for (const float share : {1.0f, 0.65f, 0.1f}) {
+                    a.wall_run_look_back_speed = share;
+                    const float sd = static_cast<float>(side);
+                    place(a, {a.gym.pilot_course.yard_x + 1.65f * sd, 112.0f, 3.0f}, 0.0f, {1.5f * sd, 9.0f, 2.0f});
+                    run(a, drive(1.0f), 0.2f, 1.0f / 240.0f);
+                    a.cam_yaw_rad = kPi;
+                    run(a, drive(1.0f), 1.2f, 1.0f / 240.0f);
+                    on = on && a.qm_state.wall_running;
+                    speed[n]  = a.qm_state.vel[1];
+                    height[n] = a.player_char.feet_pos.z;
+                    InputFrame jump = drive(1.0f);
+                    jump.jump_held = jump.jump_pressed = true;
+                    a.step_frame(jump, 1.0f / 240.0f);
+                    run(a, drive(1.0f), 0.15f, 1.0f / 240.0f);
+                    after[n++] = a.qm_state.vel[1];
+                }
+                if (hz == 120 && side == 1) std::printf("       %s: %.2f m/s at 100%%, %.2f at 65%%, %.2f at 10%%; after a wall jump %.2f, %.2f, %.2f\n", qm_preset_name(preset), speed[0], speed[1], speed[2], after[0], after[1], after[2]);
+                CHECK_F(on && std::fabs(speed[1] / speed[0] - 0.65f) < 0.02f && std::fabs(speed[2] / speed[0] - 0.1f) < 0.02f, "%s, %d Hz, side %d: looking back runs at 65%% and 10%% (%.2f, %.2f, %.2f m/s)",
+                        qm_preset_name(preset), hz, side, speed[0], speed[1], speed[2]);
+                CHECK_F(std::fabs(height[1] - height[0]) < 0.1f && std::fabs(height[2] - height[0]) < 0.1f && after[1] > speed[1] && after[2] > speed[2], "at the same height (%.2f, %.2f, %.2f m), and a jump off keeps the speed there is", height[0], height[1], height[2]);
+            }
+        }
+    }
+    a.physics_tick_hz = normal_hz;
+    a.wall_run_look_back_speed = 0.4f;
+    {
+        SandboxSettings s{};
+        const int n = a.titanfall_changes();
+        CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), s) && s.wall_run_look_back_speed == 0.4f, "the speed while looking back is saved");
+        a.wall_run_look_back_speed = 1.0f;
+        CHECK(a.titanfall_changes() == n - 1, "and counted as a change");
+        a.wall_run_look_back_speed = 0.4f;
+        a.reset_titanfall();
+        CHECK(a.wall_run_look_back_speed == 1.0f && !a.wall_run_free_look, "and reset");
+        SandboxSettings bad{};
+        deserialize_sandbox_settings_ini("wall_run_look_back_speed=nan\n", bad);
+        CHECK(bad.wall_run_look_back_speed == 1.0f, "a bad value falls back");
+    }
     a.set_qm_preset(QM_PRESET_TITANFALL2);
     a.wall_run_free_look = false;
 }

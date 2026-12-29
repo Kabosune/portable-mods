@@ -133,6 +133,7 @@ struct TouchFrameOutput {
     float look_dx_deg = 0.0f;
     float look_dy_deg = 0.0f;
     bool  look_active = false;
+    int   look_edge   = 0;     // edge turning this frame: -1 left, +1 right
     float look_gain   = 1.0f;  // Acceleration multiplier applied this frame (1 = none)
     float look_speed  = 0.0f;  // Filtered finger speed, screen-heights/s
 

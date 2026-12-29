@@ -1,11 +1,11 @@
 # Porting Guide: Aim Assist (`aim_assist`)
 
-Controller aim assist after Titanfall 2's multiplayer. You are porting it into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) and the [README](README.md) first. The module holds tuning numbers and original code, nothing from the game.
+Aim assist after Titanfall 2's multiplayer for a controller's stick, with our own rules for touch, mouse, trackpad and gyro. You are porting it into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) and the [README](README.md) first. The module holds tuning numbers and original code, nothing from the game.
 
 ## 1. Bindings to find first
 
 1. A hook once per rendered frame, after the look stick's curve and sensitivity and before the camera turns.
-2. The look stick's turn for this frame in degrees, apart from every other look input.
+2. Each look device's turn for this frame in degrees, apart from the others: the look stick, touch, mouse, trackpad and gyro. Leave out what the game does not have.
 3. Every enemy: middle and size of the collision box, velocity, chest and head. The ids must stay the same from frame to frame.
 4. A ray test against the world.
 5. Whether the player aims, the zoom from 0 to 1 (straight in time, before any easing) and the current vertical field of view.
@@ -16,12 +16,14 @@ Controller aim assist after Titanfall 2's multiplayer. You are porting it into *
 ```c
 asst_cfg cfg;  asst_defaults(&cfg, 0.0254f);   /* an inch in your unit: 0.0254 for meters, 1 for Source units */
 cfg.strength = setting_on ? setting_strength : 0;
+cfg.device_strength[ASST_MOUSE] = mouse_switch_on ? asst_device_usual(ASST_MOUSE) : 0;   /* the same for every device */
 asst_state st; asst_reset(&st);                /* also after a teleport or respawn */
 
 asst_input in = {0};                           /* fill it as aim_assist.h says */
 asst_step(&cfg, &st, &in, targets, count, &out);
 
 look_from_stick = out.stick_deg;               /* in place of the old one */
+look_from_mouse = out.pointer_deg[ASST_MOUSE]; /* and so on for every asst_device */
 camera_yaw   += out.turn_deg[0];               /* + right; follow and pull */
 camera_pitch += out.turn_deg[1];               /* + up */
 ```
@@ -30,7 +32,8 @@ camera_pitch += out.turn_deg[1];               /* + up */
 - **`center` and `radius`** come from the collision box: the middle, and half of its diagonal. The game's standing pilot is 32 × 32 × 72 units: 42.5 units, or 1.08 m. Crouched it is 47 high: 32.6 units.
 - **`visible`** means enemy, drawn, and a clear line from the eye to `center`. The module does not check walls itself.
 - **`aiming`** turns on when the zoom starts to come in and off when it starts to go out. Do not derive it from the zoom fraction.
-- **`pointer_counts`** is mouse movement in counts. Other input that arrives like a mouse belongs here too; turn degrees into counts with a normal sensitivity.
+- **`pointer[device]`** is for touch, mouse, trackpad and gyro. `deg` is the turn after sensitivity, acceleration and zoom. `move` is how far the player pushes any move control. `held` means a finger that looks around or pushes the touch move stick, or one on the trackpad; leave it 0 for mouse and gyro. Set `turning` while the turn is not aiming, such as edge turning.
+- **`pointer_counts`** is movement in mouse counts of every device *without* assist, by `asst_device_on`. It pauses the stick's assist. Turn degrees into counts with a normal sensitivity. A device with assist must not be counted.
 - Set `blocked` in menus, while dead, and with weapons that should have no assist.
 - Extra turn speed at full stick should be off while `out.target >= 0`. The game does the same.
 
@@ -39,7 +42,9 @@ camera_pitch += out.turn_deg[1];               /* + up */
 - **Stick curves and turn boost** (`weighty-aim`): run them first, then the assist. Hold the boost off while there is a target.
 - **Zoom sensitivity** (`zoom-sens`): scale the stick first, then the assist.
 - **A loose reticle** (`free-aim`): give it `stick_deg`, and add `turn_deg` straight to the camera afterwards. The follow would otherwise push the reticle to its edge, away from the target. The test line is the reticle, not the middle of the screen.
-- **Gyro and Flick Stick:** never pass through here. Count them as pointer movement. In the sandbox a quick gyro move (more than about 36° per second) therefore switches the assist off for 2 s, as a mouse would.
+- **Flick Stick:** never passes through here. Count its turn as pointer movement, and set the stick's `device_strength` to 0 while it is on.
+- **Gyro without assist:** count it as pointer movement too. In the sandbox a quick gyro move (more than about 36° per second) therefore switches the stick's assist off for 2 s, as a mouse would. Touch does not wait for that.
+- **Touch acceleration:** run it first. Let it start no earlier than the assist has faded: in the sandbox acceleration starts at 210° per second, and the assist is gone at 225°.
 
 ## 4. The values
 
@@ -71,6 +76,16 @@ camera_pitch += out.turn_deg[1];               /* + up */
 - Frames are walked in pieces of at most 1/240 s, so 30 and 240 fps agree. The game works once per frame.
 - The mouse test counts over a 60th of a second, for the same reason.
 
+**Our own design, not in the game** (chosen with simulated swipes, a guess until people have played it):
+
+| What | Value |
+| :--- | :--- |
+| Assist for touch, mouse, trackpad and gyro at all | the game has none of it |
+| Strengths | touch 0.8, trackpad 0.8, mouse 0.5, gyro 0.5; only touch is on in `asst_defaults` |
+| Flicks | full assist up to 1 screen height per second, none from 3 (75° and 225° per second at a vertical view of 75°); a flick must slow down on a target before that slows it |
+| Speed | smoothed over 0.025 s, because mice and screens report less often than frames are drawn |
+| Follow | touch and trackpad while `held`, any of them while moving faster than 2° per second or while the player pushes a move control |
+
 **Still open:**
 
 - One small extra camera term in the aim direction, not identified.
@@ -85,8 +100,9 @@ camera_pitch += out.turn_deg[1];               /* + up */
 3. Walk sideways past a standing target: the view turns towards it, a bit less than needed.
 4. Aim down sights 3° beside a target 12.7 m (500 units) away: a rifle ends 0.75° beside it. Start at 6°: nothing happens.
 5. Do the same with a wall in between: nothing.
-6. Move the mouse on a target: no slowdown at all.
-7. Repeat 1 and 4 at 30 and 144 fps.
+6. Move the mouse on a target with its assist off: no slowdown at all, and the stick has none for 2 s.
+7. With touch: swipe slowly across a target, then flick across it. The first turns less than without assist, the second exactly as much. Rest the finger on a target that runs past: the view follows about half of it. Lift the finger: the view stands still.
+8. Repeat 1, 4 and 7 at 30 and 144 fps.
 
 ## 6. Stick speeds (`look_stick`)
 
@@ -112,7 +128,7 @@ It replaces other stick curves and turn boosts, so do not run it together with `
 
 ## 7. Player settings
 
-`asst_info`, `asst_get` and `asst_set` are a list for a settings page, straight on an `asst_cfg`. The three part strengths multiply with the overall `strength`. All ranges are safe at 30 to 240 fps and while a target is held. The other fields of `asst_cfg` have no tested range.
+`asst_info`, `asst_get` and `asst_set` are a list for a settings page, straight on an `asst_cfg`. The three part strengths multiply with the overall `strength` and with `device_strength[device]` (0 to 1), which are not in the list. All ranges are safe at 30 to 240 fps and while a target is held. The other fields of `asst_cfg` have no tested range.
 
 | Key | Setting | Range |
 | :--- | :--- | :--- |
@@ -129,7 +145,8 @@ It replaces other stick curves and turn boosts, so do not run it together with `
 | `pull_far_broad` | Pull Starts At (SMGs, Smart Pistol) | 0.1 to 12 x |
 | `pull_limit` | Widest Pull | 0.5 to 30 deg |
 | `pull_again` | Pull Again After | 0 to 3 s |
-| `pointer_off` | Off After Mouse Use | 0.1 to 10 s |
+| `pointer_off` | Stick Off After Other Device | 0.1 to 10 s |
+| `flick` | Flicks Are Free From (touch, mouse, trackpad, gyro) | 1 to 12 screens/s |
 
 ## Credits
 

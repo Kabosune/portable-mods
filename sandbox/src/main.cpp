@@ -1542,15 +1542,19 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 221: return static_cast<float>(sl_shots(&st.app.smart.cfg, &st.app.smart.st));
     case 222: return st.app.qm_state.wall_running ? 1.0f : 0.0f;
     case 223: return st.app.qm_params.wall_run_time_limit;
-    // charge, speed-up, heat, bolts in the air, dummy hits, spare rounds, weapon list open, rate shown
-    case 224: return st.app.pilot.out.charge_frac;
-    case 225: return st.app.pilot.out.speedup_frac;
-    case 226: return st.app.pilot.out.heat_frac;
-    case 227: return static_cast<float>(st.app.bolts.flying.size());
-    case 228: return static_cast<float>(st.app.dummies.aggregate_stats().total_hits());
-    case 229: return static_cast<float>(st.app.pilot_state().spare);
-    case 230: return st.app.weapon_list_open ? 1.0f : 0.0f;
-    case 231: return static_cast<float>(st.app.aim_stats.shots_fired);
+    case 224: return static_cast<float>(st.app.assist.out.device);
+    case 225: return static_cast<float>(st.app.assist.out.target);
+    case 226: return st.app.assist.out.slow;
+    case 227: { int on = 0; for (int d = 0; d < ASST_DEVICE_COUNT; ++d) on |= st.app.assist.devices.on[d] << d; return static_cast<float>(on); }
+    // charge, speed-up, heat, bolts in the air, dummy hits, spare rounds, weapon list open, shots counted
+    case 228: return st.app.pilot.out.charge_frac;
+    case 229: return st.app.pilot.out.speedup_frac;
+    case 230: return st.app.pilot.out.heat_frac;
+    case 231: return static_cast<float>(st.app.bolts.flying.size());
+    case 232: return static_cast<float>(st.app.dummies.aggregate_stats().total_hits());
+    case 233: return static_cast<float>(st.app.pilot_state().spare);
+    case 234: return st.app.weapon_list_open ? 1.0f : 0.0f;
+    case 235: return static_cast<float>(st.app.aim_stats.shots_fired);
     default: return 0.0f;
     }
 }
