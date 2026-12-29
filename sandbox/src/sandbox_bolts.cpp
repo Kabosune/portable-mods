@@ -48,6 +48,19 @@ ShotTarget SandboxApp::find_shot_target(Vec3 from, Vec3 dir, float max_dist, flo
     };
     const RaycastHit world = physics.raycast_hitscan(from, dir, max_dist, gym.targets);
     if (world.hit) take(world.target_id >= 0 ? ShotTarget::Classic : ShotTarget::World, world.target_id, world.distance);
+    find_body(from, dir, t.distance, grow, t);
+    t.point = from + dir * t.distance;
+    return t;
+}
+
+// The nearest of everyone who can be hit now, if it is closer than max_dist. The walls are not asked about
+void SandboxApp::find_body(Vec3 from, Vec3 dir, float max_dist, float grow, ShotTarget& t) const {
+    t.distance = max_dist;
+    auto take = [&](ShotTarget::Kind kind, int index, float distance) {
+        t.kind = kind;
+        t.index = index;
+        t.distance = distance;
+    };
     int index = -1;
     switch (shot_mode()) {
     case 1: {
@@ -70,11 +83,20 @@ ShotTarget SandboxApp::find_shot_target(Vec3 from, Vec3 dir, float max_dist, flo
         if (h.hit && index >= 0) take(ShotTarget::Dummy, index, h.distance), t.part = h;
         const DiscHit disc = discs_active() ? discs.raycast(from, dir, t.distance, grow) : DiscHit{};
         if (disc.hit) take(ShotTarget::Disc, disc.index, disc.distance);
+        const float armour = blasts.armour.raycast(from, dir, t.distance, grow);
+        if (armour >= 0.0f) take(ShotTarget::Armour, 0, armour);
         break;
     }
     }
-    t.point = from + dir * t.distance;
-    return t;
+}
+
+// Walls stop the middle of a bolt. Targets are hit by its middle first, then by its full size
+ShotTarget SandboxApp::find_bolt_target(const prj_sweep& s) const {
+    const Vec3 from{s.from[0], s.from[1], s.from[2]}, dir{s.dir[0], s.dir[1], s.dir[2]};
+    const ShotTarget hit = find_shot_target(from, dir, s.length, 0.0f);
+    if (hit.is_target() || s.radius <= 0.0f) return hit;
+    const ShotTarget wide = find_shot_target(from, dir, hit.distance, s.radius);
+    return wide.is_target() ? wide : hit;
 }
 
 // The cone blast as one ray per target in it, the one closest to the middle, so its zone is where the blast is aimed.
@@ -140,8 +162,15 @@ void SandboxApp::fire_bolts(const pg_shot& shot, float fly_sec) {
     pull.aim          = dir;
     pull.player_speed = qm_state.horiz_speed * qm_speed_scale;
     pull.fired        = n;
+    pull.at_armour    = aimed_at_armour(dir);
     bolts.pulls.push_back(pull);
     if (pull.mode == 1) drill.on_bolts_fired(n);
+
+    const bool launcher = g.gun_class == PG_CLASS_LAUNCHER;
+    const float dir3[3] = {dir.x, dir.y, dir.z}, up3[3] = {0.0f, 0.0f, 1.0f};
+    float forward[3], lifted[3];
+    prj_forward_speed(owner_vel, dir3, up3, forward);
+    prj_lift(dir3, up3, g.lift_deg, lifted);
 
     const size_t first = bolts.flying.size();
     for (int i = 0; i < n; ++i) {
@@ -152,7 +181,24 @@ void SandboxApp::fire_bolts(const pg_shot& shot, float fly_sec) {
         b.pull   = pull.id;
         b.muzzle = muzzle_position() - eye;
         const float o[3] = {eye.x, eye.y, eye.z}, d[3] = {to.x, to.y, to.z};
-        if (!prj_launch(&b.desc, o, d, owner_vel, &b.st)) continue;
+        if (launcher) {
+            // Only the shooter's speed towards the aim goes along
+            const float own[3] = {forward[0] * g.inherit_forward, forward[1] * g.inherit_forward, forward[2] * g.inherit_forward};
+            b.desc.inherit = 1.0f;
+            b.launcher = true;
+            b.locked   = g.needs_lock != 0;
+            b.zap_sec  = g.zap_sec;
+            if (g.shell == PG_SHELL_GRENADE) {
+                // Without a fuse of its own, and if it never sticks, it still has to end
+                const float fuse = g.fuse_sec > 0.0f ? g.fuse_sec : (g.sticks ? 12.0f : 1.5f);
+                if (!prj_throw(&b.desc, o, lifted, own, fuse, shot.seed, &b.shell)) continue;
+                if (g.sticks && g.stick_fuse_sec > 0.0f) b.shell.stick_fuse_sec = g.stick_fuse_sec;
+                b.st = b.shell.st;
+            } else {
+                if (pattern[i].life_sec <= 0.0f) b.desc.life_sec = 8.0f;
+                if (!prj_launch(&b.desc, o, d, own, &b.st)) continue;
+            }
+        } else if (!prj_launch(&b.desc, o, d, owner_vel, &b.st)) continue;
         b.drawn = b.drawn_pos();
         bolts.pulls.back().in_air++;
         bolts.flying.push_back(b);
@@ -181,16 +227,14 @@ void SandboxApp::sweep_up_bolts() {
 }
 
 void SandboxApp::fly_bolt(FlyingBolt& b, float dt) {
+    if (b.launcher) {
+        fly_launcher(b, dt);
+        return;
+    }
     struct Look { const SandboxApp* app; ShotTarget hit; } look{this, {}};
     const auto sweep = [](void* user, const prj_sweep* s, float* hit_at) -> int {
         Look& l = *static_cast<Look*>(user);
-        const Vec3 from{s->from[0], s->from[1], s->from[2]}, dir{s->dir[0], s->dir[1], s->dir[2]};
-        // Walls stop the middle of the bolt. Targets are hit by its middle first, then by its full size
-        l.hit = l.app->find_shot_target(from, dir, s->length, 0.0f);
-        if (!l.hit.is_target() && s->radius > 0.0f) {
-            const ShotTarget wide = l.app->find_shot_target(from, dir, l.hit.distance, s->radius);
-            if (wide.is_target()) l.hit = wide;
-        }
+        l.hit = l.app->find_bolt_target(*s);
         if (l.hit.kind == ShotTarget::None) return 0;
         *hit_at = l.hit.distance;
         return 1;
@@ -217,6 +261,12 @@ void SandboxApp::land_bolt(const FlyingBolt& b, const ShotTarget& t) {
     if (!t.is_target()) return;
 
     const WeaponStats& w = weapons[b.weapon];
+    if (t.kind == ShotTarget::Armour) {
+        const float armour = pg_armour_damage(weapon_gun(w), b.st.travelled);
+        pull.armour_damage += armour;
+        hit_armour(armour, w, b.st.travelled);
+        return;
+    }
     const float flown = b.st.travelled;
     const bool first = pull.hits == 0;
     bool head = false, killed = false;
@@ -233,6 +283,7 @@ void SandboxApp::land_bolt(const FlyingBolt& b, const ShotTarget& t) {
         killed = r.killed;
         ttk = r.ttk_s;
         if (r.killed) last_dummy_ttk_s = r.ttk_s;
+        if (b.launcher) dummy.shove(normalize(Vec3{b.st.vel[0], b.st.vel[1], 0.0f}) * (weapon_gun(w)->hit_force * PG_METERS_PER_UNIT / PRJ_MASS));
         if (dummy.cfg.hp_enabled) hp_left = dummy.hp();
         head = r.zone == DummyZone::Head;
         std::snprintf(what, sizeof(what), "Dummy %s", dummy_zone_name(r.zone));
@@ -313,16 +364,51 @@ void SandboxApp::land_bolt(const FlyingBolt& b, const ShotTarget& t) {
     }
 
     if (killed && (t.kind == ShotTarget::Duel || t.kind == ShotTarget::Trainer)) {
-        // The kill ends the round or brings a new target: what hit before it has to be in the books first
-        if (t.kind == ShotTarget::Duel) for (BoltPull& p : bolts.pulls) if (p.id != b.pull && p.hits > 0) count_pull(p);
-        count_pull(pull);
+        book_kill(pull, t.kind == ShotTarget::Duel);
         if (t.kind == ShotTarget::Trainer) adv_trainer.clear_killed(range_sim_time);
     }
+}
+
+// A kill that ends the round or brings a new target: what hit before it has to be in the books first
+void SandboxApp::book_kill(BoltPull& pull, bool in_duel) {
+    if (in_duel) for (BoltPull& p : bolts.pulls) if (p.id != pull.id && p.hits > 0) count_pull(p);
+    count_pull(pull);
+}
+
+// Within a few meters of it, as seen from here
+bool SandboxApp::aimed_at_armour(Vec3 dir) const {
+    if (shot_mode() != 0 || !blasts.armour.active()) return false;
+    // Only to the sides: a lobbed shell is aimed high above it
+    Vec3 to = blasts.armour.middle() - eye_position();
+    to.z = dir.z = 0.0f;
+    if (length(dir) < 0.2f) return false;
+    dir = normalize(dir);
+    const float along = dot(to, dir);
+    return along > 0.0f && length(to - dir * along) < 3.0f + 0.05f * along; // slow shells need some lead
+}
+
+// The armoured target takes only what a gun does to armour, and is in no statistics
+void SandboxApp::hit_armour(float damage, const WeaponStats& w, float flown) {
+    const bool down = blasts.armour.damage(damage);
+    if (damage > 0.0f) weapon_audio.trigger_hit_confirm();
+    else               weapon_audio.trigger_bolt_mech(2);
+    if (damage > 0.0f) {
+        hit_marker_timer = down ? 0.32f : 0.22f;
+        hit_marker_was_target = true;
+        hit_marker_headshot = false;
+    }
+    char text[160];
+    if (damage <= 0.0f)  std::snprintf(text, sizeof(text), "Armour: the %s does nothing to it", w.gun >= 0 ? pg_gun_get(w.gun)->name : "weapon");
+    else if (down)       std::snprintf(text, sizeof(text), "Armour (%.1fm)  -%.0f  DESTROYED", static_cast<double>(flown), static_cast<double>(damage));
+    else                 std::snprintf(text, sizeof(text), "Armour (%.1fm)  -%.0f  (%.0f left)", static_cast<double>(flown), static_cast<double>(damage), static_cast<double>(blasts.armour.hp()));
+    last_hit_text = text;
+    last_hit_timer = 3.2f;
 }
 
 void SandboxApp::count_pull(BoltPull& p) {
     if (p.counted) return;
     p.counted = true;
+    if ((p.armour_damage > 0.0f || p.at_armour) && p.hits == 0) return; // it went to the armoured target, which is no practice
     aim_stats.record_shot(p.hits > 0, p.fired, p.hits);
     if (p.mode == 2) duel.on_bolts_over(range_sim_time, p);
     if (p.mode == 3) adv_trainer.on_bolts_over(range_sim_time, p);
@@ -330,6 +416,7 @@ void SandboxApp::count_pull(BoltPull& p) {
 
 void SandboxApp::add_bolt_beams(std::vector<OrientedBeam>& out) const {
     for (const FlyingBolt& b : bolts.flying) {
+        if (b.launcher) continue; // add_blast_visuals
         const int gun = pilot_gun_of(static_cast<WeaponId>(b.weapon));
         const Vec3 dir = normalize(Vec3{b.st.vel[0], b.st.vel[1], b.st.vel[2]});
         const float size = prj_size(&b.desc, b.st.age_sec);

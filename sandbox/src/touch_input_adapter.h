@@ -78,6 +78,8 @@ enum class TouchControlSlot : int {
     WallJump,      // Wall Ride: hold to jump and ride
     WallDrop,      // Wall Ride: let go without a jump
     WallHop,       // Wall Ride: wall jump for the steering thumb
+    Throw,         // Contextual: grenades
+    SetOff,        // Contextual: satchels that lie out there
     Count
 };
 constexpr int kTouchControlSlotCount = static_cast<int>(TouchControlSlot::Count);
@@ -158,6 +160,7 @@ struct TouchFrameOutput {
     bool gyro_held   = false;
     bool grapple_held = false;
     bool hooks_both_held = false; // Maneuver Gear
+    bool throw_held      = false; // Grenades
     bool slash_held      = false; // Maneuver Gear, with the training dummies
 
     // One-frame rising edges
@@ -171,6 +174,8 @@ struct TouchFrameOutput {
     bool ads_pressed         = false;
     bool gyro_pressed        = false;
     bool reload_pressed      = false;
+    bool throw_pressed       = false;
+    bool set_off_pressed     = false;
     bool weapon_next_pressed = false;
     bool weapon_prev_pressed = false;
     bool fpv_arm_pressed     = false;
@@ -216,6 +221,7 @@ public:
     void set_dash_available(bool available);    // Contextual Dash: shown only when enabled & ready (or Edit Mode)
     void set_grapple_available(bool available); // Contextual Grapple: same rules as Dash
     void set_reload_available(bool available);  // Contextual Reload: same rules as Dash
+    void set_grenades(bool usable, const char* label, bool set_off); // Contextual Throw and Set off: same rules as Dash
     void set_release_to_fire_weapon(bool weapon_uses_release); // True for Shotgun / Sniper
     void cancel_armed_fire();                   // Cancels armed release-to-fire shot cleanly without firing
 
@@ -351,6 +357,8 @@ private:
     bool dash_available_         = false;
     bool grapple_available_      = false;
     bool reload_available_ = false;
+    bool throw_available_ = false, set_off_available_ = false;
+    char throw_label_[TC_LABEL_LEN] = "Throw";
     bool release_to_fire_weapon_ = false;
 
     TouchFpsPreset fps_preset_   = TouchFpsPreset::TwoThumb;

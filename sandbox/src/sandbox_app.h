@@ -34,6 +34,7 @@
 #include "weapons.h"
 #include "pilot_gun_rig.h"
 #include "aim_assist_rig.h"
+#include "nade_rig.h"
 #include "weighty_aim.h"
 
 #include <SDL3/SDL.h>
@@ -329,6 +330,29 @@ struct SandboxApp {
     // Hitscan tracers
     std::vector<TracerBeam> tracers;
     BoltRig                 bolts; // shots of mods/pilot-guns still in the air
+    BlastRig                blasts;                      // explosions and what they do (sandbox_blasts.cpp)
+    NadeRig                 nades;                       // grenades (sandbox_nades.cpp)
+    SmartLockRig            archer;                      // the Archer's lock on the armoured target
+    bool                    nade_key_pressed = false;    // latched by the throw key until the next frame
+    int                     nade_key_step    = 0;        // the same for the key that changes the grenade
+    bool                    prev_pad_throw   = false;
+    int                     blast_mode_seen  = -1;       // what was being played last frame
+    std::vector<RenderPuff> blast_puffs;
+    float nade_drop_shown = 0.0f;                        // the gun moves out of the way of the throwing arm
+    bool  sniper_assist = false;                         // stick aim assist with the weapons that have none in the game
+    bool  weapon_assist_off() const { return !sniper_assist && weapon_no_stick_assist(weapon()); }
+    std::vector<Victim> victims() const;                 // everyone a blast can reach
+    void  explode(Vec3 at, const prj_blast& b, const BlastSource& src, Vec3 color);
+    void  add_blast_visuals(Vec3 eye, std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, std::vector<RenderPuff>& puffs) const;
+    void  throw_nade(float fuse_left, float fly_sec);
+    int   shot_mode() const;                             // 0 range, 1 drill, 2 duel, 3 trainer
+    bool  unlimited_ammo = false;                        // the player's switch: set_unlimited_ammo changes it
+    bool  ammo_unlimited() const { return unlimited_ammo && shot_mode() == 0; } // drills, trainer and duel keep their limits, or their best scores would be worth nothing
+    void  set_unlimited_ammo(bool on);
+    bool  nades_usable() const;                          // a grenade can be thrown here and now
+    void  select_nade(int kind);
+    int   set_off_satchels();                            // returns how many there are
+    void  clear_blasts();                                // everything that burns, flies or pushes is gone
     struct FadingBeam { OrientedBeam beam; float left_sec, total_sec; };
     std::vector<FadingBeam> shot_beams;
 
@@ -593,9 +617,31 @@ private:
     int  step_pilot_gun(float dt, const InputFrame& in, bool active);
     void show_shot(const WeaponStats& w, bool pilot_shot); // recoil of the drawn gun, muzzle flash and sound
     Vec3 muzzle_position() const;
+    // sandbox_blasts.cpp
+    bool clear_line(Vec3 a, Vec3 b) const;
+    void push_player(Vec3 dv);
+    int  blast(Vec3 at, const prj_blast& b, const BlastSource& src);
+    void shock_near(Vec3 at, const gn_type& g);
+    void step_blasts(float dt);
+    bool holder(int kind, int index, Vec3& feet, float& yaw) const;
+    Holding hold_on(const ShotTarget& t, Vec3 at) const;
+    bool carry(const Holding& h, float pos[3]) const;
+    bool touch_things(const prj_sweep& s, ShotTarget& t, float& at, Vec3& normal) const;
+    void land_launcher(FlyingBolt& b, Vec3 at);
+    void zap_near(const FlyingBolt& b, const pg_gun& g);
+    void fly_launcher(FlyingBolt& b, float dt);
+    // sandbox_nades.cpp
+    void step_nades(float dt, const InputFrame& in, bool active);
+    void fly_nade(LiveNade& l, float dt);
+    void show_nade_hit(const char* name, const DummyShotResult& r);
+    void step_archer_lock(float dt, bool searching);
     // sandbox_bolts.cpp
-    int  shot_mode() const; // 0 range, 1 drill, 2 duel, 3 trainer
     ShotTarget find_shot_target(Vec3 from, Vec3 dir, float max_dist, float grow) const; // grow: targets are this much larger, walls are not
+    void find_body(Vec3 from, Vec3 dir, float max_dist, float grow, ShotTarget& t) const;
+    ShotTarget find_bolt_target(const prj_sweep& s) const;
+    void book_kill(BoltPull& pull, bool in_duel);
+    bool aimed_at_armour(Vec3 dir) const;
+    void hit_armour(float damage, const WeaponStats& w, float flown);
     std::vector<Vec3> blast_dirs(Vec3 eye, Vec3 dir, const pg_gun& g, float spread_deg, std::vector<bool>& squarely) const;
     void fire_bolts(const pg_shot& shot, float fly_sec); // fly_sec: what is left of the frame after the shot
     void step_bolts(float dt);

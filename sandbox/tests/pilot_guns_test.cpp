@@ -80,6 +80,9 @@ void test_every_gun(SandboxApp& a) {
         const float zoom = std::tan(0.5f * hip_fov * kDegToRad) / std::tan(0.5f * a.current_world_fovy * kDegToRad);
         CHECK_F(std::fabs(zoom - pg_zoom_magnification(g)) < 0.01f && std::fabs(a.pilot.out.spread_deg - g->spread_ads_deg[0]) < 1e-3f, "%s aims at %.2fx", g->name, zoom);
 
+        if (g->needs_lock) continue; // explosives_test fires it, at something it can lock on to
+        const bool shells = g->gun_class == PG_CLASS_LAUNCHER; // slow or lobbed: explosives_test aims them
+
         // The scripted bot tracks a dummy and fires a string at it
         a.dummies.rebuild();
         a.range_bot = RangeBot::DummyBody;
@@ -88,7 +91,7 @@ void test_every_gun(SandboxApp& a) {
         a.range_bot = RangeBot::Off;
         const DummyStats ds = a.dummies.aggregate_stats();
         const uint32_t fired = a.pilot_state().total_shots - before;
-        CHECK_F(fired >= 2 && ds.total_hits() > 0 && ds.damage > 0.0f && (a.pilot_state().ammo < g->clip_size || g->no_magazine),
+        CHECK_F(fired >= (shells ? 1u : 2u) && (shells || (ds.total_hits() > 0 && ds.damage > 0.0f)) && (a.pilot_state().ammo < g->clip_size || g->no_magazine),
                 "%s fired %u, hit %d, %.0f damage", g->name, fired, ds.total_hits(), ds.damage);
 
         // R reloads and the magazine comes back on time
@@ -187,6 +190,7 @@ void test_roll(SandboxApp& a) {
     a.teleport(TeleportId::AimingRange);
     for (int i = 0; i < PG_GUN_COUNT; ++i) {
         const pg_gun* g = pg_gun_get(i);
+        if (g->needs_lock) continue;
         const float one = g->kick_roll_hard * (g->kick_roll_deg + g->kick_roll_max_deg);
         float most[3] = {0.0f, 0.0f, 0.0f}, extra = 0.0f, tilt = 0.0f;
         for (const int shown : {0, 1, 2}) { // level, the default half, the game's full strength
@@ -284,7 +288,7 @@ void test_selection(SandboxApp& a) {
         for (int k = 0; k < in_class; ++k) { id = next_pilot_weapon(id, c); order += std::string(weapon_key(id)) + " "; }
     }
     CHECK_F(order == "car alternator r97 volt re45 p2016 wingman smartpistol wingmanelite mozambique r201 flatline hemlok g2a5 r101 "
-                     "spitfire devotion lstar eva8 mastiff longbow chargerifle kraber doubletake ", "class keys: %s", order.c_str());
+                     "spitfire devotion lstar eva8 mastiff longbow chargerifle kraber doubletake epg softball sidewinder coldwar mgl thunderbolt archer ", "class keys: %s", order.c_str());
     bool keys_ok = true;
     for (int i = 0; i < kWeaponCount; ++i) {
         WeaponId back{};

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <ostream>
 
 namespace sb {
@@ -17,7 +18,10 @@ constexpr TuneInfo kAll[] = {
     {"damage", "All Guns: Damage", "%.2fx", "Every pilot gun, on top of its own values. 1 = unchanged.", 0.0f, 3.0f},
     {"recoil", "All Guns: Recoil", "%.2fx", "Every pilot gun: kick, tilt and the sway while aiming. 0 = none.", 0.0f, 3.0f},
     {"spread", "All Guns: Spread", "%.2fx", "Every pilot gun: how far shots scatter. 0 = none.", 0.0f, 3.0f},
+    {"blast", "Explosion Damage", "%.2fx", "Every launcher and every grenade, with fire and smoke. 1 = unchanged.", 0.0f, 3.0f, TuneInfo::Float, 1},
+    {"push", "Explosion Push", "%.2fx", "Every launcher and every grenade: how hard the blast throws people. 0 = not at all.", 0.0f, 3.0f, TuneInfo::Float, 1},
 };
+constexpr float pgt_all::* kAllField[] = {&pgt_all::damage, &pgt_all::recoil, &pgt_all::spread, &pgt_all::blast, &pgt_all::push};
 
 struct GrappleTune { TuneInfo info; float gr_params_t::*field; };
 constexpr GrappleTune kGrapple[kGrappleTunes] = {
@@ -72,6 +76,7 @@ bool valid(TunePage p) {
     switch (p.part) {
     case TunePart::Gun:      return p.index >= 0 && p.index < PG_GUN_COUNT;
     case TunePart::Movement: return p.index >= 0 && p.index < QM_PRESET_COUNT;
+    case TunePart::Grenade:  return p.index >= 0 && p.index < GN_COUNT;
     case TunePart::Mantle:   return p.index == 0 || p.index == 1;
     default:                 return p.index == 0 && static_cast<int>(p.part) >= 0 && p.part < TunePart::Count;
     }
@@ -85,6 +90,7 @@ std::string prefix(TunePage p) {
     case TunePart::SmartPistol: return "tune_lock_";
     case TunePart::AimAssist:   return "tune_assist_";
     case TunePart::Movement:    return std::string("tune_move_") + qm_preset_key(static_cast<qm_preset_id_t>(p.index)) + "_";
+    case TunePart::Grenade:     return std::string("tune_grenade_") + gn_get(p.index)->key + "_";
     case TunePart::Grapple:     return "tune_pilot_grapple_";
     default:                    return p.index ? "tune_mantle_original_" : "tune_mantle_game_";
     }
@@ -99,6 +105,7 @@ template <class F> void each_page(F&& f) {
     f(TunePage{TunePart::Grapple, 0});
     f(TunePage{TunePart::Mantle, 0});
     f(TunePage{TunePart::Mantle, 1});
+    for (int g = 0; g < GN_COUNT; ++g) f(TunePage{TunePart::Grenade, g});
 }
 
 } // namespace
@@ -106,12 +113,13 @@ template <class F> void each_page(F&& f) {
 int Tuning::count(TunePart part) {
     switch (part) {
     case TunePart::Gun:         return PGT_COUNT;
-    case TunePart::AllGuns:     return 3;
+    case TunePart::AllGuns:     return static_cast<int>(std::size(kAll));
     case TunePart::SmartPistol: return SLS_COUNT;
     case TunePart::AimAssist:   return ASSTS_COUNT;
     case TunePart::Movement:    return QMT_COUNT;
     case TunePart::Grapple:     return kGrappleTunes;
     case TunePart::Mantle:      return kMantleTunes;
+    case TunePart::Grenade:     return GNT_COUNT;
     default:                    return 0;
     }
 }
@@ -135,6 +143,10 @@ TuneInfo Tuning::info(TunePart part, int id) {
         const asst_setting* s = asst_info(id);
         return {s->key, s->label, s->format, s->help, s->lo, s->hi, TuneInfo::Float, 0, s->advanced != 0};
     }
+    case TunePart::Grenade: {
+        const gnt_setting* s = gnt_info(id);
+        return {s->key, s->label, s->format, s->help, s->lo, s->hi, static_cast<TuneInfo::Kind>(s->kind), 0, s->advanced != 0};
+    }
     case TunePart::AllGuns: return kAll[id];
     case TunePart::Grapple: return kGrapple[id].info;
     default:                return kMantle[id];
@@ -144,6 +156,7 @@ TuneInfo Tuning::info(TunePart part, int id) {
 bool Tuning::has(TunePage page, int id) {
     if (!valid(page) || id < 0 || id >= count(page.part)) return false;
     if (page.part == TunePart::Gun) return pgt_has(page.index, id) != 0;
+    if (page.part == TunePart::Grenade) return gnt_has(page.index, id) != 0;
     if (page.part == TunePart::Mantle) return page.index == 1 || id < 2; // the game's own mantle has fixed heights and times
     if (page.part == TunePart::Movement) {
         qm_params_t base{};
@@ -166,6 +179,7 @@ float Tuning::standard(TunePage page, int id) const {
     switch (page.part) {
     case TunePart::Gun:         return pgt_default(page.index, id);
     case TunePart::AllGuns:     return 1.0f;
+    case TunePart::Grenade:     return gnt_default(page.index, id);
     case TunePart::SmartPistol: { const sl_cfg c = game_lock(); return sl_get(&c, id, kMeterUnit); }
     case TunePart::AimAssist:   { const asst_cfg c = game_assist(); return asst_get(&c, id); }
     case TunePart::Movement:    { const qm_params_t p = movement_base(page.index); return qmt_get(&p, id); }
@@ -179,7 +193,8 @@ float Tuning::value(TunePage page, int id) const {
     const size_t n = static_cast<size_t>(id), at = static_cast<size_t>(page.index);
     switch (page.part) {
     case TunePart::Gun:         return gun_[at][n];
-    case TunePart::AllGuns:     return id == 0 ? all_.damage : (id == 1 ? all_.recoil : all_.spread);
+    case TunePart::AllGuns:     return all_.*kAllField[id];
+    case TunePart::Grenade:     return nade_[at][n];
     case TunePart::SmartPistol: return lock_[n];
     case TunePart::AimAssist:   return assist_[n];
     case TunePart::Movement:    return move_[at].set[n] ? move_[at].v[n] : standard(page, id);
@@ -210,7 +225,8 @@ bool Tuning::set(TunePage page, int id, float v) {
     const size_t n = static_cast<size_t>(id), at = static_cast<size_t>(page.index);
     switch (page.part) {
     case TunePart::Gun:         gun_[at][n] = v; break;
-    case TunePart::AllGuns:     (id == 0 ? all_.damage : (id == 1 ? all_.recoil : all_.spread)) = v; break;
+    case TunePart::AllGuns:     all_.*kAllField[id] = v; break;
+    case TunePart::Grenade:     nade_[at][n] = v; break;
     case TunePart::SmartPistol: lock_[n] = v; break;
     case TunePart::AimAssist:   assist_[n] = v; break;
     case TunePart::Movement: {
@@ -238,11 +254,17 @@ void Tuning::reset(TunePage page) {
 
 void Tuning::reset_all() {
     for (int g = 0; g < PG_GUN_COUNT; ++g) pgt_defaults(g, gun_[static_cast<size_t>(g)].data());
-    each_page([this](TunePage p) { if (p.part != TunePart::Gun) reset(p); });
+    for (int g = 0; g < GN_COUNT; ++g) gnt_defaults(g, nade_[static_cast<size_t>(g)].data());
+    each_page([this](TunePage p) { if (p.part != TunePart::Gun && p.part != TunePart::Grenade) reset(p); });
     for (int o = 0; o < 2; ++o) for (int i = 0; i < kMantleTunes; ++i) mantle_[static_cast<size_t>(o)][static_cast<size_t>(i)] = game_mantle(o == 1, i);
 }
 
 void Tuning::apply_gun(int gun, pg_gun& out) const { pgt_apply(gun, gun_[static_cast<size_t>(gun)].data(), &all_, &out); }
+
+void Tuning::apply_grenade(int kind, gn_type& out) const {
+    const gnt_all all{all_.blast, all_.push};
+    gnt_apply(kind, nade_[static_cast<size_t>(kind)].data(), &all, &out);
+}
 
 void Tuning::apply_lock(sl_cfg& cfg) const {
     const TunePage p{TunePart::SmartPistol, 0};

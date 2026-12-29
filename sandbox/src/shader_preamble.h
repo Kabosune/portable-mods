@@ -141,6 +141,36 @@ void main() {
 }
 )";
 
+// Soft round clouds: a_uv is -1..1 over the square, a_mix.x = how much light it adds instead of covering
+inline constexpr const char* kPuffVsBody = R"(
+layout(location=0) in vec3 a_pos;
+layout(location=1) in vec2 a_uv;
+layout(location=2) in vec4 a_col;
+layout(location=3) in float a_glow;
+uniform mat4 u_viewProj;
+out vec2 v_uv;
+out vec4 v_col;
+out float v_glow;
+void main() {
+    v_uv = a_uv;
+    v_col = a_col;
+    v_glow = a_glow;
+    gl_Position = u_viewProj * vec4(a_pos, 1.0);
+}
+)";
+
+inline constexpr const char* kPuffFsBody = R"(
+in vec2 v_uv;
+in vec4 v_col;
+in float v_glow;
+out vec4 o_color;
+void main() {
+    float k = max(0.0, 1.0 - dot(v_uv, v_uv));
+    float a = v_col.a * k * k * (3.0 - 2.0 * k);
+    o_color = vec4(v_col.rgb * a, a * (1.0 - v_glow));
+}
+)";
+
 inline constexpr const char* kBlitVsBody = R"(
 out vec2 v_uv;
 void main() {

@@ -273,6 +273,7 @@ void SandboxApp::apply_tuning() {
         w.data = &pilot.data[i];
         refresh_pilot_weapon(w);
     }
+    for (int i = 0; i < GN_COUNT; ++i) tuning.apply_grenade(i, nades.data[i]);
     sl_cfg_smart_pistol(&smart.cfg, kInch);
     smart.cfg.damage = pilot.data[PG_SMART_PISTOL].damage_near;
     tuning.apply_lock(smart.cfg);
@@ -314,6 +315,8 @@ void SandboxApp::reset_tune(TunePage page) {
 static constexpr TunePage kTitanfallPages[] = {
     {TunePart::AllGuns, 0}, {TunePart::SmartPistol, 0}, {TunePart::AimAssist, 0}, {TunePart::Movement, QM_PRESET_TITANFALL2},
     {TunePart::Movement, QM_PRESET_TITANFALL2_CLASSIC}, {TunePart::Grapple, 0}, {TunePart::Mantle, 0}, {TunePart::Mantle, 1},
+    {TunePart::Grenade, GN_FRAG}, {TunePart::Grenade, GN_ARC}, {TunePart::Grenade, GN_FIRESTAR},
+    {TunePart::Grenade, GN_GRAVITY_STAR}, {TunePart::Grenade, GN_SMOKE}, {TunePart::Grenade, GN_SATCHEL},
 };
 
 int SandboxApp::titanfall_changes() const {
@@ -326,6 +329,13 @@ int SandboxApp::titanfall_changes() const {
     n += assist.strength != def.aim_assist_strength;
     n += assist.devices.changes(def.aim_assist_devices);
     n += assist.overlay != def.aim_assist_overlay;
+    n += sniper_assist != def.aim_assist_snipers;
+    n += blasts.self_push != def.blast_self_push;
+    n += blasts.self_damage != def.blast_self_damage;
+    n += blasts.effects != def.blast_effects;
+    n += blasts.armour.on != def.armoured_target;
+    n += nades.on != def.grenades;
+    n += unlimited_ammo != def.unlimited_ammo;
     n += assist.game_stick != def.game_stick_speeds;
     n += assist.stick.level != def.game_stick_level;
     n += pilot_camera_tilt != def.pilot_camera_tilt;
@@ -350,6 +360,13 @@ void SandboxApp::reset_titanfall() {
     assist.strength    = def.aim_assist_strength;
     assist.devices     = def.aim_assist_devices;
     assist.overlay     = def.aim_assist_overlay;
+    sniper_assist      = def.aim_assist_snipers;
+    blasts.self_push   = def.blast_self_push;
+    blasts.self_damage = def.blast_self_damage;
+    blasts.effects     = def.blast_effects;
+    blasts.armour.on   = def.armoured_target;
+    nades.on           = def.grenades;
+    set_unlimited_ammo(def.unlimited_ammo);
     assist.game_stick  = def.game_stick_speeds;
     assist.stick.level = def.game_stick_level;
     pilot_camera_tilt  = def.pilot_camera_tilt;
@@ -397,6 +414,7 @@ void SandboxApp::enter_apex_zone(const TeleportPoint& tp) {
     if (fpv_mode) toggle_fpv_mode();
     if (!apex_preset_active()) set_qm_preset(apex_preset());
     last_teleport = TeleportId::ApexPlayground;
+    clear_blasts();
     physics.teleport_player(tp.position);
     player_char = physics.query_character_state();
     qm_state_init(&qm_state, &qm_params);
@@ -461,6 +479,7 @@ void SandboxApp::perform_apex_quick_reset() {
     float yaw = 0.0f;
     float pitch = 0.0f;
     apex_course.get_reset_transform(pos, yaw, pitch);
+    clear_blasts();
     physics.teleport_player(pos);
     player_char = physics.query_character_state();
     qm_state_init(&qm_state, &qm_params);
@@ -490,6 +509,8 @@ void SandboxApp::teleport(TeleportId id) {
     gear.active   = false; // and the gear town
     wallride.active = false; // and the practice walls
     sync_player_body();
+    clear_blasts();
+    nades.refill();
     last_teleport = id;
     const TeleportPoint tp = GymMap::get_teleport(id);
     physics.teleport_player(tp.position);
@@ -623,6 +644,8 @@ void SandboxApp::select_weapon(WeaponId id) {
         pilot.out = PilotGunRig{}.out;
         pilot.reload_asked = false;
         sl_clear(&smart.st);
+        sl_clear(&archer.st);
+        if (new_gun == PG_ARCHER && !blasts.armour.on) push_timing_feedback("The Archer only locks on to the armoured target: switch it on in the Titanfall 2 tab, Explosions", 0.0f, TimingGradeKind::Neutral);
     }
     const WeaponStats& w = weapons[i];
     weapon_fire.auto_fire = w.auto_fire;
@@ -634,6 +657,17 @@ void SandboxApp::select_weapon(WeaponId id) {
     touch.clear_ads_toggle();
     touch.set_release_to_fire_weapon(weapon_supports_release_to_fire(current_weapon));
     touch.set_weapon_label(weapon_short_name(current_weapon));
+}
+
+void SandboxApp::set_unlimited_ammo(bool on) {
+    if (on == unlimited_ammo) return;
+    unlimited_ammo = on;
+    // Both ways everything is full; a reload that was running is over. pg_step keeps it that way while it is on
+    for (int i = 0; i < PG_GUN_COUNT; ++i) {
+        pilot.st[i].data = &pilot.data[i];
+        pg_refill(&pilot.st[i]);
+    }
+    nades.refill();
 }
 
 void SandboxApp::pick_weapon(WeaponId id) {
@@ -1349,6 +1383,14 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.aim_assist_strength      = assist.strength;
     s.aim_assist_devices       = assist.devices;
     s.aim_assist_overlay       = assist.overlay;
+    s.aim_assist_snipers       = sniper_assist;
+    s.blast_self_push          = blasts.self_push;
+    s.blast_self_damage        = blasts.self_damage;
+    s.blast_effects            = blasts.effects;
+    s.armoured_target          = blasts.armour.on;
+    s.grenades                 = nades.on;
+    s.unlimited_ammo           = unlimited_ammo;
+    s.grenade_selected         = nades.kind;
     s.game_stick_speeds        = assist.game_stick;
     s.game_stick_level         = assist.stick.level;
     s.tuning                   = tuning;
@@ -1633,6 +1675,15 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     assist.devices        = s.aim_assist_devices;
     for (float& v : assist.devices.strength) v = std::clamp(v, 0.0f, 1.0f);
     assist.overlay        = s.aim_assist_overlay;
+    sniper_assist         = s.aim_assist_snipers;
+    blasts.self_push      = std::clamp(s.blast_self_push, 0.0f, 3.0f);
+    blasts.self_damage    = s.blast_self_damage;
+    blasts.effects        = std::clamp(s.blast_effects, 0.0f, 1.0f);
+    blasts.armour.on      = s.armoured_target;
+    nades.on              = s.grenades;
+    set_unlimited_ammo(s.unlimited_ammo);
+    if (nades.kind != std::clamp(s.grenade_selected, 0, GN_COUNT - 1)) nades.put_away();
+    nades.kind = nades.hand.kind = std::clamp(s.grenade_selected, 0, GN_COUNT - 1);
     assist.game_stick     = s.game_stick_speeds;
     assist.stick.level    = std::clamp(s.game_stick_level, 0, LS_LEVELS - 1);
     qm_speed_scale        = std::clamp(s.qm_speed_scale, 0.5f, 2.0f);
@@ -2281,6 +2332,10 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     // The extra speed at a full push goes around the slowdown, as in the game
     for (int i = 0; i < 2; ++i) stick_deg[i] += stick_extra_deg[i] * look_scale;
 
+    // An Arc Grenade close by makes turning heavy for a moment
+    if (const float slow = blasts.player_shock.strength() * blasts.player_shock.shock.turn; slow > 0.0f)
+        for (int i = 0; i < 2; ++i) stick_deg[i] *= 1.0f - slow, mouse_deg[i] *= 1.0f - slow, assist.out.pointer_deg[ASST_GYRO][i] *= 1.0f - slow;
+
     // 4. Feed free-aim with fov_scale = tan(cur/2)/tan(hip/2) so ellipse & reticle stay screen-space consistent
     fa_input_t fin{};
     fin.stick_deg[0]           = stick_deg[0];
@@ -2401,6 +2456,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     qm_state.pos[1] = player_char.feet_pos.y;
     qm_state.pos[2] = player_char.feet_pos.z;
 
+    const Vec3 blast_push = std::exchange(blasts.push, Vec3{}); // a rope, a climb or a mantle just swallows it
     const bool was_on_ground = player_char.on_ground;
     if (!last_on_ground && was_on_ground) {
         air_since_land_sec    = 0.0f;
@@ -2688,6 +2744,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
                 finish_substep_telemetry(true);
                 return;
             }
+            blasts.push = blast_push; // the next step takes it
             // Per AIR_MOVEMENT.md: run qm_step with on_ground=0, jump_pressed=0, crouch_pressed=0, move_press=-1
             qm_input_t qin{};
             qin.dt_sec          = dt_sec;
@@ -2761,6 +2818,10 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         wish_fwd *= pilot.out.move_scale;
         wish_rgt *= pilot.out.move_scale;
     }
+    if (const float slow = blasts.player_shock.strength() * blasts.player_shock.shock.walk; slow > 0.0f && player_char.on_ground && !qm_state.sliding) {
+        wish_fwd *= 1.0f - slow;
+        wish_rgt *= 1.0f - slow;
+    }
     qin.dt_sec          = dt_sec;
     qin.wish_forward    = wish_fwd;
     qin.wish_right      = wish_rgt;
@@ -2809,8 +2870,41 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     if (reel && gr_state.just_detached && gr_state.last_detach_reason == GR_DETACH_ARRIVAL) {
         qin.leave_wall = 1; // or the wall run would eat the hop that carries the player over the edge
     }
-    qm_step(reeling ? &reel_params : &qm_params, &qin, &qm_state, &qm_state);
+    // Blasts and pulls. They change the velocity after the player's own jump and steps of this tick, so neither eats the other
+    const bool pushed = length_sq(blast_push) > 1e-4f, sliding_feet = blasts.slide_sec > 0.0f;
+    if (qm_state.wall_running && blast_push.x * qm_state.wall_normal[0] + blast_push.y * qm_state.wall_normal[1] > 1.0f) qin.leave_wall = 1;
+    if (sliding_feet) {
+        if (!reeling) reel_params = qm_params;
+        reel_params.friction          *= 0.1f;
+        reel_params.ground_decel      *= 0.1f;
+        reel_params.ground_free_decel *= 0.1f;
+        blasts.slide_sec = std::max(0.0f, blasts.slide_sec - dt_sec);
+    }
+    qm_step(reeling || sliding_feet ? &reel_params : &qm_params, &qin, &qm_state, &qm_state);
     qm_stepped_ = true;
+    bool lifted = false;
+    if (pushed || !blasts.pulls.empty()) {
+        float vel[3] = {qm_state.vel[0] * sc, qm_state.vel[1] * sc, qm_state.vel[2]};
+        if (pushed) {
+            const float push[3] = {blast_push.x, blast_push.y, blast_push.z};
+            prj_push(vel, push, BlastRig::kTopSpeed);
+        }
+        const float mid[3] = {player_char.feet_pos.x, player_char.feet_pos.y,
+                              player_char.feet_pos.z + 0.5f * (player_char.crouching ? physics.player_body().crouch : physics.player_body().height)};
+        for (const BlastRig::Pull& pull : blasts.pulls) {
+            const float at[3] = {pull.at.x, pull.at.y, pull.at.z};
+            prj_pull_step(&pull.pull, at, mid, vel, dt_sec);
+        }
+        lifted = player_char.on_ground && vel[2] - qm_state.vel[2] > std::max(0.25f, pushed ? 0.0f : qm_params.gravity * dt_sec);
+        if (lifted) {
+            qm_state.sliding      = 0;
+            qm_state.coyote_timer = 0.0f; // or a jump right after would replace the push
+        }
+        qm_state.vel[0] = vel[0] / sc;
+        qm_state.vel[1] = vel[1] / sc;
+        qm_state.vel[2] = vel[2];
+        qm_state.horiz_speed = qm_horiz_speed(qm_state.vel);
+    }
 
     // Apply optional adapter-level speed_scale without mutating qm_params presets
     const Vec3 desired_vel = {
@@ -2820,7 +2914,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     };
 
     const bool want_crouch   = in.crouch_held || (qm_state.sliding != 0);
-    const bool jumping_up    = (qm_state.jumped != 0) || (qm_state.wall_bounced != 0) ||
+    const bool jumping_up    = lifted || (qm_state.jumped != 0) || (qm_state.wall_bounced != 0) ||
                                qm_state.wall_running != 0 || qm_state.wall_jumped != 0 || qm_state.air_jumped != 0 ||
                                (grapple_active() && (gr_state.grapple_jumped != 0 || gr_state.release_ground != 0));
     const bool disable_stick = jumping_up || (qm_state.sliding != 0 && qm_horiz_speed(qm_state.vel) > 6.0f && !detailed_slide_active());
@@ -2924,7 +3018,14 @@ std::vector<AimTarget> SandboxApp::aim_targets() const {
     const auto clear = [&](Vec3 p) {
         const Vec3 d = p - eye;
         const float dist = length(d);
-        return dist > 1e-3f && !physics.raycast_world(eye, d * (1.0f / dist), dist).hit;
+        if (dist <= 1e-3f || physics.raycast_world(eye, d * (1.0f / dist), dist).hit) return false;
+        for (const LiveNade& l : nades.live) { // nobody sees through Electric Smoke
+            if (!l.now.smoking) continue;
+            const Vec3 c = Vec3{l.now.at[0], l.now.at[1], l.now.at[2] + 0.35f * l.now.smoke_m} - eye;
+            const Vec3 near_point = d * (std::clamp(dot(c, d) / (dist * dist), 0.0f, 1.0f));
+            if (length_sq(near_point - c) < l.now.smoke_m * l.now.smoke_m) return false;
+        }
+        return true;
     };
     for (AimTarget& t : out) {
         t.center_clear = clear(t.center());
@@ -2943,6 +3044,7 @@ void SandboxApp::step_aim_assist(const InputFrame& in, float dt, float look, con
     }
     cfg.strength = assist.enabled ? assist.strength : 0.0f;
     for (int d = 0; d < ASST_DEVICE_COUNT; ++d) cfg.device_strength[d] = assist.devices.on[d] ? assist.devices.strength[d] : 0.0f;
+    if (weapon_assist_off()) cfg.device_strength[ASST_STICK] = 0.0f; // as in the game
     if (wa_player.flick_cfg.enabled != 0 && !wa_force_original_aim) cfg.device_strength[ASST_STICK] = 0.0f; // the stick flicks instead of aiming
     assist.targets = aim_targets();
 
@@ -3000,7 +3102,7 @@ int SandboxApp::step_pilot_gun(float dt, const InputFrame& in, bool active) {
     const bool pad_reload = in.gp_west && static_cast<GyroButton>(wa_gyro_button) != GyroButton::West;
     pg_input gi{};
     gi.dt_sec = dt;
-    if (active) {
+    if (active && !nades.busy()) { // one hand for the grenade
         gi.fire_held      = in.fire_held;
         gi.fire_pressed   = in.fire_pressed;
         gi.aim_held       = pilot.aiming;
@@ -3013,6 +3115,7 @@ int SandboxApp::step_pilot_gun(float dt, const InputFrame& in, bool active) {
     gi.airborne    = !player_char.on_ground;
     gi.wallrunning = qm_state.wall_running;
     gi.speed_mps   = qm_state.horiz_speed * qm_speed_scale;
+    gi.unlimited   = ammo_unlimited();
     gi.recoil_off  = !weapon_recoil_enabled;
     gi.roll_cut    = 1.0f - pilot_gun_roll;
     for (int i = 0; i < PG_GUN_COUNT; ++i) pilot.st[i].data = &pilot.data[i];
@@ -3046,6 +3149,10 @@ int SandboxApp::step_pilot_gun(float dt, const InputFrame& in, bool active) {
         if (ev) weapon_audio.trigger_bolt_ready((ev & SL_EV_FULL) ? 2.0f : 1.4f); // placeholder sound
         gi.volley = sl_shots(&smart.cfg, &smart.st);
     }
+    if (g.needs_lock) {
+        step_archer_lock(dt, active && gi.aim_held && st.swap_sec <= 0.0f && st.reload_left_sec <= 0.0f && st.ammo > 0);
+        gi.locked = sl_shots(&archer.cfg, &archer.st) > 0;
+    }
     pg_step(&st, &gi, &pilot.out);
 
     // Shots are aimed from the camera as it was at the start of the frame; the recoil lands on it after
@@ -3059,6 +3166,7 @@ int SandboxApp::step_pilot_gun(float dt, const InputFrame& in, bool active) {
         }
         if (pilot.data[weapon().gun].bolt_speed_u > 0.0f) fire_bolts(shot, std::max(0.0f, dt - shot.time_sec));
         else fire_hitscan(&shot, at);
+        if (g.needs_lock) sl_clear(&archer.st); // every rocket needs a lock of its own
         if (smart_out && smart.st.burst_count > 0 && shot.burst_index + 1 >= smart.st.burst_count) sl_clear(&smart.st);
     }
     cam_pitch_rad = std::clamp(cam_pitch_rad + pilot.out.cam_delta_deg[0] * kDegToRad, -89.0f * kDegToRad, 89.0f * kDegToRad);
@@ -3108,7 +3216,8 @@ void SandboxApp::show_shot(const WeaponStats& w, bool pilot_shot) {
 
     // Synthesize distinct per-weapon gunshot audio
     const pg_gun* g = w.gun >= 0 ? weapon_gun(w) : nullptr;
-    if (w.is_shotgun || (g && g->gun_class == PG_CLASS_SHOTGUN)) weapon_audio.trigger_shotgun_blast();
+    if (g && g->gun_class == PG_CLASS_LAUNCHER) weapon_audio.trigger_launch(w.audio_pitch, 0.9f);
+    else if (w.is_shotgun || (g && g->gun_class == PG_CLASS_SHOTGUN)) weapon_audio.trigger_shotgun_blast();
     else              weapon_audio.trigger_gunshot(w.audio_pitch, w.audio_length);
 }
 
@@ -3168,6 +3277,8 @@ void SandboxApp::fire_hitscan(const pg_shot* pilot_shot, const Vec3* at) {
     struct DiscPellet { int index; float damage; float dist; Vec3 point; };
     std::vector<DiscPellet> disc_pellets;
     int   disc_pellets_hit  = 0;
+    int   armour_hits       = 0; // the armoured target: a hit there is no practice, so it stays out of the statistics
+    float armour_damage     = 0.0f, armour_dist = 0.0f;
     bool  disc_any_broke    = false;
     DiscDamageResult disc_fb{};
     bool  any_world_hit     = false;
@@ -3242,7 +3353,15 @@ void SandboxApp::fire_hitscan(const pg_shot* pilot_shot, const Vec3* at) {
             const DiscHit disc_hit = discs_active()
                 ? discs.raycast(eye, dir, (dhit.hit && hit_dummy_idx >= 0) ? dhit.distance : nearest) : DiscHit{};
 
-            if (disc_hit.hit) {
+            const float armour_at = blasts.armour.raycast(eye, dir, disc_hit.hit ? disc_hit.distance : (dhit.hit && hit_dummy_idx >= 0) ? dhit.distance : nearest);
+
+            if (armour_at >= 0.0f) {
+                armour_hits++;
+                armour_dist = armour_at;
+                if (weapon_gun(w) && w.gun >= 0) armour_damage += pg_armour_damage(weapon_gun(w), armour_at);
+                tracers.push_back({muzzle_world, eye + dir * armour_at, true, 0.12f, 0.12f});
+                continue;
+            } else if (disc_hit.hit) {
                 // Same per-weapon damage as against a dummy's body (weapon falloff x the dummies' upper-body multiplier)
                 nearest = disc_hit.distance;
                 tracer_target = true;
@@ -3327,8 +3446,9 @@ void SandboxApp::fire_hitscan(const pg_shot* pilot_shot, const Vec3* at) {
 
     // Stats count a trigger pull once (hit = any pellet hit), and also track per-pellet hit %
     const bool hit_target = pellets_hit_total > 0;
-    aim_stats.record_shot(hit_target, pellets, pellets_hit_total);
+    if (hit_target || (armour_hits == 0 && !aimed_at_armour(base_dir))) aim_stats.record_shot(hit_target, pellets, pellets_hit_total);
     hit_marker_headshot = false;
+    if (armour_hits > 0) hit_armour(armour_damage, w, armour_dist);
     if (disc_any_broke) weapon_audio.trigger_disc_break(); // even when a pellet also hit a dummy
 
     if (pellets_hit_dummy > 0) {
@@ -3437,7 +3557,7 @@ void SandboxApp::fire_hitscan(const pg_shot* pilot_shot, const Vec3* at) {
                 break;
             }
         }
-    } else if (any_world_hit) {
+    } else if (any_world_hit && armour_hits == 0) {
         char buf[128];
         std::snprintf(buf, sizeof(buf), "World hit (%.1fm)", first_world_dist);
         last_hit_text = buf;
@@ -3486,6 +3606,7 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
     while (range_sim_accum >= kRangeDt) {
         range_sim_time += kRangeDt;
         if (!drill.active()) dummies.step(kRangeDt, eye);
+        if (shot_mode() == 0) blasts.armour.step(kRangeDt);
         if (discs_active()) discs.step(kRangeDt);
         // Drills, Advanced Trainer & Duel Arena pause while gameplay input is locked (menu open without controller bypass, FPV mode)
         if (gameplay_active) {
@@ -3498,6 +3619,10 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                           cam_yaw_rad, player_char.crouching, aim_reticle_deg().data(), current_world_fovy,
                           duel_player_bot ? AA_DEV_BOT : adv_dev, adv_raw_x, adv_raw_y, adv_spd,
                           player_char.on_ground, dev);
+                if (dev.respawn_player || dev.round_ended) {
+                    clear_blasts();
+                    nades.refill();
+                }
                 if (dev.respawn_player) {
                     physics.teleport_player(dev.respawn_pos);
                     pilot.refill_spare();
@@ -3945,6 +4070,14 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         fps_smoothed = fps_smoothed * 0.92f + (1.0f / real_dt_sec) * 0.08f;
     }
 
+    // Another mode or exercise: nothing that burns, flies or pushes comes along
+    const int mode_now = shot_mode() + 4 * (fpv_mode ? 1 : pogo.active ? 2 : rope.active ? 3 : web.active ? 4 : gear.active ? 5 : wallride.active ? 6 : parkour.active ? 7 : 0);
+    if (mode_now != blast_mode_seen) {
+        clear_blasts();
+        nades.refill();
+        blast_mode_seen = mode_now;
+    }
+
     // Sync touch adapter mode / UI gate (mods/touch-controls presets: FPS Two-Thumb/Claw, FPV Mode-2)
     bool modal_ui_open = ui_open || adv_report_open || adv_trends_open || duel_summary_open || weapon_list_open || touch_editor.active;
     if (!modal_ui_open) {
@@ -3969,7 +4102,15 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                                  (qm_state.stamina + 1e-4f >= qm_params.dash_stamina_cost);
         touch.set_dash_available(dash_usable);
         touch.set_grapple_available(!fpv_mode && !pogo.active && grapple_active());
-        touch.set_reload_available(pilot_gun_out() && !weapon_gun(weapon())->no_magazine && weapon_gun(weapon())->refill_per_sec <= 0.0f);
+        {
+            char label[24];
+            const int have = gn_hand_count(&nades.hand, nades.kind);
+            static constexpr const char* kShort[GN_COUNT] = {"Frag", "Arc", "Fire", "Gravity", "Smoke", "Satchel"};
+            if (ammo_unlimited()) std::snprintf(label, sizeof(label), "%s", kShort[nades.kind]);
+            else               std::snprintf(label, sizeof(label), "%s %d", kShort[nades.kind], have);
+            touch.set_grenades(nades_usable(), label, nades_usable() && nades.satchels() > 0);
+        }
+        touch.set_reload_available(!ammo_unlimited() && pilot_gun_out() && !weapon_gun(weapon())->no_magazine && weapon_gun(weapon())->refill_per_sec <= 0.0f);
     }
     {
         const bool show_gyro_pill = !pogo.active && !fpv_mode && gyro_aim_active() &&
@@ -4153,6 +4294,17 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     const bool allow_touch_gameplay = touch_controls_enabled && routing.allow_kbm;
     float touch_look_dx = 0.0f;
     float touch_look_dy = 0.0f;
+    if (!modal_ui_open && nades_usable()) { // the throw key (E, with ESDF R) and Y / Triangle
+        const bool* keys = routing.allow_kbm && !scripted_in ? SDL_GetKeyboardState(nullptr) : nullptr;
+        const bool key = keys && keys[input.bindings.is_esdf() ? SDL_SCANCODE_R : SDL_SCANCODE_E];
+        const bool pad = routing.allow_gamepad && in.gp_north && static_cast<GyroButton>(wa_gyro_button) != GyroButton::North;
+        in.nade_held    = in.nade_held || key || pad;
+        in.nade_pressed = in.nade_pressed || nade_key_pressed || (pad && !prev_pad_throw);
+        if (nade_key_step != 0) in.nade_step = nade_key_step;
+    }
+    prev_pad_throw   = in.gp_north;
+    nade_key_pressed = false;
+    nade_key_step    = 0;
     FpvGamepadInput touch_rc{};
     bool touch_rc_active = false;
     if (allow_touch_gameplay) {
@@ -4166,6 +4318,9 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                 swapped_weapon = true;
             }
             if (touch_out.reload_pressed) pilot.reload_asked = true;
+            in.nade_held    = in.nade_held    || touch_out.throw_held;
+            in.nade_pressed = in.nade_pressed || touch_out.throw_pressed;
+            in.nade_set_off = in.nade_set_off || touch_out.set_off_pressed;
             in.move_right   = std::clamp(in.move_right + touch_out.move_x, -1.0f, 1.0f);
             in.move_forward = std::clamp(in.move_forward + touch_out.move_y, -1.0f, 1.0f);
             in.jump_held      = in.jump_held      || touch_out.jump_held;
@@ -4276,7 +4431,12 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             toggle_wall_ride_mode();
             prev_gp_dpad_right = true;
         }
-        if (!modal_ui_open && !pogo.active && !rope.active && !gear.active && !wallride.active && !parkour.active &&
+        // Y with left or right changes the grenade
+        const bool pad_nades = routing.allow_gamepad && !modal_ui_open && nades_usable() && in.gp_north && static_cast<GyroButton>(wa_gyro_button) != GyroButton::North;
+        if (pad_nades) {
+            if (r_new) in.nade_step = 1;
+            if (l_now && !prev_gp_dpad_left) in.nade_step = -1;
+        } else if (!modal_ui_open && !pogo.active && !rope.active && !gear.active && !wallride.active && !parkour.active &&
             !fpv_mode && in.gp_lb && r_now && !prev_gp_dpad_right) {
             if (web.active) web.switchEquip = true;
             else toggle_web_mode();
@@ -4284,11 +4444,11 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             pick_weapon(step_weapon(current_weapon, 1));
         }
         if (gear.active && !modal_ui_open && r_now && !prev_gp_dpad_right) gear.toggle_auto();
-        if (!pogo.active && !swinging() && !parkour.active && !gear.active && !wallride.active && !fpv_mode && l_now && !prev_gp_dpad_left) {
+        if (!pad_nades && !pogo.active && !swinging() && !parkour.active && !gear.active && !wallride.active && !fpv_mode && l_now && !prev_gp_dpad_left) {
             pick_weapon(step_weapon(current_weapon, -1));
         }
         // Held, it goes on from group to group
-        const int held = !pogo.active && !swinging() && !parkour.active && !gear.active && !wallride.active && !fpv_mode && !in.gp_lb ? static_cast<int>(r_now) - static_cast<int>(l_now) : 0;
+        const int held = !pogo.active && !swinging() && !parkour.active && !gear.active && !wallride.active && !fpv_mode && !in.gp_lb && !pad_nades ? static_cast<int>(r_now) - static_cast<int>(l_now) : 0;
         dpad_hold_sec = held != 0 ? dpad_hold_sec + dt : 0.0f;
         if (dpad_hold_sec >= 0.40f) {
             dpad_hold_sec -= 0.35f;
@@ -4606,10 +4766,15 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
 
         int shots = 0;
         step_bolts(dt);
+        if (shot_mode() == 2 && !duel.fighting() && !nades.live.empty()) nades.clear(); // a grenade ended the round
+        step_nades(dt, in, active_fps && !modal_ui_open);
+        step_blasts(dt);
+        nade_drop_shown += (nades.drop() - nade_drop_shown) * (1.0f - std::exp(-14.0f * dt));
         if (weapon().gun >= 0) {
             shots = step_pilot_gun(dt, in, active_fps);
         } else {
-            shots = weapon_fire.update(dt, active_fps, in.fire_held, in.fire_pressed);
+            const bool free_hand = !nades.busy();
+            shots = weapon_fire.update(dt, active_fps, in.fire_held && free_hand, in.fire_pressed && free_hand);
             for (int s = 0; s < shots; ++s) {
                 fire_hitscan();
             }
@@ -4777,7 +4942,13 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
             player_char.feet_pos.y,
             player_char.feet_pos.z + smoothed_eye_h,
         };
-        const CameraBasis basis = view_basis();
+        CameraBasis basis = view_basis();
+        if (const float shake = blasts.shake * blasts.shake * blasts.effects; shake > 1e-4f) {
+            // Only the picture moves, never the aim. Kept small, so nothing leaves the crosshair by much
+            const float t = 31.0f * blasts.clock;
+            basis = camera_basis_rolled(basis, 0.022f * shake * std::sin(1.3f * t));
+            eye = eye + basis.right * (0.030f * shake * std::sin(t)) + basis.up * (0.030f * shake * std::sin(1.7f * t + 1.0f));
+        }
         view = mat4_view_from_basis(eye, basis.right, basis.up, basis.forward);
         // A tiny player's eye is closer to the floor and walls than the usual near plane
         const PlayerBody& body = physics.player_body();
@@ -4787,10 +4958,14 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         std::vector<RenderBox> fps_boxes = range_boxes;
         build_grapple_visuals(eye, basis, fps_boxes, grapple_beams);
         add_bolt_beams(grapple_beams);
+        blast_puffs.clear();
+        add_blast_visuals(eye, fps_boxes, grapple_beams, blast_puffs);
+        renderer.puffs = blast_puffs.empty() ? nullptr : &blast_puffs;
 
         glBindFramebuffer(GL_FRAMEBUFFER, ascii ? renderer.fbo_handle() : 0);
         renderer.render_world(view, proj, eye, gym.targets, tracers, fpv.drone_render_params(true), fb_w, fb_h, &fps_boxes,
                               &range_disc_items, false, &grapple_beams);
+        renderer.puffs = nullptr;
 
         // Separate depth-cleared weapon viewmodel pass using independent viewmodel FOV
         // ADS: the weapon follows the free-aim reticle exactly. Its sight line (rear sight -> front post / scope
@@ -4805,7 +4980,7 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         float rot_deg[2] = {0, 0};
         // A mods/pilot-guns weapon also turns with its share of the recoil, and stays level when the camera rolls.
         float vm_reticle[2] = {fa_out.reticle_deg[0], fa_out.reticle_deg[1]};
-        const float gun_drop = vw.gun >= 0 ? pilot.drop(vw.gun) : 0.0f;
+        const float gun_drop = std::max(vw.gun >= 0 ? pilot.drop(vw.gun) : 0.0f, nade_drop_shown);
         if (vw.gun >= 0) {
             vm_reticle[0] += pilot.out.model_deg[1];
             vm_reticle[1] += pilot.out.model_deg[0];

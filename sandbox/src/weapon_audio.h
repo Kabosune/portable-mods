@@ -41,6 +41,16 @@ public:
     void trigger_bolt_ready(float pitch = 1.0f);
     // Bright crackling shatter when a clay disc breaks (~150 ms).
     void trigger_disc_break();
+    // An explosion. size 0.3 = a small rocket .. 1.5 = a big charge; gain 0..1 = by distance.
+    void trigger_explosion(float size, float gain = 1.0f);
+    // The hollow thump of a launcher, or of a thrown grenade with a high pitch and little gain.
+    void trigger_launch(float pitch = 1.0f, float gain = 1.0f);
+    // An electric crackle (~120 ms).
+    void trigger_zap(float gain = 1.0f);
+    // Half a second of fire (pitch 1) or hissing smoke (pitch 3). Ask again while it goes on.
+    void trigger_burning(float pitch = 1.0f, float gain = 1.0f);
+    // A low swelling hum of a pull, length in seconds.
+    void trigger_pull_hum(float seconds, float gain = 1.0f);
     // Silence all active voices immediately.
     void clear_voices();
 
@@ -61,6 +71,11 @@ private:
         BoltMech,
         BoltReady,
         DiscBreak,
+        Explosion,
+        Launch,
+        Zap,
+        Burning,
+        PullHum,
     };
 
     struct Voice {
@@ -68,6 +83,7 @@ private:
         int       sample_index   = 0;
         int       total_samples  = 0;
         float     pitch_mult     = 1.0f;
+        float     gain           = 1.0f;
         float     phase_body     = 0.0f;
         float     phase_overtone = 0.0f;
         float     lp_body_l      = 0.0f;
@@ -82,6 +98,7 @@ private:
     static uint32_t next_u32(uint32_t& state);
     static float    next_signed_unit(uint32_t& state);
     Voice&          alloc_voice_locked();
+    void            start(VoiceKind kind, float seconds, float pitch, float gain);
 
     mutable std::mutex mutex_;
     Voice              voices_[kMaxVoices]{};

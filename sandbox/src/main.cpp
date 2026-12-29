@@ -81,6 +81,7 @@ struct CliOptions {
     int         dummy_dist    = 0;          // 10 | 25 | 50 (single row)
     std::string dummy_rows;                 // e.g. "10,25,50"
     int         dummy_per_row = 0;          // 1..3
+    std::string grenade;                    // frag | arc | firestar | ...: gn_type.key
     std::string weapon;                     // auto | battle | sniper
     bool        ads_hold      = false;      // hold ADS (scripted captures)
     int         force_original_aim = -1;    // free-aim Force Original Aim: -1 keep (default ON), 0 / 1 force
@@ -110,6 +111,7 @@ struct CliOptions {
     bool        duel_start        = false;
     std::string duel_difficulty;            // easy | medium | hard | pro
     int         duel_rounds       = 0;
+    bool        armour_target = false;      // the armoured target of the Aiming Range is on
     std::string duel_bot_weapon;            // auto | battle | sniper | shotgun
     float       duel_countdown    = -1.0f;
     int         duel_seed         = -1;
@@ -164,6 +166,8 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--dummy-rows")    o.dummy_rows = next();
         else if (a == "--dummy-per-row") o.dummy_per_row = std::atoi(next().c_str());
         else if (a == "--weapon")        o.weapon = next();
+        else if (a == "--grenade")       o.grenade = next();
+        else if (a == "--armour-target") o.armour_target = true;
         else if (a == "--ads-hold")      o.ads_hold = true;
         else if (a == "--force-original-aim") o.force_original_aim = 1;
         else if (a == "--no-force-original-aim") o.force_original_aim = 0; // free-aim live (default is ON)
@@ -1167,6 +1171,21 @@ struct MainLoopState {
                         app.pick_weapon(sb::next_pilot_weapon(app.current_weapon, gun_class)); // 5 SMGs, 6 pistols, 7 rifles, 8 machine guns, 9 shotguns, 0 snipers
                         continue;
                     }
+                    if (key == SDLK_MINUS && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
+                        app.pick_weapon(sb::next_pilot_weapon(app.current_weapon, PG_CLASS_LAUNCHER));
+                        continue;
+                    }
+                    // Grenades sit next to the walking hand: E throws and Z changes them, with ESDF R and A
+                    if (app.nades_usable()) {
+                        if (sc == (kb.is_esdf() ? SDL_SCANCODE_R : SDL_SCANCODE_E)) {
+                            app.nade_key_pressed = true;
+                            continue;
+                        }
+                        if (sc == (kb.is_esdf() ? SDL_SCANCODE_A : SDL_SCANCODE_Z)) {
+                            app.nade_key_step = (e.key.mod & SDL_KMOD_SHIFT) ? -1 : 1;
+                            continue;
+                        }
+                    }
                     if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
@@ -1629,6 +1648,24 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 233: return static_cast<float>(st.app.pilot_state().spare);
     case 234: return st.app.weapon_list_open ? 1.0f : 0.0f;
     case 235: return static_cast<float>(st.app.aim_stats.shots_fired);
+    // Grenades and explosions: kind, in hand, thrown, in the world, blasts dealt; armoured target: health, degrees right and up
+    // from the crosshair; Archer lock 0..1; pushing speed upwards; phase of the hand; satchels out
+    case 238: return static_cast<float>(st.app.nades.kind);
+    case 239: return st.app.nades.hand.have[st.app.nades.kind];
+    case 240: return static_cast<float>(st.app.nades.thrown);
+    case 241: return static_cast<float>(st.app.nades.live.size());
+    case 242: return static_cast<float>(st.app.blasts.blasts_dealt);
+    case 243: return st.app.blasts.armour.on ? st.app.blasts.armour.hp() : -1.0f;
+    case 244: case 245: {
+        const sb::Vec3 d = st.app.blasts.armour.middle() - st.app.eye_position();
+        const sb::CameraBasis b = st.app.view_basis();
+        const float x = sb::dot(d, b.right), y = sb::dot(d, b.up), z = sb::dot(d, b.forward);
+        return std::atan2(field == 244 ? x : y, z) * sb::kRadToDeg;
+    }
+    case 246: return st.app.archer.st.count > 0 ? st.app.archer.st.lock[0].progress / static_cast<float>(std::max(1, st.app.archer.st.lock[0].need)) : 0.0f;
+    case 247: return st.app.qm_state.vel[2];
+    case 248: return static_cast<float>(st.app.nades.hand.phase);
+    case 249: return static_cast<float>(st.app.nades.satchels());
     case 236: case 237: { // degrees to the right and up from the crosshair to the nearest dummy's chest
         const sb::Vec3 eye = st.app.eye_position();
         float near = 1e9f, out = 0.0f;
@@ -1707,6 +1744,8 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
     if (place.rfind("apex", 0) == 0)  g_web_state->app.set_qm_preset(g_web_state->app.apex_preset());
     // and a link to a weapon (?weapon=kraber) keeps that weapon
     if (sb::WeaponId picked{}; sb::weapon_from_key(g_web_state->cli.weapon.c_str(), picked)) g_web_state->app.select_weapon(picked);
+    if (const int kind = gn_from_key(g_web_state->cli.grenade.c_str()); kind >= 0) g_web_state->app.nades.on = true, g_web_state->app.select_nade(kind);
+    if (g_web_state->cli.armour_target) g_web_state->app.blasts.armour.on = true;
     g_web_state->app.fullscreen = g_web_state->applied_fullscreen;
     // Values as loaded (or defaults on a fresh install) count as saved; changes from here on auto-save.
     g_web_state->app.reset_settings_autosave();
@@ -2118,6 +2157,8 @@ int main(int argc, char** argv) {
     if (cli.dummy_per_row > 0) app.dummies.per_row = std::clamp(cli.dummy_per_row, 1, sb::kDummyMaxPerRow);
     if (cli.dummy_seed >= 0) app.dummies.cfg.seed = static_cast<uint32_t>(cli.dummy_seed);
     if (sb::WeaponId picked{}; sb::weapon_from_key(cli.weapon.c_str(), picked)) app.select_weapon(picked);
+    if (const int kind = gn_from_key(cli.grenade.c_str()); kind >= 0) app.nades.on = true, app.select_nade(kind);
+    if (cli.armour_target) app.blasts.armour.on = true;
     app.force_ads_hold = cli.ads_hold;
     if (cli.assist_overlay) app.assist.overlay = true;
     if (cli.force_original_aim >= 0) app.fa_force_original_aim = cli.force_original_aim != 0;

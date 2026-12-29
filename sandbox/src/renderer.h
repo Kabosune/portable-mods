@@ -31,6 +31,15 @@ struct OrientedBeam {
     float emissive = 0.85f;
 };
 
+// A soft round cloud that always faces the camera: fire, smoke, glow. glow 1 = adds light, 0 = covers what is behind
+struct RenderPuff {
+    Vec3  center{};
+    float radius = 0.5f;
+    Vec3  color{1.0f, 1.0f, 1.0f};
+    float alpha  = 0.5f;
+    float glow   = 0.0f;
+};
+
 // One of the meshes given to Renderer::load_props, put somewhere in the world.
 struct RenderProp {
     int   mesh = 0;
@@ -122,6 +131,8 @@ public:
     const MeshData* moving_mesh = nullptr;
     // Meshes that stay on the GPU, and where to draw them (Maneuver Gear dummies). Drawn when set (per frame).
     const std::vector<RenderProp>* props = nullptr;
+    // Soft clouds over everything else in the world. Drawn when set (per frame), sorted here.
+    const std::vector<RenderPuff>* puffs = nullptr;
     bool has_props() const { return !prop_gpu_.empty(); }
     void load_props(const std::vector<MeshData>& meshes);
 
@@ -145,6 +156,11 @@ private:
     bool   ascii_init_failed_ = false;
     GLuint empty_vao_  = 0;
 
+    void draw_puffs(const Mat4& vp, const Mat4& view);
+    GLuint puff_prog_  = 0;
+    GLuint puff_vao_   = 0;
+    GLuint puff_vbo_   = 0;
+
     GLuint line_vao_   = 0;
     GLuint line_vbo_   = 0;
 
@@ -157,7 +173,7 @@ private:
     GpuMesh gym_mesh_;
     GpuMesh unit_box_mesh_;
     GpuMesh weapon_mesh_;
-    GpuMesh pilot_gun_mesh_[7]; // one per class of mods/pilot-guns, and the Charge Rifle
+    GpuMesh pilot_gun_mesh_[8]; // one per class of mods/pilot-guns, and the Charge Rifle
     GpuMesh battle_rifle_mesh_;
     GpuMesh sniper_mesh_;
     GpuMesh sniper_bolt_mesh_;

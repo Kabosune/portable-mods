@@ -6,7 +6,7 @@ namespace sb {
 
 inline constexpr int kTitanfallTab = 20; // ids of the other tabs: SandboxApp::requested_ui_tab
 
-enum class TitanfallPage : int { Guns = 0, SmartPistol, AimAssist, Movement, Courses, Count };
+enum class TitanfallPage : int { Guns = 0, SmartPistol, Explosions, Grenades, AimAssist, Movement, Courses, Count };
 
 // The "Titanfall 2" tab: pilot guns, Smart Pistol, aim assist, movement, grapple and the courses
 void draw_titanfall_tab(SandboxApp& app);

@@ -167,6 +167,17 @@ public:
     DuelPlayerShotFeedback on_bolt_hit(const DummyHit& hit, float dist_m, const WeaponStats& weapon_stats);
     void on_bolts_over(double sim_time_sec, const BoltPull& pull);
 
+    // Blasts, fire and smoke. Launchers: the pull is recorded by on_bolts_over later, which also ends the round. from_grenade:
+    // the round ends here
+    DuelPlayerShotFeedback on_blast(double sim_time_sec, float damage, bool from_grenade);
+    // Your own blast. Returns false when no round is being fought. The round is lost at 0 health
+    bool hurt_player(double sim_time_sec, float damage, DuelPlayerDamageEvent& out_event);
+    void push_bot(Vec3 dv);
+    void set_bot_velocity(Vec3 v); // for a pull that lasts
+    struct Smoke { Vec3 center{}; float radius = 0.0f; };
+    std::vector<Smoke> smoke;      // the bot does not see through these. The host sets them every step
+    float bot_slow = 0.0f;         // share of its walking and turning a shock takes away, set every step
+
     // Render bot mannequin, held weapon, muzzle flash, and floating HP bar.
     void append_render_boxes(std::vector<RenderBox>& out) const;
 

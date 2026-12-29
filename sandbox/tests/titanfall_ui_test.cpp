@@ -81,7 +81,7 @@ int main() {
     for (int round = 0; round < 240; ++round) {
         const float width = round % 3 == 0 ? 320.0f : (round % 3 == 1 ? 492.0f : 900.0f);
         const int other = round % 6 == 5 ? round / 6 % QM_PRESET_COUNT : -1;
-        app.titanfall_page = round % 5;
+        app.titanfall_page = round % static_cast<int>(TitanfallPage::Count);
         app.titanfall_only_changed = round % 7 == 6;
         if (round % 11 == 0) app.set_qm_preset(static_cast<qm_preset_id_t>(round / 11 % QM_PRESET_COUNT));
         for (int click = 0; click < 25; ++click) {

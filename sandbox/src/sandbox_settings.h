@@ -48,6 +48,14 @@ struct SandboxSettings {
     bool  aim_assist_overlay    = false; // draws the assist area and the current target
     bool  game_stick_speeds     = false; // look stick at Titanfall 2's turn speeds
     int   game_stick_level      = LS_DEFAULT_LEVEL; // 0 .. LS_LEVELS - 1
+    bool  aim_assist_snipers    = false; // the stick's assist also with the weapons that have none in the game
+    float blast_self_push       = 1.5f;  // push of the player's own blasts: 0 .. 3
+    bool  blast_self_damage     = true;  // in the duel; nothing else uses the player's health
+    float blast_effects         = 1.0f;  // flashes and screen shake: 0 .. 1
+    bool  armoured_target       = false; // in the Aiming Range
+    bool  grenades              = true;
+    bool  unlimited_ammo        = false; // guns, launchers and grenades: nothing runs out or reloads
+    int   grenade_selected      = 0;     // gn_kind
     Tuning tuning;                       // changed numbers of guns, locks, assist, movement, grapple and mantle (tune_ keys)
     bool  weapon_recoil_enabled = true;  // ON by default: suppresses firing recoil kickback for all guns when OFF
     float gun_audio_volume     = 0.70f;

@@ -993,7 +993,9 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
     const bool touch = app.touch_controls_enabled;
     const float fs = ImGui::GetFontSize() * (touch ? 1.1f : 2.0f);
     char rounds[32];
-    if (g->no_magazine && g->spare_ammo > 0) std::snprintf(rounds, sizeof(rounds), "%d", st.spare);
+    const bool unlimited = app.ammo_unlimited();
+    if (unlimited) std::snprintf(rounds, sizeof(rounds), "Unlimited");
+    else if (g->no_magazine && g->spare_ammo > 0) std::snprintf(rounds, sizeof(rounds), "%d", st.spare);
     else if (g->no_magazine) std::snprintf(rounds, sizeof(rounds), "Endless");
     else if (g->spare_ammo > 0) std::snprintf(rounds, sizeof(rounds), "%d / %d  +%d", st.ammo, g->clip_size, st.spare);
     else                   std::snprintf(rounds, sizeof(rounds), "%d / %d", st.ammo, g->clip_size);
@@ -1007,7 +1009,7 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
         dl->AddText(font, size, ImVec2(p.x + 1.5f, p.y + 1.5f), IM_COL32(0, 0, 0, 190), t);
         dl->AddText(font, size, p, col, t);
     };
-    const bool low = g->no_magazine ? g->spare_ammo > 0 && st.spare * 4 <= g->spare_ammo : st.ammo * 4 <= g->clip_size;
+    const bool low = unlimited ? false : g->no_magazine ? g->spare_ammo > 0 && st.spare * 4 <= g->spare_ammo : st.ammo * 4 <= g->clip_size;
     text(fs, rs.x, y1 - rs.y, low ? IM_COL32(255, 120, 90, 255) : IM_COL32(245, 250, 255, 255), rounds);
     if (!touch) text(ImGui::GetFontSize(), ns.x, y1 - rs.y - ns.y - 2.0f * s, IM_COL32(175, 205, 232, 240), g->name);
     if (app.pilot.out.reload_frac >= 0.0f) {
@@ -1018,6 +1020,88 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
         const ImVec2 ts = ImGui::CalcTextSize(tag);
         dl->AddText(ImVec2(cx - 0.5f * ts.x + 1.0f, cy + 71.0f * s), IM_COL32(0, 0, 0, 180), tag);
         dl->AddText(ImVec2(cx - 0.5f * ts.x, cy + 70.0f * s), IM_COL32(255, 214, 120, 235), tag);
+    }
+}
+
+static bool aim_point_px(const SandboxApp& app, Vec3 p, float w, float h, ImVec2& out, float& px_per_m);
+
+// Grenade in hand: which, how many, when the next one is there; and how far it is cooked
+static void draw_grenade_hud(const SandboxApp& app, ImDrawList* dl, float cx, float cy, float w, float h) {
+    if (!app.nades_usable()) return;
+    const NadeRig& n = app.nades;
+    const gn_type& g = n.data[n.kind];
+    const float s = std::max(1.0f, ImGui::GetFontSize() / 16.0f), lh = ImGui::GetTextLineHeight();
+    const bool touch = app.touch_controls_enabled;
+    const int have = gn_hand_count(&n.hand, n.kind), out = n.satchels();
+    char text[96];
+    if (app.ammo_unlimited()) std::snprintf(text, sizeof(text), "%s  Unlimited", g.name);
+    else std::snprintf(text, sizeof(text), "%s  %d / %d", g.name, have, g.carried);
+    if (!touch) {
+        const size_t used = std::strlen(text);
+        std::snprintf(text + used, sizeof(text) - used, "   [%s]", app.input.has_gamepad() && app.assist.last_used == ASST_STICK ? "Y" : app.input.bindings.is_esdf() ? "R" : "E");
+    }
+    const ImVec2 ts = ImGui::CalcTextSize(text);
+    // Above the rounds on desktop; on touch under them, small
+    const float x1 = touch ? 0.5f * (w + ts.x) : w - 28.0f * s;
+    const float y0 = touch ? h * 0.66f + 14.0f * s : h - 34.0f * s - 3.0f * lh - 20.0f * s;
+    const ImU32 ink = n.empty_note > 0.0f || (have == 0 && !app.ammo_unlimited()) ? IM_COL32(255, 130, 100, 245) : n.changed_note > 0.0f ? IM_COL32(255, 214, 120, 255) : IM_COL32(205, 224, 240, 235);
+    dl->AddText(ImVec2(x1 - ts.x + 1.5f, y0 + 1.5f), IM_COL32(0, 0, 0, 190), text);
+    dl->AddText(ImVec2(x1 - ts.x, y0), ink, text);
+    if (!app.ammo_unlimited() && have < g.carried) {
+        const float part = std::clamp(n.hand.have[n.kind] - static_cast<float>(have), 0.0f, 1.0f), bw = std::max(70.0f * s, 0.6f * ts.x);
+        const ImVec2 a(x1 - bw, y0 + lh + 2.0f * s), b(x1, y0 + lh + 5.0f * s);
+        dl->AddRectFilled(a, b, IM_COL32(20, 26, 34, 200), 2.0f);
+        dl->AddRectFilled(a, ImVec2(a.x + bw * part, b.y), IM_COL32(120, 205, 255, 235), 2.0f);
+    }
+    auto centre = [&](float y, ImU32 col, const char* t) {
+        const ImVec2 size = ImGui::CalcTextSize(t);
+        dl->AddText(ImVec2(cx - 0.5f * size.x + 1.0f, y + 1.0f), IM_COL32(0, 0, 0, 180), t);
+        dl->AddText(ImVec2(cx - 0.5f * size.x, y), col, t);
+    };
+    if (n.busy() && g.cooks && n.cook > 0.0f) {
+        const float r = 38.0f * s;
+        const ImU32 col = n.cook > 0.75f ? IM_COL32(255, 90, 60, 255) : IM_COL32(255, 200, 90, 240);
+        dl->PathArcTo(ImVec2(cx, cy), r, 0.0f, 2.0f * kPi, 40);
+        dl->PathStroke(IM_COL32(0, 0, 0, 110), ImDrawFlags_Closed, 6.0f * s);
+        dl->PathArcTo(ImVec2(cx, cy), r, -0.5f * kPi, -0.5f * kPi + 2.0f * kPi * (1.0f - n.cook), 40);
+        dl->PathStroke(col, ImDrawFlags_None, 3.5f * s);
+    }
+    if (n.empty_note > 0.0f) {
+        std::snprintf(text, sizeof(text), "No %s left, wait for the bar", g.name);
+        centre(cy + 88.0f * s, IM_COL32(255, 150, 120, 235), text);
+    } else if (out > 0) {
+        if (touch) std::snprintf(text, sizeof(text), out == 1 ? "%d Satchel out: tap Set off" : "%d Satchels out: tap Set off", out);
+        else if (n.kind == GN_SATCHEL) std::snprintf(text, sizeof(text), out == 1 ? "%d Satchel out: hold the throw button to set it off" : "%d Satchels out: hold the throw button to set them off", out);
+        else std::snprintf(text, sizeof(text), "%d Satchel%s out: go back to the Satchel to set off", out, out == 1 ? "" : "s");
+        centre(cy + 88.0f * s, IM_COL32(255, 210, 130, 225), text);
+    }
+}
+
+// Archer: a ring that closes on the armoured target while it locks
+static void draw_archer_hud(const SandboxApp& app, ImDrawList* dl, float cx, float cy, float w, float h) {
+    const float s = std::max(1.0f, ImGui::GetFontSize() / 16.0f);
+    const sl_state& st = app.archer.st;
+    ImVec2 c;
+    float k = 0.0f;
+    if (st.count > 0 && app.blasts.armour.active() && aim_point_px(app, app.blasts.armour.middle(), w, h, c, k)) {
+        const float part = std::clamp(st.lock[0].progress / static_cast<float>(std::max(1, st.lock[0].need)), 0.0f, 1.0f);
+        const bool full = part >= 0.999f;
+        const ImU32 col = full ? IM_COL32(255, 70, 60, 255) : IM_COL32(255, 190, 90, 240);
+        const float r = std::max(12.0f * s, 1.6f * k) * (1.6f - 0.6f * part);
+        for (int i = 0; i < 4; ++i) {
+            const float a = (0.25f + 0.5f * static_cast<float>(i)) * kPi;
+            dl->PathArcTo(c, r, a - 0.75f * part, a + 0.75f * part + 0.02f, 16);
+            dl->PathStroke(col, ImDrawFlags_None, 3.0f * s);
+        }
+        if (full) {
+            const ImVec2 ts = ImGui::CalcTextSize("LOCKED");
+            dl->AddText(ImVec2(c.x - 0.5f * ts.x, c.y + r + 6.0f * s), col, "LOCKED");
+        }
+    } else if (app.pilot.aiming) {
+        const char* t = app.blasts.armour.on ? "NO TARGET" : "NO TARGET - switch on the Armoured Target in Titanfall 2 > Explosions";
+        const ImVec2 ts = ImGui::CalcTextSize(t);
+        dl->AddText(ImVec2(cx - 0.5f * ts.x + 1.0f, cy + 53.0f * s), IM_COL32(0, 0, 0, 180), t);
+        dl->AddText(ImVec2(cx - 0.5f * ts.x, cy + 52.0f * s), IM_COL32(255, 190, 120, 230), t);
     }
 }
 
@@ -2287,6 +2371,13 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         }
         if (app.pilot_gun_out()) draw_pilot_gun_hud(app, dl, rx, ry, w, h);
         if (app.smart_pistol_out()) draw_smart_lock_hud(app, dl, rx, ry, w, h);
+        if (app.pilot_gun_out() && app.weapon().gun == PG_ARCHER) draw_archer_hud(app, dl, rx, ry, w, h);
+        draw_grenade_hud(app, dl, rx, ry, w, h);
+        // Shocked: a calm blue veil, and a short warm one from a blast close by. Never more than a quarter
+        if (const float blue = 0.25f * app.blasts.effects * app.blasts.player_shock.strength() * app.blasts.player_shock.shock.screen; blue > 0.004f)
+            dl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(w, h), IM_COL32(110, 170, 255, static_cast<int>(255.0f * std::min(0.25f, blue))));
+        if (const float warm = 0.16f * app.blasts.effects * app.blasts.flash; warm > 0.004f)
+            dl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(w, h), IM_COL32(255, 214, 160, static_cast<int>(255.0f * std::min(0.16f, warm))));
         draw_weapon_strip(app, dl, w, h);
         if (app.assist.overlay) draw_aim_assist_overlay(app, dl, w, h);
         if (!scoped && app.grapple_active()) {
@@ -3458,6 +3549,12 @@ static void draw_weapon_section(SandboxApp& app) {
         ImGui::SetTooltip("OFF by default: single-shot weapons (Sniper, Battle Rifle, Auto Rifle) have 0.0 deg\n"
                           "hip-fire spread so shots land dead-center on the reticle even when not fully ADS.\n"
                           "Pump Shotgun always keeps its multi-pellet cone.");
+    }
+    bool unlimited = app.unlimited_ammo;
+    if (ImGui::Checkbox("Unlimited Ammo", &unlimited)) app.set_unlimited_ammo(unlimited);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("OFF by default. No gun, launcher or grenade runs out, reloads or overheats.\n"
+                          "Drills, the trainer and the duel keep their limits, so best scores stay fair.");
     }
     ImGui::SameLine();
     if (ImGui::Checkbox("Weapon Recoil", &app.weapon_recoil_enabled)) {

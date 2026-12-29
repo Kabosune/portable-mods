@@ -84,10 +84,20 @@ struct SmartLockRig {
 inline asst_pull_class weapon_pull_class(const WeaponStats& w) {
     if (w.gun < 0) return w.is_shotgun ? ASST_PULL_BROAD : ASST_PULL_PRECISE;
     const pg_class c = pg_gun_get(w.gun)->gun_class;
+    if (w.gun == PG_EPG) return ASST_PULL_NONE;
+    if (w.gun == PG_SIDEWINDER || w.gun == PG_MGL) return ASST_PULL_BROAD;
     return c == PG_CLASS_SMG || c == PG_CLASS_SHOTGUN || w.gun == PG_SMART_PISTOL || w.gun == PG_MOZAMBIQUE ? ASST_PULL_BROAD : ASST_PULL_PRECISE;
 }
+// Weapons whose files switch the stick's aim assist off: the three sniper rifles, and the Charge Rifle, MGL, Thunderbolt and
+// Archer against people. The other launchers have it
+inline bool weapon_no_stick_assist(const WeaponStats& w) {
+    switch (w.gun) {
+    case PG_LONGBOW: case PG_KRABER: case PG_DOUBLE_TAKE: case PG_CHARGE_RIFLE: case PG_MGL: case PG_THUNDERBOLT: case PG_ARCHER: return true;
+    default: return false;
+    }
+}
 inline float weapon_pull_from(const WeaponStats& w) { // share of the zoom at which the pull starts
-    return w.gun >= 0 && pg_gun_get(w.gun)->gun_class == PG_CLASS_SMG ? 0.05f : 0.2f;
+    return w.gun >= 0 && pg_gun_get(w.gun)->gun_class == PG_CLASS_SMG ? 0.05f : w.gun == PG_COLD_WAR ? 0.05f : 0.2f;
 }
 inline float weapon_pull_to(const WeaponStats& w) { // and at which it is over
     return w.gun == PG_SPITFIRE ? 0.6f : (w.gun == PG_DEVOTION ? 0.7f : 1.0f);

@@ -151,7 +151,7 @@ void row_tune(SandboxApp& app, TunePage page, int id) {
     bool edited = false;
     char key[48];
     std::snprintf(key, sizeof(key), "%d_%d_%s", static_cast<int>(page.part), page.index, in.key);
-    const bool reset = row(key, in.label, app.tuning.changed(page, id), in.help, number(in, app.tuning.standard(page, id)), in.kind == TuneInfo::Switch, [&] {
+    const bool reset = row(key, page.part == TunePart::Grenade ? gnt_label(page.index, id) : in.label, app.tuning.changed(page, id), in.help, number(in, app.tuning.standard(page, id)), in.kind == TuneInfo::Switch, [&] {
         if (in.kind == TuneInfo::Switch) {
             bool on = v > 0.5f;
             edited = ImGui::Checkbox("##v", &on);
@@ -290,7 +290,9 @@ void draw_guns(SandboxApp& app) {
         const char* mode = g.fire_mode == PG_FIRE_AUTO ? "Full auto" : (g.fire_mode == PG_FIRE_BURST ? "Burst" : "One shot per pull");
         const float hp = app.dummies.cfg.max_hp;
         const float all = static_cast<float>(std::max(1, g.bolts)); // bolts of one shot
-        const int body = shots_for(hp, all * pg_damage(&g, 1.0f, 0)), head = shots_for(hp, all * pg_damage(&g, 1.0f, 1));
+        const bool launcher = g.gun_class == PG_CLASS_LAUNCHER;
+        const float blast = launcher ? g.blast_damage : 0.0f; // a direct hit takes it, too
+        const int body = shots_for(hp, all * pg_damage(&g, 1.0f, 0) + blast), head = shots_for(hp, all * pg_damage(&g, 1.0f, 1) + blast);
         const char* reload = g.no_magazine ? "It has no magazine and never reloads." :
                              g.refill_per_sec > 0.0f ? "The magazine fills up by itself. Run it dry and it overheats." :
                              g.reload_round_sec > 0.0f ? "Reload: R or X, West on a controller, Reload on touch. It loads one shell at a time, and firing breaks that off." :
@@ -300,8 +302,18 @@ void draw_guns(SandboxApp& app) {
                               g.cone_scale > 0.0f ? " Everyone inside the ring takes one hit, the closer the harder." :
                               g.bolts > 1 ? " Its bolts always fly in the pattern of the dots." :
                               g.bolt_speed_u > 0.0f ? " Its bolts take time to arrive and drop: aim ahead." : "";
-        char text[400];
-        std::snprintf(text, sizeof(text), "%s.%s Close up, a dummy with %.0f health takes %d %s to the body or %d to the head%s. %s",
+        char text[480];
+        if (launcher) {
+            const char* own = gun == PG_EPG ? "One slow ball of energy with a wide blast." :
+                              gun == PG_SOFTBALL ? "Its grenades drop fast, stick to whatever they hit and go off a moment later." :
+                              gun == PG_SIDEWINDER ? "Small rockets, one after the other, each with a small blast." :
+                              gun == PG_COLD_WAR ? "Hold the trigger for half a second: it fires a burst of four energy bolts by itself." :
+                              gun == PG_MGL ? "Its magnetic grenades bend towards the armoured target and stick to it." :
+                              gun == PG_THUNDERBOLT ? "A slow ball that zaps everyone it passes, then goes off." :
+                              "Aim down the sights at the armoured target until the ring closes. Only then it fires, and the rocket follows.";
+            std::snprintf(text, sizeof(text), "%s A dummy with %.0f health takes %d direct %s. On the armoured target a direct hit does %.0f. Your own blast pushes you, so rocket jumps work. %s",
+                          own, hp, body, body == 1 ? "hit" : "hits", all * pg_armour_damage(&g, 1.0f) + g.blast_damage_armour, reload);
+        } else std::snprintf(text, sizeof(text), "%s.%s Close up, a dummy with %.0f health takes %d %s to the body or %d to the head%s. %s",
                       mode, special, hp, body, body == 1 ? "shot" : "shots", head, g.bolts > 1 ? " if every bolt hits" : "", reload);
         note(text);
     }
@@ -352,6 +364,95 @@ void draw_smart_pistol(SandboxApp& app) {
     }
 }
 
+void draw_explosions(SandboxApp& app) {
+    const SandboxSettings def{};
+    const TunePage all{TunePart::AllGuns, 0};
+    if (!g_look.only_changed) {
+        ImGui::SeparatorText("Explosions");
+        note("For all launchers and grenades. Each one has its own damage, radius and push on its page.");
+    }
+    for (int i = 0; i < Tuning::count(TunePart::AllGuns); ++i)
+        if (Tuning::info(TunePart::AllGuns, i).group == 1) row_tune(app, all, i);
+    row_slider("self_push", "Push on Yourself", app.blasts.self_push, def.blast_self_push, 0.0f, 3.0f, "%.2fx",
+               "How hard your own blasts throw you: this makes rocket jumps. The game's value for a pilot is not known, so the default was set by feel. 0 = none.");
+    row_check("self_damage", "Damage to Yourself", app.blasts.self_damage, def.blast_self_damage, "In the duel your own blasts hurt you. Nothing in the range uses your health, so there it changes nothing.");
+    row_slider("effects", "Flashes & Screen Shake", app.blasts.effects, def.blast_effects, 0.0f, 1.0f, "%.2fx", "Bright flashes, the blue of a shock and the shake of a blast close by. 0 = none. Your aim is never moved.");
+    if (row_check("armour", "Armoured Target", app.blasts.armour.on, def.armoured_target,
+                  "A big walking target at the end of the Aiming Range for the weapons against Titans: Archer, Thunderbolt, MGL and Charge Rifle. It takes their Titan damage and counts in no drill or statistic."))
+        app.blasts.armour.reset();
+    if (g_look.only_changed) return;
+    ImGui::Spacing();
+    if (ImGui::Button("Launchers")) {
+        app.titanfall_page = static_cast<int>(TitanfallPage::Guns);
+        app.titanfall_gun  = PG_EPG;
+        app.select_weapon(pilot_weapon(PG_EPG));
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Grenades")) app.titanfall_page = static_cast<int>(TitanfallPage::Grenades);
+}
+
+// The values of one grenade
+void draw_grenade(SandboxApp& app, int kind) {
+    const TunePage page{TunePart::Grenade, kind};
+    ImGui::PushID(1000 + kind);
+    tune_rows(app, page, -1);
+    char what[64];
+    const int n = app.tuning.changed_count(page);
+    std::snprintf(what, sizeof(what), "All of the %s (%d)", gn_get(kind)->name, n);
+    if (reset_button(what, n)) app.reset_tune(page);
+    ImGui::PopID();
+}
+
+void draw_grenade_switches(SandboxApp& app) {
+    const SandboxSettings def{};
+    row_check("nades", "Grenades", app.nades.on, def.grenades, "In the Aiming Range and in the duel. Off: the button and its place on screen are gone.");
+}
+
+void draw_grenades(SandboxApp& app) {
+    if (!g_look.only_changed) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Grenade");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+        if (ImGui::BeginCombo("##tf_nade", gn_get(app.nades.kind)->name)) {
+            for (int i = 0; i < GN_COUNT; ++i) {
+                char text[64];
+                const int n = app.tuning.changed_count({TunePart::Grenade, i});
+                if (n > 0) std::snprintf(text, sizeof(text), "%s  (%d changed)", gn_get(i)->name, n);
+                else       std::snprintf(text, sizeof(text), "%s", gn_get(i)->name);
+                if (ImGui::Selectable(text, i == app.nades.kind)) app.select_nade(i);
+            }
+            ImGui::EndCombo();
+        }
+    }
+    draw_grenade_switches(app);
+    if (g_look.only_changed) {
+        for (int i = 0; i < GN_COUNT; ++i) {
+            if (app.tuning.changed_count({TunePart::Grenade, i}) == 0) continue;
+            ImGui::PushStyleColor(ImGuiCol_Text, kChangedColor);
+            ImGui::TextUnformatted(gn_get(i)->name);
+            ImGui::PopStyleColor();
+            draw_grenade(app, i);
+        }
+        return;
+    }
+    static constexpr const char* kWhat[GN_COUNT] = {
+        "Bounces and rolls, then goes off. The fuse burns while you hold the button: hold to cook it, but not too long.",
+        "Goes off at the first touch. It shocks: people near turn and walk slower for a moment.",
+        "Sticks to walls, floors and people and burns there.",
+        "Sticks, pulls everyone in, then goes off.",
+        "A cloud that hurts whoever stands in it. Nobody sees through it, so aim assist and the duel bot lose you.",
+        "Lies where it lands until you set it off. Throw several. Tap the button for one more, hold it to set all of them off. On touch there is a Set off button.",
+    };
+    ImGui::SeparatorText(gn_get(app.nades.kind)->name);
+    const bool esdf = app.input.bindings.is_esdf();
+    char text[420];
+    std::snprintf(text, sizeof(text), "%s Throw: %s, Y / Triangle or the grenade button on touch. Next grenade: %s, or hold Y / Triangle and press the D-pad left or right.",
+                  kWhat[app.nades.kind], esdf ? "R" : "E", esdf ? "A" : "Z");
+    note(text);
+    draw_grenade(app, app.nades.kind);
+}
+
 void draw_assist_devices(SandboxApp& app) {
     static constexpr const char* kHelp[ASST_DEVICE_COUNT] = {
         "The look stick, by the game's own rules. 1 = as in the game.",
@@ -362,7 +463,7 @@ void draw_assist_devices(SandboxApp& app) {
     };
     AssistDevices& now = app.assist.devices;
     const AssistDevices def;
-    const int changes = now.changes(def);
+    const int changes = now.changes(def) + (app.sniper_assist != SandboxSettings{}.aim_assist_snipers);
     if (!group_header("Devices", changes, true)) return;
     const int in_use = app.assist.last_used >= 0 ? app.assist.last_used
                                                  : (app.touch_controls_enabled ? ASST_TOUCH : (app.input.has_gamepad() ? ASST_STICK : ASST_MOUSE));
@@ -376,11 +477,14 @@ void draw_assist_devices(SandboxApp& app) {
             std::snprintf(text, sizeof(text), "%s Strength", d == ASST_STICK ? "Stick" : asst_device_name(d));
             row_slider("strength", text, now.strength[d], def.strength[d], 0.0f, 1.0f, "%.2fx", "Times the Aim Assist Strength at the top.");
         }
+        if (d == ASST_STICK && now.on[d])
+            row_check("snipers", "Stick Assist with Snipers", app.sniper_assist, SandboxSettings{}.aim_assist_snipers,
+                      "Off, like the game: no stick assist with the Longbow, Kraber, Double Take and Charge Rifle, nor with the MGL, Thunderbolt and Archer. The other devices keep theirs.");
         ImGui::PopID();
     }
     ImGui::EndDisabled();
     if (!app.assist.enabled && !g_look.only_changed) note("Aim Assist is off at the top, so it is off for every device.");
-    if (reset_button("Devices", changes)) now = def;
+    if (reset_button("Devices", changes)) now = def, app.sniper_assist = SandboxSettings{}.aim_assist_snipers;
 }
 
 void draw_aim_assist(SandboxApp& app) {
@@ -517,11 +621,21 @@ void draw_courses(SandboxApp& app) {
     if (go("Aiming Range", "Dummies to try the guns, the Smart Pistol and aim assist on. Your movement stays as it is.")) app.teleport(TeleportId::AimingRange);
 }
 
+void draw_unlimited_ammo(SandboxApp& app) {
+    bool on = app.unlimited_ammo;
+    if (row_check("unlimited", "Unlimited Ammo", on, SandboxSettings{}.unlimited_ammo,
+                  "No gun or launcher runs out, reloads or overheats, and grenades need no recharge. Fire rate, bolt, charge, lock and throw stay as they are. "
+                  "Drills, the trainer and the duel keep their limits, so best scores stay fair. The same switch is in the Sandbox tab and in the weapon list."))
+        app.set_unlimited_ammo(on);
+}
+
 // Always on screen: what people reach for first
 void draw_top(SandboxApp& app) {
     const SandboxSettings def{};
     if (!g_look.only_changed) draw_gun_picker(app);
-    for (int i = 0; i < Tuning::count(TunePart::AllGuns); ++i) row_tune(app, {TunePart::AllGuns, 0}, i);
+    draw_unlimited_ammo(app);
+    for (int i = 0; i < Tuning::count(TunePart::AllGuns); ++i)
+        if (Tuning::info(TunePart::AllGuns, i).group == 0) row_tune(app, {TunePart::AllGuns, 0}, i); // the others lead the Explosions page
     row_check("assist", "Aim Assist", app.assist.enabled, def.aim_assist, "With every gun, on the dummies and the duel bot. For a controller's stick as in Titanfall 2, and for touch in our own way. The Aim Assist page has a switch for each device; mouse, trackpad and gyro start off.");
     ImGui::BeginDisabled(!app.assist.enabled);
     row_slider("strength", "Aim Assist Strength", app.assist.strength, def.aim_assist_strength, 0.0f, 1.0f, "%.2fx", "All parts and all devices together. 1 = as in the game, 0 = off.");
@@ -600,6 +714,7 @@ void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
 void draw_titanfall_tab(SandboxApp& app) {
     static constexpr UiTabItem kPages[] = {
         {static_cast<int>(TitanfallPage::Guns), "Guns"},           {static_cast<int>(TitanfallPage::SmartPistol), "Smart Pistol"},
+        {static_cast<int>(TitanfallPage::Explosions), "Explosions"}, {static_cast<int>(TitanfallPage::Grenades), "Grenades"},
         {static_cast<int>(TitanfallPage::AimAssist), "Aim Assist"}, {static_cast<int>(TitanfallPage::Movement), "Movement"},
         {static_cast<int>(TitanfallPage::Courses), "Courses"},
     };
@@ -624,6 +739,8 @@ void draw_titanfall_tab(SandboxApp& app) {
         app.titanfall_gun = gun;
         draw_tilt_row(app);
         draw_smart_pistol(app);
+        draw_explosions(app);
+        draw_grenades(app);
         draw_aim_assist(app);
         draw_movement(app);
         const qm_preset_id_t other = app.pilot_original_values ? QM_PRESET_TITANFALL2 : QM_PRESET_TITANFALL2_CLASSIC;
@@ -636,6 +753,8 @@ void draw_titanfall_tab(SandboxApp& app) {
     app.titanfall_page = draw_wrapping_tab_bar("TitanfallPages", kPages, static_cast<int>(TitanfallPage::Count), app.titanfall_page, app.touch_ui_active(), std::max(1.0f, app.ui_layout_scale));
     switch (static_cast<TitanfallPage>(app.titanfall_page)) {
     case TitanfallPage::SmartPistol: draw_smart_pistol(app); break;
+    case TitanfallPage::Explosions:  draw_explosions(app); break;
+    case TitanfallPage::Grenades:    draw_grenades(app); break;
     case TitanfallPage::AimAssist:   draw_aim_assist(app); break;
     case TitanfallPage::Movement:    draw_movement(app); break;
     case TitanfallPage::Courses:     draw_courses(app); break;
@@ -658,25 +777,32 @@ void draw_weapon_list(SandboxApp& app, int win_w, int win_h) {
                                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
         const float label = narrow ? 0.0f : 7.5f * em;
         const int   cols = narrow ? 3 : 6;
-        for (int group = 0; group < kWeaponGroups; ++group) {
-            if (narrow) ImGui::SeparatorText(weapon_group_name(group));
+        for (int group = 0; group <= kWeaponGroups; ++group) { // the last row is the grenades
+            const bool nades = group == kWeaponGroups;
+            if (group == 0) {
+                bool on = app.unlimited_ammo;
+                if (ImGui::Checkbox("Unlimited Ammo", &on)) app.set_unlimited_ammo(on);
+            }
+            if (nades && !app.nades_usable()) break;
+            const char* title = nades ? "Grenades" : weapon_group_name(group);
+            if (narrow) ImGui::SeparatorText(title);
             else {
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextDisabled("%s", weapon_group_name(group));
+                ImGui::TextDisabled("%s", title);
             }
             const float left = st.WindowPadding.x + label;
             const float cell = (width - left - st.WindowPadding.x - static_cast<float>(cols - 1) * st.ItemSpacing.x) / static_cast<float>(cols);
             int n = 0;
-            for (int i = 0; i < kWeaponCount; ++i) {
+            for (int i = 0; i < (nades ? static_cast<int>(GN_COUNT) : kWeaponCount); ++i) {
                 const WeaponId id = static_cast<WeaponId>(i);
-                if (weapon_group(id) != group) continue;
+                if (!nades && weapon_group(id) != group) continue;
                 if (n % cols > 0) ImGui::SameLine();
                 else if (!narrow) ImGui::SameLine(left);
                 ++n;
-                const bool now = id == app.current_weapon;
+                const bool now = nades ? i == app.nades.kind : id == app.current_weapon;
                 if (now) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.72f, 0.50f, 0.16f, 1.0f));
-                ImGui::PushID(i);
-                const char* name = weapon_short_name(id);
+                ImGui::PushID(nades ? 1000 + i : i);
+                const char* name = nades ? gn_get(i)->name : weapon_short_name(id);
                 const float height = ImGui::GetFrameHeight(), room = cell - 0.5f * em, text = ImGui::CalcTextSize(name).x;
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.2f * em, st.FramePadding.y));
                 if (text > room) ImGui::SetWindowFontScale(std::max(0.6f, room / text)); // long names stay whole on a small screen
@@ -684,7 +810,8 @@ void draw_weapon_list(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SetWindowFontScale(1.0f);
                 ImGui::PopStyleVar();
                 if (picked) {
-                    app.pick_weapon(id);
+                    if (nades) app.select_nade(i);
+                    else app.pick_weapon(id);
                     open = false;
                 }
                 ImGui::PopID();

@@ -6,6 +6,7 @@
 
 #include "aim_assist.h"
 #include "apex_traversal.h"
+#include "gn_tune.h"
 #include "grapple_physics.h"
 #include "look_stick.h"
 #include "pg_tune.h"
@@ -19,9 +20,9 @@
 
 namespace sb {
 
-enum class TunePart : int { Gun = 0, AllGuns, SmartPistol, AimAssist, Movement, Grapple, Mantle, Count };
+enum class TunePart : int { Gun = 0, AllGuns, SmartPistol, AimAssist, Movement, Grapple, Mantle, Grenade, Count };
 
-// One list of settings. index: pg_gun_id for Gun, qm_preset_id_t for Movement, 1 = original port for Mantle, else 0
+// One list of settings. index: pg_gun_id for Gun, qm_preset_id_t for Movement, 1 = original port for Mantle, gn_kind for Grenade, else 0
 struct TunePage {
     TunePart part  = TunePart::Gun;
     int      index = 0;
@@ -34,7 +35,7 @@ struct TuneInfo {
     const char* help;
     float lo = 0.0f, hi = 1.0f;
     enum Kind { Float, Int, Switch } kind = Float;
-    int  group    = 0;  // pgt_group for Gun, qmt_group for Movement
+    int  group    = 0;  // pgt_group for Gun, qmt_group for Movement. AllGuns: 1 = explosions
     bool advanced = false;
 };
 
@@ -59,6 +60,7 @@ public:
 
     // Changed copies of the modules' data. Unchanged values keep their exact bits
     void apply_gun(int gun, pg_gun& out) const;
+    void apply_grenade(int kind, gn_type& out) const;
     void apply_lock(sl_cfg& cfg) const;          // on top of sl_cfg_smart_pistol, lengths in meters
     void apply_assist(asst_cfg& cfg) const;
     void apply_movement(qm_preset_id_t preset, qm_params_t& out) const;
@@ -77,12 +79,13 @@ private:
     qm_params_t movement_base(int preset) const;
 
     std::array<std::array<float, PGT_COUNT>, PG_GUN_COUNT> gun_{};
-    pgt_all                              all_{1.0f, 1.0f, 1.0f};
+    pgt_all                              all_{1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     std::array<float, SLS_COUNT>         lock_{};
     std::array<float, ASSTS_COUNT>       assist_{};
     std::array<Move, QM_PRESET_COUNT>    move_{};
     std::array<float, kGrappleTunes>     grapple_{};
     std::array<std::array<float, kMantleTunes>, 2> mantle_{}; // like the game, original port
+    std::array<std::array<float, GNT_COUNT>, GN_COUNT> nade_{};
 };
 
 } // namespace sb

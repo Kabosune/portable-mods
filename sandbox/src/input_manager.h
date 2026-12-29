@@ -56,6 +56,12 @@ struct InputFrame {
     bool gp_rb    = false;
     bool gp_start = false;
 
+    // Grenades
+    bool nade_held    = false;
+    bool nade_pressed = false;
+    bool nade_set_off = false;
+    int  nade_step    = 0; // to the next (+1) or the last (-1) grenade
+
     // Apex traversal, grapple, practice actions, scroll-wheel & digital-vs-analog lurch metadata
     bool     sprint_held                   = false;
     bool     grapple_pressed               = false;

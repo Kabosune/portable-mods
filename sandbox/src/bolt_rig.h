@@ -4,8 +4,10 @@
 // SandboxApp::fire_bolts launches them, step_bolts moves them and lands them on whatever stands in the world.
 
 #include "math_types.h"
+#include "blast_rig.h"
 #include "projectile.h"
 #include "range_dummy.h"
+#include "thrown.h"
 
 #include <cstdint>
 #include <vector>
@@ -14,7 +16,7 @@ namespace sb {
 
 // What a ray from a gun meets first
 struct ShotTarget {
-    enum Kind : int { None = 0, World, Classic, Disc, Dummy, Drill, Duel, Trainer };
+    enum Kind : int { None = 0, World, Classic, Disc, Dummy, Drill, Duel, Trainer, Armour };
     Kind     kind     = None;
     int      index    = -1; // of the target within its kind
     float    distance = 0.0f;
@@ -30,6 +32,15 @@ struct FlyingBolt {
     uint32_t  pull   = 0;
     Vec3      muzzle{};     // from the eye, where it starts, to the drawn muzzle. The drawing slides from one path to the other
     Vec3      drawn{};      // last drawn point, for the trail
+    // Launchers (sandbox_blasts.cpp)
+    bool       launcher = false;
+    prj_thrown shell{};         // PG_SHELL_GRENADE: bounces and sticks; st is a copy of its flight
+    Holding    on{};
+    bool       touched = false; // the direct hit counts once
+    bool       locked  = false; // homes in on the armoured target
+    float      zap_sec = 0.0f;  // until the next one
+    float      trail_m = 0.0f;
+    Vec3       pos() const { return {st.pos[0], st.pos[1], st.pos[2]}; }
     Vec3      drawn_pos() const {
         const float left = 1.0f - st.travelled / 12.0f;
         return Vec3{st.pos[0], st.pos[1], st.pos[2]} + muzzle * (left > 0.0f ? left : 0.0f);

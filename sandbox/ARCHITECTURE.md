@@ -13,7 +13,8 @@ A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`q
    - `mods/touch-controls/core/touch_controls.c`
    - `mods/zoom-sens/core/zoom_sens.h` (header-only pure C11)
    - `mods/pilot-guns/core/pilot_guns.c`, `pilot_guns_data.c`, `smart_lock.c`, `pg_tune.c`
-   - `mods/projectiles/core/projectile.c` (`BoltRig` in `bolt_rig.h`, flown by `sandbox_bolts.cpp` before each gun step)
+   - `mods/projectiles/core/projectile.c`, `thrown.c`, `blast.c` (`BoltRig` in `bolt_rig.h`, flown by `sandbox_bolts.cpp` before each gun step; launcher shells and all explosions in `sandbox_blasts.cpp` with `BlastRig`)
+   - `mods/grenades/core/grenades.c`, `gn_tune.c` (`NadeRig` in `nade_rig.h`, stepped by `sandbox_nades.cpp`). Own blasts and pulls reach the player in the fixed movement steps
    - `mods/aim-assist/core/aim_assist.c` (after the stick curve and zoom scale, before free-aim; its own turn goes straight to the camera)
    - `mods/aim-analytics/core/aim_analytics.c`
    - `mods/pogo-action/core/pogo_action.c`
@@ -51,7 +52,7 @@ sandbox/
 │   ├── main.cpp                  # App entry, CLI flags (--smoke-frames, --screenshot, --adv-*, --duel-*), ImGui gamepad nav sync
 │   ├── math_types.h              # Vec2/Vec3/Mat4/Quat helpers + Z-up camera basis + boundary transforms
 │   ├── control_helpers.h         # WeaponFireController, MenuInputRouter, ControllerUiFocusRouter, AimStats, InputEdgeLatch, FPV RC mapper
-│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun) + the 24 guns of mods/pilot-guns, sorted into groups, HostAds, focal-length zoom sens
+│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun) + the 31 guns of mods/pilot-guns, sorted into groups, HostAds, focal-length zoom sens
 │   ├── weapon_audio.h / .cpp     # Pure C++20 48kHz stereo procedural gunshot, shotgun blast+rack, hit/headshot confirm & player-damaged synth
 │   ├── movement_audio.h / .cpp   # Synthesized movement sounds (jump, wall run, slide, landing, grapple, pogo...) & the rules that trigger them
 │   ├── sandbox_settings.h / .cpp # Plain-text INI serializer/deserializer for local sandbox_settings.ini

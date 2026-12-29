@@ -97,6 +97,8 @@ struct BoltPull {
     int       target_id    = -1;   // of the advanced trainer
     bool      killed       = false;
     bool      counted      = false;
+    bool  at_armour = false;      // meant for the armoured target: a miss is no practice either
+    float armour_damage = 0.0f; // of the armoured target, which is not in the statistics
 };
 
 constexpr int kDummyMaxWeapons = 48; // every sb::WeaponId
@@ -154,6 +156,15 @@ public:
     // weapon = shooter's weapon index for per-weapon stats.
     DummyShotResult apply_hit(const DummyHit& hit, float base_damage = -1.0f, int weapon = 0);
 
+    // Damage of a blast, fire or smoke: no zone, no bullet hit in the statistics. weapon < 0: not from a gun
+    DummyShotResult apply_blast(float damage, int weapon = -1);
+    // Velocity from a blast. The dummy flies and slides with it, but stays in its lane
+    void shove(Vec3 dv);
+    // A pull towards a point: call it every step while it lasts. vel is changed the way the pull wants it
+    Vec3 drift() const { return {vel_.x + shove_.x, vel_.y + shove_.y, jump_vz_}; }
+    void set_drift(Vec3 v);
+    void set_slow(float share) { slow_ = share; } // 0 = none, 1 = stands still. Holds until it is set again
+
     void append_render_boxes(std::vector<RenderBox>& out) const;
 
     float flash_timer() const { return flash_timer_; }
@@ -166,6 +177,7 @@ public:
 
 private:
     void choose_next_leg(bool force_flip);
+    void take_damage(DummyShotResult& r, int weapon);
 
     RangeRng rng_{1234u};
     Vec3     feet_{0.0f, 24.0f, 0.0f};
@@ -179,6 +191,8 @@ private:
     float    crouch_target_ = 0.0f;
     float    jump_z_       = 0.0f;
     float    jump_vz_      = 0.0f;
+    Vec3     shove_{};         // from blasts and pulls, on top of its own walking
+    float    slow_         = 0.0f;
     float    hp_           = 100.0f;
     float    respawn_timer_ = 0.0f;
     float    first_dmg_time_ = -1.0f;

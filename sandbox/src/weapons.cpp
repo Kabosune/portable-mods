@@ -59,7 +59,7 @@ int weapon_group(WeaponId id) {
 }
 
 const char* weapon_group_name(int group) {
-    static const char* const names[kWeaponGroups] = {"Sandbox", "SMGs", "Pistols", "Rifles", "Machine Guns", "Shotguns", "Snipers"};
+    static const char* const names[kWeaponGroups] = {"Sandbox", "SMGs", "Pistols", "Rifles", "Machine Guns", "Shotguns", "Snipers", "Launchers"};
     return names[std::clamp(group, 0, kWeaponGroups - 1)];
 }
 
@@ -120,6 +120,7 @@ static WeaponStats pilot_gun_stats(int gun) {
     case PG_CLASS_SHOTGUN: w.sight_z = -0.13f; w.muzzle_z = -0.64f; break;
     case PG_CLASS_LMG:     w.sight_z = -0.13f; w.muzzle_z = -0.76f; break;
     case PG_CLASS_SNIPER:  w.sight_z = -0.13f; w.muzzle_z = -0.84f; break;
+    case PG_CLASS_LAUNCHER: w.sight_z = -0.13f; w.muzzle_z = -0.66f; break;
     default:               w.sight_z = -0.13f; w.muzzle_z = -0.71f; break;
     }
     w.scoped = pg_zoom_magnification(pg_gun_get(gun)) > 2.4f && g->gun_class == PG_CLASS_SNIPER;

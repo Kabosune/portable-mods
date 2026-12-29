@@ -65,6 +65,8 @@ void StrafeDummy::reset() {
     leg_timer_ = 0.0f;
     crouch_ = crouch_target_ = 0.0f;
     jump_z_ = jump_vz_ = 0.0f;
+    shove_ = {};
+    slow_ = 0.0f;
     hp_ = cfg.max_hp;
     respawn_timer_ = 0.0f;
     first_dmg_time_ = -1.0f;
@@ -163,6 +165,7 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
             wish_ = {};
             leg_timer_ = 0.0f;
             jump_z_ = jump_vz_ = 0.0f;
+            shove_ = {};
         }
         return;
     }
@@ -174,11 +177,14 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
         vel_ = {};
     }
 
+    const bool shoved = length_sq(shove_) > 1e-4f;
     if (cfg.pattern == DummyPattern::Static) {
         wish_ = {};
         vel_ = {};
-        feet_.x += (lane_center_.x - feet_.x) * std::min(1.0f, dt * 8.0f);
-        feet_.y += (lane_center_.y - feet_.y) * std::min(1.0f, dt * 8.0f);
+        if (!shoved) {
+            feet_.x += (lane_center_.x - feet_.x) * std::min(1.0f, dt * 8.0f);
+            feet_.y += (lane_center_.y - feet_.y) * std::min(1.0f, dt * 8.0f);
+        }
         crouch_target_ = 0.0f;
     } else {
         leg_timer_ -= dt;
@@ -198,14 +204,14 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
                 choose_next_leg(true);
             }
         }
-        if (cfg.pattern == DummyPattern::StrafeADAD) {
+        if (cfg.pattern == DummyPattern::StrafeADAD && !shoved) {
             // Drift back onto the lane line if a previous random walk left us off it
             feet_.y += (lane_center_.y - feet_.y) * std::min(1.0f, dt * 2.0f);
         }
     }
 
     // Player-like acceleration toward wish velocity (deceleration uses the same rate => counter-strafe)
-    const float speed = std::max(0.0f, cfg.max_speed_mps) * (1.0f - 0.45f * crouch_);
+    const float speed = std::max(0.0f, cfg.max_speed_mps) * (1.0f - 0.45f * crouch_) * (1.0f - slow_);
     const Vec3 target_v = wish_ * speed;
     const Vec3 dv = target_v - vel_;
     const float dv_len = length(dv);
@@ -214,6 +220,14 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
     else vel_ = vel_ + dv * (max_dv / dv_len);
     vel_.z = 0.0f;
     feet_ = feet_ + vel_ * dt;
+    if (shoved) {
+        feet_ = feet_ + shove_ * dt;
+        const float off_x = feet_.x - lane_center_.x, off_y = feet_.y - lane_center_.y;
+        if (std::fabs(off_x) > hw && off_x * shove_.x > 0.0f) shove_.x = 0.0f;
+        if (std::fabs(off_y) > 3.0f && off_y * shove_.y > 0.0f) shove_.y = 0.0f;
+        const float speed_now = length(shove_), loss = (jump_z_ > 0.0f ? 1.5f : 16.0f) * dt; // it brakes with its feet
+        shove_ = speed_now > loss ? shove_ * (1.0f - loss / speed_now) : Vec3{};
+    }
     feet_.x = std::clamp(feet_.x, lane_center_.x - hw, lane_center_.x + hw);
     feet_.y = std::clamp(feet_.y, lane_center_.y - 3.0f, lane_center_.y + 3.0f);
 
@@ -293,6 +307,37 @@ DummyShotResult StrafeDummy::apply_hit(const DummyHit& hit, float base_damage, i
     flash_zone_ = hit.zone;
     flash_kill_ = false;
 
+    take_damage(r, wi);
+    return r;
+}
+
+DummyShotResult StrafeDummy::apply_blast(float damage, int weapon) {
+    DummyShotResult r{};
+    if (damage <= 0.0f || !active()) return r;
+    r.hit = true;
+    r.damage = damage;
+    stats.damage += damage;
+    flash_timer_ = 0.25f;
+    flash_zone_ = DummyZone::UpperBody;
+    flash_kill_ = false;
+    take_damage(r, weapon);
+    return r;
+}
+
+void StrafeDummy::shove(Vec3 dv) {
+    if (!active()) return;
+    shove_.x += dv.x;
+    shove_.y += dv.y;
+    if (dv.z > 0.0f || jump_z_ > 0.0f) jump_vz_ += dv.z;
+}
+
+void StrafeDummy::set_drift(Vec3 v) {
+    if (!active()) return;
+    shove_ = {v.x - vel_.x, v.y - vel_.y, 0.0f};
+    if (v.z > 0.0f || jump_z_ > 0.0f) jump_vz_ = v.z;
+}
+
+void StrafeDummy::take_damage(DummyShotResult& r, int wi) {
     if (cfg.hp_enabled) {
         if (first_dmg_time_ < 0.0f) first_dmg_time_ = sim_time_;
         hp_ -= r.damage;
@@ -301,7 +346,7 @@ DummyShotResult StrafeDummy::apply_hit(const DummyHit& hit, float base_damage, i
             r.killed = true;
             r.ttk_s = sim_time_ - first_dmg_time_;
             stats.kills++;
-            stats.weapon_kills[wi]++;
+            if (wi >= 0) stats.weapon_kills[std::min(wi, kDummyMaxWeapons - 1)]++;
             stats.last_ttk_s = r.ttk_s;
             if (stats.kills == 1 || r.ttk_s < stats.best_ttk_s) stats.best_ttk_s = r.ttk_s;
             respawn_timer_ = std::max(0.0f, cfg.respawn_s);
@@ -309,7 +354,6 @@ DummyShotResult StrafeDummy::apply_hit(const DummyHit& hit, float base_damage, i
             flash_kill_ = true;
         }
     }
-    return r;
 }
 
 void StrafeDummy::append_render_boxes(std::vector<RenderBox>& out) const {

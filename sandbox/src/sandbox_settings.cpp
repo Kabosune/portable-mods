@@ -87,6 +87,14 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         oss << "aim_assist_" << assist_device_key(d) << "_strength=" << s.aim_assist_devices.strength[d] << "\n";
     }
     oss << "aim_assist_overlay=" << (s.aim_assist_overlay ? 1 : 0) << "\n";
+    oss << "aim_assist_snipers=" << (s.aim_assist_snipers ? 1 : 0) << "\n";
+    oss << "blast_self_push=" << s.blast_self_push << "\n";
+    oss << "blast_self_damage=" << (s.blast_self_damage ? 1 : 0) << "\n";
+    oss << "blast_effects=" << s.blast_effects << "\n";
+    oss << "armoured_target=" << (s.armoured_target ? 1 : 0) << "\n";
+    oss << "grenades=" << (s.grenades ? 1 : 0) << "\n";
+    oss << "unlimited_ammo=" << (s.unlimited_ammo ? 1 : 0) << "\n";
+    oss << "grenade_selected=" << gn_get(s.grenade_selected)->key << "\n";
     oss << "game_stick_speeds=" << (s.game_stick_speeds ? 1 : 0) << "\n";
     oss << "game_stick_level=" << s.game_stick_level << "\n";
     oss << "gun_audio_volume=" << s.gun_audio_volume << "\n";
@@ -507,6 +515,14 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "aim_assist_strength")       { s.aim_assist_strength = parse_float(val, s.aim_assist_strength, 0.0f, 1.0f); parsed_keys++; }
         else if (parse_assist_device(key, val, s.aim_assist_devices)) { parsed_keys++; }
         else if (key == "aim_assist_overlay")        { s.aim_assist_overlay = parse_bool(val, s.aim_assist_overlay); parsed_keys++; }
+        else if (key == "aim_assist_snipers")        { s.aim_assist_snipers = parse_bool(val, s.aim_assist_snipers); parsed_keys++; }
+        else if (key == "blast_self_push")           { s.blast_self_push = parse_float(val, s.blast_self_push, 0.0f, 3.0f); parsed_keys++; }
+        else if (key == "blast_self_damage")         { s.blast_self_damage = parse_bool(val, s.blast_self_damage); parsed_keys++; }
+        else if (key == "blast_effects")             { s.blast_effects = parse_float(val, s.blast_effects, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "armoured_target")           { s.armoured_target = parse_bool(val, s.armoured_target); parsed_keys++; }
+        else if (key == "grenades")                  { s.grenades = parse_bool(val, s.grenades); parsed_keys++; }
+        else if (key == "unlimited_ammo")          { s.unlimited_ammo = parse_bool(val, s.unlimited_ammo); parsed_keys++; }
+        else if (key == "grenade_selected")          { if (const int k = gn_from_key(val.c_str()); k >= 0) s.grenade_selected = k; parsed_keys++; }
         else if (key == "game_stick_speeds")         { s.game_stick_speeds = parse_bool(val, s.game_stick_speeds); parsed_keys++; }
         else if (key == "game_stick_level")          { s.game_stick_level = parse_int(val, s.game_stick_level, 0, LS_LEVELS - 1); parsed_keys++; }
         else if (key == "pilot_gun_roll")            { s.pilot_gun_roll = parse_float(val, s.pilot_gun_roll, 0.0f, 1.0f); parsed_keys++; }

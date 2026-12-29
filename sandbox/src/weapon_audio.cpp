@@ -160,6 +160,28 @@ void WeaponAudioSynth::trigger_bolt_ready(float pitch) {
     v.pitch_mult    = pitch * (1.0f + next_signed_unit(v.rng_state) * 0.01f);
 }
 
+void WeaponAudioSynth::start(VoiceKind kind, float seconds, float pitch, float gain) {
+    if (gain < 0.02f) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    Voice& v = alloc_voice_locked();
+    v = {};
+    v.kind          = kind;
+    v.total_samples = static_cast<int>(seconds * static_cast<float>(kSampleRate));
+    seed_counter_  += 0x9E3779B9u;
+    v.rng_state     = seed_counter_ | 1u;
+    v.pitch_mult    = std::clamp(pitch, 0.2f, 4.0f) * (1.0f + 0.05f * next_signed_unit(v.rng_state));
+    v.gain          = std::clamp(gain, 0.0f, 1.0f);
+}
+
+void WeaponAudioSynth::trigger_explosion(float size, float gain) {
+    const float s = std::clamp(size, 0.2f, 1.6f);
+    start(VoiceKind::Explosion, 0.35f + 0.55f * s, 1.55f - 0.55f * s, gain * std::min(1.0f, 0.5f + 0.5f * s));
+}
+void WeaponAudioSynth::trigger_launch(float pitch, float gain) { start(VoiceKind::Launch, 0.22f, pitch, gain); }
+void WeaponAudioSynth::trigger_zap(float gain) { start(VoiceKind::Zap, 0.12f, 1.0f, gain); }
+void WeaponAudioSynth::trigger_burning(float pitch, float gain) { start(VoiceKind::Burning, 0.55f, pitch, gain); }
+void WeaponAudioSynth::trigger_pull_hum(float seconds, float gain) { start(VoiceKind::PullHum, std::clamp(seconds, 0.2f, 4.0f), 1.0f, gain); }
+
 void WeaponAudioSynth::trigger_disc_break() {
     std::lock_guard<std::mutex> lock(mutex_);
     Voice& v = alloc_voice_locked();
@@ -429,6 +451,42 @@ void WeaponAudioSynth::render_stereo(float* out_stereo, int frame_count) {
                 const float s_r = (crackle * 0.6f + v.lp_body_l * std::exp(-t / 0.040f) * 0.30f + brittle) * attack * fade_out;
                 mix_l += s_l;
                 mix_r += s_r;
+            } else if (v.kind >= VoiceKind::Explosion) {
+                const float len = static_cast<float>(v.total_samples) * kInvSr;
+                const float edge = std::min({1.0f, t / 0.002f, static_cast<float>(rem) / 960.0f});
+                const float white = next_signed_unit(v.rng_state);
+                float s = 0.0f, wide = 0.0f;
+                if (v.kind == VoiceKind::Explosion) { // a falling boom under a long dark rumble
+                    v.phase_body += kTwoPi * (30.0f + 85.0f * std::exp(-t / 0.05f)) * v.pitch_mult * kInvSr;
+                    v.lp_body_l += (white - v.lp_body_l) * (0.03f + 0.25f * std::exp(-t / 0.04f));
+                    v.lp_body_r += (next_signed_unit(v.rng_state) - v.lp_body_r) * 0.05f;
+                    const float fall = std::exp(-3.6f * t / len);
+                    s = std::sin(v.phase_body) * std::exp(-t / (0.22f * len)) * 0.85f + v.lp_body_l * fall * 1.5f;
+                    wide = v.lp_body_r * fall * 0.7f;
+                } else if (v.kind == VoiceKind::Launch) {
+                    v.phase_body += kTwoPi * (62.0f + 130.0f * std::exp(-t / 0.03f)) * v.pitch_mult * kInvSr;
+                    v.lp_body_l += (white - v.lp_body_l) * 0.12f;
+                    s = std::sin(v.phase_body) * std::exp(-t / 0.055f) * 0.8f + v.lp_body_l * std::exp(-t / 0.05f) * 0.9f;
+                } else if (v.kind == VoiceKind::Zap) {
+                    const float hp = kHpAlpha * (v.hp_prev_out + white - v.hp_prev_in);
+                    v.hp_prev_in = white;
+                    v.hp_prev_out = hp;
+                    v.phase_body += kTwoPi * 118.0f * v.pitch_mult * kInvSr;
+                    s = hp * (std::sin(v.phase_body) > 0.35f ? 1.0f : 0.12f) * std::exp(-t / 0.05f) * 0.42f;
+                } else if (v.kind == VoiceKind::Burning) {
+                    v.lp_body_l += (white - v.lp_body_l) * std::min(0.6f, 0.05f * v.pitch_mult);
+                    v.phase_body += kTwoPi * 11.0f * kInvSr;
+                    const float swell = std::sin(kPi * t / len);
+                    s = v.lp_body_l * swell * (0.8f + 0.2f * std::sin(v.phase_body)) * (v.pitch_mult > 2.0f ? 0.35f : 1.1f);
+                } else {
+                    v.phase_body     += kTwoPi * (48.0f + 34.0f * t / len) * kInvSr;
+                    v.phase_overtone += kTwoPi * (72.5f + 51.0f * t / len) * kInvSr;
+                    s = (std::sin(v.phase_body) + 0.5f * std::sin(v.phase_overtone)) * 0.4f * std::sin(kPi * std::min(1.0f, 0.15f + 0.85f * t / len));
+                }
+                if (v.phase_body > kTwoPi) v.phase_body -= kTwoPi;
+                if (v.phase_overtone > kTwoPi) v.phase_overtone -= kTwoPi;
+                mix_l += (s + wide) * edge * v.gain;
+                mix_r += (s - wide) * edge * v.gain;
             }
 
             v.sample_index++;

@@ -183,7 +183,16 @@ static MeshData build_pilot_gun_mesh(int gun_class) {
         m.add_box({0.0f,  0.049f, -0.11f}, {0.020f, 0.020f, 0.020f}, dark);
         m.add_box({0.0f,  0.049f, -0.464f}, {0.018f, 0.018f, 0.003f}, glow);
         return m;
-    } else if (gun_class == 6) { // Charge Rifle: open rails around a glowing core
+    } else if (gun_class == 6) { // launcher: a wide tube with a grip under it
+        front = -0.60f;
+        m.add_box({0.0f, -0.012f, -0.24f}, {0.036f, 0.044f, 0.150f}, body);
+        m.add_box({0.0f, -0.006f, -0.50f}, {0.038f, 0.038f, 0.120f}, dark);
+        m.add_box({0.0f, -0.006f, -0.63f}, {0.042f, 0.042f, 0.018f}, body);
+        m.add_box({0.0f, -0.006f, -0.649f}, {0.026f, 0.026f, 0.002f}, {0.06f, 0.06f, 0.08f});
+        m.add_box({0.0f, -0.072f, -0.36f}, {0.030f, 0.026f, 0.050f}, dark);
+        m.add_box({0.0f, -0.094f, -0.14f}, {0.018f, 0.046f, 0.025f}, dark);
+        m.add_box({0.0f, -0.036f, -0.02f}, {0.030f, 0.040f, 0.070f}, dark);
+    } else if (gun_class == 7) { // Charge Rifle: open rails around a glowing core
         front = -0.62f;
         m.add_box({0.0f, -0.010f, -0.24f}, {0.030f, 0.040f, 0.150f}, body);
         m.add_box({-0.022f, 0.004f, -0.56f}, {0.006f, 0.024f, 0.175f}, dark);
@@ -411,7 +420,8 @@ bool Renderer::init(const MeshData& gym_mesh) {
     scene_prog_ = link_program(kSceneVsBody, kSceneFsBody);
     line_prog_  = link_program(kLineVsBody, kLineFsBody);
     blit_prog_  = link_program(kBlitVsBody, kBlitFsBody);
-    if (!scene_prog_ || !line_prog_ || !blit_prog_) return false;
+    puff_prog_  = link_program(kPuffVsBody, kPuffFsBody);
+    if (!scene_prog_ || !line_prog_ || !blit_prog_ || !puff_prog_) return false;
 
     glGenVertexArrays(1, &empty_vao_);
 
@@ -424,6 +434,16 @@ bool Renderer::init(const MeshData& gym_mesh) {
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 7 * sizeof(float), nullptr);
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 7 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));
+    glGenVertexArrays(1, &puff_vao_);
+    glGenBuffers(1, &puff_vbo_);
+    glBindVertexArray(puff_vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, puff_vbo_);
+    const int parts[4][2] = {{3, 0}, {2, 3}, {4, 5}, {1, 9}};
+    for (int i = 0; i < 4; ++i) {
+        glEnableVertexAttribArray(static_cast<GLuint>(i));
+        glVertexAttribPointer(static_cast<GLuint>(i), parts[i][0], GL_FLOAT, GL_FALSE, 10 * sizeof(float),
+                              reinterpret_cast<void*>(static_cast<size_t>(parts[i][1]) * sizeof(float)));
+    }
     glBindVertexArray(0);
 
     gym_mesh_.upload(gym_mesh);
@@ -434,7 +454,7 @@ bool Renderer::init(const MeshData& gym_mesh) {
 
     weapon_mesh_.upload(build_weapon_viewmodel_mesh());
     battle_rifle_mesh_.upload(build_battle_rifle_viewmodel_mesh());
-    for (int i = 0; i < 7; ++i) pilot_gun_mesh_[i].upload(build_pilot_gun_mesh(i));
+    for (int i = 0; i < 8; ++i) pilot_gun_mesh_[i].upload(build_pilot_gun_mesh(i));
     sniper_mesh_.upload(build_sniper_viewmodel_mesh());
     sniper_bolt_mesh_.upload(build_sniper_bolt_mesh());
     clay_disc_mesh_.upload(build_clay_disc_mesh());
@@ -484,6 +504,10 @@ void Renderer::shutdown() {
     fbo_ = fbo_tex_ = fbo_depth_ = 0;
     fbo_w_ = fbo_h_ = 0;
 
+    if (puff_vbo_)  glDeleteBuffers(1, &puff_vbo_);
+    if (puff_vao_)  glDeleteVertexArrays(1, &puff_vao_);
+    if (puff_prog_) glDeleteProgram(puff_prog_);
+    puff_vbo_ = puff_vao_ = puff_prog_ = 0;
     if (line_vbo_)  glDeleteBuffers(1, &line_vbo_);
     if (line_vao_)  glDeleteVertexArrays(1, &line_vao_);
     if (empty_vao_) glDeleteVertexArrays(1, &empty_vao_);
@@ -711,6 +735,39 @@ void Renderer::render_world(
         glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(tracers.size() * 2));
         glDisable(GL_BLEND);
     }
+
+    // 5. Fire, smoke and glow
+    if (puffs && !puffs->empty()) draw_puffs(vp, view);
+}
+
+// All of them in one draw call, the farthest first
+void Renderer::draw_puffs(const Mat4& vp, const Mat4& view) {
+    const Vec3 right{view.m[0], view.m[4], view.m[8]}, up{view.m[1], view.m[5], view.m[9]}, back{view.m[2], view.m[6], view.m[10]};
+    std::vector<const RenderPuff*> order;
+    order.reserve(puffs->size());
+    for (const RenderPuff& p : *puffs) order.push_back(&p);
+    std::sort(order.begin(), order.end(), [&](const RenderPuff* a, const RenderPuff* b) { return dot(a->center, back) < dot(b->center, back); });
+    std::vector<float> data;
+    data.reserve(order.size() * 60);
+    static constexpr float kCorner[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
+    for (const RenderPuff* p : order) {
+        for (const auto& q : kCorner) {
+            const Vec3 at = p->center + right * (q[0] * p->radius) + up * (q[1] * p->radius);
+            const float v[10] = {at.x, at.y, at.z, q[0], q[1], p->color.x, p->color.y, p->color.z, p->alpha, p->glow};
+            data.insert(data.end(), v, v + 10);
+        }
+    }
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glUseProgram(puff_prog_);
+    glUniformMatrix4fv(glGetUniformLocation(puff_prog_, "u_viewProj"), 1, GL_FALSE, vp.m);
+    glBindVertexArray(puff_vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, puff_vbo_);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(data.size() * sizeof(float)), data.data(), GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(order.size() * 6));
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
 }
 
 void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int vp_h) {
@@ -763,12 +820,14 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
                                       {0.44f, 0.54f, 0.68f}, // the Smart Pistol
                                       {0.62f, 0.64f, 0.58f}, {0.50f, 0.56f, 0.42f}, {0.48f, 0.50f, 0.58f}, {0.86f, 0.70f, 0.40f},
                                       {0.66f, 0.72f, 0.80f}, {0.74f, 0.44f, 0.34f}, {0.84f, 0.76f, 0.52f}, {0.56f, 0.52f, 0.44f},
-                                      {0.62f, 0.50f, 0.42f}, {0.50f, 0.44f, 0.40f}, {0.46f, 0.66f, 0.74f}, {0.72f, 0.40f, 0.42f}};
+                                      {0.62f, 0.50f, 0.42f}, {0.50f, 0.44f, 0.40f}, {0.46f, 0.66f, 0.74f}, {0.72f, 0.40f, 0.42f},
+                                      {0.44f, 0.62f, 0.78f}, {0.72f, 0.74f, 0.50f}, {0.70f, 0.42f, 0.30f}, {0.40f, 0.60f, 0.54f}, // launchers
+                                      {0.52f, 0.54f, 0.42f}, {0.44f, 0.58f, 0.84f}, {0.50f, 0.52f, 0.46f}};
         const float k = std::clamp(vm.glow, 0.0f, 1.0f);
         const Vec3 c = kTints[std::clamp(vm.tint, 0, static_cast<int>(std::size(kTints)) - 1)] * (1.0f - k) + Vec3{1.35f, 0.55f, 0.22f} * k;
         glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.55f * k);
         glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), c.x, c.y, c.z);
-        pilot_gun_mesh_[std::min(vm.weapon - 4, 6)].draw();
+        pilot_gun_mesh_[std::min(vm.weapon - 4, 7)].draw();
         glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.0f);
         glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), 1.0f, 1.0f, 1.0f);
     }

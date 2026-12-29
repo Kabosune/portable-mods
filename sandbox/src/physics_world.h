@@ -103,6 +103,9 @@ public:
     // Static world raycast (Z-up meters)
     RaycastHit raycast_world(Vec3 origin, Vec3 dir_unit, float max_dist) const;
 
+    // A ball moving along a line: the first surface it moves towards. point = where it touches, distance = how far its middle gets
+    RaycastHit sweep_ball(Vec3 origin, Vec3 dir_unit, float max_dist, float radius) const;
+
     // Combined hitscan raycast against static gym + dynamic aiming targets
     RaycastHit raycast_hitscan(Vec3 origin, Vec3 dir_unit, float max_dist, const std::vector<RangeTarget>& targets) const;
 

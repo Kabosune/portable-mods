@@ -17,6 +17,8 @@
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
@@ -735,6 +737,39 @@ RaycastHit PhysicsWorld::raycast_world(Vec3 origin, Vec3 dir_unit, float max_dis
             out.normal = normalize(from_jph(n));
         }
     }
+    return out;
+}
+
+RaycastHit PhysicsWorld::sweep_ball(Vec3 origin, Vec3 dir_unit, float max_dist, float radius) const {
+    RaycastHit out{};
+    if (!impl_->initialized || max_dist <= 0.0f) return out;
+    if (radius < 1e-3f) return raycast_world(origin, dir_unit, max_dist);
+
+    struct Nearest : JPH::CastShapeCollector {
+        Vec3  dir{};
+        float frac = 2.0f;
+        Vec3  normal{}, point{};
+        void AddHit(const JPH::ShapeCastResult& r) override {
+            const Vec3 n = normalize(from_jph(-r.mPenetrationAxis));
+            const float f = std::max(0.0f, r.mFraction);
+            if (f >= frac || dot(n, dir) > -1e-4f) return; // it slides along or leaves that surface
+            frac = f;
+            normal = n;
+            point = from_jph(r.mContactPointOn2);
+        }
+    } nearest;
+    nearest.dir = dir_unit;
+    JPH::SphereShape ball(radius);
+    ball.SetEmbedded();
+    JPH::ShapeCastSettings settings;
+    const JPH::RShapeCast cast(&ball, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sTranslation(to_jph_r(origin)), to_jph(dir_unit * max_dist));
+    impl_->physics_system->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), nearest);
+    if (nearest.frac > 1.0f) return out;
+    out.hit = true;
+    out.distance = nearest.frac * max_dist;
+    out.point = nearest.point;
+    out.normal = nearest.normal;
+    out.target_id = -1;
     return out;
 }
 
