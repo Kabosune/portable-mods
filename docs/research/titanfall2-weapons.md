@@ -196,7 +196,7 @@ What that means for a pilot with 100 health: a Frag kills within 162 units (4.1 
 | :-- | :-- |
 | R-101 | one new data entry. Every field exists |
 | Spitfire | one new data entry. Every field exists; the growing hip cone and growing aimed kick are already in the core |
-| Smart Pistol, without its lock | works as a semi pistol. Not worth it alone |
+| Smart Pistol | **built since**, with its lock-on: [PORTING.md, section 10](../../mods/pilot-guns/PORTING.md#10-lock-on-smart_lock) |
 
 Each new gun also needs an id and a class in `pilot_guns.h`, since the list of guns is fixed there.
 
@@ -240,7 +240,7 @@ Each step can be played by itself.
 5. **Mozambique, Mastiff, Double Take, L-STAR.** Fixed patterns and bolts with a short life.
 6. **Explosions, with EPG-1 and Softball.** Splash, push on yourself, sticking. Then Sidewinder and Cold War, which add little new.
 7. **Grenades module: Frag first,** then Arc Grenade and Satchel, then Firestar and Smoke (areas), then the Gravity Star (pull).
-8. **Later, if wanted:** Smart Pistol and Archer (lock-on), MGL, Thunderbolt. They only make sense with armoured targets or many bots.
+8. **Later, if wanted:** Archer (its lock-on can use `smart_lock`), MGL, Thunderbolt. They only make sense with armoured targets or many bots.
 
 Melee is a movement ability more than a weapon. The lunge fits better next to the grapple and wall-running than in either of these modules.
 
@@ -276,7 +276,7 @@ The other differences are not mistakes: values the files leave out, where the co
 - The exact moment a grenade leaves the hand, and when the game picks the underhand throw.
 - Whether your own explosions and smoke hurt you in every case.
 - Whether the Cold War's bolts drop (section 4).
-- How the Cold War joins its charge and its burst, and how the Smart Pistol spreads its shots over the locks.
+- How the Cold War joins its charge and its burst. (How the Smart Pistol spreads its shots is answered: all of the first target's, then the next one's.)
 - How much faster Quick Swap is.
 - The multiplayer server's smoke script is not part of the installed game; the singleplayer copy was used.
 

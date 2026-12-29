@@ -1,10 +1,10 @@
 # Porting Guide: Pilot Guns (`pilot_guns`)
 
-Eleven fast movement-shooter guns: 4 SMGs, 3 pistols and 4 rifles, tuned with the multiplayer base values of Titanfall 2 (no attachments). You are porting them into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) first.
+Twelve fast movement-shooter guns: 4 SMGs, 4 pistols and 4 rifles, tuned with the multiplayer base values of Titanfall 2 (no attachments). You are porting them into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) first.
 
 The module holds tuning numbers and original code. It contains no models, animations, sounds, scripts or code from the game.
 
-The rest of the game's weapons (20 more guns, grenades, melee) are studied but not built: [docs/research/titanfall2-weapons.md](../../docs/research/titanfall2-weapons.md).
+The rest of the game's weapons (19 more guns, grenades, melee) are studied but not built: [docs/research/titanfall2-weapons.md](../../docs/research/titanfall2-weapons.md).
 
 ## 1. What the core does, and what stays yours
 
@@ -18,7 +18,7 @@ The rest of the game's weapons (20 more guns, grenades, melee) are studied but n
 | Damage by distance and the headshot rule | Hit zones, health |
 | Walk speed while aiming, "do not sprint now" | Movement |
 
-Files: `pilot_guns.h`, `pilot_guns.c`, `pilot_guns_data.c`. `sandbox/src/sandbox_app.cpp` (`step_pilot_gun`, `fire_hitscan`) is a complete adapter.
+Files: `pilot_guns.h`, `pilot_guns.c`, `pilot_guns_data.c`; for lock-on also `smart_lock.h`, `smart_lock.c` ([section 10](#10-lock-on-smart_lock)). `sandbox/src/sandbox_app.cpp` (`step_pilot_gun`, `fire_hitscan`) is a complete adapter.
 
 ## 2. Units and angles
 
@@ -103,7 +103,9 @@ What makes them feel the way they do:
 - **Rifles pay for reach:** a hip cone of 1° to 11°, half walking speed aimed, 0.25 s to aim. In return 2.2× zoom and full damage to 38 m.
 - **The first shot differs from the rest.** The CAR's first aimed shot kicks 1.35×, the others 0.5×: a jolt, then calm.
 - **Each kick has its own direction.** The Flatline and the Alternator shake sideways and hardly climb. The Hemlok's first burst from rest hardly climbs when aimed, and quick bursts climb more and more. The Wingman throws the view 4° up in one blow. The G2A5 hardly moves.
-- **Sprinting lowers the gun:** pulling the trigger raises it first, 0.3 s (pistols 0.2 s).
+- **Sprinting lowers the gun:** pulling the trigger raises it first, 0.3 s (pistols 0.2 s). The Smart Pistol fires right out of a sprint.
+
+The Smart Pistol is newer than this table and was not measured for it.
 
 ## 6. The numbers
 
@@ -118,6 +120,7 @@ Damage and firing. Between the distances damage falls in a straight line.
 | RE-45 Auto | auto | 13 | 20 | 20 / 13 / 9 | 19.0 / 25.4 / 50.8 (750 / 1000 / 2000) | ×1.5 |
 | Hammond P2016 | semi | 8 | 12 | 30 / 20 / 15 | 19.0 / 25.4 / 50.8 (750 / 1000 / 2000) | ×2 |
 | B3 Wingman | semi | 2.6 | 6 | 40 / 40 / 30 | 25.4 / 38.1 / 63.5 (1000 / 1500 / 2500) | ×2 |
+| Smart Pistol | semi, one shot per lock | 8 | 12 | 40 / 40 / – | 31.8 / 35.6 (1250 / 1400) | ×1 |
 | R-201 | auto | 13.5 | 24 | 25 / 17 / 12 | 38.1 / 50.8 / 88.9 (1500 / 2000 / 3500) | ×1.5 |
 | V-47 Flatline | auto | 10 | 30 | 30 / 20 / 15 | 38.1 / 50.8 / 88.9 (1500 / 2000 / 3500) | ×1.5 |
 | Hemlok BF-R | burst | 15.5 | 24 | 33 / 25 / 20 | 38.1 / 50.8 / 88.9 (1500 / 2000 / 3500) | ×1.5 |
@@ -134,6 +137,7 @@ Times in seconds.
 | RE-45 Auto | 1.74 (1, 0.65) | 2.12 (1.58, 1.06, 0.74) | 0.2 / 0.15 | 1.00× | ×0.75 | 0.3 / 0.4 | 0.2 / 0.2 |
 | Hammond P2016 | 1.25 (1) | 1.25 (1) | 0.2 / 0.15 | 1.00× | ×0.75 | 0.3 / 0.4 | 0.2 / 0.2 |
 | B3 Wingman | 2.1 (1.75, 0.6) | 2.1 (1.75, 0.65) | 0.2 / 0.15 | 1.35× | ×0.75 | 0.5 / 0.4 | 0.2 / 0.2 |
+| Smart Pistol | 1.45 (1) | 1.49 (1) | 0.2 / 0.15 | 1.35× | ×0.75 | 0.5 / 0.4 | 0.2 / 0.2 |
 | R-201 | 2.2 (1.65) | 2.92 (2.38, 1.46) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.7 | 0.25 / 0.3 |
 | V-47 Flatline | 2.073 (0.6) | 2.7 (1.4, 0.5) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.7 | 0.25 / 0.3 |
 | Hemlok BF-R | 2.52 (1.62) | 3 (2.1, 1.11) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 1.13 | 0.25 / 0.3 |
@@ -150,6 +154,7 @@ Spread: full cone in degrees.
 | RE-45 Auto | 3 | 4 | 5 | 2.5 | 7 | 0 | 0.4 (4) | 12 (0.1 s) |
 | Hammond P2016 | 2.5 | 3.5 | 4.5 | 2 | 6.5 | 0 | 0.4 (3.5) | 12 (0.17 s) |
 | B3 Wingman | 1 | 3 | 4 | 0.5 | 6 | 0 | 2.5 (4.5) | 11 (0.21 s) |
+| Smart Pistol | 2.5 | 3.5 | 4.5 | 2 | 6.5 | 0 | 0.4 (3.5) | 12 (0.17 s) |
 | R-201 | 2 | 2 | 2 | 2 | 2 | 0 | 0.5 (8) | 5 (0.05 s) |
 | V-47 Flatline | 1 | 1 | 1 | 1 | 5 | 0 | 0.5 (2) | 4 (0.1 s) |
 | Hemlok BF-R | 5.5 | 8 | 11 | 4.5 | 11 | 0 | 0.6 (8) | 4 (0.1 s) |
@@ -168,6 +173,7 @@ Kick in degrees, up and right positive. The random parts of up, side and "stays"
 | RE-45 Auto | 0.34 ± 0.215 | 1.5 / 0.7 | -0.15 ± 0.215 (0) | 1.5 / 0.7 | 0 ± 0.4 to 0.6 | 0.4 / 1.8 | 0 ± 0 / 0 ± 0 | 0.5 / 0 | – / 1 / 1 | k 85, d 15 |
 | Hammond P2016 | 0.85 ± 0.25 | 1 / 0.9 | -0.1 ± 0.4 (0) | 1 / 0.9 | 0 ± 0.2 to 0.4 | 0.2 / 2.4 | -0.1 ± 0.4 / -0.1 ± 0.2 | 0.5 / 0 | – / 1 / 1 | k 65, d 9 |
 | B3 Wingman | 2.5 ± 0.5 | 0.4 / 2 | 0.5 ± 0.5 (0) | 0.5 / 1.5 | 0 ± 0.2 to 0.4 | 0.2 / 2.25 | 0 ± 0.5 / -0.1 ± 0.5 | 0.25 / 0.35 | – / 1 / 1 | k 85, d 20 |
+| Smart Pistol | 1 ± 0.25 | 1 / 0.9 | -0.15 ± 0.5 (0) | 1 / 0.9 | 0 ± 0.2 to 0.4 | 0.2 / 1.4 | 0 ± 0.5 / -0.1 ± 0.5 | 0 / 0 | – / 1 / 1 | k 65, d 9 |
 | R-201 | 0.25 ± 0.25 | 1 / 0.5 | 0 ± 0.25 (0.075) | 1.2 / 0.8 | 0 ± 0.3 to 0.4 | 0.2 / 1.85 | 0 ± 0 / 0 ± 0 | 0.5 / 0 | 1.25 / 1.5 / 2.5 | k 160, d 30 |
 | V-47 Flatline | 0 ± 0.05 | 1 / 0 | 0.25 ± 0.5625 (0.05) | 0.5 / 0.5 | 0 ± 0.2 to 0.5 | 1 / 0 | 0 ± 0 / 0 ± 0 | 0.65 / 0 | – / 1.5 / 2 | k 160, d 30 |
 | Hemlok BF-R | 0.95 ± 0.25 | 0.65 / 1 | -0.1 ± 0.55 (0) | 0.75 / 0.5 | 0.5 ± 0.2 to 0.25 | 0.2 / 1.95 | 0.35 ± 0.05 / -0.1 ± 0.2 | 0.65 / 0.1 | – / 0.1 / 1 | k 170, d 15 |
@@ -190,6 +196,7 @@ Read from the installed game's own weapon files, with their shared base files an
 | RE-45 Auto | `autopistol` | `autopistol` |
 | Hammond P2016 | `semipistol` | `pistol` |
 | B3 Wingman | `wingman` | `magnum` |
+| Smart Pistol | `smart_pistol` | `pistol` |
 | R-201 | `rspn101` | `rspn101` |
 | V-47 Flatline | `vinson` | `rspn101` |
 | Hemlok BF-R | `hemlok` | `hemlok` |
@@ -227,7 +234,7 @@ The names were matched through each file's `printname` and the game's English te
 
 ## 8. Exact, studied and inferred
 
-**From the files, exact:** the values above, and the change of units. **Bullets are instant** for all eleven: their files say `bullet` and set neither a projectile speed nor a projectile model.
+**From the files, exact:** the values above, and the change of units. **Bullets are instant** for all of them: their files say `bullet` and set neither a projectile speed nor a projectile model.
 
 **From studying the program.** How the numbers are used was read from the installed game's own program, without running it, and written down as a plain description of the behaviour. The core was then written from that description alone; it contains no code from the game. *Solid* means read directly, and for the kick and the camera share found the same in two separate parts of the program.
 
@@ -259,7 +266,9 @@ The names were matched through each file's `printname` and the game's English te
 
 **Added here, not in the game:** `roll_cut`; shots and springs placed at their exact time inside a frame, where the game does both once per frame; the drift easing over 0.2 s when leaving the ground. A trigger pull up to 0.08 s early still counts, an empty gun reloads by itself, and you may aim while reloading.
 
-**Left out:** the small push of the drawn gun by roll (`viewmodel_shake_*`), the cone while hanging on a wall, the Flatline's hover scale, damage to Titans, push on hit, weapon sway and bob, attachments, and aim assist.
+**Smart Pistol:** the numbers are from its file, multiplayer section applied. That it fires in a sprint without raising the gun first is our reading of `primary_fire_does_not_block_sprint`. The file gives it 24 spare rounds; here they are endless like everyone's.
+
+**Left out:** the small push of the drawn gun by roll (`viewmodel_shake_*`), the cone while hanging on a wall, the Flatline's hover scale, damage to Titans, push on hit, weapon sway and bob, and attachments. Aim assist has its own module, [`aim-assist`](../aim-assist/README.md), which works with any gun.
 
 ## 9. Check your port
 
@@ -275,7 +284,44 @@ The names were matched through each file's `printname` and the game's English te
 
 ```sh
 gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/pilot-guns/core/test_pilot_guns.c -lm -o test_pilot_guns && ./test_pilot_guns
+gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/smart_lock.c mods/pilot-guns/core/test_smart_lock.c -lm -o test_smart_lock && ./test_smart_lock
 ```
+
+## 10. Lock-on (`smart_lock`)
+
+The Smart Pistol's lock-on, in its own two files. It knows nothing about guns, only "who is near the crosshair, how many locks do they have, who gets which shot". It lives next to the guns because only guns use it, and apart from them so that a rocket launcher such as the Archer can use the same code with its own numbers.
+
+```c
+sl_cfg cfg;  sl_cfg_smart_pistol(&cfg, 0.0254f);   /* an inch in your unit */
+
+/* before pg_step, once per frame */
+int ev = sl_step(&cfg, &locks, &view_and_state, targets, count);  /* SL_EV_LOCK, SL_EV_FULL: sounds */
+in.volley = sl_shots(&cfg, &locks);
+pg_step(&st, &in, &out);
+
+/* for each shot */
+if (shot->burst_index == 0) sl_begin_burst(&cfg, &locks);
+int id = sl_burst_target(&locks, shot->burst_index);   /* -1: an ordinary shot */
+/* id >= 0: fire straight at that target's lock point, no spread. Anything in the way stops the bullet. */
+if (shot->burst_index + 1 >= locks.burst_count && locks.burst_count > 0) sl_clear(&locks);
+```
+
+Set `searching` to 0 while reloading, empty, or not up: that drops every lock. Call `sl_clear` when the gun is put away.
+
+| What | Value | Source |
+| :--- | :--- | :--- |
+| Range | 1250 units (31.8 m), 50 more for a target already held | files, program |
+| Search angle | 35° in the file: a circle 15.8° around the crosshair to keep a target, 13.4° to start one; the same when aimed | files; the shape: program |
+| Locks for a kill | maximum health / damage, rounded up: 3 for a pilot | program |
+| Time per lock | 0.25 s point blank to 0.45 s at full range; three locks at 10 m take 0.94 s | files |
+| Several targets | up to 5 at once, started 0.1 s apart | files, program |
+| Lost from sight | holds 0.15 s, then drains in 0.25 s (far) to 0.45 s (near) | files, program |
+| Burst | one shot per whole lock, 0.125 s apart, all of the first target's, then the next; at most 12 | files, program |
+| No whole lock | one normal shot with the normal cone; part locks stay | program |
+| Lock point | the chest | likely: pilots may have a special point in the model |
+| When it may search while the gun comes up | once it is up | guess |
+
+The server's own copy of the lock rules was only partly compared. Nothing was compared with the running game.
 
 ## Credits
 

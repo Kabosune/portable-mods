@@ -250,6 +250,22 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
     },
     @{
+        Name    = 'test_smart_lock'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\smart_lock.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_smart_lock.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_aim_assist'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\aim-assist\core\aim_assist.c'),
+            (Join-Path $RepoRoot 'mods\aim-assist\core\test_aim_assist.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\aim-assist\core')
+    },
+    @{
         Name    = 'test_free_aim'
         Sources = @(
             (Join-Path $RepoRoot 'mods\free-aim\core\free_aim.c'),

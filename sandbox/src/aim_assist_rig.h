@@ -1,0 +1,62 @@
+#pragma once
+
+// Live state of mods/aim-assist (controller aim assist) and of the Smart Pistol's lock-on (mods/pilot-guns/core/smart_lock)
+// for the sandbox. SandboxApp::step_aim_assist and step_pilot_gun drive them; the modules do the rest.
+
+#include "aim_assist.h"
+#include "math_types.h"
+#include "range_dummy.h"
+#include "smart_lock.h"
+#include "weapons.h"
+
+#include <vector>
+
+namespace sb {
+
+constexpr float kInch = PG_METERS_PER_UNIT;
+
+// Something to aim at: a range dummy (id = its index) or the duel bot
+struct AimTarget {
+    int   id = -1;
+    Vec3  feet{}, velocity{}, chest{}, head{};
+    float height = kDummyStandHeight, max_hp = 100.0f;
+    bool  center_clear = false, chest_clear = false; // no wall between the eye and that point
+    Vec3  center() const { return feet + Vec3{0.0f, 0.0f, 0.5f * height}; }
+};
+constexpr int   kDuelBotTargetId = 1000;
+constexpr float kTargetHalfWidth = 16.0f * kInch; // of the game's collision box; the height is the target's own
+
+struct AimAssistRig {
+    bool  enabled  = true;
+    float strength = 1.0f; // 0 .. 1 = as in the game
+    bool  overlay  = false;
+    asst_state  st{};
+    asst_output out{};
+    std::vector<AimTarget> targets; // as of the last aim step
+
+    AimAssistRig() { reset(); }
+    void reset() {
+        asst_reset(&st);
+        out = {};
+        out.target = -1;
+        out.slow = 1.0f;
+    }
+};
+
+struct SmartLockRig {
+    sl_cfg   cfg{};
+    sl_state st{};
+    std::vector<AimTarget> targets; // as of the last gun step
+    SmartLockRig() { sl_cfg_smart_pistol(&cfg, kInch); }
+};
+
+// How the aim-down-sights pull works with a weapon. mods/pilot-guns: from the game's files. The sandbox's own: our choice.
+inline asst_pull_class weapon_pull_class(const WeaponStats& w) {
+    if (w.gun < 0) return w.is_shotgun ? ASST_PULL_BROAD : ASST_PULL_PRECISE;
+    return w.gun == PG_SMART_PISTOL || pg_gun_get(w.gun)->gun_class == PG_CLASS_SMG ? ASST_PULL_BROAD : ASST_PULL_PRECISE;
+}
+inline float weapon_pull_from(const WeaponStats& w) { // share of the zoom at which the pull starts
+    return w.gun >= 0 && pg_gun_get(w.gun)->gun_class == PG_CLASS_SMG ? 0.05f : 0.2f;
+}
+
+} // namespace sb

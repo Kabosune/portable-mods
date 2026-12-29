@@ -55,6 +55,7 @@ struct CliOptions {
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
     bool        ui_open       = false;
+    bool        assist_overlay = false;
     bool        debug_ellipse = false;
     int         ascii_mode    = 0;     // --ascii-mode [edges]: 1 = ASCII mode, 2 = + edge strokes
     bool        fullscreen    = false;      // --fullscreen: force fullscreen for this run
@@ -131,6 +132,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--fpv-data-dir")  o.fpv_data_dir = next();
         else if (a == "--ui-open")       o.ui_open = true;
         else if (a == "--debug-ellipse") o.debug_ellipse = true;
+        else if (a == "--assist-overlay") o.assist_overlay = true;
         else if (a == "--ascii-mode") {
             o.ascii_mode = 1;
             if (i + 1 < argc && std::string(argv[i + 1]) == "edges") { o.ascii_mode = 2; ++i; }
@@ -1966,6 +1968,7 @@ int main(int argc, char** argv) {
     if (cli.dummy_seed >= 0) app.dummies.cfg.seed = static_cast<uint32_t>(cli.dummy_seed);
     if (sb::WeaponId picked{}; sb::weapon_from_key(cli.weapon.c_str(), picked)) app.select_weapon(picked);
     app.force_ads_hold = cli.ads_hold;
+    if (cli.assist_overlay) app.assist.overlay = true;
     if (cli.force_original_aim >= 0) app.fa_force_original_aim = cli.force_original_aim != 0;
     if (!cli.dummy.empty() || !cli.dummy_pattern.empty() || cli.dummy_dist > 0 || cli.dummy_seed >= 0 ||
         !cli.dummy_rows.empty() || cli.dummy_per_row > 0) {

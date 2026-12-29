@@ -38,6 +38,9 @@ struct SandboxSettings {
     float fire_rpm             = 600.0f;
     bool  hip_fire_spread      = false;  // OFF by default: single-shot weapons fire dead-center from hip (shotgun keeps pellet cone)
     float pilot_gun_roll        = 0.5f;  // share of the mods/pilot-guns recoil roll shown on the view: 1 = as in the game, 0 = level
+    bool  aim_assist            = true;  // controller look stick only (mods/aim-assist)
+    float aim_assist_strength   = 1.0f;  // 0 .. 1 = as in Titanfall 2
+    bool  aim_assist_overlay    = false; // draws the assist area and the current target
     bool  weapon_recoil_enabled = true;  // ON by default: suppresses firing recoil kickback for all guns when OFF
     float gun_audio_volume     = 0.70f;
     bool  gun_audio_muted      = false;

@@ -12,7 +12,8 @@ A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`q
    - `mods/free-aim/core/free_aim.c`
    - `mods/touch-controls/core/touch_controls.c`
    - `mods/zoom-sens/core/zoom_sens.h` (header-only pure C11)
-   - `mods/pilot-guns/core/pilot_guns.c`, `pilot_guns_data.c`
+   - `mods/pilot-guns/core/pilot_guns.c`, `pilot_guns_data.c`, `smart_lock.c`
+   - `mods/aim-assist/core/aim_assist.c` (after the stick curve and zoom scale, before free-aim; its own turn goes straight to the camera)
    - `mods/aim-analytics/core/aim_analytics.c`
    - `mods/pogo-action/core/pogo_action.c`
    - `mods/rope-swing/core/rope_line.c`, `rope_swing.c`, `rope_motion.c` and `mods/rope-swing/anim/rope_anim.c`
@@ -48,7 +49,7 @@ sandbox/
 │   ├── main.cpp                  # App entry, CLI flags (--smoke-frames, --screenshot, --adv-*, --duel-*), ImGui gamepad nav sync
 │   ├── math_types.h              # Vec2/Vec3/Mat4/Quat helpers + Z-up camera basis + boundary transforms
 │   ├── control_helpers.h         # WeaponFireController, MenuInputRouter, ControllerUiFocusRouter, AimStats, InputEdgeLatch, FPV RC mapper
-│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun) + the 11 guns of mods/pilot-guns, HostAds, focal-length zoom sens
+│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun) + the 12 guns of mods/pilot-guns, HostAds, focal-length zoom sens
 │   ├── weapon_audio.h / .cpp     # Pure C++20 48kHz stereo procedural gunshot, shotgun blast+rack, hit/headshot confirm & player-damaged synth
 │   ├── movement_audio.h / .cpp   # Synthesized movement sounds (jump, wall run, slide, landing, grapple, pogo...) & the rules that trigger them
 │   ├── sandbox_settings.h / .cpp # Plain-text INI serializer/deserializer for local sandbox_settings.ini
@@ -92,7 +93,8 @@ sandbox/
        ├──► ../mods/free-aim/core/free_aim.c              (C11, direct)
        ├──► ../mods/touch-controls/core/touch_controls.c  (C11, direct)
        ├──► ../mods/zoom-sens/core/zoom_sens.h            (C11 header-only)
-       ├──► ../mods/pilot-guns/core/pilot_guns*.c         (C11, direct)
+       ├──► ../mods/pilot-guns/core/pilot_guns*.c, smart_lock.c (C11, direct)
+       ├──► ../mods/aim-assist/core/aim_assist.c          (C11, direct)
        ├──► ../mods/aim-analytics/core/aim_analytics.c    (C11, direct)
        ├──► ../mods/pogo-action/core/pogo_action.c        (C11, direct)
        ├──► ../mods/rope-swing/core/rope_*.c, anim/       (C11, direct)

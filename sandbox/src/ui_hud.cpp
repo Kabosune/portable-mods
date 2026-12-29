@@ -979,6 +979,83 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
     }
 }
 
+// Screen position of a world point and pixels per unit of tangent there; false behind the camera
+static bool aim_point_px(const SandboxApp& app, Vec3 p, float w, float h, ImVec2& out, float& px_per_m) {
+    const CameraBasis b = app.view_basis();
+    const Vec3 d = p - app.eye_position();
+    const float z = dot(d, b.forward);
+    if (z < 0.1f) return false;
+    const float k = 0.5f * h / std::tan(0.5f * std::max(1.0f, app.current_world_fovy) * kDegToRad) / z;
+    out = ImVec2(0.5f * w + dot(d, b.right) * k, 0.5f * h - dot(d, b.up) * k);
+    px_per_m = k;
+    return true;
+}
+
+// Aim assist overlay: around each target the slowdown area (inner) and the follow area (outer); the current target is lit
+static void draw_aim_assist_overlay(const SandboxApp& app, ImDrawList* dl, float w, float h) {
+    asst_cfg cfg;
+    asst_defaults(&cfg, kInch);
+    for (const AimTarget& t : app.assist.targets) {
+        ImVec2 c;
+        float k = 0.0f;
+        if (!t.center_clear || !aim_point_px(app, t.center(), w, h, c, k)) continue;
+        const bool held = app.assist.out.target == t.id;
+        const float radius = std::sqrt(2.0f * kTargetHalfWidth * kTargetHalfWidth + 0.25f * t.height * t.height);
+        const float outer = (held && app.assist.out.outer_radius > 0.0f ? app.assist.out.outer_radius : radius) * k;
+        const float inner = radius * cfg.inner_scale * k, up = radius * cfg.inner_offset * k;
+        const ImU32 area = held ? IM_COL32(90, 220, 255, 230) : IM_COL32(200, 210, 220, 90);
+        const ImU32 core = held && app.assist.out.region == ASST_INNER ? IM_COL32(255, 200, 80, 240) : area;
+        dl->AddCircle(c, outer, area, 64, 1.5f);
+        // The slowdown area is a circle swept a little up and down
+        dl->PathArcTo(ImVec2(c.x, c.y - up), inner, kPi, 2.0f * kPi, 24);
+        dl->PathArcTo(ImVec2(c.x, c.y + up), inner, 0.0f, kPi, 24);
+        dl->PathStroke(core, ImDrawFlags_Closed, 1.5f);
+    }
+    char text[96];
+    std::snprintf(text, sizeof(text), "Aim assist %s | stick x%.2f | turn %+.2f %+.2f", !app.assist.out.active ? "waiting for the stick" : (app.assist.out.target >= 0 ? "on target" : "no target"),
+                  app.assist.out.slow, app.assist.out.turn_deg[0], app.assist.out.turn_deg[1]);
+    const ImVec2 ts = ImGui::CalcTextSize(text);
+    dl->AddText(ImVec2(0.5f * (w - ts.x) + 1.0f, h * 0.80f + 1.0f), IM_COL32(0, 0, 0, 190), text);
+    dl->AddText(ImVec2(0.5f * (w - ts.x), h * 0.80f), IM_COL32(150, 230, 255, 240), text);
+}
+
+// Smart Pistol: corners of the search area around the crosshair; on each target a bracket and one box per lock it takes
+static void draw_smart_lock_hud(const SandboxApp& app, ImDrawList* dl, float cx, float cy, float w, float h) {
+    const float s = std::max(1.0f, ImGui::GetFontSize() / 16.0f);
+    const float px_per_tan = 0.5f * h / std::tan(0.5f * std::max(1.0f, app.current_world_fovy) * kDegToRad);
+    const float r = px_per_tan * std::tan(sl_keep_angle_deg(&app.smart.cfg) * kDegToRad);
+    for (int i = 0; i < 4; ++i) {
+        const float a = (0.25f + 0.5f * static_cast<float>(i)) * kPi;
+        dl->PathArcTo(ImVec2(cx, cy), r, a - 0.30f, a + 0.30f, 20);
+        dl->PathStroke(IM_COL32(255, 150, 70, 170), ImDrawFlags_None, 2.0f * s);
+    }
+    for (int i = 0; i < app.smart.st.count; ++i) {
+        const sl_lock& l = app.smart.st.lock[i];
+        for (const AimTarget& t : app.smart.targets) {
+            ImVec2 c;
+            float k = 0.0f;
+            if (t.id != l.id || !aim_point_px(app, t.chest, w, h, c, k)) continue;
+            const bool full = l.progress >= static_cast<float>(l.need) - 1e-3f;
+            const ImU32 col = full ? IM_COL32(255, 70, 60, 255) : (l.seen ? IM_COL32(255, 190, 90, 240) : IM_COL32(200, 200, 200, 140));
+            const float half = std::max(9.0f * s, 0.35f * k), leg = 0.45f * half;
+            for (float x : {-1.0f, 1.0f})
+                for (float y : {-1.0f, 1.0f}) {
+                    const ImVec2 p(c.x + x * half, c.y + y * half);
+                    dl->AddLine(p, ImVec2(p.x - x * leg, p.y), col, 2.0f * s);
+                    dl->AddLine(p, ImVec2(p.x, p.y - y * leg), col, 2.0f * s);
+                }
+            const float bw = 7.0f * s, gap = 3.0f * s, x0 = c.x - 0.5f * (static_cast<float>(l.need) * (bw + gap) - gap), y0 = c.y + half + 5.0f * s;
+            for (int n = 0; n < l.need; ++n) {
+                const ImVec2 a(x0 + static_cast<float>(n) * (bw + gap), y0), b(a.x + bw, a.y + bw);
+                const float part = std::clamp(l.progress - static_cast<float>(n), 0.0f, 1.0f);
+                dl->AddRectFilled(a, b, IM_COL32(0, 0, 0, 140));
+                dl->AddRectFilled(ImVec2(a.x, b.y - bw * part), b, part >= 0.999f ? IM_COL32(255, 70, 60, 255) : IM_COL32(255, 190, 90, 220));
+                dl->AddRect(a, b, col);
+            }
+        }
+    }
+}
+
 static void draw_bolt_cycle_indicator(ImDrawList* dl, float cx, float cy, float w, float h, bool scoped,
                                       const BoltCycleTracker& b) {
     const float cue = b.ready_cue();
@@ -1991,6 +2068,8 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             draw_bolt_cycle_indicator(dl, rx, ry, w, h, scoped, app.bolt);
         }
         if (app.pilot_gun_out()) draw_pilot_gun_hud(app, dl, rx, ry, w, h);
+        if (app.smart_pistol_out()) draw_smart_lock_hud(app, dl, rx, ry, w, h);
+        if (app.assist.overlay) draw_aim_assist_overlay(app, dl, w, h);
         if (!scoped && app.grapple_active()) {
             draw_grapple_reticle_hud(app, dl, rx, ry);
         }
@@ -3112,9 +3191,20 @@ static void draw_pilot_gun_facts(SandboxApp& app) {
     ImGui::TextDisabled("Shots to kill (%.0f HP, close): body %d | head %d", hp, shots_to_kill(hp, g->damage_near, 1.0f), shots_to_kill(hp, g->damage_near, g->headshot_scale));
     ImGui::TextDisabled("Aim %.2f s, %.2fx zoom, %.0f%% move speed", g->zoom_in_sec, pg_zoom_magnification(g), g->ads_move_scale * 100.0f);
     ImGui::TextDisabled("Hip cone %.1f deg standing, %.1f in the air, 0 when aimed", g->spread_stand_deg, g->spread_air_deg);
+    if (app.weapon().gun == PG_SMART_PISTOL)
+        ImGui::TextDisabled("Locks on: %.0f m, %.1f deg around the crosshair,\n%.2f s per lock close, %.2f s far", app.smart.cfg.range,
+                            sl_keep_angle_deg(&app.smart.cfg), app.smart.cfg.near_sec, app.smart.cfg.far_sec);
     ImGui::TextDisabled("R or X / pad West: reload (automatic when empty)");
     ImGui::SliderFloat("Recoil Screen Roll (1 = game)", &app.pilot_gun_roll, 0.0f, 1.0f, "%.2f");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far recoil tilts the view and the gun with it.\n1 = full strength, as in Titanfall 2. 0.5 = half (default). 0 = level.\nAim, bullets and the rest of the recoil stay the same.");
+}
+
+static void draw_aim_assist_section(SandboxApp& app) {
+    ImGui::SeparatorText("Aim Assist (controller)");
+    ImGui::Checkbox("Aim Assist", &app.assist.enabled);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("As in Titanfall 2: only for a controller's look stick.\nMouse, trackpad, touch, gyro and Flick Stick are never changed.\nIt works on the dummies and the duel bot, with every gun.");
+    ImGui::SliderFloat("Strength (1 = game)", &app.assist.strength, 0.0f, 1.0f, "%.2f");
+    ImGui::Checkbox("Show Assist Area", &app.assist.overlay);
 }
 
 static void draw_weapon_section(SandboxApp& app) {
@@ -3743,6 +3833,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         if (app.active_ui_tab == 0) {
             // --- Weapon ---
             draw_weapon_section(app);
+            draw_aim_assist_section(app);
             draw_mouse_section(app);
             ImGui::SeparatorText("Gun Audio");
 

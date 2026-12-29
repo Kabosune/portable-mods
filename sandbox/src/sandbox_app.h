@@ -28,6 +28,7 @@
 #include "weapon_audio.h"
 #include "weapons.h"
 #include "pilot_gun_rig.h"
+#include "aim_assist_rig.h"
 #include "weighty_aim.h"
 
 #include <SDL3/SDL.h>
@@ -115,6 +116,8 @@ struct SandboxApp {
         const WeaponStats& operator[](int i) const { return w[i]; }
     }                    weapons;
     PilotGunRig          pilot;                      // live state of the mods/pilot-guns weapons
+    AimAssistRig         assist;                     // controller aim assist: settings and live state
+    SmartLockRig         smart;                      // the Smart Pistol's locks
     WeaponId             current_weapon     = WeaponId::AutoRifle;
     bool                 hip_fire_spread    = false; // OFF by default: single-shot weapons fire dead-center from hip
     float                pilot_gun_roll        = 0.5f; // share of the mods/pilot-guns recoil roll shown on the view: 1 = as in the game, 0 = level
@@ -352,6 +355,8 @@ struct SandboxApp {
     const pg_state& pilot_state() const { return pilot.st[std::max(0, weapon().gun)]; }
     // The free-aim reticle plus the part of the recoil that turns the gun: {yaw right, pitch up} degrees
     std::array<float, 2> aim_reticle_deg() const;
+    bool smart_pistol_out() const { return pilot_gun_out() && weapon().gun == PG_SMART_PISTOL; }
+    std::vector<AimTarget> aim_targets() const; // everyone who can be aimed at now: the dummies, or the duel bot
     float weapon_world_fovy(float amount) const; // vertical FOV with the weapon in hand, 0 = hip .. 1 = aimed
     const WeaponStats& weapon() const { return weapons[static_cast<int>(current_weapon)]; }
     // Effective ADS zoom / time for the current weapon (auto rifle follows the free-aim profile)
@@ -509,7 +514,8 @@ private:
     void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
     bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
-    void fire_hitscan(const pg_shot* pilot_shot = nullptr);
+    void step_aim_assist(const InputFrame& in, float dt, float look, const float pointer_deg[2], bool blocked, bool aiming, float stick_deg[2]);
+    void fire_hitscan(const pg_shot* pilot_shot = nullptr, const Vec3* at = nullptr); // at: a locked shot goes to this point
     int  step_pilot_gun(float dt, const InputFrame& in, bool active);
     Vec3 shot_dir_at(float yaw_right_deg, float pitch_up_deg) const;
     void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);

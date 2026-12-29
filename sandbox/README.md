@@ -94,9 +94,11 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | Controller touchpad | Trackpad aim (`mods/trackpad-aim`): DualSense / DS4 touchpad, Steam Deck right pad, relative like a mouse | — |
 | `LMB` / `R2` | Fire hitscan (Auto Rifle full-auto, Battle Rifle / Sniper / Pump Shotgun semi) | — |
 | `RMB` / `L2` | Aim Down Sights (ADS; true optical zoom + automatic focal-length zoom sens) | — |
-| `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles through all 15 weapons) | — |
+| `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles through all 16 weapons) | — |
 | `5` / `6` / `7` | Pilot guns (`mods/pilot-guns`): next SMG / pistol / rifle. `Recoil Screen Roll` in the Weapon settings sets how far their recoil tilts the view: 1 = as in the game, 0.5 = half (default), 0 = level | — |
+| Look stick | **Aim assist** (`mods/aim-assist`) on the dummies and the duel bot, with every gun, on by default as in Titanfall 2. Mouse, trackpad, touch, gyro and Flick Stick never get it. Weapon settings: on / off, strength 0 to 1, and an overlay of the areas (off by default) | — |
 | `R` or `X` / `Gamepad West` | Reload, with a pilot gun out (in Apex and practice places `R` keeps its reset; use `X`) | — |
+| Smart Pistol | Keep targets inside the orange arcs until their boxes turn red, then fire once: every lock is a shot | — |
 | `Backspace` | Reset player, with a pilot gun out | — |
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |
 | `P` | Toggle FPS ↔ Pogo Action (third-person) mode | — |
@@ -138,7 +140,8 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 - `--dummy on|off` — Enable/disable the Aiming Range strafe dummies
 - `--dummy-pattern static|strafe|walk` / `--dummy-seed <N>` — Dummy movement and RNG seed
 - `--dummy-rows 10,25,50` / `--dummy-per-row 1..3` / `--dummy-dist 10|25|50` — Which rows have dummies, how many per row (`--dummy-dist` = that single row)
-- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected, or with a pilot gun: `car|alternator|r97|volt|re45|p2016|wingman|r201|flatline|hemlok|g2a5`. In a browser, `?weapon=r201` in the address also starts at the Aiming Range
+- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected, or with a pilot gun: `car|alternator|r97|volt|re45|p2016|wingman|smartpistol|r201|flatline|hemlok|g2a5`. In a browser, `?weapon=r201` in the address also starts at the Aiming Range
+- `--assist-overlay` — Draw the aim assist areas for this run
 - `--ads-hold` — Hold ADS for the whole run (scripted ADS / scope captures)
 - `--force-original-aim` / `--no-force-original-aim` — Force free-aim's Force Original Aim on / off for this run (default ON; use `--no-force-original-aim` for free-aim captures; ADS still works: the sandbox owns ADS)
 - `--drill grid|track|ladder` — Auto-start an Aim Drill (with `--drill-difficulty easy|standard|hard`, `--drill-duration <s>`, `--drill-seed <N>`)
