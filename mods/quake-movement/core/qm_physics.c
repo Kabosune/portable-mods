@@ -53,6 +53,7 @@ const char* qm_preset_name(qm_preset_id_t preset) {
     case QM_PRESET_CUSTOM:       return "Custom";
     case QM_PRESET_TITANFALL2:   return "Titanfall 2";
     case QM_PRESET_APEX_CLASSIC: return "Apex Legends (original port)";
+    case QM_PRESET_TITANFALL2_CLASSIC: return "Titanfall 2 (original port)";
     default:                     return "Unknown";
     }
 }
@@ -67,6 +68,7 @@ const char* qm_preset_key(qm_preset_id_t preset) {
     case QM_PRESET_CUSTOM:       return "custom";
     case QM_PRESET_TITANFALL2:   return "titanfall2";
     case QM_PRESET_APEX_CLASSIC: return "apex_classic";
+    case QM_PRESET_TITANFALL2_CLASSIC: return "titanfall2_classic";
     default:                     return "quake_vq3";
     }
 }
@@ -112,6 +114,10 @@ int qm_preset_from_name(const char* name, qm_preset_id_t* out_preset) {
     }
     if (qm_strieq(name, "titanfall2") || qm_strieq(name, "titanfall") || qm_strieq(name, "tf2") || qm_strieq(name, "pilot")) {
         *out_preset = QM_PRESET_TITANFALL2;
+        return 1;
+    }
+    if (qm_strieq(name, "titanfall2_classic") || qm_strieq(name, "titanfall2-classic")) {
+        *out_preset = QM_PRESET_TITANFALL2_CLASSIC;
         return 1;
     }
     if (qm_strieq(name, "custom")) {
@@ -371,6 +377,7 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* p) {
         break;
 
     case QM_PRESET_TITANFALL2:
+    case QM_PRESET_TITANFALL2_CLASSIC:
         /* Multiplayer pilot. Sources for every number: TITANFALL_INTEGRATION.md.
          * [G] read from the game's data, [T] tuned here. */
         p->max_speed = QM_HU(173.5f);               /* G */
@@ -451,6 +458,30 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* p) {
         p->wall_run_tilt_deg = 15.0f;               /* G */
         p->wall_run_tilt_rate = 6.0f;               /* G */
         p->wall_run_tilt_lead_sec = 0.25f;          /* G */
+        if (preset == QM_PRESET_TITANFALL2_CLASSIC) {
+            break; /* our first port, kept to compare: the same numbers under formulas of our own */
+        }
+
+        /* The game's formulas, order of steps and conditions */
+        p->ground_free_decel = QM_HU(1500.0f);      /* G: 0.6 * acceleration; friction and stop speed go unused */
+        p->coyote_keep_fall = 1;                    /* G */
+        p->jump_buffer_sec = 0.0f;                  /* G: only the tick of the press counts */
+        p->jump_wall_push = QM_HU(30.0f);           /* G */
+        p->land_hop_sec = 0.10f;                    /* G */
+        p->land_hop_height_frac = 0.75f;            /* G */
+        p->land_hop_speed_loss = QM_HU(12.0f);      /* G */
+        p->land_hop_speed_floor = QM_HU(450.0f);    /* G */
+        p->gravity_half_steps = 1;                  /* G */
+        p->tap_strafe_after_accel = 1;              /* G */
+        p->slide_game_rules = 1;                    /* G */
+        p->slide_walk_min_speed = 0.0f;             /* G: walking is too slow to slide */
+        p->slide_max_speed = 0.0f;                  /* G: slopes have no ceiling */
+        p->wall_run_game_rules = 1;                 /* G */
+        p->wall_run_max_lean = 0.70f;               /* G */
+        p->wall_run_min_speed = 0.0f;               /* G */
+        p->wall_run_min_air_sec = 0.0f;             /* G */
+        p->wall_jump_repel_sec = 0.0f;              /* G: the soft push away exists but nothing uses it */
+        p->wall_coyote_sec = 0.20f;                 /* G */
         break;
 
     case QM_PRESET_CUSTOM:
@@ -574,6 +605,61 @@ static void qm_step_ground_move(const qm_params_t* p, float vel[3], const float 
     }
     vel[0] += wishdir[0] * kept;
     vel[1] += wishdir[1] * kept;
+}
+
+/* Titanfall 2 ground movement: speed the input does not ask for goes at a constant rate, the rest is kept */
+static void qm_free_decel_move(const qm_params_t* p, float vel[3], const float wishdir[2], int has_wish, float cap,
+                               float decel, float dt) {
+    const float speed_sq = vel[0] * vel[0] + vel[1] * vel[1];
+    const float along = has_wish ? vel[0] * wishdir[0] + vel[1] * wishdir[1] : 0.0f;
+    const float kept = along > 0.0f ? along * fminf(along * cap / speed_sq, 1.0f) : 0.0f;
+    const float rx = vel[0] - (has_wish ? wishdir[0] * kept : 0.0f), ry = vel[1] - (has_wish ? wishdir[1] * kept : 0.0f);
+    const float rest = hypotf(rx, ry);
+    const float s = rest > QM_MIN_EPS ? fmaxf(0.0f, rest - decel * dt) / rest : 0.0f;
+    vel[0] = rx * s + (has_wish ? wishdir[0] * kept : 0.0f);
+    vel[1] = ry * s + (has_wish ? wishdir[1] * kept : 0.0f);
+    if (has_wish) {
+        const float limit = fmaxf(hypotf(vel[0], vel[1]), cap);
+        const float room = cap - (vel[0] * wishdir[0] + vel[1] * wishdir[1]);
+        if (room > 0.0f) {
+            const float add = fminf(p->ground_accel_abs * dt, room);
+            vel[0] += wishdir[0] * add;
+            vel[1] += wishdir[1] * add;
+        }
+        const float now = hypotf(vel[0], vel[1]);
+        if (now > limit) {
+            vel[0] *= limit / now;
+            vel[1] *= limit / now;
+        }
+    }
+}
+
+/* Titanfall 2 slide steering: input along the slide does nothing, only the sideways or backward rest pushes */
+static void qm_slide_steer(const qm_params_t* p, const float wishdir[2], float wish_scale, float dt, float vel[3]) {
+    const float speed = hypotf(vel[0], vel[1]);
+    float x = wishdir[0] * wish_scale, y = wishdir[1] * wish_scale;
+    if (speed > QM_MIN_EPS) {
+        const float ahead = fmaxf((x * vel[0] + y * vel[1]) / speed, 0.0f);
+        x -= ahead * vel[0] / speed;
+        y -= ahead * vel[1] / speed;
+    }
+    const float size = hypotf(x, y);
+    if (size < 0.01f) {
+        return;
+    }
+    const float dir[2] = { x / size, y / size };
+    const float room = p->crouch_speed * size - (vel[0] * dir[0] + vel[1] * dir[1]);
+    if (room <= 0.0f) {
+        return;
+    }
+    const float add = fminf(p->slide_steer_accel * p->max_speed * dt, room);
+    vel[0] += dir[0] * add;
+    vel[1] += dir[1] * add;
+    const float limit = fmaxf(speed, p->crouch_speed), now = hypotf(vel[0], vel[1]);
+    if (now > limit) {
+        vel[0] *= limit / now;
+        vel[1] *= limit / now;
+    }
 }
 
 /* Classic Quake/Source PM_Accelerate / PM_AirAccelerate */
@@ -718,6 +804,42 @@ static int qm_try_wall_bounce(
     return 0;
 }
 
+static void qm_apply_lurch(const qm_params_t* p, const float wishdir[2], qm_state_t* st) {
+    /* One angular impulse per press. Rotate in XY without scaling vertical speed. */
+    if (st->tap_strafe_timer > 1e-6f && !st->wall_bounced &&
+        !st->wall_jumped && !st->air_jumped) {
+        float fade = p->tap_strafe_window_sec - p->tap_strafe_full_sec;
+        float weight = fade > 0 ? fminf(1, st->tap_strafe_timer / fade) : 1;
+        float gain = qm_clampf(p->tap_strafe_strength * weight, 0, 1);
+        float x = st->vel[0], y = st->vel[1];
+        float dot = x * wishdir[0] + y * wishdir[1];
+        float cross = x * wishdir[1] - y * wishdir[0];
+        float speed = hypotf(x, y);
+        if (p->tap_strafe_max_delta > 0.0f && speed > 0.5f && gain > 0) {
+            /* Blend heading toward the key at constant speed, with a limited velocity change */
+            float bx = x / speed + (wishdir[0] - x / speed) * gain;
+            float by = y / speed + (wishdir[1] - y / speed) * gain;
+            float blen = hypotf(bx, by);
+            if (blen > 1e-3f) {
+                float dx = bx / blen * speed - x, dy = by / blen * speed - y;
+                float dlen = hypotf(dx, dy);
+                float lim = dlen > p->tap_strafe_max_delta ? p->tap_strafe_max_delta / dlen : 1.0f;
+                st->vel[0] += dx * lim;
+                st->vel[1] += dy * lim;
+                st->tap_strafed = dlen > 1e-3f;
+            }
+        } else if (speed > 0.5f && gain > 0 && dot < 0.999999f * speed) {
+            float turn = atan2f(cross == 0 ? 0.0f : cross, dot) * gain;
+            float loss = 1 - qm_clampf(p->tap_strafe_retention, 0, 1);
+            float keep = fmaxf(0, 1 - weight * loss * (1 - dot / speed));
+            float cs = cosf(turn), sn = sinf(turn);
+            st->vel[0] = keep * (x * cs - y * sn);
+            st->vel[1] = keep * (x * sn + y * cs);
+            st->tap_strafed = 1;
+        }
+    }
+}
+
 void qm_step(
     const qm_params_t* params,
     const qm_input_t*  input,
@@ -774,11 +896,18 @@ void qm_step(
     }
 
     /* Camera horizontal basis & wish direction */
-    float fwd[2], right[2];
-    qm_yaw_basis(isfinite(input->cam_yaw_rad) ? input->cam_yaw_rad : 0.0f, fwd, right);
+    float fwd[2], right[2], view_fwd[2], view_right[2];
+    const float cam_yaw = isfinite(input->cam_yaw_rad) ? input->cam_yaw_rad : 0.0f;
+    float steer_pitch = isfinite(input->cam_pitch_rad) ? qm_clampf(input->cam_pitch_rad, -1.57f, 1.57f) : 0.0f;
+    qm_yaw_basis(cam_yaw, view_fwd, view_right);
 
     float wf = qm_clampf(isfinite(input->wish_forward) ? input->wish_forward : 0.0f, -1.0f, 1.0f);
     float wr = qm_clampf(isfinite(input->wish_right) ? input->wish_right : 0.0f, -1.0f, 1.0f);
+    const unsigned mask = (wf > 0.5f ? 1u : wf < -0.5f ? 2u : 0u) |
+                          (wr > 0.5f ? 4u : wr < -0.5f ? 8u : 0u);
+    /* Everything below moves in the frame of move_yaw; only the camera lean uses the real view */
+    st.move_yaw = qm_pilot_free_look(params, input->on_ground, cam_yaw, &wf, &wr, &steer_pitch, &st);
+    qm_yaw_basis(st.move_yaw, fwd, right);
     float wx = fwd[0] * wf + right[0] * wr;
     float wy = fwd[1] * wf + right[1] * wr;
     float wlen = hypotf(wx, wy);
@@ -796,7 +925,8 @@ void qm_step(
         wishspeed = params->sprint_speed * wish_scale;
     }
     qm_pilot_wish_t pilot_wish = {
-        { wishdir[0], wishdir[1] }, wish_scale, { fwd[0], fwd[1] }, { right[0], right[1] }, has_wish
+        { wishdir[0], wishdir[1] }, wish_scale, { fwd[0], fwd[1] }, { right[0], right[1] }, has_wish,
+        wf, wr, steer_pitch, { view_fwd[0], view_fwd[1] }, { view_right[0], view_right[1] }
     };
 
     /* Tick persistent cooldowns & stamina recharge */
@@ -806,8 +936,6 @@ void qm_step(
     if (st.wall_bounce_timer > 0.0f) {
         st.wall_bounce_timer = fmaxf(0.0f, st.wall_bounce_timer - dt);
     }
-    unsigned mask = (wf > 0.5f ? 1u : wf < -0.5f ? 2u : 0u) |
-                    (wr > 0.5f ? 4u : wr < -0.5f ? 8u : 0u);
     int fresh = input->move_press > 0 ||
                 (input->move_press == 0 && (mask & ~st.move_mask) != 0);
     st.move_mask = mask;
@@ -841,6 +969,14 @@ void qm_step(
         st.coyote_timer = fmaxf(0.0f, st.coyote_timer - dt);
     }
 
+    /* Split gravity: the rest of the last tick and the first half of this one come before the jump check */
+    const float half_gravity = params->gravity_half_steps ? 0.5f * params->gravity * dt : 0.0f;
+    const int fell_first = half_gravity > 0.0f && !on_ground && !st.wall_running;
+    if (fell_first) {
+        st.vel[2] -= st.gravity_owed + half_gravity;
+    }
+    st.gravity_owed = 0.0f;
+
     /* Pilot kit bookkeeping: touching the ground hands back the double jump and forgets walls */
     st.wall_repel_timer = fmaxf(0.0f, st.wall_repel_timer - dt);
     st.duck_sec = input->crouch_held ? fminf(st.duck_sec + dt, 10.0f) : 0.0f;
@@ -859,12 +995,12 @@ void qm_step(
         }
         st.fall_speed = 0.0f;
         if (st.wall_running) {
-            qm_pilot_leave_wall(&st);
+            qm_pilot_leave_wall(params, &st);
         }
         st.air_sec = 0.0f;
         st.air_jumps_used = 0;
         st.has_last_wall = 0;
-        st.wall_weak = 0;
+        st.wall_weak = params->wall_run_game_rules; /* walking off an edge into a wall gives no lift, a jump does */
         st.wall_run_count = 0;
         st.wall_repel_timer = 0.0f;
         st.wall_coyote_timer = 0.0f;
@@ -875,7 +1011,7 @@ void qm_step(
         }
         st.air_sec = fminf(st.air_sec + dt, 60.0f);
         if (st.wall_running && !params->wall_run_enabled) {
-            qm_pilot_leave_wall(&st);
+            qm_pilot_leave_wall(params, &st);
         }
         if (qm_pilot_try_attach(params, input, &pilot_wish, &st)) {
             st.coyote_timer = 0.0f;
@@ -924,6 +1060,7 @@ void qm_step(
         st.jump_buffer_timer = 0.0f;
         on_ground = 0; /* Leaves ground immediately -> skips ground friction for clean bhop */
 
+        const int late = !input->on_ground;
         float launch_vz = params->jump_speed;
         if (input->crouch_held && params->crouch_jump_boost > 0.0f) {
             launch_vz += params->crouch_jump_boost;
@@ -976,7 +1113,30 @@ void qm_step(
                 st.vel[1] *= s;
             }
         }
+        if (params->land_hop_sec > 0.0f && st.has_landed && !late && st.since_land_sec < params->land_hop_sec) {
+            const float hspd = hypotf(st.vel[0], st.vel[1]);
+            launch_vz *= sqrtf(params->land_hop_height_frac);
+            if (hspd > params->land_hop_speed_floor) {
+                const float s = fmaxf(params->land_hop_speed_floor, hspd - params->land_hop_speed_loss) / hspd;
+                st.vel[0] *= s;
+                st.vel[1] *= s;
+            }
+        }
+        if (late && params->coyote_keep_fall) {
+            launch_vz += fminf(st.vel[2], 0.0f);
+        }
+        if (params->jump_wall_push > 0.0f && has_wish) {
+            float wall_n[2];
+            if (qm_pilot_probe(input, st.pos, 0.0f, wishdir[0], wishdir[1], 0.05f, wall_n, NULL)) {
+                st.vel[0] += wall_n[0] * params->jump_wall_push;
+                st.vel[1] += wall_n[1] * params->jump_wall_push;
+            }
+        }
         st.left_by_jump = 1;
+        st.slide_carried = 0;
+        if (params->wall_run_game_rules) {
+            st.wall_weak = 0;
+        }
 
         /* Timed dash-jump momentum burst (Deadlock) */
         if (params->dash_enabled && st.dash_active_window && !st.dash_jumped_this_dash &&
@@ -1039,12 +1199,19 @@ void qm_step(
         if (landed || !input->crouch_held) {
             st.slide_spent = 0;
         }
+        const int resumed = params->slide_game_rules && st.slide_carried && !landed;
+        st.slide_carried = 0;
+        /* The game starts a slide on the crouch press, with the stick roughly forward, or on landing crouched */
+        const int may_start = !params->slide_game_rules || landed || resumed ||
+                              (st.duck_sec <= dt * 1.5f && has_wish && wf >= 0.6f * hypotf(wf, wr));
         const int boost_ready = params->slide_no_cooldown ? !st.slide_spent : st.slide_cooldown <= 0.0f;
         const int full_slide = hspd >= params->slide_min_speed || land_slide;
         const int walk_slide = params->slide_walk_min_speed > 0.0f && hspd >= params->slide_walk_min_speed;
         const int brake_slide = st.sliding && params->slide_release_speed > 0.0f && hspd > params->slide_release_speed;
         if (params->slide_enabled && (input->crouch_held || brake_slide) && st.dash_timer <= 0.0f) {
-            if (!st.sliding && (full_slide || walk_slide)) {
+            if (resumed && !st.sliding) {
+                st.sliding = 1; /* the same slide goes on after a bump or a small drop */
+            } else if (!st.sliding && may_start && (full_slide || walk_slide)) {
                 st.sliding = 1;
                 st.slide_started = 1;
                 st.slide_sec = 0.0f;
@@ -1088,7 +1255,7 @@ void qm_step(
                 float spd = hypotf(st.vel[0], st.vel[1]);
                 float pull = has_wish && spd > QM_MIN_EPS
                     ? (st.vel[0] * wishdir[0] + st.vel[1] * wishdir[1]) / spd : 0.0f;
-                int braking = !input->crouch_held || pull < -0.5f;
+                int braking = !input->crouch_held || pull < (params->slide_game_rules ? -0.01f : -0.5f);
                 float keep = params->slide_keep_per_sec > 0.0f ? fminf(params->slide_keep_per_sec, 1.0f) : 1.0f;
                 float slowed = qm_pilot_drag_step(spd, -(braking ? params->slide_brake_decel : params->slide_decel),
                                                   -logf(keep), dt);
@@ -1099,14 +1266,20 @@ void qm_step(
                 qm_apply_friction(st.vel, params->slide_friction, params->stop_speed * 0.5f, dt);
             }
 
-            if (has_wish && params->slide_steer_accel > 0.0f) {
+            if (has_wish && params->slide_steer_accel > 0.0f && params->slide_game_rules) {
+                qm_slide_steer(params, wishdir, wish_scale, dt, st.vel);
+            } else if (has_wish && params->slide_steer_accel > 0.0f) {
                 qm_accelerate(st.vel, wishdir, params->max_speed * 0.5f, params->max_speed, params->slide_steer_accel, dt);
             }
 
             /* Downhill slope tangent acceleration from surface normal (caps at slide_max_speed
              * without hard-clamping pre-existing over-cap momentum; slide_friction decays excess) */
             float sin_slope = hypotf(slope_n[0], slope_n[1]);
-            if (slope_n[2] > 0.25f && slope_n[2] < 0.995f && sin_slope > 0.02f && params->slide_slope_accel > 0.0f) {
+            if (params->slide_game_rules && slope_n[2] > 0.25f &&
+                (params->slide_max_speed <= 0.0f || hypotf(st.vel[0], st.vel[1]) < params->slide_max_speed)) {
+                st.vel[0] += slope_n[0] * slope_n[2] * params->slide_slope_accel * dt;
+                st.vel[1] += slope_n[1] * slope_n[2] * params->slide_slope_accel * dt;
+            } else if (slope_n[2] > 0.25f && slope_n[2] < 0.995f && sin_slope > 0.02f && params->slide_slope_accel > 0.0f) {
                 float pre_slope_spd = hypotf(st.vel[0], st.vel[1]);
                 if (params->slide_max_speed <= 0.0f || pre_slope_spd < params->slide_max_speed) {
                     float down_x = slope_n[0] / sin_slope;
@@ -1128,70 +1301,51 @@ void qm_step(
                 st.sliding = 0;
             }
         } else {
-            float eff_friction = (st.dash_timer > 0.0f) ? (params->friction * 0.2f) : params->friction;
-            if (params->ground_decel <= 0.0f) {
-                qm_apply_friction(st.vel, eff_friction, params->stop_speed, dt);
+            if (params->ground_free_decel > 0.0f) {
+                const float cap = input->crouch_held && params->crouch_speed > 0.0f ? params->crouch_speed * wish_scale : wishspeed;
+                qm_free_decel_move(params, st.vel, wishdir, has_wish, cap,
+                                   params->ground_free_decel * (st.dash_timer > 0.0f ? 0.2f : 1.0f), dt);
             } else {
-                float cap = input->crouch_held && params->crouch_speed > 0.0f ? params->crouch_speed * wish_scale : wishspeed;
-                qm_step_ground_move(params, st.vel, wishdir, has_wish, cap,
-                                    params->ground_decel * (st.dash_timer > 0.0f ? 0.2f : 1.0f), dt);
-            }
-            if (has_wish && params->ground_decel <= 0.0f) {
-                float ground_cap = wishspeed;
-                if (input->crouch_held && !params->slide_enabled) {
-                    ground_cap *= 0.6f;
-                } else if (input->crouch_held && params->crouch_speed > 0.0f) {
-                    ground_cap = params->crouch_speed * wish_scale;
-                } else if (input->crouch_held && params->slide_enabled) {
-                    ground_cap *= 0.55f;
-                }
-                if (params->ground_accel_abs > 0.0f) {
-                    qm_accelerate(st.vel, wishdir, ground_cap, 1.0f, params->ground_accel_abs, dt);
+                float eff_friction = (st.dash_timer > 0.0f) ? (params->friction * 0.2f) : params->friction;
+                if (params->ground_decel <= 0.0f) {
+                    qm_apply_friction(st.vel, eff_friction, params->stop_speed, dt);
                 } else {
-                    qm_accelerate(st.vel, wishdir, ground_cap, ground_cap, params->ground_accel, dt);
+                    float cap = input->crouch_held && params->crouch_speed > 0.0f ? params->crouch_speed * wish_scale : wishspeed;
+                    qm_step_ground_move(params, st.vel, wishdir, has_wish, cap,
+                                        params->ground_decel * (st.dash_timer > 0.0f ? 0.2f : 1.0f), dt);
                 }
+                if (has_wish && params->ground_decel <= 0.0f) {
+                    float ground_cap = wishspeed;
+                    if (input->crouch_held && !params->slide_enabled) {
+                        ground_cap *= 0.6f;
+                    } else if (input->crouch_held && params->crouch_speed > 0.0f) {
+                        ground_cap = params->crouch_speed * wish_scale;
+                    } else if (input->crouch_held && params->slide_enabled) {
+                        ground_cap *= 0.55f;
+                    }
+                    if (params->ground_accel_abs > 0.0f) {
+                        qm_accelerate(st.vel, wishdir, ground_cap, 1.0f, params->ground_accel_abs, dt);
+                    } else {
+                        qm_accelerate(st.vel, wishdir, ground_cap, ground_cap, params->ground_accel, dt);
+                    }
+            }
             }
         }
     } else if (st.wall_running) {
         st.sliding = 0;
+        st.slide_carried = 0;
+        const float old_n[2] = { st.wall_normal[0], st.wall_normal[1] };
         qm_pilot_wall_move(params, input, &pilot_wish, dt, &st);
+        qm_pilot_free_look_follow(&st, old_n);
     } else {
         /* Airborne physics */
+        st.slide_carried = (st.sliding || st.slide_carried) && !did_jump && input->crouch_held;
         st.sliding = 0;
 
         if (has_wish) {
-            /* One angular impulse per press. Rotate in XY without scaling vertical speed. */
-            if (fresh && st.tap_strafe_timer > 1e-6f && !did_jump && !st.wall_bounced &&
-                !st.wall_jumped && !st.air_jumped) {
-                float fade = params->tap_strafe_window_sec - params->tap_strafe_full_sec;
-                float weight = fade > 0 ? fminf(1, st.tap_strafe_timer / fade) : 1;
-                float gain = qm_clampf(params->tap_strafe_strength * weight, 0, 1);
-                float x = st.vel[0], y = st.vel[1];
-                float dot = x * wishdir[0] + y * wishdir[1];
-                float cross = x * wishdir[1] - y * wishdir[0];
-                float speed = hypotf(x, y);
-                if (params->tap_strafe_max_delta > 0.0f && speed > 0.5f && gain > 0) {
-                    /* Blend heading toward the key at constant speed, with a limited velocity change */
-                    float bx = x / speed + (wishdir[0] - x / speed) * gain;
-                    float by = y / speed + (wishdir[1] - y / speed) * gain;
-                    float blen = hypotf(bx, by);
-                    if (blen > 1e-3f) {
-                        float dx = bx / blen * speed - x, dy = by / blen * speed - y;
-                        float dlen = hypotf(dx, dy);
-                        float lim = dlen > params->tap_strafe_max_delta ? params->tap_strafe_max_delta / dlen : 1.0f;
-                        st.vel[0] += dx * lim;
-                        st.vel[1] += dy * lim;
-                        st.tap_strafed = dlen > 1e-3f;
-                    }
-                } else if (speed > 0.5f && gain > 0 && dot < 0.999999f * speed) {
-                    float turn = atan2f(cross == 0 ? 0.0f : cross, dot) * gain;
-                    float loss = 1 - qm_clampf(params->tap_strafe_retention, 0, 1);
-                    float keep = fmaxf(0, 1 - weight * loss * (1 - dot / speed));
-                    float cs = cosf(turn), sn = sinf(turn);
-                    st.vel[0] = keep * (x * cs - y * sn);
-                    st.vel[1] = keep * (x * sn + y * cs);
-                    st.tap_strafed = 1;
-                }
+            const int lurch_now = fresh && !did_jump;
+            if (lurch_now && !params->tap_strafe_after_accel) {
+                qm_apply_lurch(params, wishdir, &st);
             }
             /* CPMA pure A/D strafe accel vs standard VQ3/Source PM_AirAccelerate.
              * Allow minor-axis bleed up to 22% of the major axis so controller
@@ -1238,11 +1392,26 @@ void qm_step(
             if (params->air_control > 0.0f && (pure_fwd || pure_strafe)) {
                 qm_cpm_air_control(st.vel, wishdir, params->air_control, dt);
             }
+            if (lurch_now && params->tap_strafe_after_accel) {
+                qm_apply_lurch(params, wishdir, &st);
+            }
         }
 
         /* Gravity (reduced during active air-dash for crisp horizontal dash arc) */
         float eff_gravity = (st.dash_timer > 0.0f) ? (params->gravity * 0.25f) : params->gravity;
-        st.vel[2] -= eff_gravity * dt;
+        if (half_gravity > 0.0f) {
+            /* A jump sets the speed after the first half and takes another; the last half waits for the next tick */
+            const float share = eff_gravity / params->gravity;
+            if (did_jump || st.air_jumped || st.wall_jumped || !fell_first) {
+                /* Off a wall the first half still has the run's reduced gravity */
+                const float grip = st.wall_jumped && !fell_first && params->wall_run_gravity_ramp > 0.0f
+                    ? fminf(st.wall_run_sec / params->wall_run_gravity_ramp, 1.0f) : 1.0f;
+                st.vel[2] -= half_gravity * share * grip;
+            }
+            st.gravity_owed = half_gravity * share;
+        } else {
+            st.vel[2] -= eff_gravity * dt;
+        }
         if (st.vel[2] < -QM_MAX_FALL_SPEED) {
             st.vel[2] = -QM_MAX_FALL_SPEED;
         }
@@ -1262,6 +1431,9 @@ void qm_step(
         st.vel[1] *= s;
         final_hspd = QM_MAX_HORIZ_SPEED;
     }
+
+    st.last_vel[0] = st.vel[0];
+    st.last_vel[1] = st.vel[1];
 
     /* Integrate position for standalone/predictive use */
     st.pos[0] += st.vel[0] * dt;
