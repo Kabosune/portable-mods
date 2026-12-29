@@ -4122,7 +4122,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // TAB 2: quake-movement
         // ===================================================================
         if (app.active_ui_tab == 1) {
-            // The original port's values are an option of Apex Legends (Apex & Grapple tab), not a preset of their own
+            if (app.apex_preset_active() || app.pilot_preset_active()) draw_port_attempt_notice(app, app.apex_preset_active());
+            // The original port attempts are an option of their game, not presets of their own
             static constexpr qm_preset_id_t kPresetOrder[] = {
                 QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS, QM_PRESET_QUAKE_VQ3, QM_PRESET_QUAKE_CPMA,
                 QM_PRESET_HALF_LIFE,  QM_PRESET_DEADLOCK,     QM_PRESET_CUSTOM,
@@ -4883,6 +4884,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // TAB 8: Apex & Grapple (Traversal, Pathfinder Grapple, Practice & Bindings)
         // ===================================================================
         if (app.active_ui_tab == 7) {
+            draw_port_attempt_notice(app, true);
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.50f, 0.64f, 0.94f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.60f, 0.76f, 1.00f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.11f, 0.42f, 0.54f, 1.00f));
@@ -5058,14 +5060,6 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 ImGui::Checkbox("Auto-Mantle on Forward", &tc.auto_mantle_on_forward);
                 if (app.ui_scroll_to == "traversal") ImGui::SetScrollHereY(0.0f);
-                int values = app.apex_original_values ? 1 : 0;
-                if (ImGui::Combo("Movement Values", &values, "Like the game (default)\0Original port (estimated)\0")) {
-                    app.apex_original_values = (values == 1);
-                    if (app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
-                }
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Original port: our first Apex numbers, estimated and tuned by feel. Not an older version of Apex.");
-                }
                 if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
                     int bounce = app.apex_easy_bounce ? 1 : 0;
                     if (ImGui::Combo("Wall Bounce", &bounce, "Like the game (default)\0Easy\0")) app.apex_easy_bounce = bounce == 1;
@@ -5091,6 +5085,20 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     tc.enabled = en;
                     app.apex_game_climb = true;
                     tc.game_climb = (app.qm_preset == QM_PRESET_APEX_LEGENDS);
+                }
+                if (ImGui::TreeNodeEx("Advanced###apex_advanced", ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+                    int values = app.apex_original_values ? 1 : 0;
+                    if (ImGui::Combo("Movement Values", &values, "Like the game (default)\0Original port attempt\0")) {
+                        app.apex_original_values = (values == 1);
+                        if (app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::BeginTooltip();
+                        ImGui::PushTextWrapPos(24.0f * ImGui::GetFontSize());
+                        ImGui::TextUnformatted(kPortAttemptHelp);
+                        ImGui::PopTextWrapPos();
+                        ImGui::EndTooltip();
+                    }
                 }
             }
 

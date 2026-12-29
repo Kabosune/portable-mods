@@ -12,8 +12,8 @@ All physics run inside zero-dependency pure-C11 cores compiled directly into bot
 
 | Layer | File(s) | Responsibility |
 | --- | --- | --- |
-| **Air / Ground Movement Core (C11)** | `mods/quake-movement/core/qm_physics.c`, `qm_physics.h` | Fixed-step movement solver (`QM_PRESET_APEX_LEGENDS`), directional air-lurch/tap-strafe (`tap_strafe_window_sec = 0.40s`, `tap_strafe_full_sec = 0.20s`, `strength = 0.55`, `retention = 0.97`), crouch-slide with over-cap momentum preservation, bhop, coyote/jump buffer, wall-bounce. Numbers here are the original port's; section 2 has the default ones. |
-| **Climb / Mantle / Superglide Core (C11)** | `mods/quake-movement/core/qm_traversal.h` | Header-only 2-segment climb/mantle state machine (`qt_begin`, `qt_step`) supporting strict 1-tick Jump->Crouch Superglide (`13.0 m/s` H, `4.0 m/s` Z), Ledge Boost (`10.0 m/s`), and Mantle Cancel (original port; section 2 has the default rules). |
+| **Air / Ground Movement Core (C11)** | `mods/quake-movement/core/qm_physics.c`, `qm_physics.h` | Fixed-step movement solver (`QM_PRESET_APEX_LEGENDS`), directional air-lurch/tap-strafe (`tap_strafe_window_sec = 0.40s`, `tap_strafe_full_sec = 0.20s`, `strength = 0.55`, `retention = 0.97`), crouch-slide with over-cap momentum preservation, bhop, coyote/jump buffer, wall-bounce. Numbers here are the original port attempt's; section 2 has the default ones. |
+| **Climb / Mantle / Superglide Core (C11)** | `mods/quake-movement/core/qm_traversal.h` | Header-only 2-segment climb/mantle state machine (`qt_begin`, `qt_step`) supporting strict 1-tick Jump->Crouch Superglide (`13.0 m/s` H, `4.0 m/s` Z), Ledge Boost (`10.0 m/s`), and Mantle Cancel (original port attempt; section 2 has the default rules). |
 | **Pathfinder Grapple Core (C11)** | `mods/grapple/core/grapple_physics.c`, `grapple_physics.h` | Decoupled projectile-flight grapple state machine (`GR_IDLE` -> `GR_SHOOTING` -> `GR_ATTACHED_DELAY` -> `GR_PULLING` / `GR_SWINGING` -> `GR_RETRACTING`), timed Grapple Jump, dual-mode Pull/Swing slingshot, tangent steering, look-angle/crouch/arrival/LOS detach, and R5 distance-scaled cooldown model. |
 | **Traversal Host Adapter (C++)** | `sandbox/src/apex_traversal.h`, `apex_traversal.cpp` | Bridges `qm_traversal.h` with `PhysicsWorld`, adding optional Superglide timing assist (`0 ms` default = strict 1-tick), post-cancel Mantle Jump grace window, and Early/Late timing diagnostics. |
 | **Physics World Extensions (C++)** | `sandbox/src/physics_world.h`, `physics_world.cpp` | Adds `probe_ledge()` (wall/lip/headroom sweep), `step_traversal_move()` (swept climb/mantle translation), `disable_stick_to_floor` (prevents Jolt stair-stick from swallowing upward grapple/superglide launches), and thin-pole 4-ray grapple assist. |
@@ -37,16 +37,16 @@ All physics run inside zero-dependency pure-C11 cores compiled directly into bot
 
 ## 2. Preset values
 
-The preset list has one **Apex Legends** entry. **Apex & Grapple -> Apex Traversal -> Movement Values** picks its numbers:
+The preset list has one **Apex Legends** entry. **Apex & Grapple -> Apex Traversal -> Advanced -> Movement Values** picks its numbers:
 
 - **Like the game (default)** (`--preset apex`, preset 3): values of a stock legend, read from the game's data, used with the
   game's own rules, read from an older build of its program.
-- **Original port (estimated)** (`--preset apex_classic`, preset 7): our first Apex port. Its numbers were estimated, taken
+- **Original port attempt** (`--preset apex_classic`, preset 7): our first Apex port. Its numbers were estimated, taken
   from community sources and tuned by feel. They are not an older version of Apex. The numbers and frame-rate tables in the
   later sections of this document were measured with it unless they say otherwise.
 
 The choice is saved (`apex_original_values`), also while another preset is on. Saved files with preset 7 still open Apex with
-the original port values.
+the original port attempt values.
 
 1 unit (u) = 0.0254 m; the preset writes game numbers as `QM_HU(260.0f)`.
 
@@ -59,7 +59,7 @@ the original port values.
 
 No game files, scripts or code are included in this repo; the behaviour is reimplemented.
 
-| Mechanic | Original port, all C or T | Like the game | Source |
+| Mechanic | Original port attempt, all C or T | Like the game | Source |
 | --- | --- | --- | --- |
 | Walk speed | 295 u/s (7.5 m/s), one speed | 173.5 u/s (4.4 m/s) | G |
 | Sprint speed | same as walk | 260 u/s (6.6 m/s), weapon out | G (300 u/s with weapons holstered) |
@@ -123,13 +123,13 @@ slides on landing. 173 u/s before, 322 after the boost, 223 after half a second.
 
 - The course is unchanged and can be finished with both sets of values. With game data the 4.5 m wall in stage 4 can also be
   climbed, so the grapple there is the fast way instead of the only way.
-- Zone 1: every wall up to 3.6 m can be climbed (the original port stops at 3.0 m). The 5.2 m wall with the cyan edge needs a
+- Zone 1: every wall up to 3.6 m can be climbed (the original port attempt stops at 3.0 m). The 5.2 m wall with the cyan edge needs a
   jump first. The 7.5 m wall with the coral edge is too high: climb it and fall off.
 - The playground's outer walls are 8 m and the duel arena's 7.4 m, so a climb does not lead out of them.
 - A lurch changes the velocity by at most 182 u/s (4.6 m/s), so tap strafes turn less at grapple speeds. Four taps turn a
   20.6 m/s slide jump by 59° and leave 14.9 m/s; at 11 m/s they still turn a full 90°.
 - Superglides are slower and higher: 10.2 m/s forward instead of 13, 7.4 m/s up instead of 4. Lane 1 (10.5 m) needs the jump late
-  in the window. Lane 2 (13.5 m) is out of reach by calculation (about 12 to 13 m); the original port still clears it.
+  in the window. Lane 2 (13.5 m) is out of reach by calculation (about 12 to 13 m); the original port attempt still clears it.
 - The ledge boost is ours, not the game's. It still launches at 10 m/s from the second half of the way forward.
 
 On touch, both use the small HUD card in the free top corner: movement state, grapple and slide boost readiness, and
@@ -154,7 +154,7 @@ mantle as one move, as before, and that also starts from a run.
   after 1 s (G). With no direction held the player slips down at 0.7 of gravity (value G, use inferred).
 - **Jump** during a climb is the wall bounce: 188 u/s out and 204.9 u/s up, less out the straighter you look and push in, down
   to 37.6 u/s (G). Let go of forward just before the jump for the full push.
-- **Wall Bounce** under *Movement Values* set to *Easy* bounces off any wall within 0.90 m without a climb, always with
+- **Wall Bounce** under *Apex Traversal* set to *Easy* bounces off any wall within 0.90 m without a climb, always with
   the full push. *Like the game* is the default. The choice is saved.
 - Closing the last gap to the wall at 2.5 m/s is T. The game also treats wall ends, moving walls and the first half second after
   leaving the ground without a jump in ways that are not reproduced here.
@@ -170,13 +170,13 @@ Like the game only. These are one mechanism (G):
 - One tick is one frame in the game, so it gets harder at high frame rates there. Here it is one physics tick (8.3 ms by default)
   at every frame rate. **Superglide Timing Assist** widens it, as before.
 - Letting go of forward before 40 % of the way (30 % on the highest ledges), or pulling back, drops the player.
-- *Game Climb, Mantle & Superglide* off brings back the sliders with the original port's launches and cancel-then-jump.
+- *Game Climb, Mantle & Superglide* off brings back the sliders with the original port attempt's launches and cancel-then-jump.
 
 ### Tests
 
 - `core/test_qm_apex.c`: ground speeds, slides, slide jumps, landing penalties, lurch, hard landings, wall bounce, air slide start and climb
-  timing at 30/60/120/240 Hz, plus a check that the original port holds exactly its old values.
-- `apex_movement_test` runs the sandbox tests with the original port values, and `apex_movement_test game` with the default,
+  timing at 30/60/120/240 Hz, plus a check that the original port attempt holds exactly its old values.
+- `apex_movement_test` runs the sandbox tests with the original port attempt values, and `apex_movement_test game` with the default,
   including a scripted run of the whole course at 30/60/120/240 FPS and the wall climb rules at 30/60/120/240 Hz.
 
 ### Known differences from the game
@@ -246,7 +246,7 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
 
 ### Implemented Mechanics
 
-Numbers and inputs here are for the original port; section 2 has the default ones.
+Numbers and inputs here are for the original port attempt; section 2 has the default ones.
 
 | Mechanic | How to Execute | Key Physics Behavior |
 | --- | --- | --- |
@@ -280,7 +280,7 @@ Access via **Tab -> Sandbox -> Apex Playground / Apex Course** or **Tab -> Apex 
 
 ## 5. Verified R5 Behavior vs Approximations & Remaining Accuracy Limitations
 
-Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__2025_11_04_12_17_PM`) scripts and `r5apex.exe` (v0.7.0.8) ConVar / symbol inspection (see also `mods/quake-movement/AIR_MOVEMENT.md`). The first three rows describe the original port. The default movement has since moved to the game's own rules, which answer the open points in those rows: see section 2.
+Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__2025_11_04_12_17_PM`) scripts and `r5apex.exe` (v0.7.0.8) ConVar / symbol inspection (see also `mods/quake-movement/AIR_MOVEMENT.md`). The first three rows describe the original port attempt. The default movement has since moved to the game's own rules, which answer the open points in those rows: see section 2.
 
 | Feature / Parameter | Verified R5 Evidence | Community-Informed / Original Approximation | Remaining Accuracy Limitations |
 | --- | --- | --- | --- |
@@ -356,7 +356,7 @@ Verified via headless `SandboxApp` production loop (`apex_movement_test.exe`, `p
 
 - **Pure-C11 Core Test Suites (`scripts/run-tests.ps1`)**: 13/13 suites passed (including `test_qm_physics` 11/11 and `test_grapple_physics` 9/9).
 - **Native Sandbox Smoke Tests (`sandbox_smoke_tests.exe`)**: 324/324 passed (all pre-existing sandbox modes unaffected).
-- **Apex Integration & Framerate Suite (`apex_movement_test.exe`)**: 50/50 passed with the original port, 110/110 with the default (`game`) (all individual mechanics, all 11 technique detection badges, continuous 9-mechanic Zone 5 chain reaching `29.63 m/s`, and 30–240 FPS + Slow-Mo checks).
+- **Apex Integration & Framerate Suite (`apex_movement_test.exe`)**: 50/50 passed with the original port attempt, 110/110 with the default (`game`) (all individual mechanics, all 11 technique detection badges, continuous 9-mechanic Zone 5 chain reaching `29.63 m/s`, and 30–240 FPS + Slow-Mo checks).
 - **CTest (`sandbox/build`)**: 3/3 passed (`pogo_tower`, `sandbox_smoke_tests`, `apex_movement_test`).
 - **Live Browser Play-Test (`sandbox/web/dist`)**: Verified WebGL 2 boot with 0 console/page/WebGL errors, interactive controls (`WASD`, `MWheelUp`/`MWheelDown` with `preventDefault()`, `C` slide, `Q` grapple attach/pull/detach, `R` quick reset, `T` slow-mo, `G` bookmark), HUD/Practice Mode overlays, and Tuning Panel (`Quake Move`, `Apex & Grapple`, `Bindings`).
 

@@ -134,7 +134,7 @@ Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
 facing another way is free, which is what makes chaining work.
 
 **Speed.** Each wall jump adds 80 u/s toward the input. Short contacts keep more of it: jumping between walls 3.6 m apart
-after 0.2 s settles at about 10.8 m/s along the wall, against 8.9 m/s for one run with a level view (the original port: 12.1
+after 0.2 s settles at about 10.8 m/s along the wall, against 8.9 m/s for one run with a level view (the original port attempt: 12.1
 and 9.5 m/s).
 
 **Wall run or mantle.** The mantle is tried first every tick. By the game's rules it wins whenever view and input are within 50° of
@@ -240,7 +240,7 @@ too (see [APEX_INTEGRATION.md](APEX_INTEGRATION.md)). They are separate switches
 
 This is the sandbox's default movement: a fresh start and **Reset All Defaults** both lead here, while a saved preset is
 kept. To come back from another preset, choose **Titanfall 2** under **Tab > Quake Move > Preset**, or press **Pilot Course** / **Pilot Yard** under **Titanfall 2 > Courses**.
-Everything of Titanfall 2 is in the **Titanfall 2** tab. **Movement Values** at its top switches between *Like the game* (default) and *Original port*. It is saved.
+Everything of Titanfall 2 is in the **Titanfall 2** tab. **Movement Values** under **Movement > Advanced** switches between *Like the game* (default) and *Original port attempt*, our first try, made before we studied how the game works. It is saved. While the attempt is chosen, a line at the top of the tab says so, with a button back.
 From the command line: `--teleport pilot`, `--teleport pilot_yard`, `--preset titanfall2`, `--preset titanfall2_classic`.
 
 | Action | Keyboard / mouse | Gamepad | Touch |

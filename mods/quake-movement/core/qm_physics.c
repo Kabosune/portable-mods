@@ -52,8 +52,8 @@ const char* qm_preset_name(qm_preset_id_t preset) {
     case QM_PRESET_DEADLOCK:     return "Deadlock";
     case QM_PRESET_CUSTOM:       return "Custom";
     case QM_PRESET_TITANFALL2:   return "Titanfall 2";
-    case QM_PRESET_APEX_CLASSIC: return "Apex Legends (original port)";
-    case QM_PRESET_TITANFALL2_CLASSIC: return "Titanfall 2 (original port)";
+    case QM_PRESET_APEX_CLASSIC: return "Apex Legends (original port attempt)";
+    case QM_PRESET_TITANFALL2_CLASSIC: return "Titanfall 2 (original port attempt)";
     default:                     return "Unknown";
     }
 }
