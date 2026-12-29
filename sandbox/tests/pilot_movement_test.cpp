@@ -1565,6 +1565,143 @@ void test_slide_boost_setting(SandboxApp& a) {
     a.teleport(TeleportId::HubSpawn);
 }
 
+// Slide In Any Direction, in the real world with the real controls: keyboard and stick, running, landing, downhill, turning, jumping
+void test_slide_any_direction(SandboxApp& a) {
+    SandboxSettings s{}, old{};
+    CHECK(!a.slide_any_direction && deserialize_sandbox_settings_ini("gun_audio_volume=0.5\n", old) && !old.slide_any_direction, "slides in any direction are off by default and in an old save");
+    a.slide_any_direction = true;
+    CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), s) && s.slide_any_direction, "the choice is saved");
+    CHECK(a.titanfall_changes() == 1, "and counted as a change");
+    a.reset_titanfall();
+    CHECK(!a.slide_any_direction && a.titanfall_changes() == 0, "and reset with the tab");
+    a.apply_settings(s);
+    CHECK(a.slide_any_direction, "and loaded");
+    a.reset_all_defaults();
+    CHECK(!a.slide_any_direction, "and off after Reset All Defaults");
+
+    const int normal_hz = a.physics_tick_hz;
+    const float u = kUnit;
+    struct Way { const char* name; float f, r; bool stick; };
+    static constexpr Way ways[] = {{"keys back", -1, 0, false}, {"keys left", 0, -1, false}, {"keys back right", -1, 1, false},
+                                   {"stick back", -0.99f, 0.05f, true}, {"stick right", 0.04f, 0.99f, true}, {"stick back left", -0.7f, -0.7f, true}};
+    for (const qm_preset_id_t preset : {QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS}) {
+        a.enter_pilot_course(true);
+        a.set_qm_preset(preset);
+        const char* name = qm_preset_name(preset);
+        for (const int fps : {30, 60, 120, 240}) {
+            a.physics_tick_hz = fps == 30 ? 60 : fps; // the ticks a player can choose; 30 fps draws every second one
+            const float dt = 1.0f / static_cast<float>(fps);
+            for (const Way& w : ways) {
+                const auto in = [&](bool crouch, bool jump = false) {
+                    InputFrame i = drive(w.f, w.r, jump, crouch);
+                    i.analog_move_active = w.stick;
+                    i.crouch_pressed = crouch && !a.player_char.crouching && !a.qm_state.sliding;
+                    return i;
+                };
+                const float len = std::hypot(w.f, w.r);
+                const auto start = [&](bool on) {
+                    a.slide_any_direction = on;
+                    a.slide_boost_classic = false;
+                    a.teleport(TeleportId::HubSpawn); // room on every side
+                    place(a, a.player_char.feet_pos, 0.0f);
+                    run(a, in(false), 0.6f, dt);
+                };
+                const auto along = [&] { return (a.qm_state.vel[0] * w.r + a.qm_state.vel[1] * w.f) / len; };
+                start(false);
+                run(a, in(true), 0.1f, dt);
+                const bool off = a.qm_state.sliding != 0;
+                start(true);
+                const float ran = hspeed(a);
+                float top = 0.0f;
+                for (int i = 0; i < std::max(1, fps / 30); ++i) { a.step_frame(in(true), dt); top = std::max(top, hspeed(a)); }
+                const bool slid = a.qm_state.sliding != 0;
+                float ended[2];
+                bool kept = true;
+                for (int turn = 0; turn < 2; ++turn) {
+                    start(true);
+                    const int n = static_cast<int>(0.5f / dt + 0.5f);
+                    for (int i = 0; i < n; ++i) {
+                        if (turn) a.cam_yaw_rad = kPi * static_cast<float>(i) / static_cast<float>(n);
+                        a.step_frame(in(true), dt);
+                    }
+                    ended[turn] = along();
+                    kept = kept && a.qm_state.sliding && along() > 0.995f * hspeed(a);
+                }
+                const float before = hspeed(a);
+                a.step_frame(in(true, true), dt);
+                const float jumped = along();
+                const bool hop = a.qm_state.vel[2] > 4.0f;
+                CHECK_F(!off && slid && std::fabs(ran - 173.5f * u) < 5.0f * u && top > ran + 135.0f * u, "%s, %s, %d fps: runs %.0f u/s, slides at %.0f; without the option no slide", name, w.name, fps, ran / u, top / u);
+                CHECK_F(kept && std::fabs(ended[1] - ended[0]) < 4.0f * u && hop && jumped > before - 6.0f * u, "after 0.5 s %.0f u/s, %.0f with the view turned round, slide jump %.0f", ended[0] / u, ended[1] / u, jumped / u);
+            }
+            // Backwards: landing, downhill, a second slide with either cooldown, a wall run out of a slide jump
+            a.slide_any_direction = true;
+            place(a, {a.gym.pilot_course.yard_x, 128.0f, 2.0f}, 0.0f, {0.0f, -6.0f, 0.0f});
+            bool landed = false;
+            float land = 0.0f;
+            for (int i = 0; i < fps && !landed; ++i) {
+                a.step_frame(drive(-1.0f, 0.0f, false, true), dt);
+                landed = a.qm_state.sliding != 0;
+                land = -a.qm_state.vel[1];
+            }
+            CHECK_F(landed && land > 6.0f, "%s, %d fps: lands backwards in a slide at %.0f u/s", name, fps, land / u);
+            float peak[2] = {};
+            for (int back = 0; back < 2; ++back) {
+                const Vec3 top = a.gym.pilot_course.slide_hill_top;
+                place(a, {top.x, 246.0f, top.z + 0.05f}, back ? 0.0f : kPi);
+                run(a, drive(0.0f), 0.1f, dt);
+                a.qm_state.vel[1] = -200.0f * u;
+                for (int i = 0; i < 5 * fps / 4; ++i) {
+                    a.step_frame(drive(back ? -1.0f : 1.0f, 0.0f, false, true), dt);
+                    peak[back] = std::max(peak[back], -a.qm_state.vel[1]);
+                }
+            }
+            CHECK_F(peak[1] > 330.0f * u && std::fabs(peak[1] - peak[0]) < 15.0f * u, "%s, %d fps: downhill %.0f u/s backwards, %.0f forwards", name, fps, peak[1] / u, peak[0] / u);
+            for (const bool classic : {false, true}) {
+                a.slide_boost_classic = classic;
+                place(a, {a.gym.pilot_course.yard_x, 128.0f, 0.02f}, 0.0f);
+                int boosts = 0, starts = 0;
+                for (int n = 0; n < 2; ++n) {
+                    run(a, drive(-1.0f), 0.5f, dt);
+                    a.step_frame(drive(-1.0f, 0.0f, false, true), dt);
+                    starts += a.qm_state.sliding;
+                    boosts += a.qm_state.sliding && a.qm_state.slide_boost_given > 100.0f * u;
+                    run(a, drive(-1.0f, 0.0f, false, true), 0.2f, dt);
+                }
+                CHECK_F(starts == 2 && boosts == (classic ? 1 : 2), "%s, %d fps: %s cooldown, %d backward slides with %d boosts", name, fps, classic ? "the game's" : "no", starts, boosts);
+            }
+            a.slide_boost_classic = false;
+            if (preset != QM_PRESET_TITANFALL2) continue;
+            place(a, {a.gym.pilot_course.yard_x + 0.6f, 128.0f, 0.02f}, 0.0f);
+            run(a, drive(-1.0f), 0.5f, dt);
+            run(a, drive(-1.0f, 0.0f, false, true), 0.25f, dt);
+            a.step_frame(drive(-1.0f, 0.0f, true, true), dt);
+            bool ran_wall = false;
+            for (int i = 0; i < fps && !ran_wall; ++i) {
+                a.step_frame(drive(-0.7f, 0.7f), dt);
+                ran_wall = a.qm_state.wall_running != 0;
+            }
+            CHECK_F(ran_wall && a.qm_state.vel[1] < 0.0f, "%d fps: a backward slide jump goes on into a wall run (%.0f u/s)", fps, -a.qm_state.vel[1] / u);
+        }
+        // Standing and creeping just crouch
+        a.physics_tick_hz = normal_hz;
+        place(a, {a.gym.pilot_course.yard_x, 128.0f, 0.02f}, 0.0f);
+        run(a, drive(0.0f), 0.2f);
+        run(a, drive(0.0f, 0.0f, false, true), 0.2f);
+        const bool still = !a.qm_state.sliding && a.player_char.crouching;
+        place(a, {a.gym.pilot_course.yard_x, 128.0f, 0.02f}, 0.0f);
+        InputFrame slow = drive(-0.5f);
+        slow.analog_move_active = true;
+        run(a, slow, 0.5f);
+        slow.crouch_held = true;
+        run(a, slow, 0.2f);
+        CHECK_F(still && !a.qm_state.sliding && a.player_char.crouching, "%s: standing or creeping back just crouches", name);
+    }
+    a.physics_tick_hz = normal_hz;
+    a.reset_all_defaults();
+    a.teleport(TeleportId::HubSpawn);
+}
+
 // Runs last: the tests above made every move for real, so each one must have asked for its sound.
 void test_movement_sounds(SandboxApp& a) {
     const MovementAudio& s = a.movement.audio;
@@ -1660,6 +1797,9 @@ int main(int argc, char** argv) {
     test_extreme_heights(app);
     test_controller_lurch(app);
     test_slide_boost_setting(app);
+    }
+    if (part("--slides")) {
+    test_slide_any_direction(app);
     }
     if (part("--moves")) test_movement_sounds(app);
     app.shutdown();

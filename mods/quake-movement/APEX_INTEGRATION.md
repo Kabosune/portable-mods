@@ -113,6 +113,12 @@ No game files, scripts or code are included in this repo; the behaviour is reimp
 
 **Slide boost without a cooldown (host option):** the presets keep the 2 s cooldown. `slide_no_cooldown = 1` lets every fresh slide boost instead: a new crouch press or a real landing, never a held crouch or a bump. A boost taken inside the 2 s may not lift the speed past one boost on top of a sprint, or past the boost cap if that is lower. The sandbox switches this on by default (**Slide Boost** in the `Quake Move` tab).
 
+**Slide in any direction (host option, our own addition):** `slide_any_direction = 1` lets a crouch press slide backwards, sideways and
+diagonally, with the normal boost and cooldown, and lets the view turn freely during a slide. Off by default: the game only starts such
+slides on landing. 173 u/s before, 322 after the boost, 223 after half a second. The rules are in
+[TITANFALL_INTEGRATION.md](TITANFALL_INTEGRATION.md); the sandbox has one switch for both games (**Slide In Any Direction** under
+**Slide** in the `Quake Move` tab).
+
 ### What the values change in the playground
 
 - The course is unchanged and can be finished with both sets of values. With game data the 4.5 m wall in stage 4 can also be

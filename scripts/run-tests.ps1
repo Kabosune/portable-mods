@@ -90,6 +90,14 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
     },
     @{
+        Name    = 'test_qm_any_slide'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\test_qm_any_slide.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
+    },
+    @{
         Name    = 'test_qm_apex'
         Sources = @(
             (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),

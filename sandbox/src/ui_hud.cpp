@@ -4179,10 +4179,15 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::TextDisabled("Every preset keeps its own changes. They are saved.");
                 draw_movement_tunes(app, app.qm_preset);
                 ImGui::Spacing();
+                const bool any_way_def = SandboxSettings{}.slide_any_direction;
+                const int  changes = app.tuning.changed_count(page) + (app.qm_preset == QM_PRESET_APEX_LEGENDS && app.slide_any_direction != any_way_def);
                 char reset[64];
-                std::snprintf(reset, sizeof(reset), "Reset This Preset (%d changed)###qm_reset", app.tuning.changed_count(page));
-                ImGui::BeginDisabled(app.tuning.changed_count(page) == 0);
-                if (ImGui::Button(reset)) app.reset_tune(page);
+                std::snprintf(reset, sizeof(reset), "Reset This Preset (%d changed)###qm_reset", changes);
+                ImGui::BeginDisabled(changes == 0);
+                if (ImGui::Button(reset)) {
+                    app.reset_tune(page);
+                    if (app.qm_preset == QM_PRESET_APEX_LEGENDS) app.slide_any_direction = any_way_def;
+                }
                 ImGui::EndDisabled();
                 if (app.qm_params.wall_run_enabled) draw_titanfall_link(app, "Wall Run Camera & Look Around", TitanfallPage::Movement);
             }

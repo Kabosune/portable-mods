@@ -15,6 +15,7 @@ would have copied all of it and hosts would have had to hand velocity back and f
 - `QM_PRESET_TITANFALL2_CLASSIC` (`titanfall2_classic`) is our first port, bit for bit: mostly the same numbers under formulas of
   our own. It is there to compare with, and is not an older version of the game.
 - `core/test_qm_pilot_game.c`: unit tests for the game's rules and for looking around, at 30/60/120/240 Hz.
+- `core/test_qm_any_slide.c`: slides in any direction, for Titanfall 2 and Apex.
 - `core/test_qm_pilot.c`: the same for our first port. Both use the small world in `core/test_pilot_world.h`.
 - `sandbox/tests/pilot_movement_test.cpp`: the real sandbox and collision world, including a scripted run of the course.
 
@@ -150,6 +151,25 @@ side the player looks. It follows the slide's direction and speed, not the stick
 
 **Slides.** A sprint slide gets the boost. Walking is too slow to slide. Landing with crouch held slides at landing speed in any
 direction. Holding forward does not make a slide longer; slopes steeper than about 9° do. Slide jumps keep their speed.
+
+**Slide in any direction (`slide_any_direction`, our own addition, not the game's; 0 = off by default).** At 1:
+
+- A crouch press slides whichever way the player moves, with the normal boost, boost cap and cooldown. 90% of `max_speed` is enough
+  (156 u/s), so running backwards or sideways (173 u/s) starts one. That goes for forward too: a full walk without sprint can slide.
+- Standing, creeping, crouch-walking and pulling against the way you move just crouch.
+- In every slide, a held key keeps the direction it had when the slide began, so turning the view neither steers nor brakes. A key
+  pressed anew goes by the view of that moment: against the slide it brakes, to the side it steers. A half pushed stick axis counts
+  from a tenth of the way.
+- After a slide jump a held key keeps its direction too, until the view is back within 45°, the key is let go, or the player lands
+  without sliding on. On foot and on a wall the keys follow the view as always.
+- Landings, slopes, slide jumps, letting go of crouch and the camera lean are unchanged. The lean is level when looking straight
+  back along the slide too.
+
+It needs `slide_game_rules`, so only the Titanfall 2 and Apex presets read it. Deadlock, Custom and our two first ports already
+slide in any direction (the first Titanfall 2 port without a boost below 200 u/s); Quake and Half-Life have no slide.
+
+Speeds on flat ground, the same backwards, sideways and diagonally: 173 u/s before, 322 after the boost, 247 after half a second.
+1.5 s down a 20° slope from 220 u/s: 383 u/s, forwards or backwards.
 
 ### Grapple
 

@@ -1538,6 +1538,9 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 219: return static_cast<float>(st.app.titanfall_changes());
     case 220: return static_cast<float>(st.app.pilot.data[PG_R201].clip_size);
     case 221: return static_cast<float>(sl_shots(&st.app.smart.cfg, &st.app.smart.st));
+    case 250: return st.app.qm_state.sliding ? 1.0f : 0.0f;
+    case 251: return st.app.slide_any_direction ? 1.0f : 0.0f;
+    case 252: return st.app.pilot_original_values ? 1.0f : 0.0f;
     case 222: return st.app.qm_state.wall_running ? 1.0f : 0.0f;
     case 223: return st.app.qm_params.wall_run_time_limit;
     case 224: return static_cast<float>(st.app.assist.out.device);

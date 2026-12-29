@@ -383,6 +383,10 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 **Slide Boost** in the `Quake Move` tab sets how often sliding from a sprint gives a speed boost, and is saved. *No cooldown* (default) boosts every new slide; *Classic* keeps each preset's own cooldown (2 s between slide starts in Titanfall 2 and Apex Legends). Boost size, required speed and boost cap are the same in both.
 
+## Slide In Any Direction
+
+**Slide In Any Direction** is our own addition for Titanfall 2 and Apex Legends, off by default and saved. On: run backwards, sideways or diagonally and press crouch to slide that way, with the normal boost and the Slide Boost cooldown above. Keep holding your move key and the slide goes on whichever way you look; push against it to brake. Off, like the games: a crouch press only slides forward, and a landing in any direction. It is one switch for both games, under **Slide** on the Movement page of the `Titanfall 2` tab, and under **Slide** in the `Quake Move` tab while Apex Legends is on. The other movements with a slide already allow it.
+
 ## Player Height
 
 **Player Height** in the `Quake Move` tab sets the full body height from feet to top of head, 0 to 4 m, 1.6 m by default, and is saved. Below 1.4 m the body gets narrower too; the physics body is never shorter than 1 cm, and the camera sits at the floor at 0 m. Expect odd movement at the extremes. The collision capsule, crouch height, eye level (1.50 m at 1.6 m tall) and the hitbox the duel bot shoots at follow it; speeds, jumps and ledge reach do not. A taller body waits until there is headroom. Pogo Action, Rope Swing and Maneuver Gear keep their own characters.

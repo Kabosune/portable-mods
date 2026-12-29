@@ -144,6 +144,7 @@ qmt_set(&p, QMT_WALL_TIME, 3.0f);                        /* clamps; ignores NaN 
 - `qmt_base(preset, 1, &p)` gives a preset without wall runs Titanfall 2's wall values, switched off.
 - Parameters may change at any time, also during a slide or wall run. Save per preset, only what differs, under `key`.
 - `wall_run_free_look` (0 or 1) and `wall_run_look_back_speed` (0.1 to 1, neutral 1) are choices of the player for every preset with wall runs, so they are not in the list. Both are ours, not the game's.
+- `slide_any_direction` (0 or 1, neutral 0) is such a choice too: slides backwards and sideways for the Titanfall 2 and Apex presets, see [TITANFALL_INTEGRATION.md](TITANFALL_INTEGRATION.md). It is ours, not the games'.
 - The ranges below are tested at both ends for every preset at 30 and 240 fps. Other fields of `qm_params_t` are rules of a preset, not settings.
 
 | Key | Setting | Field | Range |

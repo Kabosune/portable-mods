@@ -315,6 +315,7 @@ int SandboxApp::titanfall_changes() const {
     n += assist.stick.level != def.game_stick_level;
     n += pilot_camera_tilt != def.pilot_camera_tilt;
     n += pilot_slide_tilt != def.pilot_slide_tilt;
+    n += !pilot_original_values && slide_any_direction != def.slide_any_direction; // not shown for the port, which has slides of its own
     n += wall_run_free_look != def.wall_run_free_look;
     n += wall_run_free_look && wall_run_look_back_speed != def.wall_run_look_back_speed; // hidden, and without effect, while that is off
     n += pilot_mantle_exact != def.pilot_mantle_exact;
@@ -339,6 +340,7 @@ void SandboxApp::reset_titanfall() {
     assist.stick.level = def.game_stick_level;
     pilot_camera_tilt  = def.pilot_camera_tilt;
     pilot_slide_tilt   = def.pilot_slide_tilt;
+    slide_any_direction = def.slide_any_direction;
     wall_run_free_look = def.wall_run_free_look;
     wall_run_look_back_speed = def.wall_run_look_back_speed;
     pilot_mantle_exact = def.pilot_mantle_exact;
@@ -1393,6 +1395,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.pilot_slide_tilt          = pilot_slide_tilt;
     s.pilot_original_values     = pilot_original_values;
     s.pilot_mantle_exact        = pilot_mantle_exact;
+    s.slide_any_direction       = slide_any_direction;
     s.wall_run_free_look        = wall_run_free_look;
     s.wall_run_look_back_speed  = wall_run_look_back_speed;
     s.apex_hud_enabled          = show_apex_hud;
@@ -1582,6 +1585,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
         tuning.apply_mantle(pilot_mantle_cfg, pilot_original_values);
     }
     pilot_mantle_exact = s.pilot_mantle_exact;
+    slide_any_direction = s.slide_any_direction;
     wall_run_free_look = s.wall_run_free_look;
     wall_run_look_back_speed = std::clamp(s.wall_run_look_back_speed, 0.1f, 1.0f);
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
@@ -2202,6 +2206,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         qm_params.wall_bounce_probe_dist  = apex_easy_bounce ? 0.90f : 0.4318f; // 17 u
         qm_params.wall_bounce_cooldown    = apex_easy_bounce ? 0.35f : 0.0f;
     }
+    qm_params.slide_any_direction = slide_any_direction ? 1 : 0;
     qm_params.wall_run_free_look = wall_run_free_look ? 1 : 0;
     qm_params.wall_run_look_back_speed = wall_run_look_back_speed;
     pilot_mantle_cfg.wall_run_first = pilot_mantle_cfg.pilot_rules && !pilot_mantle_exact;

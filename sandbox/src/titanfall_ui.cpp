@@ -564,15 +564,26 @@ void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
         {QMT_G_GROUND, QMT_G_JUMP, QMT_G_AIR, QMT_G_LURCH, QMT_G_SLIDE, QMT_G_DASH, QMT_G_BOUNCE, QMT_G_WALL},
         {QMT_G_WALL, QMT_G_GROUND, QMT_G_JUMP, QMT_G_SLIDE, QMT_G_AIR, QMT_G_LURCH, QMT_G_DASH, QMT_G_BOUNCE},
     };
+    const bool any_way_def = SandboxSettings{}.slide_any_direction;
     ImGui::PushID(static_cast<int>(preset));
     for (int n = 0; n < QMT_GROUP_COUNT; ++n) {
         const int group = kOrder[titanfall][n];
         const Tally t = tally(app, page, group);
         const int gate = qmt_group_switch(group);
-        if (t.shown == 0 || !group_header(qmt_group_name(group), t.changed, n < 2)) continue;
+        // One switch for Titanfall 2 and Apex; the other movements with slides start them in any direction already
+        const bool any_way = group == QMT_G_SLIDE && (preset == QM_PRESET_TITANFALL2 || preset == QM_PRESET_APEX_LEGENDS);
+        const int changes = t.changed + (any_way && app.slide_any_direction != any_way_def);
+        if (t.shown == 0 || !group_header(qmt_group_name(group), changes, n < 2)) continue;
+        if (any_way)
+            row_check("any_way", "Slide In Any Direction", app.slide_any_direction, any_way_def,
+                      "Our own addition, not in the games. On: run backwards or sideways and press crouch to slide that way, with the normal boost. Keep holding your move key and look anywhere. "
+                      "Off, like the games: only forward, or when you land. Shared by Titanfall 2 and Apex.");
         if (gate >= 0 && Tuning::has(page, gate) && app.tuning.value(page, gate) < 0.5f && !g_look.only_changed) row_tune(app, page, gate); // the rest does nothing while it is off
         else tune_rows(app, page, group);
-        if (reset_button(qmt_group_name(group), t.changed)) reset_group(app, page, group);
+        if (reset_button(qmt_group_name(group), changes)) {
+            reset_group(app, page, group);
+            if (any_way) app.slide_any_direction = any_way_def;
+        }
     }
     ImGui::PopID();
 }
