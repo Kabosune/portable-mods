@@ -338,12 +338,44 @@ void draw_smart_pistol(SandboxApp& app) {
     }
 }
 
+void draw_assist_devices(SandboxApp& app) {
+    static constexpr const char* kHelp[ASST_DEVICE_COUNT] = {
+        "The look stick, by the game's own rules. 1 = as in the game.",
+        "Our own design, the game has no touch version. A slow swipe over a target is slowed, a fast one is left alone. The view follows a target only while a finger looks around or moves you.",
+        "Our own design, the game has no assist for a mouse. A slow move over a target is slowed, a flick is left alone. The view follows a target only while you move the mouse or walk.",
+        "Our own design, with the rules of touch, for a controller's trackpad.",
+        "Our own design, with the rules of the mouse, for turning the controller or phone.",
+    };
+    AssistDevices& now = app.assist.devices;
+    const AssistDevices def;
+    const int changes = now.changes(def);
+    if (!group_header("Devices", changes, true)) return;
+    const int in_use = app.assist.last_used >= 0 ? app.assist.last_used
+                                                 : (app.touch_controls_enabled ? ASST_TOUCH : (app.input.has_gamepad() ? ASST_STICK : ASST_MOUSE));
+    ImGui::BeginDisabled(!app.assist.enabled);
+    for (int d = 0; d < ASST_DEVICE_COUNT; ++d) {
+        ImGui::PushID(d);
+        char text[64];
+        std::snprintf(text, sizeof(text), "%s%s", asst_device_name(d), d == in_use ? " (in use)" : "");
+        row_check("on", text, now.on[d], def.on[d], kHelp[d]);
+        if (now.on[d] || now.strength[d] != def.strength[d]) {
+            std::snprintf(text, sizeof(text), "%s Strength", d == ASST_STICK ? "Stick" : asst_device_name(d));
+            row_slider("strength", text, now.strength[d], def.strength[d], 0.0f, 1.0f, "%.2fx", "Times the Aim Assist Strength at the top.");
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndDisabled();
+    if (!app.assist.enabled && !g_look.only_changed) note("Aim Assist is off at the top, so it is off for every device.");
+    if (reset_button("Devices", changes)) now = def;
+}
+
 void draw_aim_assist(SandboxApp& app) {
+    draw_assist_devices(app);
     const TunePage page{TunePart::AimAssist, 0};
     const SandboxSettings def{};
     const int parts = app.tuning.changed_count(page);
     if (group_header("Aim Assist Parts", parts + (app.assist.overlay != def.aim_assist_overlay), true)) {
-        if (!g_look.only_changed) note("Only for a controller's look stick, with every gun. Mouse, trackpad, touch, gyro and Flick Stick are never changed. The overall strength is at the top.");
+        if (!g_look.only_changed) note("For every device that is on above, with every gun. The overall strength is at the top. Flick Stick is never changed.");
         tune_rows(app, page, -1);
         row_check("overlay", "Show Assist Areas", app.assist.overlay, def.aim_assist_overlay, "Draws the areas around each target: inner = slowdown, outer = follow.");
         if (reset_button("Aim Assist Parts", parts + (app.assist.overlay != def.aim_assist_overlay))) {
@@ -472,9 +504,9 @@ void draw_top(SandboxApp& app) {
     const SandboxSettings def{};
     if (!g_look.only_changed) draw_gun_picker(app);
     for (int i = 0; i < Tuning::count(TunePart::AllGuns); ++i) row_tune(app, {TunePart::AllGuns, 0}, i);
-    row_check("assist", "Aim Assist (controller)", app.assist.enabled, def.aim_assist, "As in Titanfall 2, for a controller's look stick with every gun. It works on the dummies and the duel bot.");
+    row_check("assist", "Aim Assist", app.assist.enabled, def.aim_assist, "With every gun, on the dummies and the duel bot. For a controller's stick as in Titanfall 2, and for touch in our own way. The Aim Assist page has a switch for each device; mouse, trackpad and gyro start off.");
     ImGui::BeginDisabled(!app.assist.enabled);
-    row_slider("strength", "Aim Assist Strength", app.assist.strength, def.aim_assist_strength, 0.0f, 1.0f, "%.2fx", "All parts together. 1 = as in the game, 0 = off.");
+    row_slider("strength", "Aim Assist Strength", app.assist.strength, def.aim_assist_strength, 0.0f, 1.0f, "%.2fx", "All parts and all devices together. 1 = as in the game, 0 = off.");
     ImGui::EndDisabled();
     static const char* const values[] = {"Like the game", "Original port"};
     int pick = app.pilot_original_values ? 1 : 0;

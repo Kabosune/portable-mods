@@ -97,7 +97,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | `RMB` / `L2` | Aim Down Sights (ADS; true optical zoom + automatic focal-length zoom sens) | — |
 | `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles through all 16 weapons) | — |
 | `5` / `6` / `7` | Pilot guns (`mods/pilot-guns`): next SMG / pistol / rifle. `Screen Tilt` in the `Titanfall 2` tab (Guns, Recoil) sets how far their recoil tilts the view: 1 = as in the game, 0.5 = half (default), 0 = level | — |
-| Look stick | **Aim assist** (`mods/aim-assist`) on the dummies and the duel bot, with every gun, on by default as in Titanfall 2. Mouse, trackpad, touch, gyro and Flick Stick never get it. `Titanfall 2` tab: on / off and strength, each part on the Aim Assist page, and an overlay of the areas (off by default) | — |
+| Look stick, touch, mouse | **Aim assist** (`mods/aim-assist`) on the dummies and the duel bot, with every gun. On by default for a controller's stick, as in Titanfall 2, and for touch, which is our own design. Mouse, trackpad and gyro can be switched on; Flick Stick never gets it. `Titanfall 2` tab: on / off and strength for all, a switch and strength per device and each part on the Aim Assist page (`&tab=titanfall-assist` in a link), and an overlay of the areas (off by default) | — |
 | `R` or `X` / `Gamepad West` | Reload, with a pilot gun out (in Apex and practice places `R` keeps its reset; use `X`) | — |
 | Smart Pistol | Keep targets inside the orange arcs until their boxes turn red, then fire once: every lock is a shot | — |
 | `Backspace` | Reset player, with a pilot gun out | — |

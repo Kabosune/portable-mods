@@ -24,6 +24,8 @@ typedef struct {
     float stick[2];     /* degrees per second */
     float zoom_rate;    /* per second */
     float pushed[2], turned[2]; /* totals of stick_deg and turn_deg */
+    int   dev;          /* a pointer that moves at swipe[] degrees per second. 0 = none */
+    float swipe[2], swiped[2]; /* and the total of its pointer_deg */
 } world;
 
 /* A standing pilot whose center is `yaw` degrees right of straight ahead, level with the eye */
@@ -38,7 +40,7 @@ static asst_target pilot(int id, float dist, float yaw, float vx) {
 static world start(void) {
     world w = {0};
     asst_reset(&w.st);
-    w.st.stick_last = 1;
+    w.st.device = ASST_STICK;
     w.in = (asst_input){.fovy_deg = 55.0f, .world_up = {0, 0, 1}, .pull_from = 0.2f, .pull_to = 1.0f, .pull_class = ASST_PULL_PRECISE};
     return w;
 }
@@ -51,7 +53,11 @@ static void frame(world *w, float dt) {
     w->in.view_pitch_deg = w->pitch;
     w->in.zoom = fminf(1.0f, fmaxf(0.0f, w->in.zoom + w->zoom_rate * dt));
     for (int i = 0; i < 2; ++i) w->in.stick_deg[i] = w->stick[i] * dt;
+    for (int i = 0; i < 2 && w->dev; ++i) w->in.pointer[w->dev].deg[i] = w->swipe[i] * dt;
     asst_step(&cfg, &w->st, &w->in, w->t, w->n, &w->out);
+    for (int i = 0; i < 2; ++i) w->swiped[i] += w->out.pointer_deg[w->dev][i];
+    w->yaw += w->out.pointer_deg[w->dev][0];
+    w->pitch += w->out.pointer_deg[w->dev][1];
     for (int i = 0; i < 2; ++i) { w->pushed[i] += w->out.stick_deg[i]; w->turned[i] += w->out.turn_deg[i]; }
     w->yaw += w->out.stick_deg[0] + w->out.turn_deg[0];
     w->pitch += w->out.stick_deg[1] + w->out.turn_deg[1];
@@ -405,7 +411,7 @@ static void test_units(void) {
     asst_state st;
     asst_output out;
     asst_reset(&st);
-    st.stick_last = 1;
+    st.device = ASST_STICK;
     asst_target t = {.id = 5, .visible = 1, .radius = 42.5f, .center = {0, 0, -500}, .velocity = {250, 0, 0}};
     asst_input in = {.dt_sec = 0.01f, .forward = {0, 0, -1}, .right = {1, 0, 0}, .world_up = {0, 1, 0}, .fovy_deg = 55, .move = 1};
     asst_step(&cfg, &st, &in, &t, 1, &out);
@@ -481,6 +487,172 @@ static void test_settings(void) {
     cfg = game;
 }
 
+/* Touch and mouse, both with assist, in front of a target `yaw` degrees to the right */
+static world pointer_world(int dev, float yaw, float vx) {
+    world w = start();
+    cfg.device_strength[dev] = asst_device_usual(dev);
+    w.st.device = -1;
+    w.dev = dev;
+    w.in.pointer[dev].held = dev == ASST_TOUCH;
+    w.t[0] = pilot(1, 500.0f, yaw, vx);
+    w.n = 1;
+    return w;
+}
+
+static void test_pointers(void) {
+    const asst_cfg game = cfg;
+    for (int dev = ASST_TOUCH; dev < ASST_DEVICE_COUNT; ++dev) {
+        const float power = asst_device_usual(dev);
+        float first = 0.0f;
+        for (int f = 0; f < 4; ++f) {
+            const float fps = kFps[f], dt = 1.0f / fps;
+            /* A slow pass: the same swipe turns less, and as much at every frame rate */
+            world w = pointer_world(dev, 6.0f, 0.0f);
+            w.swipe[0] = 24.0f;
+            run(&w, fps, 0.5f);
+            if (f == 0) first = w.yaw;
+            CHECK(w.yaw < 12.0f - 0.2f * power * 12.0f * 0.5f && w.yaw > 12.0f * (1.0f - 0.35f * power) - 0.01f, "slow swipe of 12 deg: %f", w.yaw);
+            CHECK(NEAR(w.yaw, first, 0.25f), "at %.0f fps %f, at 30 %f", fps, w.yaw, first);
+            CHECK(w.turned[0] == 0.0f && w.out.active && w.out.device == dev && w.out.target == 1, "nothing added (%f)", w.turned[0]);
+
+            /* A flick across it, and one that starts on it: not a hair of difference in the first, hardly any in the second */
+            w = pointer_world(dev, 10.0f, 0.0f);
+            w.swipe[0] = 500.0f;
+            for (int i = 0; i < (int)(0.1f * fps + 0.5f); ++i) {
+                frame(&w, dt);
+                CHECK(w.out.pointer_deg[dev][0] == 500.0f * dt && w.out.turn_deg[0] == 0.0f, "flick at %.0f fps: %f", fps, w.out.pointer_deg[dev][0]);
+            }
+            w = pointer_world(dev, 0.0f, 200.0f);
+            run(&w, fps, 0.2f);
+            const float from = w.yaw;
+            w.swipe[0] = -500.0f;
+            run(&w, fps, 0.1f);
+            CHECK(from - w.yaw > 0.95f * 50.0f, "a flick away from a target at %.0f fps: %f of 50", fps, from - w.yaw);
+            /* What is left of a flick is not slowed behind the target */
+            w = pointer_world(dev, 10.0f, 0.0f);
+            w.swipe[0] = 400.0f; run(&w, fps, 1.0f / 15.0f);
+            const float after = w.swiped[0];
+            w.swipe[0] = 60.0f; run(&w, fps, 0.1f);
+            CHECK(NEAR(w.swiped[0] - after, 6.0f, 0.001f), "behind the target %f of 6", w.swiped[0] - after);
+
+            /* A target running past */
+            w = pointer_world(dev, 0.0f, 150.0f);
+            w.swipe[0] = 5.0f;
+            run(&w, fps, 0.2f);
+            const float moved = 150.0f * 0.2f / 500.0f / DEG;
+            CHECK(NEAR(w.turned[0], 0.6f * power * moved, 0.12f * moved), "follow at %.0f fps: %f of %f", fps, w.turned[0], moved);
+            w.swipe[0] = 0.0f;
+            w.in.pointer[dev].held = 0;
+            run(&w, fps, 0.4f); /* let go: the speed dies away, then nothing moves */
+            const float rest = w.yaw;
+            run(&w, fps, 0.2f);
+            CHECK(w.yaw == rest && w.pitch == 0.0f, "hands off, nothing moves (%f)", w.yaw - rest);
+            /* Walking is enough; so is a resting finger, but not a resting mouse */
+            w = pointer_world(dev, 0.0f, 150.0f);
+            w.st.device = dev;
+            run(&w, fps, 0.1f);
+            CHECK((w.turned[0] > 0.1f) == (dev == ASST_TOUCH), "at rest: %f", w.turned[0]);
+            w = pointer_world(dev, 0.0f, 150.0f);
+            w.st.device = dev;
+            w.in.pointer[dev].held = 0;
+            w.in.pointer[dev].move = 1.0f;
+            run(&w, fps, 0.1f);
+            CHECK(w.turned[0] > 0.1f, "walking: %f", w.turned[0]);
+
+            /* Lifting the finger on a target: no jump in the frames after */
+            w = pointer_world(dev, 1.0f, 60.0f);
+            w.swipe[0] = 20.0f;
+            run(&w, fps, 0.15f);
+            w.swipe[0] = 0.0f;
+            w.in.pointer[dev].held = 0;
+            const float lifted = w.yaw;
+            run(&w, fps, 0.3f);
+            CHECK(fabsf(w.yaw - lifted) < (dev == ASST_TOUCH ? 0.35f : 0.35f), "lifted: %f", w.yaw - lifted);
+
+            /* Aiming down sights: the pull, by this device's strength */
+            w = pointer_world(dev, 3.0f, 0.0f);
+            w.st.device = dev;
+            w.in.aiming = 1;
+            w.zoom_rate = 5.0f;
+            run(&w, fps, 0.3f);
+            CHECK(NEAR(3.0f - w.yaw, 3.0f * powf(0.25f, power), 0.1f), "pull at %.0f fps leaves %f", fps, 3.0f - w.yaw);
+
+            /* A wall in between: exactly the same turn as without assist */
+            w = pointer_world(dev, 3.0f, 60.0f);
+            w.t[0].visible = 0;
+            w.in.aiming = 1;
+            w.zoom_rate = 5.0f;
+            w.in.pointer[dev].move = 1.0f;
+            w.swipe[0] = 20.0f;
+            for (int i = 0; i < (int)(0.4f * fps); ++i) {
+                frame(&w, dt);
+                CHECK(w.out.pointer_deg[dev][0] == 20.0f * dt && w.out.turn_deg[0] == 0.0f, "wall: %f", w.out.pointer_deg[dev][0]);
+            }
+
+            /* Edge turning goes past the assist */
+            w = pointer_world(dev, 3.0f, 0.0f);
+            w.swipe[0] = 60.0f;
+            w.in.pointer[dev].turning = 1;
+            run(&w, fps, 0.1f);
+            CHECK(NEAR(w.yaw, 6.0f, 0.001f), "edge turning: %f of 6", w.yaw);
+        }
+        cfg = game;
+    }
+
+    /* Changing the device: one with assist leaves the stick's alone, one without pauses it */
+    for (int on = 0; on < 2; ++on) {
+        world w = pointer_world(ASST_MOUSE, 0.0f, 0.0f);
+        cfg.device_strength[ASST_MOUSE] = on ? 0.5f : 0.0f;
+        w.in.look = 0.5f;
+        w.stick[0] = 10.0f;
+        run(&w, 60.0f, 0.1f);
+        CHECK(w.out.slow < 0.66f && w.out.device == ASST_STICK, "stick first (%f)", w.out.slow);
+        w.in.look = 0.0f; w.stick[0] = 0.0f; w.swipe[0] = 30.0f;
+        w.in.pointer_counts = on ? 0.0f : 30.0f; /* what the host reports: only pointers without assist */
+        run(&w, 60.0f, 0.1f);
+        CHECK(w.out.active == on && w.out.device == (on ? ASST_MOUSE : -1) && w.out.target == (on ? 1 : -1), "then the mouse (%d %d)", w.out.active, w.out.device);
+        w.in.look = 0.5f; w.stick[0] = -10.0f; w.swipe[0] = 0.0f; w.in.pointer_counts = 0.0f;
+        run(&w, 60.0f, 0.1f);
+        CHECK((w.out.slow < 0.66f) == on && w.out.device == ASST_STICK, "the stick again (%f)", w.out.slow);
+        w.dev = ASST_TOUCH; w.in.look = 0.0f; w.stick[0] = 0.0f; w.swipe[0] = 10.0f; w.in.pointer[ASST_TOUCH].held = 1;
+        run(&w, 60.0f, 0.1f);
+        CHECK(w.out.active && w.out.device == ASST_TOUCH && w.out.slow < 0.75f, "touch does not wait for that (%f)", w.out.slow);
+        run(&w, 60.0f, 2.0f);
+        cfg = game;
+    }
+
+    /* Two at once: each by its own strength, a pointer without assist not at all */
+    world w = pointer_world(ASST_GYRO, 0.0f, 0.0f);
+    w.in.look = 0.5f;
+    w.stick[0] = 4.0f;
+    w.swipe[0] = -4.0f;
+    run(&w, 60.0f, 0.2f);
+    CHECK(NEAR(w.pushed[0], 0.8f * 0.65f, 1e-3f) && NEAR(w.swiped[0], -0.8f * (1.0f - 0.35f * 0.5f), 1e-3f), "stick and gyro: %f %f", w.pushed[0], w.swiped[0]);
+    cfg.device_strength[ASST_GYRO] = 0.0f;
+    frame(&w, 1.0f / 60.0f);
+    CHECK(w.out.pointer_deg[ASST_GYRO][0] == w.in.pointer[ASST_GYRO].deg[0] && w.out.slow < 0.66f, "gyro off: %f", w.out.pointer_deg[ASST_GYRO][0]);
+
+    /* The switches */
+    cfg = game;
+    for (int d = 0; d < ASST_DEVICE_COUNT; ++d) CHECK(asst_device_on(&cfg, d) == (d <= ASST_TOUCH) && *asst_device_name(d) && asst_device_usual(d) > 0.0f, "device %d", d);
+    CHECK(!asst_device_on(&cfg, -1) && !asst_device_on(&cfg, ASST_DEVICE_COUNT) && !*asst_device_name(99) && asst_device_usual(-1) == 0.0f, "bad ids");
+    cfg.strength = 0.0f;
+    for (int d = 0; d < ASST_DEVICE_COUNT; ++d) CHECK(!asst_device_on(&cfg, d), "all off, device %d", d);
+    w = pointer_world(ASST_TOUCH, 0.0f, 100.0f);
+    w.swipe[0] = 7.0f;
+    frame(&w, 1.0f / 60.0f);
+    CHECK(w.out.pointer_deg[ASST_TOUCH][0] == w.in.pointer[ASST_TOUCH].deg[0] && w.out.turn_deg[0] == 0.0f, "off is off for touch");
+    cfg = game;
+    cfg.device_strength[ASST_TOUCH] = NAN;
+    cfg.flick_speed = NAN;
+    w = pointer_world(ASST_TOUCH, 0.0f, 100.0f);
+    cfg.device_strength[ASST_TOUCH] = NAN;
+    w.swipe[0] = INFINITY;
+    run(&w, 60.0f, 0.1f);
+    CHECK(isfinite(w.yaw) && w.yaw == 0.0f, "bad numbers: %f", w.yaw);
+    cfg = game;
+}
+
 int main(void) {
     asst_defaults(&cfg, 1.0f);
     test_untouched();
@@ -491,6 +663,7 @@ int main(void) {
     test_pull();
     test_choice();
     test_devices();
+    test_pointers();
     test_scene();
     test_units();
     test_settings();

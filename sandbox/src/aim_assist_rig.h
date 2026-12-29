@@ -1,6 +1,6 @@
 #pragma once
 
-// Live state of mods/aim-assist (controller aim assist) and of the Smart Pistol's lock-on (mods/pilot-guns/core/smart_lock)
+// Live state of mods/aim-assist (stick, touch, mouse, trackpad, gyro) and of the Smart Pistol's lock-on (mods/pilot-guns/core/smart_lock)
 // for the sandbox. SandboxApp::step_aim_assist and step_pilot_gun drive them; the modules do the rest.
 
 #include "aim_assist.h"
@@ -10,6 +10,7 @@
 #include "smart_lock.h"
 #include "weapons.h"
 
+#include <array>
 #include <vector>
 
 namespace sb {
@@ -27,9 +28,28 @@ struct AimTarget {
 constexpr int   kDuelBotTargetId = 1000;
 constexpr float kTargetHalfWidth = 16.0f * kInch; // of the game's collision box; the height is the target's own
 
+// One switch and one strength per look device, by asst_device
+struct AssistDevices {
+    std::array<bool, ASST_DEVICE_COUNT>  on{true, true, false, false, false};
+    std::array<float, ASST_DEVICE_COUNT> strength{};
+    AssistDevices() { for (int d = 0; d < ASST_DEVICE_COUNT; ++d) strength[d] = asst_device_usual(d); }
+    int changes(const AssistDevices& def) const {
+        int n = 0;
+        for (int d = 0; d < ASST_DEVICE_COUNT; ++d) n += (on[d] != def.on[d]) + (strength[d] != def.strength[d]);
+        return n;
+    }
+};
+inline const char* assist_device_key(int d) { // in the settings file: aim_assist_<key> and aim_assist_<key>_strength
+    static constexpr const char* keys[ASST_DEVICE_COUNT] = {"stick", "touch", "mouse", "trackpad", "gyro"};
+    return keys[d];
+}
+
 struct AimAssistRig {
-    bool  enabled  = true;
-    float strength = 1.0f; // 0 .. 1 = as in the game
+    bool  enabled  = true; // every device
+    float strength = 1.0f; // 0 .. 1 = as in the game, every device
+    AssistDevices devices;
+    int   last_used = -1;  // asst_device the player looked around with last, with or without assist
+    bool  touch_held = false, touch_edge = false; // this frame: a finger looks around or moves the player; edge turning
     bool  overlay  = false;
     asst_cfg cfg{};                // the game's values with the player's changes; strength is set every step
     bool  game_stick = false;      // look stick turns at Titanfall 2's speeds instead of weighty-aim's (look_stick.h)

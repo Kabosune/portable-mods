@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aim_assist_rig.h"
 #include "control_helpers.h"
 #include "free_aim.h"
 #include "grapple_physics.h"
@@ -39,8 +40,9 @@ struct SandboxSettings {
     float fire_rpm             = 600.0f;
     bool  hip_fire_spread      = false;  // OFF by default: single-shot weapons fire dead-center from hip (shotgun keeps pellet cone)
     float pilot_gun_roll        = 0.5f;  // share of the mods/pilot-guns recoil roll shown on the view: 1 = as in the game, 0 = level
-    bool  aim_assist            = true;  // controller look stick only (mods/aim-assist)
+    bool  aim_assist            = true;  // every device (mods/aim-assist)
     float aim_assist_strength   = 1.0f;  // 0 .. 1 = as in Titanfall 2
+    AssistDevices aim_assist_devices;    // stick and touch on, the others off
     bool  aim_assist_overlay    = false; // draws the assist area and the current target
     bool  game_stick_speeds     = false; // look stick at Titanfall 2's turn speeds
     int   game_stick_level      = LS_DEFAULT_LEVEL; // 0 .. LS_LEVELS - 1

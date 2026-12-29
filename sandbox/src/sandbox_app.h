@@ -121,7 +121,7 @@ struct SandboxApp {
         const WeaponStats& operator[](int i) const { return w[i]; }
     }                    weapons;
     PilotGunRig          pilot;                      // live state of the mods/pilot-guns weapons
-    AimAssistRig         assist;                     // controller aim assist: settings and live state
+    AimAssistRig         assist;                     // aim assist: settings and live state
     SmartLockRig         smart;                      // the Smart Pistol's locks
     Tuning               tuning;                     // every number the player changed; use set_tune, not this, to change one
     WeaponId             current_weapon     = WeaponId::AutoRifle;
@@ -529,7 +529,7 @@ private:
     void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
     bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
-    void step_aim_assist(const InputFrame& in, float dt, float look, const float pointer_deg[2], bool blocked, bool aiming, float stick_deg[2]);
+    void step_aim_assist(const InputFrame& in, float dt, float look, const asst_pointer pointers[ASST_DEVICE_COUNT], float flick_deg, bool blocked, bool aiming, float stick_deg[2]);
     void fire_hitscan(const pg_shot* pilot_shot = nullptr, const Vec3* at = nullptr); // at: a locked shot goes to this point
     int  step_pilot_gun(float dt, const InputFrame& in, bool active);
     Vec3 shot_dir_at(float yaw_right_deg, float pitch_up_deg) const;
