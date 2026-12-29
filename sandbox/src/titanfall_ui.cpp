@@ -670,7 +670,14 @@ void draw_weapon_list(SandboxApp& app, int win_w, int win_h) {
                 const bool now = id == app.current_weapon;
                 if (now) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.72f, 0.50f, 0.16f, 1.0f));
                 ImGui::PushID(i);
-                if (ImGui::Button(weapon_short_name(id), ImVec2(cell, 0.0f))) {
+                const char* name = weapon_short_name(id);
+                const float height = ImGui::GetFrameHeight(), room = cell - 0.5f * em, text = ImGui::CalcTextSize(name).x;
+                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.2f * em, st.FramePadding.y));
+                if (text > room) ImGui::SetWindowFontScale(std::max(0.6f, room / text)); // long names stay whole on a small screen
+                const bool picked = ImGui::Button(name, ImVec2(cell, height));
+                ImGui::SetWindowFontScale(1.0f);
+                ImGui::PopStyleVar();
+                if (picked) {
                     app.pick_weapon(id);
                     open = false;
                 }

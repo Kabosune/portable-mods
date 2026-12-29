@@ -1555,6 +1555,18 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 233: return static_cast<float>(st.app.pilot_state().spare);
     case 234: return st.app.weapon_list_open ? 1.0f : 0.0f;
     case 235: return static_cast<float>(st.app.aim_stats.shots_fired);
+    case 236: case 237: { // degrees to the right and up from the crosshair to the nearest dummy's chest
+        const sb::Vec3 eye = st.app.eye_position();
+        float near = 1e9f, out = 0.0f;
+        for (const auto& d : st.app.dummies.dummies) {
+            const sb::Vec3 to = d.zone_aim_point(sb::DummyZone::UpperBody) - eye;
+            if (!d.active() || sb::length(to) >= near) continue;
+            near = sb::length(to);
+            const float right = sb::wrap_deg((st.app.cam_yaw_rad - sb::dir_yaw_rad(to)) * sb::kRadToDeg);
+            out = field == 236 ? right : (std::asin(to.z / near) - st.app.cam_pitch_rad) * sb::kRadToDeg;
+        }
+        return out;
+    }
     default: return 0.0f;
     }
 }

@@ -63,8 +63,10 @@ camera_pitch += out.turn_deg[1];               /* + up */
 | Steep views | nothing above 50° up; follow fades from 60° to 65° down, nothing below | program |
 | View limit | target within 30° of the view | program |
 | Pull | from 4 chest radii to 1 (precise) or 3 to 1.5 (broad), at most 7°, eased over the zoom, again after 0.6 s; none when already on the chest or head | program; the two classes per weapon: files |
-| Pull runs over | zoom 0.2 to 1; 0.05 to 1 for CAR, Alternator, R-97 and Volt | files |
-| Broad pull | CAR, Alternator, R-97, Volt, Smart Pistol. Precise: RE-45, P2016, Wingman, R-201, Flatline, Hemlok, G2A5 | files |
+| Pull runs over | zoom 0.2 to 1; 0.05 to 1 for CAR, Alternator, R-97 and Volt; 0.2 to 0.6 for the Spitfire, 0.2 to 0.7 for the Devotion | files |
+| Broad pull | CAR, Alternator, R-97, Volt, Smart Pistol, EVA-8, Mastiff, Mozambique. Precise: RE-45, P2016, Wingman, R-201, Flatline, Hemlok, G2A5, R-101, Spitfire, Devotion, Wingman Elite, Double Take, L-STAR | files |
+| Longbow, Kraber, Charge Rifle | their files name no class; the sandbox uses the precise one | guess |
+| Off in the game | for Longbow, Kraber and Double Take, and for the Charge Rifle against pilots. The sandbox leaves it on for every gun | files |
 | Chest and head | radius 11 and 13 units | program |
 | Target choice | keep the held one; else slowdown area, follow area, pull only; the nearest within each | program |
 
