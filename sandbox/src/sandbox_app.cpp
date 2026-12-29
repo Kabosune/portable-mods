@@ -324,12 +324,14 @@ int SandboxApp::titanfall_changes() const {
     n += pilot_gun_roll != def.pilot_gun_roll;
     n += assist.enabled != def.aim_assist;
     n += assist.strength != def.aim_assist_strength;
+    n += assist.devices.changes(def.aim_assist_devices);
     n += assist.overlay != def.aim_assist_overlay;
     n += assist.game_stick != def.game_stick_speeds;
     n += assist.stick.level != def.game_stick_level;
     n += pilot_camera_tilt != def.pilot_camera_tilt;
     n += pilot_slide_tilt != def.pilot_slide_tilt;
     n += wall_run_free_look != def.wall_run_free_look;
+    n += wall_run_free_look && wall_run_look_back_speed != def.wall_run_look_back_speed; // hidden, and without effect, while that is off
     n += pilot_mantle_exact != def.pilot_mantle_exact;
     n += pilot_original_values != def.pilot_original_values;
     n += pilot_gr_params.cooldown_scale != def.pilot_grapple_recharge;
@@ -346,12 +348,14 @@ void SandboxApp::reset_titanfall() {
     pilot_gun_roll     = def.pilot_gun_roll;
     assist.enabled     = def.aim_assist;
     assist.strength    = def.aim_assist_strength;
+    assist.devices     = def.aim_assist_devices;
     assist.overlay     = def.aim_assist_overlay;
     assist.game_stick  = def.game_stick_speeds;
     assist.stick.level = def.game_stick_level;
     pilot_camera_tilt  = def.pilot_camera_tilt;
     pilot_slide_tilt   = def.pilot_slide_tilt;
     wall_run_free_look = def.wall_run_free_look;
+    wall_run_look_back_speed = def.wall_run_look_back_speed;
     pilot_mantle_exact = def.pilot_mantle_exact;
     pilot_gr_params.cooldown_scale  = def.pilot_grapple_recharge;
     pilot_gr_params.hold_to_grapple = def.pilot_grapple_hold ? 1 : 0;
@@ -1338,6 +1342,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.pilot_gun_roll           = pilot_gun_roll;
     s.aim_assist               = assist.enabled;
     s.aim_assist_strength      = assist.strength;
+    s.aim_assist_devices       = assist.devices;
     s.aim_assist_overlay       = assist.overlay;
     s.game_stick_speeds        = assist.game_stick;
     s.game_stick_level         = assist.stick.level;
@@ -1545,6 +1550,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.pilot_original_values     = pilot_original_values;
     s.pilot_mantle_exact        = pilot_mantle_exact;
     s.wall_run_free_look        = wall_run_free_look;
+    s.wall_run_look_back_speed  = wall_run_look_back_speed;
     s.apex_hud_enabled          = show_apex_hud;
     s.apex_practice_mode        = apex_practice_mode;
     s.apex_slowmo_scale         = slowmo_scale;
@@ -1619,6 +1625,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     pilot_gun_roll        = std::clamp(s.pilot_gun_roll, 0.0f, 1.0f);
     assist.enabled        = s.aim_assist;
     assist.strength       = std::clamp(s.aim_assist_strength, 0.0f, 1.0f);
+    assist.devices        = s.aim_assist_devices;
+    for (float& v : assist.devices.strength) v = std::clamp(v, 0.0f, 1.0f);
     assist.overlay        = s.aim_assist_overlay;
     assist.game_stick     = s.game_stick_speeds;
     assist.stick.level    = std::clamp(s.game_stick_level, 0, LS_LEVELS - 1);
@@ -1738,6 +1746,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     }
     pilot_mantle_exact = s.pilot_mantle_exact;
     wall_run_free_look = s.wall_run_free_look;
+    wall_run_look_back_speed = std::clamp(s.wall_run_look_back_speed, 0.1f, 1.0f);
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
     pogo.tower.best = s.tower_best;
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
@@ -2237,21 +2246,33 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
 
     // 3. Raw mouse + touch look delta -> degrees (+yaw right, +pitch up; SDL mouse_dy is +down so negate)
     const float mouse_y_sign = mouse_invert_y ? 1.0f : -1.0f;
-    const float mouse_deg[2] = {
+    float mouse_deg[2] = {
         (in.mouse_dx * mouse_sens_deg_per_px + touch_look_dx_deg) * look_scale,
         (in.mouse_dy * mouse_y_sign * mouse_sens_deg_per_px + touch_look_dy_deg) * look_scale,
     };
 
-    // 3b. Aim assist changes what the stick does; every other way of looking stays as it is.
+    // 3b. Aim assist changes what the stick and the other devices do, each by its own switch. Without assist their turns
+    //     stay exactly as they are.
     stick_deg[0] *= look_scale;
     stick_deg[1] *= look_scale;
-    const float pointer_deg[2] = {
-        std::fabs(mouse_deg[0]) + std::fabs(last_gyro_out_deg[0] * look_scale) + std::fabs(last_flick_yaw_deg),
-        std::fabs(mouse_deg[1]) + std::fabs(last_gyro_out_deg[1] * look_scale),
-    };
+    asst_pointer pointers[ASST_DEVICE_COUNT] = {};
+    const float  touch_look[2] = {touch_look_dx_deg - last_trackpad_deg[0], touch_look_dy_deg - last_trackpad_deg[1]}; // they arrive as one
+    const float  mouse_look[2] = {in.mouse_dx * mouse_sens_deg_per_px, in.mouse_dy * mouse_y_sign * mouse_sens_deg_per_px};
+    for (int i = 0; i < 2; ++i) {
+        pointers[ASST_TOUCH].deg[i]    = touch_look[i] * look_scale;
+        pointers[ASST_MOUSE].deg[i]    = mouse_look[i] * look_scale;
+        pointers[ASST_TRACKPAD].deg[i] = last_trackpad_deg[i] * look_scale;
+        pointers[ASST_GYRO].deg[i]     = last_gyro_out_deg[i] * look_scale;
+    }
+    for (asst_pointer& p : pointers) p.move = std::hypot(in.move_forward, in.move_right);
+    pointers[ASST_TOUCH].held    = assist.touch_held;
+    pointers[ASST_TOUCH].turning = assist.touch_edge;
+    pointers[ASST_TRACKPAD].held = input.trackpad().out.any_down;
     const bool stick_live = std::hypot(stick_rate[0], stick_rate[1]) > 0.0f; // past the deadzone
-    step_aim_assist(in, dt_sec, stick_live ? std::min(1.0f, raw_stick_mag) : 0.0f, pointer_deg, flick_on || fa_scripted_look,
+    step_aim_assist(in, dt_sec, stick_live ? std::min(1.0f, raw_stick_mag) : 0.0f, pointers, last_flick_yaw_deg, fa_scripted_look,
                     aiming_now, stick_deg);
+    for (int i = 0; i < 2; ++i)
+        for (int d = ASST_TOUCH; d <= ASST_TRACKPAD; ++d) mouse_deg[i] -= pointers[d].deg[i] - assist.out.pointer_deg[d][i];
     // The extra speed at a full push goes around the slowdown, as in the game
     for (int i = 0; i < 2; ++i) stick_deg[i] += stick_extra_deg[i] * look_scale;
 
@@ -2261,8 +2282,8 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     fin.stick_deg[1]           = stick_deg[1];
     fin.mouse_deg[0]           = mouse_deg[0];
     fin.mouse_deg[1]           = mouse_deg[1];
-    fin.gyro_deg[0]            = last_gyro_out_deg[0] * look_scale;
-    fin.gyro_deg[1]            = last_gyro_out_deg[1] * look_scale;
+    fin.gyro_deg[0]            = assist.out.pointer_deg[ASST_GYRO][0];
+    fin.gyro_deg[1]            = assist.out.pointer_deg[ASST_GYRO][1];
     fin.stick_deflection       = stick_defl;
     fin.full_stick_deg_per_sec = assist.game_stick ? ls_speed_of(assist.stick.level, 0)->yaw : full_stick_deg_per_sec;
     fin.dt_sec                 = dt_sec;
@@ -2356,6 +2377,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         qm_params.wall_bounce_cooldown    = apex_easy_bounce ? 0.35f : 0.0f;
     }
     qm_params.wall_run_free_look = wall_run_free_look && !parkour.active ? 1 : 0;
+    qm_params.wall_run_look_back_speed = wall_run_look_back_speed;
     pilot_mantle_cfg.wall_run_first = pilot_mantle_cfg.pilot_rules && !pilot_mantle_exact;
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     bool sprint_held = in.sprint_held ||
@@ -2906,15 +2928,17 @@ std::vector<AimTarget> SandboxApp::aim_targets() const {
     return out;
 }
 
-// Controller aim assist: changes the look stick's turn; assist.out.turn_deg is added to the camera by the caller.
-void SandboxApp::step_aim_assist(const InputFrame& in, float dt, float look, const float pointer_deg[2], bool blocked, bool aiming,
-                                 float stick_deg[2]) {
+// Aim assist: changes the look stick's turn, and those of the other devices in assist.out.pointer_deg; assist.out.turn_deg is added to the camera by the caller.
+void SandboxApp::step_aim_assist(const InputFrame& in, float dt, float look, const asst_pointer pointers[ASST_DEVICE_COUNT], float flick_deg,
+                                 bool blocked, bool aiming, float stick_deg[2]) {
     asst_cfg cfg = assist.cfg;
     if (assist.game_stick) {
         cfg.cutoff_hip_deg = ls_speed_of(assist.stick.level, 0)->cutoff_deg;
         cfg.cutoff_aim_deg = ls_speed_of(assist.stick.level, 1)->cutoff_deg;
     }
     cfg.strength = assist.enabled ? assist.strength : 0.0f;
+    for (int d = 0; d < ASST_DEVICE_COUNT; ++d) cfg.device_strength[d] = assist.devices.on[d] ? assist.devices.strength[d] : 0.0f;
+    if (wa_player.flick_cfg.enabled != 0 && !wa_force_original_aim) cfg.device_strength[ASST_STICK] = 0.0f; // the stick flicks instead of aiming
     assist.targets = aim_targets();
 
     std::vector<asst_target> targets;
@@ -2947,9 +2971,20 @@ void SandboxApp::step_aim_assist(const InputFrame& in, float dt, float look, con
     ai.stick_deg[1] = stick_deg[1];
     ai.look = look;
     ai.move = std::hypot(in.left_stick_x, in.left_stick_y);
-    // Gyro, touch and Flick Stick turn the view by an angle: count it as a mouse would at the sandbox's default sensitivity
-    ai.pointer_counts = std::max({std::fabs(in.mouse_dx), std::fabs(in.mouse_dy),
-                                  std::max(pointer_deg[0], pointer_deg[1]) / SandboxSettings{}.mouse_sens_deg_per_px});
+    // What moves without assist pauses the stick's. Gyro, touch and Flick Stick turn the view by an angle: count it as a
+    // mouse would at the sandbox's default sensitivity
+    float loose[2] = {std::fabs(flick_deg), 0.0f}, most = 0.0f;
+    for (int d = ASST_TOUCH; d < ASST_DEVICE_COUNT; ++d) {
+        ai.pointer[d] = pointers[d];
+        const float turn = std::max(std::fabs(pointers[d].deg[0]), std::fabs(pointers[d].deg[1]));
+        if (pointers[d].held || turn > std::max(most, 5.0f * dt)) assist.last_used = d;
+        most = std::max(most, turn);
+        if (asst_device_on(&cfg, d)) continue;
+        for (int i = 0; i < 2; ++i) loose[i] += std::fabs(pointers[d].deg[i]);
+        if (d == ASST_MOUSE) ai.pointer_counts = std::max(std::fabs(in.mouse_dx), std::fabs(in.mouse_dy));
+    }
+    if (look > 0.05f || flick_deg != 0.0f) assist.last_used = ASST_STICK;
+    ai.pointer_counts = std::max(ai.pointer_counts, std::max(loose[0], loose[1]) / SandboxSettings{}.mouse_sens_deg_per_px);
     ai.blocked = blocked || fpv_mode || pogo.active || rope.active || gear.active;
     asst_step(&cfg, &assist.st, &ai, targets.data(), static_cast<int>(targets.size()), &assist.out);
     stick_deg[0] = assist.out.stick_deg[0];
@@ -4107,6 +4142,10 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             touch_rc_active          = true;
         }
     }
+
+    const bool touch_plays = allow_touch_gameplay && !fpv_mode;
+    assist.touch_held = touch_plays && (touch_out.look_active || std::hypot(touch_out.move_x, touch_out.move_y) > assist.cfg.min_move);
+    assist.touch_edge = touch_plays && touch_out.look_edge != 0;
 
     // Trackpad look rides the touch-look path (degrees, zoom-scaled, fed to free-aim as pointer input)
     touch_look_dx += last_trackpad_deg[0];

@@ -125,7 +125,7 @@ struct SandboxApp {
         const WeaponStats& operator[](int i) const { return w[i]; }
     }                    weapons;
     PilotGunRig          pilot;                      // live state of the mods/pilot-guns weapons
-    AimAssistRig         assist;                     // controller aim assist: settings and live state
+    AimAssistRig         assist;                     // aim assist: settings and live state
     SmartLockRig         smart;                      // the Smart Pistol's locks
     Tuning               tuning;                     // every number the player changed; use set_tune, not this, to change one
     WeaponId             current_weapon     = WeaponId::AutoRifle;
@@ -187,6 +187,7 @@ struct SandboxApp {
     float               pilot_slide_tilt  = 1.0f;                   // slide share of the lean, on top of pilot_camera_tilt
     bool                pilot_original_values = false;              // Titanfall 2 option: our first port's movement instead of the game's
     bool                pilot_mantle_exact = false;                 // Near a wall top: the game's rule (off = wall run unless facing the wall)
+    float               wall_run_look_back_speed = 1.0f;            // With it: share of the speed while looking straight back, 0.1 .. 1
     bool                wall_run_free_look = false;                 // Look anywhere during a wall run without slowing down
     TraversalStepResult last_traversal_result{};
     ApexCourse          apex_course{};
@@ -579,7 +580,7 @@ private:
     void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
     bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
-    void step_aim_assist(const InputFrame& in, float dt, float look, const float pointer_deg[2], bool blocked, bool aiming, float stick_deg[2]);
+    void step_aim_assist(const InputFrame& in, float dt, float look, const asst_pointer pointers[ASST_DEVICE_COUNT], float flick_deg, bool blocked, bool aiming, float stick_deg[2]);
     void fire_hitscan(const pg_shot* pilot_shot = nullptr, const Vec3* at = nullptr); // at: a locked shot goes to this point
     int  step_pilot_gun(float dt, const InputFrame& in, bool active);
     Vec3 shot_dir_at(float yaw_right_deg, float pitch_up_deg) const;

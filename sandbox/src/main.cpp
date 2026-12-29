@@ -1614,6 +1614,10 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 221: return static_cast<float>(sl_shots(&st.app.smart.cfg, &st.app.smart.st));
     case 222: return st.app.qm_state.wall_running ? 1.0f : 0.0f;
     case 223: return st.app.qm_params.wall_run_time_limit;
+    case 224: return static_cast<float>(st.app.assist.out.device);
+    case 225: return static_cast<float>(st.app.assist.out.target);
+    case 226: return st.app.assist.out.slow;
+    case 227: { int on = 0; for (int d = 0; d < ASST_DEVICE_COUNT; ++d) on |= st.app.assist.devices.on[d] << d; return static_cast<float>(on); }
     default: return 0.0f;
     }
 }

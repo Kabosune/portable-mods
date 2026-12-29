@@ -444,6 +444,7 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* p) {
         p->slide_tilt_deg = 15.0f;                  /* G */
 
         p->wall_run_enabled = 1;
+        p->wall_run_look_back_speed = 1.0f;         /* ours: no slower */
         p->wall_run_probe_dist = QM_HU(13.0f);      /* G */
         p->wall_run_min_speed = 1.5f;               /* T */
         p->wall_run_min_air_sec = 0.08f;            /* T */
@@ -1001,6 +1002,7 @@ void qm_step(
     float wr = qm_clampf(isfinite(input->wish_right) ? input->wish_right : 0.0f, -1.0f, 1.0f);
     const unsigned mask = (wf > 0.5f ? 1u : wf < -0.5f ? 2u : 0u) |
                           (wr > 0.5f ? 4u : wr < -0.5f ? 8u : 0u);
+    if (!st.wall_running) st.wall_look_slow = 0.0f;
     /* Everything below moves in the frame of move_yaw; only the camera lean uses the real view */
     st.move_yaw = qm_pilot_free_look(params, input->on_ground, cam_yaw, &wf, &wr, &steer_pitch, &st);
     qm_yaw_basis(st.move_yaw, fwd, right);

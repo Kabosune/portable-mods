@@ -1,5 +1,5 @@
-// Headless integration test for mods/aim-assist and the Smart Pistol: the real SandboxApp + Jolt world, scripted controller
-// input only. Prints the numbers of a pass across a dummy with the assist on and off, and of a lock and its burst.
+// Headless integration test for mods/aim-assist and the Smart Pistol: the real SandboxApp + Jolt world, scripted
+// controller, touch and mouse input. Prints the numbers of a pass across a dummy with the assist on and off, and of a lock and its burst.
 
 #define SB_GL_LOADER_IMPLEMENTATION
 #include "gl_loader.h"
@@ -79,7 +79,7 @@ void scene(SandboxApp& a, WeaponId gun, float right_deg, DummyPattern pattern = 
     run(a, 0.05f, 120.0f, stick(0.3f)); // the stick is the device in use
     aim_at(a, a.dummies.dummies[0].zone_aim_point(DummyZone::UpperBody), right_deg);
     a.assist.reset();
-    a.assist.st.stick_last = 1;
+    a.assist.st.device = ASST_STICK;
 }
 
 struct Pass { float sec = 0.0f, on_sec = 0.0f, most_turn = 0.0f; };
@@ -169,6 +169,125 @@ void test_other_devices(SandboxApp& a) {
         CHECK_F(!on || !a.assist.out.active, "the assist is off for the mouse (%d)", a.assist.out.active);
     }
     CHECK_F(yaw[0] == yaw[1] && pitch[0] == pitch[1], "the mouse turns the view the same with assist on and off (%f %f)", yaw[0], yaw[1]);
+}
+
+// Turns by a real finger on the touch screen, by mouse counts or by trackpad-like input: `deg_s` before any assist
+struct Pointer {
+    SandboxApp& a;
+    int   dev;
+    float x = 0.0f;
+    Pointer(SandboxApp& app, int device) : a(app), dev(device) {
+        a.touch_controls_enabled = dev == ASST_TOUCH;
+        a.touch.set_viewport(844, 390);
+        a.touch.clear_all();
+        put(0.75f);
+    }
+    ~Pointer() { lift(); a.touch_controls_enabled = false; }
+    void put(float at) { x = at; if (dev == ASST_TOUCH) a.touch.on_finger_down(1, x, 0.35f); }
+    void lift() { if (dev == ASST_TOUCH) a.touch.on_finger_up(1); }
+    void step(float deg_s, float dt, InputFrame in = {}) {
+        if (dev == ASST_TOUCH) {
+            const float dx = deg_s * dt / a.touch.look_sensitivity() * 390.0f / 844.0f;
+            if (dx != 0.0f) a.touch.on_finger_motion(1, x += dx, 0.35f);
+        } else {
+            in.mouse_dx = deg_s * dt / a.mouse_sens_deg_per_px;
+        }
+        a.step_frame(in, dt);
+    }
+};
+
+struct Swipe { float on_sec = 0.0f, sec = 0.0f, end = 0.0f; };
+// From `from` degrees beside the dummy at a steady speed for `sec` seconds, or until 8 degrees behind it when sec is 0
+Swipe swipe(SandboxApp& a, int dev, bool assist, float fps, float from, float deg_s, float sec) {
+    a.assist.enabled = true;
+    a.assist.strength = 1.0f;
+    a.assist.devices.on[dev] = assist;
+    scene(a, WeaponId::AutoRifle, -from);
+    a.assist.reset();
+    Pointer finger(a, dev);
+    const Vec3 chest = a.dummies.dummies[0].zone_aim_point(DummyZone::UpperBody);
+    Swipe s;
+    while (sec > 0.0f ? s.sec < sec - 1e-4f : off_x(a, chest) > -8.0f && s.sec < 5.0f) {
+        finger.step(deg_s, 1.0f / fps);
+        s.sec += 1.0f / fps;
+        if (std::fabs(off_x(a, chest)) < 1.3f) s.on_sec += 1.0f / fps;
+    }
+    finger.step(0.0f, 1.0f / fps); // the touch controls smooth a little
+    s.end = off_x(a, chest);
+    return s;
+}
+
+void test_touch_and_mouse(SandboxApp& a) {
+    for (const int dev : {ASST_TOUCH, ASST_MOUSE}) {
+        const char* name = asst_device_name(dev);
+        float ref = 0.0f;
+        for (const float fps : kFpsList) {
+            const Swipe off = swipe(a, dev, false, fps, 8.0f, 24.0f, 0.0f), on = swipe(a, dev, true, fps, 8.0f, 24.0f, 0.0f);
+            std::printf("       %s, slow pass at %.0f fps: off %.3f s (%.3f on the chest), on %.3f s (%.3f on the chest)\n", name, fps, off.sec, off.on_sec, on.sec, on.on_sec);
+            CHECK_F(on.sec > off.sec + (dev == ASST_TOUCH ? 0.08f : 0.04f), "%s: the pass takes longer at %.0f fps (%.3f, %.3f s)", name, fps, on.sec, off.sec);
+            if (fps == 30.0f) ref = on.sec;
+            CHECK_F(std::fabs(on.sec - ref) < 0.05f, "%s: the same pass at %.0f fps (%.3f, %.3f s)", name, fps, on.sec, ref);
+            const Swipe foff = swipe(a, dev, false, fps, 15.0f, 300.0f, 0.1f), fon = swipe(a, dev, true, fps, 15.0f, 300.0f, 0.1f);
+            CHECK_F(foff.end == fon.end && foff.end < -10.0f, "%s: a flick across ends at the same place at %.0f fps (%.3f, %.3f deg)", name, fps, fon.end, foff.end);
+
+            // Strafing dummy: walking beside it, then hands off; how far behind is the aim?
+            float lag[2] = {}, let_go = 0.0f;
+            for (int k = 0; k < 2; ++k) {
+                a.assist.devices.on[dev] = k != 0;
+                scene(a, WeaponId::AutoRifle, 0.0f, DummyPattern::StrafeADAD);
+                Pointer finger(a, dev);
+                for (int i = 0; i < static_cast<int>(0.25f * fps); ++i) {
+                    finger.step(i % 2 ? 3.0f : -3.0f, 1.0f / fps);
+                    lag[k] = std::max(lag[k], std::fabs(off_x(a, a.dummies.dummies[0].zone_aim_point(DummyZone::UpperBody))));
+                }
+                finger.lift();
+                for (int i = 0; i < static_cast<int>(0.2f * fps); ++i) finger.step(0.0f, 1.0f / fps);
+                const float yaw = a.cam_yaw_rad;
+                for (int i = 0; i < static_cast<int>(0.3f * fps); ++i) finger.step(0.0f, 1.0f / fps);
+                let_go = std::max(let_go, std::fabs(a.cam_yaw_rad - yaw));
+            }
+            std::printf("       %s, strafing dummy at %.0f fps: off %.2f deg behind, on %.2f\n", name, fps, lag[0], lag[1]);
+            CHECK_F(lag[1] < (dev == ASST_TOUCH ? 0.75f : 0.9f) * lag[0] && let_go == 0.0f, "%s: follows a strafe at %.0f fps, and nothing moves after letting go (%f)", name, fps, let_go);
+
+            // Aiming down sights, 2.5 degrees beside the chest
+            a.assist.devices.on[dev] = true;
+            scene(a, pilot_weapon(PG_R201), 2.5f);
+            {
+                Pointer finger(a, dev);
+                InputFrame in;
+                in.ads_held = true;
+                const Vec3 chest = a.dummies.dummies[0].zone_aim_point(DummyZone::UpperBody);
+                finger.step(3.0f, 1.0f / fps);
+                for (int i = 0; i < static_cast<int>(0.6f * fps); ++i) finger.step(0.0f, 1.0f / fps, in);
+                CHECK_F(std::fabs(off_x(a, chest)) < (dev == ASST_TOUCH ? 1.1f : 1.6f) && std::fabs(off_x(a, chest)) > 0.4f, "%s: aiming leaves %.2f of 2.5 deg at %.0f fps", name, std::fabs(off_x(a, chest)), fps);
+            }
+        }
+        // free-aim's loose reticle and heavy camera
+        a.fa_force_original_aim = false;
+        fa_profile_apply_preset(&a.fa_bank, FA_PRESET_WEIGHTY);
+        const Swipe off = swipe(a, dev, false, 120.0f, 8.0f, 24.0f, 0.0f), on = swipe(a, dev, true, 120.0f, 8.0f, 24.0f, 0.0f);
+        CHECK_F(on.sec > off.sec + 0.03f, "%s with free-aim: %.3f s, %.3f without assist", name, on.sec, off.sec);
+        a.fa_force_original_aim = true;
+        a.assist.devices = AssistDevices{};
+    }
+    // Stick, touch, stick again on one target: always assisted, no jump. A mouse without assist pauses the stick, with it not
+    for (int mouse = 0; mouse < 2; ++mouse) {
+        a.assist.devices.on[ASST_MOUSE] = mouse != 0;
+        scene(a, WeaponId::AutoRifle, 0.0f);
+        run(a, 0.1f, 60.0f, stick(0.05f));
+        float most = 0.0f, yaw = a.cam_yaw_rad;
+        {
+            Pointer finger(a, ASST_TOUCH);
+            for (int i = 0; i < 6; ++i) { finger.step(5.0f, 1.0f / 60.0f); most = std::max(most, std::fabs(a.cam_yaw_rad - yaw) * kRadToDeg); yaw = a.cam_yaw_rad; }
+            CHECK_F(a.assist.out.device == ASST_TOUCH && a.assist.out.active && a.assist.last_used == ASST_TOUCH, "touch takes over (%d)", a.assist.out.device);
+        }
+        a.step_frame(stick(0.3f), 1.0f / 60.0f);
+        CHECK_F(a.assist.out.device == ASST_STICK && a.assist.out.active && most < 0.2f, "and the stick takes it back at once, largest step %.3f deg", most);
+        { Pointer hand(a, ASST_MOUSE); for (int i = 0; i < 6; ++i) hand.step(i % 2 ? 60.0f : -60.0f, 1.0f / 60.0f); }
+        run(a, 0.1f, 60.0f, stick(0.3f));
+        CHECK_F(a.assist.out.active == mouse, "after the mouse the stick's assist is %s", mouse ? "still there" : "paused");
+    }
+    a.assist.devices = AssistDevices{};
 }
 
 void test_walls_and_modes(SandboxApp& a) {
@@ -298,6 +417,29 @@ void test_settings(SandboxApp& a) {
     const SandboxSettings def{};
     CHECK_F(def.aim_assist && def.aim_assist_strength == 1.0f && !def.aim_assist_overlay, "on at full strength by default, overlay off (%d)", def.aim_assist_overlay);
     a.apply_settings(def, false);
+
+    // The devices: stick and touch on, the rest off. An old file that had the assist off turns every device off
+    CHECK_F(a.titanfall_changes() == 0 && def.aim_assist_devices.on[ASST_STICK] && def.aim_assist_devices.on[ASST_TOUCH] && !def.aim_assist_devices.on[ASST_MOUSE] &&
+            !def.aim_assist_devices.on[ASST_TRACKPAD] && !def.aim_assist_devices.on[ASST_GYRO], "devices by default, %d changes", a.titanfall_changes());
+    a.assist.devices.on[ASST_MOUSE] = true;
+    a.assist.devices.on[ASST_TOUCH] = false;
+    a.assist.devices.strength[ASST_GYRO] = 0.3f;
+    SandboxSettings kept{};
+    const bool read = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), kept);
+    CHECK_F(read && a.titanfall_changes() == 3 && kept.aim_assist_devices.changes(a.assist.devices) == 0, "device switches are counted (%d) and saved", a.titanfall_changes());
+    a.reset_titanfall();
+    CHECK_F(a.titanfall_changes() == 0 && a.assist.devices.changes(AssistDevices{}) == 0, "and reset (%d)", a.titanfall_changes());
+    SandboxSettings old{};
+    CHECK_F(deserialize_sandbox_settings_ini("[weapon]\naim_assist=0\naim_assist_strength=0.7\n", old) && !old.aim_assist && old.aim_assist_devices.changes(AssistDevices{}) == 0, "an old file loads (%.1f)", old.aim_assist_strength);
+    a.apply_settings(old, false);
+    scene(a, WeaponId::AutoRifle, 0.0f);
+    { Pointer finger(a, ASST_TOUCH); for (int i = 0; i < 10; ++i) finger.step(5.0f, 1.0f / 60.0f); }
+    CHECK_F(!a.assist.out.active && a.assist.out.target == -1 && a.assist.out.slow == 1.0f, "off in the old file is off for touch (%d)", a.assist.out.target);
+    SandboxSettings bad{};
+    deserialize_sandbox_settings_ini("aim_assist_touch=maybe\naim_assist_touch_strength=nan\naim_assist_mouse_strength=9\naim_assist_gyro=\n", bad);
+    CHECK_F(bad.aim_assist_devices.on[ASST_TOUCH] && bad.aim_assist_devices.strength[ASST_TOUCH] == asst_device_usual(ASST_TOUCH) && bad.aim_assist_devices.strength[ASST_MOUSE] <= 1.0f && !bad.aim_assist_devices.on[ASST_GYRO],
+            "bad values fall back (%.2f)", bad.aim_assist_devices.strength[ASST_MOUSE]);
+    a.apply_settings(def, false);
 }
 
 } // namespace
@@ -315,6 +457,7 @@ int main() {
     test_follow(app);
     test_pull(app);
     test_other_devices(app);
+    test_touch_and_mouse(app);
     test_walls_and_modes(app);
     test_with_free_aim(app);
     test_smart_pistol(app);

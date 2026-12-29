@@ -1097,6 +1097,7 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
         out.look_dx_deg = o->look_dx * kRad2Deg;
         out.look_dy_deg = o->look_dy * kRad2Deg;
         out.look_active = o->look_active != 0;
+        out.look_edge   = o->look_edge;
         out.look_gain   = o->look_gain;
         out.look_speed  = o->look_speed;
         last_look_gain_  = out.look_gain;
