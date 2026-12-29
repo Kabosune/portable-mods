@@ -99,10 +99,52 @@ static void test_jumps(void) {
     s.st.has_landed = 1;
     tick(&s, k_jump);
     CHECK(near(spd(&s), HU(588.0f), 0.05f), "and costs 12 units/s when very fast");
-    sim_init(&s, 120);
-    add_wall(&s, 0.0f, -1.0f, -0.02f, -1000.0f, 1000.0f);
-    tick(&s, k_jump);
-    CHECK(s.st.jumped && s.st.vel[1] < -HU(20.0f), "jumping while pushing into a wall steps back from it");
+}
+
+static int wall_ahead(const float pos[3], const float dir[3], float max_d, qm_wall_probe_result_t* out, void* ctx) {
+    (void)ctx;
+    if (dir[1] < 0.5f || 1.0f - pos[1] > max_d) return 0;
+    memset(out, 0, sizeof(*out));
+    out->hit = 1;
+    out->normal[1] = -1.0f;
+    out->distance_m = 1.0f - pos[1];
+    return 1;
+}
+
+/* The jump tick next to a wall straight ahead (+Y) against the same tick in the open: speed the wall adds, in units/s */
+static void wall_push(qm_preset_id_t preset, float hz, float forward, float right, float out[2]) {
+    qm_state_t st[2];
+    for (int i = 0; i < 2; ++i) {
+        qm_params_t p;
+        qm_input_t in;
+        qm_preset_defaults(preset, &p);
+        qm_state_init(&st[i], &p);
+        st[i].pos[1] = 0.98f;
+        memset(&in, 0, sizeof(in));
+        in.dt_sec = 1.0f / hz;
+        in.wish_forward = forward;
+        in.wish_right = right;
+        in.on_ground = in.jump_pressed = in.jump_held = 1;
+        in.move_press = -1;
+        in.wall_probe = i == 0 ? wall_ahead : NULL;
+        qm_step(&p, &in, &st[i], &st[i]);
+        CHECK(st[i].jumped, "jumped");
+    }
+    out[0] = (st[0].vel[0] - st[1].vel[0]) / 0.0254f;
+    out[1] = (st[0].vel[1] - st[1].vel[1]) / 0.0254f;
+}
+
+static void test_wall_push(void) {
+    static const float hz[4] = { 30.0f, 60.0f, 120.0f, 240.0f };
+    for (int r = 0; r < 4; ++r) {
+        float d[2];
+        wall_push(QM_PRESET_TITANFALL2, hz[r], 1.0f, 0.0f, d);
+        CHECK(near(d[0], 0.0f, 0.5f) && near(d[1], 30.0f, 1.0f), "a jump while pushing into a wall adds 30 units/s towards it");
+        wall_push(QM_PRESET_TITANFALL2, hz[r], 1.0f, 1.0f, d);
+        CHECK(near(d[0], 0.0f, 1.0f) && near(d[1], 30.0f, 1.0f), "at an angle too, straight towards the wall");
+        wall_push(QM_PRESET_TITANFALL2, hz[r], -1.0f, 0.0f, d);
+        CHECK(near(d[1], 0.0f, 0.01f), "pulling away from the wall adds nothing");
+    }
 }
 
 static void test_attach(void) {
@@ -567,6 +609,7 @@ static void test_chain(void) {
 int main(void) {
     test_ground();
     test_jumps();
+    test_wall_push();
     test_attach();
     test_view_steers_run();
     test_endings();

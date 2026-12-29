@@ -482,7 +482,7 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* p) {
         p->ground_free_decel = QM_HU(1500.0f);      /* G: 0.6 * acceleration; friction and stop speed go unused */
         p->coyote_keep_fall = 1;                    /* G */
         p->jump_buffer_sec = 0.0f;                  /* G: only the tick of the press counts */
-        p->jump_wall_push = QM_HU(30.0f);           /* G */
+        p->jump_wall_push = -QM_HU(30.0f);          /* G: towards the wall */
         p->land_hop_sec = 0.10f;                    /* G */
         p->land_hop_height_frac = 0.75f;            /* G */
         p->land_hop_speed_loss = QM_HU(12.0f);      /* G */

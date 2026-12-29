@@ -42,7 +42,7 @@ included in this repo; the behaviour is reimplemented from a plain-language desc
 | Late jump grace | 0.20 s; the launch is added to the falling speed | G |
 | Early jump buffer | none | G |
 | Jump within 0.1 s of landing | 0.75 of the height; above 450 u/s it costs 12 u/s | G |
-| Jump while pushing into a touched wall | 30 u/s away from it | G |
+| Jump while pushing into a touched wall | 30 u/s towards it, so a wall run or mantle can follow | G; what it is for is inferred |
 | Air acceleration, air speed cap | 500 u/s², 60 u/s | G |
 | Extra air acceleration past the cap | 2 | G value; bends the path only |
 | Lurch: after air acceleration; window, full part, strength, limit | 0.5 s, 0.2 s, 0.7, 0.7 × sprint | G |
@@ -185,6 +185,7 @@ run; one in the open pulls the player off it. Reaching a ledge hops up, and hold
 - A wall that curves turns the run at once; the game turns it by at most 172° per second.
 - Stepping up while sliding costs no speed (the game takes 10 u/s per unit of height), and speed on a slope is measured level.
 - Walls are found with rays instead of boxes, so a run ends up to 16 u earlier at a wall's end.
+- The 30 u/s towards a touched wall are added to ground and late jumps only; the game adds them to double jumps as well.
 - The slide boost has no cooldown, the grapple is unlimited and sprint is automatic by default in the sandbox. These are choices.
 - The grapple rope does not wrap around corners, and grappling other players, titans and pickups is left out.
 - Hanging on a wall while aiming, stim, phase shift and titans are left out.

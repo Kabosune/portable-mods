@@ -500,6 +500,42 @@ static int wall_ahead(const float pos[3], const float dir[3], float max_d, qm_wa
     return 1;
 }
 
+/* The jump tick next to a wall straight ahead (+Y) against the same tick in the open: speed the wall adds, in units/s */
+static void wall_push(qm_preset_id_t preset, float hz, float forward, float right, float out[2]) {
+    qm_state_t st[2];
+    for (int i = 0; i < 2; ++i) {
+        qm_params_t p;
+        qm_input_t in;
+        qm_preset_defaults(preset, &p);
+        qm_state_init(&st[i], &p);
+        st[i].pos[1] = 0.98f;
+        memset(&in, 0, sizeof(in));
+        in.dt_sec = 1.0f / hz;
+        in.wish_forward = forward;
+        in.wish_right = right;
+        in.on_ground = in.jump_pressed = in.jump_held = 1;
+        in.move_press = -1;
+        in.wall_probe = i == 0 ? wall_ahead : NULL;
+        qm_step(&p, &in, &st[i], &st[i]);
+        CHECK(st[i].jumped, "jumped");
+    }
+    out[0] = (st[0].vel[0] - st[1].vel[0]) / 0.0254f;
+    out[1] = (st[0].vel[1] - st[1].vel[1]) / 0.0254f;
+}
+
+static void test_wall_push(void) {
+    static const float hz[4] = { 30.0f, 60.0f, 120.0f, 240.0f };
+    for (int r = 0; r < 4; ++r) {
+        float d[2];
+        wall_push(QM_PRESET_APEX_LEGENDS, hz[r], 1.0f, 0.0f, d);
+        CHECK(near(d[0], 0.0f, 0.5f) && near(d[1], 30.0f, 1.0f), "a jump while pushing into a wall adds 30 units/s towards it");
+        wall_push(QM_PRESET_APEX_LEGENDS, hz[r], 1.0f, 1.0f, d);
+        CHECK(near(d[0], 0.0f, 1.0f) && near(d[1], 30.0f, 1.0f), "at an angle too, straight towards the wall");
+        wall_push(QM_PRESET_APEX_LEGENDS, hz[r], -1.0f, 0.0f, d);
+        CHECK(near(d[1], 0.0f, 0.01f), "pulling away from the wall adds nothing");
+    }
+}
+
 static float bounce(float yaw, float forward, float vz, float dist, float* up) {
     sim_t s;
     qm_input_t in;
@@ -586,6 +622,7 @@ int main(void) {
     test_landing_penalties();
     test_lurch();
     test_wall_bounce();
+    test_wall_push();
     test_climb_timing();
     if (g_failures) {
         fprintf(stderr, "%d of %d Apex checks failed\n", g_failures, g_checks);
