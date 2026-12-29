@@ -449,7 +449,7 @@ struct MainLoopState {
 
     bool is_any_ui_open() const {
         return app.ui_open || app.adv_report_open || app.adv_trends_open ||
-               app.duel_summary_open || app.touch_editor.active;
+               app.duel_summary_open || app.weapon_list_open || app.touch_editor.active;
     }
 
     bool is_relative_mouse_active() const {
@@ -548,10 +548,11 @@ struct MainLoopState {
             app.exit_touch_layout_editor(false);
         } else if (app.fpv.overlay_is_open()) {
             app.fpv.set_overlay_open(false);
-        } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open || app.duel_summary_open)) {
+        } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open)) {
             app.adv_report_open = false;
             app.adv_trends_open = false;
             app.duel_summary_open = false;
+            app.weapon_list_open = false;
         } else {
             app.ui_open = !app.ui_open;
             if (app.ui_open) app.fpv.release_all_keys();
@@ -566,7 +567,7 @@ struct MainLoopState {
 
     void sync_imgui_gamepad() {
         ImGuiIO& io = ImGui::GetIO();
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open || app.touch_editor.active;
         if (!any_ui && app.controller_ui_focus) {
             app.controller_ui_focus = false;
         }
@@ -668,7 +669,7 @@ struct MainLoopState {
     }
 
     void notify_web_ui_state() {
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open || app.touch_editor.active;
         if (any_ui != web_last_ui_open || app.touch_controls_enabled != web_last_touch_enabled) {
             web_last_ui_open       = any_ui;
             web_last_touch_enabled = app.touch_controls_enabled;
@@ -720,7 +721,7 @@ struct MainLoopState {
             std::lock_guard<std::mutex> lock(lifecycle_mtx);
             app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
             app.touch.set_display_scale(std::max(1.0f, cur_ui_scale));
-            app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open);
+            app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open);
             app.touch.set_layout_edit_mode(app.touch_editor.active);
             app.touch.set_overlay_open(app.fpv.overlay_is_open());
 #if defined(__EMSCRIPTEN__)
@@ -1036,7 +1037,7 @@ struct MainLoopState {
                     continue;
                 }
 
-                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.touch_editor.active && !app.fpv.overlay_wants_input()) {
+                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.weapon_list_open && !app.touch_editor.active && !app.fpv.overlay_wants_input()) {
                     const int sc = static_cast<int>(e.key.scancode);
                     const auto& kb = app.input.bindings;
                     const sb::GearKeys gear_key = sb::gear_keys(kb.keyboard_layout);
@@ -1158,11 +1159,12 @@ struct MainLoopState {
                         continue;
                     }
                     if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
-                        app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
+                        app.pick_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (key >= SDLK_5 && key <= SDLK_7 && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
-                        app.select_weapon(sb::next_pilot_weapon(app.current_weapon, static_cast<int>(key - SDLK_5))); // 5 SMGs, 6 pistols, 7 rifles
+                    if (((key >= SDLK_5 && key <= SDLK_9) || key == SDLK_0) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
+                        const int gun_class = key == SDLK_0 ? PG_CLASS_SNIPER : static_cast<int>(key - SDLK_5);
+                        app.pick_weapon(sb::next_pilot_weapon(app.current_weapon, gun_class)); // 5 SMGs, 6 pistols, 7 rifles, 8 machine guns, 9 shotguns, 0 snipers
                         continue;
                     }
                     if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active && !app.is_in_apex_context()) {
@@ -1618,6 +1620,27 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 225: return static_cast<float>(st.app.assist.out.target);
     case 226: return st.app.assist.out.slow;
     case 227: { int on = 0; for (int d = 0; d < ASST_DEVICE_COUNT; ++d) on |= st.app.assist.devices.on[d] << d; return static_cast<float>(on); }
+    // charge, speed-up, heat, bolts in the air, dummy hits, spare rounds, weapon list open, shots counted
+    case 228: return st.app.pilot.out.charge_frac;
+    case 229: return st.app.pilot.out.speedup_frac;
+    case 230: return st.app.pilot.out.heat_frac;
+    case 231: return static_cast<float>(st.app.bolts.flying.size());
+    case 232: return static_cast<float>(st.app.dummies.aggregate_stats().total_hits());
+    case 233: return static_cast<float>(st.app.pilot_state().spare);
+    case 234: return st.app.weapon_list_open ? 1.0f : 0.0f;
+    case 235: return static_cast<float>(st.app.aim_stats.shots_fired);
+    case 236: case 237: { // degrees to the right and up from the crosshair to the nearest dummy's chest
+        const sb::Vec3 eye = st.app.eye_position();
+        float near = 1e9f, out = 0.0f;
+        for (const auto& d : st.app.dummies.dummies) {
+            const sb::Vec3 to = d.zone_aim_point(sb::DummyZone::UpperBody) - eye;
+            if (!d.active() || sb::length(to) >= near) continue;
+            near = sb::length(to);
+            const float right = sb::wrap_deg((st.app.cam_yaw_rad - sb::dir_yaw_rad(to)) * sb::kRadToDeg);
+            out = field == 236 ? right : (std::asin(to.z / near) - st.app.cam_pitch_rad) * sb::kRadToDeg;
+        }
+        return out;
+    }
     default: return 0.0f;
     }
 }

@@ -31,7 +31,7 @@ Zoom is `tan(35°) / tan(zoom_fov / 2)`, from the game's 70° base view. Damage 
 | Thunderbolt | auto | 2 | 1 | 70 / 70 | 30.5 / 381.0 | none | 1000 / 1000 | 3.35 / 3.35 | 0.35 | 1.69× | 3 / –° | ×0.5 |
 | Archer | auto | 1 | 1 | 100 / 100 | 30.5 / 381.0 | none | 2250 / 2250 | 3 / 3 | 0.35 | 1.69× | 3 / –° | ×0.5 |
 
-- Charge Rifle, Thunderbolt and Archer load one round at a time into the hand from a reserve that does run out: 20, 6 and 7 shots. The MGL has a reserve of 30 and the Smart Pistol 24. All other guns have an endless reserve.
+- Thunderbolt and Archer load one round at a time into the hand from a reserve that does run out: 6 and 7 shots. The Charge Rifle (20 shots) never reloads: its file switches reloading off, so the 3.5 s in the tables is never used. The MGL has a reserve of 30 and the Smart Pistol 24. All other guns have an endless reserve.
 - The Sidewinder, EPG-1, Softball, Cold War, MGL, Thunderbolt and Archer also have blast damage; see their table.
 
 ## Pistols and R-101
@@ -415,7 +415,7 @@ Zoom is `tan(35°) / tan(zoom_fov / 2)`, from the game's 70° base view. Damage 
 | `viewkick_perm_yaw_random` | 1.5 | – |
 | `viewkick_perm_yaw_random_innerexclude` | 0.5 | – |
 
-**EVA-8 Auto.** Not eight damage rolls. The game sweeps a cone, 8° wide, and every target in it takes **one** hit whose size depends on distance: up to 200 close, 10 at 750 units [script]. The visible pellets are decoration. The cone is the same standing, jumping and aimed. That makes it dependable: if the crosshair covers someone close, they are hit fully. One shot kills up to 200 units (5 m), two up to 400. Automatic fire at 2.75 per second lets you just hold the trigger while passing.
+**EVA-8 Auto.** Not eight damage rolls. The game sweeps a cone, 8° wide, and every target in it takes **one** hit whose size depends on distance: up to 200 close, falling with the distance [script]. Past 750 units nothing is hit; the 10 is the least a hit can do, which happens to targets that are only grazed. The visible pellets are decoration. The cone is the same standing, jumping and aimed. That makes it dependable: if the crosshair covers someone close, they are hit fully. One shot kills up to 200 units (5 m), two up to 400. Automatic fire at 2.75 per second lets you just hold the trigger while passing.
 
 **Mastiff.** Eight glowing bolts in a **flat horizontal line**, at 0.15, 0.3, 0.6 and 1.2 to either side, times 0.05 from the hip and 0.025 aimed [script]: about 7° across from the hip and 3.4° aimed. They fly at 3000 units/s and die after 0.65 to 0.85 s, a quarter later when aimed [script]. Each does 20, so five of eight must hit. Wide and flat means it forgives sideways errors and punishes vertical ones. Reloads shell by shell (0.53 s each) and can be broken off with a shot.
 

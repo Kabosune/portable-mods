@@ -48,6 +48,7 @@ Result run(SandboxApp& a, float sec, float fps, Trigger trig, bool aim = false, 
         in.ads_held = aim;
         in.fire_held = trig != Trigger::None;
         in.fire_pressed = trig == Trigger::Mash || (trig == Trigger::Hold && i == 0);
+        if (a.pilot_gun_out() && weapon_gun(a.weapon())->charge_sec > 0.0f) in.fire_held = trig != Trigger::None && a.pilot.out.charge_frac < 1.0f; // let go when it is charged
         a.step_frame(in, dt);
         for (int s = 0; s < a.pilot.out.shot_count; ++s) r.t.push_back(static_cast<float>(i) * dt + a.pilot.out.shots[s].time_sec);
         r.peak_up = std::max(r.peak_up, (a.cam_pitch_rad - pitch0) * kRadToDeg);
@@ -73,38 +74,39 @@ void test_every_gun(SandboxApp& a) {
         draw(a, i);
         CHECK_F(a.weapon().gun == i && a.pilot_state().ammo == g->clip_size && a.pilot_gun_out(), "%s is out with %d rounds", g->name, a.pilot_state().ammo);
 
-        // Aim: real zoom, no cone
+        // Aim: real zoom, and the aimed cone, which most guns do not have
         const float hip_fov = a.current_world_fovy;
         run(a, 0.5f, 120.0f, Trigger::None, true);
         const float zoom = std::tan(0.5f * hip_fov * kDegToRad) / std::tan(0.5f * a.current_world_fovy * kDegToRad);
-        CHECK_F(std::fabs(zoom - pg_zoom_magnification(g)) < 0.01f && a.pilot.out.spread_deg < 1e-3f, "%s aims at %.2fx", g->name, zoom);
+        CHECK_F(std::fabs(zoom - pg_zoom_magnification(g)) < 0.01f && std::fabs(a.pilot.out.spread_deg - g->spread_ads_deg[0]) < 1e-3f, "%s aims at %.2fx", g->name, zoom);
 
         // The scripted bot tracks a dummy and fires a string at it
         a.dummies.rebuild();
         a.range_bot = RangeBot::DummyBody;
         const uint32_t before = a.pilot_state().total_shots;
-        run(a, 1.2f, 120.0f, Trigger::None, true);
+        run(a, std::max(1.2f, 3.5f / pg_sustained_rate(g)), 120.0f, Trigger::None, true);
         a.range_bot = RangeBot::Off;
         const DummyStats ds = a.dummies.aggregate_stats();
         const uint32_t fired = a.pilot_state().total_shots - before;
-        CHECK_F(fired >= 3 && ds.total_hits() > 0 && ds.damage > 0.0f && a.pilot_state().ammo < g->clip_size,
+        CHECK_F(fired >= 2 && ds.total_hits() > 0 && ds.damage > 0.0f && (a.pilot_state().ammo < g->clip_size || g->no_magazine),
                 "%s fired %u, hit %d, %.0f damage", g->name, fired, ds.total_hits(), ds.damage);
 
         // R reloads and the magazine comes back on time
+        const bool loads = !g->no_magazine && g->refill_per_sec <= 0.0f; // the Charge Rifle has no magazine, the L-STAR's fills up by itself
         run(a, 0.4f, 120.0f, Trigger::None);
         if (a.pilot.out.reload_frac < 0.0f && a.pilot_state().ammo < g->clip_size) a.pilot.reload_asked = true;
         run(a, 0.05f, 120.0f, Trigger::None);
-        CHECK_F(a.pilot.out.reload_frac >= 0.0f, "%s is reloading", g->name);
-        run(a, g->reload_empty_sec + 0.1f, 120.0f, Trigger::None);
+        CHECK_F((a.pilot.out.reload_frac >= 0.0f) == loads, "%s is %s", g->name, loads ? "reloading" : "not reloading");
+        run(a, g->reload_empty_sec + static_cast<float>(g->clip_size) * g->reload_round_sec + g->reload_end_sec + 0.1f, 120.0f, Trigger::None);
         CHECK_F(a.pilot.out.reload_frac < 0.0f && a.pilot_state().ammo == g->clip_size, "%s has %d rounds again", g->name, a.pilot_state().ammo);
 
         // Recoil goes away by itself; only the lasting part stays
         const float pitch = a.cam_pitch_rad;
-        const Result kick = run(a, 0.5f, 120.0f, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash, true);
+        const Result kick = run(a, 0.5f + g->charge_sec, 120.0f, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash, true);
         run(a, 2.0f, 120.0f, Trigger::None); // hip again: the slow drift of an aimed SMG ends too
         const float left = (a.cam_pitch_rad - pitch) * kRadToDeg;
         const bool lasting = g->perm_pitch_deg != 0.0f || g->perm_pitch_random_deg != 0.0f;
-        CHECK_F(kick.peak_up + kick.side > 0.1f && (lasting || std::fabs(left) < 0.03f), "%s kicked %.2f up / %.2f side, %.2f left", g->name, kick.peak_up, kick.side, left);
+        CHECK_F(kick.peak_up + kick.side > 0.1f && (lasting || std::fabs(left) < 0.03f + 2.0f * g->drift_hip_pitch_deg[0]), "%s kicked %.2f up / %.2f side, %.2f left", g->name, kick.peak_up, kick.side, left);
     }
 }
 
@@ -277,9 +279,12 @@ void test_selection(SandboxApp& a) {
     WeaponId id = WeaponId::AutoRifle;
     std::string order;
     for (int c = 0; c < PG_CLASS_COUNT; ++c) {
-        for (int k = 0; k < 4; ++k) { id = next_pilot_weapon(id, c); order += std::string(weapon_key(id)) + " "; }
+        int in_class = 0;
+        for (int i = 0; i < PG_GUN_COUNT; ++i) in_class += pg_gun_get(i)->gun_class == c;
+        for (int k = 0; k < in_class; ++k) { id = next_pilot_weapon(id, c); order += std::string(weapon_key(id)) + " "; }
     }
-    CHECK_F(order == "car alternator r97 volt re45 p2016 wingman smartpistol r201 flatline hemlok g2a5 ", "class keys: %s", order.c_str());
+    CHECK_F(order == "car alternator r97 volt re45 p2016 wingman smartpistol wingmanelite mozambique r201 flatline hemlok g2a5 r101 "
+                     "spitfire devotion lstar eva8 mastiff longbow chargerifle kraber doubletake ", "class keys: %s", order.c_str());
     bool keys_ok = true;
     for (int i = 0; i < kWeaponCount; ++i) {
         WeaponId back{};

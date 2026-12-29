@@ -1,6 +1,6 @@
 # Titanfall 2 weapons: how the rest of them work
 
-A study of every pilot weapon that [mods/pilot-guns](../../mods/pilot-guns/PORTING.md) does not have yet: 20 guns, the six grenades, melee and the thrown tactical, with short entries for the other tacticals, boosts, attachments and Titan weapons. It is written so that you can build them without the game at hand. Nothing here is built yet.
+A study of every pilot weapon that [mods/pilot-guns](../../mods/pilot-guns/PORTING.md) does not have yet: 20 guns, the six grenades, melee and the thrown tactical, with short entries for the other tacticals, boosts, attachments and Titan weapons. It is written so that you can build them without the game at hand. **Built since:** the Smart Pistol and the twelve guns of steps 1 to 5 in section 10 ([PORTING.md, section 12](../../mods/pilot-guns/PORTING.md#12-the-twelve-heavier-guns)), and the flight part of the [projectile module](../../mods/projectiles/README.md). Launchers, explosions, grenades and melee are not built.
 
 | Document | Holds |
 | :-- | :-- |
@@ -184,7 +184,7 @@ What that means for a pilot with 100 health: a Frag kills within 162 units (4.1 
 
 ## 10. What we would need to build
 
-### What is there today
+### What was there when this was written
 
 - [mods/pilot-guns](../../mods/pilot-guns/PORTING.md) fires instant single bullets: automatic, semi or burst at one fixed rate, three-step damage, a reload with up to three checkpoints, one aimed cone per gun, recoil springs, swaps.
 - The sandbox has its own rifle, sniper and eight-pellet shotgun. All are instant hits with an even random spread, and none has a Titanfall-style pattern or a real bolt-action wait. It has **no** launcher, projectile, grenade or explosion. (Its clay-target launcher only throws targets.)

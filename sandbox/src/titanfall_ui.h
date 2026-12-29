@@ -11,6 +11,9 @@ enum class TitanfallPage : int { Guns = 0, SmartPistol, AimAssist, Movement, Cou
 // The "Titanfall 2" tab: pilot guns, Smart Pistol, aim assist, movement, grapple and the courses
 void draw_titanfall_tab(SandboxApp& app);
 
+// All weapons by group, one tap each. Opened by the weapon button on touch screens and by a button in the tab
+void draw_weapon_list(SandboxApp& app, int win_w, int win_h);
+
 // A button elsewhere in the menu that opens the tab at one of its pages. Changes no setting
 void draw_titanfall_link(SandboxApp& app, const char* label, TitanfallPage page);
 

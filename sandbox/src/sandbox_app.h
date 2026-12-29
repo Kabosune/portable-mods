@@ -2,6 +2,7 @@
 
 #include "advanced_trainer.h"
 #include "aim_drills.h"
+#include "bolt_rig.h"
 #include "apex_course.h"
 #include "apex_traversal.h"
 #include "control_helpers.h"
@@ -327,6 +328,9 @@ struct SandboxApp {
 
     // Hitscan tracers
     std::vector<TracerBeam> tracers;
+    BoltRig                 bolts; // shots of mods/pilot-guns still in the air
+    struct FadingBeam { OrientedBeam beam; float left_sec, total_sec; };
+    std::vector<FadingBeam> shot_beams;
 
     // Aiming Range: human-proportioned strafe dummy + timed drill mode (both stepped on a fixed sim clock)
     enum class RangeBot : int { Off = 0, DummyHead, DummyBody, Drill, Discs };
@@ -375,6 +379,9 @@ struct SandboxApp {
     DuelArena                    duel;
     DuelConfig                   duel_cfg{};
     bool                         duel_summary_open      = false;
+    bool                         weapon_list_open       = false; // all weapons by group, to pick with one tap
+    float                        weapon_strip_timer     = 0.0f;  // the group of the weapon just picked stays on screen this long
+    float                        dpad_hold_sec          = 0.0f;  // D-pad left or right held: goes through the groups
     bool                         duel_finish_handled    = false;
     bool                         duel_player_bot        = false; // CLI --duel-player-bot for automated captures
     float                        duel_damage_flash      = 0.0f;  // 0..1 screen crimson flash intensity
@@ -393,6 +400,7 @@ struct SandboxApp {
     void reset_aim_stats();
     void reset_dummy();
     void select_weapon(WeaponId id);
+    void pick_weapon(WeaponId id); // the same, and shows its group for a moment
     // mods/pilot-guns: true while one of its guns is out in the normal first-person mode
     bool pilot_gun_out() const { return weapon().gun >= 0 && !fpv_mode && !pogo.active && !swinging() && !gear.active && !wallride.active && !parkour.active; }
     const pg_state& pilot_state() const { return pilot.st[std::max(0, weapon().gun)]; }
@@ -583,6 +591,19 @@ private:
     void step_aim_assist(const InputFrame& in, float dt, float look, const asst_pointer pointers[ASST_DEVICE_COUNT], float flick_deg, bool blocked, bool aiming, float stick_deg[2]);
     void fire_hitscan(const pg_shot* pilot_shot = nullptr, const Vec3* at = nullptr); // at: a locked shot goes to this point
     int  step_pilot_gun(float dt, const InputFrame& in, bool active);
+    void show_shot(const WeaponStats& w, bool pilot_shot); // recoil of the drawn gun, muzzle flash and sound
+    Vec3 muzzle_position() const;
+    // sandbox_bolts.cpp
+    int  shot_mode() const; // 0 range, 1 drill, 2 duel, 3 trainer
+    ShotTarget find_shot_target(Vec3 from, Vec3 dir, float max_dist, float grow) const; // grow: targets are this much larger, walls are not
+    std::vector<Vec3> blast_dirs(Vec3 eye, Vec3 dir, const pg_gun& g, float spread_deg, std::vector<bool>& squarely) const;
+    void fire_bolts(const pg_shot& shot, float fly_sec); // fly_sec: what is left of the frame after the shot
+    void step_bolts(float dt);
+    void fly_bolt(FlyingBolt& b, float dt);
+    void land_bolt(const FlyingBolt& b, const ShotTarget& t);
+    void count_pull(BoltPull& p);
+    void sweep_up_bolts();
+    void add_bolt_beams(std::vector<OrientedBeam>& out) const;
     Vec3 shot_dir_at(float yaw_right_deg, float pitch_up_deg) const;
     void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);
     void rebuild_range_render_items(bool drill_was_active);

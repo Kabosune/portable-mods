@@ -12,7 +12,8 @@ A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`q
    - `mods/free-aim/core/free_aim.c`
    - `mods/touch-controls/core/touch_controls.c`
    - `mods/zoom-sens/core/zoom_sens.h` (header-only pure C11)
-   - `mods/pilot-guns/core/pilot_guns.c`, `pilot_guns_data.c`, `smart_lock.c`
+   - `mods/pilot-guns/core/pilot_guns.c`, `pilot_guns_data.c`, `smart_lock.c`, `pg_tune.c`
+   - `mods/projectiles/core/projectile.c` (`BoltRig` in `bolt_rig.h`, flown by `sandbox_bolts.cpp` before each gun step)
    - `mods/aim-assist/core/aim_assist.c` (after the stick curve and zoom scale, before free-aim; its own turn goes straight to the camera)
    - `mods/aim-analytics/core/aim_analytics.c`
    - `mods/pogo-action/core/pogo_action.c`
@@ -50,7 +51,7 @@ sandbox/
 │   ├── main.cpp                  # App entry, CLI flags (--smoke-frames, --screenshot, --adv-*, --duel-*), ImGui gamepad nav sync
 │   ├── math_types.h              # Vec2/Vec3/Mat4/Quat helpers + Z-up camera basis + boundary transforms
 │   ├── control_helpers.h         # WeaponFireController, MenuInputRouter, ControllerUiFocusRouter, AimStats, InputEdgeLatch, FPV RC mapper
-│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun) + the 12 guns of mods/pilot-guns, HostAds, focal-length zoom sens
+│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun) + the 24 guns of mods/pilot-guns, sorted into groups, HostAds, focal-length zoom sens
 │   ├── weapon_audio.h / .cpp     # Pure C++20 48kHz stereo procedural gunshot, shotgun blast+rack, hit/headshot confirm & player-damaged synth
 │   ├── movement_audio.h / .cpp   # Synthesized movement sounds (jump, wall run, slide, landing, grapple, pogo...) & the rules that trigger them
 │   ├── sandbox_settings.h / .cpp # Plain-text INI serializer/deserializer for local sandbox_settings.ini
@@ -65,10 +66,11 @@ sandbox/
 │   ├── gym_map.h / .cpp          # Unified procedural Testing Gym (Hub, Movement, Range, FPV Yard, Advanced Trainer Studio, 1v1 Duel Arena)
 │   ├── physics_world.h / .cpp    # Jolt Physics world, static gym MeshShape, capsule collide-and-slide, raycasts
 │   ├── input_manager.h / .cpp    # SDL3 raw mouse, keyboard, un-deadzoned gamepad sticks, Start/Select buttons & gyro/accel sensors
-│   ├── renderer.h / .cpp         # OpenGL 3.3 / GLES3 3D world, dynamic boxes, 4 weapon viewmodels, player/enemy tracers, FBO, ASCII post-process, PNG writer
+│   ├── renderer.h / .cpp         # OpenGL 3.3 / GLES3 3D world, dynamic boxes, weapon viewmodels (4 own, 7 shapes shared by the pilot guns), player/enemy tracers, FBO, ASCII post-process, PNG writer
 │   ├── ascii_glyphs.h / .c       # Pure-C11 8x8 glyph atlas + glyph picks for the "ASCII mode :3" easter egg (unit-tested)
 │   ├── fpv_bridge.h / .cpp       # libfpv lifecycle, launch pad resets, static surfaces, camera/OSD/overlay GL3/GLES3, SDL3 audio stream
 │   ├── sandbox_app.h / .cpp      # Fixed-timestep FPS+FPV+Trainer+Duel simulation wiring all mod cores + weapon audio together
+│   ├── bolt_rig.h, sandbox_bolts.cpp # Flying bolts, patterns and the cone blast: sweep, damage, one count per trigger pull
 │   ├── ui_hud.h / .cpp           # Dear ImGui HUD (speedometer, aiming stats, reticle, ellipse, touch overlay) + Tuning Panel
 │   └── trainer_ui.h / .cpp       # Trainer tab (8 scenarios + 1v1 Duel Arena), live overlays, directional damage HUD, Post-Run Report, Trends & Duel Summary
 └── tests/
@@ -95,6 +97,7 @@ sandbox/
        ├──► ../mods/touch-controls/core/touch_controls.c  (C11, direct)
        ├──► ../mods/zoom-sens/core/zoom_sens.h            (C11 header-only)
        ├──► ../mods/pilot-guns/core/pilot_guns*.c, smart_lock.c (C11, direct)
+       ├──► ../mods/projectiles/core/projectile.c         (C11, direct)
        ├──► ../mods/aim-assist/core/aim_assist.c          (C11, direct)
        ├──► ../mods/aim-analytics/core/aim_analytics.c    (C11, direct)
        ├──► ../mods/pogo-action/core/pogo_action.c        (C11, direct)

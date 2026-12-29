@@ -16,7 +16,7 @@ typedef struct tally { int shots, bad, reloads; float first, last, far_up; } tal
 /* Holds or taps the trigger with every movement in turn; counts shots and anything that is not a sane number */
 static tally play(pg_state *st, float fps, float sec, int aim) {
     tally t = {.first = -1.0f};
-    float up = 0.0f;
+    float up = 0.0f, charge = 0.0f;
     const int frames = (int)lroundf(sec * fps);
     for (int i = 0; i < frames; ++i) {
         pg_output out;
@@ -24,13 +24,16 @@ static tally play(pg_state *st, float fps, float sec, int aim) {
         const int phase = (int)(now / 0.8f) % 5;
         pg_input in = {.dt_sec = 1.0f / fps, .fire_held = 1, .fire_pressed = i % 2 == 0, .aim_held = aim, .crouched = phase == 1,
                        .airborne = phase == 2, .wallrunning = phase == 3, .sprinting = phase == 4 && !aim, .speed_mps = phase ? 5.0f : 0.0f};
+        if (pg_data(st)->charge_sec > 0.0f) in.fire_held = charge < 1.0f; /* let go when full */
         const int before = st->ammo;
         pg_step(st, &in, &out);
+        charge = out.charge_frac;
         up += out.cam_delta_deg[0];
         t.far_up = fmaxf(t.far_up, fabsf(up));
-        const float seen[] = {out.cam_delta_deg[0], out.cam_delta_deg[1], out.cam_roll_deg, out.gun_deg[0], out.gun_deg[1], out.spread_deg, out.zoom_frac, out.move_scale, out.reload_frac};
+        const float seen[] = {out.cam_delta_deg[0], out.cam_delta_deg[1], out.cam_roll_deg, out.gun_deg[0], out.gun_deg[1], out.spread_deg, out.zoom_frac, out.move_scale, out.reload_frac,
+                              out.charge_frac, out.speedup_frac, out.bolt_frac, out.heat_frac};
         for (size_t k = 0; k < sizeof(seen) / sizeof(seen[0]); ++k) t.bad += !isfinite(seen[k]) || fabsf(seen[k]) > 1000.0f;
-        t.bad += out.shot_count > before + (out.events & PG_EV_RELOAD_DONE ? 1000 : 0) || st->ammo < 0 || st->ammo > pg_data(st)->clip_size || st->spare < 0;
+        t.bad += out.shot_count > before + (out.events & (PG_EV_RELOAD_DONE | PG_EV_ROUND_IN) || pg_data(st)->refill_per_sec > 0.0f ? 1000 : 0) || st->ammo < 0 || st->ammo > pg_data(st)->clip_size || st->spare < 0;
         t.bad += out.zoom_frac < 0.0f || out.zoom_frac > 1.0f || out.reload_frac > 1.0f || out.spread_deg < 0.0f;
         t.reloads += (out.events & PG_EV_RELOAD_DONE) != 0;
         for (int s = 0; s < out.shot_count; ++s) {
@@ -63,7 +66,7 @@ static void test_defaults(void) {
             /* What a slider writes back after a small move and a return: the default again, bit for bit */
             CHECK(pgt_set(g, v, i, s->hi) && v[i] == s->hi && pgt_set(g, v, i, pgt_default(g, i) * (1.0f + 1e-5f)) && v[i] == pgt_default(g, i), "%s %s returns", pg_gun_get(g)->name, s->key);
         }
-        CHECK(shown >= 28, "%s has %d settings", pg_gun_get(g)->name, shown);
+        CHECK(shown >= (pg_gun_get(g)->cone_scale > 0.0f || pg_gun_get(g)->no_magazine ? 20 : 28), "%s has %d settings", pg_gun_get(g)->name, shown);
     }
     CHECK(pgt_info(-1) == NULL && pgt_info(PGT_COUNT) == NULL, "bad ids");
 }
@@ -103,13 +106,13 @@ static void test_ends(void) {
                     pg_state st;
                     pg_init(&st, g, 5);
                     st.data = &gun;
-                    const tally t = play(&st, kFps[f], i < 0 ? 12.0f : 4.0f, f ^ end);
+                    const tally t = play(&st, kFps[f], i < 0 ? 12.0f : (gun.charge_sec > 2.0f ? 8.0f : 4.0f), f ^ end);
                     CHECK(t.bad == 0 && t.shots > 0, "%s %s %s at %.0f fps: %d bad, %d shots", gun.name, i < 0 ? "everything" : pgt_info(i)->key, end ? "high" : "low", kFps[f], t.bad, t.shots);
                     /* The recoil comes to rest at every setting */
                     pg_output out;
                     const pg_input idle = {.dt_sec = 1.0f / kFps[f]};
                     for (int n = 0; n < (int)(12.0f * kFps[f]); ++n) pg_step(&st, &idle, &out);
-                    CHECK(st.kick_deg[0] == 0.0f && st.kick_vel[1] == 0.0f && out.cam_delta_deg[0] == 0.0f, "%s %s %s: recoil never rests (%f)", gun.name, i < 0 ? "everything" : pgt_info(i)->key, end ? "high" : "low", st.kick_deg[0]);
+                    CHECK(st.kick_deg[0] == 0.0f && st.kick_vel[1] == 0.0f && (out.cam_delta_deg[0] == 0.0f || gun.drift_hip_pitch_speed > 0.0f), "%s %s %s: recoil never rests (%f)", gun.name, i < 0 ? "everything" : pgt_info(i)->key, end ? "high" : "low", st.kick_deg[0]);
                 }
                 for (float d = 0.0f; d < 300.0f; d += 7.3f) {
                     const float b = pg_damage(&gun, d, 0), h = pg_damage(&gun, d, 1);
@@ -221,10 +224,10 @@ static void test_live_changes(void) {
                 bad += t.bad;
                 shots += t.shots;
             }
-            CHECK(bad == 0 && shots > 20, "%s at %.0f fps: %d bad, %d shots", gun.name, kFps[f], bad, shots);
+            CHECK(bad == 0 && shots > (pg_sustained_rate(pg_gun_get(g)) < 2.0f ? 5 : 20), "%s at %.0f fps: %d bad, %d shots", gun.name, kFps[f], bad, shots);
             /* Not stuck: with its own numbers back, the gun fires within a second and a half after the reload */
             st.data = NULL;
-            CHECK(play(&st, kFps[f], 6.0f, 0).shots > 5, "%s is stuck", gun.name);
+            CHECK(play(&st, kFps[f], 8.0f, 0).shots > (pg_sustained_rate(pg_gun_get(g)) < 2.0f ? 1 : 5), "%s is stuck", gun.name);
         }
     /* A magazine that shrinks and grows */
     float v[PGT_COUNT];

@@ -195,6 +195,7 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/pilot-guns/core/pilot_guns_data.c"
   "${MODS_DIR}/pilot-guns/core/pg_tune.c"
   "${MODS_DIR}/pilot-guns/core/smart_lock.c"
+  "${MODS_DIR}/projectiles/core/projectile.c"
   "${MODS_DIR}/aim-assist/core/aim_assist.c"
   "${MODS_DIR}/aim-assist/core/look_stick.c"
   "${MODS_DIR}/rope-swing/core/rope_line.c"
@@ -227,6 +228,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/parkour-gen/core"
   "${MODS_DIR}/wall-ride/core"
   "${MODS_DIR}/pilot-guns/core"
+  "${MODS_DIR}/projectiles/core"
   "${MODS_DIR}/aim-assist/core"
   "${MODS_DIR}/rope-swing/core"
   "${MODS_DIR}/rope-swing/anim"
@@ -342,6 +344,7 @@ set(SANDBOX_APP_SOURCES
   src/parkour_app.cpp
   src/parkour_view.cpp
   src/parkour_ui.cpp
+  src/sandbox_bolts.cpp
   src/ui_hud.cpp
   src/titanfall_ui.cpp
   src/trainer_ui.cpp
@@ -479,10 +482,11 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
   # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Wall Ride, Rope Swing, Maneuver Gear and Maneuver Gear Classic, Parkour, Pilot Guns, Aim Assist, settings)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test wall_ride_mode_test rope_mode_test gear_mode_test gear_classic_mode_test parkour_mode_test parkour_play_test web_mode_test pilot_guns_test aim_assist_test tuning_test titanfall_ui_test)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test wall_ride_mode_test rope_mode_test gear_mode_test gear_classic_mode_test parkour_mode_test parkour_play_test web_mode_test pilot_guns_test heavy_guns_test aim_assist_test tuning_test titanfall_ui_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp
+      src/sandbox_bolts.cpp
       src/parkour_app.cpp
       src/parkour_view.cpp
       src/input_manager.cpp
@@ -534,6 +538,10 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     elseif(MOVE_TEST STREQUAL "pilot_movement_test")
       foreach(PILOT_PART moves classic course edges)
         add_test(NAME ${MOVE_TEST}_${PILOT_PART} COMMAND ${MOVE_TEST} --${PILOT_PART})
+      endforeach()
+    elseif(MOVE_TEST STREQUAL "heavy_guns_test")
+      foreach(HEAVY_PART flight walls rest)
+        add_test(NAME ${MOVE_TEST}_${HEAVY_PART} COMMAND ${MOVE_TEST} ${HEAVY_PART})
       endforeach()
     elseif(MOVE_TEST STREQUAL "tuning_test")
       foreach(TUNING_PART ends rest)

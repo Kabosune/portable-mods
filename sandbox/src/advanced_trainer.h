@@ -10,6 +10,7 @@
 #include "brush_stroke.h"
 #include "math_types.h"
 #include "range_common.h"
+#include "range_dummy.h"
 
 #include <cstdint>
 #include <string>
@@ -142,8 +143,13 @@ public:
                                     std::vector<float>* out_hit_dists = nullptr,
                                     std::vector<bool>* out_hit_flags = nullptr);
 
+    // The same for a shot whose bolts are still on their way: every bolt that reaches a target, then the whole pull once.
+    AdvShotFeedback on_bolt_hit(int index, float damage);
+    void on_bolts_over(double sim_time_sec, const BoltPull& pull);
+    void clear_killed(double sim_time_sec); // new targets for those that on_bolt_hit killed
+
     // Raycast against live trainer targets (<0 if none).
-    float raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_index = nullptr) const;
+    float raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_index = nullptr, float grow = 0.0f) const;
 
     // Auto-routine queue (built from weakest skills in session history)
     void start_auto_routine(Vec3 anchor_eye, float anchor_yaw_rad,
@@ -217,6 +223,7 @@ private:
 
     AdvTrainerConfig       cfg_{};
     AdvPhase               phase_          = AdvPhase::Idle;
+    std::vector<int>       bolt_kills_;    // slots, until clear_killed
     RangeRng               rng_{4242u};
     Vec3                   anchor_eye_{};
     float                  anchor_yaw_     = 0.0f;

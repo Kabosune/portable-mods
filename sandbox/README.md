@@ -95,10 +95,14 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | Controller touchpad | Trackpad aim (`mods/trackpad-aim`): DualSense / DS4 touchpad, Steam Deck right pad, relative like a mouse | — |
 | `LMB` / `R2` | Fire hitscan (Auto Rifle full-auto, Battle Rifle / Sniper / Pump Shotgun semi) | — |
 | `RMB` / `L2` | Aim Down Sights (ADS; true optical zoom + automatic focal-length zoom sens) | — |
-| `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles through all 16 weapons) | — |
-| `5` / `6` / `7` | Pilot guns (`mods/pilot-guns`): next SMG / pistol / rifle. `Screen Tilt` in the `Titanfall 2` tab (Guns, Recoil) sets how far their recoil tilts the view: 1 = as in the game, 0.5 = half (default), 0 = level | — |
+| `1`–`4` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun | — |
+| `D-pad Right / Left` | Next / previous weapon, sorted by class. Hold it to jump from class to class | — |
+| **Weapon** button on touch | Opens a list of all 28 weapons by class; one tap picks and closes it. A **Reload** button shows up while a gun that can reload is out | — |
+| `5` `6` `7` `8` `9` `0` | Pilot guns (`mods/pilot-guns`): SMGs / pistols / rifles / machine guns / shotguns / snipers. Press again for the next one of that class; a strip at the top shows them. `Screen Tilt` in the `Titanfall 2` tab (Guns, Recoil) sets how far their recoil tilts the view: 1 = as in the game, 0.5 = half (default), 0 = level | — |
 | Look stick, touch, mouse | **Aim assist** (`mods/aim-assist`) on the dummies and the duel bot, with every gun. On by default for a controller's stick, as in Titanfall 2, and for touch, which is our own design. Mouse, trackpad and gyro can be switched on; Flick Stick never gets it. `Titanfall 2` tab: on / off and strength for all, a switch and strength per device and each part on the Aim Assist page (`&tab=titanfall-assist` in a link), and an overlay of the areas (off by default) | — |
 | `R` or `X` / `Gamepad West` | Reload, with a pilot gun out (in Apex and practice places `R` keeps its reset; use `X`) | — |
+| Charge Rifle | Hold fire until the arc turns green, then let go. Letting go earlier does not fire | — |
+| L-STAR | Stop firing before the arc fills up: it cools down by itself. Run dry, it overheats for 6 s | — |
 | Smart Pistol | Keep targets inside the orange arcs until their boxes turn red, then fire once: every lock is a shot | — |
 | `Backspace` | Reset player, with a pilot gun out | — |
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |
@@ -145,7 +149,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 - `--dummy on|off` — Enable/disable the Aiming Range strafe dummies
 - `--dummy-pattern static|strafe|walk` / `--dummy-seed <N>` — Dummy movement and RNG seed
 - `--dummy-rows 10,25,50` / `--dummy-per-row 1..3` / `--dummy-dist 10|25|50` — Which rows have dummies, how many per row (`--dummy-dist` = that single row)
-- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected, or with a pilot gun: `car|alternator|r97|volt|re45|p2016|wingman|smartpistol|r201|flatline|hemlok|g2a5`. In a browser, `?weapon=r201` in the address also starts at the Aiming Range
+- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected, or with a pilot gun: `car|alternator|r97|volt|re45|p2016|wingman|smartpistol|r201|flatline|hemlok|g2a5|r101|spitfire|longbow|devotion|chargerifle|eva8|wingmanelite|kraber|mozambique|mastiff|doubletake|lstar`. In a browser, `?weapon=r201` in the address also starts at the Aiming Range
 - `--tune <key>=<value>` — Set one saved number for this run, for example `--tune tune_gun_r201_clip=40`. Repeat it for more
 - Links to places, in a browser: `?place=pilot` (Pilot Course), `pilot_yard`, `apex` (Apex Playground), `apex_course`, `aim` (Aiming Range). `&tab=titanfall` opens the menu at that tab, also with `?weapon=`
 - `--assist-overlay` — Draw the aim assist areas for this run
