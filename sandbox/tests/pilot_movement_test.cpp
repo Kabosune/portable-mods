@@ -1557,17 +1557,24 @@ void test_movement_sounds(SandboxApp& a) {
 } // namespace
 
 int main(int argc, char** argv) {
-    const bool verbose = argc > 1 && std::string(argv[1]) == "-v";
+    const std::string arg = argc > 1 ? argv[1] : "";
+    const bool verbose = arg == "-v";
+    // The suite in parts that can run side by side; everything without one of these.
+    // Only --moves touches the settings file and counts sounds.
+    auto part = [&](const char* name) { return arg.rfind("--", 0) != 0 || arg == name; };
     SandboxApp app{};
     if (!app.init_headless()) {
         std::fprintf(stderr, "init_headless failed\n");
         return 1;
     }
     app.adv_persist_to_disk = false;
+    if (part("--moves")) {
     test_default_movement(app);
     test_default_in_spawn_area_and_modes(app);
     test_player_height(app);
+    }
     app.fa_force_original_aim = true;
+    if (part("--moves")) {
     test_preset_and_settings(app);
     test_wall_run_in_world(app);
     test_wall_grace_cleared(app);
@@ -1581,23 +1588,31 @@ int main(int argc, char** argv) {
     test_wall_run_beats_mantle(app, verbose);
     test_game_mantle(app);
     test_look_around(app);
+    }
     app.set_qm_preset(QM_PRESET_TITANFALL2_CLASSIC); // our first port stays playable to compare
+    if (part("--classic")) {
     test_wall_run_in_world(app);
     test_slides_in_world(app);
     test_mantle(app);
     test_wall_run_beats_mantle(app, verbose);
     test_course(app, verbose);
+    }
     app.set_qm_preset(QM_PRESET_TITANFALL2);
+    if (part("--course")) {
     test_course_look_back(app, verbose);
     for (const float h : {1.4f, 2.0f, 1.6f}) { // The courses stay passable at every height
         app.player_height_m = h;
         test_course(app, verbose);
     }
+    }
+    app.player_height_m = 1.6f;
+    if (part("--edges")) {
     test_map_edges(app);
     test_extreme_heights(app);
     test_controller_lurch(app);
     test_slide_boost_setting(app);
-    test_movement_sounds(app);
+    }
+    if (part("--moves")) test_movement_sounds(app);
     app.shutdown();
     std::printf("\n=== Pilot Movement: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
