@@ -1,6 +1,6 @@
 # pilot-guns
 
-The gunplay of 24 Titanfall 2 pilot weapons in plain C11, for any engine: when each shot leaves, where it goes, how the view kicks, how the gun reloads, charges, speeds up or overheats, and how much a hit hurts. The host keeps the camera, the ray casts, models and sound.
+The gunplay of 31 Titanfall 2 pilot weapons in plain C11, for any engine: when each shot leaves, where it goes, how the view kicks, how the gun reloads, charges, speeds up or overheats, and how much a hit hurts. The host keeps the camera, the ray casts, models and sound.
 
 ## The guns
 
@@ -12,6 +12,7 @@ The gunplay of 24 Titanfall 2 pilot weapons in plain C11, for any engine: when e
 | Machine guns | Spitfire, Devotion, L-STAR |
 | Shotguns | EVA-8, Mastiff |
 | Snipers | Longbow-DMR, Charge Rifle, Kraber, Double Take |
+| Launchers | EPG-1, Softball, Sidewinder, Cold War, MGL, Thunderbolt, Archer |
 
 ## What it does
 
@@ -21,10 +22,12 @@ The gunplay of 24 Titanfall 2 pilot weapons in plain C11, for any engine: when e
 - **Ways to fire:** automatic, single, bursts, a rate that climbs while you hold, a charge you let go of, a bolt to work.
 - **Several bolts in a fixed pattern,** or one blast that hits everyone in a cone once.
 - **Reloads** with checkpoints that survive a swap, shell by shell, or a magazine that cools down by itself and overheats.
+- **Launchers:** the numbers of their blasts, fuses, bounces, homing and damage to armour, and firing only when aimed or locked on.
+- **Unlimited ammo** as one input: nothing runs out, reloads or overheats, and every other wait stays.
 - **Settings:** a ready list with safe ranges for a menu (`pg_tune`).
-- **Lock-on** for the Smart Pistol (`smart_lock`), usable by other weapons.
+- **Lock-on** for the Smart Pistol and the Archer (`smart_lock`), usable by other weapons.
 
-Six guns shoot bolts that take time and drop. The module says where they start and how they fly; [`projectiles`](../projectiles/README.md) or your own code moves them. [`aim-assist`](../aim-assist/README.md) works with every gun.
+Six guns shoot bolts that take time and drop, and the launchers shoot shells. The module says where they start and how they fly; [`projectiles`](../projectiles/README.md) or your own code moves them. [`aim-assist`](../aim-assist/README.md) works with every gun.
 
 ## Files
 

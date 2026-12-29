@@ -1,12 +1,12 @@
 # Porting Guide: Pilot Guns (`pilot_guns`)
 
-24 fast movement-shooter guns: SMGs, pistols, rifles, machine guns, shotguns and snipers, tuned with the multiplayer base values of Titanfall 2 (no attachments). You are porting them into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) first.
+31 fast movement-shooter guns: SMGs, pistols, rifles, machine guns, shotguns, snipers and launchers, tuned with the multiplayer base values of Titanfall 2 (no attachments). You are porting them into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) first.
 
 The module holds tuning numbers and original code. It contains no models, animations, sounds, scripts or code from the game.
 
-Sections 5 to 9 describe the first twelve, whose bullets are all instant. [Section 12](#12-the-twelve-heavier-guns) adds what the other twelve need: flying bolts, patterns, charging, speed-up, shell-by-shell reloads and overheating.
+Sections 5 to 9 describe the first twelve, whose bullets are all instant. [Section 12](#12-the-twelve-heavier-guns) adds what the other twelve need: flying bolts, patterns, charging, speed-up, shell-by-shell reloads and overheating. [Section 13](#13-the-seven-launchers) adds the launchers.
 
-The rest of the game's weapons (7 more guns, mostly launchers, grenades, melee) are studied but not built: [docs/research/titanfall2-weapons.md](../../docs/research/titanfall2-weapons.md).
+Grenades are a module of their own: [`grenades`](../grenades/README.md). Melee is studied but not built: [docs/research/titanfall2-weapons.md](../../docs/research/titanfall2-weapons.md).
 
 ## 1. What the core does, and what stays yours
 
@@ -341,6 +341,7 @@ st.data = &mine;                              /* NULL = the module's numbers */
 - A value at its default changes no bit of the copy. One within half of the last digit shown snaps to the default.
 - Save only the values that differ, under `key`. Keys never change.
 - `spare_ammo` above 0 limits the spare rounds (the Smart Pistol's 24 in the game); `pg_refill()` gives them back at a respawn.
+- **Unlimited ammo** is not in this list, because it belongs to all guns at once: set `pg_input.unlimited`. Magazine and spare rounds stay full, so nothing reloads, runs dry or overheats. Turning it on ends a running reload (`PG_EV_RELOAD_DONE`), turning it off leaves a full magazine. It wins over `spare_ammo`. Fire rate, bursts, bolt, charge, speed-up and lock-on stay. Holstered guns are not stepped: call `pg_refill()` on them when the switch changes. `gn_hand_input.unlimited` in [`grenades`](../grenades/PORTING.md) does the same there. Keep it out of modes with saved scores.
 
 These ranges are safe at 30 to 240 fps; the tests run every setting at both ends, and random mixes while firing. Everything else in `pg_gun` (spring constants, kick shares, checkpoints) has no safe range, so leave it alone. `recoil_settle` moves the spring's constant and damping together, which keeps it stable.
 
@@ -564,6 +565,59 @@ Nothing was compared with the running game. The Charge Rifle's file has a reload
 
 ```sh
 gcc -std=c11 -O2 -Wall -Wextra -Werror -Imods/projectiles/core mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/projectiles/core/projectile.c mods/pilot-guns/core/test_heavy_guns.c -lm -o test_heavy_guns && ./test_heavy_guns
+```
+
+## 13. The seven launchers
+
+EPG-1, Softball, Sidewinder, Cold War, MGL, Thunderbolt and Archer: `PG_CLASS_LAUNCHER`. They fire like the other guns; what flies and what goes off is new. [`projectiles`](../projectiles/PORTING.md) has the flight (`prj_step`, `prj_step_homing`, `prj_thrown_step`) and the blast (`prj_blast_body`). `sandbox/src/sandbox_blasts.cpp` is a complete adapter.
+
+### What is new for the host
+
+- `shell` says how it flies: `PG_SHELL_BOLT` straight, `PG_SHELL_ROCKET` straight with a wobble for the eye, `PG_SHELL_GRENADE` thrown, with bounces.
+- A direct hit deals `pg_damage()`. Then the blast deals its own damage to everyone near, the one who was hit as well.
+- Against armour use `pg_armour_damage()` and `blast_damage_armour`.
+- `needs_aim`: fires only with the sights fully up. `needs_lock`: also only while `pg_input.locked` is set. `sl_cfg_launcher()` sets [`smart_lock`](#10-lock-on-smart_lock) up for it: one target, one lock. Clear the lock after each rocket.
+- `charge_fires_itself`: the Cold War fires its burst as soon as it is charged.
+- `zap_*`: the Thunderbolt's ball strikes everyone it can see near its way, every `zap_sec`.
+- `magnet_*`: the MGL's grenades bend towards armour only.
+
+### Numbers
+
+| | EPG-1 | Softball | Sidewinder | Cold War | MGL | Thunderbolt | Archer |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Fires | single | single | full auto | charge 0.5 s, burst of 4 | burst of 2 | aimed only | locked only |
+| Shots/s | 1 | 2 | 9 | 12 | 6 | 2 | 1 |
+| Magazine | 5 | 6 | 20 | 12 | 6 | 1 | 1 |
+| Reload / empty, s | 2.9 / 3.2 | 0.95 | 3.0 | 4.0 / 4.6 | 3.75 | 3.35 | 3.0 |
+| Speed, units/s | 2000 | 2500 | 3300 | 3500 | 1200 | 500 | 1200, up to 1400 |
+| Falls | – | ×1 | – | – | ×1, aimed 6° higher | – | – |
+| Direct hit | 100 | 10 | 50 | 30 | 20 | 70 | 100 |
+| Blast | 90 | 90 | 15 | 30 | 35 | 40 | 100 |
+| Full up to / none from, units | 30 / 150 | 50 / 150 | 1 / 16 | 96 / 150 | 50 / 100 | 150 / 250 | 96 / 180 |
+| Direct hit on armour | 700 | 0 | 115 | 175 | 330 | 1000 | 2250 |
+| Blast on armour | 700 | 330 | 150 | 175 | 70 | 250 | 500 |
+| Goes off | on contact | 0.5 s after sticking | on contact | on contact | after 1.2 s, or on armour | on contact | on contact |
+
+The Thunderbolt's ball strikes every 0.4 s: 8 to people within 200 units, 350 to armour within 400. The Archer locks within 9 degrees and 6500 units, in 1.05 s up close to 1.55 s far away.
+
+### How sure is it?
+
+| What | How sure |
+| :--- | :--- |
+| Every number in the table | files |
+| Aim assist on the stick: off with the MGL, Thunderbolt and Archer against people, none of the pull with the EPG-1 | files |
+| How blasts, bounces, sticking and homing are worked out | program |
+| Push: the force is from the files, the mass of a pilot (100) is not known, so a rocket jump's height is by feel | guess |
+| The MGL's magnet: 1600 units/s² within 400 units | guess |
+| The Archer speeds up by 200 units/s² to 1400 | guess |
+| How far rockets wobble, and the hit size of thrown shells (4 units) | guess |
+| Times to take the EPG-1 out and put it away; the Thunderbolt's and Archer's cone in other stances | guess |
+| The Cold War's bolts do not fall; every shell ends after 8 s at the latest | guess |
+
+Nothing was compared with the running game.
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/pilot-guns/core/pg_tune.c mods/pilot-guns/core/smart_lock.c mods/pilot-guns/core/test_launchers.c -lm -o test_launchers && ./test_launchers
 ```
 
 ## Credits

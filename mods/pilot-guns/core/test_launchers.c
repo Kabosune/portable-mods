@@ -180,7 +180,79 @@ static void test_launcher_lock(void) {
     }
 }
 
+/* Unlimited ammo: every gun at 30 and 240 fps, switched on and off at the worst moments */
+static void test_unlimited(void) {
+    for (int gun = 0; gun < PG_GUN_COUNT; ++gun) {
+        for (int f = 0; f < 4; f += 3) {
+            pg_gun limited = *pg_gun_get(gun);
+            if (limited.spare_ammo == 0) limited.spare_ammo = 7;
+            const pg_gun *g = &limited;
+            const int full = g->no_magazine ? 1 : g->clip_size;
+            sim s;
+            start(&s, gun, kFps[f]);
+            s.st.data = g;
+            pg_refill(&s.st);
+            pg_input in = {.unlimited = 1, .aim_held = 1, .locked = 1};
+            go(&s, in, 1.0f);
+            /* The trigger again and again, for longer than any magazine and all spare rounds last */
+            int shots = 0, bad = 0;
+            float last = -1.0f, least = 1e9f;
+            const float sec = 40.0f;
+            for (int n = 0; n < (int)(sec * kFps[f]); ++n) {
+                in.dt_sec = 1.0f / kFps[f];
+                in.fire_held = g->charge_sec > 0.0f ? s.out.charge_frac < 1.0f || g->charge_fires_itself : 1;
+                in.fire_pressed = g->fire_mode != PG_FIRE_AUTO || n == 0; /* a new press starts a new string */
+                pg_step(&s.st, &in, &s.out);
+                bad += s.st.ammo != full || s.st.spare != g->spare_ammo || s.out.reload_frac >= 0.0f || s.out.heat_frac > 0.0f ||
+                       (s.out.events & (PG_EV_RELOAD_START | PG_EV_EMPTY | PG_EV_OVERHEAT));
+                for (int i = 0; i < s.out.shot_count; ++i) {
+                    const float at = (float)n / kFps[f] + s.out.shots[i].time_sec;
+                    if (last >= 0.0f) least = fminf(least, at - last);
+                    last = at;
+                    ++shots;
+                }
+            }
+            CHECK(bad == 0, "%s: %d frames with a reload, heat or missing rounds", g->name, bad);
+            const float rate = pg_sustained_rate(g);
+            CHECK((float)shots > 0.85f * rate * sec && (float)shots < 1.03f * rate * sec + 6.0f, "%s keeps its own rate: %d shots, %.0f expected", g->name, shots, rate * sec);
+            CHECK(least > 0.98f / fmaxf(g->fire_rate_per_sec, g->fire_rate_max_per_sec) - 1e-3f, "%s: never faster than the gun, %.3f s apart", g->name, least);
+            /* Off again: a full magazine, and the limits are back */
+            CHECK(s.st.ammo == full && s.st.spare == g->spare_ammo, "%s is full when it ends", g->name);
+            in = (pg_input){.aim_held = 1, .locked = 1};
+            go(&s, in, 2.0f);
+            for (int n = 0; n < 200 && !(s.events & PG_EV_EMPTY); ++n) {
+                in.fire_held = in.fire_pressed = 1;
+                go(&s, in, 4.0f);
+                in.fire_held = in.fire_pressed = 0;
+                go(&s, in, 0.1f);
+            }
+            CHECK(s.events & PG_EV_EMPTY, "%s runs dry again", g->name);
+            /* On in the middle of a reload: it is over at once, and the gun fires */
+            start(&s, gun, kFps[f]);
+            if (g->no_magazine) continue;
+            s.st.ammo = g->refill_per_sec > 0.0f ? 0 : g->clip_size / 2;
+            go(&s, (pg_input){.reload_pressed = 1}, 0.3f);
+            CHECK(s.out.reload_frac >= 0.0f, "%s reloads", g->name);
+            s.events = 0;
+            in = (pg_input){.unlimited = 1, .aim_held = 1, .locked = 1};
+            go(&s, in, 1.0f / kFps[f]);
+            CHECK(s.out.reload_frac < 0.0f && s.st.ammo == full && (s.events & PG_EV_RELOAD_DONE), "%s: the reload ends", g->name);
+            go(&s, in, 0.6f);
+            in.fire_held = in.fire_pressed = 1;
+            go(&s, in, g->charge_sec + 0.1f);
+            in.fire_held = 0;
+            go(&s, in, 0.1f);
+            CHECK(s.shots > 0, "%s fires after it", g->name);
+            /* Off in the middle of a string or a burst: the count starts from full */
+            in = (pg_input){.fire_held = 1, .aim_held = 1, .locked = 1};
+            go(&s, in, 1.0f / kFps[f]);
+            CHECK(s.st.ammo >= 0 && s.st.ammo <= full, "%s: %d rounds", g->name, s.st.ammo);
+        }
+    }
+}
+
 int main(void) {
+    test_unlimited();
     test_numbers();
     test_aim_and_lock();
     test_cold_war();

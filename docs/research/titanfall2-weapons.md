@@ -1,6 +1,6 @@
 # Titanfall 2 weapons: how the rest of them work
 
-A study of every pilot weapon that [mods/pilot-guns](../../mods/pilot-guns/PORTING.md) does not have yet: 20 guns, the six grenades, melee and the thrown tactical, with short entries for the other tacticals, boosts, attachments and Titan weapons. It is written so that you can build them without the game at hand. **Built since:** the Smart Pistol and the twelve guns of steps 1 to 5 in section 10 ([PORTING.md, section 12](../../mods/pilot-guns/PORTING.md#12-the-twelve-heavier-guns)), and the flight part of the [projectile module](../../mods/projectiles/README.md). Launchers, explosions, grenades and melee are not built.
+A study of every pilot weapon that [mods/pilot-guns](../../mods/pilot-guns/PORTING.md) does not have yet: 20 guns, the six grenades, melee and the thrown tactical, with short entries for the other tacticals, boosts, attachments and Titan weapons. It is written so that you can build them without the game at hand. **Built since:** the Smart Pistol and the twelve guns of steps 1 to 5 in section 10 ([PORTING.md, section 12](../../mods/pilot-guns/PORTING.md#12-the-twelve-heavier-guns)), the seven launchers ([PORTING.md, section 13](../../mods/pilot-guns/PORTING.md#13-the-seven-launchers)), flight, bounces, explosions and homing in the [projectile module](../../mods/projectiles/README.md), and the six [grenades](../../mods/grenades/README.md). Melee is not built.
 
 | Document | Holds |
 | :-- | :-- |

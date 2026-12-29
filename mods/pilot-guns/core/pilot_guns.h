@@ -186,6 +186,8 @@ typedef struct pg_input {
     int   volley;                    /* rounds this pull fires, one after the other at the gun's rate, e.g. one per lock. 0 or 1: the gun's own */
     int   locked;                    /* the host's lock-on is complete, for guns with needs_lock */
     int   reload_pressed;
+    int   unlimited;                 /* no ammo limits: the magazine and the spare rounds stay full, so nothing reloads, runs dry or
+                                      * overheats. Ends a running reload. Wins over spare_ammo. Every other wait stays */
     int   sprinting;                 /* the player is asking to sprint */
     int   crouched, airborne, wallrunning;
     float speed_mps;                 /* horizontal speed */

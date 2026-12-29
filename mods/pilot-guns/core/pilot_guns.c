@@ -231,7 +231,9 @@ static void fire_one(pg_state *st, const pg_gun *g, const pg_input *in, float ti
     st->heat_idle_sec = 0.0f;
     st->string_shots++;
 
-    if (g->no_magazine) {
+    if (in->unlimited) {
+        /* nothing is used up */
+    } else if (g->no_magazine) {
         if (g->spare_ammo > 0) st->ammo = --st->spare > 0;
     } else {
         st->ammo = st->ammo > shot_cost(g) ? st->ammo - shot_cost(g) : 0;
@@ -351,7 +353,7 @@ void pg_refill(pg_state *st) {
     st->ammo = st->seen_clip = g->clip_size;
     st->spare = st->seen_spare = g->spare_ammo;
     st->reload_left_sec = 0.0f;
-    st->reload_stage = 0;
+    st->reload_stage = st->reload_phase = 0;
     st->refill_part = 0.0f;
 }
 
@@ -392,6 +394,10 @@ int pg_step(pg_state *st, const pg_input *input, pg_output *out) {
     const pg_gun *g = pg_data(st);
     follow_data(st, g);
     pg_input in = *input;
+    if (in.unlimited) {
+        if (st->reload_left_sec > 0.0f) out->events |= PG_EV_RELOAD_DONE;
+        pg_refill(st);
+    }
     if (!isfinite(in.speed_mps) || in.speed_mps < 0.0f) in.speed_mps = 0.0f;
     if (!isfinite(in.roll_cut)) in.roll_cut = 0.0f;
 

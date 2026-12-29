@@ -66,7 +66,7 @@ camera_pitch += out.turn_deg[1];               /* + up */
 | Pull runs over | zoom 0.2 to 1; 0.05 to 1 for CAR, Alternator, R-97 and Volt; 0.2 to 0.6 for the Spitfire, 0.2 to 0.7 for the Devotion | files |
 | Broad pull | CAR, Alternator, R-97, Volt, Smart Pistol, EVA-8, Mastiff, Mozambique. Precise: RE-45, P2016, Wingman, R-201, Flatline, Hemlok, G2A5, R-101, Spitfire, Devotion, Wingman Elite, Double Take, L-STAR | files |
 | Longbow, Kraber, Charge Rifle | their files name no class; the sandbox uses the precise one | guess |
-| Off in the game | for Longbow, Kraber and Double Take, and for the Charge Rifle against pilots. The sandbox leaves it on for every gun | files |
+| Off in the game | for Longbow, Kraber and Double Take, and for the Charge Rifle, MGL, Thunderbolt and Archer against pilots. The sandbox follows that for the stick, with a switch to turn it on; the other devices keep theirs | files |
 | Chest and head | radius 11 and 13 units | program |
 | Target choice | keep the held one; else slowdown area, follow area, pull only; the nearest within each | program |
 

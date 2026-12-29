@@ -102,7 +102,7 @@ void gn_hand_step(gn_hand *h, const gn_type *types, const gn_hand_input *in, gn_
 
     for (int i = 0; i < GN_COUNT; ++i) {
         const float most = (float)types[i].carried;
-        if (in->endless || types[i].recharge_sec <= 0.0f) h->have[i] = most;
+        if (in->unlimited || types[i].recharge_sec <= 0.0f) h->have[i] = most;
         else h->have[i] = fminf(most, h->have[i] + dt / types[i].recharge_sec);
     }
     if (in->stop) phase(h, GN_READY);
@@ -147,7 +147,7 @@ void gn_hand_step(gn_hand *h, const gn_type *types, const gn_hand_input *in, gn_
             out->events |= GN_HEV_THROW;
             out->left_in_frame_sec = left;
             out->fuse_left_sec = g->fuse_sec > 0.0f ? fmaxf(0.001f, g->cooks ? g->fuse_sec - h->pin_sec : g->fuse_sec) : -1.0f;
-            if (!in->endless) h->have[h->kind] = fmaxf(0.0f, h->have[h->kind] - 1.0f);
+            if (!in->unlimited) h->have[h->kind] = fmaxf(0.0f, h->have[h->kind] - 1.0f);
             phase(h, GN_READY);
         }
     }

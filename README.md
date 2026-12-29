@@ -35,8 +35,9 @@ Release notes and older builds: [all sandbox releases](https://github.com/Kabosu
 | **`touch-controls`** | Pure C11 (`touch_controls.h` / `.c`) | Multi-touch virtual controls: 16-finger tracker, floating/fixed sticks (FPV non-centering throttle, sprint ring), drag look pad with accel/smoothing, drag-to-aim Fire, momentary/toggle buttons, FPS Two-Thumb / Claw / FPV Mode-2 presets, safe-area/scale/mirror customization, and a renderer-agnostic draw list. | [mods/touch-controls/README.md](mods/touch-controls/README.md) |
 | **`trackpad-aim`** | Pure C11 (`trackpad_aim.h` / `.c` + shared `touch-controls/core/tc_look_accel.c`) | Controller-trackpad aiming (DualSense / DS4 touchpad, Steam Deck trackpads, any SDL3 gamepad touchpad): relative "trackpad as mouse" look with touch-controls' acceleration curve, optional trackball inertia, whole-pad / right-half area and left / right pad pick. | [mods/trackpad-aim/README.md](mods/trackpad-aim/README.md) |
 | **`zoom-sens`** | Pure C11 header-only (`zoom_sens.h`) | True optical magnification (`tan`-space FOV zoom) and natural 0% monitor-distance focal-length zoom sensitivity scaling (`k = tan(cur/2) / tan(hip/2)`) for mouse, stick, gyro, and touch. | [mods/zoom-sens/README.md](mods/zoom-sens/README.md) |
-| **`pilot-guns`** | Pure C11 (`pilot_guns.h` / `.c`, `pilot_guns_data.c`) | Gunplay of 24 fast movement-shooter guns (SMGs, pistols, rifles, machine guns, shotguns and snipers with Titanfall 2 multiplayer tuning): exact fire timing at any frame rate, bursts, speed-up, charging, bolt action, shell reloads, overheating, bolt patterns, springy recoil split between camera and gun, hip cones by stance, aim timing and zoom, reload checkpoints, swap times and damage by distance. | [mods/pilot-guns/PORTING.md](mods/pilot-guns/PORTING.md) |
-| **`projectiles`** | Pure C11 (`projectile.h` / `.c`) | Flight of bolts, pellets and thrown things with no idea of guns: the same parabola at any frame rate, lifetime, a hit size that grows, and hit events. The host does the sweep, and nothing is skipped however fast it flies. | [mods/projectiles/PORTING.md](mods/projectiles/PORTING.md) |
+| **`pilot-guns`** | Pure C11 (`pilot_guns.h` / `.c`, `pilot_guns_data.c`) | Gunplay of 31 fast movement-shooter guns (SMGs, pistols, rifles, machine guns, shotguns, snipers and launchers with Titanfall 2 multiplayer tuning): exact fire timing at any frame rate, bursts, speed-up, charging, bolt action, shell reloads, overheating, bolt patterns, springy recoil split between camera and gun, hip cones by stance, aim timing and zoom, reload checkpoints, swap times and damage by distance. | [mods/pilot-guns/PORTING.md](mods/pilot-guns/PORTING.md) |
+| **`projectiles`** | Pure C11 (`projectile`, `thrown`, `blast`) | Flight of bolts, rockets and thrown things with no idea of guns: the same path at any frame rate, hit events, homing, bouncing, rolling and sticking, explosions with cover and push, burning areas and pulls. |
+| **`grenades`** | Pure C11 (`grenades.h` / `.c`) | Six Titanfall 2 grenades: Frag with cooking, Arc Grenade, Firestar, Gravity Star, Electric Smoke and Satchel, with pin, throw, fuse, recharge and lasting effects. |
 | **`aim-assist`** | Pure C11 (`aim_assist.h` / `.c`) | Aim assist for any gun and camera, with Titanfall 2 multiplayer values for a controller: slowdown on a target, following its motion, and a pull to the chest while aiming down sights. Touch, mouse, trackpad and gyro have rules of our own that leave flicks alone, with a switch and strength per device. |
 | **`pogo-action`** | Pure C11 (`pogo_action.h` / `.c`) | Third-person pogo-bounce action-platformer feel: fall/low-jump/jump-cut gravity, coyote time, sprint burst and air-stall, dash, dive, pogo bounce with hold boost, hit-stop time scale, 3-hit lunge combo, auto-turn / auto-pitch orbit camera, and lock-on, in Y-up meters. `Prototype` preset keeps the source prototype's feel (quirks included); `Fixed` corrects them. | [mods/pogo-action/PORTING.md](mods/pogo-action/PORTING.md) |
 | **`rope-swing`** | Pure C11 (`rope_swing.h` / `.c`, `rope_line.h` / `.c`) | Swing from buildings, walls and ledges on a line: automatic or aimed anchors, soft catch, deep weighty arcs, timed release boost, jumps off the line and off walls, a read-only motion layer and an optional animated character, ground clearance, soft top speed, 5 presets from Relaxed to Rocket plus Custom, a settings table for menus, events, and hooks for your own anchors, in Z-up meters. | [mods/rope-swing/PORTING.md](mods/rope-swing/PORTING.md) |
@@ -89,7 +90,7 @@ A standalone **SDL3 + OpenGL 3.3 Core / OpenGL ES 3.0 + Dear ImGui + Jolt Physic
 
 ## Running Core Unit Tests
 
-The pure-C11 core libraries (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `pilot-guns`, `projectiles`, `aim-assist`, `aim-analytics`, `pogo-action`, `parkour-gen`, `rope-swing`, `wall-ride`, `maneuver-gear`, and `swing-poses`) have zero OS or third-party dependencies.
+The pure-C11 core libraries (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `pilot-guns`, `projectiles`, `grenades`, `aim-assist`, `aim-analytics`, `pogo-action`, `parkour-gen`, `rope-swing`, `wall-ride`, `maneuver-gear`, and `swing-poses`) have zero OS or third-party dependencies.
 
 On Windows (PowerShell), auto-detects `clang`, `gcc` (including MSYS2 MinGW64/UCRT64), `zig cc`, or MSVC `cl.exe`:
 
@@ -109,6 +110,7 @@ gcc -std=c11 -Wall -Wextra -Werror -Imods/zoom-sens/core mods/zoom-sens/core/tes
 gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/pilot-guns/core/test_pilot_guns.c -lm -o test_pilot_guns && ./test_pilot_guns
 gcc -std=c11 -O2 -Wall -Wextra -Werror -Imods/projectiles/core mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/projectiles/core/projectile.c mods/pilot-guns/core/test_heavy_guns.c -lm -o test_heavy_guns && ./test_heavy_guns
 gcc -std=c11 -O2 -Wall -Wextra -Werror mods/projectiles/core/projectile.c mods/projectiles/core/test_projectile.c -lm -o test_projectile && ./test_projectile
+gcc -std=c11 -O2 -Wall -Wextra -Werror -Imods/projectiles/core -Imods/grenades/core mods/grenades/core/*.c mods/projectiles/core/blast.c mods/projectiles/core/thrown.c mods/projectiles/core/projectile.c -lm -o test_grenades && ./test_grenades
 gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/smart_lock.c mods/pilot-guns/core/test_smart_lock.c -lm -o test_smart_lock && ./test_smart_lock
 gcc -std=c11 -O2 -Wall -Wextra -Werror mods/aim-assist/core/aim_assist.c mods/aim-assist/core/test_aim_assist.c -lm -o test_aim_assist && ./test_aim_assist
 gcc -std=c11 -Wall -Wextra -Werror mods/aim-analytics/core/aim_analytics.c mods/aim-analytics/core/test_aim_analytics.c -lm -o test_aim_analytics && ./test_aim_analytics
@@ -125,7 +127,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror mods/maneuver-gear/core/maneuver_gear.c m
 ## Credits
 
 - **Author & Maintainer:** KaboWabo/Kabosune (me :3)
-- **AI Assistance:** Gemini 4 Neon; Claude Opus 5.6 (`pilot-guns`, `projectiles`, `aim-assist`)
+- **AI Assistance:** Gemini 4 Neon; Claude Opus 5.6 (`pilot-guns`, `projectiles`, `grenades`, `aim-assist`)
 - **Upstream Projects:**
   - [`libfpv`](https://github.com/hammerill/libfpv) by hammerill & contributors (GPL-3.0-or-later; client/shared dual-licensed `GPL-3.0-or-later OR MIT`)
   - [`perfect_dark_weighty_aim`](https://github.com/Kabosune/perfect_dark_weighty_aim) (MIT)

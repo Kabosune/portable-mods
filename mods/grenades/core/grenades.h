@@ -91,7 +91,7 @@ typedef struct gn_hand {
 typedef struct gn_hand_input {
     float dt_sec;
     int   held, pressed;                 /* the throw button; pressed = went down this frame */
-    int   endless;                       /* a throw takes nothing away */
+    int   unlimited;                     /* a throw takes nothing away and all are there again; pin, cooking and throw time stay */
     int   stop;                          /* put it back: another weapon, a menu, death. Nothing is used up */
 } gn_hand_input;
 

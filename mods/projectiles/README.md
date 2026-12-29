@@ -10,12 +10,19 @@ Flight of small fast projectiles in plain C11: bolts, pellets, arrows, thrown th
 - **Lifetime,** and a **hit size** that changes with age: thin at the muzzle, wider later.
 - **Events:** it hit something, or its time was up. It stops at that exact point, with position, speed, age and distance flown.
 
-Bouncing, rolling, sticking, explosions and homing are not here yet. A step ends at the hit with everything needed to carry on from there.
+Two more files build on that, both optional:
+
+- **`thrown`:** things that bounce, roll, come to rest, stick, burn a fuse or bend towards a magnet.
+- **`blast`:** damage by an inner and an outer radius, cover that blocks all or nothing, push, damage that repeats in an area, and a pull towards a point.
+
+**Homing** is in the flight itself: a rocket turns towards its target at a fixed rate and speeds up. The host lists who is near and answers whether the way is clear.
 
 ## Files
 
 - `core/projectile.h`, `core/projectile.c`: the module
-- `core/test_projectile.c`: the tests
+- `core/thrown.h`, `thrown.c`: bouncing, rolling and sticking, optional
+- `core/blast.h`, `blast.c`: explosions, areas and pulls, optional
+- `core/test_*.c`: the tests
 - [PORTING.md](PORTING.md): how to connect it
 
 ```sh

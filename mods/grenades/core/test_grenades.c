@@ -117,7 +117,7 @@ static void test_hand(void) {
         now = 0, thrown = -1;
         int forced = 0;
         for (int n = 0; n < (int)(5 * kFps[f]); ++n) {
-            const gn_hand_input in = {.dt_sec = dt, .held = 1, .pressed = n == 0, .endless = 1};
+            const gn_hand_input in = {.dt_sec = dt, .held = 1, .pressed = n == 0, .unlimited = 1};
             gn_hand_step(&h, NULL, &in, &o);
             now += dt;
             forced |= o.events & GN_HEV_FORCED;

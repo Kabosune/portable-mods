@@ -277,6 +277,46 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\projectiles\core')
     },
     @{
+        Name    = 'test_blast'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\projectiles\core\blast.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\test_blast.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\projectiles\core')
+    },
+    @{
+        Name    = 'test_thrown'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\projectiles\core\thrown.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\projectile.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\test_thrown.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\projectiles\core')
+    },
+    @{
+        Name    = 'test_launchers'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns_data.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pg_tune.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\smart_lock.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_launchers.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_grenades'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\grenades\core\grenades.c'),
+            (Join-Path $RepoRoot 'mods\grenades\core\gn_tune.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\blast.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\thrown.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\projectile.c'),
+            (Join-Path $RepoRoot 'mods\grenades\core\test_grenades.c')
+        )
+        Include = @((Join-Path $RepoRoot 'mods\grenades\core'), (Join-Path $RepoRoot 'mods\projectiles\core'))
+    },
+    @{
         Name    = 'test_look_stick'
         Sources = @(
             (Join-Path $RepoRoot 'mods\aim-assist\core\look_stick.c'),
