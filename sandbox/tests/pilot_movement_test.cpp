@@ -150,6 +150,24 @@ void test_player_height(SandboxApp& a) {
     const float rope = a.physics.player_body().height;
     a.toggle_rope_mode();
     CHECK(near(pogo, 1.8f) && near(rope, 1.8f) && near(back_fps, 1.5f) && near(a.player_char.eye_height, 1.5f), "Pogo and Rope Swing keep their own body");
+    // The other modes too, whatever height the player chose, and it comes back afterwards
+    for (const float h : {1.6f, 0.0f, 4.0f}) {
+        a.teleport(TeleportId::HubSpawn);
+        a.player_height_m = h;
+        run(a, drive(0.0f), 0.2f);
+        const auto body_in = [&](auto enter, auto leave) {
+            enter();
+            const float in = a.physics.player_body().height, eye = a.player_char.eye_height;
+            leave();
+            a.step_frame(drive(0.0f), 1.0f / 60.0f);
+            return near(in, 1.8f) && near(eye, 1.62f) && a.physics.player_body().height == h;
+        };
+        const bool gear = body_in([&] { a.toggle_gear_mode(); }, [&] { a.toggle_gear_mode(); });
+        const bool web  = body_in([&] { a.toggle_web_mode(); }, [&] { a.toggle_web_mode(); });
+        const bool park = body_in([&] { a.enter_parkour(); }, [&] { a.leave_parkour(); a.ui_open = false; });
+        CHECK_F(gear && web && park, "%.1f m: Maneuver Gear, Web Swing and Parkour play with the 1.80 m body (%d %d %d)", h, gear, web, park);
+    }
+    a.player_height_m = PlayerBody::kDefaultHeight;
     a.teleport(TeleportId::HubSpawn);
 }
 

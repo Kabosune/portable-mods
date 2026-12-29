@@ -1,10 +1,12 @@
 # Porting Guide: Pilot Guns (`pilot_guns`)
 
-Twelve fast movement-shooter guns: 4 SMGs, 4 pistols and 4 rifles, tuned with the multiplayer base values of Titanfall 2 (no attachments). You are porting them into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) first.
+24 fast movement-shooter guns: SMGs, pistols, rifles, machine guns, shotguns and snipers, tuned with the multiplayer base values of Titanfall 2 (no attachments). You are porting them into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) first.
 
 The module holds tuning numbers and original code. It contains no models, animations, sounds, scripts or code from the game.
 
-The rest of the game's weapons (19 more guns, grenades, melee) are studied but not built: [docs/research/titanfall2-weapons.md](../../docs/research/titanfall2-weapons.md).
+Sections 5 to 9 describe the first twelve, whose bullets are all instant. [Section 12](#12-the-twelve-heavier-guns) adds what the other twelve need: flying bolts, patterns, charging, speed-up, shell-by-shell reloads and overheating.
+
+The rest of the game's weapons (7 more guns, mostly launchers, grenades, melee) are studied but not built: [docs/research/titanfall2-weapons.md](../../docs/research/titanfall2-weapons.md).
 
 ## 1. What the core does, and what stays yours
 
@@ -66,7 +68,7 @@ crosshair     = camera + out.gun_deg;  /* bullets go there, not to the middle of
 - **Zoom:** work out the aimed field of view from `pg_zoom_magnification(gun)` (relative to a 70° view, so it holds for any FOV setting). In between, blend the **angle** itself with `t * t * (3 - 2 * t)`, `t = out.zoom_frac`.
 - **Movement:** multiply ground speed by `move_scale`, and stop the sprint while `blocks_sprint` is set. Keep `in.sprinting` true meanwhile if the player still asks for it.
 - **Swap:** `pg_deploy(&next, pg_holster(&old))`. Take the old gun's leftover recoil (`cam_deg`) back out of the camera first, or the view stays kicked. After a teleport or reset, call `pg_still`. A reload that is cut off carries on from its last checkpoint.
-- **Reserve ammo** is unlimited in multiplayer, so `spare_ammo` is 0 (endless) everywhere. A host may set it ([section 11](#11-player-settings-pg_tune)).
+- **Reserve ammo** is unlimited in multiplayer, so `spare_ammo` is 0 (endless) everywhere. The game limits only the Smart Pistol (24) and the Charge Rifle (20) among these guns. A host may set it ([section 11](#11-player-settings-pg_tune)).
 - **Multiplayer:** step with the same seed and input on both sides. All randomness comes from `st.rng`.
 
 ## 5. How recoil, spread and aiming work together
@@ -77,7 +79,7 @@ crosshair     = camera + out.gun_deg;  /* bullets go there, not to the middle of
 4. One damped spring per axis pulls all of it back to zero. Only a **permanent** kick (Volt, Hemlok, G2A5, pistols, a little sideways on the Alternator) has to be pulled down by hand.
 5. The camera shows `1 - gun share` of up and side; the drawn gun turns by the rest, enlarged for show. The share follows the aim at that moment. Bullets always follow the whole spring.
 6. **All of the roll goes to the camera, and the drawn gun turns back by the same amount.** The gun therefore stays level with the world, and gun, sights and scenery tilt together on the screen. A gun that stays fixed to the tilting camera can make the same roll look rougher.
-7. Aiming swaps the springs and the kick scale and closes the cone. **Every gun here has a cone of 0 when aimed**, moving or not. What is left is recoil, which a player can learn, and on the SMGs a slow drift of the view of about half a degree.
+7. Aiming swaps the springs and the kick scale and closes the cone. **Each of the first twelve guns has a cone of 0 when aimed**, moving or not. What is left is recoil, which a player can learn, and on the SMGs a slow drift of the view of about half a degree.
 
 **The roll is a real shake.** The roll springs swing about 20 times a second, so guns with a large hard roll kick visibly rattle the edges of the screen. That is what the game's program does with these numbers. Players who do not like it can turn it down: `roll_cut` (0 = full, 1 = none) changes the camera and the drawn gun only, never the aim or the bullets. The game uses full strength, and so does the core unless you say otherwise. The sandbox has the setting as **Screen Tilt** in its Titanfall 2 tab (1 = as in the game, 0 = level) and starts at 0.5, half strength, by the owner's choice. Do not add a second shake or tilt in [GAME].
 
@@ -234,7 +236,7 @@ The names were matched through each file's `printname` and the game's English te
 
 ## 8. Exact, studied and inferred
 
-**From the files, exact:** the values above, and the change of units. **Bullets are instant** for all of them: their files say `bullet` and set neither a projectile speed nor a projectile model.
+**From the files, exact:** the values above, and the change of units. **Bullets are instant** for the first twelve: their files say `bullet` and set neither a projectile speed nor a projectile model.
 
 **From studying the program.** How the numbers are used was read from the installed game's own program, without running it, and written down as a plain description of the behaviour. The core was then written from that description alone; it contains no code from the game. *Solid* means read directly, and for the kick and the camera share found the same in two separate parts of the program.
 
@@ -344,22 +346,36 @@ These ranges are safe at 30 to 240 fps; the tests run every setting at both ends
 
 | Key | Setting | Range | Group |
 | :--- | :--- | :--- | :--- |
-| `damage_near` | Damage Up Close | 1 to 200 | Damage |
-| `damage_far` | Damage Far Away | 1 to 200 | Damage |
+| `damage_near` | Damage Up Close | 1 to 500 | Damage |
+| `damage_far` | Damage Far Away | 1 to 500 | Damage |
 | `headshot` | Headshot Damage | 1 to 5 x | Damage |
 | `near_m` | Full Damage Up To | 1 to 150 m | Damage |
-| `far_m` | Drop Ends At | 1 to 200 m | Damage |
+| `far_m` | Drop Ends At | 1 to 400 m | Damage |
 | `damage_very_far` | Damage Very Far | 1 to 200 | Damage |
 | `very_far_m` | Second Drop Ends At | 1 to 250 m | Damage |
 | `fire_rate` | Fire Rate | 60 to 1800 rounds/min | Firing |
 | `shot_gap` | Time Between Shots | 0.04 to 1 s | Firing |
+| `rate_max` | Top Fire Rate | 60 to 1800 rounds/min | Firing |
+| `speedup` | Time to Top Rate | 0.05 to 6 s | Firing |
+| `bolt_wait` | Working the Bolt | 0 to 4 s | Firing |
+| `charge` | Charge Time | 0.05 to 5 s | Firing |
+| `charge_auto` | Fire by Itself When Charged | on / off | Firing |
+| `charge_fade` | Charge Fades Over | 0 to 5 s | Firing |
 | `clip` | Magazine | 1 to 200 rounds | Firing |
-| `limited_spare` | Limited Spare Ammo (24) | on / off | Firing |
+| `limited_spare` | Limited Spare Ammo | on / off | Firing |
+| `refill_rate` | Cooling Speed | 0.5 to 60 rounds/s | Firing |
+| `refill_delay` | Cooling Starts After | 0 to 5 s | Firing |
 | `burst_count` | Burst Size | 1 to 8 rounds | Firing |
 | `burst_delay` | Pause After Burst | 0 to 1 s | Firing |
+| `pattern` | Pattern Size | 0 to 4 x | Bolts |
+| `bolt_speed` | Bolt Speed | 10 to 307 m/s | Bolts |
+| `bolt_drop` | Bolt Drop | 0 to 10 x | Bolts |
+| `bolt_size` | Bolt Size | 0 to 4 x | Bolts |
+| `bolt_life` | Bolt Range | 0.25 to 5 x | Bolts |
 | `recoil_up` | Recoil Up | 0 to 3 x | Recoil |
 | `recoil_side` | Recoil Sideways | 0 to 3 x | Recoil |
 | `recoil_settle` | Settle Speed | 0.25 to 4 x | Recoil |
+| `blast_width` | Blast Width | 0.5 to 40 deg | Spread |
 | `spread_stand` | Hip Spread | 0 to 15 deg | Spread |
 | `spread_air` | In the Air | 0 to 15 deg | Spread |
 | `spread_run` | Running | 0 to 15 deg | Spread |
@@ -368,14 +384,16 @@ These ranges are safe at 30 to 240 fps; the tests run every setting at both ends
 | `spread_wallrun` | Wall Running | 0 to 15 deg | Spread |
 | `spread_aimed` | While Aiming | 0 to 5 deg | Spread |
 | `spread_grow` | Growth Per Shot | 0 to 4 deg | Spread |
-| `spread_grow_max` | Most Growth | 0 to 12 deg | Spread |
+| `spread_grow_max` | Most Growth | 0 to 20 deg | Spread |
 | `spread_shrink` | Shrink Speed | 1 to 60 deg/s | Spread |
 | `zoom` | Aim Zoom | 1 to 8 x | Aiming |
 | `aim_in` | Time to Aim | 0.02 to 1 s | Aiming |
 | `aim_move` | Walk Speed While Aiming | 0.1 to 1 x | Aiming |
 | `aim_out` | Time to Stop Aiming | 0.02 to 1 s | Aiming |
-| `reload` | Reload | 0.1 to 6 s | Reload |
-| `reload_empty` | Reload When Empty | 0.1 to 6 s | Reload |
+| `reload` | Reload | 0.1 to 10 s | Reload |
+| `reload_empty` | Reload When Empty | 0.1 to 10 s | Reload |
+| `reload_round` | Each Further Shell | 0.05 to 3 s | Reload |
+| `reload_end` | After the Last Shell | 0 to 3 s | Reload |
 | `deploy` | Take Out | 0.05 to 3 s | Reload |
 | `holster` | Put Away | 0.05 to 3 s | Reload |
 | `raise` | Raise After Sprint | 0.02 to 1.5 s | Reload |
@@ -396,6 +414,156 @@ The lock-on has the same kind of list in `smart_lock.h`: `sl_info`, `sl_get`, `s
 
 ```sh
 gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/pg_tune.c mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/pilot-guns/core/test_pg_tune.c -lm -o test_pg_tune && ./test_pg_tune
+```
+
+## 12. The twelve heavier guns
+
+R-101, Spitfire, Longbow-DMR, Devotion, Charge Rifle, EVA-8, Wingman Elite, Kraber, Mozambique, Mastiff, Double Take and L-STAR. They use the same `pg_step`; the first twelve guns behave exactly as before.
+
+### What is new for the host
+
+| Gun | What to add |
+| :--- | :--- |
+| R-101, Spitfire, Longbow-DMR | nothing |
+| Devotion | show `speedup_frac` if you like. The rate climbs from 5 to 15 shots per second while the trigger is held |
+| Charge Rifle | show `charge_frac`. It fires when the trigger is let go at full charge. When a menu opens, set `st.charge = 0`, or that counts as letting go |
+| Kraber | play the bolt with `bolt_frac` (0 just fired, 1 closed, -1 not being worked) |
+| Wingman Elite, Kraber, Mozambique, Mastiff, Double Take, L-STAR | `bolt_speed_u > 0`: launch bolts instead of a ray, below |
+| EVA-8 | `cone_scale > 0`: hit everyone in a cone once, below |
+| Mastiff | `PG_EV_ROUND_IN` for every shell. A shot breaks the reload off |
+| L-STAR | show `heat_frac`; `PG_EV_OVERHEAT` when it runs dry. No reload button: the magazine fills up by itself |
+
+**Bolts.** `mods/projectiles` flies them ([its guide](../projectiles/PORTING.md)), but any projectile code will do.
+
+```c
+const pg_gun *g = pg_data(&st);
+pg_bolt bolt[PG_MAX_BOLTS];
+int n = pg_shot_bolts(g, &out.shots[i], bolt);
+for (int b = 0; b < n; b++) {
+    /* aim = the shot's own direction, offset_deg included */
+    dir = normalize(aim + right * bolt[b].right + up * bolt[b].up);
+    /* speed bolt_speed_u, falls bolt_fall_u, inherits bolt_inherit of the shooter's velocity,
+       size bolt_size_u / bolt_grow_sec, gone after bolt[b].life_sec. It has flown dt - time_sec already. */
+}
+/* damage = pg_damage(g, distance_flown_m, is_head) */
+```
+
+Test bolts against the world as a thin line and against bodies with half of the size at that moment. A bolt that is thick against walls gets stuck in doorways.
+
+**Cone blast.** `pg_cone_half_deg(g, spread_deg)` is the half angle, `pg_cone_range_m(g)` the reach. Every target in sight inside it takes one hit of `pg_cone_damage(g, distance, squarely, head)`. The visible pellets are decoration.
+
+### Firing and damage
+
+| Gun | Mode | Shots/s | Magazine | Damage near / far / very far | Those distances, m (units) | Head |
+| :--- | :--- | ---: | ---: | :--- | :--- | ---: |
+| R-101 | auto | 13.5 | 24 | 25 / 17 / 12 | 38.1 / 50.8 / 88.9 (1500 / 2000 / 3500) | ×1.5 |
+| Spitfire | auto | 9 | 80 | 35 / 25 / 20 | 45.7 / 50.8 / 76.2 (1800 / 2000 / 3000) | ×1.5 |
+| Longbow-DMR | semi | 3 | 6 | 55 / 55 | 114.3 / 114.3 (4500 / 4500) | ×2 |
+| Devotion | auto | 5 | 55 | 25 / 20 / 15 | 38.1 / 45.7 / 55.9 (1500 / 1800 / 2200) | ×1.5 |
+| Charge Rifle | semi | 1 | none | 300 / 300 | 121.9 / 134.6 (4800 / 5300) | none |
+| EVA-8 | auto | 2.75 | 6 | 200 / 10 | 2.5 / 19.1 (100 / 750) | ×1.25 |
+| Wingman Elite | semi | 2.6 | 6 | 75 / 55 / 35 | 38.1 / 50.8 / 88.9 (1500 / 2000 / 3500) | ×2 |
+| Kraber | semi | 1.85 | 4 | 350 / 350 | 50.8 / 381.0 (2000 / 15000) | ×1.5 |
+| Mozambique | auto | 3 | 6 | 30 / 25 | 19.1 / 25.4 (750 / 1000) | ×1.5 |
+| Mastiff | semi | 1.3 | 4 | 20 / 12 | 8.9 / 19.1 (350 / 750) | ×1.5 |
+| Double Take | semi | 2 | 12 | 30 / 30 | 114.3 / 381.0 (4500 / 15000) | ×2 |
+| L-STAR | auto | 12 | 35 | 25 / 18 | 45.7 / 50.8 (1800 / 2000) | ×1.5 |
+
+- **Devotion:** 5 shots per second at first, 15 after 1.75 s. Letting go starts over.
+- **Charge Rifle:** 1.3 s to charge, then at least 1 s to the next shot. An early release drains the charge over 1 s. It has no magazine and never reloads.
+- **EVA-8:** 200 damage up to 100 units (2.5 m), then 20000 divided by the distance in units: 100 at 5 m, 50 at 10 m. A target that is only grazed counts as 130 units further away, and never takes less than 10. Beyond 750 units (19 m) nothing is hit.
+- **Kraber:** 1.6 s for the bolt on top of the 0.54 s between shots: 2.14 s.
+- **Double Take:** 2 rounds per shot, 3 bolts. **Mozambique** 3 bolts, **Mastiff** 8, one round per shot. Damage is per bolt.
+- **L-STAR:** starts to refill 0.8 s after the last shot, 9 rounds per second. It needs 9 rounds to start a string. Run dry, it overheats and is out for 6.03 s.
+
+### Bolts
+
+| Gun | Speed, m/s (units/s) | Falls, m/s² (units/s²) | Lifetime | Hit width, units | Bolts |
+| :--- | :--- | :--- | :--- | :--- | ---: |
+| Wingman Elite | 304.8 (12000) | 4.76 (187.5) | no limit | 0, 0.5 after 0.035 s, 1 after 0.08 s, 2 at 0.18 s | 1 |
+| Kraber | 254.0 (10000) | 4.76 (187.5) | no limit | 0, 0.5 after 0.035 s, 1 after 0.08 s, 2 at 0.18 s | 1 |
+| Mozambique | 76.2 (3000) | 1.71 (67.5) | 0.5 to 0.75 s, ×1.25 aimed | 0.5, 5 after 0.055 s, 7.5 after 0.18 s, 7.5 at 0.18 s | 3 |
+| Mastiff | 76.2 (3000) | 1.71 (67.5) | 0.65 to 0.85 s, ×1.25 aimed | 0.5, 5 after 0.025 s, 10 after 0.18 s, 10 at 0.18 s | 8 |
+| Double Take | 254.0 (10000) | 1.71 (67.5) | no limit | 0, 3 after 0.035 s, 4 after 0.08 s, 6 at 0.18 s | 3 |
+| L-STAR | 88.9 (3500) | 1.91 (75) | no limit | 0, 5 after 0.075 s, 7 after 0.18 s, 7 at 0.18 s | 1 |
+
+Patterns, as a share of the aim direction (right, up): Mozambique (±0.4, -0.2) and (0, 0); Mastiff ±0.15, ±0.3, ±0.6, ±1.2 in a flat line; Double Take ±0.25 and 0. Mozambique and Mastiff times 0.05 from the hip and 0.025 aimed; Double Take always times 0.015. They do not turn with a tilted view.
+
+### Handling, times in seconds
+
+| Gun | Reload, rounds left (checkpoints) | Reload, empty (checkpoints) | Aim in / out | Zoom | Aimed speed | Put away / bring out | Lower / raise |
+| :--- | :--- | :--- | :--- | ---: | ---: | :--- | :--- |
+| R-101 | 2.2 (1.65) | 2.92 (2.38, 1.46) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.7 | 0.25 / 0.3 |
+| Spitfire | 2.8 (1.8) | 3.33 (2.33, 1.23) | 0.3 / 0.3 | 2.61× | ×0.35 | 0.6 / 0.9 | 0.2 / 0.3 |
+| Longbow-DMR | 2.66 (1.23) | 3.66 (2.25, 1.26) | 0.4 / 0.3 | 2.61× | ×0.5 | 0.5 / 0.8 | 0.25 / 0.3 |
+| Devotion | 2.8 (1.8) | 3.63 (2.63, 1.2) | 0.3 / 0.3 | 2.61× | ×0.3 | 0.5 / 0.7 | 0.2 / 0.3 |
+| Charge Rifle | none | none | 0.2 / 0.15 | 1.69× | ×1 | 0.5 / 0.8 | 0.25 / 0.3 |
+| EVA-8 | 2.75 (1.45, 0.25) | 3 (2, 1, 0.8) | 0.25 / 0.2 | 1.50× | ×0.5 | 0.5 / 0.8 | 0.25 / 0.3 |
+| Wingman Elite | 2.1 (1.75, 0.6) | 2.1 (1.75, 0.65) | 0.2 / 0.15 | 2.22× | ×0.75 | 0.5 / 0.4 | 0.2 / 0.2 |
+| Kraber | 2.5 (1.52, 0.63) | 3.61 (2.63, 1.75, 0.55) | 0.4 / 0.3 | 3.00× | ×0.5 | 0.5 / 0.8 | 0.25 / 0.3 |
+| Mozambique | 2.1 (1.05) | 2.1 (1.05) | 0.2 / 0.15 | 1.35× | ×0.5 | 0.3 / 0.4 | 0.2 / 0.2 |
+| Mastiff | 1.03, then 0.53 per shell, then 0.67 | 2.2, then the same | 0.25 / 0.2 | 1.50× | ×0.65 | 0.5 / 0.8 | 0.25 / 0.3 |
+| Double Take | 2.4 (1.26) | 3.4 (2.26, 1.26) | 0.4 / 0.3 | 3.00× | ×0.5 | 0.45 / 0.6 | 0.25 / 0.3 |
+| L-STAR | none; overheated: 6.03 (4.7, 3.5, 2.5, 1.43, 0.56) | the same | 0.3 / 0.3 | 2.22× | ×0.5 | 0.5 / 1 | 0.35 / 0.4 |
+
+### Spread: full cone in degrees
+
+| Gun | Stand | Run | Sprint | Crouch | Air | Aimed (stand / crouch / air) | Added per shot, standing (most) | Shrinks per s (after) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- |
+| R-101 | 2 | 2 | 2 | 2 | 2 | 0 | 0.5 (8) | 5 (0.05 s) |
+| Spitfire | 1.5 | 1.5 | 1.5 | 1.5 | 5 | 0 | 1.5 (7) | 15 (0.2 s) |
+| Longbow-DMR | 8 | 10 | 10 | 6 | 10 | 0.05 / 0 / 0.15 | 0 (0) | 30 (0 s) |
+| Devotion | 2 | 2 | 2 | 2 | 5 | 0.4 / 0.2 / 0.5 | 0 (0) | 25 (0.2 s) |
+| Charge Rifle | 3 | 3 | 3 | 3 | 3 | 0.35 / 0.35 / 0.5 | 0 (0) | 30 (0 s) |
+| EVA-8 | 8 | 8 | 8 | 8 | 8 | 8 | 0 (0) | 30 (0 s) |
+| Wingman Elite | 0 | 0 | 0 | 0 | 0 | 0 | 0 (0) | 11 (0.21 s) |
+| Kraber | 10 | 12 | 12 | 8 | 12 | 0 | 0 (0) | 30 (0 s) |
+| Mozambique | 0 | 0 | 0 | 0 | 0 | 0 | 0 (0) | 30 (0 s) |
+| Mastiff | 0 | 0 | 0 | 0 | 0 | 0 | 0 (0) | 30 (0 s) |
+| Double Take | 8 | 8 | 8 | 6 | 8 | 0 | 4 (18) | 4 (0.1 s) |
+| L-STAR | 1 | 1 | 1 | 1 | 3 | 1 | 0 (1) | 30 (0 s) |
+
+Kick, springs and drift are in `pilot_guns_data.c`. The Charge Rifle is the only gun whose view also wanders when it is **not** aimed.
+
+### What makes them feel the way they do
+
+- **R-101:** the R-201's twin in every number except its look.
+- **Spitfire:** 80 rounds and 35 damage, slow to aim and slow to walk with. From the hip every shot opens the cone.
+- **Devotion:** weak for the first half second, a buzz saw after one and a half. You win by starting early and never letting go.
+- **L-STAR:** glowing bolts slow enough to need lead, and no reload as long as you stop before it runs dry.
+- **Longbow-DMR:** quick two-shot sniper, instant hits.
+- **Double Take:** three bolts side by side, forgiving to the left and right.
+- **Kraber:** one hit kills, one miss costs two seconds.
+- **Charge Rifle:** a decision made 1.3 seconds early.
+- **EVA-8:** no pellet luck. If the ring covers someone near, they are hit fully.
+- **Mastiff:** wide and flat. Five of eight bolts must hit, so the height has to be right.
+- **Mozambique:** a pistol-sized triangle for close range.
+- **Wingman Elite:** no cone at all from the hip, so it rewards aim alone.
+
+### Where the numbers come from
+
+Files are `scripts/weapons/mp_weapon_<name>.txt`: `rspn101_og`, `lmg`, `dmr`, `esaw`, `defender`, `shotgun`, `wingman_n`, `sniper`, `shotgun_pistol`, `mastiff`, `doubletake`, `lstar`, in the order at the top.
+
+| What | How sure |
+| :--- | :--- |
+| Every number in the tables, change of units included | files |
+| Patterns, their scales, bolt lifetimes, the EVA-8's cone, reach and falloff, charge and release | script |
+| Bolts fall with 750 units/s² times their own share; hit width jumps twice, then grows in a line | program |
+| Rate, not time between shots, climbs in a straight line; charge drains in a line; rounds refill one by one | program |
+| Hit size is the full width. If it is the half width, bolts are twice as forgiving: Bolt Size 2x shows that | guess |
+| "Squarely" in the EVA-8's cone means within its inner half | guess |
+| Longbow, Kraber and Double Take have no sprint cone in the files: they use the run cone | guess |
+| Wall-run cone 0.9 of the air cone where the files give none | program, applied to these guns: guess |
+| The Mastiff's first shell goes in when the start of the reload ends, and a shot breaks the reload off at once | guess |
+| The Kraber's bolt wait is skipped after the last round, and swapping does not skip it | guess |
+| The L-STAR fires down to 0 once a string has started | guess |
+
+Nothing was compared with the running game. The Charge Rifle's file has a reload time of 3.5 s that is never used, because the same file switches reloading off.
+
+**Left out:** damage to Titans, push on hit, bolts passing through bodies, and the glow and sound of the originals.
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -Werror -Imods/projectiles/core mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/projectiles/core/projectile.c mods/pilot-guns/core/test_heavy_guns.c -lm -o test_heavy_guns && ./test_heavy_guns
 ```
 
 ## Credits

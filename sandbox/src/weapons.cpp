@@ -53,6 +53,37 @@ WeaponId next_pilot_weapon(WeaponId current, int gun_class) {
     return current;
 }
 
+int weapon_group(WeaponId id) {
+    const int gun = pilot_gun_of(id);
+    return gun < 0 ? 0 : 1 + static_cast<int>(pg_gun_get(gun)->gun_class);
+}
+
+const char* weapon_group_name(int group) {
+    static const char* const names[kWeaponGroups] = {"Sandbox", "SMGs", "Pistols", "Rifles", "Machine Guns", "Shotguns", "Snipers"};
+    return names[std::clamp(group, 0, kWeaponGroups - 1)];
+}
+
+WeaponId step_weapon(WeaponId current, int step) {
+    WeaponId order[kWeaponCount];
+    int n = 0, at = 0;
+    for (int g = 0; g < kWeaponGroups; ++g) {
+        for (int i = 0; i < kWeaponCount; ++i) {
+            const WeaponId id = static_cast<WeaponId>(i);
+            if (weapon_group(id) != g) continue;
+            if (id == current) at = n;
+            order[n++] = id;
+        }
+    }
+    return order[((at + step) % n + n) % n];
+}
+
+WeaponId step_weapon_group(WeaponId current, int step) {
+    const int group = ((weapon_group(current) + step) % kWeaponGroups + kWeaponGroups) % kWeaponGroups;
+    for (int i = 0; i < kWeaponCount; ++i)
+        if (weapon_group(static_cast<WeaponId>(i)) == group) return static_cast<WeaponId>(i);
+    return current;
+}
+
 void refresh_pilot_weapon(WeaponStats& w) {
     if (w.gun < 0) return;
     const pg_gun* g  = weapon_gun(w);
@@ -61,7 +92,8 @@ void refresh_pilot_weapon(WeaponStats& w) {
     w.ads_zoom       = pg_zoom_magnification(g);
     w.ads_time       = g->zoom_in_sec;
     w.hip_spread_deg = g->spread_stand_deg;
-    w.ads_spread_deg = g->spread_ads_deg;
+    w.ads_spread_deg = g->spread_ads_deg[0];
+    w.bolt_action    = g->rechamber_sec > 0.0f;
 }
 
 // What the rest of the sandbox needs to know about a mods/pilot-guns weapon. The look and sound are placeholders.
@@ -71,13 +103,30 @@ static WeaponStats pilot_gun_stats(int gun) {
     w.gun            = gun;
     refresh_pilot_weapon(w);
     w.auto_fire      = g->fire_mode == PG_FIRE_AUTO;
-    w.viewmodel_kick = std::clamp(0.25f + 0.012f * g->damage_near, 0.4f, 0.8f);
-    // Harder hits sound lower and longer
-    w.audio_pitch    = std::clamp(1.42f - 0.014f * g->damage_near, 0.7f, 1.3f);
-    w.audio_length   = std::clamp(0.45f + 0.016f * g->damage_near, 0.6f, 1.3f);
+    // Harder hits sound lower and longer. All bolts of a shot together, but the big ones would vanish without the limits
+    const float punch = g->damage_near * static_cast<float>(g->bolts > 1 ? g->bolts : 1);
+    w.viewmodel_kick = std::clamp(0.25f + 0.012f * punch, 0.4f, 1.8f);
+    w.audio_pitch    = std::clamp(1.42f - 0.014f * punch, 0.55f, 1.3f);
+    w.audio_length   = std::clamp(0.45f + 0.016f * punch, 0.6f, 1.8f);
+    if (gun < PG_R101) { // as they were before the big ones came
+        w.viewmodel_kick = std::min(w.viewmodel_kick, 0.8f);
+        w.audio_pitch    = std::max(w.audio_pitch, 0.7f);
+        w.audio_length   = std::min(w.audio_length, 1.3f);
+    }
     w.sight_y        = 0.061f;
-    w.sight_z        = g->gun_class == PG_CLASS_PISTOL ? -0.16f : -0.13f;
-    w.muzzle_z       = g->gun_class == PG_CLASS_PISTOL ? -0.42f : (g->gun_class == PG_CLASS_SMG ? -0.55f : -0.71f);
+    switch (g->gun_class) {
+    case PG_CLASS_PISTOL:  w.sight_z = -0.16f; w.muzzle_z = -0.42f; break;
+    case PG_CLASS_SMG:     w.sight_z = -0.13f; w.muzzle_z = -0.55f; break;
+    case PG_CLASS_SHOTGUN: w.sight_z = -0.13f; w.muzzle_z = -0.64f; break;
+    case PG_CLASS_LMG:     w.sight_z = -0.13f; w.muzzle_z = -0.76f; break;
+    case PG_CLASS_SNIPER:  w.sight_z = -0.13f; w.muzzle_z = -0.84f; break;
+    default:               w.sight_z = -0.13f; w.muzzle_z = -0.71f; break;
+    }
+    w.scoped = pg_zoom_magnification(pg_gun_get(gun)) > 2.4f && g->gun_class == PG_CLASS_SNIPER;
+    if (w.scoped) { // eye behind the scope, on its axis
+        w.sight_y = 0.049f;
+        w.sight_z = -0.11f;
+    }
     return w;
 }
 

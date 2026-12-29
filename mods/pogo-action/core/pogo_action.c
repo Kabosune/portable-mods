@@ -809,10 +809,13 @@ void pa_camera_step(const pa_params_t* p, const pa_camera_input_t* in, pa_state_
             }
         } else {
             s->turn_delay_timer = p->turn_delay;
-            s->last_move_x      = 0.0f;
+            /* Remember the direction through neutral while the camera coasts.
+               A reversal can then cancel momentum just like a direct sign flip. */
             s->turn_speed       = pa_move_toward(s->turn_speed, 0.0f, p->turn_ramp * dt);
             if (s->turn_speed != 0.0f) {
                 s->cam_yaw_deg += s->turn_speed * p->turn_deg_per_unit * dt;
+            } else {
+                s->last_move_x = 0.0f;
             }
         }
 

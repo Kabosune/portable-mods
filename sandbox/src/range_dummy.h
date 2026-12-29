@@ -83,7 +83,23 @@ struct DummyShotResult {
     float     ttk_s  = 0.0f; // first damage -> kill (valid when killed)
 };
 
-constexpr int kDummyMaxWeapons = 16; // every sb::WeaponId
+// One trigger pull whose bolts fly on their own. Damage lands bolt by bolt; the statistics count the pull once, when it is over
+struct BoltPull {
+    uint32_t  id           = 0;
+    int       weapon       = 0;
+    int       mode         = 0;    // what was being played at the shot
+    Vec3      aim{};
+    float     player_speed = 0.0f;
+    int       fired = 0, in_air = 0, hits = 0, heads = 0;
+    float     damage       = 0.0f;
+    float     first_dist   = 0.0f;
+    DummyZone best_zone    = DummyZone::LowerLimbs;
+    int       target_id    = -1;   // of the advanced trainer
+    bool      killed       = false;
+    bool      counted      = false;
+};
+
+constexpr int kDummyMaxWeapons = 48; // every sb::WeaponId
 
 struct DummyStats {
     int   zone_hits[static_cast<int>(DummyZone::Count)] = {0, 0, 0};
@@ -132,8 +148,8 @@ public:
     // World-space center of a zone's primary part (head / chest / pelvis) — handy for scripted aim.
     Vec3 zone_aim_point(DummyZone z) const;
 
-    // Ray test against the per-zone hitboxes (only when active).
-    DummyHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const;
+    // Ray test against the per-zone hitboxes (only when active). grow: every box is this much larger on each side
+    DummyHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist, float grow = 0.0f) const;
     // Apply damage/stats/flash for a confirmed hit. base_damage < 0 uses cfg.base_damage;
     // weapon = shooter's weapon index for per-weapon stats.
     DummyShotResult apply_hit(const DummyHit& hit, float base_damage = -1.0f, int weapon = 0);
@@ -197,7 +213,7 @@ public:
     void reset_stats();
     void step(float dt, Vec3 viewer);
     // Nearest dummy hit along the ray (out_index = dummy index or -1).
-    DummyHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist, int* out_index) const;
+    DummyHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist, int* out_index, float grow = 0.0f) const;
     DummyStats aggregate_stats() const;
     void append_render_boxes(std::vector<RenderBox>& out) const;
     // Farthest enabled row Y (for Clear Lane); < 0 when no rows are enabled.

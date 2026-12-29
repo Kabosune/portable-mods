@@ -252,14 +252,18 @@ void draw_gun_picker(SandboxApp& app) {
     const float need = out ? 0.0f : ImGui::CalcTextSize(take).x + 2.0f * ImGui::GetStyle().FramePadding.x + ImGui::GetStyle().ItemSpacing.x;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - need);
     if (ImGui::BeginCombo("##tf_gun", pg_gun_get(app.titanfall_gun)->name, ImGuiComboFlags_HeightLargest)) {
-        for (int i = 0; i < PG_GUN_COUNT; ++i) {
-            char text[64];
-            const int n = app.tuning.changed_count({TunePart::Gun, i});
-            if (n > 0) std::snprintf(text, sizeof(text), "%s  (%d changed)", pg_gun_get(i)->name, n);
-            else       std::snprintf(text, sizeof(text), "%s", pg_gun_get(i)->name);
-            if (ImGui::Selectable(text, i == app.titanfall_gun)) {
-                app.titanfall_gun = i;
-                app.select_weapon(pilot_weapon(i));
+        for (int group = 1; group < kWeaponGroups; ++group) {
+            ImGui::SeparatorText(weapon_group_name(group));
+            for (int i = 0; i < PG_GUN_COUNT; ++i) {
+                if (weapon_group(pilot_weapon(i)) != group) continue;
+                char text[64];
+                const int n = app.tuning.changed_count({TunePart::Gun, i});
+                if (n > 0) std::snprintf(text, sizeof(text), "%s  (%d changed)", pg_gun_get(i)->name, n);
+                else       std::snprintf(text, sizeof(text), "%s", pg_gun_get(i)->name);
+                if (ImGui::Selectable(text, i == app.titanfall_gun)) {
+                    app.titanfall_gun = i;
+                    app.select_weapon(pilot_weapon(i));
+                }
             }
         }
         ImGui::EndCombo();
@@ -285,10 +289,20 @@ void draw_guns(SandboxApp& app) {
         ImGui::SeparatorText(g.name);
         const char* mode = g.fire_mode == PG_FIRE_AUTO ? "Full auto" : (g.fire_mode == PG_FIRE_BURST ? "Burst" : "One shot per pull");
         const float hp = app.dummies.cfg.max_hp;
-        const int body = shots_for(hp, pg_damage(&g, 1.0f, 0)), head = shots_for(hp, pg_damage(&g, 1.0f, 1));
-        char text[256];
-        std::snprintf(text, sizeof(text), "%s. Close up, a dummy with %.0f health takes %d %s to the body or %d to the head. Reload: R or X, West on a controller, or by itself when empty.",
-                      mode, hp, body, body == 1 ? "shot" : "shots", head);
+        const float all = static_cast<float>(std::max(1, g.bolts)); // bolts of one shot
+        const int body = shots_for(hp, all * pg_damage(&g, 1.0f, 0)), head = shots_for(hp, all * pg_damage(&g, 1.0f, 1));
+        const char* reload = g.no_magazine ? "It has no magazine and never reloads." :
+                             g.refill_per_sec > 0.0f ? "The magazine fills up by itself. Run it dry and it overheats." :
+                             g.reload_round_sec > 0.0f ? "Reload: R or X, West on a controller, Reload on touch. It loads one shell at a time, and firing breaks that off." :
+                             "Reload: R or X, West on a controller, Reload on touch, or by itself when empty.";
+        const char* special = g.charge_sec > 0.0f && !g.charge_fires_itself ? " Hold the trigger until it is charged, then let go." :
+                              g.fire_rate_max_per_sec > 0.0f ? " The longer you hold the trigger, the faster it fires." :
+                              g.cone_scale > 0.0f ? " Everyone inside the ring takes one hit, the closer the harder." :
+                              g.bolts > 1 ? " Its bolts always fly in the pattern of the dots." :
+                              g.bolt_speed_u > 0.0f ? " Its bolts take time to arrive and drop: aim ahead." : "";
+        char text[400];
+        std::snprintf(text, sizeof(text), "%s.%s Close up, a dummy with %.0f health takes %d %s to the body or %d to the head%s. %s",
+                      mode, special, hp, body, body == 1 ? "shot" : "shots", head, g.bolts > 1 ? " if every bolt hits" : "", reload);
         note(text);
     }
     for (int group = 0; group < PGT_GROUP_COUNT; ++group) {
@@ -414,6 +428,10 @@ void draw_look_rows(SandboxApp& app) {
 }
 
 void draw_movement(SandboxApp& app) {
+    if (app.parkour.active) {
+        note("Parkour always moves by its own numbers. Leave it to change these.");
+        return;
+    }
     const SandboxSettings def{};
     const qm_preset_id_t preset = app.pilot_preset();
     if (!app.pilot_preset_active()) {
@@ -515,6 +533,7 @@ void draw_top(SandboxApp& app) {
     ImGui::BeginDisabled(!app.assist.enabled);
     row_slider("strength", "Aim Assist Strength", app.assist.strength, def.aim_assist_strength, 0.0f, 1.0f, "%.2fx", "All parts and all devices together. 1 = as in the game, 0 = off.");
     ImGui::EndDisabled();
+    ImGui::BeginDisabled(app.parkour.active); // it always moves by its own numbers
     row_check("free_look", "Look Around While Wall Running", app.wall_run_free_look, def.wall_run_free_look,
               "On: hold your move key and look anywhere, even straight back. Off, like the game: looking away from the run slows you down.");
     if (app.wall_run_free_look) {
@@ -523,6 +542,7 @@ void draw_top(SandboxApp& app) {
                        "Our own addition, not in the game. How fast the run goes while you look straight back. Up to 45 degrees off the run you keep full speed."))
             app.wall_run_look_back_speed = std::round(percent) / 100.0f;
     }
+    ImGui::EndDisabled();
 }
 
 void draw_tab_reset(SandboxApp& app) {
@@ -533,7 +553,7 @@ void draw_tab_reset(SandboxApp& app) {
     std::snprintf(text, sizeof(text), "Reset This Tab (%d)", n);
     if (!app.titanfall_ask_reset) {
         touch_same_line_or_wrap(ImGui::CalcTextSize(text).x + 2.0f * ImGui::GetStyle().FramePadding.x);
-        ImGui::BeginDisabled(n == 0);
+        ImGui::BeginDisabled(n == 0 || app.parkour.active);
         if (ImGui::Button(text)) app.titanfall_ask_reset = true;
         ImGui::EndDisabled();
         return;
@@ -552,7 +572,7 @@ void draw_tab_reset(SandboxApp& app) {
 } // namespace
 
 void draw_port_attempt_notice(SandboxApp& app, bool apex) {
-    if (!(apex ? app.apex_original_values : app.pilot_original_values)) return;
+    if (app.parkour.active || !(apex ? app.apex_original_values : app.pilot_original_values)) return;
     ImGui::PushID("port_attempt");
     note("The original port attempt is on, so this feels different from the game.");
     if (ImGui::Button("Back to \"Like the game\"")) {
@@ -652,6 +672,60 @@ void draw_titanfall_tab(SandboxApp& app) {
     default:                         draw_guns(app); break;
     }
     ImGui::PopID();
+}
+
+void draw_weapon_list(SandboxApp& app, int win_w, int win_h) {
+    if (!app.weapon_list_open) return;
+    const ImGuiStyle& st = ImGui::GetStyle();
+    const float em = ImGui::GetFontSize(), w = static_cast<float>(win_w), h = static_cast<float>(win_h);
+    const float width = std::min(w - 1.0f * em, 52.0f * em);
+    const bool narrow = width < 44.0f * em; // name of the group above its weapons
+    ImGui::SetNextWindowPos(ImVec2(0.5f * w, 0.5f * h), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, h - 1.0f * em));
+    ImGui::SetNextWindowBgAlpha(0.95f);
+    bool open = true;
+    if (ImGui::Begin("Weapons###weapon_list", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
+        const float label = narrow ? 0.0f : 7.5f * em;
+        const int   cols = narrow ? 3 : 6;
+        for (int group = 0; group < kWeaponGroups; ++group) {
+            if (narrow) ImGui::SeparatorText(weapon_group_name(group));
+            else {
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextDisabled("%s", weapon_group_name(group));
+            }
+            const float left = st.WindowPadding.x + label;
+            const float cell = (width - left - st.WindowPadding.x - static_cast<float>(cols - 1) * st.ItemSpacing.x) / static_cast<float>(cols);
+            int n = 0;
+            for (int i = 0; i < kWeaponCount; ++i) {
+                const WeaponId id = static_cast<WeaponId>(i);
+                if (weapon_group(id) != group) continue;
+                if (n % cols > 0) ImGui::SameLine();
+                else if (!narrow) ImGui::SameLine(left);
+                ++n;
+                const bool now = id == app.current_weapon;
+                if (now) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.72f, 0.50f, 0.16f, 1.0f));
+                ImGui::PushID(i);
+                const char* name = weapon_short_name(id);
+                const float height = ImGui::GetFrameHeight(), room = cell - 0.5f * em, text = ImGui::CalcTextSize(name).x;
+                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.2f * em, st.FramePadding.y));
+                if (text > room) ImGui::SetWindowFontScale(std::max(0.6f, room / text)); // long names stay whole on a small screen
+                const bool picked = ImGui::Button(name, ImVec2(cell, height));
+                ImGui::SetWindowFontScale(1.0f);
+                ImGui::PopStyleVar();
+                if (picked) {
+                    app.pick_weapon(id);
+                    open = false;
+                }
+                ImGui::PopID();
+                if (now) ImGui::PopStyleColor();
+            }
+        }
+    }
+    // A tap beside the list closes it too
+    if (ImGui::IsMouseClicked(0) && !ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && !ImGui::IsWindowAppearing()) open = false;
+    ImGui::End();
+    if (!open) app.weapon_list_open = false;
 }
 
 } // namespace sb

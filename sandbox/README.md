@@ -1,6 +1,6 @@
 # Portable Mods Testing Sandbox
 
-Standalone C/C++20 + CMake testing gym for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, `rope-swing`, and `fpv-drone` / `libfpv`), built with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
+Standalone C/C++20 + CMake testing gym for all `portable-mods` modules (`quake-movement`, `weighty-aim`, `free-aim`, `touch-controls`, `zoom-sens`, `aim-analytics`, `pogo-action`, `rope-swing`, `wall-ride`, and `fpv-drone` / `libfpv`), built with **SDL3**, **OpenGL 3.3 Core / OpenGL ES 3.0**, **Dear ImGui**, and **Jolt Physics**.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design, coordinate-space contracts, and dependency graph.
 
@@ -95,15 +95,21 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | Controller touchpad | Trackpad aim (`mods/trackpad-aim`): DualSense / DS4 touchpad, Steam Deck right pad, relative like a mouse | — |
 | `LMB` / `R2` | Fire hitscan (Auto Rifle full-auto, Battle Rifle / Sniper / Pump Shotgun semi) | — |
 | `RMB` / `L2` | Aim Down Sights (ADS; true optical zoom + automatic focal-length zoom sens) | — |
-| `1`–`4`, `D-pad Right / Left` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun (D-pad cycles through all 16 weapons) | — |
-| `5` / `6` / `7` | Pilot guns (`mods/pilot-guns`): next SMG / pistol / rifle. `Screen Tilt` in the `Titanfall 2` tab (Guns, Recoil) sets how far their recoil tilts the view: 1 = as in the game, 0.5 = half (default), 0 = level | — |
+| `1`–`4` | Select Auto Rifle / Battle Rifle / Scoped Sniper / Pump Shotgun | — |
+| `D-pad Right / Left` | Next / previous weapon, sorted by class. Hold it to jump from class to class | — |
+| **Weapon** button on touch | Opens a list of all 28 weapons by class; one tap picks and closes it. A **Reload** button shows up while a gun that can reload is out | — |
+| `5` `6` `7` `8` `9` `0` | Pilot guns (`mods/pilot-guns`): SMGs / pistols / rifles / machine guns / shotguns / snipers. Press again for the next one of that class; a strip at the top shows them. `Screen Tilt` in the `Titanfall 2` tab (Guns, Recoil) sets how far their recoil tilts the view: 1 = as in the game, 0.5 = half (default), 0 = level | — |
 | Look stick, touch, mouse | **Aim assist** (`mods/aim-assist`) on the dummies and the duel bot, with every gun. On by default for a controller's stick, as in Titanfall 2, and for touch, which is our own design. Mouse, trackpad and gyro can be switched on; Flick Stick never gets it. `Titanfall 2` tab: on / off and strength for all, a switch and strength per device and each part on the Aim Assist page (`&tab=titanfall-assist` in a link), and an overlay of the areas (off by default) | — |
 | `R` or `X` / `Gamepad West` | Reload, with a pilot gun out (in Apex and practice places `R` keeps its reset; use `X`) | — |
+| Charge Rifle | Hold fire until the arc turns green, then let go. Letting go earlier does not fire | — |
+| L-STAR | Stop firing before the arc fills up: it cools down by itself. Run dry, it overheats for 6 s | — |
 | Smart Pistol | Keep targets inside the orange arcs until their boxes turn red, then fire once: every lock is a shot | — |
 | `Backspace` | Reset player, with a pilot gun out | — |
 | `F` | Toggle FPS ↔ FPV Drone mode | Toggle FPS ↔ FPV Drone mode |
 | `P` | Toggle FPS ↔ Pogo Action (third-person) mode | — |
+| `I` / `LB` + `D-pad Right` | [Web Swing](../mods/web-swing-inbox/README.md) from FPS. Hold Fire to swing, tap for lift. | - |
 | `O` / `L3` + `D-pad Up` | Toggle Rope Swing mode | — |
+| `L` / `L3` + `D-pad Right` | Toggle Wall Ride mode | — |
 | `V` | — | Cycle FPV / Chase / LOS camera |
 | `R` | Reset player to active teleport (with a pilot gun out: reload) | Repair & reset drone upright to launch pad |
 | `G` | Start / restart the selected Aim Drill (teleports to the Aiming Range) | — |
@@ -123,11 +129,13 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 - `--ui-gyro-advanced` — Expand the gyro Advanced + Diagnostics sections (for captures)
 - `--player-set-gyro <off|always|aiming>` / `--player-set-flick <0|1>` — Act like a player changing Gyro Mode / Flick Stick at frame 30, so the change is remembered in the ini (relaunch persistence checks). The startup log prints the restored `Gyro Mode | Flick Stick`.
 - `--teleport hub|movement|aim|fpv|trainer|duel` — Initial player spawn wing
-- `--mode fps|fpv|pogo|tower|crown|prism|rope|gear|gear-course|gear-dummies|gear-carts|gear-chase|gear-walkers|gear-classic` — Start in FPS, FPV Drone, Pogo Action Pogo Tower, Crown, Prism, Rope Swing, Maneuver Gear (or its course, dummies, moving carts, chase by car or tall walkers) or Maneuver Gear Classic
+- `--parkour-seed <text>` / `--parkour-at <m>` — With `--mode parkour`: start a run on this seed at once / stand this far along it (captures)
+- `--parkour-style mixed|walls|climb` — With `--mode parkour`: choose this course style
+- `--mode fps|fpv|parkour|rope|wallride|gear|gear-course|gear-dummies|gear-carts|gear-chase|gear-walkers|gear-classic|pogo|tower|crown|prism` — Start in FPS, FPV Drone, Parkour, Rope Swing, Maneuver Gear (or its course, dummies, moving carts, chase by car or tall walkers), Maneuver Gear Classic, Pogo Action, Pogo Tower, Crown or Prism mode. The browser build takes `?mode=` with `parkour`, `rope`, the `gear` ones, `pogo`, `tower`, `crown` or `prism`. Parkour also takes `&style=walls` or `&style=climb`
 - `--rope-bot relaxed|lively|heavy|swift|rocket` — Start in Rope Swing with a scripted player using that preset
 - `--fpv-view fpv|chase|los` — Initial FPV camera view
 - `--ui-open` — Start with the Dear ImGui Tuning Panel unlocked
-- `--ui-tab sandbox|titanfall|move|weighty|freeaim|fpv|trainer|pogo|rope` — Select a specific Tuning Panel tab on startup
+- `--ui-tab sandbox|titanfall|move|weighty|freeaim|fpv|trainer|pogo|rope|parkour|wallride` — Select a specific Tuning Panel tab on startup
 - `--debug-ellipse` — Enable the `free-aim` debug ellipse overlay at startup
 - `--ascii-mode [edges]` — Start in ASCII mode :3 (optionally with edge strokes) for this run
 - `--demo-stick <x,y>` — Inject a static right-stick test vector for visual curve/visualizer captures
@@ -141,7 +149,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 - `--dummy on|off` — Enable/disable the Aiming Range strafe dummies
 - `--dummy-pattern static|strafe|walk` / `--dummy-seed <N>` — Dummy movement and RNG seed
 - `--dummy-rows 10,25,50` / `--dummy-per-row 1..3` / `--dummy-dist 10|25|50` — Which rows have dummies, how many per row (`--dummy-dist` = that single row)
-- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected, or with a pilot gun: `car|alternator|r97|volt|re45|p2016|wingman|smartpistol|r201|flatline|hemlok|g2a5`. In a browser, `?weapon=r201` in the address also starts at the Aiming Range
+- `--weapon auto|battle|sniper|shotgun` — Start with a weapon selected, or with a pilot gun: `car|alternator|r97|volt|re45|p2016|wingman|smartpistol|r201|flatline|hemlok|g2a5|r101|spitfire|longbow|devotion|chargerifle|eva8|wingmanelite|kraber|mozambique|mastiff|doubletake|lstar`. In a browser, `?weapon=r201` in the address also starts at the Aiming Range
 - `--tune <key>=<value>` — Set one saved number for this run, for example `--tune tune_gun_r201_clip=40`. Repeat it for more
 - Links to places, in a browser: `?place=pilot` (Pilot Course), `pilot_yard`, `apex` (Apex Playground), `apex_course`, `aim` (Aiming Range). `&tab=titanfall` opens the menu at that tab, also with `?weapon=`
 - `--assist-overlay` — Draw the aim assist areas for this run
@@ -157,6 +165,25 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 - `--duel-start` — Auto-start a 1v1 Duel Arena match (with `--duel-difficulty easy|medium|hard|pro`, `--duel-rounds <N>`, `--duel-bot-weapon auto|battle|sniper|shotgun`, `--duel-countdown <s>`, `--duel-seed <N>`, `--duel-player-bot`, `--duel-show-summary`)
 
 ---
+
+## Parkour
+
+Titanfall 2 movement on generated courses over a void (`mods/parkour-gen`). Enter and leave with **K**, from the Parkour tab, or with **Play Parkour** at the top of the touch menu. Falling into the void is the only way to lose.
+
+| In Parkour | Keyboard | Controller | Touch |
+|---|---|---|---|
+| Same course again | R; Jump on the result | D-pad Down; Jump on the result | Restart pill; Again |
+| New course | N | Y on the result | New course |
+| Pause and menu | Esc / Tab | Start | Menu pill |
+| Grapple | Grapple key or LMB | Grapple button or RT | Grapple |
+
+The menu sets the style (Mixed: a bit of everything; Walls: wall to wall, floors are the exception; Climb: up around a tower, counted in metres up), the course type (with grapple or grapple-free), difficulty, Endless or a 600 m course with a finish (100 m up on a Climb), and a random or fixed seed (a number or a word). Grapple cooldown is half the original by default; original, unlimited and custom are there too, and a change counts from the next run. Bests are kept per style, course type, difficulty and Endless or Course. A cooldown faster than half has its own "custom grapple" bests.
+
+White floors, orange walls to run on, teal slides, yellow ledges to climb, pink grapple targets, green finish. The arcs around the aim dot are the grapple uses. The clock starts on your first move and stops in the menu. On a Climb the edge you must not fall past comes up with you: a small slip can be saved, a fall to an older part of the tower is the end.
+
+The mode always plays the Titanfall 2 preset and its own grapple setting. Your movement settings are put aside, never overwritten, and come back when you leave. Choices and bests are saved in `parkour.txt` next to the settings: Endless keeps the best distance per style, course type and difficulty, Course also the best time on each exact course (the last 100).
+
+Code: `src/parkour_mode` (run, bests), `parkour_app.cpp` (input, stepping, settings), `parkour_view` (drawing), `parkour_ui` (menu, HUD). Tests: build `parkour_mode_test` and `parkour_play_test` (the generator's bot in the real sandbox: every run without mistakes must clear, and with mistakes each tier must cost it more; one to two minutes) and run `ctest -R parkour`.
 
 ## Pogo Tower
 
@@ -191,6 +218,24 @@ Hold `LMB`, `RMB` or `Q` (`RT`, `LT` or `LB`) to swing and let go on the way up.
 On a phone, open the page with `?mode=rope` or tap Menu, then **Play Rope Swing**. Hold **Swing** with the right thumb and drag from it, or anywhere else, to look. The left stick steers. There is a **Jump** beside each thumb, so you can jump off the line while still holding Swing. **Restart**, **Exit**, **View** and **Menu** are at the top. The buttons have their own places in **Customize Touch Layout** and follow the size, opacity, left-handed and look settings.
 
 Check it with `ctest -R rope_mode_test` in the build directory.
+
+## Wall Ride Mode (`L`)
+
+Ride along walls with [`mods/wall-ride`](../mods/wall-ride/PORTING.md), in first person on practice walls of their own. Press `L`, hold `L3` and press D-pad Right, use `--mode wallride`, or open the page with `?mode=wallride`. Leaving puts you back where you were, and the other modes are not affected.
+
+| | Keyboard and mouse | Controller | Touch |
+| :--- | :--- | :--- | :--- |
+| Move, look | `WASD` (`ESDF`), mouse | Left stick, right stick | Left stick, drag anywhere |
+| Jump, then ride | Hold `Space` beside a wall | Hold `A` | Hold **Jump** |
+| Wall jump | Let go of `Space`, or `LMB` | Let go of `A`, or `RT` | Lift **Jump**, or **Hop** |
+| Drop without a jump | `Ctrl` / `C` | `B` | **Drop** |
+| Restart the section | `R` | | **Restart** |
+| Choose a section | `1`-`7` | D-pad Left / Right | **Next** |
+| Leave | `L` | D-pad Up | **Exit** |
+
+Sections: a long wall, a block with four outside corners, a court with two inside corners, a 24-sided and an 8-sided tower, facing walls to chain, a wall to jump off to a ledge, and a narrow gap to climb. The line at the bottom shows speed, state and chain length, and in the air how long until a wall can be used again.
+
+Every setting is live in the **Wall Ride** tab and is saved. **Reset to defaults** goes back to the Lucio-like values; PORTING.md lists which are published and which are estimates. Check the mode with `ctest -R wall_ride_mode_test`.
 
 ## Maneuver Gear Mode (`M`)
 
@@ -389,7 +434,7 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ## Player Height
 
-**Player Height** in the `Quake Move` tab sets the full body height from feet to top of head, 0 to 4 m, 1.6 m by default, and is saved. Below 1.4 m the body gets narrower too; the physics body is never shorter than 1 cm, and the camera sits at the floor at 0 m. Expect odd movement at the extremes. The collision capsule, crouch height, eye level (1.50 m at 1.6 m tall) and the hitbox the duel bot shoots at follow it; speeds, jumps and ledge reach do not. A taller body waits until there is headroom. Pogo Action, Rope Swing and Maneuver Gear keep their own characters.
+**Player Height** in the `Quake Move` tab sets the full body height from feet to top of head, 0 to 4 m, 1.6 m by default, and is saved. Below 1.4 m the body gets narrower too; the physics body is never shorter than 1 cm, and the camera sits at the floor at 0 m. Expect odd movement at the extremes. The collision capsule, crouch height, eye level (1.50 m at 1.6 m tall) and the hitbox the duel bot shoots at follow it; speeds, jumps and ledge reach do not. A taller body waits until there is headroom. Pogo Action, Rope Swing, Web Swing and Maneuver Gear keep their own characters. Parkour keeps the 1.8 m body, no wall jump grace and the classic slide boost its courses were built for (`mods/parkour-gen/core/parkour_movement.h`).
 
 ---
 

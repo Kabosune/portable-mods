@@ -423,7 +423,7 @@ void DrillSession::step(float dt, Vec3 eye, Vec3 aim_dir) {
     if (time_ >= cfg_.duration_s) finish();
 }
 
-float DrillSession::raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_index) const {
+float DrillSession::raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_index, float grow) const {
     float best = max_dist;
     int best_i = -1;
     for (int i = 0; i < static_cast<int>(targets_.size()); ++i) {
@@ -432,6 +432,7 @@ float DrillSession::raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_in
         Vec3 c{}, h{};
         float yaw = 0.0f;
         target_world_box(t, c, h, yaw);
+        h = h + Vec3{grow, grow, grow};
         float hit_t = 0.0f;
         if (ray_yaw_box_intersect(eye, dir_unit, best, c, h, yaw, hit_t)) {
             best = hit_t;
@@ -455,6 +456,20 @@ int DrillSession::on_shot(Vec3 eye, Vec3 dir_unit, float world_max_dist) {
         if (cfg_.type != DrillType::SmoothTrack) kill_target(idx);
     }
     return idx;
+}
+
+void DrillSession::on_bolts_fired(int bolts) {
+    if (phase_ != DrillPhase::Running) return;
+    metrics_.shots++;
+    metrics_.pellets_fired += bolts;
+}
+
+void DrillSession::on_bolt_hit(int index, bool first_of_pull) {
+    if (phase_ != DrillPhase::Running || index < 0 || index >= static_cast<int>(targets_.size())) return;
+    metrics_.pellets_hit++;
+    if (first_of_pull) metrics_.hits++;
+    targets_[static_cast<size_t>(index)].flash = 0.2f;
+    if (cfg_.type != DrillType::SmoothTrack) kill_target(index);
 }
 
 int DrillSession::on_shot_pellets(Vec3 eye, const std::vector<Vec3>& dirs, const std::vector<float>& world_max_dists,
