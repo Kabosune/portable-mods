@@ -1389,6 +1389,13 @@
       const linkWeapon = (new URLSearchParams(window.location.search).get('weapon') || '').toLowerCase();
       if (!linkMode && /^[a-z0-9]+$/.test(linkWeapon)) window.Module.arguments.push('--teleport', 'aim', '--weapon', linkWeapon);
 
+      // ?place=pilot (or pilot_yard, apex, apex_course, aim) starts there with the movement that belongs to it
+      const linkPlace = (new URLSearchParams(window.location.search).get('place') || '').toLowerCase();
+      if (!linkMode && !linkWeapon && /^(pilot|pilot_yard|apex|apex_course|aim)$/.test(linkPlace)) window.Module.arguments.push('--teleport', linkPlace);
+      // &tab=titanfall (or any name of --ui-tab) opens the menu there
+      const linkTab = (new URLSearchParams(window.location.search).get('tab') || '').toLowerCase();
+      if (/^[a-z-]+$/.test(linkTab)) window.Module.arguments.push('--ui-open', '--ui-tab', linkTab);
+
       window.addEventListener('error', function (ev) {
         if (!sandboxReady && ev && ev.message) {
           showError('Runtime error: ' + ev.message);

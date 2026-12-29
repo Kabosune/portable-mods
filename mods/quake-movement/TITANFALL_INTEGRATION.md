@@ -212,8 +212,8 @@ too (see [APEX_INTEGRATION.md](APEX_INTEGRATION.md)). They are separate switches
 ## Sandbox
 
 This is the sandbox's default movement: a fresh start and **Reset All Defaults** both lead here, while a saved preset is
-kept. To come back from another preset, choose **Titanfall 2** under **Tab > Quake Move > Preset**, or press **Pilot Course** / **Pilot Yard** in the Sandbox tab.
-**Movement Values** right under the preset switches between *Like the game* (default) and *Original port*. It is saved.
+kept. To come back from another preset, choose **Titanfall 2** under **Tab > Quake Move > Preset**, or press **Pilot Course** / **Pilot Yard** under **Titanfall 2 > Courses**.
+Everything of Titanfall 2 is in the **Titanfall 2** tab. **Movement Values** at its top switches between *Like the game* (default) and *Original port*. It is saved.
 From the command line: `--teleport pilot`, `--teleport pilot_yard`, `--preset titanfall2`, `--preset titanfall2_classic`.
 
 | Action | Keyboard / mouse | Gamepad | Touch |
@@ -231,12 +231,11 @@ with a mantle, and a double-jump gap. **Pilot Yard**: a 60 m parallel pair 4.4 m
 and a grapple line to the right of the pair: three beams to swing under and a 14 m block to pull up and mantle.
 The existing wall-bounce corridor (6 m wide, 5.5 m tall) is short on height for a chain, so these are new.
 
-Tunables are under **Quake Move**: *Wall Run & Wall Jump* and *Double Jump, Sprint & Mantle*. Like the other movement
-sliders they reset with the preset; the preset choice, *Camera Tilt* and *Slide Camera Tilt* are saved. So are
-**Look Around While Wall Running** (first in *Wall Run & Wall Jump*, off by default) and **Near a Wall Top** (in the mantle section).
+All values are on that tab's *Movement* page, in groups from *Wall Running* to *Camera & HUD*, and all are saved, separately for each preset.
+**Look Around While Wall Running** (off by default) is at the top of the tab, **Near a Wall Top** in the *Mantle* group.
 
-**Grapple** (under the preset in *Quake Move*, and in the Sandbox tab) switches the grapple off for Titanfall 2 and both Apex presets. It is on
+**Grapple** (*Movement* page, *Grapple* group) switches the grapple off for Titanfall 2 and both Apex presets. It is on
 by default, saved, and nothing but the player changes it. While it is off, `F` switches to the FPV drone again, and L1 switches
-Force Original Aim. Under *Grapple (Titanfall 2)*, *Recharge Time* is 0 by default: unlimited uses. 1 is the real game's cooldown. *Hold to Grapple* lets go with the
+Force Original Aim. *Recharge Time* is 0 by default: unlimited uses. 1 is the real game's cooldown. *Hold to Grapple* lets go with the
 button. The ring around the crosshair turns green in range; with a cooldown, the dots under it are the uses left. Saves from when 1 was the default
 are moved to 0 once.

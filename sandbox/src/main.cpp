@@ -4,6 +4,7 @@
 #include "imgui_touch.h"
 #include "sandbox_app.h"
 #include "shader_preamble.h"
+#include "titanfall_ui.h"
 #include "ui_hud.h"
 
 #include <SDL3/SDL.h>
@@ -67,6 +68,7 @@ struct CliOptions {
     bool        touch_ui      = false;
     bool        demo_stick    = false;
     bool        flick_stick   = false;      // --flick-stick: enable Flick Stick for this run
+    std::vector<std::string> tune;          // --tune tune_gun_r201_clip=40: a line of the settings file, for this run
     std::string ui_scroll_to;               // --ui-scroll-to gyro|flick|mouse|range|drills: scroll panel to that section
     float       demo_stick_x  = 0.0f;
     float       demo_stick_y  = 0.0f;
@@ -147,6 +149,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--player-set-flick") o.player_flick = (next() == "1") ? 1 : 0;
         else if (a == "--touch-ui")      o.touch_ui = true;
         else if (a == "--flick-stick")   o.flick_stick = true;
+        else if (a == "--tune")          o.tune.push_back(next());
         else if (a == "--ui-scroll-to")  o.ui_scroll_to = next();
         else if (a == "--dummy")         o.dummy = next();
         else if (a == "--dummy-pattern") o.dummy_pattern = next();
@@ -218,6 +221,7 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     if (name == "rope" || name == "rope-swing") return 8;
     if (name == "gear" || name == "maneuver-gear") return 9;
+    if (name.rfind("titanfall", 0) == 0) return sb::kTitanfallTab; // titanfall, or titanfall-<page>
     return -1;
 }
 
@@ -1861,6 +1865,14 @@ int main(int argc, char** argv) {
 #endif
     }
     app.fullscreen_persisted = app.fullscreen;
+    for (const std::string& line : cli.tune) {
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos || !app.tuning.read(line.substr(0, eq), line.substr(eq + 1))) SDL_Log("[sandbox] --tune: unknown value %s", line.c_str());
+    }
+    if (!cli.tune.empty()) {
+        app.apply_tuning();
+        app.tuning.apply_movement(app.qm_preset, app.qm_params);
+    }
 
     // Apply CLI launch configuration (overrides loaded settings cleanly)
     if (!cli.preset.empty()) {
@@ -1930,6 +1942,11 @@ int main(int argc, char** argv) {
         app.ascii_edges = cli.ascii_mode > 1;
     }
     app.requested_ui_tab = parse_ui_tab_index(cli.ui_tab);
+    if (app.requested_ui_tab == sb::kTitanfallTab) {
+        static const char* const pages[] = {"titanfall-guns", "titanfall-lock", "titanfall-assist", "titanfall-move", "titanfall-courses"};
+        for (int i = 0; i < 5; ++i) if (cli.ui_tab == pages[i]) app.titanfall_page = i;
+        app.titanfall_only_changed = cli.ui_tab == "titanfall-changed";
+    }
     if (cli.fullscreen) {
         app.fullscreen = true;
     }

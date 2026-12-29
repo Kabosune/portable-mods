@@ -299,6 +299,7 @@ set(SANDBOX_APP_SOURCES
   src/renderer.cpp
   src/sandbox_app.cpp
   src/ui_hud.cpp
+  src/titanfall_ui.cpp
   src/trainer_ui.cpp
 )
 if(SANDBOX_WITH_FPV)
@@ -428,7 +429,7 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
   # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Rope Swing, Maneuver Gear and Maneuver Gear Classic movement, Pilot Guns)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test gear_mode_test gear_classic_mode_test pilot_guns_test aim_assist_test tuning_test)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test gear_mode_test gear_classic_mode_test pilot_guns_test aim_assist_test tuning_test titanfall_ui_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp
@@ -438,7 +439,13 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     if(SANDBOX_WITH_FPV)
       list(APPEND MOVE_TEST_SOURCES src/fpv_bridge.cpp)
     endif()
+    if(MOVE_TEST STREQUAL "titanfall_ui_test")
+      list(APPEND MOVE_TEST_SOURCES src/titanfall_ui.cpp src/imgui_touch.cpp)
+    endif()
     add_executable(${MOVE_TEST} ${MOVE_TEST_SOURCES})
+    if(MOVE_TEST STREQUAL "titanfall_ui_test")
+      target_link_libraries(${MOVE_TEST} PRIVATE sandbox_imgui)
+    endif()
     target_include_directories(${MOVE_TEST} PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/src"
       "${MODS_DIR}/touch-controls/core"

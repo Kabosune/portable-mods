@@ -1,0 +1,20 @@
+#pragma once
+
+#include "sandbox_app.h"
+
+namespace sb {
+
+inline constexpr int kTitanfallTab = 20; // ids of the other tabs: SandboxApp::requested_ui_tab
+
+enum class TitanfallPage : int { Guns = 0, SmartPistol, AimAssist, Movement, Courses, Count };
+
+// The "Titanfall 2" tab: pilot guns, Smart Pistol, aim assist, movement, grapple and the courses
+void draw_titanfall_tab(SandboxApp& app);
+
+// A button elsewhere in the menu that opens the tab at one of its pages. Changes no setting
+void draw_titanfall_link(SandboxApp& app, const char* label, TitanfallPage page);
+
+// The movement numbers of one preset, one foldable group after the other (also for the Quake Move tab)
+void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset);
+
+} // namespace sb
