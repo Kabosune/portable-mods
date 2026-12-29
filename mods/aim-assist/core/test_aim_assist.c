@@ -412,6 +412,75 @@ static void test_units(void) {
     CHECK(NEAR(out.turn_deg[0], 0.6f * atan2f(2.5f, 500.0f) / DEG, 1e-3f), "y up: %f", out.turn_deg[0]);
 }
 
+/* Total turn across a standing target, and the pull, with one setting at each end */
+static void test_settings(void) {
+    asst_defaults(&cfg, 1.0f);
+    const asst_cfg game = cfg;
+    for (int i = 0; i < ASSTS_COUNT; ++i) {
+        const asst_setting *s = asst_info(i);
+        const float def = asst_get(&game, i);
+        CHECK(s && s->hi > s->lo && def >= s->lo && def <= s->hi, "setting %d: %f", i, def);
+        CHECK(!asst_set(&cfg, i, NAN) && memcmp(&cfg, &game, sizeof(cfg)) == 0, "%s took a NaN", s->key);
+        CHECK(asst_set(&cfg, i, 1e9f) && NEAR(asst_get(&cfg, i), s->hi, 1e-3f * s->hi) && asst_set(&cfg, i, -1e9f) && NEAR(asst_get(&cfg, i), s->lo, 1e-3f), "%s clamps", s->key);
+        cfg = game;
+    }
+    CHECK(asst_info(-1) == NULL && asst_info(ASSTS_COUNT) == NULL && !asst_set(&cfg, ASSTS_COUNT, 1.0f), "bad ids");
+    CHECK(NEAR(asst_get(&game, ASSTS_HIP_RANGE), 42.2f, 0.2f), "range %.2f m", asst_get(&game, ASSTS_HIP_RANGE));
+
+    for (int f = 0; f < 4; f += 3)
+        for (int i = -1; i < ASSTS_COUNT; ++i)
+            for (int end = 0; end < 2; ++end)
+                for (int kind = 1; kind <= 2; ++kind) {
+                    cfg = game;
+                    for (int k = 0; k < ASSTS_COUNT; ++k) if (i < 0 || i == k) asst_set(&cfg, k, end ? asst_info(k)->hi : asst_info(k)->lo);
+                    world w = start();
+                    w.t[0] = pilot(1, 500.0f, 2.0f, 120.0f);
+                    w.n = 1;
+                    w.in.look = 0.5f; w.stick[0] = 25.0f; w.in.aiming = 1; w.zoom_rate = 4.0f; w.in.pull_class = kind;
+                    float most = 0.0f;
+                    for (int n = 0; n < (int)(2.0f * kFps[f]); ++n) {
+                        const float yaw = w.yaw;
+                        frame(&w, 1.0f / kFps[f]);
+                        most = fmaxf(most, fabsf(w.yaw - yaw) * kFps[f]);
+                    }
+                    CHECK(isfinite(w.yaw) && isfinite(w.pitch) && most < 90.0f && fabsf(w.pitch) < 10.0f, "%s %s at %.0f fps: %.1f deg/s, %.1f / %.1f", i < 0 ? "all" : asst_info(i)->key, end ? "high" : "low", kFps[f], most, w.yaw, w.pitch);
+                }
+
+    /* Each part has its own strength and leaves the others alone */
+    for (int part = 0; part < 3; ++part) {
+        cfg = game;
+        asst_set(&cfg, ASSTS_SLOW + part, 0.0f);
+        world w = start();
+        w.t[0] = pilot(1, 500.0f, 1.8f, 60.0f);
+        w.n = 1;
+        w.in.look = 0.5f; w.stick[0] = 5.0f; w.in.aiming = 1; w.zoom_rate = 4.0f;
+        float pull = 0.0f, follow = 0.0f, slow = 1.0f;
+        for (int n = 0; n < 60; ++n) {
+            frame(&w, 1.0f / 120.0f);
+            pull += fabsf(w.out.pull_deg[0]); follow += fabsf(w.out.follow_deg[0]); slow = fminf(slow, w.out.slow);
+        }
+        CHECK((slow < 1.0f) == (part != 0) && (follow > 0.0f) == (part != 1) && (pull > 0.0f) == (part != 2), "part %d off: slow %.2f follow %.2f pull %.2f", part, slow, follow, pull);
+    }
+    /* Random changes at every frame of a fight */
+    unsigned r = 5;
+    cfg = game;
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0.0f, 60.0f);
+    w.n = 1;
+    w.in.look = 0.5f; w.in.aiming = 1;
+    for (int n = 0; n < 4000; ++n) {
+        r = r * 1664525u + 1013904223u;
+        const int id = (int)((r >> 8) % ASSTS_COUNT);
+        asst_set(&cfg, id, asst_info(id)->lo + (asst_info(id)->hi - asst_info(id)->lo) * (float)(r >> 24) / 255.0f);
+        w.zoom_rate = (n / 40) % 2 ? 6.0f : -6.0f;
+        if (n % 200 == 0) w.t[0] = pilot(1, 500.0f, w.yaw + 1.0f, 60.0f);
+        const float yaw = w.yaw;
+        frame(&w, 1.0f / 60.0f);
+        CHECK(isfinite(w.yaw) && fabsf(w.yaw - yaw) < 8.0f && w.out.slow > 0.0f && w.out.slow <= 1.0f, "random changes: %f", w.yaw - yaw);
+    }
+    cfg = game;
+}
+
 int main(void) {
     asst_defaults(&cfg, 1.0f);
     test_untouched();
@@ -424,6 +493,7 @@ int main(void) {
     test_devices();
     test_scene();
     test_units();
+    test_settings();
     printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail != 0;
 }

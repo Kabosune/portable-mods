@@ -76,7 +76,7 @@ camera_pitch += out.turn_deg[1];               /* + up */
 - One small extra camera term in the aim direction, not identified.
 - Whether cloaked pilots or smoke block the assist.
 - Whether anything else, such as bigger hit areas for controllers, exists. None was found, but the search was not complete.
-- **The game's stick curve** is known but not built: a squared curve, 160° / 120° per second at the hip and 110° / 75° aimed, with up to 220° more yaw at full stick over 0.33 s. The assist was tuned for those speeds. With another curve it works the same way but does not feel exactly the same.
+- The game's other stick curves. Only the default one, squared, is built (section 6).
 
 ## 5. Check your port
 
@@ -87,6 +87,49 @@ camera_pitch += out.turn_deg[1];               /* + up */
 5. Do the same with a wall in between: nothing.
 6. Move the mouse on a target: no slowdown at all.
 7. Repeat 1 and 4 at 30 and 144 fps.
+
+## 6. Stick speeds (`look_stick`)
+
+The assist was tuned for the game's own turn speeds. `look_stick.h` has them, separate and optional, in place of [GAME]'s stick curve.
+
+```c
+ls_cfg ls;  ls_defaults(&ls);                 /* level 2 of 0 to 6 = the game's default */
+ls_step(&ls, &ls_st, x, y, dt, aiming, out.target >= 0, base, extra);
+/* base  * zoom scale: into asst_input as the stick's turn */
+/* extra * zoom scale: straight to the camera. The slowdown must not touch it */
+cfg.cutoff_hip_deg = ls_speed_of(ls.level, 0)->cutoff_deg;   /* the same row of the game's table */
+cfg.cutoff_aim_deg = ls_speed_of(ls.level, 1)->cutoff_deg;
+```
+
+| What | Value | Source |
+| :--- | :--- | :--- |
+| Full push, default level | 160° / 120° per second at the hip, 110° / 75° aimed (yaw / pitch) | files |
+| Extra at a full push | at the hip +220° yaw over 0.33 s; aimed +30° / +30° after 0.25 s over 1 s; none while the assist has a target | files, program |
+| Curve | push squared, after a round deadzone of 0.075 | program |
+| Counts as a full push | from 0.98 | our choice; the game uses 0.96 to 0.99 by controller |
+
+It replaces other stick curves and turn boosts, so do not run it together with `weighty-aim`'s stick part. The sandbox has it as an option, off by default. The game's eighth level is left out because it switches the assist off.
+
+## 7. Player settings
+
+`asst_info`, `asst_get` and `asst_set` are a list for a settings page, straight on an `asst_cfg`. The three part strengths multiply with the overall `strength`. All ranges are safe at 30 to 240 fps and while a target is held. The other fields of `asst_cfg` have no tested range.
+
+| Key | Setting | Range |
+| :--- | :--- | :--- |
+| `slow` | Slowdown | 0 to 2 x |
+| `follow` | Follow | 0 to 1.65 x |
+| `pull` | Pull When Aiming | 0 to 2 x |
+| `hip_range` | Range From the Hip | 5 to 200 m |
+| `area` | Area Size | 0.25 to 3 x |
+| `slow_hold` | Slowdown Stays For | 0 to 1 s |
+| `slow_end` | Slowdown Gone After | 0 to 2 s |
+| `pull_near_precise` | Pull Ends At (rifles, pistols) | 0.1 to 4 x |
+| `pull_far_precise` | Pull Starts At (rifles, pistols) | 0.1 to 12 x |
+| `pull_near_broad` | Pull Ends At (SMGs, Smart Pistol) | 0.1 to 4 x |
+| `pull_far_broad` | Pull Starts At (SMGs, Smart Pistol) | 0.1 to 12 x |
+| `pull_limit` | Widest Pull | 0.5 to 30 deg |
+| `pull_again` | Pull Again After | 0 to 3 s |
+| `pointer_off` | Off After Mouse Use | 0.1 to 10 s |
 
 ## Credits
 

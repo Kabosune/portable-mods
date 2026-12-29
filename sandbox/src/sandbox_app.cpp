@@ -56,6 +56,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     apex_traversal_cfg.enabled = false;
     apex_traversal.reset();
     apex_course.init(gym.apex_playground);
+    apply_tuning();
     set_qm_preset(kSandboxDefaultQmPreset);
 
     // Initialize weighty-aim with sandbox right-stick deadzone defaults (0.03 inner, 0.98 outer)
@@ -119,6 +120,7 @@ bool SandboxApp::init_headless() {
     apex_traversal_cfg.enabled = false;
     apex_traversal.reset();
     apex_course.init(gym.apex_playground);
+    apply_tuning();
     set_qm_preset(kSandboxDefaultQmPreset);
 
     // Initialize weighty-aim & free-aim
@@ -230,14 +232,14 @@ void SandboxApp::push_timing_feedback(const char* text, float delta_ms, TimingGr
 
 void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
     qm_preset = preset;
-    qm_preset_defaults(preset, &qm_params);
+    tuning.apply_movement(preset, qm_params);
     const float prev_pos[3] = {qm_state.pos[0], qm_state.pos[1], qm_state.pos[2]};
     qm_state_init(&qm_state, &qm_params);
     qm_state.pos[0] = prev_pos[0];
     qm_state.pos[1] = prev_pos[1];
     qm_state.pos[2] = prev_pos[2];
 
-    apex_traversal_cfg.game_climb = (preset == QM_PRESET_APEX_LEGENDS);
+    apex_traversal_cfg.game_climb = preset == QM_PRESET_APEX_LEGENDS && apex_game_climb;
     if (apex_preset_active()) {
         apex_original_values       = (preset == QM_PRESET_APEX_CLASSIC);
         apex_traversal_cfg.enabled = true;
@@ -254,8 +256,107 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
     if (pilot_preset_active() && pilot_original_values != (preset == QM_PRESET_TITANFALL2_CLASSIC)) {
         pilot_original_values = (preset == QM_PRESET_TITANFALL2_CLASSIC);
         pilot_mantle_cfg      = pilot_mantle_defaults(pilot_original_values);
+        tuning.apply_mantle(pilot_mantle_cfg, pilot_original_values);
     }
     reset_apex_subsystems();
+}
+
+void SandboxApp::apply_tuning() {
+    for (int i = 0; i < PG_GUN_COUNT; ++i) {
+        tuning.apply_gun(i, pilot.data[i]);
+        WeaponStats& w = weapons[static_cast<int>(pilot_weapon(i))];
+        w.data = &pilot.data[i];
+        refresh_pilot_weapon(w);
+    }
+    sl_cfg_smart_pistol(&smart.cfg, kInch);
+    smart.cfg.damage = pilot.data[PG_SMART_PISTOL].damage_near;
+    tuning.apply_lock(smart.cfg);
+    asst_defaults(&assist.cfg, kInch);
+    tuning.apply_assist(assist.cfg);
+    tuning.apply_grapple(pilot_gr_params);
+    tuning.apply_mantle(pilot_mantle_cfg, pilot_original_values);
+}
+
+void SandboxApp::set_tune(TunePage page, int id, float v) {
+    if (!tuning.set(page, id, v)) return;
+    apply_tuning();
+    if (page.part == TunePart::Movement && page.index == qm_preset) tuning.apply_movement(qm_preset, qm_params);
+}
+
+void SandboxApp::reset_tune(TunePage page, int id) {
+    tuning.reset(page, id);
+    apply_tuning();
+    if (page.part == TunePart::Movement && page.index == qm_preset) tuning.apply_movement(qm_preset, qm_params);
+}
+
+void SandboxApp::reset_tune(TunePage page) {
+    tuning.reset(page);
+    apply_tuning();
+    if (page.part == TunePart::Movement && page.index == qm_preset) tuning.apply_movement(qm_preset, qm_params);
+}
+
+// The pages and switches that the Titanfall 2 tab shows
+static constexpr TunePage kTitanfallPages[] = {
+    {TunePart::AllGuns, 0}, {TunePart::SmartPistol, 0}, {TunePart::AimAssist, 0}, {TunePart::Movement, QM_PRESET_TITANFALL2},
+    {TunePart::Movement, QM_PRESET_TITANFALL2_CLASSIC}, {TunePart::Grapple, 0}, {TunePart::Mantle, 0}, {TunePart::Mantle, 1},
+};
+
+int SandboxApp::titanfall_changes() const {
+    int n = 0;
+    for (int g = 0; g < PG_GUN_COUNT; ++g) n += tuning.changed_count({TunePart::Gun, g});
+    for (const TunePage& p : kTitanfallPages) n += tuning.changed_count(p);
+    const SandboxSettings def{};
+    n += pilot_gun_roll != def.pilot_gun_roll;
+    n += assist.enabled != def.aim_assist;
+    n += assist.strength != def.aim_assist_strength;
+    n += assist.overlay != def.aim_assist_overlay;
+    n += assist.game_stick != def.game_stick_speeds;
+    n += assist.stick.level != def.game_stick_level;
+    n += pilot_camera_tilt != def.pilot_camera_tilt;
+    n += pilot_slide_tilt != def.pilot_slide_tilt;
+    n += wall_run_free_look != def.wall_run_free_look;
+    n += pilot_mantle_exact != def.pilot_mantle_exact;
+    n += pilot_original_values != def.pilot_original_values;
+    n += pilot_gr_params.cooldown_scale != def.pilot_grapple_recharge;
+    n += (pilot_gr_params.hold_to_grapple != 0) != def.pilot_grapple_hold;
+    n += grapple_enabled != def.grapple_enabled;
+    n += show_grapple_visuals != def.grapple_visuals;
+    return n;
+}
+
+void SandboxApp::reset_titanfall() {
+    for (int g = 0; g < PG_GUN_COUNT; ++g) tuning.reset({TunePart::Gun, g});
+    for (const TunePage& p : kTitanfallPages) tuning.reset(p);
+    const SandboxSettings def{};
+    pilot_gun_roll     = def.pilot_gun_roll;
+    assist.enabled     = def.aim_assist;
+    assist.strength    = def.aim_assist_strength;
+    assist.overlay     = def.aim_assist_overlay;
+    assist.game_stick  = def.game_stick_speeds;
+    assist.stick.level = def.game_stick_level;
+    pilot_camera_tilt  = def.pilot_camera_tilt;
+    pilot_slide_tilt   = def.pilot_slide_tilt;
+    wall_run_free_look = def.wall_run_free_look;
+    pilot_mantle_exact = def.pilot_mantle_exact;
+    pilot_gr_params.cooldown_scale  = def.pilot_grapple_recharge;
+    pilot_gr_params.hold_to_grapple = def.pilot_grapple_hold ? 1 : 0;
+    grapple_enabled      = def.grapple_enabled;
+    show_grapple_visuals = def.grapple_visuals;
+    set_pilot_original_values(def.pilot_original_values);
+    apply_tuning();
+    if (pilot_preset_active()) tuning.apply_movement(qm_preset, qm_params);
+}
+
+// Our first port's values or the game's. Another movement in use stays in use
+void SandboxApp::set_pilot_original_values(bool original) {
+    if (original == pilot_original_values) return;
+    if (pilot_preset_active()) {
+        set_qm_preset(original ? QM_PRESET_TITANFALL2_CLASSIC : QM_PRESET_TITANFALL2);
+        return;
+    }
+    pilot_original_values = original;
+    pilot_mantle_cfg      = pilot_mantle_defaults(original);
+    tuning.apply_mantle(pilot_mantle_cfg, original);
 }
 
 void SandboxApp::set_gr_preset(gr_preset_id_t preset) {
@@ -351,6 +452,7 @@ void SandboxApp::teleport(TeleportId id) {
     cam_yaw_rad    = tp.yaw_rad;
     cam_pitch_rad  = tp.pitch_rad;
     pilot.still();
+    pilot.refill_spare();
     smoothed_eye_h = player_char.eye_height;
     fa_reset_state(&fa_state);
     touch.clear_ads_toggle();
@@ -1085,6 +1187,11 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.aim_assist               = assist.enabled;
     s.aim_assist_strength      = assist.strength;
     s.aim_assist_overlay       = assist.overlay;
+    s.game_stick_speeds        = assist.game_stick;
+    s.game_stick_level         = assist.stick.level;
+    s.tuning                   = tuning;
+    s.qm_speed_scale           = qm_speed_scale;
+    s.apex_game_climb          = apex_game_climb;
     s.fullscreen               = fullscreen;
     s.base_world_fovy_deg      = base_world_fovy_deg;
     s.viewmodel_fovy_deg       = viewmodel_fovy_deg;
@@ -1313,6 +1420,8 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.grapple_cooldown_scale    = gr_params.cooldown_scale;
     s.grapple_pull_accel        = gr_params.pull_accel;
     s.grapple_steer_accel       = gr_params.steer_accel;
+    s.grapple_pull_delay        = gr_params.pull_delay_sec;
+    s.grapple_swing_pull        = gr_params.swing_pull_scale;
     s.grapple_break_angle_deg   = gr_params.break_angle_deg;
     s.grapple_jump_assist_ms    = gr_params.grapple_jump_assist_sec * 1000.0f;
 
@@ -1328,6 +1437,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
         weapons[i].ads_zoom  = std::clamp(s.weapon_ads_zoom[i], 1.0f, 8.0f);
         weapons[i].ads_time  = std::clamp(s.weapon_ads_time[i], 0.01f, 2.0f);
     }
+    tuning = s.tuning; // before the preset and the weapon, which use it
+    apply_tuning();
     // Legacy auto_fire / fire_rpm keys are the Auto Rifle (equal to weapon[0] whenever both are present)
     weapons[0].auto_fire = s.auto_fire;
     weapons[0].rpm       = std::clamp(s.fire_rpm, 60.0f, 1500.0f);
@@ -1346,6 +1457,9 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     assist.enabled        = s.aim_assist;
     assist.strength       = std::clamp(s.aim_assist_strength, 0.0f, 1.0f);
     assist.overlay        = s.aim_assist_overlay;
+    assist.game_stick     = s.game_stick_speeds;
+    assist.stick.level    = std::clamp(s.game_stick_level, 0, LS_LEVELS - 1);
+    qm_speed_scale        = std::clamp(s.qm_speed_scale, 0.5f, 2.0f);
     if (!weapon_recoil_enabled) {
         recoil_debt_deg = 0.0f;
         recoil_kick     = 0.0f;
@@ -1453,9 +1567,11 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
 
     apex_original_values = s.apex_original_values;
     apex_easy_bounce     = s.apex_easy_bounce;
+    apex_game_climb      = s.apex_game_climb;
     if (pilot_original_values != s.pilot_original_values) {
         pilot_original_values = s.pilot_original_values;
         pilot_mantle_cfg      = pilot_mantle_defaults(pilot_original_values);
+        tuning.apply_mantle(pilot_mantle_cfg, pilot_original_values);
     }
     pilot_mantle_exact = s.pilot_mantle_exact;
     wall_run_free_look = s.wall_run_free_look;
@@ -1590,6 +1706,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     pilot_gr_params = pilot_grapple_defaults();
     pilot_gr_params.cooldown_scale  = std::clamp(s.pilot_grapple_recharge, 0.0f, 2.0f);
     pilot_gr_params.hold_to_grapple = s.pilot_grapple_hold ? 1 : 0;
+    tuning.apply_grapple(pilot_gr_params);
     gr_preset = static_cast<gr_preset_id_t>(std::clamp(s.grapple_preset, 0, static_cast<int>(GR_PRESET_CUSTOM)));
     gr_params = grapple_defaults(gr_preset == GR_PRESET_CUSTOM ? GR_PRESET_APEX_PLAYGROUND : gr_preset);
     gr_params.max_length_m                = std::clamp(s.grapple_max_length_m, 6.0f, 60.0f);
@@ -1600,6 +1717,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gr_params.pull_accel                  = std::clamp(s.grapple_pull_accel, 5.0f, 80.0f);
     gr_params.steer_accel                 = std::clamp(s.grapple_steer_accel, 0.0f, 60.0f);
     gr_params.break_angle_deg             = std::clamp(s.grapple_break_angle_deg, 45.0f, 180.0f);
+    if (s.grapple_pull_delay >= 0.0f) gr_params.pull_delay_sec   = std::clamp(s.grapple_pull_delay, 0.0f, 0.5f);
+    if (s.grapple_swing_pull >= 0.0f) gr_params.swing_pull_scale = std::clamp(s.grapple_swing_pull, 0.1f, 1.5f);
     gr_params.grapple_jump_assist_sec     = std::clamp(s.grapple_jump_assist_ms, 0.0f, 120.0f) * 0.001f;
     show_grapple_debug_vectors            = s.grapple_debug_vectors;
     gr_state_init(&gr_state, &active_gr_params());
@@ -1856,7 +1975,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     pilot.aiming = aiming_now;
     if (weapon().gun >= 0) {
         // The gun owns the zoom (it cannot aim while being swapped in); this is where it will be after its step this frame
-        const pg_gun* g = pg_gun_get(weapon().gun);
+        const pg_gun* g = &pilot.data[weapon().gun];
         const bool zooming = aiming_now && pilot_state().swap_sec <= 0.0f;
         host_ads.blend = pilot_state().zoom;
         host_ads.step(zooming, dt_sec, zooming ? g->zoom_in_sec : g->zoom_out_sec);
@@ -1905,11 +2024,19 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
         stick_rate[1] * full_stick_deg_per_sec * dt_sec,
     };
     float stick_defl = flick_on ? 0.0f : raw_stick_mag;
+    float stick_extra_deg[2] = {0.0f, 0.0f};
+    if (assist.game_stick) {
+        // Titanfall 2's own speeds in place of weighty-aim's
+        ls_step(&assist.stick, &assist.stick_st, flick_on ? 0.0f : raw_x, flick_on ? 0.0f : raw_y, dt_sec,
+                aiming_now && (weapon().gun < 0 || pilot_state().swap_sec <= 0.0f), assist.out.target >= 0, stick_deg, stick_extra_deg);
+        for (int i = 0; i < 2; ++i) stick_rate[i] = stick_deg[i];
+    }
     if (fa_scripted_look) {
         const float s = fa_scripted_input_sample(static_cast<float>(sim_time_sec));
         stick_deg[0] = s * full_stick_deg_per_sec * dt_sec;
         stick_deg[1] = 0.0f;
         stick_defl   = std::fabs(s);
+        stick_extra_deg[0] = stick_extra_deg[1] = 0.0f;
     }
 
     // 2. weighty-aim GyroWiki gyro pipeline (degrees/frame directly; never passes through stick curve)
@@ -1951,6 +2078,8 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     const bool stick_live = std::hypot(stick_rate[0], stick_rate[1]) > 0.0f; // past the deadzone
     step_aim_assist(in, dt_sec, stick_live ? std::min(1.0f, raw_stick_mag) : 0.0f, pointer_deg, flick_on || fa_scripted_look,
                     aiming_now, stick_deg);
+    // The extra speed at a full push goes around the slowdown, as in the game
+    for (int i = 0; i < 2; ++i) stick_deg[i] += stick_extra_deg[i] * look_scale;
 
     // 4. Feed free-aim with fov_scale = tan(cur/2)/tan(hip/2) so ellipse & reticle stay screen-space consistent
     fa_input_t fin{};
@@ -1961,7 +2090,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     fin.gyro_deg[0]            = last_gyro_out_deg[0] * look_scale;
     fin.gyro_deg[1]            = last_gyro_out_deg[1] * look_scale;
     fin.stick_deflection       = stick_defl;
-    fin.full_stick_deg_per_sec = full_stick_deg_per_sec;
+    fin.full_stick_deg_per_sec = assist.game_stick ? ls_speed_of(assist.stick.level, 0)->yaw : full_stick_deg_per_sec;
     fin.dt_sec                 = dt_sec;
     fin.aiming                 = aiming_now ? 1 : 0;
     fin.gameplay_active        = 1;
@@ -2606,8 +2735,11 @@ std::vector<AimTarget> SandboxApp::aim_targets() const {
 // Controller aim assist: changes the look stick's turn; assist.out.turn_deg is added to the camera by the caller.
 void SandboxApp::step_aim_assist(const InputFrame& in, float dt, float look, const float pointer_deg[2], bool blocked, bool aiming,
                                  float stick_deg[2]) {
-    asst_cfg cfg;
-    asst_defaults(&cfg, kInch);
+    asst_cfg cfg = assist.cfg;
+    if (assist.game_stick) {
+        cfg.cutoff_hip_deg = ls_speed_of(assist.stick.level, 0)->cutoff_deg;
+        cfg.cutoff_aim_deg = ls_speed_of(assist.stick.level, 1)->cutoff_deg;
+    }
     cfg.strength = assist.enabled ? assist.strength : 0.0f;
     assist.targets = aim_targets();
 
@@ -2669,6 +2801,7 @@ int SandboxApp::step_pilot_gun(float dt, const InputFrame& in, bool active) {
     gi.speed_mps   = qm_state.horiz_speed * qm_speed_scale;
     gi.recoil_off  = !weapon_recoil_enabled;
     gi.roll_cut    = 1.0f - pilot_gun_roll;
+    for (int i = 0; i < PG_GUN_COUNT; ++i) pilot.st[i].data = &pilot.data[i];
     pg_state& st = pilot.st[weapon().gun];
     const float reload_before = pilot.out.reload_frac;
 
@@ -3115,6 +3248,7 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                           player_char.on_ground, dev);
                 if (dev.respawn_player) {
                     physics.teleport_player(dev.respawn_pos);
+                    pilot.refill_spare();
                     movement.reset();
                     touch.clear_crouch_toggle();
                     player_char = physics.query_character_state();

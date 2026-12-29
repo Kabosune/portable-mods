@@ -32,6 +32,7 @@ typedef struct sl_cfg {
     int   max_burst;
     float damage;                /* of one shot: decides how many locks a target takes */
     float weak_damage_scale;
+    int   fixed_locks;           /* 0 = as many as kill the target. Above 0: this many on every target */
 } sl_cfg;
 
 typedef struct sl_target {
@@ -75,6 +76,21 @@ typedef struct sl_state {
 enum { SL_EV_LOCK = 1 << 0, SL_EV_FULL = 1 << 1 }; /* one more lock finished; a target got its last one */
 
 void sl_cfg_smart_pistol(sl_cfg *cfg, float unit);
+
+/* The values a player may change, for a settings page. Lengths are shown in meters; `unit` = an inch in the host's unit, as
+ * in sl_cfg_smart_pistol(). Changing them while locking is safe. */
+typedef enum sl_setting_id {
+    SLS_RANGE = 0, SLS_ANGLE, SLS_NEAR_SEC, SLS_FAR_SEC, SLS_LOCKS, SLS_TARGETS, SLS_BURST, SLS_HOLD_SEC, SLS_NEXT_SEC, SLS_COUNT
+} sl_setting_id;
+typedef struct sl_setting {
+    const char *key, *label, *format, *help; /* format: printf with the unit, one double */
+    float lo, hi;
+    int   whole, advanced;
+} sl_setting;
+const sl_setting *sl_info(int id); /* NULL for a bad id */
+float sl_get(const sl_cfg *cfg, int id, float unit);
+int   sl_set(sl_cfg *cfg, int id, float value, float unit); /* clamps; 0 and no change for a bad id or not a number */
+
 /* Half-angles of the search circle: to keep a target, and to start one */
 float sl_keep_angle_deg(const sl_cfg *cfg);
 float sl_start_angle_deg(const sl_cfg *cfg);

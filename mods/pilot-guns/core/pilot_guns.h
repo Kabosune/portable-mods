@@ -62,6 +62,7 @@ typedef struct pg_gun {
     float burst_delay_sec;       /* from the last shot of a burst to the next burst */
     int   fires_sprinting;       /* 1 = firing does not end the sprint and needs no raise first */
     int   clip_size, ammo_min_to_fire;
+    int   spare_ammo;            /* rounds carried besides the magazine. 0 = endless, as in every gun here */
 
     /* Damage per bullet: near -> far -> very far, straight lines between */
     float damage_near, damage_far, damage_very_far;
@@ -171,6 +172,9 @@ typedef struct pg_state {
     float    cam_deg[2];         /* recoil and drift that are in the camera's pitch and yaw right now */
     uint32_t rng;
     uint32_t total_shots;
+    const pg_gun *data;          /* the host's own numbers for this gun, NULL = the module's. May change at any time, even mid-shot */
+    int      spare;              /* rounds left besides the magazine. Only with data->spare_ammo > 0 */
+    int      seen_clip, seen_spare; /* sizes at the last step, to notice a change */
 } pg_state;
 
 /* Gun data. pg_gun_get() clamps a bad id to the first gun. */
@@ -179,6 +183,13 @@ int pg_gun_from_key(const char *key); /* -1 when unknown */
 
 /* Full magazine, gun up and ready. The same seed gives the same shots. */
 void pg_init(pg_state *st, int gun, uint32_t seed);
+
+/* The numbers in use: st->data, or the module's own. */
+const pg_gun *pg_data(const pg_state *st);
+/* Full magazine and spare rounds, e.g. after a respawn. */
+void pg_refill(pg_state *st);
+/* 1 when the gun can get rounds from somewhere. */
+int pg_can_reload(const pg_state *st);
 
 /* The camera was placed somewhere new: forget recoil and drift that are still in it. */
 void pg_still(pg_state *st);

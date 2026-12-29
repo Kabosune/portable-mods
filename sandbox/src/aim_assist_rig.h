@@ -4,6 +4,7 @@
 // for the sandbox. SandboxApp::step_aim_assist and step_pilot_gun drive them; the modules do the rest.
 
 #include "aim_assist.h"
+#include "look_stick.h"
 #include "math_types.h"
 #include "range_dummy.h"
 #include "smart_lock.h"
@@ -30,11 +31,19 @@ struct AimAssistRig {
     bool  enabled  = true;
     float strength = 1.0f; // 0 .. 1 = as in the game
     bool  overlay  = false;
+    asst_cfg cfg{};                // the game's values with the player's changes; strength is set every step
+    bool  game_stick = false;      // look stick turns at Titanfall 2's speeds instead of weighty-aim's (look_stick.h)
+    ls_cfg   stick{};
+    ls_state stick_st{};
     asst_state  st{};
     asst_output out{};
     std::vector<AimTarget> targets; // as of the last aim step
 
-    AimAssistRig() { reset(); }
+    AimAssistRig() {
+        asst_defaults(&cfg, kInch);
+        ls_defaults(&stick);
+        reset();
+    }
     void reset() {
         asst_reset(&st);
         out = {};

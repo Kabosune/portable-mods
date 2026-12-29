@@ -1,0 +1,277 @@
+#include "pg_tune.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define M PG_METERS_PER_UNIT
+#define SPARE_ROUNDS 24 /* game data: the Smart Pistol's spare rounds */
+#define MOST_ALL 3.0f
+
+static const pgt_setting kSettings[PGT_COUNT] = {
+    [PGT_DAMAGE_NEAR]     = {"damage_near", "Damage Up Close", "%.0f", "One bullet to the body, up to the first distance below.", 1, 200, PGT_G_DAMAGE, PGT_INT, 0},
+    [PGT_DAMAGE_FAR]      = {"damage_far", "Damage Far Away", "%.0f", "One bullet to the body from the second distance on.", 1, 200, PGT_G_DAMAGE, PGT_INT, 0},
+    [PGT_HEADSHOT]        = {"headshot", "Headshot Damage", "%.2fx", "Times the body damage. 1 = the same as the body.", 1, 5, PGT_G_DAMAGE, PGT_FLOAT, 0},
+    [PGT_NEAR_M]          = {"near_m", "Full Damage Up To", "%.1f m", "From here on the damage starts to drop.", 1, 150, PGT_G_DAMAGE, PGT_FLOAT, 1},
+    [PGT_FAR_M]           = {"far_m", "Drop Ends At", "%.1f m", "The far damage is reached here. Never nearer than the distance above.", 1, 200, PGT_G_DAMAGE, PGT_FLOAT, 1},
+    [PGT_DAMAGE_VERY_FAR] = {"damage_very_far", "Damage Very Far", "%.0f", "A second, slower drop ends at this damage.", 1, 200, PGT_G_DAMAGE, PGT_INT, 1},
+    [PGT_VERY_FAR_M]      = {"very_far_m", "Second Drop Ends At", "%.1f m", "Heads count as bodies past this distance.", 1, 250, PGT_G_DAMAGE, PGT_FLOAT, 1},
+
+    [PGT_FIRE_RATE]       = {"fire_rate", "Fire Rate", "%.0f rounds/min", "The most the gun can fire. Inside a burst: how fast its shots follow each other.", 60, 1800, PGT_G_FIRING, PGT_FLOAT, 0},
+    [PGT_SHOT_GAP]        = {"shot_gap", "Time Between Shots", "%.3f s", "Between the shots of a locked burst, and between normal pulls.", 0.04f, 1, PGT_G_FIRING, PGT_FLOAT, 0},
+    [PGT_CLIP]            = {"clip", "Magazine", "%.0f rounds", "Rounds before a reload.", 1, 200, PGT_G_FIRING, PGT_INT, 0},
+    [PGT_LIMITED_SPARE]   = {"limited_spare", "Limited Spare Ammo (24)", "%.0f", "Off: endless. On: 24 spare rounds, as in the game. They come back when you respawn or teleport.", 0, 1, PGT_G_FIRING, PGT_SWITCH, 0},
+    [PGT_BURST_COUNT]     = {"burst_count", "Burst Size", "%.0f rounds", "Rounds per pull.", 1, 8, PGT_G_FIRING, PGT_INT, 0},
+    [PGT_BURST_DELAY]     = {"burst_delay", "Pause After Burst", "%.2f s", "From the last round of a burst to the next burst.", 0, 1, PGT_G_FIRING, PGT_FLOAT, 1},
+
+    [PGT_RECOIL_UP]       = {"recoil_up", "Recoil Up", "%.2fx", "How far shots push the aim up or down. 0 = not at all.", 0, 3, PGT_G_RECOIL, PGT_FLOAT, 0},
+    [PGT_RECOIL_SIDE]     = {"recoil_side", "Recoil Sideways", "%.2fx", "How far shots push the aim left or right. 0 = not at all.", 0, 3, PGT_G_RECOIL, PGT_FLOAT, 0},
+    [PGT_RECOIL_SETTLE]   = {"recoil_settle", "Settle Speed", "%.2fx", "How fast the aim comes back after a shot. 2 = twice as fast.", 0.25f, 4, PGT_G_RECOIL, PGT_FLOAT, 1},
+
+    [PGT_SPREAD_STAND]    = {"spread_stand", "Hip Spread", "%.1f deg", "Width of the cone when you stand still and do not aim.", 0, 15, PGT_G_SPREAD, PGT_FLOAT, 0},
+    [PGT_SPREAD_AIR]      = {"spread_air", "In the Air", "%.1f deg", "Hip spread while jumping.", 0, 15, PGT_G_SPREAD, PGT_FLOAT, 0},
+    [PGT_SPREAD_RUN]      = {"spread_run", "Running", "%.1f deg", "Hip spread at full running speed.", 0, 15, PGT_G_SPREAD, PGT_FLOAT, 1},
+    [PGT_SPREAD_SPRINT]   = {"spread_sprint", "Sprinting", "%.1f deg", "Hip spread while sprinting.", 0, 15, PGT_G_SPREAD, PGT_FLOAT, 1},
+    [PGT_SPREAD_CROUCH]   = {"spread_crouch", "Crouched", "%.1f deg", "Hip spread while crouched or sliding.", 0, 15, PGT_G_SPREAD, PGT_FLOAT, 1},
+    [PGT_SPREAD_WALLRUN]  = {"spread_wallrun", "Wall Running", "%.1f deg", "Hip spread on a wall.", 0, 15, PGT_G_SPREAD, PGT_FLOAT, 1},
+    [PGT_SPREAD_AIMED]    = {"spread_aimed", "While Aiming", "%.1f deg", "0 = shots go exactly where you aim.", 0, 5, PGT_G_SPREAD, PGT_FLOAT, 1},
+    [PGT_SPREAD_GROW]     = {"spread_grow", "Growth Per Shot", "%.2f deg", "Every shot from the hip widens the cone by this much, up to Most Growth.", 0, 4, PGT_G_SPREAD, PGT_FLOAT, 1},
+    [PGT_SPREAD_GROW_MAX] = {"spread_grow_max", "Most Growth", "%.1f deg", "Shots never add more than this in total.", 0, 12, PGT_G_SPREAD, PGT_FLOAT, 1},
+    [PGT_SPREAD_SHRINK]   = {"spread_shrink", "Shrink Speed", "%.1f deg/s", "How fast the growth goes away again.", 1, 60, PGT_G_SPREAD, PGT_FLOAT, 1},
+
+    [PGT_ZOOM]            = {"zoom", "Aim Zoom", "%.2fx", "Magnification while aiming.", 1, 8, PGT_G_AIMING, PGT_FLOAT, 0},
+    [PGT_AIM_IN]          = {"aim_in", "Time to Aim", "%.2f s", "From the hip to fully aimed.", 0.02f, 1, PGT_G_AIMING, PGT_FLOAT, 0},
+    [PGT_AIM_MOVE]        = {"aim_move", "Walk Speed While Aiming", "%.2fx", "1 = no slower than normal.", 0.1f, 1, PGT_G_AIMING, PGT_FLOAT, 0},
+    [PGT_AIM_OUT]         = {"aim_out", "Time to Stop Aiming", "%.2f s", "From fully aimed back to the hip.", 0.02f, 1, PGT_G_AIMING, PGT_FLOAT, 1},
+
+    [PGT_RELOAD]          = {"reload", "Reload", "%.2f s", "With rounds left in the gun.", 0.1f, 6, PGT_G_RELOAD, PGT_FLOAT, 0},
+    [PGT_RELOAD_EMPTY]    = {"reload_empty", "Reload When Empty", "%.2f s", "After the last round.", 0.1f, 6, PGT_G_RELOAD, PGT_FLOAT, 0},
+    [PGT_DEPLOY]          = {"deploy", "Take Out", "%.2f s", "Until the gun can fire after a swap.", 0.05f, 3, PGT_G_RELOAD, PGT_FLOAT, 1},
+    [PGT_HOLSTER]         = {"holster", "Put Away", "%.2f s", "Added before the next gun comes out.", 0.05f, 3, PGT_G_RELOAD, PGT_FLOAT, 1},
+    [PGT_RAISE]           = {"raise", "Raise After Sprint", "%.2f s", "Until the gun can fire after sprinting.", 0.02f, 1.5f, PGT_G_RELOAD, PGT_FLOAT, 1},
+};
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+const pgt_setting *pgt_info(int id) { return id < 0 || id >= PGT_COUNT ? NULL : &kSettings[id]; }
+
+const char *pgt_group_name(int group) {
+    static const char *const names[PGT_GROUP_COUNT] = {"Damage", "Firing", "Recoil", "Spread", "Aiming", "Reload & Swap"};
+    return group < 0 || group >= PGT_GROUP_COUNT ? "" : names[group];
+}
+
+int pgt_has(int gun, int id) {
+    if (id < 0 || id >= PGT_COUNT || gun < 0 || gun >= PG_GUN_COUNT) return 0;
+    const pg_gun *g = pg_gun_get(gun);
+    switch (id) {
+    case PGT_DAMAGE_VERY_FAR:
+    case PGT_VERY_FAR_M:    return g->very_far_u > g->far_u;
+    case PGT_BURST_COUNT:
+    case PGT_BURST_DELAY:   return g->fire_mode == PG_FIRE_BURST;
+    case PGT_FIRE_RATE:     return gun != PG_SMART_PISTOL;
+    case PGT_SHOT_GAP:
+    case PGT_LIMITED_SPARE: return gun == PG_SMART_PISTOL;
+    case PGT_RAISE:         return !g->fires_sprinting;
+    default:                return 1;
+    }
+}
+
+float pgt_default(int gun, int id) {
+    const pg_gun *g = pg_gun_get(gun);
+    switch (id) {
+    case PGT_DAMAGE_NEAR:     return g->damage_near;
+    case PGT_DAMAGE_FAR:      return g->damage_far;
+    case PGT_DAMAGE_VERY_FAR: return g->damage_very_far;
+    case PGT_HEADSHOT:        return g->headshot_scale;
+    case PGT_NEAR_M:          return g->near_u * M;
+    case PGT_FAR_M:           return g->far_u * M;
+    case PGT_VERY_FAR_M:      return g->very_far_u * M;
+    case PGT_FIRE_RATE:       return 60.0f * g->fire_rate_per_sec;
+    case PGT_SHOT_GAP:        return 1.0f / g->fire_rate_per_sec;
+    case PGT_CLIP:            return (float)g->clip_size;
+    case PGT_LIMITED_SPARE:   return g->spare_ammo > 0 ? 1.0f : 0.0f;
+    case PGT_BURST_COUNT:     return (float)g->burst_count;
+    case PGT_BURST_DELAY:     return g->burst_delay_sec;
+    case PGT_RECOIL_UP:
+    case PGT_RECOIL_SIDE:
+    case PGT_RECOIL_SETTLE:   return 1.0f;
+    case PGT_SPREAD_STAND:    return g->spread_stand_deg;
+    case PGT_SPREAD_RUN:      return g->spread_run_deg;
+    case PGT_SPREAD_SPRINT:   return g->spread_sprint_deg;
+    case PGT_SPREAD_CROUCH:   return g->spread_crouch_deg;
+    case PGT_SPREAD_AIR:      return g->spread_air_deg;
+    case PGT_SPREAD_WALLRUN:  return g->spread_wallrun_deg;
+    case PGT_SPREAD_AIMED:    return g->spread_ads_deg;
+    case PGT_SPREAD_GROW:     return g->spread_kick_deg[0];
+    case PGT_SPREAD_GROW_MAX: return g->spread_kick_max_deg[0];
+    case PGT_SPREAD_SHRINK:   return g->spread_decay_per_sec;
+    case PGT_ZOOM:            return pg_zoom_magnification(g);
+    case PGT_AIM_IN:          return g->zoom_in_sec;
+    case PGT_AIM_OUT:         return g->zoom_out_sec;
+    case PGT_AIM_MOVE:        return g->ads_move_scale;
+    case PGT_RELOAD:          return g->reload_sec;
+    case PGT_RELOAD_EMPTY:    return g->reload_empty_sec;
+    case PGT_DEPLOY:          return g->deploy_sec;
+    case PGT_HOLSTER:         return g->holster_sec;
+    case PGT_RAISE:           return g->raise_sec;
+    default:                  return 0.0f;
+    }
+}
+
+void pgt_defaults(int gun, float v[PGT_COUNT]) {
+    for (int i = 0; i < PGT_COUNT; ++i) v[i] = pgt_default(gun, i);
+}
+
+/* Half of the last digit the format shows */
+static float rounding(const pgt_setting *s) {
+    const char *dot = strchr(s->format, '.');
+    return 0.5f * powf(10.0f, dot ? -(float)atoi(dot + 1) : 0.0f);
+}
+
+static float checked(int gun, int id, float value) {
+    const pgt_setting *s = &kSettings[id];
+    const float def = pgt_default(gun, id);
+    if (!isfinite(value)) return def;
+    value = clampf(value, s->lo, s->hi);
+    if (s->kind != PGT_FLOAT) value = floorf(value + 0.5f);
+    return fabsf(value - def) <= rounding(s) * 1.001f ? def : value;
+}
+
+int pgt_set(int gun, float v[PGT_COUNT], int id, float value) {
+    if (!pgt_has(gun, id) || !isfinite(value)) return 0;
+    v[id] = checked(gun, id, value);
+    return 1;
+}
+
+static void scale(float *v, int count, float by) {
+    for (int i = 0; i < count; ++i) v[i] *= by;
+}
+
+/* The checkpoints of a reload keep their place in it */
+static void set_reload(float *sec, float late[PG_RELOAD_STAGES], float to) {
+    scale(late, PG_RELOAD_STAGES, to / *sec);
+    *sec = to;
+}
+
+/* The value is the one for standing; the other stances keep their share of it, or get the same when there is none yet */
+static void set_stances(float v[3], float to) {
+    const float was = v[0];
+    for (int i = 0; i < 3; ++i) v[i] = was > 0.0f ? v[i] * (to / was) : to;
+}
+
+void pgt_apply(int gun, const float v[PGT_COUNT], const pgt_all *all, pg_gun *out) {
+    const pg_gun *base = pg_gun_get(gun);
+    pg_gun g = *base;
+    float x[PGT_COUNT];
+    int changed[PGT_COUNT];
+    for (int i = 0; i < PGT_COUNT; ++i) {
+        x[i] = pgt_has(gun, i) ? checked(gun, i, v[i]) : pgt_default(gun, i);
+        changed[i] = x[i] != pgt_default(gun, i);
+    }
+
+    if (changed[PGT_DAMAGE_NEAR])     g.damage_near = x[PGT_DAMAGE_NEAR];
+    if (changed[PGT_DAMAGE_FAR])      g.damage_far = x[PGT_DAMAGE_FAR];
+    if (changed[PGT_DAMAGE_VERY_FAR]) g.damage_very_far = x[PGT_DAMAGE_VERY_FAR];
+    if (changed[PGT_HEADSHOT])        g.headshot_scale = x[PGT_HEADSHOT];
+    if (changed[PGT_NEAR_M])          g.near_u = x[PGT_NEAR_M] / M;
+    if (changed[PGT_FAR_M])           g.far_u = x[PGT_FAR_M] / M;
+    if (changed[PGT_VERY_FAR_M])      g.very_far_u = x[PGT_VERY_FAR_M] / M;
+    g.far_u = fmaxf(g.far_u, g.near_u);
+    if (pgt_has(gun, PGT_VERY_FAR_M)) g.very_far_u = fmaxf(g.very_far_u, g.far_u + 1.0f);
+
+    if (changed[PGT_FIRE_RATE])       g.fire_rate_per_sec = x[PGT_FIRE_RATE] / 60.0f;
+    if (changed[PGT_SHOT_GAP]) {
+        g.fire_rate_per_sec = 1.0f / x[PGT_SHOT_GAP];
+        g.burst_delay_sec = x[PGT_SHOT_GAP];
+    }
+    if (changed[PGT_CLIP])            g.clip_size = (int)x[PGT_CLIP];
+    if (changed[PGT_LIMITED_SPARE])   g.spare_ammo = x[PGT_LIMITED_SPARE] > 0.5f ? SPARE_ROUNDS : 0;
+    if (changed[PGT_BURST_DELAY])     g.burst_delay_sec = x[PGT_BURST_DELAY];
+    if (changed[PGT_BURST_COUNT]) {
+        g.burst_count = (int)x[PGT_BURST_COUNT];
+        g.ammo_min_to_fire = g.burst_count;
+    }
+    if (g.ammo_min_to_fire > g.clip_size) g.ammo_min_to_fire = g.clip_size;
+
+    if (changed[PGT_RECOIL_UP]) {
+        const float k = x[PGT_RECOIL_UP];
+        g.kick_pitch_deg *= k;
+        g.kick_pitch_random_deg *= k;
+        g.perm_pitch_deg *= k;
+        g.perm_pitch_random_deg *= k;
+    }
+    if (changed[PGT_RECOIL_SIDE]) {
+        const float k = x[PGT_RECOIL_SIDE];
+        g.kick_yaw_deg *= k;
+        g.kick_yaw_random_deg *= k;
+        g.kick_yaw_exclude_deg *= k;
+        g.perm_yaw_deg *= k;
+        g.perm_yaw_random_deg *= k;
+        g.perm_yaw_exclude_deg *= k;
+    }
+    if (changed[PGT_RECOIL_SETTLE]) {
+        /* The same swing played faster: a push must grow with the speed, or it would also get smaller */
+        const float k = x[PGT_RECOIL_SETTLE];
+        for (int i = 0; i < 3; ++i) {
+            g.spring_hip[i].constant *= k * k;
+            g.spring_hip[i].damping *= k;
+            g.spring_ads[i].constant *= k * k;
+            g.spring_ads[i].damping *= k;
+        }
+        g.kick_pitch_soft *= k;
+        g.kick_yaw_soft *= k;
+        g.kick_roll_soft *= k;
+    }
+
+    if (changed[PGT_SPREAD_STAND])    g.spread_stand_deg = x[PGT_SPREAD_STAND];
+    if (changed[PGT_SPREAD_RUN])      g.spread_run_deg = x[PGT_SPREAD_RUN];
+    if (changed[PGT_SPREAD_SPRINT])   g.spread_sprint_deg = x[PGT_SPREAD_SPRINT];
+    if (changed[PGT_SPREAD_CROUCH])   g.spread_crouch_deg = x[PGT_SPREAD_CROUCH];
+    if (changed[PGT_SPREAD_AIR])      g.spread_air_deg = x[PGT_SPREAD_AIR];
+    if (changed[PGT_SPREAD_WALLRUN])  g.spread_wallrun_deg = x[PGT_SPREAD_WALLRUN];
+    if (changed[PGT_SPREAD_AIMED])    g.spread_ads_deg = x[PGT_SPREAD_AIMED];
+    if (changed[PGT_SPREAD_GROW])     set_stances(g.spread_kick_deg, x[PGT_SPREAD_GROW]);
+    if (changed[PGT_SPREAD_GROW_MAX]) set_stances(g.spread_kick_max_deg, x[PGT_SPREAD_GROW_MAX]);
+    if (changed[PGT_SPREAD_SHRINK])   g.spread_decay_per_sec = x[PGT_SPREAD_SHRINK];
+
+    if (changed[PGT_ZOOM])
+        g.zoom_fov_deg = atanf(tanf(PG_BASE_FOV_DEG * 3.14159265f / 360.0f) / x[PGT_ZOOM]) * 360.0f / 3.14159265f;
+    if (changed[PGT_AIM_IN])          g.zoom_in_sec = x[PGT_AIM_IN];
+    if (changed[PGT_AIM_OUT])         g.zoom_out_sec = x[PGT_AIM_OUT];
+    if (changed[PGT_AIM_MOVE])        g.ads_move_scale = x[PGT_AIM_MOVE];
+
+    if (changed[PGT_RELOAD])          set_reload(&g.reload_sec, g.reload_late_sec, x[PGT_RELOAD]);
+    if (changed[PGT_RELOAD_EMPTY])    set_reload(&g.reload_empty_sec, g.reload_empty_late_sec, x[PGT_RELOAD_EMPTY]);
+    if (changed[PGT_DEPLOY])          g.deploy_sec = x[PGT_DEPLOY];
+    if (changed[PGT_HOLSTER])         g.holster_sec = x[PGT_HOLSTER];
+    if (changed[PGT_RAISE])           g.raise_sec = x[PGT_RAISE];
+
+    const float damage = all && isfinite(all->damage) ? clampf(all->damage, 0.0f, MOST_ALL) : 1.0f;
+    const float recoil = all && isfinite(all->recoil) ? clampf(all->recoil, 0.0f, MOST_ALL) : 1.0f;
+    const float spread = all && isfinite(all->spread) ? clampf(all->spread, 0.0f, MOST_ALL) : 1.0f;
+    if (damage != 1.0f) {
+        g.damage_near *= damage;
+        g.damage_far *= damage;
+        g.damage_very_far *= damage;
+    }
+    if (recoil != 1.0f) {
+        float *const part[] = {
+            &g.kick_pitch_deg, &g.kick_pitch_random_deg, &g.kick_yaw_deg, &g.kick_yaw_random_deg, &g.kick_yaw_exclude_deg,
+            &g.kick_roll_deg, &g.kick_roll_min_deg, &g.kick_roll_max_deg, &g.perm_pitch_deg, &g.perm_pitch_random_deg,
+            &g.perm_yaw_deg, &g.perm_yaw_random_deg, &g.perm_yaw_exclude_deg,
+        };
+        for (size_t i = 0; i < sizeof(part) / sizeof(part[0]); ++i) *part[i] *= recoil;
+        scale(g.drift_pitch_deg, 3, recoil);
+        scale(g.drift_yaw_deg, 3, recoil);
+    }
+    if (spread != 1.0f) {
+        float *const part[] = {&g.spread_stand_deg, &g.spread_run_deg, &g.spread_sprint_deg, &g.spread_crouch_deg,
+                               &g.spread_air_deg, &g.spread_wallrun_deg, &g.spread_ads_deg};
+        for (size_t i = 0; i < sizeof(part) / sizeof(part[0]); ++i) *part[i] *= spread;
+        scale(g.spread_kick_deg, 3, spread);
+        scale(g.spread_kick_ads_deg, 3, spread);
+        scale(g.spread_kick_max_deg, 3, spread);
+        scale(g.spread_kick_max_ads_deg, 3, spread);
+    }
+    *out = g;
+}

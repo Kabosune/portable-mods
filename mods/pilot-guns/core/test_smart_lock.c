@@ -196,6 +196,63 @@ static void test_bad_input(void) {
     CHECK(st.count == 0, "a broken target is ignored");
 }
 
+/* Every setting at both ends and at random, also while locks run */
+static void test_settings(void) {
+    const sl_cfg game = cfg;
+    for (int i = 0; i < SLS_COUNT; ++i) {
+        const sl_setting *s = sl_info(i);
+        const float def = sl_get(&game, i, 1.0f);
+        CHECK(s && s->hi > s->lo && def >= s->lo && def <= s->hi, "setting %d: %f", i, def);
+        CHECK(!sl_set(&cfg, i, NAN, 1.0f) && memcmp(&cfg, &game, sizeof(cfg)) == 0, "%s took a NaN", s->key);
+        CHECK(sl_set(&cfg, i, 1e9f, 1.0f) && NEAR(sl_get(&cfg, i, 1.0f), s->hi, 1e-3f * s->hi), "%s high", s->key);
+        CHECK(sl_set(&cfg, i, -1e9f, 1.0f) && NEAR(sl_get(&cfg, i, 1.0f), s->lo, 1e-3f), "%s low", s->key);
+        cfg = game;
+    }
+    CHECK(sl_info(-1) == NULL && sl_info(SLS_COUNT) == NULL && !sl_set(&cfg, SLS_COUNT, 1.0f, 1.0f), "bad ids");
+
+    for (int f = 0; f < 4; f += 3)
+        for (int i = -1; i < SLS_COUNT; ++i)
+            for (int end = 0; end < 2; ++end) {
+                cfg = game;
+                for (int k = 0; k < SLS_COUNT; ++k) if (i < 0 || i == k) sl_set(&cfg, k, end ? sl_info(k)->hi : sl_info(k)->lo, 1.0f);
+                sl_target t[10];
+                for (int k = 0; k < 10; ++k) t[k] = pilot(k, 150.0f, -9.0f + 2.0f * (float)k);
+                sl_state st = {0};
+                const float need = (float)sl_locks_needed(&cfg, 100.0f, 0);
+                int bad = 0, shots = 0;
+                const sl_input in = look(kFps[f]);
+                for (int n = 0; n < (int)(40.0f * kFps[f]); ++n) {
+                    sl_step(&cfg, &st, &in, t, 10);
+                    for (int k = 0; k < st.count; ++k) bad += !isfinite(st.lock[k].progress) || st.lock[k].progress < 0.0f || st.lock[k].progress > need;
+                    shots = sl_shots(&cfg, &st);
+                    bad += shots > cfg.max_burst || shots < 0;
+                }
+                CHECK(bad == 0 && shots > 0, "%s %s: %d bad, %d shots", i < 0 ? "all" : sl_info(i)->key, end ? "high" : "low", bad, shots);
+            }
+
+    /* Fewer locks asked for in the middle: never more shots than that */
+    cfg = game;
+    sl_set(&cfg, SLS_LOCKS, 6.0f, 1.0f);
+    sl_target one = pilot(1, 200.0f, 0.0f);
+    sl_state st = {0};
+    CHECK(time_to(&st, 60.0f, &one, 1, 1, 6.0f, 5.0f) > 0.0f && sl_shots(&cfg, &st) == 6, "six locks: %d", sl_shots(&cfg, &st));
+    sl_set(&cfg, SLS_LOCKS, 2.0f, 1.0f);
+    one.visible = 0;
+    run(&st, 60.0f, 1.0f / 60.0f, &one, 1);
+    CHECK(sl_shots(&cfg, &st) == 2 && sl_begin_burst(&cfg, &st) == 2, "down to two: %d", sl_shots(&cfg, &st));
+    unsigned r = 9;
+    one.visible = 1;
+    for (int n = 0; n < 3000; ++n) {
+        r = r * 1664525u + 1013904223u;
+        const int id = (int)((r >> 8) % SLS_COUNT);
+        sl_set(&cfg, id, sl_info(id)->lo + (sl_info(id)->hi - sl_info(id)->lo) * (float)(r >> 24) / 255.0f, 1.0f);
+        run(&st, 60.0f, 1.0f / 60.0f, &one, 1);
+        CHECK(sl_shots(&cfg, &st) <= sl_locks_needed(&cfg, 100.0f, 0) && sl_shots(&cfg, &st) <= SL_MAX_BURST, "random changes");
+    }
+    cfg = game;
+    CHECK(time_to(&st, 60.0f, &one, 1, 1, 3.0f, 3.0f) > 0.0f, "and it still locks afterwards");
+}
+
 int main(void) {
     sl_cfg_smart_pistol(&cfg, 1.0f);
     test_region();
@@ -203,6 +260,7 @@ int main(void) {
     test_loss();
     test_several();
     test_bad_input();
+    test_settings();
     printf("smart_lock: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

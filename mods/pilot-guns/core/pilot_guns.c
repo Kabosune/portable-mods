@@ -213,6 +213,23 @@ static void fire_one(pg_state *st, const pg_gun *g, const pg_input *in, float ti
 }
 
 /* ---- Reload ---- */
+const pg_gun *pg_data(const pg_state *st) { return st->data ? st->data : pg_gun_get(st->gun); }
+
+int pg_can_reload(const pg_state *st) {
+    const pg_gun *g = pg_data(st);
+    return st->ammo < g->clip_size && (g->spare_ammo <= 0 || st->spare > 0);
+}
+
+/* The host may hand in other numbers between two steps: keep the rounds and the running reload inside them */
+static void follow_data(pg_state *st, const pg_gun *g) {
+    if (st->seen_clip != g->clip_size) {
+        if (st->ammo > g->clip_size || (st->ammo == st->seen_clip && st->seen_clip > 0)) st->ammo = g->clip_size;
+        st->seen_clip = g->clip_size;
+    }
+    if (st->seen_spare != g->spare_ammo) st->spare = st->seen_spare = g->spare_ammo;
+    if (st->reload_left_sec > 0.0f) st->reload_left_sec = fminf(st->reload_left_sec, st->reload_empty ? g->reload_empty_sec : g->reload_sec);
+}
+
 static void start_reload(pg_state *st, const pg_gun *g, pg_output *out) {
     if (st->reload_stage == 0) st->reload_empty = st->ammo <= 0;
     const float *late = st->reload_empty ? g->reload_empty_late_sec : g->reload_late_sec;
@@ -230,7 +247,13 @@ static void step_reload(pg_state *st, const pg_gun *g, float dt, pg_output *out)
     while (st->reload_stage < PG_RELOAD_STAGES && late[st->reload_stage] > 0.0f &&
            st->reload_left_sec <= late[st->reload_stage] + TIME_EPS) st->reload_stage++;
     if (st->reload_left_sec <= 0.0f) {
-        st->ammo = g->clip_size;
+        if (g->spare_ammo > 0) {
+            const int take = g->clip_size - st->ammo < st->spare ? g->clip_size - st->ammo : st->spare;
+            st->ammo += take;
+            st->spare -= take;
+        } else {
+            st->ammo = g->clip_size;
+        }
         st->reload_stage = 0;
         out->events |= PG_EV_RELOAD_DONE;
     }
@@ -240,9 +263,18 @@ static void step_reload(pg_state *st, const pg_gun *g, float dt, pg_output *out)
 void pg_init(pg_state *st, int gun, uint32_t seed) {
     memset(st, 0, sizeof(*st));
     st->gun = gun < 0 || gun >= PG_GUN_COUNT ? 0 : gun;
-    st->ammo = pg_gun_get(st->gun)->clip_size;
+    st->ammo = st->seen_clip = pg_gun_get(st->gun)->clip_size;
+    st->spare = st->seen_spare = pg_gun_get(st->gun)->spare_ammo;
     st->spread_base_deg = pg_gun_get(st->gun)->spread_stand_deg;
     st->rng = seed * 2654435761u ^ 0x5BD1E995u;
+}
+
+void pg_refill(pg_state *st) {
+    const pg_gun *g = pg_data(st);
+    st->ammo = st->seen_clip = g->clip_size;
+    st->spare = st->seen_spare = g->spare_ammo;
+    st->reload_left_sec = 0.0f;
+    st->reload_stage = 0;
 }
 
 void pg_still(pg_state *st) {
@@ -253,7 +285,7 @@ void pg_still(pg_state *st) {
 }
 
 float pg_holster(pg_state *st) {
-    const float drawn = st->swap_sec > 0.0f ? 0.0f : pg_gun_get(st->gun)->holster_sec;
+    const float drawn = st->swap_sec > 0.0f ? 0.0f : pg_data(st)->holster_sec;
     st->reload_left_sec = 0.0f; /* reload_stage stays: the next reload carries on from it */
     st->burst_left = 0;
     st->press_sec = 0.0f;
@@ -267,7 +299,7 @@ float pg_holster(pg_state *st) {
 }
 
 void pg_deploy(pg_state *st, float delay_sec) {
-    st->swap_sec = (delay_sec > 0.0f ? delay_sec : 0.0f) + pg_gun_get(st->gun)->deploy_sec;
+    st->swap_sec = (delay_sec > 0.0f ? delay_sec : 0.0f) + pg_data(st)->deploy_sec;
     st->cooldown_sec = 0.0f;
 }
 
@@ -277,7 +309,8 @@ int pg_step(pg_state *st, const pg_input *input, pg_output *out) {
     out->move_scale = 1.0f;
     if (!isfinite(input->dt_sec) || input->dt_sec <= 0.0f) return 0;
 
-    const pg_gun *g = pg_gun_get(st->gun);
+    const pg_gun *g = pg_data(st);
+    follow_data(st, g);
     pg_input in = *input;
     if (!isfinite(in.speed_mps) || in.speed_mps < 0.0f) in.speed_mps = 0.0f;
     if (!isfinite(in.roll_cut)) in.roll_cut = 0.0f;
@@ -291,16 +324,16 @@ int pg_step(pg_state *st, const pg_input *input, pg_output *out) {
     if ((!in.fire_held || in.fire_pressed || st->reload_left_sec > 0.0f) && st->burst_left == 0) st->string_shots = 0;
     if (in.fire_pressed && st->reload_left_sec <= 0.0f) st->press_sec = PRESS_BUFFER_SEC;
     if (in.reload_pressed && st->reload_left_sec <= 0.0f && st->swap_sec <= 0.0f &&
-        st->burst_left == 0 && st->ammo < g->clip_size) start_reload(st, g, out);
+        st->burst_left == 0 && pg_can_reload(st)) start_reload(st, g, out);
 
     for (;;) {
         /* 1. Fire everything that is due at this moment */
         const int trigger = st->press_sec > 0.0f || (g->fire_mode == PG_FIRE_AUTO && in.fire_held);
         const int wants = trigger || st->burst_left > 0;
         const int can_act = st->swap_sec <= 0.0f && st->reload_left_sec <= 0.0f && st->cooldown_sec <= 0.0f;
-        if (can_act && st->burst_left == 0 && st->ammo < g->ammo_min_to_fire) {
+        if (can_act && st->burst_left == 0 && st->ammo < g->ammo_min_to_fire && pg_can_reload(st)) {
             start_reload(st, g, out);
-        } else if (can_act && wants && (st->lowered <= 0.0f || g->fires_sprinting)) {
+        } else if (can_act && wants && st->ammo > 0 && (st->lowered <= 0.0f || g->fires_sprinting)) {
             if (st->burst_left == 0) {
                 const int rounds = in.volley > 1 ? in.volley : g->burst_count;
                 st->burst_left = st->burst_size = rounds > 1 ? rounds : 0;

@@ -18,7 +18,7 @@ The rest of the game's weapons (19 more guns, grenades, melee) are studied but n
 | Damage by distance and the headshot rule | Hit zones, health |
 | Walk speed while aiming, "do not sprint now" | Movement |
 
-Files: `pilot_guns.h`, `pilot_guns.c`, `pilot_guns_data.c`; for lock-on also `smart_lock.h`, `smart_lock.c` ([section 10](#10-lock-on-smart_lock)). `sandbox/src/sandbox_app.cpp` (`step_pilot_gun`, `fire_hitscan`) is a complete adapter.
+Files: `pilot_guns.h`, `pilot_guns.c`, `pilot_guns_data.c`; for lock-on also `smart_lock.h`, `smart_lock.c` ([section 10](#10-lock-on-smart_lock)); for a settings page `pg_tune.h`, `pg_tune.c` ([section 11](#11-player-settings-pg_tune)). `sandbox/src/sandbox_app.cpp` (`step_pilot_gun`, `fire_hitscan`) is a complete adapter.
 
 ## 2. Units and angles
 
@@ -66,7 +66,7 @@ crosshair     = camera + out.gun_deg;  /* bullets go there, not to the middle of
 - **Zoom:** work out the aimed field of view from `pg_zoom_magnification(gun)` (relative to a 70° view, so it holds for any FOV setting). In between, blend the **angle** itself with `t * t * (3 - 2 * t)`, `t = out.zoom_frac`.
 - **Movement:** multiply ground speed by `move_scale`, and stop the sprint while `blocks_sprint` is set. Keep `in.sprinting` true meanwhile if the player still asks for it.
 - **Swap:** `pg_deploy(&next, pg_holster(&old))`. Take the old gun's leftover recoil (`cam_deg`) back out of the camera first, or the view stays kicked. After a teleport or reset, call `pg_still`. A reload that is cut off carries on from its last checkpoint.
-- **Reserve ammo** is unlimited in multiplayer, so there is none here.
+- **Reserve ammo** is unlimited in multiplayer, so `spare_ammo` is 0 (endless) everywhere. A host may set it ([section 11](#11-player-settings-pg_tune)).
 - **Multiplayer:** step with the same seed and input on both sides. All randomness comes from `st.rng`.
 
 ## 5. How recoil, spread and aiming work together
@@ -79,7 +79,7 @@ crosshair     = camera + out.gun_deg;  /* bullets go there, not to the middle of
 6. **All of the roll goes to the camera, and the drawn gun turns back by the same amount.** The gun therefore stays level with the world, and gun, sights and scenery tilt together on the screen. A gun that stays fixed to the tilting camera can make the same roll look rougher.
 7. Aiming swaps the springs and the kick scale and closes the cone. **Every gun here has a cone of 0 when aimed**, moving or not. What is left is recoil, which a player can learn, and on the SMGs a slow drift of the view of about half a degree.
 
-**The roll is a real shake.** The roll springs swing about 20 times a second, so guns with a large hard roll kick visibly rattle the edges of the screen. That is what the game's program does with these numbers. Players who do not like it can turn it down: `roll_cut` (0 = full, 1 = none) changes the camera and the drawn gun only, never the aim or the bullets. The game uses full strength, and so does the core unless you say otherwise. The sandbox has the setting as **Recoil Screen Roll** (1 = as in the game, 0 = level) and starts at 0.5, half strength, by the owner's choice. Do not add a second shake or tilt in [GAME].
+**The roll is a real shake.** The roll springs swing about 20 times a second, so guns with a large hard roll kick visibly rattle the edges of the screen. That is what the game's program does with these numbers. Players who do not like it can turn it down: `roll_cut` (0 = full, 1 = none) changes the camera and the drawn gun only, never the aim or the bullets. The game uses full strength, and so does the core unless you say otherwise. The sandbox has the setting as **Screen Tilt** in its Titanfall 2 tab (1 = as in the game, 0 = level) and starts at 0.5, half strength, by the owner's choice. Do not add a second shake or tilt in [GAME].
 
 | Camera, degrees | First shot, aimed: up / side / roll | Most in 1.5 s, aimed: up / side / roll | Most in 1.5 s, hip: up / side / roll |
 | :--- | :--- | :--- | :--- |
@@ -266,7 +266,7 @@ The names were matched through each file's `printname` and the game's English te
 
 **Added here, not in the game:** `roll_cut`; shots and springs placed at their exact time inside a frame, where the game does both once per frame; the drift easing over 0.2 s when leaving the ground. A trigger pull up to 0.08 s early still counts, an empty gun reloads by itself, and you may aim while reloading.
 
-**Smart Pistol:** the numbers are from its file, multiplayer section applied. That it fires in a sprint without raising the gun first is our reading of `primary_fire_does_not_block_sprint`. The file gives it 24 spare rounds; here they are endless like everyone's.
+**Smart Pistol:** the numbers are from its file, multiplayer section applied. That it fires in a sprint without raising the gun first is our reading of `primary_fire_does_not_block_sprint`. The file gives it 24 spare rounds; here they are endless like everyone's unless the player switches the limit on.
 
 **Left out:** the small push of the drawn gun by roll (`viewmodel_shake_*`), the cone while hanging on a wall, the Flatline's hover scale, damage to Titans, push on hit, weapon sway and bob, and attachments. Aim assist has its own module, [`aim-assist`](../aim-assist/README.md), which works with any gun.
 
@@ -322,6 +322,81 @@ Set `searching` to 0 while reloading, empty, or not up: that drops every lock. C
 | When it may search while the gun comes up | once it is up | guess |
 
 The server's own copy of the lock rules was only partly compared. Nothing was compared with the running game.
+
+## 11. Player settings (`pg_tune`)
+
+`pg_tune.h` is a ready list for a settings page: key, label, unit, help text, range, group and whether it belongs under "Advanced". The numbers in `pilot_guns_data.c` are never changed; the host fires a changed copy.
+
+```c
+float v[PGT_COUNT];  pgt_defaults(PG_R201, v);
+pgt_set(PG_R201, v, PGT_CLIP, 40);            /* clamps; ignores NaN and settings this gun lacks */
+static pg_gun mine;  pgt_apply(PG_R201, v, &all_guns, &mine);   /* all_guns: damage, recoil, spread, 0 to 3 */
+st.data = &mine;                              /* NULL = the module's numbers */
+```
+
+- Use `pg_data(&st)` wherever you read a gun's numbers, not `pg_gun_get()`: display, damage, zoom, crosshair.
+- `mine` may change at any time, also in the middle of a burst or reload. It must outlive the state.
+- A value at its default changes no bit of the copy. One within half of the last digit shown snaps to the default.
+- Save only the values that differ, under `key`. Keys never change.
+- `spare_ammo` above 0 limits the spare rounds (the Smart Pistol's 24 in the game); `pg_refill()` gives them back at a respawn.
+
+These ranges are safe at 30 to 240 fps; the tests run every setting at both ends, and random mixes while firing. Everything else in `pg_gun` (spring constants, kick shares, checkpoints) has no safe range, so leave it alone. `recoil_settle` moves the spring's constant and damping together, which keeps it stable.
+
+| Key | Setting | Range | Group |
+| :--- | :--- | :--- | :--- |
+| `damage_near` | Damage Up Close | 1 to 200 | Damage |
+| `damage_far` | Damage Far Away | 1 to 200 | Damage |
+| `headshot` | Headshot Damage | 1 to 5 x | Damage |
+| `near_m` | Full Damage Up To | 1 to 150 m | Damage |
+| `far_m` | Drop Ends At | 1 to 200 m | Damage |
+| `damage_very_far` | Damage Very Far | 1 to 200 | Damage |
+| `very_far_m` | Second Drop Ends At | 1 to 250 m | Damage |
+| `fire_rate` | Fire Rate | 60 to 1800 rounds/min | Firing |
+| `shot_gap` | Time Between Shots | 0.04 to 1 s | Firing |
+| `clip` | Magazine | 1 to 200 rounds | Firing |
+| `limited_spare` | Limited Spare Ammo (24) | on / off | Firing |
+| `burst_count` | Burst Size | 1 to 8 rounds | Firing |
+| `burst_delay` | Pause After Burst | 0 to 1 s | Firing |
+| `recoil_up` | Recoil Up | 0 to 3 x | Recoil |
+| `recoil_side` | Recoil Sideways | 0 to 3 x | Recoil |
+| `recoil_settle` | Settle Speed | 0.25 to 4 x | Recoil |
+| `spread_stand` | Hip Spread | 0 to 15 deg | Spread |
+| `spread_air` | In the Air | 0 to 15 deg | Spread |
+| `spread_run` | Running | 0 to 15 deg | Spread |
+| `spread_sprint` | Sprinting | 0 to 15 deg | Spread |
+| `spread_crouch` | Crouched | 0 to 15 deg | Spread |
+| `spread_wallrun` | Wall Running | 0 to 15 deg | Spread |
+| `spread_aimed` | While Aiming | 0 to 5 deg | Spread |
+| `spread_grow` | Growth Per Shot | 0 to 4 deg | Spread |
+| `spread_grow_max` | Most Growth | 0 to 12 deg | Spread |
+| `spread_shrink` | Shrink Speed | 1 to 60 deg/s | Spread |
+| `zoom` | Aim Zoom | 1 to 8 x | Aiming |
+| `aim_in` | Time to Aim | 0.02 to 1 s | Aiming |
+| `aim_move` | Walk Speed While Aiming | 0.1 to 1 x | Aiming |
+| `aim_out` | Time to Stop Aiming | 0.02 to 1 s | Aiming |
+| `reload` | Reload | 0.1 to 6 s | Reload |
+| `reload_empty` | Reload When Empty | 0.1 to 6 s | Reload |
+| `deploy` | Take Out | 0.05 to 3 s | Reload |
+| `holster` | Put Away | 0.05 to 3 s | Reload |
+| `raise` | Raise After Sprint | 0.02 to 1.5 s | Reload |
+
+The lock-on has the same kind of list in `smart_lock.h`: `sl_info`, `sl_get`, `sl_set`, straight on an `sl_cfg`. Safe while locking.
+
+| Key | Setting | Range |
+| :--- | :--- | :--- |
+| `range` | Lock Range | 5 to 100 m |
+| `angle` | Search Angle | 10 to 60 deg |
+| `lock_near` | Lock Time Up Close | 0.02 to 3 s |
+| `lock_far` | Lock Time Far Away | 0.02 to 3 s |
+| `locks` | Locks Per Target | 0 (as many as kill) to 12 |
+| `targets` | Targets at Once | 1 to 8 |
+| `burst` | Most Shots Per Pull | 1 to 12 |
+| `hold` | Keep Locks Out of Sight | 0 to 3 s |
+| `next` | Pause Between Targets | 0 to 1 s |
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/pg_tune.c mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/pilot-guns/core/test_pg_tune.c -lm -o test_pg_tune && ./test_pg_tune
+```
 
 ## Credits
 

@@ -42,7 +42,7 @@ static float miss(vec dir, vec p) {
 
 void asst_defaults(asst_cfg *cfg, float unit) {
     *cfg = (asst_cfg){
-        .strength = 1.0f, .unit = unit,
+        .strength = 1.0f, .unit = unit, .slow_strength = 1.0f, .follow_strength = 1.0f, .pull_strength = 1.0f, .area_scale = 1.0f,
         .inner_scale = 0.6f, .inner_offset = 0.4f, .outer_fast_scale = 1.5f, .fast_from = 2.0f, .fast_to = 6.0f, .keep_scale = 1.1f,
         .min_size_hip_deg = 1.465f, .max_size_ground_deg = 23.5f, .max_size_air_deg = 15.0f, .max_size_wall_deg = 10.0f,
         .view_limit_deg = 30.0f, .look_up_deg = 50.0f, .look_down_deg = 60.0f, .look_fade_deg = 5.0f,
@@ -52,6 +52,63 @@ void asst_defaults(asst_cfg *cfg, float unit) {
         .pull_limit_deg = 7.0f, .pull_again_sec = 0.6f,
         .pointer_off_sec = 2.0f, .pointer_counts = 10.0f,
     };
+}
+
+#define BODY_RADIUS 42.5f /* inches, half the diagonal of the game's player box: turns the smallest size into a distance */
+
+static const asst_setting kSettings[ASSTS_COUNT] = {
+    [ASSTS_SLOW]          = {"slow", "Slowdown", "%.2fx", "The stick turns slower while you aim at a target. 1 = as in the game.", 0, 2, 0},
+    [ASSTS_FOLLOW]        = {"follow", "Follow", "%.2fx", "The view turns along with a moving target. 1 = as in the game.", 0, 1.65f, 0},
+    [ASSTS_PULL]          = {"pull", "Pull When Aiming", "%.2fx", "The view closes in on the chest while you start to aim. 1 = as in the game.", 0, 2, 0},
+    [ASSTS_HIP_RANGE]     = {"hip_range", "Range From the Hip", "%.0f m", "Not aiming, targets further away get no assist. While aiming there is no limit.", 5, 200, 1},
+    [ASSTS_AREA]          = {"area", "Area Size", "%.2fx", "How near the crosshair must be to a target. 1 = as in the game.", 0.25f, 3, 1},
+    [ASSTS_SLOW_HOLD]     = {"slow_hold", "Slowdown Stays For", "%.2f s", "Full slowdown for this long after you leave the target.", 0, 1, 1},
+    [ASSTS_SLOW_END]      = {"slow_end", "Slowdown Gone After", "%.2f s", "It fades until then.", 0, 2, 1},
+    [ASSTS_PRECISE_INNER] = {"pull_near_precise", "Pull Ends At (rifles, pistols)", "%.2fx", "How close to the chest the pull gets, in chest sizes. Smaller is closer.", 0.1f, 4, 1},
+    [ASSTS_PRECISE_OUTER] = {"pull_far_precise", "Pull Starts At (rifles, pistols)", "%.2fx", "How far from the chest it can begin, in chest sizes.", 0.1f, 12, 1},
+    [ASSTS_BROAD_INNER]   = {"pull_near_broad", "Pull Ends At (SMGs, Smart Pistol)", "%.2fx", "How close to the chest the pull gets, in chest sizes. Smaller is closer.", 0.1f, 4, 1},
+    [ASSTS_BROAD_OUTER]   = {"pull_far_broad", "Pull Starts At (SMGs, Smart Pistol)", "%.2fx", "How far from the chest it can begin, in chest sizes.", 0.1f, 12, 1},
+    [ASSTS_PULL_LIMIT]    = {"pull_limit", "Widest Pull", "%.1f deg", "The pull never starts further from the chest than this.", 0.5f, 30, 1},
+    [ASSTS_PULL_AGAIN]    = {"pull_again", "Pull Again After", "%.2f s", "Not aiming for this long makes the pull ready again.", 0, 3, 1},
+    [ASSTS_POINTER_OFF]   = {"pointer_off", "Off After Mouse Use", "%.1f s", "Moving the mouse switches the assist off for this long.", 0.1f, 10, 1},
+};
+
+const asst_setting *asst_info(int id) { return id < 0 || id >= ASSTS_COUNT ? NULL : &kSettings[id]; }
+
+/* The hip range is stored as an angle */
+static float *field(asst_cfg *c, int id) {
+    switch (id) {
+    case ASSTS_SLOW:          return &c->slow_strength;
+    case ASSTS_FOLLOW:        return &c->follow_strength;
+    case ASSTS_PULL:          return &c->pull_strength;
+    case ASSTS_HIP_RANGE:     return &c->min_size_hip_deg;
+    case ASSTS_AREA:          return &c->area_scale;
+    case ASSTS_SLOW_HOLD:     return &c->slow_hold_sec;
+    case ASSTS_SLOW_END:      return &c->slow_end_sec;
+    case ASSTS_PRECISE_INNER: return &c->precise_inner;
+    case ASSTS_PRECISE_OUTER: return &c->precise_outer;
+    case ASSTS_BROAD_INNER:   return &c->broad_inner;
+    case ASSTS_BROAD_OUTER:   return &c->broad_outer;
+    case ASSTS_PULL_LIMIT:    return &c->pull_limit_deg;
+    case ASSTS_PULL_AGAIN:    return &c->pull_again_sec;
+    case ASSTS_POINTER_OFF:   return &c->pointer_off_sec;
+    default:                  return NULL;
+    }
+}
+
+float asst_get(const asst_cfg *cfg, int id) {
+    asst_cfg c = *cfg;
+    const float *v = field(&c, id);
+    if (!v) return 0.0f;
+    return id == ASSTS_HIP_RANGE ? BODY_RADIUS * 0.0254f / tanf(*v * DEG) : *v;
+}
+
+int asst_set(asst_cfg *cfg, int id, float value) {
+    float *v = field(cfg, id);
+    if (!v || !isfinite(value)) return 0;
+    value = clampf(value, kSettings[id].lo, kSettings[id].hi);
+    *v = id == ASSTS_HIP_RANGE ? atanf(BODY_RADIUS * 0.0254f / value) / DEG : value;
+    return 1;
 }
 
 void asst_reset(asst_state *st) {
@@ -106,16 +163,16 @@ static seen look_at(const asst_cfg *c, const asst_input *in, const float axis[3]
     if (size > most || (!in->aiming && size < c->min_size_hip_deg) || angle_between(dir, s.p) > c->view_limit_deg) return s;
 
     const vec across = vadd(s.v, s.p, -vdot(s.v, s.p) / (s.dist * s.dist));
-    s.outer = tg->radius * (1.0f + (c->outer_fast_scale - 1.0f) * ramp(vlen(across) / tg->radius, c->fast_from, c->fast_to)) *
+    s.outer = tg->radius * c->area_scale * (1.0f + (c->outer_fast_scale - 1.0f) * ramp(vlen(across) / tg->radius, c->fast_from, c->fast_to)) *
               (held ? c->keep_scale : 1.0f);
-    const float r = tg->radius, up = c->inner_offset * r;
+    const float r = tg->radius * c->area_scale, up = c->inner_offset * r;
     const float near_miss = fminf(miss(dir, s.p), fminf(miss(dir, (vec){s.p.x, s.p.y, s.p.z + up}), miss(dir, (vec){s.p.x, s.p.y, s.p.z - up})));
     if (near_miss <= c->inner_scale * r) s.region = ASST_INNER;
     else if (miss(dir, s.p) <= s.outer) s.region = ASST_OUTER;
     else if (tg->chest_radius > 0.0f && finite3(tg->chest)) {
         float in_scale, out_scale;
         pull_scales(c, in->pull_class, &in_scale, &out_scale);
-        if (miss(dir, point_of(axis, in, tg->chest, s.v, t)) <= tg->chest_radius * out_scale * c->keep_scale) s.region = ASST_PULL_ONLY;
+        if (miss(dir, point_of(axis, in, tg->chest, s.v, t)) <= tg->chest_radius * out_scale * c->area_scale * c->keep_scale) s.region = ASST_PULL_ONLY;
     }
     return s;
 }
@@ -173,7 +230,7 @@ static void pull(const asst_cfg *c, asst_state *st, const asst_input *in, const 
     const vec dir = dir_of(yaw, pitch), chest = point_of(axis, in, s->t->chest, s->v, t);
     const float d = vlen(chest), inner = s->t->chest_radius * in_scale, off = angle_between(dir, chest);
     if (first) {
-        st->pull_radius = fminf(s->t->chest_radius * out_scale, d * tanf(c->pull_limit_deg * DEG));
+        st->pull_radius = fminf(s->t->chest_radius * out_scale * c->area_scale, d * tanf(c->pull_limit_deg * DEG));
         st->pull_idle = off <= atan2f(inner, d) / DEG || inner >= st->pull_radius;
         if (s->t->head_radius > 0.0f && finite3(s->t->head)) {
             const vec head = point_of(axis, in, s->t->head, s->v, t);
@@ -186,7 +243,7 @@ static void pull(const asst_cfg *c, asst_state *st, const asst_input *in, const 
     }
     st->pull_id = s->t->id;
     if (st->pull_idle) return;
-    const float keep = powf(pull_radius(in, st->pull_radius, inner, z1) / pull_radius(in, st->pull_radius, inner, z0), c->strength);
+    const float keep = fminf(1.0f, powf(pull_radius(in, st->pull_radius, inner, z1) / pull_radius(in, st->pull_radius, inner, z0), c->strength * c->pull_strength));
     turn[0] = wrap(yaw_of(chest) - yaw) * (1.0f - keep);
     turn[1] = (pitch_of(chest) - pitch) * (1.0f - keep);
 }
@@ -201,6 +258,9 @@ int asst_step(const asst_cfg *cfg, asst_state *st, const asst_input *input, cons
     const float dt = fminf(in.dt_sec, ASST_MAX_DT);
     asst_cfg c = *cfg;
     c.strength = isfinite(c.strength) ? clampf(c.strength, 0.0f, 1.0f) : 0.0f;
+    float *const own[3] = {&c.slow_strength, &c.follow_strength, &c.pull_strength};
+    for (int i = 0; i < 3; ++i) *own[i] = isfinite(*own[i]) ? clampf(*own[i], 0.0f, 2.0f) : 1.0f;
+    c.area_scale = isfinite(c.area_scale) ? clampf(c.area_scale, 0.1f, 4.0f) : 1.0f;
     in.zoom = clampf(finite0(in.zoom), 0.0f, 1.0f);
     in.view_pitch_deg = finite0(in.view_pitch_deg);
     in.fovy_deg = isfinite(in.fovy_deg) ? clampf(in.fovy_deg, 1.0f, 170.0f) : 60.0f;
@@ -246,7 +306,7 @@ int asst_step(const asst_cfg *cfg, asst_state *st, const asst_input *input, cons
         st->since_inner_sec = s.region == ASST_INNER ? 0.0f : st->since_inner_sec + h;
         float slow = c.slow_factor + (1.0f - c.slow_factor) * ramp(st->since_inner_sec, c.slow_hold_sec, c.slow_end_sec);
         if (s.t) slow += (1.0f - slow) * tracking(&c, &in, &s, yaw, pitch);
-        slow = usable ? 1.0f - (1.0f - slow) * c.strength : 1.0f;
+        slow = usable ? fmaxf(0.1f, 1.0f - (1.0f - slow) * c.strength * c.slow_strength) : 1.0f; /* never stuck */
 
         /* Pull, then follow */
         float pulled[2] = {0.0f, 0.0f}, follow[2] = {0.0f, 0.0f};
@@ -254,7 +314,7 @@ int asst_step(const asst_cfg *cfg, asst_state *st, const asst_input *input, cons
         first = 0;
         if (s.region >= ASST_OUTER && (in.look > c.min_look || in.move > c.min_move || in.airborne || in.wallrunning)) {
             const vec next = vadd(s.p, s.v, h);
-            const float share = c.follow_share * c.strength * fade, speed = vlen(s.v);
+            const float share = fminf(1.0f, c.follow_share * c.strength * c.follow_strength) * fade, speed = vlen(s.v);
             follow[0] = share * wrap(yaw_of(next) - yaw_of(s.p));
             if (speed > 0.0f && fabsf(vdot(s.v, dir_of(yaw, pitch))) <= 0.95f * speed) follow[1] = share * (pitch_of(next) - pitch_of(s.p));
         }

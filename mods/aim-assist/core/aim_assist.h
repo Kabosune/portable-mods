@@ -32,6 +32,8 @@ typedef enum asst_pull_class { ASST_PULL_NONE = 0, ASST_PULL_PRECISE, ASST_PULL_
 typedef struct asst_cfg {
     float strength;             /* 0 = off .. 1 = as in the game */
     float unit;                 /* one inch in the host's length unit: 0.0254 for meters */
+    float slow_strength, follow_strength, pull_strength; /* each part on its own, times strength. 1 = as in the game, 0..2 */
+    float area_scale;           /* size of all regions around a target, the pull's reach included. 1 = as in the game */
 
     /* Regions, as shares of the target's radius */
     float inner_scale;          /* slowdown: within this of the center, or of a point above or below it */
@@ -119,6 +121,22 @@ typedef struct asst_output {
     asst_region region;         /* where the aim is on that target */
     float outer_radius;         /* size of the follow region now */
 } asst_output;
+
+/* The values a player may change, for a settings page. Lengths are shown in meters (cfg.unit converts). Changing them
+ * at any time is safe. cfg.strength is not in the list: it is the switch and overall slider. */
+typedef enum asst_setting_id {
+    ASSTS_SLOW = 0, ASSTS_FOLLOW, ASSTS_PULL, ASSTS_HIP_RANGE, ASSTS_AREA, ASSTS_SLOW_HOLD, ASSTS_SLOW_END,
+    ASSTS_PRECISE_INNER, ASSTS_PRECISE_OUTER, ASSTS_BROAD_INNER, ASSTS_BROAD_OUTER, ASSTS_PULL_LIMIT, ASSTS_PULL_AGAIN,
+    ASSTS_POINTER_OFF, ASSTS_COUNT
+} asst_setting_id;
+typedef struct asst_setting {
+    const char *key, *label, *format, *help; /* format: printf with the unit, one double */
+    float lo, hi;
+    int   advanced;
+} asst_setting;
+const asst_setting *asst_info(int id); /* NULL for a bad id */
+float asst_get(const asst_cfg *cfg, int id);
+int   asst_set(asst_cfg *cfg, int id, float value); /* clamps; 0 and no change for a bad id or not a number */
 
 void asst_defaults(asst_cfg *cfg, float unit); /* the game's values */
 void asst_reset(asst_state *st);

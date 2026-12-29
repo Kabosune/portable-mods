@@ -13,16 +13,18 @@ It does not bend bullets, and it never moves the view for a player who stands st
 
 **Only the look stick gets it.** A clear mouse movement switches it off for 2 s and until the stick is used again. Mouse, trackpad, touch, gyro and Flick Stick turns go around the module and stay exactly as they are.
 
-Strength 1 is the game, 0 is off. In between every part gets weaker together.
+Strength 1 is the game, 0 is off. In between every part gets weaker together. Slowdown, follow and pull also have a strength of their own, and range, area size and timing can be changed ([PORTING.md](PORTING.md#7-player-settings)).
 
 ## Files
 
 - `core/aim_assist.h`, `core/aim_assist.c`: the module
-- `core/test_aim_assist.c`: its tests
+- `core/look_stick.h`, `core/look_stick.c`: the game's stick turn speeds, optional and usable alone
+- `core/test_aim_assist.c`, `core/test_look_stick.c`: the tests
 - [PORTING.md](PORTING.md): how to connect it, every value with its source, and what is still open
 
 ```sh
 gcc -std=c11 -O2 -Wall -Wextra -Werror mods/aim-assist/core/aim_assist.c mods/aim-assist/core/test_aim_assist.c -lm -o test_aim_assist && ./test_aim_assist
+gcc -std=c11 -O2 -Wall -Wextra -Werror mods/aim-assist/core/look_stick.c mods/aim-assist/core/test_look_stick.c -lm -o test_look_stick && ./test_look_stick
 ```
 
 ## Credits

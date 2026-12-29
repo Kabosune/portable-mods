@@ -8,6 +8,7 @@
 #include "gear_setup.h"
 #include "rope_swing.h"
 #include "touch_input_adapter.h"
+#include "tuning.h"
 #include "trackpad_aim.h"
 #include "weapons.h"
 #include "weighty_aim.h"
@@ -41,6 +42,9 @@ struct SandboxSettings {
     bool  aim_assist            = true;  // controller look stick only (mods/aim-assist)
     float aim_assist_strength   = 1.0f;  // 0 .. 1 = as in Titanfall 2
     bool  aim_assist_overlay    = false; // draws the assist area and the current target
+    bool  game_stick_speeds     = false; // look stick at Titanfall 2's turn speeds
+    int   game_stick_level      = LS_DEFAULT_LEVEL; // 0 .. LS_LEVELS - 1
+    Tuning tuning;                       // changed numbers of guns, locks, assist, movement, grapple and mantle (tune_ keys)
     bool  weapon_recoil_enabled = true;  // ON by default: suppresses firing recoil kickback for all guns when OFF
     float gun_audio_volume     = 0.70f;
     bool  gun_audio_muted      = false;
@@ -267,6 +271,8 @@ struct SandboxSettings {
     float apex_mantle_jump_horiz     = 11.5f;
     float apex_mantle_jump_up        = 9.2f;
     bool  apex_auto_mantle           = true;
+    bool  apex_game_climb            = true;
+    float qm_speed_scale             = 1.0f;
     bool  apex_original_values       = false; // first port's estimated values instead of game data
     bool  apex_easy_bounce           = false; // wall bounce without a climb first
 
@@ -286,6 +292,8 @@ struct SandboxSettings {
     float grapple_steer_accel        = 20.0f;
     float grapple_break_angle_deg    = 90.0f;
     float grapple_jump_assist_ms     = 0.0f;
+    float grapple_pull_delay         = -1.0f; // below 0: the grapple preset's own
+    float grapple_swing_pull         = -1.0f;
 
     float apex_course_best_sec       = 0.0f;
 

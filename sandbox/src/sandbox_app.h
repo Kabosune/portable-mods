@@ -77,7 +77,12 @@ struct SandboxApp {
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        active_ui_tab            = 0;     // Currently selected Tuning Panel tab
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Maneuver Gear
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Maneuver Gear, 20=Titanfall 2
+    int        linked_ui_tab            = -1; // tab a button in the menu asked for; opens on the next frame
+    int        titanfall_page           = 0;  // page of the Titanfall 2 tab (TitanfallPage), the gun it shows, and its switches. Not saved
+    int        titanfall_gun            = PG_R201;
+    bool       titanfall_only_changed   = false;
+    bool       titanfall_ask_reset      = false;
     bool       touch_ui_active() const { return mobile_ui_mode || touch_controls_enabled || imgui_touch_detected; }
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
@@ -118,6 +123,7 @@ struct SandboxApp {
     PilotGunRig          pilot;                      // live state of the mods/pilot-guns weapons
     AimAssistRig         assist;                     // controller aim assist: settings and live state
     SmartLockRig         smart;                      // the Smart Pistol's locks
+    Tuning               tuning;                     // every number the player changed; use set_tune, not this, to change one
     WeaponId             current_weapon     = WeaponId::AutoRifle;
     bool                 hip_fire_spread    = false; // OFF by default: single-shot weapons fire dead-center from hip
     float                pilot_gun_roll        = 0.5f; // share of the mods/pilot-guns recoil roll shown on the view: 1 = as in the game, 0 = level
@@ -158,7 +164,7 @@ struct SandboxApp {
     qm_stick_press_t move_stick_press{};
     bool           slide_boost_classic = false; // Each game's own cooldown; off = every fresh slide boosts
     qm_state_t     qm_state{};
-    float          qm_speed_scale = 1.0f;
+    float          qm_speed_scale = 1.0f; // saved
 
     // 1b. Grapple, Apex Traversal & Apex Course state
     bool                grapple_enabled = true;                     // the player's Grapple switch; see grapple_active()
@@ -169,6 +175,7 @@ struct SandboxApp {
     gr_state_t          gr_state{};
     bool                apex_original_values = false; // Apex option: first port's estimated values instead of game data
     bool                apex_easy_bounce     = false; // Apex option: wall bounce off any wall in reach, without a climb first
+    bool                apex_game_climb = true;       // Apex option: the game's climb, mantle and superglide rules
     ApexTraversalConfig apex_traversal_cfg{};
     ApexTraversal       apex_traversal{};
     ApexTraversalConfig pilot_mantle_cfg = pilot_mantle_defaults(); // used instead of apex_traversal_cfg by the Titanfall 2 preset
@@ -391,6 +398,14 @@ struct SandboxApp {
     void set_fpv_launch_pad(int pad_index);
     void set_drone_spawn_at_player();
     void set_qm_preset(qm_preset_id_t preset);
+    // The player's numbers (tuning.h). Safe at any moment; a movement value only reaches the player while its preset is in use
+    void set_tune(TunePage page, int id, float v);
+    void reset_tune(TunePage page, int id);
+    void reset_tune(TunePage page);
+    void apply_tuning(); // all of them except movement, which set_qm_preset applies
+    int  titanfall_changes() const; // how many values of the Titanfall 2 tab differ from their defaults
+    void set_pilot_original_values(bool original);
+    void reset_titanfall(); // everything on the Titanfall 2 tab
     void set_gr_preset(gr_preset_id_t preset);
     void enter_apex_playground(bool start_course = false);
     bool is_in_apex_context() const;

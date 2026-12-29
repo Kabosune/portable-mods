@@ -21,6 +21,54 @@ void sl_cfg_smart_pistol(sl_cfg *cfg, float unit) {
     };
 }
 
+static const sl_setting kSettings[SLS_COUNT] = {
+    [SLS_RANGE]    = {"range", "Lock Range", "%.1f m", "How far away a target can be locked.", 5, 100, 0, 0},
+    [SLS_ANGLE]    = {"angle", "Search Angle", "%.0f deg", "How wide the gun looks for targets around the crosshair. About the full width.", 10, 60, 0, 0},
+    [SLS_NEAR_SEC] = {"lock_near", "Lock Time Up Close", "%.2f s", "For one lock on a target right in front of you.", 0.02f, 3, 0, 0},
+    [SLS_FAR_SEC]  = {"lock_far", "Lock Time Far Away", "%.2f s", "For one lock at full range.", 0.02f, 3, 0, 0},
+    [SLS_LOCKS]    = {"locks", "Locks Per Target", "%.0f", "0 = as many as it takes to kill, as in the game.", 0, SL_MAX_BURST, 1, 0},
+    [SLS_TARGETS]  = {"targets", "Targets at Once", "%.0f", "How many targets can gather locks at the same time.", 1, SL_MAX_TRACKED, 1, 0},
+    [SLS_BURST]    = {"burst", "Most Shots Per Pull", "%.0f", "One pull never fires more locked shots than this.", 1, SL_MAX_BURST, 1, 1},
+    [SLS_HOLD_SEC] = {"hold", "Keep Locks Out of Sight", "%.2f s", "Locks start to fade this long after the target is lost.", 0, 3, 0, 1},
+    [SLS_NEXT_SEC] = {"next", "Pause Between Targets", "%.2f s", "At least this long before the next target starts to lock.", 0, 1, 0, 1},
+};
+
+const sl_setting *sl_info(int id) { return id < 0 || id >= SLS_COUNT ? NULL : &kSettings[id]; }
+
+float sl_get(const sl_cfg *cfg, int id, float unit) {
+    switch (id) {
+    case SLS_RANGE:    return cfg->range / unit * 0.0254f;
+    case SLS_ANGLE:    return cfg->angle_deg;
+    case SLS_NEAR_SEC: return cfg->near_sec;
+    case SLS_FAR_SEC:  return cfg->far_sec;
+    case SLS_LOCKS:    return (float)cfg->fixed_locks;
+    case SLS_TARGETS:  return (float)cfg->max_charging;
+    case SLS_BURST:    return (float)cfg->max_burst;
+    case SLS_HOLD_SEC: return cfg->hold_sec;
+    case SLS_NEXT_SEC: return cfg->new_target_sec;
+    default:           return 0.0f;
+    }
+}
+
+int sl_set(sl_cfg *cfg, int id, float value, float unit) {
+    const sl_setting *s = sl_info(id);
+    if (!s || !isfinite(value)) return 0;
+    value = clampf(value, s->lo, s->hi);
+    if (s->whole) value = floorf(value + 0.5f);
+    switch (id) {
+    case SLS_RANGE:    cfg->range = value / 0.0254f * unit; break;
+    case SLS_ANGLE:    cfg->angle_deg = value; break;
+    case SLS_NEAR_SEC: cfg->near_sec = value; break;
+    case SLS_FAR_SEC:  cfg->far_sec = value; break;
+    case SLS_LOCKS:    cfg->fixed_locks = (int)value; break;
+    case SLS_TARGETS:  cfg->max_charging = (int)value; break;
+    case SLS_BURST:    cfg->max_burst = (int)value; break;
+    case SLS_HOLD_SEC: cfg->hold_sec = value; break;
+    default:           cfg->new_target_sec = value; break;
+    }
+    return 1;
+}
+
 float sl_keep_angle_deg(const sl_cfg *cfg) {
     return cfg->angle_deg * tanf(0.5f * cfg->angle_deg * DEG) / tanf(cfg->angle_deg * DEG);
 }
@@ -28,6 +76,7 @@ float sl_keep_angle_deg(const sl_cfg *cfg) {
 float sl_start_angle_deg(const sl_cfg *cfg) { return cfg->start_share * sl_keep_angle_deg(cfg); }
 
 int sl_locks_needed(const sl_cfg *cfg, float max_health, int weak) {
+    if (cfg->fixed_locks > 0) return cfg->fixed_locks < SL_MAX_BURST ? cfg->fixed_locks : SL_MAX_BURST;
     const float hit = cfg->damage * (weak ? cfg->weak_damage_scale : 1.0f);
     if (!(hit > 0.0f) || !isfinite(max_health)) return 1;
     return (int)clampf(ceilf(max_health / hit - 1e-4f), 1.0f, (float)SL_MAX_BURST);
@@ -121,6 +170,7 @@ int sl_step(const sl_cfg *cfg, sl_state *st, const sl_input *in, const sl_target
         float point_deg, edge_dist;
         if (!look_at(&in->view, t, &l.angle_deg, &point_deg, &edge_dist, &l.distance)) continue; /* behind: gone at once */
         l.need = sl_locks_needed(cfg, t->max_health, t->weak);
+        l.progress = fminf(l.progress, (float)l.need); /* the host may ask for fewer locks at any time */
         const int held = had && had->seen;
         l.seen = t->visible && point_deg <= cfg->angle_deg && l.angle_deg <= (had ? keep : start) &&
                  edge_dist <= cfg->range + (held ? cfg->keep_range : 0.0f);

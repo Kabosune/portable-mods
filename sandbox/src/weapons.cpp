@@ -53,18 +53,24 @@ WeaponId next_pilot_weapon(WeaponId current, int gun_class) {
     return current;
 }
 
-// What the rest of the sandbox needs to know about a mods/pilot-guns weapon. The look and sound are placeholders.
-static WeaponStats pilot_gun_stats(int gun) {
-    const pg_gun* g = pg_gun_get(gun);
-    WeaponStats w{};
-    w.gun            = gun;
+void refresh_pilot_weapon(WeaponStats& w) {
+    if (w.gun < 0) return;
+    const pg_gun* g  = weapon_gun(w);
     w.damage         = g->damage_near;
-    w.auto_fire      = g->fire_mode == PG_FIRE_AUTO;
     w.rpm            = 60.0f * g->fire_rate_per_sec;
     w.ads_zoom       = pg_zoom_magnification(g);
     w.ads_time       = g->zoom_in_sec;
     w.hip_spread_deg = g->spread_stand_deg;
     w.ads_spread_deg = g->spread_ads_deg;
+}
+
+// What the rest of the sandbox needs to know about a mods/pilot-guns weapon. The look and sound are placeholders.
+static WeaponStats pilot_gun_stats(int gun) {
+    const pg_gun* g = pg_gun_get(gun);
+    WeaponStats w{};
+    w.gun            = gun;
+    refresh_pilot_weapon(w);
+    w.auto_fire      = g->fire_mode == PG_FIRE_AUTO;
     w.viewmodel_kick = std::clamp(0.25f + 0.012f * g->damage_near, 0.4f, 0.8f);
     // Harder hits sound lower and longer
     w.audio_pitch    = std::clamp(1.42f - 0.014f * g->damage_near, 0.7f, 1.3f);

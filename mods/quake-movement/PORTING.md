@@ -131,7 +131,96 @@ Lessons from multi-engine ports (including `rac1-mods` / `rac-rs`):
 
 ---
 
-## 8. Existing Reference Ports
+## 8. Player Settings (`qm_tune`)
+
+`qm_tune.h` / `qm_tune.c` are optional: a list of the values a player may change, with key, label, unit, help and range. The presets in `qm_physics.c` are never changed.
+
+```c
+qm_params_t p;  qmt_base(QM_PRESET_TITANFALL2, 0, &p);   /* exactly the preset */
+qmt_set(&p, QMT_WALL_TIME, 3.0f);                        /* clamps; ignores NaN */
+```
+
+- Show a setting only if `qmt_used(&preset_values, id)` says so: some presets have another rule in its place.
+- `qmt_base(preset, 1, &p)` gives a preset without wall runs Titanfall 2's wall values, switched off.
+- Parameters may change at any time, also during a slide or wall run. Save per preset, only what differs, under `key`.
+- The ranges below are tested at both ends for every preset at 30 and 240 fps. Other fields of `qm_params_t` are rules of a preset, not settings.
+
+| Key | Setting | Field | Range |
+| :--- | :--- | :--- | :--- |
+| `run_speed` | Run Speed | `max_speed` | 1 to 20 m/s |
+| `sprint_speed` | Sprint Speed | `sprint_speed` | 0 to 20 m/s |
+| `crouch_speed` | Crouch Speed | `crouch_speed` | 0 to 10 m/s |
+| `ground_accel` | Ground Acceleration | `ground_accel` | 1 to 30 |
+| `ground_accel_abs` | Ground Acceleration | `ground_accel_abs` | 2 to 150 m/s² |
+| `friction` | Friction | `friction` | 0 to 15 |
+| `stop_speed` | Full Braking Below | `stop_speed` | 0 to 10 m/s |
+| `ground_decel` | Ground Braking | `ground_decel` | 1 to 150 m/s² |
+| `ground_free_decel` | Ground Braking | `ground_free_decel` | 1 to 150 m/s² |
+| `gravity` | Gravity | `gravity` | 2 to 40 m/s² |
+| `jump_speed` | Jump Speed | `jump_speed` | 1 to 20 m/s |
+| `air_jumps` | Air Jumps | `air_jump_count` | 0 to 5 |
+| `air_jump_speed` | Air Jump Speed | `air_jump_speed` | 0 to 20 m/s |
+| `air_jump_redirect` | Air Jump Push | `air_jump_redirect` | 0 to 12 m/s |
+| `auto_bhop` | Auto-Bhop | `auto_bhop` | on / off |
+| `coyote` | Late Jump | `coyote_time_sec` | 0 to 0.5 s |
+| `jump_buffer` | Early Jump | `jump_buffer_sec` | 0 to 0.5 s |
+| `crouch_jump` | Crouch Jump Bonus | `crouch_jump_boost` | 0 to 5 m/s |
+| `land_jump_height` | Jump Height After Landing | `land_jump_height_frac` | 0.1 to 1 x |
+| `hop_loss` | Hop Speed Loss | `hop_speed_loss` | 0 to 6 m/s |
+| `land_hop_height` | Quick Hop Height | `land_hop_height_frac` | 0.1 to 1 x |
+| `land_hop_loss` | Quick Hop Speed Loss | `land_hop_speed_loss` | 0 to 6 m/s |
+| `air_accel` | Air Acceleration | `air_accel` | 0 to 150 |
+| `air_accel_abs` | Air Acceleration | `air_accel_abs` | 0.5 to 60 m/s² |
+| `air_cap` | Air Steering Speed | `air_wish_cap` | 0 to 15 m/s |
+| `air_control` | Air Control | `air_control` | 0 to 15 |
+| `air_turn` | Air Turn Push | `air_turn_accel` | 0 to 5 m/s² |
+| `lurch` | Tap-Strafe (Lurch) | `tap_strafe_enabled` | on / off |
+| `lurch_strength` | Lurch Strength | `tap_strafe_strength` | 0 to 1.5 |
+| `lurch_window` | Lurch Window | `tap_strafe_window_sec` | 0.05 to 1 s |
+| `lurch_full` | Full Strength For | `tap_strafe_full_sec` | 0 to 0.6 s |
+| `lurch_keep` | Speed Kept at 90 deg | `tap_strafe_retention` | 0.5 to 1 x |
+| `lurch_limit` | Most Speed Turned | `tap_strafe_max_delta` | 0.1 to 20 m/s |
+| `slide` | Slide | `slide_enabled` | on / off |
+| `slide_boost` | Slide Boost | `slide_boost` | 0 to 12 m/s |
+| `slide_boost_cap` | Boost Up To | `slide_boost_cap` | 0.5 to 30 m/s |
+| `slide_friction` | Slide Friction | `slide_friction` | 0 to 5 |
+| `slide_decel` | Slide Slowdown | `slide_decel` | 0.05 to 15 m/s² |
+| `slide_keep` | Slide Speed Kept | `slide_keep_per_sec` | 0.1 to 1 x per s |
+| `slide_slope` | Downhill Pull | `slide_slope_accel` | 0 to 40 m/s² |
+| `slide_jump_boost` | Slide Jump Boost | `slide_jump_boost` | 0 to 6 m/s |
+| `slide_jump_speed` | Slide Jump Speed | `slide_jump_speed` | 1 to 20 m/s |
+| `slide_min` | Slide From | `slide_min_speed` | 0 to 15 m/s |
+| `slide_exit` | Slide Ends Below | `slide_exit_speed` | 0 to 10 m/s |
+| `slide_cooldown` | Boost Cooldown | `slide_cooldown_sec` | 0 to 5 s |
+| `slide_max` | Slide Speed Limit | `slide_max_speed` | 0 to 60 m/s |
+| `slide_steer` | Slide Steering | `slide_steer_accel` | 0 to 5 |
+| `wall_run` | Wall Run | `wall_run_enabled` | on / off |
+| `wall_time` | Wall Run Time | `wall_run_time_limit` | 0.25 to 30 s |
+| `wall_speed` | Wall Run Speed | `wall_run_max_speed` | 2 to 30 m/s |
+| `wall_jump_out` | Wall Jump Away | `wall_jump_out` | 0 to 20 m/s |
+| `wall_jump_up` | Wall Jump Up | `wall_jump_up` | 0 to 20 m/s |
+| `wall_jump_gain` | Wall Jump Speed Gain | `wall_jump_input` | 0 to 10 m/s |
+| `wall_accel` | Wall Acceleration | `wall_run_accel` | 2 to 100 m/s² |
+| `wall_friction` | Wall Friction | `wall_run_friction` | 0 to 10 |
+| `wall_lift` | Lift on Contact | `wall_run_up_boost` | 0 to 15 m/s |
+| `wall_gravity` | Gravity Returns Over | `wall_run_gravity_ramp` | 0 to 5 s |
+| `wall_climb` | Wall Climb Speed | `wall_run_max_climb` | 0 to 20 m/s |
+| `wall_reach` | Attach Distance | `wall_run_probe_dist` | 0.1 to 1.5 m |
+| `wall_min_speed` | Attach From | `wall_run_min_speed` | 0 to 8 m/s |
+| `wall_grace` | Late Wall Jump | `wall_coyote_sec` | 0 to 0.5 s |
+| `wall_tilt` | Wall Lean | `wall_run_tilt_deg` | 0 to 45 deg |
+| `dash` | Dash | `dash_enabled` | on / off |
+| `dash_speed` | Dash Speed | `dash_impulse` | 3 to 40 m/s |
+| `dash_jump` | Dash Jump Boost | `dash_jump_boost` | 0 to 12 m/s |
+| `dash_count` | Dashes in a Row | `dash_max_stamina` | 1 to 6 |
+| `dash_recharge` | Dash Recharge | `dash_recharge_sec` | 0.2 to 20 s |
+| `bounce` | Wall Bounce | `wall_bounce_enabled` | on / off |
+| `bounce_push` | Bounce Away | `wall_bounce_push` | 0 to 20 m/s |
+| `bounce_up` | Bounce Up | `wall_bounce_up` | 0 to 20 m/s |
+
+---
+
+## 9. Existing Reference Ports
 
 - **`fireball-mods` (`mods/quake_movement/native/`):** Original C11 implementation in a right-handed Z-up meters engine with native HUD overlay, config persistence, and wall-bounce support.
 - **`rac1-mods` (`mods/quake-movement/`):** Second-engine port demonstrating coordinate/unit adaptation, controller analog stick wishdir feeding, and platformer-specific safety guards (grind rails, swingshots, hoverboots, swimming, wrench attacks).
