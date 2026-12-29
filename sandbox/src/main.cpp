@@ -1631,6 +1631,8 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
     const std::string& place = g_web_state->cli.teleport;
     if (place.rfind("pilot", 0) == 0) g_web_state->app.set_qm_preset(g_web_state->app.pilot_preset());
     if (place.rfind("apex", 0) == 0)  g_web_state->app.set_qm_preset(g_web_state->app.apex_preset());
+    // and a link to a weapon (?weapon=kraber) keeps that weapon
+    if (sb::WeaponId picked{}; sb::weapon_from_key(g_web_state->cli.weapon.c_str(), picked)) g_web_state->app.select_weapon(picked);
     g_web_state->app.fullscreen = g_web_state->applied_fullscreen;
     // Values as loaded (or defaults on a fresh install) count as saved; changes from here on auto-save.
     g_web_state->app.reset_settings_autosave();
