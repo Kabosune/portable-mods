@@ -1535,6 +1535,11 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 216: return st.app.pilot_state().swap_sec;
     case 218: { const sb::CameraBasis b = st.app.view_basis(); return std::atan2(b.right.z, b.up.z) * sb::kRadToDeg; } // the whole view's roll
     case 217: return st.app.dummies.aggregate_stats().damage;
+    case 219: return static_cast<float>(st.app.titanfall_changes());
+    case 220: return static_cast<float>(st.app.pilot.data[PG_R201].clip_size);
+    case 221: return static_cast<float>(sl_shots(&st.app.smart.cfg, &st.app.smart.st));
+    case 222: return st.app.qm_state.wall_running ? 1.0f : 0.0f;
+    case 223: return st.app.qm_params.wall_run_time_limit;
     default: return 0.0f;
     }
 }
@@ -1595,6 +1600,10 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
         g_web_state->app.phone_gyro_enabled = true;
         g_web_state->app.mark_player_prefs_persisted();
     }
+    // A link to a place (?place=pilot, apex, ...) keeps the movement that belongs there, whatever was saved
+    const std::string& place = g_web_state->cli.teleport;
+    if (place.rfind("pilot", 0) == 0) g_web_state->app.set_qm_preset(g_web_state->app.pilot_preset());
+    if (place.rfind("apex", 0) == 0)  g_web_state->app.set_qm_preset(g_web_state->app.apex_preset());
     g_web_state->app.fullscreen = g_web_state->applied_fullscreen;
     // Values as loaded (or defaults on a fresh install) count as saved; changes from here on auto-save.
     g_web_state->app.reset_settings_autosave();
