@@ -1171,6 +1171,7 @@ SandboxSettings SandboxApp::capture_settings() const {
 
     s.qm_preset       = static_cast<int>(qm_preset);
     s.apex_original_values = apex_original_values;
+    s.apex_easy_bounce     = apex_easy_bounce;
     s.tower_best = pogo.tower.best;
     s.pogo_preset     = static_cast<int>(pogo.preset);
     s.pogo_quirks     = pogo.quirk_mask();
@@ -1444,6 +1445,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_flick_state_init(&wa_player.flick_state);
 
     apex_original_values = s.apex_original_values;
+    apex_easy_bounce     = s.apex_easy_bounce;
     if (pilot_original_values != s.pilot_original_values) {
         pilot_original_values = s.pilot_original_values;
         pilot_mantle_cfg      = pilot_mantle_defaults(pilot_original_values);
@@ -2019,12 +2021,20 @@ void SandboxApp::step_movement_sounds(float dt_sec, bool audible) {
 void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec) {
     qm_stepped_ = false;
     qm_params.slide_no_cooldown = slide_boost_classic ? 0 : 1; // The player's choice, whatever preset is loaded
+    if (qm_preset == QM_PRESET_APEX_LEGENDS) {
+        // Easy: the original port's reach and wait, from any wall contact instead of out of a climb
+        qm_params.wall_bounce_facing_loss = apex_easy_bounce ? 0.0f : 0.80f;
+        qm_params.wall_bounce_probe_dist  = apex_easy_bounce ? 0.90f : 0.4318f; // 17 u
+        qm_params.wall_bounce_cooldown    = apex_easy_bounce ? 0.35f : 0.0f;
+    }
     qm_params.wall_run_free_look = wall_run_free_look ? 1 : 0;
     pilot_mantle_cfg.wall_run_first = pilot_mantle_cfg.pilot_rules && !pilot_mantle_exact;
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     bool sprint_held = in.sprint_held ||
         (input.bindings.auto_sprint_apex && (apex_preset_active() || pilot_preset_active()) &&
          in.move_forward > 0.1f && !in.crouch_held);
+    const bool apex_rules = qm_preset == QM_PRESET_APEX_LEGENDS;
+    if (apex_rules && std::hypot(in.move_forward, in.move_right) < 0.8f) sprint_held = false; // needs a nearly full stick
     // Firing or aiming a mods/pilot-guns weapon ends the sprint
     const bool gun_out = pilot_gun_out();
     pilot.sprint_asked = gun_out && sprint_held && player_char.on_ground && in.move_forward > 0.1f &&
@@ -2213,6 +2223,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             qm_state.vel[0] = gr_state.vel[0];
             qm_state.vel[1] = gr_state.vel[1];
             qm_state.vel[2] = gr_state.vel[2];
+            qm_state.gravity_owed      = 0.0f; // the rope has its own gravity
             qm_state.sliding           = 0;
             qm_state.coyote_timer      = 0.0f;
             qm_state.jump_buffer_timer = 0.0f;
@@ -2380,9 +2391,13 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         move_press = 0;
     }
 
-    if (qm_params.ground_free_decel > 0.0f && player_char.on_ground) {
-        // Titanfall 2 walks faster on a half pushed stick than its share: length L counts as L * (2 - L)
-        const float curve = 2.0f - std::min(std::hypot(wish_fwd, wish_rgt), 1.0f);
+    if ((qm_params.ground_free_decel > 0.0f || apex_rules) && player_char.on_ground) {
+        // Titanfall 2 and Apex walk faster on a half pushed stick than its share: length L counts as L * (2 - L)
+        float curve = 2.0f - std::min(std::hypot(wish_fwd, wish_rgt), 1.0f);
+        if (apex_rules && sprint_held) { // Apex: a sprinting stick is full from 0.8 on
+            const float len = std::clamp(std::hypot(wish_fwd, wish_rgt), 1e-3f, 1.0f), full = std::min(1.0f, 1.25f * len);
+            curve = full * (2.0f - full) / len;
+        }
         wish_fwd *= curve;
         wish_rgt *= curve;
     }

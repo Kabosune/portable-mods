@@ -35,6 +35,12 @@ constexpr float kClimbIdleGravity = 0.7f;           // inferred: share of gravit
 constexpr float kClimbMinLeft     = 20.0f * kUnit;  // tuned: skips a second climb that would end at once near the ground
 constexpr float kClimbCloseSpeed  = 2.5f;           // tuned: closes the last gap to the wall (m/s)
 constexpr float kApexMantleRise   = 80.0f * kUnit;  // game data
+constexpr float kApexMantleDepth  = 26.0f * kUnit;  // game formula; its exact length is likely, not certain
+constexpr float kApexForward      = 0.3f;           // game data: forward input that starts a mantle
+constexpr float kApexStartWait    = 0.25f;          // game data
+constexpr float kApexDropWait     = 0.50f;          // game data
+constexpr float kApexKickOut      = 188.0f * kUnit; // game data: jump off a mantle without pushing in
+constexpr float kApexKickUp       = 240.0f * kUnit; // game data
 
 // Titanfall 2 preset, wall run or mantle: where the player looks decides (all tuned)
 constexpr float kPilotSquareAngle = 20.0f;          // looking this squarely at the wall, any sideways speed may mantle
@@ -65,6 +71,7 @@ constexpr float kPilotTryHeights[5] = {80.0f * kUnit, 66.5f * kUnit, 34.5f * kUn
 constexpr float kPilotTicksPerSec   = 60.0f;           // inferred: one of those heights is tried every tick of the game
 constexpr float kPilotStartCooldown = 0.25f;
 constexpr float kPilotDropCooldown  = 0.50f;
+constexpr float kLateCrouchSec      = 0.15f;           // tuned: a crouch this soon after a mantle jump was meant as a superglide
 constexpr float kPilotInto          = 0.1f;            // input into the wall that keeps the mantle going
 constexpr float kPilotBack          = -0.5f;           // input away from it that gives it up
 constexpr float kPilotJumpOffSec    = 0.1f;
@@ -89,6 +96,11 @@ qt_params_t apex_game_climb(qt_params_t base) {
     q.mantle_sec[1]   = 0.60f;                   // game data
     q.mantle_sec[2]   = 0.50f;                   // game data
     q.mantle_sec[3]   = 0.35f;                   // game data
+    q.ledge_full_rise = kApexMantleRise;
+    q.ledge_depth     = kApexMantleDepth;
+    q.ledge_start[1]  = 0.125f;                  // game data
+    q.ledge_start[2]  = 0.375f;                  // game data
+    q.ledge_start[3]  = 0.625f;                  // game data
     return q;
 }
 
@@ -142,6 +154,9 @@ void ApexTraversal::reset() {
     mantle_clock_      = 0.0;
     start_cooldown_    = 0.0f;
     jump_off_queued_   = false;
+    glide_wait_sec_    = -1.0f;
+    hinted_            = false;
+    boost_queued_      = false;
 }
 
 // Titanfall 2: is there a ledge this tick, and does the player mean it?
@@ -224,6 +239,111 @@ bool ApexTraversal::step_pilot_input(float dt, const TraversalInput& in, const f
         qm_state.wall_weak = 0;
     }
     return true;
+}
+
+// Apex: jump and letting go during a climb or mantle. Returns true when it ended here.
+bool ApexTraversal::step_legend_input(float dt, const TraversalInput& in, const float wish[2], float wish_len,
+                                      qm_state_t& qm_state, const qm_params_t& qm_params, TraversalStepResult& res) {
+    const bool  climbing = qt_.elapsed + 1e-7 < qt_.climb_sec;
+    const bool  up_done  = qt_.elapsed + 1e-7 >= qt_.lift_sec;
+    const float into     = -(wish[0] * wall_normal_.x + wish[1] * wall_normal_.y);
+    auto stop = [&] {
+        qt_input_t cin{};
+        cin.dt     = dt;
+        cin.cancel = 1;
+        qt_step(&qt_, &active_params_, cin);
+        clear_climb_tracking();
+    };
+    if (climbing) {
+        if (!in.jump_pressed || !qm_params.wall_bounce_enabled) return false;
+        stop();
+        regrab_cooldown_ = kApexStartWait;
+        leave_climb_by_jump(qm_state, qm_params);
+        return true;
+    }
+    if (in.jump_pressed && up_done) {
+        // Mantle jump: a normal jump off the ledge at running speed. The next tick can make it a superglide.
+        const bool  sprint = in.sprint_held && in.wish_forward > 0.35f;
+        const float scale  = (sprint ? qm_params.sprint_speed : qm_params.max_speed) / std::max(wish_len, 1.0f);
+        stop();
+        qt_.vel[0] = wish[0] * scale;
+        qt_.vel[1] = wish[1] * scale;
+        qt_.vel[2] = qm_params.jump_speed;
+        regrab_cooldown_ = kApexStartWait;
+        apply_handoff_to_qm(dt, QT_IDLE, true, qm_state, qm_params, res);
+        qm_state.jumped       = 1;
+        qm_state.left_by_jump = 1;
+        qm_state.has_landed   = 0;
+        qm_state.air_sec      = 0.0f;
+        qm_state.fall_speed   = 0.0f;
+        res.technique         = TraversalTechnique::MantleJump;
+        if (in.crouch_pressed) {
+            res.sg_grade = SuperglideGrade::SameTick;
+        } else {
+            if (!sprint) res.sg_grade = SuperglideGrade::NoSprint;
+            glide_wait_sec_ = 0.0f;
+        }
+        return true;
+    }
+    if (in.jump_pressed && into <= kPilotInto) {
+        stop(); // kicks off the wall; no lurch
+        qt_.vel[0] = wall_normal_.x * kApexKickOut;
+        qt_.vel[1] = wall_normal_.y * kApexKickOut;
+        qt_.vel[2] = kApexKickUp;
+        regrab_cooldown_ = kApexDropWait;
+        apply_handoff_to_qm(dt, QT_CANCEL, false, qm_state, qm_params, res);
+        qm_state.jumped = 1;
+        return true;
+    }
+    const double early = qt_.lift_sec - qt_.elapsed;
+    if (in.jump_pressed && early <= kLateCrouchSec) {
+        res.sg_grade    = SuperglideGrade::MissedWindow;
+        res.sg_delta_ms = -static_cast<float>(early * 1000.0);
+    }
+    const bool lowest = active_params_.eye_height - (qt_.path.lip[2] - qt_.path.start[2] - qt_.climb_rise) < active_params_.mantle_eye[0];
+    if (into < kPilotBack || (into <= kPilotInto && !hinted_ && !up_done && qt_progress(&qt_) < (lowest ? 0.3f : 0.4f))) {
+        stop();
+        qt_.vel[0] = qt_.vel[1] = qt_.vel[2] = 0.0f;
+        regrab_cooldown_ = kApexDropWait;
+        apply_handoff_to_qm(dt, QT_CANCEL, false, qm_state, qm_params, res);
+        return true;
+    }
+    return false;
+}
+
+// Jump during a wall climb: the solver's wall bounce does the launch in the same tick
+void ApexTraversal::leave_climb_by_jump(qm_state_t& qm_state, const qm_params_t& qm_params) const {
+    qm_state.wall_climbing     = 1;
+    qm_state.wall_bounce_timer = 0.0f;
+    qm_state.gravity_owed      = 0.0f;
+    if (qm_params.wall_bounce_facing_loss <= 0.0f) { // our own bounce looks for the wall along the velocity or the input
+        qm_state.vel[0] = wall_normal_.x * -0.6f;
+        qm_state.vel[1] = wall_normal_.y * -0.6f;
+    }
+}
+
+// Apex superglide: crouch pressed one tick after a mantle jump starts a boosted slide in the air
+void ApexTraversal::step_glide_wait(float dt, const ApexTraversalConfig& cfg, const TraversalInput& in,
+                                    qm_state_t& qm_state, const qm_params_t& qm_params, TraversalStepResult& res) {
+    glide_wait_sec_ += dt;
+    if (in.crouch_pressed) {
+        const float ms     = glide_wait_sec_ * 1000.0f;
+        const bool  strict = glide_wait_sec_ <= 1.5f * dt;
+        res.sg_delta_ms    = ms;
+        if (!strict && ms > cfg.superglide_assist_ms + 1e-3f) {
+            res.sg_grade = SuperglideGrade::LateCrouch;
+        } else if (!qm_start_air_slide(&qm_params, &qm_state)) {
+            res.sg_grade = SuperglideGrade::NoSprint;
+        } else {
+            res.sg_grade         = strict ? SuperglideGrade::HitStrict : SuperglideGrade::HitAssisted;
+            res.technique        = TraversalTechnique::Superglide;
+            res.qt_event         = QT_SUPERGLIDE;
+            res.launch_speed_mps = qm_state.horiz_speed;
+        }
+        glide_wait_sec_ = -1.0f;
+    } else if (glide_wait_sec_ > kLateCrouchSec || in.on_ground) {
+        glide_wait_sec_ = -1.0f;
+    }
 }
 
 bool ApexTraversal::is_climbing() const {
@@ -311,6 +431,11 @@ TraversalStepResult ApexTraversal::step(
     }
     start_cooldown_ = std::max(0.0f, start_cooldown_ - dt);
 
+    if (glide_wait_sec_ >= 0.0f) {
+        step_glide_wait(dt, cfg, in, qm_state, qm_params, res);
+        if (res.technique == TraversalTechnique::Superglide) return res;
+    }
+
     // Compute world-space horizontal wish direction matching qm_physics.h yaw basis
     float fwd[2] = {0.0f, 1.0f};
     float rgt[2] = {1.0f, 0.0f};
@@ -348,12 +473,8 @@ TraversalStepResult ApexTraversal::step(
         const bool jump_now  = in.jump_pressed && qm_params.wall_bounce_enabled && qm_state.wall_bounce_timer <= dt;
         if (jump_now) {
             // The normal movement step does the wall bounce, with the same launch as anywhere else
-            wall_climb_                = false;
-            qm_state.wall_bounce_timer = 0.0f;
-            if (!pushing) { // the solver looks for the wall along the velocity or the input
-                qm_state.vel[0] = into_wall.x * 0.6f;
-                qm_state.vel[1] = into_wall.y * 0.6f;
-            }
+            wall_climb_ = false;
+            leave_climb_by_jump(qm_state, qm_params);
             return res;
         }
         if (!pushing || in.crouch_pressed || !world.probe_ledge(feet_pos, into_wall, kApexMantleRise, ledge)) {
@@ -422,7 +543,7 @@ TraversalStepResult ApexTraversal::step(
             }
         }
 
-        if (!want_probe) {
+        if (!want_probe || (cfg.game_climb && in.wish_forward < kApexForward && !in.auto_mantle_hint && !from_wall_climb)) {
             return res;
         }
 
@@ -471,6 +592,9 @@ TraversalStepResult ApexTraversal::step(
 
         active_params_     = qt;
         active_params_.pull_sec = qt_.pull_sec;
+        if (cfg.game_climb) active_params_.window_sec = qt_.pull_sec; // jump counts on the whole way forward
+        hinted_            = in.auto_mantle_hint;
+        boost_queued_      = false;
         wall_normal_       = probe.wall_normal;
         last_wall_normal_  = probe.wall_normal;
         mantle_jump_timer_ = 0.0f;
@@ -492,11 +616,21 @@ TraversalStepResult ApexTraversal::step(
     // On the initiation tick, ignore entry jump/crouch/boost edges so they don't pollute climb/superglide timing
     const bool tick_jump_pressed   = (just_started || !cfg.launches) ? false : in.jump_pressed;
     const bool tick_crouch_pressed = just_started ? false : in.crouch_pressed;
-    const bool tick_boost_pressed  = (just_started || !cfg.launches) ? false : in.boost_pressed;
+    bool       tick_boost_pressed  = (just_started || !cfg.launches) ? false : in.boost_pressed;
+    if (cfg.game_climb && active_params_.ledge_full_rise > 0.0f) {
+        // The game's way forward is short: hold the press until the second half, or the boost starts before the ledge
+        boost_queued_      = boost_queued_ || (in_pull && tick_boost_pressed);
+        tick_boost_pressed = boost_queued_ && left <= 0.5 * static_cast<double>(active_params_.pull_sec);
+    }
 
     if (cfg.pilot_rules && cfg.enabled && !in.cancel_pressed && !just_started && active_params_.ledge_full_rise > 0.0f) {
         const float wish_xy[2] = {wish_world_x, wish_world_y};
         if (step_pilot_input(dt, in, wish_xy, wish_len, qm_state, qm_params, res)) return res;
+    }
+
+    if (cfg.game_climb && cfg.enabled && !in.cancel_pressed && !just_started && active_params_.ledge_full_rise > 0.0f) {
+        const float wish_xy[2] = {wish_world_x, wish_world_y};
+        if (step_legend_input(dt, in, wish_xy, wish_len, qm_state, qm_params, res)) return res;
     }
 
     // Determine whether this tick cancels climb/mantle (explicit cancel, disabled, S back-off, or crouch cancel)
@@ -516,7 +650,7 @@ TraversalStepResult ApexTraversal::step(
         clear_climb_tracking();
         regrab_cooldown_ = 0.22f;
 
-        if (user_cancel && cfg.enabled && cfg.mantle_jump_window_sec > 0.0f) {
+        if (user_cancel && cfg.enabled && cfg.mantle_jump_window_sec > 0.0f && !cfg.game_climb) {
             mantle_jump_timer_ = cfg.mantle_jump_window_sec;
             last_cancel_lip_   = lip_pos;
             last_wall_normal_  = wall_normal_;
@@ -664,8 +798,8 @@ TraversalStepResult ApexTraversal::step(
             qm_state.air_sec      = 0.0f;
             qm_state.left_by_jump = 0;
         }
-        if (cfg.pilot_rules) {
-            // The game hands over at walking, sprinting or crouching speed, or standing still; the entry speed is gone
+        if (cfg.pilot_rules || cfg.game_climb) {
+            // Both games hand over at walking, sprinting or crouching speed, or standing still; the entry speed is gone
             const float into  = -(wish_world_x * wall_normal_.x + wish_world_y * wall_normal_.y);
             const float speed = in.crouch_held ? qm_params.crouch_speed
                 : in.sprint_held && in.wish_forward > 0.35f ? qm_params.sprint_speed : qm_params.max_speed;
@@ -695,6 +829,7 @@ void ApexTraversal::sync_ongoing(float dt, qm_state_t& qm_state) const {
     qm_state.vel[0] = qt_.vel[0];
     qm_state.vel[1] = qt_.vel[1];
     qm_state.vel[2] = qt_.vel[2];
+    qm_state.gravity_owed      = 0.0f;
     qm_state.sliding           = 0;
     qm_state.wall_running      = 0;
     qm_state.wall_coyote_timer = 0.0f;

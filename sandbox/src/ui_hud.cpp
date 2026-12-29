@@ -5100,7 +5100,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Checkbox("Auto-Mantle on Forward", &tc.auto_mantle_on_forward);
                 if (app.ui_scroll_to == "traversal") ImGui::SetScrollHereY(0.0f);
                 int values = app.apex_original_values ? 1 : 0;
-                if (ImGui::Combo("Movement Values", &values, "Game data (default)\0Original port (estimated)\0")) {
+                if (ImGui::Combo("Movement Values", &values, "Like the game (default)\0Original port (estimated)\0")) {
                     app.apex_original_values = (values == 1);
                     if (app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
                 }
@@ -5108,19 +5108,24 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     ImGui::SetTooltip("Original port: our first Apex numbers, estimated and tuned by feel. Not an older version of Apex.");
                 }
                 if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
-                    ImGui::Checkbox("Game Climb & Mantle Timing", &tc.game_climb);
+                    int bounce = app.apex_easy_bounce ? 1 : 0;
+                    if (ImGui::Combo("Wall Bounce", &bounce, "Like the game (default)\0Easy\0")) app.apex_easy_bounce = bounce == 1;
+                    ImGui::TextDisabled(app.apex_easy_bounce ? "Jump next to any wall. It always pushes you off fully."
+                                                             : "Jump while climbing a wall. Let go of forward for the full push.");
+                    ImGui::Checkbox("Game Climb, Mantle & Superglide", &tc.game_climb);
                 }
                 ImGui::BeginDisabled(tc.game_climb);
                 ImGui::SliderFloat("Max Rise (m)",            &tc.qt.max_rise, 0.5f, 6.0f, "%.2f m");
                 ImGui::SliderFloat("Climb Speed (m/s)",       &tc.qt.climb_speed, 1.0f, 12.0f, "%.1f m/s");
                 ImGui::SliderFloat("Mantle Pull (s)",         &tc.qt.pull_sec, 0.05f, 1.0f, "%.2f s");
-                ImGui::EndDisabled();
                 ImGui::SliderFloat("SG / Boost Window (s)",   &tc.qt.window_sec, 0.02f, 0.50f, "%.2f s");
-                ImGui::SliderFloat("Ledge Boost Speed (m/s)", &tc.qt.boost_speed, 4.0f, 25.0f, "%.1f m/s");
                 ImGui::SliderFloat("Superglide Speed (m/s)",  &tc.qt.glide_speed, 4.0f, 28.0f, "%.1f m/s");
-                ImGui::SliderFloat("Launch Z (m/s)",          &tc.qt.launch_z, 0.0f, 12.0f, "%.1f m/s");
                 ImGui::SliderFloat("Mantle Jump Horiz (m/s)", &tc.mantle_jump_horiz_speed, 4.0f, 25.0f, "%.1f m/s");
                 ImGui::SliderFloat("Mantle Jump Up (m/s)",    &tc.mantle_jump_up_speed, 2.0f, 18.0f, "%.1f m/s");
+                ImGui::EndDisabled();
+                ImGui::SliderFloat("Ledge Boost Speed (m/s)", &tc.qt.boost_speed, 4.0f, 25.0f, "%.1f m/s");
+                ImGui::SliderFloat(tc.game_climb ? "Ledge Boost Up (m/s)###launch_z" : "Launch Z (m/s)###launch_z",
+                                   &tc.qt.launch_z, 0.0f, 12.0f, "%.1f m/s");
                 if (ImGui::Button("Reset Traversal Defaults")) {
                     const bool en = tc.enabled;
                     tc = ApexTraversalConfig{};

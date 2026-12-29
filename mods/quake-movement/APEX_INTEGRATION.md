@@ -12,8 +12,8 @@ All physics run inside zero-dependency pure-C11 cores compiled directly into bot
 
 | Layer | File(s) | Responsibility |
 | --- | --- | --- |
-| **Air / Ground Movement Core (C11)** | `mods/quake-movement/core/qm_physics.c`, `qm_physics.h` | Fixed-step movement solver (`QM_PRESET_APEX_LEGENDS`), directional air-lurch/tap-strafe (`tap_strafe_window_sec = 0.40s`, `tap_strafe_full_sec = 0.20s`, `strength = 0.55`, `retention = 0.97`), crouch-slide with over-cap momentum preservation, bhop, coyote/jump buffer, wall-bounce. |
-| **Climb / Mantle / Superglide Core (C11)** | `mods/quake-movement/core/qm_traversal.h` | Header-only 2-segment climb/mantle state machine (`qt_begin`, `qt_step`) supporting strict 1-tick Jump->Crouch Superglide (`13.0 m/s` H, `4.0 m/s` Z), Ledge Boost (`10.0 m/s`), and Mantle Cancel. |
+| **Air / Ground Movement Core (C11)** | `mods/quake-movement/core/qm_physics.c`, `qm_physics.h` | Fixed-step movement solver (`QM_PRESET_APEX_LEGENDS`), directional air-lurch/tap-strafe (`tap_strafe_window_sec = 0.40s`, `tap_strafe_full_sec = 0.20s`, `strength = 0.55`, `retention = 0.97`), crouch-slide with over-cap momentum preservation, bhop, coyote/jump buffer, wall-bounce. Numbers here are the original port's; section 2 has the default ones. |
+| **Climb / Mantle / Superglide Core (C11)** | `mods/quake-movement/core/qm_traversal.h` | Header-only 2-segment climb/mantle state machine (`qt_begin`, `qt_step`) supporting strict 1-tick Jump->Crouch Superglide (`13.0 m/s` H, `4.0 m/s` Z), Ledge Boost (`10.0 m/s`), and Mantle Cancel (original port; section 2 has the default rules). |
 | **Pathfinder Grapple Core (C11)** | `mods/grapple/core/grapple_physics.c`, `grapple_physics.h` | Decoupled projectile-flight grapple state machine (`GR_IDLE` -> `GR_SHOOTING` -> `GR_ATTACHED_DELAY` -> `GR_PULLING` / `GR_SWINGING` -> `GR_RETRACTING`), timed Grapple Jump, dual-mode Pull/Swing slingshot, tangent steering, look-angle/crouch/arrival/LOS detach, and R5 distance-scaled cooldown model. |
 | **Traversal Host Adapter (C++)** | `sandbox/src/apex_traversal.h`, `apex_traversal.cpp` | Bridges `qm_traversal.h` with `PhysicsWorld`, adding optional Superglide timing assist (`0 ms` default = strict 1-tick), post-cancel Mantle Jump grace window, and Early/Late timing diagnostics. |
 | **Physics World Extensions (C++)** | `sandbox/src/physics_world.h`, `physics_world.cpp` | Adds `probe_ledge()` (wall/lip/headroom sweep), `step_traversal_move()` (swept climb/mantle translation), `disable_stick_to_floor` (prevents Jolt stair-stick from swallowing upward grapple/superglide launches), and thin-pole 4-ray grapple assist. |
@@ -39,7 +39,8 @@ All physics run inside zero-dependency pure-C11 cores compiled directly into bot
 
 The preset list has one **Apex Legends** entry. **Apex & Grapple -> Apex Traversal -> Movement Values** picks its numbers:
 
-- **Game data (default)** (`--preset apex`, preset 3): values of a stock legend, read from the game's data.
+- **Like the game (default)** (`--preset apex`, preset 3): values of a stock legend, read from the game's data, used with the
+  game's own rules, read from an older build of its program.
 - **Original port (estimated)** (`--preset apex_classic`, preset 7): our first Apex port. Its numbers were estimated, taken
   from community sources and tuned by feel. They are not an older version of Apex. The numbers and frame-rate tables in the
   later sections of this document were measured with it unless they say otherwise.
@@ -49,8 +50,8 @@ the original port values.
 
 1 unit (u) = 0.0254 m; the preset writes game numbers as `QM_HU(260.0f)`.
 
-- **G** = game data: the player settings every stock legend shares, console-variable defaults, or behaviour observed in the
-  client binary of a local R5Reloaded install, so they match the older Apex build it runs, not today's live game. The legend values are identical in the original
+- **G** = game data: the player settings every stock legend shares, console-variable defaults, or behaviour read in the
+  client binary (without running it) of a local R5Reloaded install, so they match the older Apex build it runs, not today's live game. The legend values are identical in the original
   game archives and their later patch, so they are not R5Reloaded edits. Flowstate, movement-gym and server configuration
   overrides in the same install were read only to rule them out; none is used.
 - **C** = community source, see [AIR_MOVEMENT.md](AIR_MOVEMENT.md).
@@ -58,45 +59,56 @@ the original port values.
 
 No game files, scripts or code are included in this repo; the behaviour is reimplemented.
 
-| Mechanic | Original port, all C or T | Game data | Source |
+| Mechanic | Original port, all C or T | Like the game | Source |
 | --- | --- | --- | --- |
 | Walk speed | 295 u/s (7.5 m/s), one speed | 173.5 u/s (4.4 m/s) | G |
 | Sprint speed | same as walk | 260 u/s (6.6 m/s), weapon out | G (300 u/s with weapons holstered) |
 | Crouch speed | same as walk | 80 u/s (2.0 m/s) | G |
 | Ground acceleration | 11 × speed | 2500 u/s² to 120 u/s, 450 to walk speed, 100 to sprint speed | G |
-| Ground braking | friction 5.5 | fixed 1250 u/s² on speed not along the input | G |
-| Gravity | 748 u/s² (19 m/s²) | 750 u/s² (19.05 m/s²) | G |
+| Ground braking | friction 5.5 | fixed 1250 u/s² on speed the input does not ask for, 1500 crouched | G |
+| Ground acceleration rate is picked by | | total speed; crouched always 2500 | G |
+| Sprint needs | nothing | input within 45° of forward and the stick pushed to 80 % | G |
+| Stick on the ground | plain | length L counts as L·(2 − L), sprinting is full from 80 % | G |
+| Hard landing | none | falls of 300 to 800 u take up to all speed; full speed is back after 1 s, no sprint below 70 % | G |
+| Gravity | 748 u/s² (19 m/s²) | 750 u/s² (19.05 m/s²), in two halves per tick | G |
 | Jump launch | 268 u/s (6.8 m/s) | 289.8 u/s (7.4 m/s), 56 u high | G |
-| Late jump grace | 0.10 s | 0.20 s | G |
-| Early jump buffer | 0.12 s | 0.12 s | T |
-| Jump again soon after landing | full height | 30 % height until 0.15 s, full again at 0.75 s | G |
-| Bunny hop within 1 s of landing | free | costs 100 u/s above sprint speed | G value; the floor at sprint speed is inferred |
+| Late jump grace | 0.10 s | 0.20 s; the launch adds to the falling speed | G |
+| Early jump buffer | 0.12 s | none | G |
+| Jump while pushing into a wall | plain | 30 u/s towards the wall, for the climb that follows | G |
+| Jump again soon after landing from a jump | full height | 30 % height until 0.15 s, full again at 0.75 s | G |
+| Bunny hop within 1 s of landing | free | costs 100 u/s, but never below sprint speed | G |
 | Air acceleration, speed cap | 45 × 1.10 m/s, 43 u/s | 500 u/s², 60 u/s | G |
-| Extra air acceleration past the cap | none | 2 | G value; bends the path only |
+| Extra air acceleration past the cap | none | 2 | G |
+| Air control raises total speed | yes | never above 60 u/s: it only turns | G |
 | Lurch: window, full part | 0.40 s, 0.20 s | 0.50 s, 0.20 s | G |
-| Lurch: strength, limit | 0.55, keeps 97 % at 90° | 0.7, at most 0.7 × sprint speed | G |
-| Slide: start speed | 177 u/s (4.5 m/s) | 200 u/s | G |
-| Slide: start speed on landing | same | 90 u/s after falling faster than 200 u/s | G |
+| Lurch: strength, limit | 0.55, keeps 97 % at 90° | 0.7, at most 0.7 × sprint speed, after the air acceleration | G |
+| Slide: start speed | 177 u/s (4.5 m/s) | 200 u/s, input within 53° of forward, on the crouch press | G |
+| Slide: start speed on landing | same | 90 u/s after falling faster than 200 u/s, any direction | G |
 | Slide: stop speed | 71 u/s (1.8 m/s) | 125 u/s | G |
 | Slide: boost, boost cap | 150 u/s (3.8 m/s), 669 u/s | 150 u/s, 400 u/s | G |
 | Slide: boost cooldown | 1.2 s after a boost | 2.0 s after any slide start | G |
 | Slide: decay | friction 0.45 | 100 u/s² and × 0.7 per second | G |
 | Slide: braking | none | 400 u/s² when pulling back or letting go | G |
-| Slide: letting go above 350 u/s keeps braking in the slide | stands up | 350 u/s | G value, use inferred |
+| Slide: letting go above 350 u/s keeps braking in the slide | stands up | 350 u/s | G |
 | Slide: steering | 2.5 × speed | 50 u/s² | G |
-| Slide: slope acceleration, ceiling | 22 m/s², 17 m/s | gravity along the slope, 17 m/s | T |
-| Slide jump | 268 u/s up, +71 u/s (1.8 m/s) forward | 273.9 u/s up (50 u high), no gain; speeds from 85 % of 350 u/s are raised to it | G |
-| Slide jump inside 0.4 s | keeps the boost | gives the boost back | G |
+| Slide: slope acceleration, ceiling | 22 m/s², 17 m/s | 750 u/s² × sin × cos of the slope, no ceiling | G |
+| Slide: going up a step | free | costs 10 u/s per u of height | G |
+| Slide jump | 268 u/s up, +71 u/s (1.8 m/s) forward | 273.9 u/s up (50 u high), no gain; speeds from 85 % of 350 u/s are raised to it if the slide began with the boost ready | G |
+| Slide jump right after the boost | keeps the boost | gives the boost back in about the first 0.2 s | G; the 0.2 s is inferred |
 | Slide camera lean | none | 15°, 125 to 400 u/s, 5 /s in and 2.5 /s out | G; the client code matches Titanfall 2, direction included |
-| Wall bounce: out, up | 256, 244 u/s (6.5, 6.2 m/s) | 188, 204.9 u/s (28 u high) | G |
-| Wall bounce: reach, cooldown | 0.90 m, 0.35 s | 0.90 m, 0.35 s | T |
+| Wall bounce: out, up | 256, 244 u/s (6.5, 6.2 m/s) | 188, 204.9 u/s (28 u high); only 37.6 out when looking and pushing straight in | G |
+| Wall bounce: when | within 0.90 m of any wall, every 0.35 s | jump during a climb, wall within 17 u, looking at it | G |
 | Climb: speed | 157 u/s (4 m/s) | 200 u/s, slowing to 50 u/s over 100 u | G |
 | Climb and mantle: highest ledge | 118 u (3.0 m) | 180 u (4.57 m) from the ground, 227 u (5.77 m) with a jump first, about 270 u with the last hop | G values, their sum is inferred |
 | Mantle time | climb, then 0.30 s | 0.35 / 0.50 / 0.60 / 0.70 s from low to high ledges | G |
-| Mantle: lift and pull share of that time | | half each | T |
+| Mantle: lift and pull share of that time | | by length, about 3 to 1 for a full mantle | G rule; the 26 u forward length is inferred |
 | Mantle: facing and push angle | any | 50° | G |
-| Superglide 13 m/s, ledge boost 10 m/s, 4 m/s up, 0.15 s window | same | same | C / T |
-| Mantle jump 11.5 m/s forward, 9.2 m/s up | same | same | T |
+| Mantle: speed at the end | tuned | 260 u/s sprinting, 173.5 walking, 0 without input | G |
+| Mantle: letting go or pulling back | | drops off early on, see below | G |
+| Superglide: forward, up | 512, 157 u/s (13, 4 m/s) | 400, 289.8 u/s (10.2, 7.4 m/s); 260 forward without a ready boost | G |
+| Superglide: window | jump in the last 0.15 s, crouch one tick later | jump on the way forward, about the last 0.17 s, crouch one tick later | G; the 0.17 s is inferred |
+| Ledge boost 10 m/s, 4 m/s up | same | same; the game has no such move | T |
+| Mantle jump: forward, up | 453, 362 u/s (11.5, 9.2 m/s) after cancelling | 260, 289.8 u/s (6.6, 7.4 m/s), jump on the way forward | G |
 | Wall running, double jump | off | off | G |
 
 **Slide boost without a cooldown (host option):** the presets keep the 2 s cooldown. `slide_no_cooldown = 1` lets every fresh slide boost instead: a new crouch press or a real landing, never a held crouch or a bump. A boost taken inside the 2 s may not lift the speed past one boost on top of a sprint, or past the boost cap if that is lower. The sandbox switches this on by default (**Slide Boost** in the `Quake Move` tab).
@@ -110,14 +122,16 @@ No game files, scripts or code are included in this repo; the behaviour is reimp
 - The playground's outer walls are 8 m and the duel arena's 7.4 m, so a climb does not lead out of them.
 - A lurch changes the velocity by at most 182 u/s (4.6 m/s), so tap strafes turn less at grapple speeds. Four taps turn a
   20.6 m/s slide jump by 59° and leave 14.9 m/s; at 11 m/s they still turn a full 90°.
-- Superglides, ledge boosts and mantle jumps launch as before, and lead into a lurch the same way.
+- Superglides are slower and higher: 10.2 m/s forward instead of 13, 7.4 m/s up instead of 4. Lane 1 (10.5 m) needs the jump late
+  in the window. Lane 2 (13.5 m) is out of reach by calculation (about 12 to 13 m); the original port still clears it.
+- The ledge boost is ours, not the game's. It still launches at 10 m/s from the second half of the way forward.
 
 On touch, both use the small HUD card in the free top corner: movement state, grapple and slide boost readiness, and
 one bar for the lurch window, mantle progress or mantle-jump window. The full card would cover the move stick.
 
 ### Wall climb
 
-Game data only. It works on any near-vertical wall, also when no ledge is in reach. Walls with a ledge in reach climb and
+Like the game only. It works on any near-vertical wall, also when no ledge is in reach. Walls with a ledge in reach climb and
 mantle as one move, as before, and that also starts from a run.
 
 - **Start:** jump at the wall and hold forward. It begins once the jump rises slower than 100 u/s, with the wall within 17 u and
@@ -132,25 +146,62 @@ mantle as one move, as before, and that also starts from a run.
 - **Ledge:** a ledge within 80 u of the feet is mantled.
 - **Let go:** crouch, looking away, pulling back for 0.05 s, the wall ending or bending by more than 37°, or no longer rising
   after 1 s (G). With no direction held the player slips down at 0.7 of gravity (value G, use inferred).
-- **Jump** during a climb is the normal wall bounce, 188 u/s out and 204.9 u/s up, the same numbers the game uses there (G).
+- **Jump** during a climb is the wall bounce: 188 u/s out and 204.9 u/s up, less out the straighter you look and push in, down
+  to 37.6 u/s (G). Let go of forward just before the jump for the full push.
+- **Wall Bounce** under *Movement Values* set to *Easy* bounces off any wall within 0.90 m without a climb, always with
+  the full push. *Like the game* is the default. The choice is saved.
 - Closing the last gap to the wall at 2.5 m/s is T. The game also treats wall ends, moving walls and the first half second after
   leaving the ground without a jump in ways that are not reproduced here.
 
+### Mantle, mantle jump and superglide
+
+Like the game only. These are one mechanism (G):
+
+- The mantle goes up, then forward. **Jump on the way forward** is a mantle jump: a normal jump at running speed that opens the
+  lurch window. A jump on the way up does nothing while pushing in, and kicks off the wall (188 u/s out, 240 up) without.
+- **Crouch exactly one tick after that jump** starts a slide in the air, with the slide boost: 260 + 150, capped at 400 u/s. That is
+  the superglide. In the same tick, or two ticks later, it fails and stays a mantle jump. It needs a sprint and a ready boost.
+- One tick is one frame in the game, so it gets harder at high frame rates there. Here it is one physics tick (8.3 ms by default)
+  at every frame rate. **Superglide Timing Assist** widens it, as before.
+- Letting go of forward before 40 % of the way (30 % on the highest ledges), or pulling back, drops the player.
+- *Game Climb, Mantle & Superglide* off brings back the sliders with the original port's launches and cancel-then-jump.
+
 ### Tests
 
-- `core/test_qm_apex.c`: ground speeds, slides, slide jumps, landing penalties, lurch, wall bounce and climb timing at
-  30/60/120/240 Hz, plus a check that the original port holds exactly its old values.
-- `apex_movement_test` runs the sandbox tests with the original port values, and `apex_movement_test game` with game data,
+- `core/test_qm_apex.c`: ground speeds, slides, slide jumps, landing penalties, lurch, hard landings, wall bounce, air slide start and climb
+  timing at 30/60/120/240 Hz, plus a check that the original port holds exactly its old values.
+- `apex_movement_test` runs the sandbox tests with the original port values, and `apex_movement_test game` with the default,
   including a scripted run of the whole course at 30/60/120/240 FPS and the wall climb rules at 30/60/120/240 Hz.
 
 ### Known differences from the game
 
-- Superglide, ledge boost and mantle jump come from animation timing in the game. They have no single value in the data, so
-  they are the same for both sets of values.
+On purpose:
+
+- The slide boost has no cooldown, the grapple is unlimited and sprint is automatic by default in the sandbox. Without the
+  cooldown every superglide has its boost ready.
+- Results do not depend on the frame rate. The game picks its ground acceleration once per frame and its jumps get a little
+  higher at high frame rates; here the ground move runs in small steps and physics in fixed ticks.
+- Running into a ledge climbs it without a jump press (`Auto-Mantle on Forward`), and a wall with a ledge in reach climbs and mantles as
+  one move.
+- The ledge boost is an extra.
 - The weapon-out sprint speed is used at all times, because the sandbox always shows a weapon.
-- Hard landings (falls of 300 to 800 u) do not slow the player, and stairs do not slow a slide.
-- A slide can start in any direction. The game only allows it roughly forward.
-- A jump out of a crouch works; the game stands up first.
+
+Left out:
+
+- With toggle crouch, the game's jump only stands the player up, and it refuses a jump while standing up. Here a jump out of a
+  crouch works.
+- After walking off an edge the game waits 0.5 s before a climb.
+- A lurch key pressed in the very tick of the jump does not lurch here.
+- A knock-back that switches braking off for a moment, moving walls, and wall ends.
+- The Pathfinder grapple was not changed. A short look says its separate swing mode is switched off in the game and that the
+  swing comes from sideways speed that fades slowly, so our swing is still our own.
+
+Not certain:
+
+- All of this was read from the program and calculated. Nothing was measured in a running game, and the server's copies of the
+  rules were not compared. Settings packed inside the game's archives could override a console-variable default.
+- The mantle's forward length (26 u), and with it the 0.17 s window for the mantle jump and superglide.
+- That the slide of a superglide lasts for the whole flight.
 
 ## 3. Controls & Configurable Bindings
 
@@ -189,7 +240,7 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
 
 ### Implemented Mechanics
 
-Numbers here are for the original port; section 2 has the game data.
+Numbers and inputs here are for the original port; section 2 has the default ones.
 
 | Mechanic | How to Execute | Key Physics Behavior |
 | --- | --- | --- |
@@ -223,7 +274,7 @@ Access via **Tab -> Sandbox -> Apex Playground / Apex Course** or **Tab -> Apex 
 
 ## 5. Verified R5 Behavior vs Approximations & Remaining Accuracy Limitations
 
-Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__2025_11_04_12_17_PM`) scripts and `r5apex.exe` (v0.7.0.8) ConVar / symbol inspection (see also `mods/quake-movement/AIR_MOVEMENT.md`). The first two rows describe the original port; the default values have since moved to the game data in section 2.
+Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__2025_11_04_12_17_PM`) scripts and `r5apex.exe` (v0.7.0.8) ConVar / symbol inspection (see also `mods/quake-movement/AIR_MOVEMENT.md`). The first three rows describe the original port. The default movement has since moved to the game's own rules, which answer the open points in those rows: see section 2.
 
 | Feature / Parameter | Verified R5 Evidence | Community-Informed / Original Approximation | Remaining Accuracy Limitations |
 | --- | --- | --- | --- |
@@ -299,7 +350,7 @@ Verified via headless `SandboxApp` production loop (`apex_movement_test.exe`, `p
 
 - **Pure-C11 Core Test Suites (`scripts/run-tests.ps1`)**: 13/13 suites passed (including `test_qm_physics` 11/11 and `test_grapple_physics` 9/9).
 - **Native Sandbox Smoke Tests (`sandbox_smoke_tests.exe`)**: 324/324 passed (all pre-existing sandbox modes unaffected).
-- **Apex Integration & Framerate Suite (`apex_movement_test.exe`)**: 50/50 passed (all individual mechanics, all 11 technique detection badges, continuous 9-mechanic Zone 5 chain reaching `29.63 m/s`, and 30–240 FPS + Slow-Mo checks).
+- **Apex Integration & Framerate Suite (`apex_movement_test.exe`)**: 50/50 passed with the original port, 110/110 with the default (`game`) (all individual mechanics, all 11 technique detection badges, continuous 9-mechanic Zone 5 chain reaching `29.63 m/s`, and 30–240 FPS + Slow-Mo checks).
 - **CTest (`sandbox/build`)**: 3/3 passed (`pogo_tower`, `sandbox_smoke_tests`, `apex_movement_test`).
 - **Live Browser Play-Test (`sandbox/web/dist`)**: Verified WebGL 2 boot with 0 console/page/WebGL errors, interactive controls (`WASD`, `MWheelUp`/`MWheelDown` with `preventDefault()`, `C` slide, `Q` grapple attach/pull/detach, `R` quick reset, `T` slow-mo, `G` bookmark), HUD/Practice Mode overlays, and Tuning Panel (`Quake Move`, `Apex & Grapple`, `Bindings`).
 

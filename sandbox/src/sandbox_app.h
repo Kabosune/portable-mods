@@ -165,6 +165,7 @@ struct SandboxApp {
     gr_params_t         pilot_gr_params = pilot_grapple_defaults(); // used instead of gr_params by the Titanfall 2 preset
     gr_state_t          gr_state{};
     bool                apex_original_values = false; // Apex option: first port's estimated values instead of game data
+    bool                apex_easy_bounce     = false; // Apex option: wall bounce off any wall in reach, without a climb first
     ApexTraversalConfig apex_traversal_cfg{};
     ApexTraversal       apex_traversal{};
     ApexTraversalConfig pilot_mantle_cfg = pilot_mantle_defaults(); // used instead of apex_traversal_cfg by the Titanfall 2 preset

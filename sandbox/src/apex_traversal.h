@@ -23,7 +23,8 @@ struct ApexTraversalConfig {
     float       max_push_angle_deg      = 0.0f;  // >0: only when looking within this angle of straight at the wall
     float       max_side_speed          = 0.0f;  // >0: speed along the wall allowed at that angle (m/s); grows as the view gets squarer
     bool        launches                = true;  // superglide / ledge boost / timing grades
-    // Apex preset: climb height, climb speed and mantle time come from game data instead of the qt sliders.
+    // Apex preset: climb, mantle timing, mantle jump and superglide by the game's rules instead of the sliders
+    // (APEX_INTEGRATION.md). superglide_assist_ms and the ledge boost still count.
     bool        game_climb              = false;
     // Titanfall 2: start conditions, timing and exits read from the game (TITANFALL_INTEGRATION.md)
     bool        pilot_rules             = false;
@@ -150,6 +151,11 @@ private:
                              LedgeProbeResult& out);
     bool  step_pilot_input(float dt, const TraversalInput& in, const float wish[2], float wish_len,
                            qm_state_t& qm_state, const qm_params_t& qm_params, TraversalStepResult& res);
+    bool  step_legend_input(float dt, const TraversalInput& in, const float wish[2], float wish_len,
+                            qm_state_t& qm_state, const qm_params_t& qm_params, TraversalStepResult& res);
+    void  step_glide_wait(float dt, const ApexTraversalConfig& cfg, const TraversalInput& in, qm_state_t& qm_state,
+                          const qm_params_t& qm_params, TraversalStepResult& res);
+    void  leave_climb_by_jump(qm_state_t& qm_state, const qm_params_t& qm_params) const;
     float climb_base(float feet_z) const;
     bool  probe_climb_wall(const PhysicsWorld& world, Vec3 feet_pos, Vec3 dir, float max_gap,
                            Vec3& out_normal, float& out_gap) const;
@@ -188,6 +194,11 @@ private:
     double mantle_clock_     = 0.0;   // in 60ths of a second: which ledge height is tried next
     float  start_cooldown_   = 0.0f;
     bool   jump_off_queued_  = false;
+
+    // Apex rules
+    float glide_wait_sec_    = -1.0f; // since a mantle jump whose next crouch press may be a superglide; <0 = none
+    bool  boost_queued_      = false; // ledge boost key pressed on the way forward; fires over the ledge
+    bool  hinted_            = false; // started without a push, by the grapple's grace time
 
     // Climb up a wall with no ledge in reach (Apex preset only)
     bool  wall_climb_        = false;

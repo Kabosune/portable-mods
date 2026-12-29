@@ -190,8 +190,8 @@ run; one in the open pulls the player off it. Reaching a ledge hops up, and hold
 - Hanging on a wall while aiming, stim, phase shift and titans are left out.
 - `Wall Run Enabled` can be switched on in other presets from the tuning panel; it is off by default.
 
-The Apex preset uses none of the new rules yet. Those that are not about wall runs (`ground_free_decel`, `slide_game_rules`,
-`coyote_keep_fall`, `tap_strafe_after_accel`, `gravity_half_steps`, `jump_wall_push`, `land_hop_*`) are separate switches, off at 0.
+The Apex preset uses `slide_game_rules`, `coyote_keep_fall`, `tap_strafe_after_accel`, `gravity_half_steps` and `jump_wall_push`
+too (see [APEX_INTEGRATION.md](APEX_INTEGRATION.md)). They are separate switches, off at 0.
 
 ## Host notes
 
