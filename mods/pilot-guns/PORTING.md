@@ -125,19 +125,19 @@ Damage and firing. Between the distances damage falls in a straight line.
 
 Times in seconds.
 
-| Gun | Reload, rounds left (last checkpoint) | Reload, empty (checkpoints) | Aim in / out | Zoom | Aimed speed | Put away / bring out | Lower / raise |
+| Gun | Reload, rounds left (checkpoints) | Reload, empty (checkpoints) | Aim in / out | Zoom | Aimed speed | Put away / bring out | Lower / raise |
 | :--- | :--- | :--- | :--- | ---: | ---: | :--- | :--- |
 | CAR | 1.8 (0.82) | 2.53 (1.46, 0.79) | 0.2 / 0.15 | 1.69× | ×0.8 | 0.5 / 0.66 | 0.25 / 0.3 |
 | Alternator | 2.3 (1.03) | 2.7 (1.6, 1) | 0.2 / 0.15 | 1.69× | ×0.8 | 0.4 / 0.63 | 0.25 / 0.3 |
 | R-97 | 1.8 (0.76) | 2.35 (1.35, 0.73) | 0.2 / 0.15 | 1.69× | ×0.75 | 0.5 / 0.66 | 0.25 / 0.3 |
 | Volt | 1.5 (0.82) | 2 (1.46, 0.79) | 0.2 / 0.15 | 1.69× | ×0.75 | 0.5 / 0.4 | 0.25 / 0.3 |
-| RE-45 Auto | 1.74 (1) | 2.12 (1.58, 1.06) | 0.2 / 0.15 | 1.00× | ×0.75 | 0.3 / 0.4 | 0.2 / 0.2 |
+| RE-45 Auto | 1.74 (1, 0.65) | 2.12 (1.58, 1.06, 0.74) | 0.2 / 0.15 | 1.00× | ×0.75 | 0.3 / 0.4 | 0.2 / 0.2 |
 | Hammond P2016 | 1.25 (1) | 1.25 (1) | 0.2 / 0.15 | 1.00× | ×0.75 | 0.3 / 0.4 | 0.2 / 0.2 |
-| B3 Wingman | 2.1 (1.75) | 2.1 (1.75, 0.65) | 0.2 / 0.15 | 1.35× | ×0.75 | 0.5 / 0.4 | 0.2 / 0.2 |
+| B3 Wingman | 2.1 (1.75, 0.6) | 2.1 (1.75, 0.65) | 0.2 / 0.15 | 1.35× | ×0.75 | 0.5 / 0.4 | 0.2 / 0.2 |
 | R-201 | 2.2 (1.65) | 2.92 (2.38, 1.46) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.7 | 0.25 / 0.3 |
 | V-47 Flatline | 2.073 (0.6) | 2.7 (1.4, 0.5) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.7 | 0.25 / 0.3 |
 | Hemlok BF-R | 2.52 (1.62) | 3 (2.1, 1.11) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 1.13 | 0.25 / 0.3 |
-| G2A5 | 2.2 (1.16) | 2.64 (1.6, 1.03) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.8 | 0.25 / 0.3 |
+| G2A5 | 2.2 (1.16, 0.59) | 2.64 (1.6, 1.03, 0.84) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.8 | 0.25 / 0.3 |
 
 Spread: full cone in degrees.
 
@@ -203,8 +203,8 @@ The names were matched through each file's `printname` and the game's English te
 | `fire_rate_per_sec`, `clip_size`, `ammo_min_to_fire` | `fire_rate`, `ammo_clip_size`, `ammo_min_to_fire` |
 | `damage_near` / `far` / `very_far`, `headshot_scale` | `damage_near_value` / `far_value` / `very_far_value`, `damage_headshot_scale` |
 | `near_u` / `far_u` / `very_far_u` | `damage_near_distance` / `far_distance` / `very_far_distance` |
-| `reload_sec`, `reload_late_sec` | `reload_time`, `reload_time_late1` |
-| `reload_empty_sec`, `reload_empty_late_sec` | `reloadempty_time`, `reloadempty_time_late1`, `_late2` |
+| `reload_sec`, `reload_late_sec` | `reload_time`, `reload_time_late1`, `_late2` |
+| `reload_empty_sec`, `reload_empty_late_sec` | `reloadempty_time`, `reloadempty_time_late1`, `_late2`, `_late3` |
 | `zoom_in_sec`, `zoom_out_sec`, `zoom_fov_deg`, `ads_move_scale` | `zoom_time_in`, `zoom_time_out`, `zoom_fov`, `ads_move_speed_scale` |
 | `holster_sec`, `deploy_sec`, `lower_sec`, `raise_sec` | `holster_time`, `deploy_time`, `lower_time`, `raise_time` |
 | `spread_stand_deg`, `run`, `sprint` | `spread_stand_hip`, `spread_stand_hip_run`, `spread_stand_hip_sprint` |

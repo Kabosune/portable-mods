@@ -64,8 +64,12 @@ static void test_data(void) {
         per_class[g->gun_class]++;
         CHECK(pg_gun_from_key(g->key) == i, "%s key round trip", g->name);
         CHECK(g->damage_near >= g->damage_far && g->near_u < g->far_u, "%s falloff order", g->name);
-        CHECK(g->reload_late_sec[0] < g->reload_sec && g->reload_empty_late_sec[1] < g->reload_empty_late_sec[0] &&
+        CHECK(g->reload_late_sec[0] < g->reload_sec && g->reload_empty_late_sec[0] < g->reload_empty_sec &&
               g->reload_sec <= g->reload_empty_sec, "%s reload order", g->name);
+        for (int s = 1; s < PG_RELOAD_STAGES; ++s) {
+            CHECK((g->reload_late_sec[s] < g->reload_late_sec[s - 1] || g->reload_late_sec[s] == 0.0f) &&
+                  (g->reload_empty_late_sec[s] < g->reload_empty_late_sec[s - 1] || g->reload_empty_late_sec[s] == 0.0f), "%s checkpoint %d", g->name, s);
+        }
         CHECK(g->clip_size % g->ammo_min_to_fire == 0 && (g->burst_count == 1 || g->clip_size % g->burst_count == 0), "%s magazine", g->name);
         for (int a = 0; a < 3; ++a) CHECK(g->spring_hip[a].constant > 0 && g->spring_ads[a].damping > 0, "%s springs", g->name);
     }
@@ -182,19 +186,35 @@ static void test_reload(void) {
             run(&st, in, 4.0f, kFps[f], 0, 0.0f, &log);
             CHECK(NEAR(log.reload_done, g->reload_empty_sec, frame + 1e-3f) && st.ammo == g->clip_size, "%s empty %.3f", g->name, log.reload_done);
         }
-        /* Cancelled after the first checkpoint, it carries on from there */
-        pg_state st;
-        run_log log;
-        pg_input in = {0};
-        pg_init(&st, i, 5);
-        st.ammo = 0;
-        run(&st, in, g->reload_empty_sec - g->reload_empty_late_sec[0] + 0.02f, 240.0f, 0, 0.0f, &log);
-        const float away = pg_holster(&st);
-        CHECK(NEAR(away, g->holster_sec, 1e-6f) && st.ammo == 0, "%s holster", g->name);
-        pg_deploy(&st, 0.0f);
-        run(&st, in, 5.0f, 240.0f, 0, 0.0f, &log);
-        CHECK(NEAR(log.reload_done, g->deploy_sec + g->reload_empty_late_sec[0], 0.02f), "%s resumed reload took %.3f", g->name, log.reload_done);
-        CHECK(st.reload_stage == 0 && st.ammo == g->clip_size, "%s stage cleared", g->name);
+        /* Cancelled just after any checkpoint, full or empty, it carries on from there */
+        for (int empty = 0; empty < 2; ++empty) {
+            const float *late = empty ? g->reload_empty_late_sec : g->reload_late_sec;
+            for (int s = 0; s < PG_RELOAD_STAGES && late[s] > 0.0f; ++s) {
+                pg_state st;
+                run_log log;
+                pg_input in = {0};
+                pg_init(&st, i, 5);
+                st.ammo = empty ? 0 : g->ammo_min_to_fire;
+                in.reload_pressed = !empty;
+                run(&st, in, (empty ? g->reload_empty_sec : g->reload_sec) - late[s] + 0.02f, 240.0f, 0, 0.0f, &log);
+                in.reload_pressed = 0;
+                const int left = st.ammo;
+                const float away = pg_holster(&st);
+                CHECK(NEAR(away, g->holster_sec, 1e-6f) && left < g->clip_size, "%s holster", g->name);
+                pg_deploy(&st, 0.0f);
+                /* An empty gun carries on by itself, the other one when asked. Ask once the gun is up. */
+                float from = g->deploy_sec;
+                if (!empty) {
+                    run(&st, in, g->deploy_sec + 0.02f, 240.0f, 0, 0.0f, &log);
+                    in.reload_pressed = 1;
+                    from = 0.0f;
+                }
+                run(&st, in, 5.0f, 240.0f, 0, 0.0f, &log);
+                CHECK(NEAR(log.reload_done, from + late[s], 0.02f), "%s resumed %s reload, checkpoint %d: %.3f", g->name,
+                      empty ? "empty" : "normal", s, log.reload_done);
+                CHECK(st.reload_stage == 0 && st.ammo == g->clip_size, "%s stage cleared", g->name);
+            }
+        }
     }
 }
 

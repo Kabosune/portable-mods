@@ -186,7 +186,7 @@ What that means for a pilot with 100 health: a Frag kills within 162 units (4.1 
 
 ### What is there today
 
-- [mods/pilot-guns](../../mods/pilot-guns/PORTING.md) fires instant single bullets: automatic, semi or burst at one fixed rate, three-step damage, a reload with two checkpoints, one aimed cone per gun, recoil springs, swaps.
+- [mods/pilot-guns](../../mods/pilot-guns/PORTING.md) fires instant single bullets: automatic, semi or burst at one fixed rate, three-step damage, a reload with up to three checkpoints, one aimed cone per gun, recoil springs, swaps.
 - The sandbox has its own rifle, sniper and eight-pellet shotgun. All are instant hits with an even random spread, and none has a Titanfall-style pattern or a real bolt-action wait. It has **no** launcher, projectile, grenade or explosion. (Its clay-target launcher only throws targets.)
 - The sandbox's physics world can already sweep shapes, and its bots and dummies take damage. That is all a projectile needs from a host.
 
@@ -208,7 +208,7 @@ Each new gun also needs an id and a class in `pilot_guns.h`, since the list of g
 | fire rate that climbs while you hold | Devotion | small |
 | a second wait after a shot (`rechamber_time`) | Kraber | small |
 | rounds per shot | Double Take | very small |
-| up to five reload checkpoints; shell-by-shell reload with start, loop and end | L-STAR, EVA-8, Kraber, MGL; Mastiff, Softball | medium |
+| up to five reload checkpoints (three today); shell-by-shell reload with start, loop and end | L-STAR, EVA-8, Kraber, MGL; Mastiff, Softball | medium |
 | magazine that refills by itself, and the overheat with its own kick | L-STAR | small |
 | charge before the shot: hold until full, or fire by itself | Charge Rifle, Cold War | small |
 | several bolts per shot in a fixed pattern | Mozambique, Mastiff, Double Take | small |
@@ -246,9 +246,9 @@ Melee is a movement ability more than a weapon. The lunge fits better next to th
 
 ## 11. Check of the first eleven guns
 
-All 1088 numbers in `pilot_guns_data.c` were compared with the game's files by a script. Nothing was changed. One thing is wrong, one is confirmed and one was left out on purpose:
+All 1088 numbers in `pilot_guns_data.c` were compared with the game's files by a script. Nothing was changed. One thing was wrong and is fixed since, one is confirmed and one was left out on purpose:
 
-- **Mistake, small:** the RE-45, B3 Wingman and G2A5 have a **second checkpoint in the normal reload** that the core does not have. The files set `reload_time_late2` to 0.65, 0.6 and 0.59; the core has 0. If you break off such a reload late and start again, you wait longer than in the game: 0.35 s on the RE-45, 1.15 on the Wingman, 0.57 on the G2A5. Fix: put the three values into `reload_late_sec`. The RE-45 and G2A5 also have a third one in the empty reload (0.74 and 0.84), which needs one more slot.
+- **Mistake, small, fixed:** the RE-45, B3 Wingman and G2A5 have a **second checkpoint in the normal reload** that the core did not have. The files set `reload_time_late2` to 0.65, 0.6 and 0.59; the core had 0. Breaking off such a reload late and starting again took longer than in the game: 0.35 s on the RE-45, 1.15 on the Wingman, 0.57 on the G2A5. The RE-45 and G2A5 also have a third one in the empty reload (0.74 and 0.84). The core now has all of them.
 - **Confirmed:** [PORTING.md](../../mods/pilot-guns/PORTING.md) calls the range of head hits a guess. The program does what the core does: it uses the last falloff distance.
 - **Left out on purpose, for when armour matters:**
 

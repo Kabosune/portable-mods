@@ -34,6 +34,7 @@ extern "C" {
 #define PG_CROUCH_SEC      0.2f    /* time to get fully into or out of a crouch */
 #define PG_MAX_SHOTS       8       /* most shots one pg_step() can return */
 #define PG_MAX_DT          0.25f   /* longer frames are cut to this */
+#define PG_RELOAD_STAGES   3       /* most checkpoints in one reload */
 
 typedef enum pg_gun_id {
     PG_CAR = 0, PG_ALTERNATOR, PG_R97, PG_VOLT,   /* SMGs */
@@ -66,8 +67,8 @@ typedef struct pg_gun {
     float headshot_scale;
 
     /* Reload. late[] = time still left after each checkpoint (0 = unused) */
-    float reload_sec, reload_late_sec[2];
-    float reload_empty_sec, reload_empty_late_sec[2];
+    float reload_sec, reload_late_sec[PG_RELOAD_STAGES];
+    float reload_empty_sec, reload_empty_late_sec[PG_RELOAD_STAGES];
 
     /* Handling */
     float zoom_in_sec, zoom_out_sec, zoom_fov_deg, ads_move_scale;

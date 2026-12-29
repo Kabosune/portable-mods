@@ -227,7 +227,7 @@ static void step_reload(pg_state *st, const pg_gun *g, float dt, pg_output *out)
     if (st->reload_left_sec <= 0.0f) return;
     const float *late = st->reload_empty ? g->reload_empty_late_sec : g->reload_late_sec;
     st->reload_left_sec = tickf(st->reload_left_sec, dt);
-    while (st->reload_stage < 2 && late[st->reload_stage] > 0.0f &&
+    while (st->reload_stage < PG_RELOAD_STAGES && late[st->reload_stage] > 0.0f &&
            st->reload_left_sec <= late[st->reload_stage] + TIME_EPS) st->reload_stage++;
     if (st->reload_left_sec <= 0.0f) {
         st->ammo = g->clip_size;
