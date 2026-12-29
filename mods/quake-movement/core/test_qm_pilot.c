@@ -3,142 +3,9 @@
  * sprint, double jump, slides, wall running, wall jumps, chaining and tick-rate consistency.
  */
 
-#include "qm_physics.h"
-
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#define HU(x) ((x) * 0.0254f)
-
-static int g_failures = 0;
-static int g_checks = 0;
-
-#define CHECK(cond, msg)                                                       \
-    do {                                                                       \
-        ++g_checks;                                                            \
-        if (!(cond)) {                                                         \
-            fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg));  \
-            g_failures++;                                                      \
-        }                                                                      \
-    } while (0)
-
-/* ---- Tiny test world: a floor at z=0 and up to four upright wall slabs ---- */
-
-typedef struct wall {
-    float nx, ny, d;      /* plane: n.p = d, player on the +n side */
-    float s0, s1;         /* extent along the tangent (-ny, nx) */
-    float top;
-} wall_t;
-
-typedef struct world {
-    wall_t walls[4];
-    int    count;
-    int    floor;
-} world_t;
-
-static int probe(const float pos[3], const float dir[3], float max_d, qm_wall_probe_result_t* out, void* ctx) {
-    const world_t* w = (const world_t*)ctx;
-    float best = max_d;
-    int found = 0;
-    for (int i = 0; i < w->count; ++i) {
-        const wall_t* k = &w->walls[i];
-        float gap = pos[0] * k->nx + pos[1] * k->ny - k->d;
-        float rate = -(dir[0] * k->nx + dir[1] * k->ny);
-        if (rate < 0.01f || gap < -0.05f) continue;
-        float t = fmaxf(gap, 0.0f) / rate;
-        float hx = pos[0] + dir[0] * t, hy = pos[1] + dir[1] * t;
-        float s = -hx * k->ny + hy * k->nx;
-        if (t > best || s < k->s0 || s > k->s1 || pos[2] + 0.95f > k->top) continue;
-        best = t;
-        found = 1;
-        out->hit = 1;
-        out->normal[0] = k->nx;
-        out->normal[1] = k->ny;
-        out->normal[2] = 0.0f;
-        out->distance_m = t;
-    }
-    return found;
-}
-
-typedef struct sim {
-    qm_params_t p;
-    qm_state_t  st;
-    world_t     w;
-    float       dt;
-    float       t;
-} sim_t;
-
-typedef struct ctl {
-    float f, r, yaw;
-    int   jump, crouch, sprint;
-} ctl_t;
-
-static void sim_init(sim_t* s, float hz) {
-    memset(s, 0, sizeof(*s));
-    qm_preset_defaults(QM_PRESET_TITANFALL2, &s->p);
-    qm_state_init(&s->st, &s->p);
-    s->w.floor = 1;
-    s->dt = 1.0f / hz;
-}
-
-static void add_wall(sim_t* s, float nx, float ny, float d, float s0, float s1) {
-    wall_t k = { nx, ny, d, s0, s1, 50.0f };
-    s->w.walls[s->w.count++] = k;
-}
-
-static void tick(sim_t* s, ctl_t c) {
-    qm_input_t in;
-    memset(&in, 0, sizeof(in));
-    in.dt_sec = s->dt;
-    in.wish_forward = c.f;
-    in.wish_right = c.r;
-    in.cam_yaw_rad = c.yaw;
-    in.jump_pressed = c.jump;
-    in.jump_held = c.jump;
-    in.crouch_held = c.crouch;
-    in.sprint_held = c.sprint;
-    in.on_ground = s->w.floor && s->st.pos[2] <= 0.0f && s->st.vel[2] <= 0.0f;
-    in.wall_probe = probe;
-    in.wall_probe_ctx = &s->w;
-    qm_step(&s->p, &in, &s->st, &s->st);
-    if (s->w.floor && s->st.pos[2] < 0.0f) s->st.pos[2] = 0.0f;
-    for (int i = 0; i < s->w.count; ++i) {
-        const wall_t* k = &s->w.walls[i];
-        float gap = s->st.pos[0] * k->nx + s->st.pos[1] * k->ny - k->d;
-        float along = -s->st.pos[0] * k->ny + s->st.pos[1] * k->nx;
-        if (gap < 0.0f && gap > -1.0f && along >= k->s0 && along <= k->s1) {
-            float vn = s->st.vel[0] * k->nx + s->st.vel[1] * k->ny;
-            s->st.pos[0] -= gap * k->nx;
-            s->st.pos[1] -= gap * k->ny;
-            if (vn < 0.0f) {
-                s->st.vel[0] -= vn * k->nx;
-                s->st.vel[1] -= vn * k->ny;
-            }
-        }
-    }
-    s->t += s->dt;
-}
-
-static void run(sim_t* s, ctl_t c, float sec) {
-    int n = (int)(sec / s->dt + 0.5f);
-    for (int i = 0; i < n; ++i) tick(s, c);
-}
-
-static float spd(const sim_t* s) { return qm_horiz_speed(s->st.vel); }
-static int near(float a, float b, float tol) { return fabsf(a - b) <= tol; }
-
-/* Player is at (x, 0) in the air next to a wall on their right (outward normal -X at x=1). */
-static void sim_beside_wall(sim_t* s, float hz, float forward_speed) {
-    sim_init(s, hz);
-    add_wall(s, -1.0f, 0.0f, -1.0f, -1000.0f, 1000.0f);
-    s->st.pos[0] = 0.95f;
-    s->st.pos[2] = 3.0f;
-    s->st.vel[0] = 1.0f;
-    s->st.vel[1] = forward_speed;
-    s->st.air_sec = 0.5f;
-}
+/* These are the rules of our first port, kept as its own preset. The game's rules: test_qm_pilot_game.c */
+#define PILOT_TEST_PRESET QM_PRESET_TITANFALL2_CLASSIC
+#include "test_pilot_world.h"
 
 /* ---- Tests ---- */
 
@@ -151,7 +18,7 @@ static void test_preset(void) {
     for (int i = 0; i < QM_PRESET_COUNT; ++i) {
         qm_params_t p;
         qm_preset_defaults((qm_preset_id_t)i, &p);
-        if (i != QM_PRESET_TITANFALL2 && i != QM_PRESET_APEX_LEGENDS) {
+        if (i != QM_PRESET_TITANFALL2 && i != QM_PRESET_TITANFALL2_CLASSIC && i != QM_PRESET_APEX_LEGENDS) {
             CHECK(!p.wall_run_enabled && !p.air_jump_count && p.sprint_speed == 0.0f && p.air_accel_abs == 0.0f,
                   "other presets leave the pilot kit off");
         }
@@ -160,7 +27,7 @@ static void test_preset(void) {
 
 static void test_ground_speeds(void) {
     sim_t s;
-    ctl_t c = { 1, 0, 0, 0, 0, 0 };
+    ctl_t c = { 1, 0, 0, 0, 0, 0, 0 };
     sim_init(&s, 120);
     run(&s, c, 1.0f);
     CHECK(near(spd(&s), HU(173.5f), 0.1f), "walk speed");
@@ -179,7 +46,7 @@ static void test_ground_speeds(void) {
 
 static void test_double_jump(void) {
     sim_t s;
-    ctl_t fwd = { 1, 0, 0, 0, 0, 1 }, press = fwd;
+    ctl_t fwd = { 1, 0, 0, 0, 0, 1, 0 }, press = fwd;
     press.jump = 1;
     sim_init(&s, 120);
     run(&s, fwd, 1.0f);
@@ -198,14 +65,14 @@ static void test_double_jump(void) {
     CHECK(s.st.air_jumps_used == 0, "landing restores it");
 
     /* Sideways: redirect at the price of some old velocity */
-    ctl_t side = { 0, 1, 0, 1, 0, 0 };
+    ctl_t side = { 0, 1, 0, 1, 0, 0, 0 };
     sim_init(&s, 120);
     s.st.pos[2] = 5.0f; s.st.vel[1] = 10.0f; s.st.air_sec = 1.0f;
     tick(&s, side);
     CHECK(near(s.st.vel[0], HU(180.0f), 0.2f), "sideways double jump pushes sideways");
     CHECK(near(s.st.vel[1], 10.0f - HU(180.0f), 0.1f), "and gives up part of the old heading");
 
-    ctl_t idle_press = { 0, 0, 0, 1, 0, 0 };
+    ctl_t idle_press = { 0, 0, 0, 1, 0, 0, 0 };
     sim_init(&s, 120);
     s.st.pos[2] = 5.0f; s.st.vel[1] = 10.0f; s.st.vel[2] = 7.5f; s.st.air_sec = 1.0f;
     tick(&s, idle_press);
@@ -215,7 +82,7 @@ static void test_double_jump(void) {
 
 static void test_coyote_jump_is_not_a_double_jump(void) {
     sim_t s;
-    ctl_t press = { 1, 0, 0, 1, 0, 1 }, fwd = { 1, 0, 0, 0, 0, 1 };
+    ctl_t press = { 1, 0, 0, 1, 0, 1, 0 }, fwd = { 1, 0, 0, 0, 0, 1, 0 };
     sim_init(&s, 120);
     run(&s, fwd, 0.5f);
     s.w.floor = 0;
@@ -226,7 +93,7 @@ static void test_coyote_jump_is_not_a_double_jump(void) {
 
 static void test_sprint_slide(void) {
     sim_t s;
-    ctl_t sprint = { 1, 0, 0, 0, 0, 1 }, slide = { 1, 0, 0, 0, 1, 1 };
+    ctl_t sprint = { 1, 0, 0, 0, 0, 1, 0 }, slide = { 1, 0, 0, 0, 1, 1, 0 };
     sim_init(&s, 120);
     run(&s, sprint, 1.0f);
     tick(&s, slide);
@@ -257,7 +124,7 @@ static void test_sprint_slide(void) {
 
 static void test_crouch_slide(void) {
     sim_t s;
-    ctl_t walk = { 1, 0, 0, 0, 0, 0 }, slide = { 1, 0, 0, 0, 1, 0 };
+    ctl_t walk = { 1, 0, 0, 0, 0, 0, 0 }, slide = { 1, 0, 0, 0, 1, 0, 0 };
     sim_init(&s, 120);
     run(&s, walk, 1.0f);
     float before = spd(&s);
@@ -265,7 +132,7 @@ static void test_crouch_slide(void) {
     CHECK(s.st.slide_started && spd(&s) <= before, "crouch while walking slides without a boost");
     CHECK(s.st.slide_cooldown <= 0.0f, "and leaves the sprint boost ready");
 
-    ctl_t still = { 0, 0, 0, 0, 1, 0 };
+    ctl_t still = { 0, 0, 0, 0, 1, 0, 0 };
     sim_init(&s, 120);
     run(&s, still, 0.5f);
     CHECK(!s.st.sliding, "crouching on the spot does not slide");
@@ -281,7 +148,7 @@ static void test_crouch_slide(void) {
     sim_init(&brake, 120);
     brake.st.vel[1] = 9.0f;
     s = brake;
-    ctl_t back = { -1, 0, 0, 0, 1, 0 }, right = { 0, 1, 0, 0, 1, 0 };
+    ctl_t back = { -1, 0, 0, 0, 1, 0, 0 }, right = { 0, 1, 0, 0, 1, 0, 0 };
     run(&brake, back, 0.25f);
     run(&s, right, 0.25f);
     CHECK(spd(&brake) < spd(&s) - 1.5f, "pulling back brakes the slide");
@@ -299,7 +166,7 @@ static int boosted(const sim_t* s) { return s->st.slide_started && s->st.slide_b
 
 /* Hold crouch and count boosts */
 static int hold_slide(sim_t* s, float sec) {
-    ctl_t slide = { 1, 0, 0, 0, 1, 1 };
+    ctl_t slide = { 1, 0, 0, 0, 1, 1, 0 };
     int n = 0;
     for (int i = 0; i < (int)(sec / s->dt); ++i) { tick(s, slide); n += boosted(s); }
     return n;
@@ -309,7 +176,7 @@ static int hold_slide(sim_t* s, float sec) {
 static float spam_slides(qm_preset_id_t id, int no_cooldown, int down, int up, int hop) {
     sim_t s;
     sim_preset(&s, id, no_cooldown);
-    ctl_t c = { 1, 0, 0, 0, 0, 1 };
+    ctl_t c = { 1, 0, 0, 0, 0, 1, 0 };
     run(&s, c, 1.0f);
     float top = 0.0f;
     for (int i = 0; i < 1200; ++i) {
@@ -322,8 +189,8 @@ static float spam_slides(qm_preset_id_t id, int no_cooldown, int down, int up, i
 }
 
 static void test_slide_boost_cooldown(void) {
-    static const qm_preset_id_t games[] = { QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS };
-    ctl_t run_c = { 1, 0, 0, 0, 0, 1 };
+    static const qm_preset_id_t games[] = { QM_PRESET_TITANFALL2_CLASSIC, QM_PRESET_APEX_LEGENDS };
+    ctl_t run_c = { 1, 0, 0, 0, 0, 1, 0 };
     for (int g = 0; g < 2; ++g) {
         for (int free_boost = 0; free_boost < 2; ++free_boost) {
             sim_t s;
@@ -402,7 +269,7 @@ static void test_slope_slide(void) {
 
 static void test_slide_hop(void) {
     sim_t s;
-    ctl_t sprint = { 1, 0, 0, 0, 0, 1 }, slide = { 1, 0, 0, 0, 1, 0 }, hop = { 1, 0, 0, 1, 1, 0 };
+    ctl_t sprint = { 1, 0, 0, 0, 0, 1, 0 }, slide = { 1, 0, 0, 0, 1, 0, 0 }, hop = { 1, 0, 0, 1, 1, 0, 0 };
     sim_init(&s, 120);
     run(&s, sprint, 1.0f);
     run(&s, slide, 0.05f);
@@ -425,8 +292,8 @@ static void test_slide_hop(void) {
     CHECK(near(spd(&s), HU(350.0f), 0.05f), "slightly slow slide hops are raised to the hop speed");
 
     /* Hopping again and again keeps far more speed than running it off on the ground */
-    ctl_t air = { 0, 0, 0, 0, 1, 0 };
-    ctl_t air_hop = { 0, 0, 0, 1, 1, 0 };
+    ctl_t air = { 0, 0, 0, 0, 1, 0, 0 };
+    ctl_t air_hop = { 0, 0, 0, 1, 1, 0, 0 };
     sim_init(&s, 120);
     s.st.vel[1] = 12.0f;
     s.st.duck_sec = 1.0f;
@@ -442,7 +309,7 @@ static void test_slide_hop(void) {
 
 static void test_air_control(void) {
     sim_t s;
-    ctl_t right = { 0, 1, 0, 0, 0, 0 };
+    ctl_t right = { 0, 1, 0, 0, 0, 0, 0 };
     sim_init(&s, 120);
     s.w.floor = 0;
     s.st.vel[1] = 8.0f;
@@ -454,7 +321,7 @@ static void test_air_control(void) {
     CHECK(near(s.st.vel[1], 8.0f, 0.1f), "without braking the heading");
 
     /* Keyboard lurch: a fresh key soon after a jump bends the path, up to 182 units/s of change */
-    ctl_t press = { 1, 0, 0, 1, 0, 1 }, fwd = { 1, 0, 0, 0, 0, 1 };
+    ctl_t press = { 1, 0, 0, 1, 0, 1, 0 }, fwd = { 1, 0, 0, 0, 0, 1, 0 };
     sim_init(&s, 120);
     run(&s, fwd, 1.0f);
     tick(&s, press);
@@ -467,7 +334,7 @@ static void test_air_control(void) {
 
 static void test_wall_attach(void) {
     sim_t s;
-    ctl_t fwd = { 1, 0, 0, 0, 0, 1 };
+    ctl_t fwd = { 1, 0, 0, 0, 0, 1, 0 };
     sim_beside_wall(&s, 120, 6.6f);
     tick(&s, fwd);
     CHECK(s.st.wall_running && s.st.wall_run_started && s.st.mode == QM_MODE_WALLRUN, "right wall attach");
@@ -495,7 +362,7 @@ static void test_wall_attach(void) {
     tick(&s, fwd);
     CHECK(!s.st.wall_running, "moving away does not attach");
 
-    ctl_t idle = { 0, 0, 0, 0, 0, 0 };
+    ctl_t idle = { 0, 0, 0, 0, 0, 0, 0 };
     sim_beside_wall(&s, 120, 0.5f);
     s.st.vel[0] = 0.2f;
     tick(&s, idle);
@@ -520,7 +387,7 @@ static void test_wall_attach(void) {
 
 static void test_wall_speed(void) {
     sim_t s;
-    ctl_t fwd = { 1, 0, 0, 0, 0, 1 }, idle = { 0, 0, 0, 0, 0, 0 }, back = { -1, 0, 0, 0, 0, 0 };
+    ctl_t fwd = { 1, 0, 0, 0, 0, 1, 0 }, idle = { 0, 0, 0, 0, 0, 0, 0 }, back = { -1, 0, 0, 0, 0, 0, 0 };
     sim_beside_wall(&s, 120, 6.6f);
     run(&s, fwd, 1.0f);
     CHECK(s.st.wall_running && near(fabsf(s.st.vel[1]), HU(375.0f), 0.15f), "speeds up to 1500/4 units/s");
@@ -546,7 +413,7 @@ static void test_wall_speed(void) {
 
 static void test_wall_gravity_and_limit(void) {
     sim_t s;
-    ctl_t fwd = { 1, 0, 0, 0, 0, 1 };
+    ctl_t fwd = { 1, 0, 0, 0, 0, 1, 0 };
     sim_beside_wall(&s, 120, 6.6f);
     tick(&s, fwd);
     float z0 = s.st.pos[2], peak = z0, t = 0.0f;
@@ -570,7 +437,7 @@ static void test_wall_gravity_and_limit(void) {
 
 static void test_wall_fall_off(void) {
     sim_t s;
-    ctl_t fwd = { 1, 0, 0, 0, 0, 1 }, away = { 0, -1, 0, 0, 0, 0 }, crouch = { 1, 0, 0, 0, 1, 0 };
+    ctl_t fwd = { 1, 0, 0, 0, 0, 1, 0 }, away = { 0, -1, 0, 0, 0, 0, 0 }, crouch = { 1, 0, 0, 0, 1, 0, 0 };
     sim_beside_wall(&s, 120, 6.6f);
     run(&s, fwd, 0.3f);
     tick(&s, away);
@@ -593,7 +460,7 @@ static void test_wall_fall_off(void) {
 
 static void test_wall_jump(void) {
     sim_t s;
-    ctl_t fwd = { 1, 0, 0, 0, 0, 1 }, jump = { 1, 0, 0, 1, 0, 1 };
+    ctl_t fwd = { 1, 0, 0, 0, 0, 1, 0 }, jump = { 1, 0, 0, 1, 0, 1, 0 };
     sim_beside_wall(&s, 120, 6.6f);
     s.st.air_jumps_used = 1;
     run(&s, fwd, 0.7f);
@@ -623,7 +490,7 @@ static void test_wall_jump(void) {
 /* A run that ends by itself in one of five ways, then a jump `late` seconds after the end. */
 enum { END_EDGE, END_TIMEOUT, END_AWAY, END_CROUCH, END_CORNER, END_COUNT };
 static void end_run(sim_t* s, int how, float hz) {
-    ctl_t c = { 1, 0, 0, 0, 0, 1 };
+    ctl_t c = { 1, 0, 0, 0, 0, 1, 0 };
     sim_beside_wall(s, hz, 6.6f);
     s->st.pos[2] = 20.0f;
     if (how == END_EDGE || how == END_CORNER) s->w.walls[0].s0 = -4.0f;
@@ -637,7 +504,7 @@ static void end_run(sim_t* s, int how, float hz) {
 static void test_wall_coyote(void) {
     static const char* const names[END_COUNT] = { "edge", "timeout", "steering away", "crouch", "corner" };
     static const float rates[] = { 30.0f, 60.0f, 120.0f, 240.0f };
-    ctl_t fwd = { 1, 0, 0, 0, 0, 1 }, jump = { 1, 0, 0, 1, 0, 1 };
+    ctl_t fwd = { 1, 0, 0, 0, 0, 1, 0 }, jump = { 1, 0, 0, 1, 0, 1, 0 };
     sim_t s;
     for (int r = 0; r < 4; ++r) {
         for (int how = 0; how < END_COUNT; ++how) {
@@ -716,7 +583,7 @@ static float chain(float hz, int* walls, float* max_y, float* z) {
     add_wall(&s, 1.0f, 0.0f, -1.8f, -1000.0f, 1000.0f);
     s.st.pos[0] = 1.7f; s.st.pos[2] = 5.0f;
     s.st.vel[0] = 2.0f; s.st.vel[1] = HU(260.0f); s.st.air_sec = 1.0f;
-    ctl_t fwd = { 1, 0, 0, 0, 0, 1 }, jump = { 1, 0, 0, 1, 0, 1 };
+    ctl_t fwd = { 1, 0, 0, 0, 0, 1, 0 }, jump = { 1, 0, 0, 1, 0, 1, 0 };
     float speed = 0.0f;
     int n = (int)(5.0f * hz + 0.5f);
     *walls = 0;
@@ -742,7 +609,7 @@ static void test_wall_chain(void) {
 /* A scripted mixed route compared across tick rates. */
 static void route(float hz, float out[8]) {
     sim_t s;
-    ctl_t fwd = { 1, 0, 0, 0, 0, 1 }, jump = { 1, 0, 0, 1, 0, 1 }, slide = { 1, 0, 0, 0, 1, 1 };
+    ctl_t fwd = { 1, 0, 0, 0, 0, 1, 0 }, jump = { 1, 0, 0, 1, 0, 1, 0 }, slide = { 1, 0, 0, 0, 1, 1, 0 };
     sim_init(&s, hz);
     run(&s, fwd, 1.0f);
     out[0] = spd(&s);

@@ -48,6 +48,7 @@ struct ViewmodelRenderParams {
     float rot_pitch_deg      = 0.0f;
     float ads_amount         = 0.0f;
     float recoil_kick        = 0.0f;
+    float view_roll_deg      = 0.0f; // the whole weapon, about the middle of the view (+ = clockwise)
     float recoil_roll_deg    = 0.0f;
     float muzzle_flash       = 0.0f; // 0..1 brief flash intensity
     float muzzle_flash_angle = 0.0f; // radians around barrel axis

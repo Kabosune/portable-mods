@@ -1,5 +1,7 @@
 #include "ui_hud.h"
 
+#include "titanfall_ui.h"
+
 #include "imgui.h"
 #include "imgui_touch.h"
 #include "parkour_ui.h"
@@ -931,12 +933,12 @@ static void draw_scope_overlay(ImDrawList* dl, float w, float h, float cx, float
 // pops outward with four ticks, the centre dot flares and, scoped, the lens rim glints.
 // mods/pilot-guns weapon: hip cone around the crosshair, rounds left, reload progress
 static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, float cy, float w, float h) {
-    const pg_gun* g = pg_gun_get(app.weapon().gun);
+    const pg_gun* g = weapon_gun(app.weapon());
     const pg_state& st = app.pilot_state();
     const float s = std::max(1.0f, ImGui::GetFontSize() / 16.0f);
     const float px_per_tan = 0.5f * h / std::tan(0.5f * std::max(1.0f, app.current_world_fovy) * kDegToRad);
 
-    // Four ticks on the edge of the cone: every bullet lands inside them
+    // Four ticks on the edge of the cone: about 6 bullets in 7 land inside them
     const float hip = 1.0f - st.zoom;
     if (hip > 0.02f) {
         const float r = std::max(5.0f * s, px_per_tan * std::tan(0.5f * app.pilot.out.spread_deg * kDegToRad));
@@ -955,7 +957,8 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
     const bool touch = app.touch_controls_enabled;
     const float fs = ImGui::GetFontSize() * (touch ? 1.1f : 2.0f);
     char rounds[32];
-    std::snprintf(rounds, sizeof(rounds), "%d / %d", st.ammo, g->clip_size);
+    if (g->spare_ammo > 0) std::snprintf(rounds, sizeof(rounds), "%d / %d  +%d", st.ammo, g->clip_size, st.spare);
+    else                   std::snprintf(rounds, sizeof(rounds), "%d / %d", st.ammo, g->clip_size);
     const ImVec2 rs = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, rounds);
     const ImVec2 ns = ImGui::CalcTextSize(g->name);
     const float box_w = std::max({rs.x, ns.x, 110.0f * s});
@@ -977,6 +980,82 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
         const ImVec2 ts = ImGui::CalcTextSize(tag);
         dl->AddText(ImVec2(cx - 0.5f * ts.x + 1.0f, cy + 71.0f * s), IM_COL32(0, 0, 0, 180), tag);
         dl->AddText(ImVec2(cx - 0.5f * ts.x, cy + 70.0f * s), IM_COL32(255, 214, 120, 235), tag);
+    }
+}
+
+// Screen position of a world point and pixels per unit of tangent there; false behind the camera
+static bool aim_point_px(const SandboxApp& app, Vec3 p, float w, float h, ImVec2& out, float& px_per_m) {
+    const CameraBasis b = app.view_basis();
+    const Vec3 d = p - app.eye_position();
+    const float z = dot(d, b.forward);
+    if (z < 0.1f) return false;
+    const float k = 0.5f * h / std::tan(0.5f * std::max(1.0f, app.current_world_fovy) * kDegToRad) / z;
+    out = ImVec2(0.5f * w + dot(d, b.right) * k, 0.5f * h - dot(d, b.up) * k);
+    px_per_m = k;
+    return true;
+}
+
+// Aim assist overlay: around each target the slowdown area (inner) and the follow area (outer); the current target is lit
+static void draw_aim_assist_overlay(const SandboxApp& app, ImDrawList* dl, float w, float h) {
+    const asst_cfg& cfg = app.assist.cfg;
+    for (const AimTarget& t : app.assist.targets) {
+        ImVec2 c;
+        float k = 0.0f;
+        if (!t.center_clear || !aim_point_px(app, t.center(), w, h, c, k)) continue;
+        const bool held = app.assist.out.target == t.id;
+        const float radius = std::sqrt(2.0f * kTargetHalfWidth * kTargetHalfWidth + 0.25f * t.height * t.height);
+        const float outer = (held && app.assist.out.outer_radius > 0.0f ? app.assist.out.outer_radius : radius) * k;
+        const float inner = radius * cfg.inner_scale * k, up = radius * cfg.inner_offset * k;
+        const ImU32 area = held ? IM_COL32(90, 220, 255, 230) : IM_COL32(200, 210, 220, 90);
+        const ImU32 core = held && app.assist.out.region == ASST_INNER ? IM_COL32(255, 200, 80, 240) : area;
+        dl->AddCircle(c, outer, area, 64, 1.5f);
+        // The slowdown area is a circle swept a little up and down
+        dl->PathArcTo(ImVec2(c.x, c.y - up), inner, kPi, 2.0f * kPi, 24);
+        dl->PathArcTo(ImVec2(c.x, c.y + up), inner, 0.0f, kPi, 24);
+        dl->PathStroke(core, ImDrawFlags_Closed, 1.5f);
+    }
+    char text[96];
+    std::snprintf(text, sizeof(text), "Aim assist %s | stick x%.2f | turn %+.2f %+.2f", !app.assist.out.active ? "waiting for the stick" : (app.assist.out.target >= 0 ? "on target" : "no target"),
+                  app.assist.out.slow, app.assist.out.turn_deg[0], app.assist.out.turn_deg[1]);
+    const ImVec2 ts = ImGui::CalcTextSize(text);
+    dl->AddText(ImVec2(0.5f * (w - ts.x) + 1.0f, h * 0.80f + 1.0f), IM_COL32(0, 0, 0, 190), text);
+    dl->AddText(ImVec2(0.5f * (w - ts.x), h * 0.80f), IM_COL32(150, 230, 255, 240), text);
+}
+
+// Smart Pistol: corners of the search area around the crosshair; on each target a bracket and one box per lock it takes
+static void draw_smart_lock_hud(const SandboxApp& app, ImDrawList* dl, float cx, float cy, float w, float h) {
+    const float s = std::max(1.0f, ImGui::GetFontSize() / 16.0f);
+    const float px_per_tan = 0.5f * h / std::tan(0.5f * std::max(1.0f, app.current_world_fovy) * kDegToRad);
+    const float r = px_per_tan * std::tan(sl_keep_angle_deg(&app.smart.cfg) * kDegToRad);
+    for (int i = 0; i < 4; ++i) {
+        const float a = (0.25f + 0.5f * static_cast<float>(i)) * kPi;
+        dl->PathArcTo(ImVec2(cx, cy), r, a - 0.30f, a + 0.30f, 20);
+        dl->PathStroke(IM_COL32(255, 150, 70, 170), ImDrawFlags_None, 2.0f * s);
+    }
+    for (int i = 0; i < app.smart.st.count; ++i) {
+        const sl_lock& l = app.smart.st.lock[i];
+        for (const AimTarget& t : app.smart.targets) {
+            ImVec2 c;
+            float k = 0.0f;
+            if (t.id != l.id || !aim_point_px(app, t.chest, w, h, c, k)) continue;
+            const bool full = l.progress >= static_cast<float>(l.need) - 1e-3f;
+            const ImU32 col = full ? IM_COL32(255, 70, 60, 255) : (l.seen ? IM_COL32(255, 190, 90, 240) : IM_COL32(200, 200, 200, 140));
+            const float half = std::max(9.0f * s, 0.35f * k), leg = 0.45f * half;
+            for (float x : {-1.0f, 1.0f})
+                for (float y : {-1.0f, 1.0f}) {
+                    const ImVec2 p(c.x + x * half, c.y + y * half);
+                    dl->AddLine(p, ImVec2(p.x - x * leg, p.y), col, 2.0f * s);
+                    dl->AddLine(p, ImVec2(p.x, p.y - y * leg), col, 2.0f * s);
+                }
+            const float bw = 7.0f * s, gap = 3.0f * s, x0 = c.x - 0.5f * (static_cast<float>(l.need) * (bw + gap) - gap), y0 = c.y + half + 5.0f * s;
+            for (int n = 0; n < l.need; ++n) {
+                const ImVec2 a(x0 + static_cast<float>(n) * (bw + gap), y0), b(a.x + bw, a.y + bw);
+                const float part = std::clamp(l.progress - static_cast<float>(n), 0.0f, 1.0f);
+                dl->AddRectFilled(a, b, IM_COL32(0, 0, 0, 140));
+                dl->AddRectFilled(ImVec2(a.x, b.y - bw * part), b, part >= 0.999f ? IM_COL32(255, 70, 60, 255) : IM_COL32(255, 190, 90, 220));
+                dl->AddRect(a, b, col);
+            }
+        }
     }
 }
 
@@ -1867,7 +1946,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           app.fa_force_original_aim ? "Off (original)" : fa_preset_name(app.fa_bank.cfg.preset),
                           static_cast<int>(app.current_weapon) + 1,
                           weapon_name(app.current_weapon),
-                          app.weapon().auto_fire ? "AUTO" : (app.pilot_gun_out() && pg_gun_get(app.weapon().gun)->burst_count > 1) ? "BURST" : "SEMI",
+                          app.weapon().auto_fire ? "AUTO" : (app.pilot_gun_out() && weapon_gun(app.weapon())->fire_mode == PG_FIRE_BURST) ? "BURST" : "SEMI",
                           app.weapon().rpm,
                           app.fps_smoothed);
         }
@@ -2135,6 +2214,8 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             draw_bolt_cycle_indicator(dl, rx, ry, w, h, scoped, app.bolt);
         }
         if (app.pilot_gun_out()) draw_pilot_gun_hud(app, dl, rx, ry, w, h);
+        if (app.smart_pistol_out()) draw_smart_lock_hud(app, dl, rx, ry, w, h);
+        if (app.assist.overlay) draw_aim_assist_overlay(app, dl, w, h);
         if (!scoped && app.grapple_active()) {
             draw_grapple_reticle_hud(app, dl, rx, ry);
         }
@@ -3245,20 +3326,6 @@ static void draw_dummy_zone_table(const DummyStats& ds) {
     }
 }
 
-// The numbers of a mods/pilot-guns weapon (fixed: they are the module's data)
-static void draw_pilot_gun_facts(SandboxApp& app) {
-    const pg_gun* g = pg_gun_get(app.weapon().gun);
-    const float m = PG_METERS_PER_UNIT, hp = app.dummies.cfg.max_hp;
-    const char* mode = g->fire_mode == PG_FIRE_AUTO ? "full auto" : (g->fire_mode == PG_FIRE_BURST ? "3-round burst" : "semi-auto");
-    ImGui::TextDisabled("%s, %.1f shots/s, %d rounds, reload %.2f s (empty %.2f s)", mode, g->fire_rate_per_sec, g->clip_size,
-                        g->reload_sec, g->reload_empty_sec);
-    ImGui::TextDisabled("Damage %.0f to %.0f m, %.0f from %.0f m, head x%.1f", g->damage_near, g->near_u * m, g->damage_far, g->far_u * m, g->headshot_scale);
-    ImGui::TextDisabled("Shots to kill (%.0f HP, close): body %d | head %d", hp, shots_to_kill(hp, g->damage_near, 1.0f), shots_to_kill(hp, g->damage_near, g->headshot_scale));
-    ImGui::TextDisabled("Aim %.2f s, %.2fx zoom, %.0f%% move speed", g->zoom_in_sec, pg_zoom_magnification(g), g->ads_move_scale * 100.0f);
-    ImGui::TextDisabled("Hip cone %.1f deg standing, %.1f in the air, 0 when aimed", g->spread_stand_deg, g->spread_air_deg);
-    ImGui::TextDisabled("R or X / pad West: reload (automatic when empty)");
-}
-
 static void draw_weapon_section(SandboxApp& app) {
     ImGui::SeparatorText("Weapon");
     const char* names[kWeaponCount];
@@ -3267,7 +3334,11 @@ static void draw_weapon_section(SandboxApp& app) {
     if (ImGui::Combo("Weapon (1-7, D-pad)", &wi, names, kWeaponCount)) app.select_weapon(static_cast<WeaponId>(wi));
     WeaponStats& w = app.weapons[static_cast<int>(app.current_weapon)];
     if (w.gun >= 0) {
-        draw_pilot_gun_facts(app);
+        const pg_gun* g = weapon_gun(w);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("%.0f damage close up, %d rounds, %.2f s reload. All its values are in the Titanfall 2 tab.", g->damage_near, g->clip_size, g->reload_sec);
+        ImGui::PopTextWrapPos();
+        draw_titanfall_link(app, "Tune This Gun", TitanfallPage::Guns);
     } else {
         const float hp = app.dummies.cfg.max_hp;
         if (w.pellet_count > 1) {
@@ -3366,11 +3437,13 @@ static void draw_weapon_section(SandboxApp& app) {
         ImGui::TreePop();
     }
 
-    if (ImGui::SmallButton("Reset Weapon Stats")) {
-        w = weapon_defaults(app.current_weapon);
-        app.select_weapon(app.current_weapon);
+    if (w.gun < 0) {
+        if (ImGui::SmallButton("Reset Weapon Stats")) {
+            w = weapon_defaults(app.current_weapon);
+            app.select_weapon(app.current_weapon);
+        }
+        ImGui::SameLine();
     }
-    ImGui::SameLine();
     if (ImGui::SmallButton("Mouse settings")) app.ui_scroll_mouse_once = true;
 }
 
@@ -3864,6 +3937,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
     static constexpr UiTabItem kSandboxTabs[] = {
         {0,  "Sandbox"},
+        {kTitanfallTab, "Titanfall 2"},
         {1,  "Quake Move"},
         {2,  "Weighty Aim"},
         {3,  "Free-Aim"},
@@ -4162,14 +4236,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             touch_same_line_or_wrap(auto_btn_w("Apex Course", 126.0f));
             if (ImGui::Button("Apex Course", ImVec2(auto_btn_w("Apex Course", 126.0f), 0))) app.enter_apex_playground(true);
             ImGui::PopStyleColor(3);
-            touch_same_line_or_wrap(120.0f * s);
-            ImGui::Checkbox(app.pilot_preset_active() ? "Pilot HUD###apex_hud" : "Apex HUD###apex_hud", &app.show_apex_hud);
-            touch_same_line_or_wrap(150.0f * s);
-            draw_grapple_switch(app);
-            // Titanfall 2 wall-run course (switches to the Titanfall 2 preset)
-            if (ImGui::Button("Pilot Course", ImVec2(auto_btn_w("Pilot Course", 142.0f), 0))) app.enter_pilot_course(false);
-            touch_same_line_or_wrap(auto_btn_w("Pilot Yard", 126.0f));
-            if (ImGui::Button("Pilot Yard", ImVec2(auto_btn_w("Pilot Yard", 126.0f), 0))) app.enter_pilot_course(true);
+            draw_titanfall_link(app, "Titanfall 2: Courses & Settings", TitanfallPage::Courses);
 
             if (ImGui::Button("Reset Player (R)"))          app.reset_player();
 #if SB_WITH_FPV
@@ -4217,6 +4284,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::PopStyleVar();
         }
 
+        if (app.active_ui_tab == kTitanfallTab) draw_titanfall_tab(app);
+
         // ===================================================================
         // TAB 2: quake-movement
         // ===================================================================
@@ -4226,25 +4295,31 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS, QM_PRESET_QUAKE_VQ3, QM_PRESET_QUAKE_CPMA,
                 QM_PRESET_HALF_LIFE,  QM_PRESET_DEADLOCK,     QM_PRESET_CUSTOM,
             };
-            const qm_preset_id_t shown = app.apex_preset_active() ? QM_PRESET_APEX_LEGENDS : app.qm_preset;
+            const qm_preset_id_t shown = app.apex_preset_active() ? QM_PRESET_APEX_LEGENDS
+                : app.pilot_preset_active() ? QM_PRESET_TITANFALL2 : app.qm_preset;
             if (ImGui::BeginCombo("Preset", qm_preset_name(shown))) {
                 for (const qm_preset_id_t id : kPresetOrder) {
                     const bool sel = (shown == id);
                     if (ImGui::Selectable(qm_preset_name(id), sel)) {
-                        app.set_qm_preset(id == QM_PRESET_APEX_LEGENDS ? app.apex_preset() : id);
+                        app.set_qm_preset(id == QM_PRESET_APEX_LEGENDS ? app.apex_preset() : id == QM_PRESET_TITANFALL2 ? app.pilot_preset() : id);
                     }
                     if (sel) ImGui::SetItemDefaultFocus();
                 }
                 ImGui::EndCombo();
             }
-
-            draw_grapple_switch(app);
-            draw_grapple_visuals_switch(app);
+            if (app.pilot_preset_active()) {
+                ImGui::TextWrapped("Titanfall 2's own numbers, wall runs, grapple and camera have a tab of their own.");
+                draw_titanfall_link(app, "Titanfall 2 Movement Settings", TitanfallPage::Movement);
+            } else if (ImGui::Button("Grapple Settings")) {
+                app.linked_ui_tab = 7;
+            }
 
             ImGui::SliderFloat("Player Height", &app.player_height_m, PlayerBody::kMinHeight, PlayerBody::kMaxHeight, "%.2f m",
                                ImGuiSliderFlags_AlwaysClamp);
             const PlayerBody body = PlayerBody::of_height(app.player_height_m);
+            ImGui::PushTextWrapPos(0.0f);
             ImGui::TextDisabled("Eyes at %.2f m, crouched %.2f m tall. Pogo, the swing and gear modes, Parkour and Wall Ride keep their own body.", body.eye, body.crouch);
+            ImGui::PopTextWrapPos();
 
             int slide_mode = app.slide_boost_classic ? 1 : 0;
             if (ImGui::Combo("Slide Boost", &slide_mode, "No cooldown\0Classic\0")) app.slide_boost_classic = slide_mode == 1;
@@ -4262,125 +4337,22 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::Button("Reset Peak Speed")) app.qm_state.peak_speed = 0.0f;
 
             ImGui::Separator();
-            ImGui::SliderFloat("Max Speed (m/s)",     &app.qm_params.max_speed, 3.0f, 18.0f);
-            ImGui::SliderFloat("Ground Accel",        &app.qm_params.ground_accel, 1.0f, 30.0f);
-            ImGui::SliderFloat("Air Accel",           &app.qm_params.air_accel, 0.5f, 150.0f);
-            ImGui::SliderFloat("Air Wish Cap (m/s)",  &app.qm_params.air_wish_cap, 0.5f, 15.0f);
-            ImGui::SliderFloat("CPMA Air Control",    &app.qm_params.air_control, 0.0f, 15.0f);
-            ImGui::SliderFloat("Friction",            &app.qm_params.friction, 1.0f, 15.0f);
-            ImGui::SliderFloat("Gravity (m/s^2)",     &app.qm_params.gravity, 5.0f, 40.0f);
-            ImGui::SliderFloat("Jump Speed (m/s)",    &app.qm_params.jump_speed, 3.0f, 14.0f);
-            bool abhop = app.qm_params.auto_bhop != 0;
-            if (ImGui::Checkbox("Auto-Bhop", &abhop)) app.qm_params.auto_bhop = abhop ? 1 : 0;
-
-            if (ImGui::CollapsingHeader("Tap-Strafe / Air-Lurch", ImGuiTreeNodeFlags_DefaultOpen)) {
-                bool ts = app.qm_params.tap_strafe_enabled != 0;
-                if (ImGui::Checkbox("Tap-Strafe Enabled", &ts)) app.qm_params.tap_strafe_enabled = ts ? 1 : 0;
-                ImGui::SliderFloat("Lurch Window (s)",         &app.qm_params.tap_strafe_window_sec, 0.05f, 1.0f, "%.2f s");
-                ImGui::SliderFloat("Full-Strength Plateau (s)", &app.qm_params.tap_strafe_full_sec, 0.0f, 0.6f, "%.2f s");
-                ImGui::SliderFloat("Lurch Strength",           &app.qm_params.tap_strafe_strength, 0.0f, 1.5f, "%.2f");
-                ImGui::SliderFloat("90-deg Speed Retention",   &app.qm_params.tap_strafe_retention, 0.5f, 1.0f, "%.2f");
-            }
             ImGui::Checkbox("Controller Lurch", &app.controller_lurch);
+            ImGui::PushTextWrapPos(0.0f);
             ImGui::TextDisabled(app.qm_params.tap_strafe_enabled ? "Flick or snap the move stick just after a jump to lurch, like a fresh key press."
                                                                  : "This preset has no lurch.");
-            if (ImGui::CollapsingHeader("Crouch-Slide & Slope Surf")) {
-                bool se = app.qm_params.slide_enabled != 0;
-                if (ImGui::Checkbox("Slide Enabled", &se)) app.qm_params.slide_enabled = se ? 1 : 0;
-                ImGui::SliderFloat("Slide Boost (m/s)",     &app.qm_params.slide_boost, 0.0f, 10.0f);
-                ImGui::SliderFloat("Slide Friction",        &app.qm_params.slide_friction, 0.1f, 5.0f);
-                ImGui::SliderFloat("Slope Accel (m/s^2)",   &app.qm_params.slide_slope_accel, 0.0f, 40.0f);
-                ImGui::SliderFloat("Slide Jump Boost",      &app.qm_params.slide_jump_boost, 0.0f, 6.0f);
-            }
-            if (ImGui::CollapsingHeader("Dash & Wall-Bounce")) {
-                bool de = app.qm_params.dash_enabled != 0;
-                if (ImGui::Checkbox("Dash Enabled", &de)) app.qm_params.dash_enabled = de ? 1 : 0;
-                ImGui::SliderFloat("Dash Impulse (m/s)", &app.qm_params.dash_impulse, 5.0f, 25.0f);
-                ImGui::SliderFloat("Dash-Jump Boost",    &app.qm_params.dash_jump_boost, 0.0f, 10.0f);
-                bool wb = app.qm_params.wall_bounce_enabled != 0;
-                if (ImGui::Checkbox("Wall-Bounce Enabled", &wb)) app.qm_params.wall_bounce_enabled = wb ? 1 : 0;
-                ImGui::SliderFloat("Wall-Bounce Push",   &app.qm_params.wall_bounce_push, 2.0f, 14.0f);
-                ImGui::SliderFloat("Wall-Bounce Up",     &app.qm_params.wall_bounce_up, 2.0f, 12.0f);
-            }
-            const ImGuiTreeNodeFlags pilot_open = app.pilot_preset_active() ? ImGuiTreeNodeFlags_DefaultOpen : 0;
-            if (app.pilot_preset_active() && ImGui::CollapsingHeader("Grapple (Titanfall 2)", pilot_open)) {
-                gr_params_t& gp = app.pilot_gr_params;
-                bool hold = gp.hold_to_grapple != 0;
-                if (ImGui::Checkbox("Hold to Grapple (off = press again to let go)", &hold)) gp.hold_to_grapple = hold ? 1 : 0;
-                ImGui::SliderFloat("Recharge Time##pilot_gr", &gp.cooldown_scale, 0.0f, 2.0f,
-                                   gp.cooldown_scale > 0.0f ? "%.2fx" : "unlimited uses");
-                ImGui::TextDisabled("0 = unlimited uses (default), 1 = the real game's cooldown");
-            }
-            if (ImGui::CollapsingHeader("Wall Run & Wall Jump (Titanfall 2)", pilot_open)) {
-                auto& q = app.qm_params;
-                bool wr = q.wall_run_enabled != 0;
-                if (ImGui::Checkbox("Wall Run Enabled", &wr)) {
-                    if (wr && q.wall_run_time_limit <= 0.0f) {
-                        // First use in another preset: take the pilot wall values, keep everything else
-                        qm_params_t t{};
-                        qm_preset_defaults(QM_PRESET_TITANFALL2, &t);
-#define SB_COPY_WALL(field) q.field = t.field
-                        SB_COPY_WALL(wall_run_probe_dist);   SB_COPY_WALL(wall_run_min_speed);
-                        SB_COPY_WALL(wall_run_min_air_sec);  SB_COPY_WALL(wall_run_time_limit);
-                        SB_COPY_WALL(wall_run_max_speed);    SB_COPY_WALL(wall_run_back_speed);
-                        SB_COPY_WALL(wall_run_accel);        SB_COPY_WALL(wall_run_friction);
-                        SB_COPY_WALL(wall_run_max_climb);    SB_COPY_WALL(wall_run_climb_accel);
-                        SB_COPY_WALL(wall_run_auto_climb);   SB_COPY_WALL(wall_run_up_boost);
-                        SB_COPY_WALL(wall_run_gravity_ramp); SB_COPY_WALL(wall_run_slip_start);
-                        SB_COPY_WALL(wall_run_slip_sec);     SB_COPY_WALL(wall_run_idle_slip);
-                        SB_COPY_WALL(wall_run_fall_push);    SB_COPY_WALL(wall_run_away_dot);
-                        SB_COPY_WALL(wall_run_away_sec);     SB_COPY_WALL(wall_run_turn_dot);
-                        SB_COPY_WALL(wall_run_same_wall_dot); SB_COPY_WALL(wall_run_top_decel);
-                        SB_COPY_WALL(wall_jump_out);         SB_COPY_WALL(wall_jump_up);
-                        SB_COPY_WALL(wall_jump_input);       SB_COPY_WALL(wall_jump_repel_sec);
-                        SB_COPY_WALL(wall_run_tilt_deg);     SB_COPY_WALL(wall_run_tilt_rate);
-                        SB_COPY_WALL(wall_run_tilt_lead_sec); SB_COPY_WALL(wall_coyote_sec);
-#undef SB_COPY_WALL
-                    }
-                    q.wall_run_enabled = wr ? 1 : 0;
-                }
-                ImGui::SliderFloat("Wall Speed Cap (m/s)",   &q.wall_run_max_speed, 3.0f, 20.0f);
-                ImGui::SliderFloat("Wall Accel (m/s^2)",     &q.wall_run_accel, 5.0f, 80.0f);
-                ImGui::SliderFloat("Wall Friction",          &q.wall_run_friction, 0.0f, 8.0f);
-                ImGui::SliderFloat("Wall Time Limit (s)",    &q.wall_run_time_limit, 0.25f, 5.0f);
-                ImGui::SliderFloat("Gravity Fade-In (s)",    &q.wall_run_gravity_ramp, 0.0f, 3.0f);
-                ImGui::SliderFloat("Contact Lift (m/s)",     &q.wall_run_up_boost, 0.0f, 12.0f);
-                ImGui::SliderFloat("Attach Reach (m)",       &q.wall_run_probe_dist, 0.10f, 1.0f);
-                ImGui::SliderFloat("Attach Min Speed (m/s)", &q.wall_run_min_speed, 0.0f, 8.0f);
-                ImGui::SliderFloat("Wall Jump Out (m/s)",    &q.wall_jump_out, 0.0f, 14.0f);
-                ImGui::SliderFloat("Wall Jump Up (m/s)",     &q.wall_jump_up, 0.0f, 14.0f);
-                ImGui::SliderFloat("Wall Jump Speed Gain",   &q.wall_jump_input, 0.0f, 8.0f, "%.2f m/s");
-                ImGui::SliderFloat("Wall Jump Grace (s)",    &q.wall_coyote_sec, 0.0f, 0.5f, "%.2f");
-                ImGui::SliderFloat("Camera Tilt",            &app.pilot_camera_tilt, 0.0f, 1.0f, "%.2f");
-                ImGui::SliderFloat("Slide Camera Tilt",      &app.pilot_slide_tilt, 0.0f, 1.0f, "%.2f");
-            }
-            if (ImGui::CollapsingHeader("Double Jump, Sprint & Mantle (Titanfall 2, Apex)", pilot_open)) {
-                auto& q = app.qm_params;
-                ImGui::SliderInt("Air Jumps",                 &q.air_jump_count, 0, 3);
-                ImGui::SliderFloat("Air Jump Speed (m/s)",    &q.air_jump_speed, 0.0f, 14.0f);
-                ImGui::SliderFloat("Air Jump Redirect (m/s)", &q.air_jump_redirect, 0.0f, 12.0f);
-                ImGui::SliderFloat("Sprint Speed (m/s)",      &q.sprint_speed, 0.0f, 14.0f, q.sprint_speed > 0.0f ? "%.2f" : "off");
-                if (app.detailed_slide_active()) {
-                    ImGui::SliderFloat("Air Accel (m/s^2)",       &q.air_accel_abs, 0.5f, 60.0f);
-                    ImGui::SliderFloat("Slide Decel (m/s^2)",     &q.slide_decel, 0.05f, 10.0f);
-                    ImGui::SliderFloat("Slide Speed Kept per s",  &q.slide_keep_per_sec, 0.1f, 1.0f);
-                    if (app.slide_boost_classic) ImGui::SliderFloat("Slide Boost Cooldown (s)", &q.slide_cooldown_sec, 0.0f, 5.0f);
-                }
-                if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
-                    ImGui::SliderFloat("Jump Height After Landing", &q.land_jump_height_frac, 0.1f, 1.0f, "%.2fx");
-                    ImGui::SliderFloat("Hop Speed Loss (m/s)",  &q.hop_speed_loss, 0.0f, 6.0f);
-                }
-                if (app.pilot_preset_active()) {
-                    ImGui::Checkbox("Auto Mantle##pilot",         &app.pilot_mantle_cfg.enabled);
-                    ImGui::SliderFloat("Mantle Facing Angle##pilot", &app.pilot_mantle_cfg.max_push_angle_deg, 10.0f, 80.0f, "%.0f deg");
-                    ImGui::SliderFloat("Mantle Reach (m)##pilot", &app.pilot_mantle_cfg.qt.max_rise, 0.5f, 4.0f);
-                    ImGui::SliderFloat("Mantle Climb (m/s)##pilot", &app.pilot_mantle_cfg.qt.climb_speed, 1.0f, 12.0f);
-                }
-            }
-            ImGui::Spacing();
-            if (ImGui::Button("Reset Quake Move Defaults")) {
-                qm_preset_defaults(app.qm_preset, &app.qm_params);
-                app.pilot_mantle_cfg = pilot_mantle_defaults();
+            ImGui::PopTextWrapPos();
+            if (!app.pilot_preset_active()) {
+                const TunePage page{TunePart::Movement, app.qm_preset};
+                ImGui::TextDisabled("Every preset keeps its own changes. They are saved.");
+                draw_movement_tunes(app, app.qm_preset);
+                ImGui::Spacing();
+                char reset[64];
+                std::snprintf(reset, sizeof(reset), "Reset This Preset (%d changed)###qm_reset", app.tuning.changed_count(page));
+                ImGui::BeginDisabled(app.tuning.changed_count(page) == 0);
+                if (ImGui::Button(reset)) app.reset_tune(page);
+                ImGui::EndDisabled();
+                if (app.qm_params.wall_run_enabled) draw_titanfall_link(app, "Wall Run Camera & Look Around", TitanfallPage::Movement);
             }
         }
 
@@ -5175,8 +5147,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             // --- Practice & Assist ---
             if (ImGui::CollapsingHeader("Practice & Assist", ImGuiTreeNodeFlags_DefaultOpen)) {
-                ImGui::Checkbox("Apex Movement HUD", &app.show_apex_hud);
-                touch_same_line_or_wrap(200.0f * s);
+                if (!app.pilot_preset_active()) { // the Titanfall 2 tab has the Pilot HUD
+                    ImGui::Checkbox("Apex Movement HUD", &app.show_apex_hud);
+                    touch_same_line_or_wrap(200.0f * s);
+                }
                 ImGui::Checkbox("Practice Mode (History/Log/Hotkeys)", &app.apex_practice_mode);
 
                 char slo_lbl[48];
@@ -5201,7 +5175,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     app.gr_params.grapple_jump_assist_sec = gj_ms * 0.001f;
                 }
                 bool abhop = app.qm_params.auto_bhop != 0;
-                if (ImGui::Checkbox("Auto-Bhop##apex_prac", &abhop)) app.qm_params.auto_bhop = abhop ? 1 : 0;
+                if (!app.pilot_preset_active() && ImGui::Checkbox("Auto-Bhop##apex_prac", &abhop))
+                    app.set_tune({TunePart::Movement, app.qm_preset}, QMT_AUTO_BHOP, abhop ? 1.0f : 0.0f);
 
                 char bmk_lbl[48], rst_lbl[48];
                 std::snprintf(bmk_lbl, sizeof(bmk_lbl), "Save Bookmark (%s)##apex_bmk", key_short_label(app.input.bindings.bookmark_save));
@@ -5229,9 +5204,13 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             // --- Pathfinder Grapple ---
             if (ImGui::CollapsingHeader("Pathfinder Grapple", ImGuiTreeNodeFlags_DefaultOpen)) {
-                draw_grapple_switch(app);
-                draw_grapple_visuals_switch(app);
-                if (app.pilot_preset_active()) ImGui::TextDisabled("Titanfall 2 has its own grapple: see Quake Move.");
+                if (app.pilot_preset_active()) {
+                    ImGui::TextWrapped("Titanfall 2 has its own grapple. The values below are for Apex and the other movements.");
+                    draw_titanfall_link(app, "Titanfall 2 Grapple", TitanfallPage::Movement);
+                } else {
+                    draw_grapple_switch(app);
+                    draw_grapple_visuals_switch(app);
+                }
                 if (ImGui::BeginCombo("Grapple Preset", gr_preset_name(app.gr_preset))) {
                     for (int i = 0; i <= GR_PRESET_CUSTOM; ++i) {
                         const auto pid = static_cast<gr_preset_id_t>(i);
@@ -5298,7 +5277,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Checkbox("Auto-Mantle on Forward", &tc.auto_mantle_on_forward);
                 if (app.ui_scroll_to == "traversal") ImGui::SetScrollHereY(0.0f);
                 int values = app.apex_original_values ? 1 : 0;
-                if (ImGui::Combo("Movement Values", &values, "Game data (default)\0Original port (estimated)\0")) {
+                if (ImGui::Combo("Movement Values", &values, "Like the game (default)\0Original port (estimated)\0")) {
                     app.apex_original_values = (values == 1);
                     if (app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
                 }
@@ -5306,23 +5285,29 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     ImGui::SetTooltip("Original port: our first Apex numbers, estimated and tuned by feel. Not an older version of Apex.");
                 }
                 if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
-                    ImGui::Checkbox("Game Climb & Mantle Timing", &tc.game_climb);
+                    int bounce = app.apex_easy_bounce ? 1 : 0;
+                    if (ImGui::Combo("Wall Bounce", &bounce, "Like the game (default)\0Easy\0")) app.apex_easy_bounce = bounce == 1;
+                    ImGui::TextDisabled(app.apex_easy_bounce ? "Jump next to any wall. It always pushes you off fully."
+                                                             : "Jump while climbing a wall. Let go of forward for the full push.");
+                    if (ImGui::Checkbox("Game Climb, Mantle & Superglide", &app.apex_game_climb)) tc.game_climb = app.apex_game_climb;
                 }
                 ImGui::BeginDisabled(tc.game_climb);
                 ImGui::SliderFloat("Max Rise (m)",            &tc.qt.max_rise, 0.5f, 6.0f, "%.2f m");
                 ImGui::SliderFloat("Climb Speed (m/s)",       &tc.qt.climb_speed, 1.0f, 12.0f, "%.1f m/s");
                 ImGui::SliderFloat("Mantle Pull (s)",         &tc.qt.pull_sec, 0.05f, 1.0f, "%.2f s");
-                ImGui::EndDisabled();
                 ImGui::SliderFloat("SG / Boost Window (s)",   &tc.qt.window_sec, 0.02f, 0.50f, "%.2f s");
-                ImGui::SliderFloat("Ledge Boost Speed (m/s)", &tc.qt.boost_speed, 4.0f, 25.0f, "%.1f m/s");
                 ImGui::SliderFloat("Superglide Speed (m/s)",  &tc.qt.glide_speed, 4.0f, 28.0f, "%.1f m/s");
-                ImGui::SliderFloat("Launch Z (m/s)",          &tc.qt.launch_z, 0.0f, 12.0f, "%.1f m/s");
                 ImGui::SliderFloat("Mantle Jump Horiz (m/s)", &tc.mantle_jump_horiz_speed, 4.0f, 25.0f, "%.1f m/s");
                 ImGui::SliderFloat("Mantle Jump Up (m/s)",    &tc.mantle_jump_up_speed, 2.0f, 18.0f, "%.1f m/s");
+                ImGui::EndDisabled();
+                ImGui::SliderFloat("Ledge Boost Speed (m/s)", &tc.qt.boost_speed, 4.0f, 25.0f, "%.1f m/s");
+                ImGui::SliderFloat(tc.game_climb ? "Ledge Boost Up (m/s)###launch_z" : "Launch Z (m/s)###launch_z",
+                                   &tc.qt.launch_z, 0.0f, 12.0f, "%.1f m/s");
                 if (ImGui::Button("Reset Traversal Defaults")) {
                     const bool en = tc.enabled;
                     tc = ApexTraversalConfig{};
                     tc.enabled = en;
+                    app.apex_game_climb = true;
                     tc.game_climb = (app.qm_preset == QM_PRESET_APEX_LEGENDS);
                 }
             }
@@ -5399,7 +5384,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         }
     }
 
-    app.requested_ui_tab = -1;
+    app.requested_ui_tab = app.linked_ui_tab;
+    app.linked_ui_tab    = -1;
     ImGui::PopItemWidth();
     ImGui::End();
 }

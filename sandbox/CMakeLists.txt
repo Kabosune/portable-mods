@@ -180,6 +180,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(portable_mod_cores STATIC
   "${MODS_DIR}/quake-movement/core/qm_physics.c"
+  "${MODS_DIR}/quake-movement/core/qm_tune.c"
   "${MODS_DIR}/grapple/core/grapple_physics.c"
   "${MODS_DIR}/weighty-aim/core/weighty_aim.c"
   "${MODS_DIR}/free-aim/core/free_aim.c"
@@ -192,6 +193,10 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/wall-ride/core/wall_ride.c"
   "${MODS_DIR}/pilot-guns/core/pilot_guns.c"
   "${MODS_DIR}/pilot-guns/core/pilot_guns_data.c"
+  "${MODS_DIR}/pilot-guns/core/pg_tune.c"
+  "${MODS_DIR}/pilot-guns/core/smart_lock.c"
+  "${MODS_DIR}/aim-assist/core/aim_assist.c"
+  "${MODS_DIR}/aim-assist/core/look_stick.c"
   "${MODS_DIR}/rope-swing/core/rope_line.c"
   "${MODS_DIR}/rope-swing/core/rope_swing.c"
   "${MODS_DIR}/rope-swing/core/rope_motion.c"
@@ -222,6 +227,7 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/parkour-gen/core"
   "${MODS_DIR}/wall-ride/core"
   "${MODS_DIR}/pilot-guns/core"
+  "${MODS_DIR}/aim-assist/core"
   "${MODS_DIR}/rope-swing/core"
   "${MODS_DIR}/rope-swing/anim"
   "${MODS_DIR}/maneuver-gear/core"
@@ -301,6 +307,7 @@ add_library(sandbox_sim STATIC
   src/gear_traffic.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
+  src/tuning.cpp
   src/touch_input_adapter.cpp
   src/brush_stroke.c
   src/web_pad_layout.c
@@ -336,6 +343,7 @@ set(SANDBOX_APP_SOURCES
   src/parkour_view.cpp
   src/parkour_ui.cpp
   src/ui_hud.cpp
+  src/titanfall_ui.cpp
   src/trainer_ui.cpp
 )
 if(SANDBOX_WITH_FPV)
@@ -470,8 +478,8 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
 
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
-  # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Wall Ride, Rope Swing, Maneuver Gear and Maneuver Gear Classic, Parkour, Pilot Guns)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test wall_ride_mode_test rope_mode_test gear_mode_test gear_classic_mode_test parkour_mode_test parkour_play_test web_mode_test pilot_guns_test)
+  # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Wall Ride, Rope Swing, Maneuver Gear and Maneuver Gear Classic, Parkour, Pilot Guns, Aim Assist, settings)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test wall_ride_mode_test rope_mode_test gear_mode_test gear_classic_mode_test parkour_mode_test parkour_play_test web_mode_test pilot_guns_test aim_assist_test tuning_test titanfall_ui_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp
@@ -483,7 +491,13 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     if(SANDBOX_WITH_FPV)
       list(APPEND MOVE_TEST_SOURCES src/fpv_bridge.cpp)
     endif()
+    if(MOVE_TEST STREQUAL "titanfall_ui_test")
+      list(APPEND MOVE_TEST_SOURCES src/titanfall_ui.cpp src/imgui_touch.cpp)
+    endif()
     add_executable(${MOVE_TEST} ${MOVE_TEST_SOURCES})
+    if(MOVE_TEST STREQUAL "titanfall_ui_test")
+      target_link_libraries(${MOVE_TEST} PRIVATE sandbox_imgui)
+    endif()
     target_include_directories(${MOVE_TEST} PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/src"
       "${MODS_DIR}/touch-controls/core"
@@ -516,6 +530,14 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     if(MOVE_TEST STREQUAL "gear_mode_test") # In parts, side by side
       foreach(GEAR_PART moves carts chase walkers)
         add_test(NAME ${MOVE_TEST}_${GEAR_PART} COMMAND ${MOVE_TEST} ${GEAR_PART})
+      endforeach()
+    elseif(MOVE_TEST STREQUAL "pilot_movement_test")
+      foreach(PILOT_PART moves classic course edges)
+        add_test(NAME ${MOVE_TEST}_${PILOT_PART} COMMAND ${MOVE_TEST} --${PILOT_PART})
+      endforeach()
+    elseif(MOVE_TEST STREQUAL "tuning_test")
+      foreach(TUNING_PART ends rest)
+        add_test(NAME ${MOVE_TEST}_${TUNING_PART} COMMAND ${MOVE_TEST} ${TUNING_PART})
       endforeach()
     else()
       add_test(NAME ${MOVE_TEST} COMMAND ${MOVE_TEST})

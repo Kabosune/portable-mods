@@ -82,6 +82,14 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
     },
     @{
+        Name    = 'test_qm_pilot_game'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\test_qm_pilot_game.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
+    },
+    @{
         Name    = 'test_qm_apex'
         Sources = @(
             (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
@@ -240,6 +248,49 @@ $tests = @(
             (Join-Path $RepoRoot 'mods\pilot-guns\core\test_pilot_guns.c')
         )
         Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_pg_tune'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pg_tune.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns_data.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_pg_tune.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_look_stick'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\aim-assist\core\look_stick.c'),
+            (Join-Path $RepoRoot 'mods\aim-assist\core\test_look_stick.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\aim-assist\core')
+    },
+    @{
+        Name    = 'test_qm_tune'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_tune.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\test_qm_tune.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
+    },
+    @{
+        Name    = 'test_smart_lock'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\smart_lock.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_smart_lock.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_aim_assist'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\aim-assist\core\aim_assist.c'),
+            (Join-Path $RepoRoot 'mods\aim-assist\core\test_aim_assist.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\aim-assist\core')
     },
     @{
         Name    = 'test_free_aim'

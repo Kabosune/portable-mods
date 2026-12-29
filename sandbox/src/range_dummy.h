@@ -83,7 +83,7 @@ struct DummyShotResult {
     float     ttk_s  = 0.0f; // first damage -> kill (valid when killed)
 };
 
-constexpr int kDummyMaxWeapons = 15; // every sb::WeaponId
+constexpr int kDummyMaxWeapons = 16; // every sb::WeaponId
 
 struct DummyStats {
     int   zone_hits[static_cast<int>(DummyZone::Count)] = {0, 0, 0};

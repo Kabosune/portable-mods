@@ -67,7 +67,13 @@ struct WeaponStats {
     float sight_y           = 0.062f;
     float sight_z           = -0.14f;
     int   gun               = -1;     // pg_gun_id when mods/pilot-guns runs this weapon, else -1
+    const pg_gun* data      = nullptr; // the player's changed numbers for that gun; none = the module's
 };
+
+// The numbers in use of a mods/pilot-guns weapon
+inline const pg_gun* weapon_gun(const WeaponStats& w) { return w.data ? w.data : pg_gun_get(w.gun); }
+// Damage, rate, zoom and spread shown and used outside of the module, after `data` changed
+void refresh_pilot_weapon(WeaponStats& w);
 
 WeaponStats weapon_defaults(WeaponId id);
 
@@ -99,15 +105,16 @@ inline EffectiveWeaponRecoil effective_weapon_recoil(const WeaponStats& w, bool 
 }
 
 inline float weapon_damage_at_distance(const WeaponStats& w, float dist_m) {
-    if (w.gun >= 0) return pg_damage(pg_gun_get(w.gun), dist_m, 0);
+    if (w.gun >= 0) return pg_damage(weapon_gun(w), dist_m, 0);
     return w.damage * weapon_falloff_mult(w, dist_m);
 }
 
 // Hit-zone multiplier: the target's own, except that mods/pilot-guns brings its headshot rule and has no limb penalty.
 inline float weapon_zone_mult(const WeaponStats& w, bool head, float dist_m, float target_mult) {
     if (w.gun < 0) return target_mult;
-    const pg_gun* g = pg_gun_get(w.gun);
-    return head ? pg_damage(g, dist_m, 1) / pg_damage(g, dist_m, 0) : 1.0f;
+    const pg_gun* g = weapon_gun(w);
+    const float body = pg_damage(g, dist_m, 0);
+    return head && body > 0.0f ? pg_damage(g, dist_m, 1) / body : 1.0f;
 }
 
 // Shots to kill `hp` with `damage` x `mult` per trigger pull (>= 1).

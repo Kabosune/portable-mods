@@ -1,8 +1,10 @@
 # Porting Guide: Pilot Guns (`pilot_guns`)
 
-Eleven fast movement-shooter guns: 4 SMGs, 3 pistols and 4 rifles, tuned with the multiplayer base values of Titanfall 2 (no attachments). You are porting them into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) first.
+Twelve fast movement-shooter guns: 4 SMGs, 4 pistols and 4 rifles, tuned with the multiplayer base values of Titanfall 2 (no attachments). You are porting them into **[GAME]** (**[ENGINE]**). Read [docs/PORTING_CONVENTIONS.md](../../docs/PORTING_CONVENTIONS.md) first.
 
 The module holds tuning numbers and original code. It contains no models, animations, sounds, scripts or code from the game.
+
+The rest of the game's weapons (19 more guns, grenades, melee) are studied but not built: [docs/research/titanfall2-weapons.md](../../docs/research/titanfall2-weapons.md).
 
 ## 1. What the core does, and what stays yours
 
@@ -16,7 +18,7 @@ The module holds tuning numbers and original code. It contains no models, animat
 | Damage by distance and the headshot rule | Hit zones, health |
 | Walk speed while aiming, "do not sprint now" | Movement |
 
-Files: `pilot_guns.h`, `pilot_guns.c`, `pilot_guns_data.c`. `sandbox/src/sandbox_app.cpp` (`step_pilot_gun`, `fire_hitscan`) is a complete adapter.
+Files: `pilot_guns.h`, `pilot_guns.c`, `pilot_guns_data.c`; for lock-on also `smart_lock.h`, `smart_lock.c` ([section 10](#10-lock-on-smart_lock)); for a settings page `pg_tune.h`, `pg_tune.c` ([section 11](#11-player-settings-pg_tune)). `sandbox/src/sandbox_app.cpp` (`step_pilot_gun`, `fire_hitscan`) is a complete adapter.
 
 ## 2. Units and angles
 
@@ -51,52 +53,59 @@ for (int i = 0; i < out.shot_count; i++) {
     /* damage = pg_damage(gun, distance_m, is_head) */
 }
 camera_pitch += out.cam_delta_deg[0];  camera_yaw += out.cam_delta_deg[1];
-camera_roll   = out.cam_roll_deg;      /* small on purpose, see section 5 */
+camera_roll   = out.cam_roll_deg;      /* the gun turns back by it, see section 5 */
 crosshair     = camera + out.gun_deg;  /* bullets go there, not to the middle of the screen */
 ```
 
 - **Step once per frame**, not per physics tick. The core places every shot at its exact time and solves the springs exactly, so 30 and 240 fps fire the same string.
 - **Fire first, then move the camera.** `offset_deg` already includes the kick of earlier shots in the same frame.
 - **The crosshair must follow `gun_deg`.** At the hip a large part of the recoil turns the gun instead of the camera. A crosshair fixed to the middle would lie.
-- **The drawn gun:** turn it by `model_deg` at the hip. Aimed, use `gun_deg`, or the sights stop pointing where the bullets go.
-- **Cone:** `spread_deg` is the full angle. Its edge on screen is `tan(spread / 2) / tan(fov / 2)` of half the screen.
-- **Zoom:** ease from hip to `pg_zoom_magnification(gun)` with `out.zoom_frac`, through tangents, as `zs_magnified_fov` does. The magnification is relative to a 70° view, so it holds for any FOV setting.
+- **The drawn gun:** turn it by `model_deg`, relative to the camera. Its roll is the camera's, undone: turn the whole gun around the middle of the view, not around its own barrel.
+- **Comfort:** offer a setting for `in.roll_cut`. Leave it at 0 by default.
+- **Cone:** `spread_deg` is the full angle. Shots scatter in a bell curve around the middle: about 6 in 7 land inside the edge, 2 in 5 in the inner half, and a few outside. Its edge on screen is `tan(spread / 2) / tan(fov / 2)` of half the screen.
+- **Zoom:** work out the aimed field of view from `pg_zoom_magnification(gun)` (relative to a 70° view, so it holds for any FOV setting). In between, blend the **angle** itself with `t * t * (3 - 2 * t)`, `t = out.zoom_frac`.
 - **Movement:** multiply ground speed by `move_scale`, and stop the sprint while `blocks_sprint` is set. Keep `in.sprinting` true meanwhile if the player still asks for it.
-- **Swap:** `pg_deploy(&next, pg_holster(&old))`. Take the old gun's leftover recoil (`cam_deg`) back out of the camera first, or the view stays kicked. A reload that is cut off carries on from its last checkpoint.
-- **Reserve ammo** is unlimited in multiplayer, so there is none here.
+- **Swap:** `pg_deploy(&next, pg_holster(&old))`. Take the old gun's leftover recoil (`cam_deg`) back out of the camera first, or the view stays kicked. After a teleport or reset, call `pg_still`. A reload that is cut off carries on from its last checkpoint.
+- **Reserve ammo** is unlimited in multiplayer, so `spare_ammo` is 0 (endless) everywhere. A host may set it ([section 11](#11-player-settings-pg_tune)).
 - **Multiplayer:** step with the same seed and input on both sides. All randomness comes from `st.rng`.
 
 ## 5. How recoil, spread and aiming work together
 
-1. A shot leaves along the **gun's** direction: camera aim + the gun's own recoil + a random point in the cone.
-2. Then it kicks. The kick is `base ± random`, times a scale that depends on how long you have been firing. **Hard** kick moves the view at once; **soft** kick is a push that the spring turns into a swing.
-3. The kick is split: one share turns the gun, the rest the camera. Aimed, nearly all of it goes to the camera, so the sights stay on target relative to the eye.
-4. Two springs pull both back to zero. Recoil therefore returns by itself, and only a **permanent** kick (Volt, Hemlok, pistols, a little sideways on the Alternator) has to be pulled down by hand.
-5. Aiming swaps the springs and the kick scale and closes the cone. **Every gun here has a cone of 0 when aimed**, moving or not. What is left is recoil, which a player can learn.
+1. A shot leaves along the player's own aim + the **whole** recoil spring + a random offset from the cone. Then it kicks.
+2. **Up and sideways:** the kick is `base ± random`, times a scale: build-up over the string (or the first-shot scale) × crouch × air × movement. **Hard** kick moves the spring at once, in degrees. **Soft** kick pushes it, by 20 times its degrees per second.
+3. **Roll:** `base ± random` on a side of its own coin toss, with its own hard and soft scale. It is **not** multiplied by any of the scales in 2, so it is as large on the first shot as on the last, on the ground as in the air.
+4. One damped spring per axis pulls all of it back to zero. Only a **permanent** kick (Volt, Hemlok, G2A5, pistols, a little sideways on the Alternator) has to be pulled down by hand.
+5. The camera shows `1 - gun share` of up and side; the drawn gun turns by the rest, enlarged for show. The share follows the aim at that moment. Bullets always follow the whole spring.
+6. **All of the roll goes to the camera, and the drawn gun turns back by the same amount.** The gun therefore stays level with the world, and gun, sights and scenery tilt together on the screen. A gun that stays fixed to the tilting camera can make the same roll look rougher.
+7. Aiming swaps the springs and the kick scale and closes the cone. **Every gun here has a cone of 0 when aimed**, moving or not. What is left is recoil, which a player can learn, and on the SMGs a slow drift of the view of about half a degree.
 
-6. **Roll is the one part shown smaller than the numbers say.** The game's roll springs swing about 20 times a second and hardly fade between shots (constant 20000, damping 20 on the aimed R-201). Taken as a full-size turn of the camera, its hard roll kick of 1.85 swung the view by 2.4° and shook the edges of the screen, while the Flatline, on the same springs with a hard roll kick of 0, looked steady. The core multiplies the hard roll kick of every gun by `PG_FEEL_HARD_ROLL_SCALE` (0.05, in `pilot_guns.h`), which brings them all down to the Flatline's level. Set it to 1.0 for the plain numbers. Do not add a second shake or tilt in [GAME].
+**The roll is a real shake.** The roll springs swing about 20 times a second, so guns with a large hard roll kick visibly rattle the edges of the screen. That is what the game's program does with these numbers. Players who do not like it can turn it down: `roll_cut` (0 = full, 1 = none) changes the camera and the drawn gun only, never the aim or the bullets. The game uses full strength, and so does the core unless you say otherwise. The sandbox has the setting as **Screen Tilt** in its Titanfall 2 tab (1 = as in the game, 0 = level) and starts at 0.5, half strength, by the owner's choice. Do not add a second shake or tilt in [GAME].
 
-| Most camera roll in 1.5 s of fire, standing | Hip, full size | Hip, as shipped | Aimed, full size | Aimed, as shipped |
-| :--- | ---: | ---: | ---: | ---: |
-| CAR | 0.00° | 0.00° | 0.00° | 0.00° |
-| Alternator | 1.50° | 0.25° | 0.72° | 0.07° |
-| R-97 | 0.99° | 0.13° | 0.54° | 0.04° |
-| Volt | 0.31° | 0.12° | 0.15° | 0.04° |
-| RE-45 Auto | 0.79° | 0.05° | 1.75° | 0.11° |
-| Hammond P2016 | 0.50° | 0.03° | 1.03° | 0.05° |
-| B3 Wingman | 0.61° | 0.03° | 0.53° | 0.03° |
-| R-201 | 1.09° | 0.06° | 2.42° | 0.13° |
-| V-47 Flatline | 0.06° | 0.06° | 0.13° | 0.13° |
-| Hemlok BF-R | 0.43° | 0.02° | 1.01° | 0.05° |
-| G2A5 | 0.75° | 0.04° | 0.78° | 0.04° |
+| Camera, degrees | First shot, aimed: up / side / roll | Most in 1.5 s, aimed: up / side / roll | Most in 1.5 s, hip: up / side / roll |
+| :--- | :--- | :--- | :--- |
+| CAR | 0.64 / 0.32 / 0.00 | 1.44 / 0.55 / 0.00 | 1.60 / 0.56 / 0.00 |
+| Alternator | 0.10 / 0.60 / 0.74 | 0.32 / 1.27 / 1.35 | 0.23 / 1.81 / 1.27 |
+| R-97 | 0.21 / 0.17 / 0.27 | 1.66 / 1.36 / 0.62 | 0.97 / 0.87 / 0.73 |
+| Volt | 0.27 / 0.28 / 0.13 | 2.00 / 1.50 / 0.20 | 1.75 / 1.67 / 0.27 |
+| RE-45 Auto | 0.64 / 0.27 / 0.89 | 2.68 / 1.43 / 1.75 | 1.45 / 0.78 / 1.58 |
+| Hammond P2016 | 1.51 / 0.44 / 0.70 | 3.47 / 1.87 / 1.02 | 1.78 / 1.44 / 1.00 |
+| B3 Wingman | 3.46 / 0.63 / 0.66 | 4.53 / 1.07 / 0.81 | 6.52 / 1.19 / 0.81 |
+| R-201 | 0.30 / 0.26 / 0.64 | 2.64 / 1.46 / 0.98 | 1.28 / 1.02 / 1.09 |
+| V-47 Flatline | 0.02 / 0.36 / 0.04 | 0.07 / 1.71 / 0.07 | 0.05 / 0.79 / 0.09 |
+| Hemlok BF-R | 0.14 / 0.03 / 0.99 | 3.50 / 0.90 / 1.40 | 3.78 / 1.00 / 1.87 |
+| G2A5 | 0.10 / 0.12 / 1.47 | 0.15 / 0.28 / 1.88 | 0.11 / 0.14 / 1.79 |
+
+Means over 100 strings, standing, at the game's full roll. The sandbox's default shows half of the roll and all of the rest.
 
 What makes them feel the way they do:
 
 - **SMGs have no cone at the hip on the ground**, even at a sprint, and only 1.5° in the air. Hip fire misses because the gun swings, not because of dice, so you can shoot while you move.
 - **Rifles pay for reach:** a hip cone of 1° to 11°, half walking speed aimed, 0.25 s to aim. In return 2.2× zoom and full damage to 38 m.
 - **The first shot differs from the rest.** The CAR's first aimed shot kicks 1.35×, the others 0.5×: a jolt, then calm.
-- **Each kick has its own direction.** The Flatline and the Alternator shake sideways and hardly climb. The Hemlok climbs and stays up a little after each burst. The Wingman throws the view 4° up in one blow. The G2A5 hardly moves.
-- **Sprinting lowers the gun:** pulling the trigger raises it first, 0.3 s (pistols 0.2 s).
+- **Each kick has its own direction.** The Flatline and the Alternator shake sideways and hardly climb. The Hemlok's first burst from rest hardly climbs when aimed, and quick bursts climb more and more. The Wingman throws the view 4° up in one blow. The G2A5 hardly moves.
+- **Sprinting lowers the gun:** pulling the trigger raises it first, 0.3 s (pistols 0.2 s). The Smart Pistol fires right out of a sprint.
+
+The Smart Pistol is newer than this table and was not measured for it.
 
 ## 6. The numbers
 
@@ -111,6 +120,7 @@ Damage and firing. Between the distances damage falls in a straight line.
 | RE-45 Auto | auto | 13 | 20 | 20 / 13 / 9 | 19.0 / 25.4 / 50.8 (750 / 1000 / 2000) | ×1.5 |
 | Hammond P2016 | semi | 8 | 12 | 30 / 20 / 15 | 19.0 / 25.4 / 50.8 (750 / 1000 / 2000) | ×2 |
 | B3 Wingman | semi | 2.6 | 6 | 40 / 40 / 30 | 25.4 / 38.1 / 63.5 (1000 / 1500 / 2500) | ×2 |
+| Smart Pistol | semi, one shot per lock | 8 | 12 | 40 / 40 / – | 31.8 / 35.6 (1250 / 1400) | ×1 |
 | R-201 | auto | 13.5 | 24 | 25 / 17 / 12 | 38.1 / 50.8 / 88.9 (1500 / 2000 / 3500) | ×1.5 |
 | V-47 Flatline | auto | 10 | 30 | 30 / 20 / 15 | 38.1 / 50.8 / 88.9 (1500 / 2000 / 3500) | ×1.5 |
 | Hemlok BF-R | burst | 15.5 | 24 | 33 / 25 / 20 | 38.1 / 50.8 / 88.9 (1500 / 2000 / 3500) | ×1.5 |
@@ -118,19 +128,20 @@ Damage and firing. Between the distances damage falls in a straight line.
 
 Times in seconds.
 
-| Gun | Reload, rounds left (last checkpoint) | Reload, empty (checkpoints) | Aim in / out | Zoom | Aimed speed | Put away / bring out | Lower / raise |
+| Gun | Reload, rounds left (checkpoints) | Reload, empty (checkpoints) | Aim in / out | Zoom | Aimed speed | Put away / bring out | Lower / raise |
 | :--- | :--- | :--- | :--- | ---: | ---: | :--- | :--- |
 | CAR | 1.8 (0.82) | 2.53 (1.46, 0.79) | 0.2 / 0.15 | 1.69× | ×0.8 | 0.5 / 0.66 | 0.25 / 0.3 |
 | Alternator | 2.3 (1.03) | 2.7 (1.6, 1) | 0.2 / 0.15 | 1.69× | ×0.8 | 0.4 / 0.63 | 0.25 / 0.3 |
 | R-97 | 1.8 (0.76) | 2.35 (1.35, 0.73) | 0.2 / 0.15 | 1.69× | ×0.75 | 0.5 / 0.66 | 0.25 / 0.3 |
 | Volt | 1.5 (0.82) | 2 (1.46, 0.79) | 0.2 / 0.15 | 1.69× | ×0.75 | 0.5 / 0.4 | 0.25 / 0.3 |
-| RE-45 Auto | 1.74 (1) | 2.12 (1.58, 1.06) | 0.2 / 0.15 | 1.00× | ×0.75 | 0.3 / 0.4 | 0.2 / 0.2 |
+| RE-45 Auto | 1.74 (1, 0.65) | 2.12 (1.58, 1.06, 0.74) | 0.2 / 0.15 | 1.00× | ×0.75 | 0.3 / 0.4 | 0.2 / 0.2 |
 | Hammond P2016 | 1.25 (1) | 1.25 (1) | 0.2 / 0.15 | 1.00× | ×0.75 | 0.3 / 0.4 | 0.2 / 0.2 |
-| B3 Wingman | 2.1 (1.75) | 2.1 (1.75, 0.65) | 0.2 / 0.15 | 1.35× | ×0.75 | 0.5 / 0.4 | 0.2 / 0.2 |
+| B3 Wingman | 2.1 (1.75, 0.6) | 2.1 (1.75, 0.65) | 0.2 / 0.15 | 1.35× | ×0.75 | 0.5 / 0.4 | 0.2 / 0.2 |
+| Smart Pistol | 1.45 (1) | 1.49 (1) | 0.2 / 0.15 | 1.35× | ×0.75 | 0.5 / 0.4 | 0.2 / 0.2 |
 | R-201 | 2.2 (1.65) | 2.92 (2.38, 1.46) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.7 | 0.25 / 0.3 |
 | V-47 Flatline | 2.073 (0.6) | 2.7 (1.4, 0.5) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.7 | 0.25 / 0.3 |
 | Hemlok BF-R | 2.52 (1.62) | 3 (2.1, 1.11) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 1.13 | 0.25 / 0.3 |
-| G2A5 | 2.2 (1.16) | 2.64 (1.6, 1.03) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.8 | 0.25 / 0.3 |
+| G2A5 | 2.2 (1.16, 0.59) | 2.64 (1.6, 1.03, 0.84) | 0.25 / 0.2 | 2.22× | ×0.5 | 0.5 / 0.8 | 0.25 / 0.3 |
 
 Spread: full cone in degrees.
 
@@ -143,30 +154,34 @@ Spread: full cone in degrees.
 | RE-45 Auto | 3 | 4 | 5 | 2.5 | 7 | 0 | 0.4 (4) | 12 (0.1 s) |
 | Hammond P2016 | 2.5 | 3.5 | 4.5 | 2 | 6.5 | 0 | 0.4 (3.5) | 12 (0.17 s) |
 | B3 Wingman | 1 | 3 | 4 | 0.5 | 6 | 0 | 2.5 (4.5) | 11 (0.21 s) |
+| Smart Pistol | 2.5 | 3.5 | 4.5 | 2 | 6.5 | 0 | 0.4 (3.5) | 12 (0.17 s) |
 | R-201 | 2 | 2 | 2 | 2 | 2 | 0 | 0.5 (8) | 5 (0.05 s) |
 | V-47 Flatline | 1 | 1 | 1 | 1 | 5 | 0 | 0.5 (2) | 4 (0.1 s) |
 | Hemlok BF-R | 5.5 | 8 | 11 | 4.5 | 11 | 0 | 0.6 (8) | 4 (0.1 s) |
 | G2A5 | 5.5 | 8 | 11 | 4.5 | 11 | 0 | 0.7 (8) | 3 (0.1 s) |
 
-The air cone also counts on a wall, except on the Flatline (5.0 in both). `Added per shot` differs in the air and when aimed on some guns; with `(0)` as the most, nothing is ever added. See `pilot_guns_data.c`.
+On a wall the cone is 0.9 of the air cone, except on the Flatline (5.0 in both). `Added per shot` differs in the air and when aimed on some guns; with `(0)` as the most, nothing is ever added. See `pilot_guns_data.c`.
 
-Kick in degrees, up and right positive.
+Kick in degrees, up and right positive. The random parts of up, side and "stays" are shown as they work, half of the file's full width to each side.
 
-| Gun | Up ± random | Up soft / hard | Side ± random (hole) | Side soft / hard | Stays: up ± / side ± | Gun share hip / aimed | First / min / max, aimed | Aimed spring, up |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| CAR | 0.2 ± 0.5 | 2 / 1 | 0 ± 1 (0.1) | 1 / 0.2 | 0 ± 0 / 0 ± 0 | 0.35 / 0.1 | 1.35 / 0.5 / 0.5 | k 85, d 15 |
-| Alternator | 0 ± 0.2 | 2 / 1 | 0 ± 1.8 (0.1) | 1 / 1 | 0 ± 0 / 0 ± 0.2 | 0.2 / 0.25 | 1 / 0.7 / 0.7 | k 85, d 15 |
-| R-97 | 0.2 ± 0.35 | 1.2 / 0.5 | 0.1 ± 0.6 (0) | 1.2 / 0.5 | 0 ± 0 / 0 ± 0 | 0.1 / 0.125 | 0.85 / 1 / 1 | k 85, d 15 |
-| Volt | 0.15 ± 0.35 | 1.2 / 0.9 | -0.1 ± 0.4 (0) | 1.2 / 0.9 | 0.06 ± 0.395 / 0 ± 0.795 | 0.1 / 0.3 | 1 / 1.1 / 1.1 | k 85, d 15 |
-| RE-45 Auto | 0.34 ± 0.43 | 1.5 / 0.7 | -0.15 ± 0.43 (0) | 1.5 / 0.7 | 0 ± 0 / 0 ± 0 | 0.5 / 0 | 1 / 1 / 1 | k 85, d 15 |
-| Hammond P2016 | 0.85 ± 0.5 | 1 / 0.9 | -0.1 ± 0.8 (0) | 1 / 0.9 | -0.1 ± 0.8 / -0.1 ± 0.4 | 0.5 / 0 | 1 / 1 / 1 | k 65, d 9 |
-| B3 Wingman | 2.5 ± 1 | 0.4 / 2 | 0.5 ± 1 (0) | 0.5 / 1.5 | 0 ± 1 / -0.1 ± 1 | 0.25 / 0.35 | 1 / 1 / 1 | k 85, d 20 |
-| R-201 | 0.25 ± 0.5 | 1 / 0.5 | 0 ± 0.5 (0.15) | 1.2 / 0.8 | 0 ± 0 / 0 ± 0 | 0.5 / 0 | 1.25 / 1.5 / 2.5 | k 160, d 30 |
-| V-47 Flatline | 0 ± 0.1 | 1 / 0 | 0.25 ± 1.125 (0.1) | 0.5 / 0.5 | 0 ± 0 / 0 ± 0 | 0.65 / 0 | 0 / 1.5 / 2 | k 160, d 30 |
-| Hemlok BF-R | 0.95 ± 0.5 | 0.65 / 1 | -0.1 ± 1.1 (0) | 0.75 / 0.5 | 0.35 ± 0.1 / -0.1 ± 0.4 | 0.65 / 0.1 | 1 / 0.1 / 1 | k 170, d 15 |
-| G2A5 | 0.17 ± 0.17 | 0.3 / 1 | -0.1 ± 0.25 (0) | 0.3 / 2 | 0 ± 0 / 0 ± 0 | 0.5 / 0.3 | 0.75 / 0.3 / 0.5 | k 170, d 15 |
+| Gun | Up ± random | Up soft / hard | Side ± random (hole) | Side soft / hard | Roll ± random, from to | Roll soft / hard | Stays: up ± / side ± | Gun share hip / aimed | First / min / max, aimed | Aimed spring, up |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| CAR | 0.2 ± 0.25 | 2 / 1 | 0 ± 0.5 (0.05) | 1 / 0.2 | 0 ± 0 to 0 | 1 / 1.65 | 0 ± 0 / 0 ± 0 | 0.35 / 0.1 | 1.35 / 0.5 / 0.5 | k 85, d 15 |
+| Alternator | 0 ± 0.1 | 2 / 1 | 0 ± 0.9 (0.05) | 1 / 1 | 0 ± 0.35 to 0.55 | 1 / 1.65 | 0 ± 0 / 0 ± 0.1 | 0.2 / 0.25 | 1 / 0.7 / 0.7 | k 85, d 15 |
+| R-97 | 0.2 ± 0.175 | 1.2 / 0.5 | 0.1 ± 0.3 (0) | 1.2 / 0.5 | 0 ± 0.1 to 0.35 | 0.5 / 1.25 | 0 ± 0 / 0 ± 0 | 0.1 / 0.125 | 0.85 / 1 / 1 | k 85, d 15 |
+| Volt | 0.15 ± 0.175 | 1.2 / 0.9 | -0.1 ± 0.2 (0) | 1.2 / 0.9 | 0 ± 0.45 to 0.55 | 0.5 / 0.25 | 0.06 ± 0.1975 / 0 ± 0.3975 | 0.1 / 0.3 | 1 / 1.1 / 1.1 | k 85, d 15 |
+| RE-45 Auto | 0.34 ± 0.215 | 1.5 / 0.7 | -0.15 ± 0.215 (0) | 1.5 / 0.7 | 0 ± 0.4 to 0.6 | 0.4 / 1.8 | 0 ± 0 / 0 ± 0 | 0.5 / 0 | – / 1 / 1 | k 85, d 15 |
+| Hammond P2016 | 0.85 ± 0.25 | 1 / 0.9 | -0.1 ± 0.4 (0) | 1 / 0.9 | 0 ± 0.2 to 0.4 | 0.2 / 2.4 | -0.1 ± 0.4 / -0.1 ± 0.2 | 0.5 / 0 | – / 1 / 1 | k 65, d 9 |
+| B3 Wingman | 2.5 ± 0.5 | 0.4 / 2 | 0.5 ± 0.5 (0) | 0.5 / 1.5 | 0 ± 0.2 to 0.4 | 0.2 / 2.25 | 0 ± 0.5 / -0.1 ± 0.5 | 0.25 / 0.35 | – / 1 / 1 | k 85, d 20 |
+| Smart Pistol | 1 ± 0.25 | 1 / 0.9 | -0.15 ± 0.5 (0) | 1 / 0.9 | 0 ± 0.2 to 0.4 | 0.2 / 1.4 | 0 ± 0.5 / -0.1 ± 0.5 | 0 / 0 | – / 1 / 1 | k 65, d 9 |
+| R-201 | 0.25 ± 0.25 | 1 / 0.5 | 0 ± 0.25 (0.075) | 1.2 / 0.8 | 0 ± 0.3 to 0.4 | 0.2 / 1.85 | 0 ± 0 / 0 ± 0 | 0.5 / 0 | 1.25 / 1.5 / 2.5 | k 160, d 30 |
+| V-47 Flatline | 0 ± 0.05 | 1 / 0 | 0.25 ± 0.5625 (0.05) | 0.5 / 0.5 | 0 ± 0.2 to 0.5 | 1 / 0 | 0 ± 0 / 0 ± 0 | 0.65 / 0 | – / 1.5 / 2 | k 160, d 30 |
+| Hemlok BF-R | 0.95 ± 0.25 | 0.65 / 1 | -0.1 ± 0.55 (0) | 0.75 / 0.5 | 0.5 ± 0.2 to 0.25 | 0.2 / 1.95 | 0.35 ± 0.05 / -0.1 ± 0.2 | 0.65 / 0.1 | – / 0.1 / 1 | k 170, d 15 |
+| G2A5 | 0.17 ± 0.085 | 0.3 / 1 | -0.1 ± 0.125 (0) | 0.3 / 2 | 0 ± 0.4 to 0.6 | 0.25 / 3 | 0 ± 0.025 / 0 ± 0.1 | 0.5 / 0.3 | 0.75 / 0.3 / 0.5 | k 170, d 15 |
 
-`pilot_guns_data.c` has the rest: roll, scales at the hip, in the air and when crouched, spring values at the hip, and how fast the scale builds up.
+A dash as the first-shot scale means the file gives none: the first shot then uses the build-up like any other.
+
+`pilot_guns_data.c` has the rest: scales at the hip, in the air and when crouched, spring values at the hip, and how fast the scale builds up.
 
 ## 7. Where each number comes from
 
@@ -181,6 +196,7 @@ Read from the installed game's own weapon files, with their shared base files an
 | RE-45 Auto | `autopistol` | `autopistol` |
 | Hammond P2016 | `semipistol` | `pistol` |
 | B3 Wingman | `wingman` | `magnum` |
+| Smart Pistol | `smart_pistol` | `pistol` |
 | R-201 | `rspn101` | `rspn101` |
 | V-47 Flatline | `vinson` | `rspn101` |
 | Hemlok BF-R | `hemlok` | `hemlok` |
@@ -194,19 +210,20 @@ The names were matched through each file's `printname` and the game's English te
 | `fire_rate_per_sec`, `clip_size`, `ammo_min_to_fire` | `fire_rate`, `ammo_clip_size`, `ammo_min_to_fire` |
 | `damage_near` / `far` / `very_far`, `headshot_scale` | `damage_near_value` / `far_value` / `very_far_value`, `damage_headshot_scale` |
 | `near_u` / `far_u` / `very_far_u` | `damage_near_distance` / `far_distance` / `very_far_distance` |
-| `reload_sec`, `reload_late_sec` | `reload_time`, `reload_time_late1` |
-| `reload_empty_sec`, `reload_empty_late_sec` | `reloadempty_time`, `reloadempty_time_late1`, `_late2` |
+| `reload_sec`, `reload_late_sec` | `reload_time`, `reload_time_late1`, `_late2` |
+| `reload_empty_sec`, `reload_empty_late_sec` | `reloadempty_time`, `reloadempty_time_late1`, `_late2`, `_late3` |
 | `zoom_in_sec`, `zoom_out_sec`, `zoom_fov_deg`, `ads_move_scale` | `zoom_time_in`, `zoom_time_out`, `zoom_fov`, `ads_move_speed_scale` |
 | `holster_sec`, `deploy_sec`, `lower_sec`, `raise_sec` | `holster_time`, `deploy_time`, `lower_time`, `raise_time` |
 | `spread_stand_deg`, `run`, `sprint` | `spread_stand_hip`, `spread_stand_hip_run`, `spread_stand_hip_sprint` |
-| `spread_crouch_deg`, `air`, `wallrun`, `ads` | `spread_crouch_hip`, `spread_air_hip`, `spread_wallrunning`, `spread_stand_ads` |
+| `spread_crouch_deg`, `air`, `wallrun`, `ads` | `spread_crouch_hip`, `spread_air_hip`, `spread_wallrunning` (0.9 × the air cone when not given), `spread_stand_ads` |
+| `drift_pitch_deg[]`, `drift_yaw_deg[]`, `drift_*_speed` | `viewdrift_ads_<stand, crouch, air>_scale_<pitch, yaw>`, `viewdrift_ads_speed_<pitch, yaw>` |
 | `spread_kick_deg[]`, `spread_kick_ads_deg[]` | `spread_kick_on_fire_<stand, crouch, air>_<hip, ads>` |
 | `spread_kick_max_deg[]`, `spread_kick_max_ads_deg[]` | `spread_max_kick_<stand, crouch, air>_<hip, ads>` |
 | `spread_decay_per_sec`, `spread_decay_delay_sec` | `spread_decay_rate`, `spread_decay_delay` |
 | `kick_pitch_*` | `viewkick_pitch_base` (sign flipped), `_random`, `_softScale`, `_hardScale` |
 | `kick_yaw_*` | `viewkick_yaw_base` (sign flipped), `_random`, `_random_innerexclude`, `_softScale`, `_hardScale` |
 | `kick_roll_*` | `viewkick_roll_base`, `viewkick_roll_randomMin`, `_randomMax`, `_softScale`, `_hardScale` |
-| `perm_*` | `viewkick_perm_pitch_base` / `_random`, `viewkick_perm_yaw_base` / `_random` / `_random_innerexclude` (bases flipped) |
+| `perm_*` | `viewkick_perm_pitch_base` / `_random`, `viewkick_perm_yaw_base` / `_random` / `_random_innerexclude` (bases flipped; the Windows value where a line is marked for one platform) |
 | `gun_fraction_hip`, `_ads` | `viewkick_hipfire_weaponFraction`, `viewkick_ads_weaponFraction` |
 | `gun_model_scale_hip`, `_ads` | the same two with `_vmScale` |
 | `scale_first_*`, `scale_min_*`, `scale_max_*` | `viewkick_scale_firstshot_<hipfire, ads>`, `_min_`, `_max_` |
@@ -215,31 +232,43 @@ The names were matched through each file's `printname` and the game's English te
 | `spring_hip`, `spring_ads` | `viewkick_spring` names a set in `springs.txt`: `<hipfire, ADS>_<pitch, yaw, roll>_springConstant`, `_damping` |
 | `PG_BASE_FOV_DEG`, `PG_RUN_SPEED_U` | the pilot settings: field of view 70, speed 173.5 |
 
-## 8. Exact and inferred
+## 8. Exact, studied and inferred
 
-**Exact:** the values above, and the change of units.
+**From the files, exact:** the values above, and the change of units. **Bullets are instant** for all of them: their files say `bullet` and set neither a projectile speed nor a projectile model.
 
-**Bullets are instant** for all eleven: their files say `bullet` and set neither a projectile speed nor a projectile model. There is no travel time or drop to port.
+**From studying the program.** How the numbers are used was read from the installed game's own program, without running it, and written down as a plain description of the behaviour. The core was then written from that description alone; it contains no code from the game. *Solid* means read directly, and for the kick and the camera share found the same in two separate parts of the program.
 
-**Inferred.** The files give numbers, not formulas. These parts are the core's own reading of the key names, of comments in the files and of names inside the game's program. They have **not** been measured against the running game:
+| Behaviour | How sure |
+| :--- | :--- |
+| Soft kick = 20 per second; hard kick = degrees at once | solid |
+| Random up and side are full widths around the base, on a random side; roll's is not halved and has its own side | solid |
+| Roll is not scaled by first shot, build-up, crouch, air or movement | solid |
+| All roll reaches the camera, no option reduces it, and the drawn gun turns back by it | solid in the program, never compared with a recording |
+| Spring `x'' = -constant·x - damping·x'`, solved exactly, constants as in the file, hip and aimed blended by the aim, full stop below 0.001 (sum of squares) | solid |
+| Camera `1 - share`, drawn gun `share × vmScale`, bullets the whole spring | solid |
+| Build-up: linear, capped at `valueLerpEnd`; a first-shot scale of 0 means "not given" | solid |
+| First shot = first since the trigger was let go; not in the middle of a burst | solid |
+| Crouch scale eases over 0.2 s; air scale only when aimed; movement scale is a switch at half the top speed | solid |
+| Spread is the full cone; shots scatter in a bell curve with the edge at two standard deviations | solid |
+| Hip growth only rises below half aim; stance changes move the cone by up to 1.25° per frame | solid |
+| Damage in straight lines, whole points only | solid |
+| Zoom blends the angle, eased | solid |
+| Aimed drift of the SMGs: a sum of slow sines | solid |
+| `burst_fire_delay` counts from the last shot of a burst; `_late` times are the time still needed | likely |
 
-- A soft kick is degrees × scale × **20 per second** as a push. The 20 is **from memory** of the public Source SDK's view punch, not from the game's files.
-- A hard kick is an instant turn. The two springs follow `x'' = -constant·x - damping·x'`, which agrees with the notes in `springs.txt`.
-- The weapon share splits the kick between camera and gun, and bullets follow the gun. The program has a separate spring for each, and a crosshair that moves.
-- **How large the roll is.** The roll kicks and springs are in the files. That a hard roll kick is a full turn of the camera in degrees was this module's own reading, and it was wrong to the eye of someone who knows the game. What the engine does with it is unknown.
-- Random parts are even in both directions. Roll adds its random part to a random side of its base, which is 0 on all guns but the Hemlok (0.5).
-- The first-shot scale applies once the build-up is back at 0; after that the scale runs from min to max.
-- A spread number is the full cone, and bullets fill it evenly. A largest kick of 0 means none.
-- Hip and aimed values blend with the zoom, run spread with speed.
-- The burst delay counts from the last shot of a burst.
-- Damage falls in straight lines. The headshot bonus ends at the last falloff distance: a script names that limit, but its lookup is inside the program. A `headshot_distance` key exists that the program never names.
-- The magazine fills at the end of a reload, and an interrupted one resumes at its checkpoint.
-- `raise_time` is the wait after a sprint.
-- Keys that a file leaves out get neutral values: scale 1, extra 0, wall cone = air cone. This concerns mostly the G2A5.
+**Still a guess:**
 
-**Added here, not in the files:** `PG_FEEL_HARD_ROLL_SCALE`, chosen so that the measured roll matches the Flatline, not taken from the game. A trigger pull up to 0.08 s early still counts, the resting cone eases between stances (14 per second), an empty gun reloads by itself, and you may aim while reloading.
+- **How it looks in the running game.** Nothing here was compared with the game on screen. The last drawing step after the camera is set up was not read, so something there could still soften the roll.
+- The cone's 1.25° per frame is taken at 60 frames per second, to be the same at any frame rate.
+- `PG_RUN_SPEED_U` as the speed at which the run cone and the movement scale count, also when crouched. The sprint cone comes in as the gun is lowered.
+- The headshot bonus ends at the last falloff distance: a script names that limit, but its lookup is inside the program. The bonus multiplies the damage after it is cut to whole points.
+- The magazine fills at the end of a reload. `raise_time` is the wait after a sprint.
 
-**Left out:** the slow drift of the view while an SMG is aimed (`viewdrift_ads_*`: its motion is unknown), the cone while hanging on a wall, damage to Titans, push on hit, weapon sway, bob and shake, attachments, and aim assist.
+**Added here, not in the game:** `roll_cut`; shots and springs placed at their exact time inside a frame, where the game does both once per frame; the drift easing over 0.2 s when leaving the ground. A trigger pull up to 0.08 s early still counts, an empty gun reloads by itself, and you may aim while reloading.
+
+**Smart Pistol:** the numbers are from its file, multiplayer section applied. That it fires in a sprint without raising the gun first is our reading of `primary_fire_does_not_block_sprint`. The file gives it 24 spare rounds; here they are endless like everyone's unless the player switches the limit on.
+
+**Left out:** the small push of the drawn gun by roll (`viewmodel_shake_*`), the cone while hanging on a wall, the Flatline's hover scale, damage to Titans, push on hit, weapon sway and bob, and attachments. Aim assist has its own module, [`aim-assist`](../aim-assist/README.md), which works with any gun.
 
 ## 9. Check your port
 
@@ -250,10 +279,123 @@ The names were matched through each file's `printname` and the game's English te
 5. Fire at 10 m and 60 m, at body and head: compare with section 6.
 6. Start a reload, swap late in it, swap back and reload: the rest is shorter.
 7. Swap in the middle of a string: the view does not stay kicked.
-8. Fire the R-201 aimed and watch the edges of the screen: no rolling shake. If there is one, look for a second shake in [GAME], or roll applied in radians or twice.
+8. Fire the R-201 aimed: the screen tilts by about 1° at most in a usual string (half of that in the sandbox by default) and settles right after the last shot; the Flatline stays level. If the R-201 tilts by more, look for a second shake in [GAME], roll applied twice, or roll multiplied by the kick scale.
+9. Set `roll_cut` to 1: the view stays level and the bullets land in the same places.
 
 ```sh
 gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/pilot-guns/core/test_pilot_guns.c -lm -o test_pilot_guns && ./test_pilot_guns
+gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/smart_lock.c mods/pilot-guns/core/test_smart_lock.c -lm -o test_smart_lock && ./test_smart_lock
+```
+
+## 10. Lock-on (`smart_lock`)
+
+The Smart Pistol's lock-on, in its own two files. It knows nothing about guns, only "who is near the crosshair, how many locks do they have, who gets which shot". It lives next to the guns because only guns use it, and apart from them so that a rocket launcher such as the Archer can use the same code with its own numbers.
+
+```c
+sl_cfg cfg;  sl_cfg_smart_pistol(&cfg, 0.0254f);   /* an inch in your unit */
+
+/* before pg_step, once per frame */
+int ev = sl_step(&cfg, &locks, &view_and_state, targets, count);  /* SL_EV_LOCK, SL_EV_FULL: sounds */
+in.volley = sl_shots(&cfg, &locks);
+pg_step(&st, &in, &out);
+
+/* for each shot */
+if (shot->burst_index == 0) sl_begin_burst(&cfg, &locks);
+int id = sl_burst_target(&locks, shot->burst_index);   /* -1: an ordinary shot */
+/* id >= 0: fire straight at that target's lock point, no spread. Anything in the way stops the bullet. */
+if (shot->burst_index + 1 >= locks.burst_count && locks.burst_count > 0) sl_clear(&locks);
+```
+
+Set `searching` to 0 while reloading, empty, or not up: that drops every lock. Call `sl_clear` when the gun is put away.
+
+| What | Value | Source |
+| :--- | :--- | :--- |
+| Range | 1250 units (31.8 m), 50 more for a target already held | files, program |
+| Search angle | 35° in the file: a circle 15.8° around the crosshair to keep a target, 13.4° to start one; the same when aimed | files; the shape: program |
+| Locks for a kill | maximum health / damage, rounded up: 3 for a pilot | program |
+| Time per lock | 0.25 s point blank to 0.45 s at full range; three locks at 10 m take 0.94 s | files |
+| Several targets | up to 5 at once, started 0.1 s apart | files, program |
+| Lost from sight | holds 0.15 s, then drains in 0.25 s (far) to 0.45 s (near) | files, program |
+| Burst | one shot per whole lock, 0.125 s apart, all of the first target's, then the next; at most 12 | files, program |
+| No whole lock | one normal shot with the normal cone; part locks stay | program |
+| Lock point | the chest | likely: pilots may have a special point in the model |
+| When it may search while the gun comes up | once it is up | guess |
+
+The server's own copy of the lock rules was only partly compared. Nothing was compared with the running game.
+
+## 11. Player settings (`pg_tune`)
+
+`pg_tune.h` is a ready list for a settings page: key, label, unit, help text, range, group and whether it belongs under "Advanced". The numbers in `pilot_guns_data.c` are never changed; the host fires a changed copy.
+
+```c
+float v[PGT_COUNT];  pgt_defaults(PG_R201, v);
+pgt_set(PG_R201, v, PGT_CLIP, 40);            /* clamps; ignores NaN and settings this gun lacks */
+static pg_gun mine;  pgt_apply(PG_R201, v, &all_guns, &mine);   /* all_guns: damage, recoil, spread, 0 to 3 */
+st.data = &mine;                              /* NULL = the module's numbers */
+```
+
+- Use `pg_data(&st)` wherever you read a gun's numbers, not `pg_gun_get()`: display, damage, zoom, crosshair.
+- `mine` may change at any time, also in the middle of a burst or reload. It must outlive the state.
+- A value at its default changes no bit of the copy. One within half of the last digit shown snaps to the default.
+- Save only the values that differ, under `key`. Keys never change.
+- `spare_ammo` above 0 limits the spare rounds (the Smart Pistol's 24 in the game); `pg_refill()` gives them back at a respawn.
+
+These ranges are safe at 30 to 240 fps; the tests run every setting at both ends, and random mixes while firing. Everything else in `pg_gun` (spring constants, kick shares, checkpoints) has no safe range, so leave it alone. `recoil_settle` moves the spring's constant and damping together, which keeps it stable.
+
+| Key | Setting | Range | Group |
+| :--- | :--- | :--- | :--- |
+| `damage_near` | Damage Up Close | 1 to 200 | Damage |
+| `damage_far` | Damage Far Away | 1 to 200 | Damage |
+| `headshot` | Headshot Damage | 1 to 5 x | Damage |
+| `near_m` | Full Damage Up To | 1 to 150 m | Damage |
+| `far_m` | Drop Ends At | 1 to 200 m | Damage |
+| `damage_very_far` | Damage Very Far | 1 to 200 | Damage |
+| `very_far_m` | Second Drop Ends At | 1 to 250 m | Damage |
+| `fire_rate` | Fire Rate | 60 to 1800 rounds/min | Firing |
+| `shot_gap` | Time Between Shots | 0.04 to 1 s | Firing |
+| `clip` | Magazine | 1 to 200 rounds | Firing |
+| `limited_spare` | Limited Spare Ammo (24) | on / off | Firing |
+| `burst_count` | Burst Size | 1 to 8 rounds | Firing |
+| `burst_delay` | Pause After Burst | 0 to 1 s | Firing |
+| `recoil_up` | Recoil Up | 0 to 3 x | Recoil |
+| `recoil_side` | Recoil Sideways | 0 to 3 x | Recoil |
+| `recoil_settle` | Settle Speed | 0.25 to 4 x | Recoil |
+| `spread_stand` | Hip Spread | 0 to 15 deg | Spread |
+| `spread_air` | In the Air | 0 to 15 deg | Spread |
+| `spread_run` | Running | 0 to 15 deg | Spread |
+| `spread_sprint` | Sprinting | 0 to 15 deg | Spread |
+| `spread_crouch` | Crouched | 0 to 15 deg | Spread |
+| `spread_wallrun` | Wall Running | 0 to 15 deg | Spread |
+| `spread_aimed` | While Aiming | 0 to 5 deg | Spread |
+| `spread_grow` | Growth Per Shot | 0 to 4 deg | Spread |
+| `spread_grow_max` | Most Growth | 0 to 12 deg | Spread |
+| `spread_shrink` | Shrink Speed | 1 to 60 deg/s | Spread |
+| `zoom` | Aim Zoom | 1 to 8 x | Aiming |
+| `aim_in` | Time to Aim | 0.02 to 1 s | Aiming |
+| `aim_move` | Walk Speed While Aiming | 0.1 to 1 x | Aiming |
+| `aim_out` | Time to Stop Aiming | 0.02 to 1 s | Aiming |
+| `reload` | Reload | 0.1 to 6 s | Reload |
+| `reload_empty` | Reload When Empty | 0.1 to 6 s | Reload |
+| `deploy` | Take Out | 0.05 to 3 s | Reload |
+| `holster` | Put Away | 0.05 to 3 s | Reload |
+| `raise` | Raise After Sprint | 0.02 to 1.5 s | Reload |
+
+The lock-on has the same kind of list in `smart_lock.h`: `sl_info`, `sl_get`, `sl_set`, straight on an `sl_cfg`. Safe while locking.
+
+| Key | Setting | Range |
+| :--- | :--- | :--- |
+| `range` | Lock Range | 5 to 100 m |
+| `angle` | Search Angle | 10 to 60 deg |
+| `lock_near` | Lock Time Up Close | 0.02 to 3 s |
+| `lock_far` | Lock Time Far Away | 0.02 to 3 s |
+| `locks` | Locks Per Target | 0 (as many as kill) to 12 |
+| `targets` | Targets at Once | 1 to 8 |
+| `burst` | Most Shots Per Pull | 1 to 12 |
+| `hold` | Keep Locks Out of Sight | 0 to 3 s |
+| `next` | Pause Between Targets | 0 to 1 s |
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -Werror mods/pilot-guns/core/pg_tune.c mods/pilot-guns/core/pilot_guns.c mods/pilot-guns/core/pilot_guns_data.c mods/pilot-guns/core/test_pg_tune.c -lm -o test_pg_tune && ./test_pg_tune
 ```
 
 ## Credits

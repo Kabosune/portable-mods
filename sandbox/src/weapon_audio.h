@@ -38,7 +38,7 @@ public:
     // Short metallic bolt-handling click for one bolt-action phase (1 = lift, 2 = pull back, 3 = push forward).
     void trigger_bolt_mech(int stage);
     // Crisp two-part "clack-tick" when the bolt locks: the next shot is ready.
-    void trigger_bolt_ready();
+    void trigger_bolt_ready(float pitch = 1.0f);
     // Bright crackling shatter when a clay disc breaks (~150 ms).
     void trigger_disc_break();
     // Silence all active voices immediately.

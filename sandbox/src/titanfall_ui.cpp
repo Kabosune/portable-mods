@@ -1,0 +1,595 @@
+// The "Titanfall 2" settings tab. Every number comes from the lists in tuning.h, so a new entry there shows up here by itself.
+
+#include "titanfall_ui.h"
+
+#include "imgui.h"
+#include "imgui_touch.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+namespace sb {
+
+namespace {
+
+constexpr ImVec4 kChangedColor{1.00f, 0.78f, 0.36f, 1.0f};
+constexpr ImVec4 kNoteColor{0.62f, 0.70f, 0.80f, 1.0f};
+
+// How the rows of the page being drawn look
+struct Look {
+    bool  only_changed = false;
+    bool  stacked      = false; // name above the control: small windows
+    float label_w      = 0.0f;
+};
+Look    g_look;
+// The control in use, its group and its gun stay visible under "Show Only Changed", even while it passes its default
+ImGuiID g_held = 0, g_held_group = 0, g_group = 0;
+int     g_held_gun = -1;
+
+void note(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, kNoteColor);
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+}
+
+void begin_look(bool only_changed) {
+    const float em = ImGui::GetFontSize(), avail = ImGui::GetContentRegionAvail().x;
+    g_look.only_changed = only_changed;
+    g_look.stacked      = avail < 25.0f * em;
+    g_look.label_w      = std::clamp(0.44f * avail, 11.5f * em, 15.5f * em);
+}
+
+// A round arrow in a square button. Without a change its place stays empty, so nothing moves while a slider is dragged
+bool reset_mark(bool changed, const std::string& standard) {
+    const float h = ImGui::GetFrameHeight();
+    if (!changed) {
+        ImGui::Dummy(ImVec2(h, h));
+        return false;
+    }
+    const bool hit = ImGui::Button("##reset", ImVec2(h, h));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Changed. Back to %s", standard.c_str());
+    const ImVec2 a = ImGui::GetItemRectMin();
+    const ImVec2 c(a.x + 0.5f * h, a.y + 0.5f * h);
+    const float  r = 0.24f * h;
+    const ImU32  col = ImGui::GetColorU32(kChangedColor);
+    ImDrawList*  dl = ImGui::GetWindowDrawList();
+    dl->PathArcTo(c, r, -0.9f * 3.14159f, 0.62f * 3.14159f, 20);
+    dl->PathStroke(col, ImDrawFlags_None, std::max(1.5f, 0.08f * h));
+    const ImVec2 tip(c.x - 0.95f * r, c.y - 0.31f * r);
+    dl->AddTriangleFilled(ImVec2(tip.x - 0.62f * r, tip.y - 0.35f * r), ImVec2(tip.x + 0.62f * r, tip.y - 0.35f * r), ImVec2(tip.x, tip.y + 0.62f * r), col);
+    return hit;
+}
+
+void name_and_help(const char* label, bool changed, const char* help, const std::string& standard, bool same_line) {
+    if (same_line) {
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        ImGui::AlignTextToFramePadding();
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, changed ? kChangedColor : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    // A long name wraps in a small window, and leaves room for the (?)
+    const float mark = ImGui::CalcTextSize("(?)").x + ImGui::GetStyle().ItemSpacing.x;
+    if (ImGui::CalcTextSize(label).x + mark > ImGui::GetContentRegionAvail().x) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - mark);
+        ImGui::TextUnformatted(label);
+        ImGui::PopTextWrapPos();
+    } else {
+        ImGui::TextUnformatted(label);
+    }
+    ImGui::PopStyleColor();
+    if (!help || !*help) return;
+    const bool on_label = ImGui::IsItemHovered();
+    ImGui::SameLine();
+    ImGui::TextDisabled("(?)");
+    if (on_label || ImGui::IsItemHovered()) {
+        ImGui::BeginTooltip();
+        ImGui::PushTextWrapPos(24.0f * ImGui::GetFontSize());
+        ImGui::TextUnformatted(help);
+        if (!standard.empty()) ImGui::TextDisabled("Default: %s", standard.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+}
+
+// One setting: mark, control, name, help. `control` draws the widget with the hidden name it gets. True: reset was pressed
+template <class F> bool row(const char* key, const char* label, bool changed, const char* help, const std::string& standard, bool check, F&& control) {
+    ImGui::PushID(key);
+    const ImGuiID id = ImGui::GetID("row");
+    bool reset = false;
+    if (!g_look.only_changed || changed || g_held == id) {
+        const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+        const bool  above = g_look.stacked && !check;
+        if (above) name_and_help(label, changed, help, standard, false);
+        reset = reset_mark(changed, standard);
+        ImGui::SameLine(0.0f, gap);
+        const float avail = ImGui::GetContentRegionAvail().x;
+        ImGui::SetNextItemWidth(above ? avail : std::max(5.0f * ImGui::GetFontSize(), avail - g_look.label_w));
+        control();
+        if (ImGui::IsItemActive()) g_held = id, g_held_group = g_group;
+        else if (g_held == id) g_held = 0;
+        if (!above) name_and_help(label, changed, help, standard, true);
+    }
+    ImGui::PopID();
+    return reset;
+}
+
+std::string number(const TuneInfo& in, float v) {
+    if (in.kind == TuneInfo::Switch) return v > 0.5f ? "on" : "off";
+    char text[48];
+    std::snprintf(text, sizeof(text), in.format, static_cast<double>(v));
+    return text;
+}
+
+bool row_check(const char* key, const char* label, bool& value, bool standard, const char* help) {
+    const bool before = value;
+    if (row(key, label, value != standard, help, standard ? "on" : "off", true, [&] { ImGui::Checkbox("##v", &value); })) value = standard;
+    return value != before;
+}
+
+bool row_slider(const char* key, const char* label, float& value, float standard, float lo, float hi, const char* format, const char* help) {
+    const float before = value;
+    char text[48];
+    std::snprintf(text, sizeof(text), format, static_cast<double>(standard));
+    if (row(key, label, value != standard, help, text, false, [&] {
+            if (ImGui::SliderFloat("##v", &value, lo, hi, format, ImGuiSliderFlags_AlwaysClamp) && std::fabs(value - standard) < 0.0051f * (hi - lo)) value = standard;
+        })) value = standard;
+    return value != before;
+}
+
+bool row_combo(const char* key, const char* label, int& value, int standard, const char* const* names, int count, const char* help) {
+    const int before = value;
+    if (row(key, label, value != standard, help, names[standard], false, [&] { ImGui::Combo("##v", &value, names, count); })) value = standard;
+    return value != before;
+}
+
+void row_tune(SandboxApp& app, TunePage page, int id) {
+    if (!Tuning::has(page, id)) return;
+    const TuneInfo in = Tuning::info(page.part, id);
+    const float now = app.tuning.value(page, id);
+    float v = now;
+    bool edited = false;
+    char key[48];
+    std::snprintf(key, sizeof(key), "%d_%d_%s", static_cast<int>(page.part), page.index, in.key);
+    const bool reset = row(key, in.label, app.tuning.changed(page, id), in.help, number(in, app.tuning.standard(page, id)), in.kind == TuneInfo::Switch, [&] {
+        if (in.kind == TuneInfo::Switch) {
+            bool on = v > 0.5f;
+            edited = ImGui::Checkbox("##v", &on);
+            v = on ? 1.0f : 0.0f;
+        } else {
+            edited = ImGui::SliderFloat("##v", &v, in.lo, in.hi, in.format, ImGuiSliderFlags_AlwaysClamp);
+        }
+    });
+    if (reset) app.reset_tune(page, id);
+    else if (edited) app.set_tune(page, id, v);
+}
+
+// Foldable group with the number of changes in its title. Under "Show Only Changed" it is always open, and gone without a change
+bool group_header(const char* name, int changes, bool open_first) {
+    g_group = ImGui::GetID(name);
+    if (g_look.only_changed && changes == 0 && (g_held == 0 || g_held_group != g_group)) return false;
+    char title[96];
+    if (changes > 0) std::snprintf(title, sizeof(title), "%s  (%d changed)###%s", name, changes, name);
+    else             std::snprintf(title, sizeof(title), "%s###%s", name, name);
+    if (g_look.only_changed) {
+        ImGui::SeparatorText(title);
+        return true;
+    }
+    if (changes > 0) ImGui::PushStyleColor(ImGuiCol_Text, kChangedColor);
+    const bool open = ImGui::CollapsingHeader(title, open_first ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+    if (changes > 0) ImGui::PopStyleColor();
+    return open;
+}
+
+bool reset_button(const char* what, int changes) {
+    if (changes <= 0 || g_look.only_changed) return false; // there every row has its own mark already
+    char text[96];
+    std::snprintf(text, sizeof(text), "Reset %s", what);
+    return ImGui::Button(text);
+}
+
+// "Advanced" fold for the rarely needed rows; flat under "Show Only Changed"
+template <class F> void advanced(const char* key, int changes, F&& rows) {
+    if (g_look.only_changed) {
+        rows();
+        return;
+    }
+    char title[64];
+    if (changes > 0) std::snprintf(title, sizeof(title), "Advanced  (%d changed)###adv_%s", changes, key);
+    else             std::snprintf(title, sizeof(title), "Advanced###adv_%s", key);
+    if (ImGui::TreeNodeEx(title, ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) rows();
+}
+
+struct Tally { int shown = 0, advanced = 0, changed = 0, advanced_changed = 0; };
+
+Tally tally(const SandboxApp& app, TunePage page, int group) {
+    Tally t;
+    for (int i = 0; i < Tuning::count(page.part); ++i) {
+        const TuneInfo in = Tuning::info(page.part, i);
+        if ((group >= 0 && in.group != group) || !Tuning::has(page, i)) continue;
+        const int c = app.tuning.changed(page, i);
+        ++t.shown;
+        t.advanced += in.advanced;
+        t.changed += c;
+        t.advanced_changed += in.advanced ? c : 0;
+    }
+    return t;
+}
+
+// All rows of a list (or of one group), the common ones first
+void tune_rows(SandboxApp& app, TunePage page, int group) {
+    const Tally t = tally(app, page, group);
+    auto rows = [&](bool rare) {
+        for (int i = 0; i < Tuning::count(page.part); ++i) {
+            const TuneInfo in = Tuning::info(page.part, i);
+            if ((group < 0 || in.group == group) && in.advanced == rare) row_tune(app, page, i);
+        }
+    };
+    rows(false);
+    if (t.advanced > 0) {
+        char key[32];
+        std::snprintf(key, sizeof(key), "%d_%d", static_cast<int>(page.part), group);
+        advanced(key, t.advanced_changed, [&] { rows(true); });
+    }
+}
+
+void reset_group(SandboxApp& app, TunePage page, int group) {
+    for (int i = 0; i < Tuning::count(page.part); ++i)
+        if (Tuning::info(page.part, i).group == group) app.reset_tune(page, i);
+}
+
+int shots_for(float hp, float damage) { return damage > 0.0f ? static_cast<int>(std::ceil(hp / damage)) : 0; }
+
+// ---- Pages ----
+
+void draw_gun_picker(SandboxApp& app) {
+    const bool out = app.pilot_gun_out();
+    if (out) app.titanfall_gun = app.weapon().gun;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Gun");
+    ImGui::SameLine();
+    const char* take = "Take It Out";
+    const float need = out ? 0.0f : ImGui::CalcTextSize(take).x + 2.0f * ImGui::GetStyle().FramePadding.x + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - need);
+    if (ImGui::BeginCombo("##tf_gun", pg_gun_get(app.titanfall_gun)->name, ImGuiComboFlags_HeightLargest)) {
+        for (int i = 0; i < PG_GUN_COUNT; ++i) {
+            char text[64];
+            const int n = app.tuning.changed_count({TunePart::Gun, i});
+            if (n > 0) std::snprintf(text, sizeof(text), "%s  (%d changed)", pg_gun_get(i)->name, n);
+            else       std::snprintf(text, sizeof(text), "%s", pg_gun_get(i)->name);
+            if (ImGui::Selectable(text, i == app.titanfall_gun)) {
+                app.titanfall_gun = i;
+                app.select_weapon(pilot_weapon(i));
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (!out) {
+        ImGui::SameLine();
+        if (ImGui::Button(take)) app.select_weapon(pilot_weapon(app.titanfall_gun));
+    }
+}
+
+void draw_tilt_row(SandboxApp& app) {
+    row_slider("roll", "Screen Tilt (all guns)", app.pilot_gun_roll, SandboxSettings{}.pilot_gun_roll, 0.0f, 1.0f, "%.2fx",
+               "How far recoil rolls the view. 1 = as in the game, 0 = level. Aim and bullets stay the same.");
+}
+
+void draw_guns(SandboxApp& app) {
+    const int gun = app.titanfall_gun;
+    const pg_gun& g = app.pilot.data[gun];
+    const TunePage page{TunePart::Gun, gun};
+    const SandboxSettings def{};
+    ImGui::PushID(gun);
+    if (!g_look.only_changed) {
+        ImGui::SeparatorText(g.name);
+        const char* mode = g.fire_mode == PG_FIRE_AUTO ? "Full auto" : (g.fire_mode == PG_FIRE_BURST ? "Burst" : "One shot per pull");
+        const float hp = app.dummies.cfg.max_hp;
+        const int body = shots_for(hp, pg_damage(&g, 1.0f, 0)), head = shots_for(hp, pg_damage(&g, 1.0f, 1));
+        char text[256];
+        std::snprintf(text, sizeof(text), "%s. Close up, a dummy with %.0f health takes %d %s to the body or %d to the head. Reload: R or X, West on a controller, or by itself when empty.",
+                      mode, hp, body, body == 1 ? "shot" : "shots", head);
+        note(text);
+    }
+    for (int group = 0; group < PGT_GROUP_COUNT; ++group) {
+        const Tally t = tally(app, page, group);
+        const bool roll = group == PGT_G_RECOIL && !g_look.only_changed; // one value for all guns, listed once there
+        const int changes = t.changed + (roll && app.pilot_gun_roll != def.pilot_gun_roll);
+        if ((t.shown == 0 && !roll) || !group_header(pgt_group_name(group), changes, group <= PGT_G_RECOIL)) continue;
+        tune_rows(app, page, group);
+        if (roll) draw_tilt_row(app);
+        if (group == PGT_G_FIRING && g.spare_ammo > 0 && !g_look.only_changed) {
+            if (ImGui::Button("Refill Spare Rounds")) app.pilot.refill_spare();
+        }
+        if (reset_button(pgt_group_name(group), changes)) {
+            reset_group(app, page, group);
+            if (roll) app.pilot_gun_roll = def.pilot_gun_roll;
+        }
+    }
+    const int all = app.tuning.changed_count(page);
+    ImGui::Spacing();
+    char what[64];
+    std::snprintf(what, sizeof(what), "All of the %s (%d)", g.name, all);
+    if (reset_button(what, all)) app.reset_tune(page);
+    if (gun == PG_SMART_PISTOL && !g_look.only_changed) {
+        note("How it locks on has its own page.");
+        if (ImGui::Button("Smart Pistol Page")) app.titanfall_page = static_cast<int>(TitanfallPage::SmartPistol);
+    }
+    ImGui::PopID();
+}
+
+void draw_smart_pistol(SandboxApp& app) {
+    const TunePage page{TunePart::SmartPistol, 0};
+    if (!g_look.only_changed) {
+        ImGui::SeparatorText("Smart Pistol Locks");
+        char text[200];
+        std::snprintf(text, sizeof(text), "It gathers locks on targets inside the circle, up to %.0f m away and %.1f degrees from the crosshair. Pull the trigger to fire one shot per lock.",
+                      app.smart.cfg.range, sl_keep_angle_deg(&app.smart.cfg));
+        note(text);
+    }
+    tune_rows(app, page, -1);
+    if (reset_button("Locks", app.tuning.changed_count(page))) app.reset_tune(page);
+    if (g_look.only_changed) return;
+    note("Damage, magazine, time between shots and limited spare ammo are with its other gun values.");
+    if (ImGui::Button("Smart Pistol on the Guns Page")) {
+        app.titanfall_page = static_cast<int>(TitanfallPage::Guns);
+        app.titanfall_gun  = PG_SMART_PISTOL;
+        app.select_weapon(pilot_weapon(PG_SMART_PISTOL));
+    }
+}
+
+void draw_aim_assist(SandboxApp& app) {
+    const TunePage page{TunePart::AimAssist, 0};
+    const SandboxSettings def{};
+    const int parts = app.tuning.changed_count(page);
+    if (group_header("Aim Assist Parts", parts + (app.assist.overlay != def.aim_assist_overlay), true)) {
+        if (!g_look.only_changed) note("Only for a controller's look stick, with every gun. Mouse, trackpad, touch, gyro and Flick Stick are never changed. The overall strength is at the top.");
+        tune_rows(app, page, -1);
+        row_check("overlay", "Show Assist Areas", app.assist.overlay, def.aim_assist_overlay, "Draws the areas around each target: inner = slowdown, outer = follow.");
+        if (reset_button("Aim Assist Parts", parts + (app.assist.overlay != def.aim_assist_overlay))) {
+            app.reset_tune(page);
+            app.assist.overlay = def.aim_assist_overlay;
+        }
+    }
+    const int speed = (app.assist.game_stick != def.game_stick_speeds) + (app.assist.stick.level != def.game_stick_level);
+    if (group_header("Titanfall 2 Stick Speeds", speed, true)) {
+        row_check("game_stick", "Use Titanfall 2's Stick Speeds", app.assist.game_stick, def.game_stick_speeds,
+                  "Controller only. Your look stick then turns the view as fast as in the game. The stick settings of the Weighty Aim tab wait until you switch this off.");
+        char names[LS_LEVELS][64];
+        const char* list[LS_LEVELS];
+        for (int i = 0; i < LS_LEVELS; ++i) {
+            std::snprintf(names[i], sizeof(names[i]), "%d: %.0f deg/s%s", i + 1, ls_speed_of(i, 0)->yaw, i == LS_DEFAULT_LEVEL ? " (default)" : "");
+            list[i] = names[i];
+        }
+        ImGui::BeginDisabled(!app.assist.game_stick);
+        row_combo("stick_level", "Sensitivity", app.assist.stick.level, def.game_stick_level, list, LS_LEVELS, "The game's sensitivity steps, with the turn speed at the hip.");
+        ImGui::EndDisabled();
+        if (app.assist.game_stick && !g_look.only_changed) {
+            const ls_speed* hip = ls_speed_of(app.assist.stick.level, 0);
+            const ls_speed* aim = ls_speed_of(app.assist.stick.level, 1);
+            char text[200];
+            std::snprintf(text, sizeof(text), "Full push: %.0f deg/s sideways and %.0f up at the hip, %.0f and %.0f while aiming. Holding it adds up to %.0f at the hip.",
+                          hip->yaw, hip->pitch, aim->yaw, aim->pitch, hip->extra_yaw);
+            note(text);
+        }
+    }
+}
+
+void draw_look_rows(SandboxApp& app) {
+    const SandboxSettings def{};
+    row_slider("tilt", "Wall Run Camera Tilt", app.pilot_camera_tilt, def.pilot_camera_tilt, 0.0f, 1.0f, "%.2fx", "How far the view leans on a wall. 0 = level.");
+    row_slider("slide_tilt", "Slide Camera Tilt", app.pilot_slide_tilt, def.pilot_slide_tilt, 0.0f, 1.0f, "%.2fx", "How far the view leans in a slide. 0 = level.");
+}
+
+void draw_movement(SandboxApp& app) {
+    if (app.parkour.active) {
+        note("Parkour always moves by its own numbers. Leave it to change these.");
+        return;
+    }
+    const SandboxSettings def{};
+    const qm_preset_id_t preset = app.pilot_preset();
+    if (!app.pilot_preset_active()) {
+        char text[160];
+        std::snprintf(text, sizeof(text), "You are moving with %s right now. The values here wait for Titanfall 2's movement.", qm_preset_name(app.qm_preset));
+        note(text);
+        if (ImGui::Button("Use Titanfall 2 Movement")) app.set_qm_preset(preset);
+        ImGui::Spacing();
+    }
+    draw_movement_tunes(app, preset);
+
+    // Mantle
+    const TunePage mantle{TunePart::Mantle, app.pilot_original_values ? 1 : 0};
+    const bool near_top_shown = !app.pilot_original_values;
+    const int mantle_changes = app.tuning.changed_count(mantle) + (near_top_shown && app.pilot_mantle_exact != def.pilot_mantle_exact);
+    if (group_header("Mantle", mantle_changes, false)) {
+        if (near_top_shown) {
+            static const char* const names[] = {"Wall run first", "Like the game"};
+            int pick = app.pilot_mantle_exact ? 1 : 0;
+            if (row_combo("near_top", "Near a Wall Top", pick, def.pilot_mantle_exact ? 1 : 0, names, 2,
+                          "Wall run first: you mantle when you face the wall, and wall run at an angle. Like the game: you mantle whenever you push within 50 degrees of the wall."))
+                app.pilot_mantle_exact = pick == 1;
+        }
+        tune_rows(app, mantle, -1);
+        if (reset_button("Mantle", mantle_changes)) {
+            app.reset_tune(mantle);
+            app.pilot_mantle_exact = def.pilot_mantle_exact;
+        }
+    }
+
+    // Grapple
+    const TunePage grapple{TunePart::Grapple, 0};
+    gr_params_t& gp = app.pilot_gr_params;
+    const int own = (gp.cooldown_scale != def.pilot_grapple_recharge) + ((gp.hold_to_grapple != 0) != def.pilot_grapple_hold) +
+                    (app.grapple_enabled != def.grapple_enabled) + (app.show_grapple_visuals != def.grapple_visuals);
+    const int grapple_changes = app.tuning.changed_count(grapple) + own;
+    if (group_header("Grapple", grapple_changes, false)) {
+        row_check("grapple", "Grapple", app.grapple_enabled, def.grapple_enabled, "Off: no grapple in Titanfall 2 and Apex movement. They share this switch.");
+        row_slider("recharge", "Recharge Time", gp.cooldown_scale, def.pilot_grapple_recharge, 0.0f, 2.0f, gp.cooldown_scale > 0.0f ? "%.2fx" : "none, endless uses",
+                   "0 = endless uses. 1 = the game's wait.");
+        bool hold = gp.hold_to_grapple != 0;
+        if (row_check("hold", "Hold to Grapple", hold, def.pilot_grapple_hold, "On: let go of the button to let go of the rope. Off: press again or crouch.")) gp.hold_to_grapple = hold ? 1 : 0;
+        row_check("visuals", "Grapple Aim Ring", app.show_grapple_visuals, def.grapple_visuals, "Ring, range and look angle around the crosshair. Shared with Apex. The rope always shows.");
+        tune_rows(app, grapple, -1);
+        if (reset_button("Grapple", grapple_changes)) {
+            app.reset_tune(grapple);
+            gp.cooldown_scale        = def.pilot_grapple_recharge;
+            gp.hold_to_grapple       = def.pilot_grapple_hold ? 1 : 0;
+            app.grapple_enabled      = def.grapple_enabled;
+            app.show_grapple_visuals = def.grapple_visuals;
+        }
+    }
+
+    // Camera and HUD
+    const int cam = (app.pilot_camera_tilt != def.pilot_camera_tilt) + (app.pilot_slide_tilt != def.pilot_slide_tilt);
+    if (group_header("Camera & HUD", cam, false)) {
+        draw_look_rows(app);
+        if (!g_look.only_changed) {
+            row_check("hud", "Pilot HUD", app.show_apex_hud, app.show_apex_hud, "Speed, wall time and jumps on screen. Choosing a movement switches it on again.");
+        }
+        if (reset_button("Camera", cam)) {
+            app.pilot_camera_tilt = def.pilot_camera_tilt;
+            app.pilot_slide_tilt  = def.pilot_slide_tilt;
+        }
+    }
+    if (g_look.only_changed) return;
+    ImGui::Spacing();
+    note("Shared by all movements: slide boost cooldown, player height, tick rate and speed scale.");
+    if (ImGui::Button("Open Quake Move")) app.linked_ui_tab = 1;
+}
+
+void draw_courses(SandboxApp& app) {
+    const float w = ImGui::GetContentRegionAvail().x;
+    auto go = [&](const char* label, const char* text) {
+        const bool hit = ImGui::Button(label, ImVec2(w, 0.0f));
+        note(text);
+        ImGui::Spacing();
+        return hit;
+    };
+    ImGui::SeparatorText("Go To");
+    if (go("Pilot Course", "Slide ramp, wall runs, a climb with a mantle and a double-jump gap. Switches to Titanfall 2 movement.")) app.enter_pilot_course(false);
+    if (go("Pilot Yard", "Open yard with two long walls, a round tower, a slide hill and a grapple line. Switches to Titanfall 2 movement.")) app.enter_pilot_course(true);
+    if (go("Aiming Range", "Dummies to try the guns, the Smart Pistol and aim assist on. Your movement stays as it is.")) app.teleport(TeleportId::AimingRange);
+}
+
+// Always on screen: what people reach for first
+void draw_top(SandboxApp& app) {
+    const SandboxSettings def{};
+    if (!g_look.only_changed) draw_gun_picker(app);
+    for (int i = 0; i < Tuning::count(TunePart::AllGuns); ++i) row_tune(app, {TunePart::AllGuns, 0}, i);
+    row_check("assist", "Aim Assist (controller)", app.assist.enabled, def.aim_assist, "As in Titanfall 2, for a controller's look stick with every gun. It works on the dummies and the duel bot.");
+    ImGui::BeginDisabled(!app.assist.enabled);
+    row_slider("strength", "Aim Assist Strength", app.assist.strength, def.aim_assist_strength, 0.0f, 1.0f, "%.2fx", "All parts together. 1 = as in the game, 0 = off.");
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(app.parkour.active); // it always moves by its own numbers
+    static const char* const values[] = {"Like the game", "Original port"};
+    int pick = app.pilot_original_values ? 1 : 0;
+    if (row_combo("values", "Movement Values", pick, def.pilot_original_values ? 1 : 0, values, 2,
+                  "Original port: our first Titanfall 2 movement, to compare. Not an older version of the game. Each keeps its own changes."))
+        app.set_pilot_original_values(pick == 1);
+    row_check("free_look", "Look Around While Wall Running", app.wall_run_free_look, def.wall_run_free_look,
+              "On: hold your move key and look anywhere, even straight back. Off, like the game: looking away from the run slows you down.");
+    ImGui::EndDisabled();
+}
+
+void draw_tab_reset(SandboxApp& app) {
+    const int n = app.titanfall_changes();
+    if (n == 0) app.titanfall_ask_reset = false;
+    ImGui::Checkbox("Show Only Changed", &app.titanfall_only_changed);
+    char text[64];
+    std::snprintf(text, sizeof(text), "Reset This Tab (%d)", n);
+    if (!app.titanfall_ask_reset) {
+        touch_same_line_or_wrap(ImGui::CalcTextSize(text).x + 2.0f * ImGui::GetStyle().FramePadding.x);
+        ImGui::BeginDisabled(n == 0 || app.parkour.active);
+        if (ImGui::Button(text)) app.titanfall_ask_reset = true;
+        ImGui::EndDisabled();
+        return;
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, kChangedColor);
+    ImGui::TextWrapped("Set all %d changed values on every page of this tab back to their defaults?", n);
+    ImGui::PopStyleColor();
+    if (ImGui::Button("Yes, Reset All")) {
+        app.reset_titanfall();
+        app.titanfall_ask_reset = false;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Keep Them")) app.titanfall_ask_reset = false;
+}
+
+} // namespace
+
+void draw_titanfall_link(SandboxApp& app, const char* label, TitanfallPage page) {
+    if (ImGui::Button(label)) {
+        app.linked_ui_tab  = kTitanfallTab;
+        app.titanfall_page = static_cast<int>(page);
+    }
+}
+
+void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
+    const TunePage page{TunePart::Movement, preset};
+    const bool titanfall = preset == QM_PRESET_TITANFALL2 || preset == QM_PRESET_TITANFALL2_CLASSIC;
+    if (!titanfall) begin_look(false);
+    static constexpr int kOrder[2][QMT_GROUP_COUNT] = {
+        {QMT_G_GROUND, QMT_G_JUMP, QMT_G_AIR, QMT_G_LURCH, QMT_G_SLIDE, QMT_G_DASH, QMT_G_BOUNCE, QMT_G_WALL},
+        {QMT_G_WALL, QMT_G_GROUND, QMT_G_JUMP, QMT_G_SLIDE, QMT_G_AIR, QMT_G_LURCH, QMT_G_DASH, QMT_G_BOUNCE},
+    };
+    ImGui::PushID(static_cast<int>(preset));
+    for (int n = 0; n < QMT_GROUP_COUNT; ++n) {
+        const int group = kOrder[titanfall][n];
+        const Tally t = tally(app, page, group);
+        const int gate = qmt_group_switch(group);
+        if (t.shown == 0 || !group_header(qmt_group_name(group), t.changed, n < 2)) continue;
+        if (gate >= 0 && Tuning::has(page, gate) && app.tuning.value(page, gate) < 0.5f && !g_look.only_changed) row_tune(app, page, gate); // the rest does nothing while it is off
+        else tune_rows(app, page, group);
+        if (reset_button(qmt_group_name(group), t.changed)) reset_group(app, page, group);
+    }
+    ImGui::PopID();
+}
+
+void draw_titanfall_tab(SandboxApp& app) {
+    static constexpr UiTabItem kPages[] = {
+        {static_cast<int>(TitanfallPage::Guns), "Guns"},           {static_cast<int>(TitanfallPage::SmartPistol), "Smart Pistol"},
+        {static_cast<int>(TitanfallPage::AimAssist), "Aim Assist"}, {static_cast<int>(TitanfallPage::Movement), "Movement"},
+        {static_cast<int>(TitanfallPage::Courses), "Courses"},
+    };
+    ImGui::PushID("titanfall");
+    begin_look(app.titanfall_only_changed);
+    draw_top(app);
+    draw_tab_reset(app);
+    ImGui::Spacing();
+    if (app.titanfall_only_changed) {
+        // Everything that differs, all pages in one list
+        const int gun = app.titanfall_gun;
+        for (int i = 0; i < PG_GUN_COUNT; ++i) {
+            if (app.tuning.changed_count({TunePart::Gun, i}) == 0 && (g_held == 0 || g_held_gun != i)) continue;
+            ImGui::PushStyleColor(ImGuiCol_Text, kChangedColor);
+            ImGui::TextUnformatted(pg_gun_get(i)->name);
+            ImGui::PopStyleColor();
+            app.titanfall_gun = i;
+            const ImGuiID before = g_held;
+            draw_guns(app);
+            if (g_held != before) g_held_gun = i;
+        }
+        app.titanfall_gun = gun;
+        draw_tilt_row(app);
+        draw_smart_pistol(app);
+        draw_aim_assist(app);
+        draw_movement(app);
+        const qm_preset_id_t other = app.pilot_original_values ? QM_PRESET_TITANFALL2 : QM_PRESET_TITANFALL2_CLASSIC;
+        if (app.tuning.changed_count({TunePart::Movement, other}) + app.tuning.changed_count({TunePart::Mantle, app.pilot_original_values ? 0 : 1}) > 0)
+            note("The other Movement Values have changes of their own. Switch to them to see those.");
+        if (app.titanfall_changes() == 0) note("Nothing is changed. Everything is at its default.");
+        ImGui::PopID();
+        return;
+    }
+    app.titanfall_page = draw_wrapping_tab_bar("TitanfallPages", kPages, static_cast<int>(TitanfallPage::Count), app.titanfall_page, app.touch_ui_active(), std::max(1.0f, app.ui_layout_scale));
+    switch (static_cast<TitanfallPage>(app.titanfall_page)) {
+    case TitanfallPage::SmartPistol: draw_smart_pistol(app); break;
+    case TitanfallPage::AimAssist:   draw_aim_assist(app); break;
+    case TitanfallPage::Movement:    draw_movement(app); break;
+    case TitanfallPage::Courses:     draw_courses(app); break;
+    default:                         draw_guns(app); break;
+    }
+    ImGui::PopID();
+}
+
+} // namespace sb

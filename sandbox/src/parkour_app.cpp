@@ -36,12 +36,14 @@ void SandboxApp::restore_player_movement() {
     apex_practice_mode    = m.practice;
     slowmo_active         = m.slowmo;
     fa_force_original_aim = m.original_aim;
+    apply_tuning(); // grapple and mantle numbers changed in the menu during the run count from here on
 }
 
 // What a settings save must contain while parkour runs: the same keys, with the player's values.
 void SandboxApp::keep_player_movement(SandboxSettings& s) const {
     const PlayerMovement& m = parkour_saved;
     s.qm_preset              = static_cast<int>(m.preset);
+    s.qm_speed_scale         = m.speed_scale;
     s.grapple_enabled        = m.grapple_enabled;
     s.grapple_extra          = m.grapple_extra;
     s.pilot_grapple_recharge = m.pilot_grapple.cooldown_scale;
@@ -53,10 +55,10 @@ void SandboxApp::keep_player_movement(SandboxSettings& s) const {
 
 // Runs every frame, so a slider moved in the Tuning Panel cannot bend a run.
 void SandboxApp::force_parkour_movement() {
-    qm_preset = QM_PRESET_TITANFALL2;
+    qm_preset = QM_PRESET_TITANFALL2_CLASSIC; // the values the courses are planned for
     pkg_movement_params(&qm_params);
     qm_speed_scale             = 1.0f;
-    pilot_mantle_cfg           = pilot_mantle_defaults();
+    pilot_mantle_cfg           = pilot_mantle_defaults(true);
     apex_traversal_cfg.enabled = false;
     apex_practice_mode         = false;
     slowmo_active              = false;

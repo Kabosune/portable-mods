@@ -67,6 +67,12 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "fire_rpm=" << s.fire_rpm << "\n";
     oss << "hip_fire_spread=" << (s.hip_fire_spread ? 1 : 0) << "\n";
     oss << "weapon_recoil_enabled=" << (s.weapon_recoil_enabled ? 1 : 0) << "\n";
+    oss << "pilot_gun_roll=" << s.pilot_gun_roll << "\n";
+    oss << "aim_assist=" << (s.aim_assist ? 1 : 0) << "\n";
+    oss << "aim_assist_strength=" << s.aim_assist_strength << "\n";
+    oss << "aim_assist_overlay=" << (s.aim_assist_overlay ? 1 : 0) << "\n";
+    oss << "game_stick_speeds=" << (s.game_stick_speeds ? 1 : 0) << "\n";
+    oss << "game_stick_level=" << s.game_stick_level << "\n";
     oss << "gun_audio_volume=" << s.gun_audio_volume << "\n";
     oss << "gun_audio_muted=" << (s.gun_audio_muted ? 1 : 0) << "\n";
     oss << "controller_lurch=" << (s.controller_lurch ? 1 : 0) << "\n";
@@ -179,6 +185,9 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "qm_preset=" << s.qm_preset << "\n";
     oss << "pilot_camera_tilt=" << s.pilot_camera_tilt << "\n";
     oss << "pilot_slide_tilt=" << s.pilot_slide_tilt << "\n";
+    oss << "pilot_original_values=" << (s.pilot_original_values ? 1 : 0) << "\n";
+    oss << "pilot_mantle_exact=" << (s.pilot_mantle_exact ? 1 : 0) << "\n";
+    oss << "wall_run_free_look=" << (s.wall_run_free_look ? 1 : 0) << "\n";
     oss << "tower_best=" << s.tower_best << "\n";
     oss << "pogo_preset=" << s.pogo_preset << "\n";
     oss << "pogo_quirks=" << s.pogo_quirks << "\n";
@@ -334,7 +343,10 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "apex_mantle_jump_horiz=" << s.apex_mantle_jump_horiz << "\n";
     oss << "apex_mantle_jump_up=" << s.apex_mantle_jump_up << "\n";
     oss << "apex_original_values=" << (s.apex_original_values ? 1 : 0) << "\n";
+    oss << "apex_easy_bounce=" << (s.apex_easy_bounce ? 1 : 0) << "\n";
     oss << "apex_auto_mantle=" << (s.apex_auto_mantle ? 1 : 0) << "\n";
+    oss << "apex_game_climb=" << (s.apex_game_climb ? 1 : 0) << "\n";
+    oss << "qm_speed_scale=" << s.qm_speed_scale << "\n";
     oss << "apex_course_best_sec=" << s.apex_course_best_sec << "\n\n";
 
     oss << "[grapple]\n";
@@ -353,7 +365,12 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "grapple_pull_accel=" << s.grapple_pull_accel << "\n";
     oss << "grapple_steer_accel=" << s.grapple_steer_accel << "\n";
     oss << "grapple_break_angle_deg=" << s.grapple_break_angle_deg << "\n";
-    oss << "grapple_jump_assist_ms=" << s.grapple_jump_assist_ms << "\n\n";
+    oss << "grapple_jump_assist_ms=" << s.grapple_jump_assist_ms << "\n";
+    if (s.grapple_pull_delay >= 0.0f) oss << "grapple_pull_delay=" << s.grapple_pull_delay << "\n";
+    if (s.grapple_swing_pull >= 0.0f) oss << "grapple_swing_pull=" << s.grapple_swing_pull << "\n";
+    oss << "\n[tuning]\n";
+    s.tuning.write(oss);
+    oss << "\n";
 
     oss << "[bindings]\n";
     oss << "bind_keyboard_layout=" << static_cast<int>(s.bindings.keyboard_layout) << "\n";
@@ -435,6 +452,8 @@ static bool parse_weapon_key(const std::string& key, const std::string& val, San
 
 bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& out) {
     SandboxSettings s = out; // Start from current/defaults so missing keys preserve defaults
+    s.tuning = Tuning{}; // only changed values are written: a value without a line is at its default
+    s.grapple_pull_delay = s.grapple_swing_pull = -1.0f;
     std::istringstream iss(text);
     std::string line;
     int parsed_keys = 0;
@@ -463,9 +482,16 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         const std::string val = trim_ws(line.substr(eq + 1));
         if (key.empty() || val.empty()) continue;
 
-        if (key == "auto_fire")                      { s.auto_fire = parse_bool(val, s.auto_fire); s.weapon_auto[0] = s.auto_fire; parsed_keys++; }
+        if (s.tuning.read(key, val))                 { parsed_keys++; }
+        else if (key == "auto_fire")                 { s.auto_fire = parse_bool(val, s.auto_fire); s.weapon_auto[0] = s.auto_fire; parsed_keys++; }
         else if (key == "fire_rpm")                  { s.fire_rpm = parse_float(val, s.fire_rpm, 60.0f, 1500.0f); s.weapon_rpm[0] = s.fire_rpm; parsed_keys++; }
         else if (key == "hip_fire_spread")           { s.hip_fire_spread = parse_bool(val, s.hip_fire_spread); parsed_keys++; }
+        else if (key == "aim_assist")                { s.aim_assist = parse_bool(val, s.aim_assist); parsed_keys++; }
+        else if (key == "aim_assist_strength")       { s.aim_assist_strength = parse_float(val, s.aim_assist_strength, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "aim_assist_overlay")        { s.aim_assist_overlay = parse_bool(val, s.aim_assist_overlay); parsed_keys++; }
+        else if (key == "game_stick_speeds")         { s.game_stick_speeds = parse_bool(val, s.game_stick_speeds); parsed_keys++; }
+        else if (key == "game_stick_level")          { s.game_stick_level = parse_int(val, s.game_stick_level, 0, LS_LEVELS - 1); parsed_keys++; }
+        else if (key == "pilot_gun_roll")            { s.pilot_gun_roll = parse_float(val, s.pilot_gun_roll, 0.0f, 1.0f); parsed_keys++; }
         else if (key == "weapon_recoil_enabled")     { s.weapon_recoil_enabled = parse_bool(val, s.weapon_recoil_enabled); parsed_keys++; }
         else if (key == "gun_audio_volume")          { s.gun_audio_volume = parse_float(val, s.gun_audio_volume, 0.0f, 1.5f); parsed_keys++; }
         else if (key == "controller_lurch")          { s.controller_lurch = parse_bool(val, s.controller_lurch); parsed_keys++; }
@@ -799,7 +825,13 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "apex_superglide_assist_ms") { s.apex_superglide_assist_ms = parse_float(val, s.apex_superglide_assist_ms, 0.0f, 80.0f); parsed_keys++; }
         else if (key == "apex_mantle_jump_horiz")    { s.apex_mantle_jump_horiz = parse_float(val, s.apex_mantle_jump_horiz, 4.0f, 25.0f); parsed_keys++; }
         else if (key == "apex_mantle_jump_up")       { s.apex_mantle_jump_up = parse_float(val, s.apex_mantle_jump_up, 2.0f, 18.0f); parsed_keys++; }
+        else if (key == "pilot_original_values")     { s.pilot_original_values = parse_bool(val, s.pilot_original_values); parsed_keys++; }
+        else if (key == "pilot_mantle_exact")        { s.pilot_mantle_exact = parse_bool(val, s.pilot_mantle_exact); parsed_keys++; }
+        else if (key == "wall_run_free_look")        { s.wall_run_free_look = parse_bool(val, s.wall_run_free_look); parsed_keys++; }
         else if (key == "apex_original_values")      { s.apex_original_values = parse_bool(val, s.apex_original_values); parsed_keys++; }
+        else if (key == "apex_easy_bounce")          { s.apex_easy_bounce = parse_bool(val, s.apex_easy_bounce); parsed_keys++; }
+        else if (key == "apex_game_climb")           { s.apex_game_climb = parse_bool(val, s.apex_game_climb); parsed_keys++; }
+        else if (key == "qm_speed_scale")            { s.qm_speed_scale = parse_float(val, s.qm_speed_scale, 0.5f, 2.0f); parsed_keys++; }
         else if (key == "apex_auto_mantle")          { s.apex_auto_mantle = parse_bool(val, s.apex_auto_mantle); parsed_keys++; }
         else if (key == "apex_course_best_sec")      { s.apex_course_best_sec = parse_float(val, s.apex_course_best_sec, 0.0f, 86400.0f); parsed_keys++; }
         else if (key == "grapple_switch")            { s.grapple_enabled = parse_bool(val, s.grapple_enabled); saw_grapple_switch = true; parsed_keys++; }
@@ -818,6 +850,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "grapple_pull_accel")        { s.grapple_pull_accel = parse_float(val, s.grapple_pull_accel, 5.0f, 80.0f); parsed_keys++; }
         else if (key == "grapple_steer_accel")       { s.grapple_steer_accel = parse_float(val, s.grapple_steer_accel, 0.0f, 60.0f); parsed_keys++; }
         else if (key == "grapple_break_angle_deg")   { s.grapple_break_angle_deg = parse_float(val, s.grapple_break_angle_deg, 45.0f, 180.0f); parsed_keys++; }
+        else if (key == "grapple_pull_delay")        { s.grapple_pull_delay = parse_float(val, s.grapple_pull_delay, 0.0f, 0.5f); parsed_keys++; }
+        else if (key == "grapple_swing_pull")        { s.grapple_swing_pull = parse_float(val, s.grapple_swing_pull, 0.1f, 1.5f); parsed_keys++; }
         else if (key == "grapple_jump_assist_ms")    { s.grapple_jump_assist_ms = parse_float(val, s.grapple_jump_assist_ms, 0.0f, 120.0f); parsed_keys++; }
 
         if (key == "bind_keyboard_layout")           { s.bindings.keyboard_layout = static_cast<KeyboardLayout>(parse_int(val, static_cast<int>(s.bindings.keyboard_layout), 0, static_cast<int>(KeyboardLayout::Count) - 1)); parsed_keys++; }
@@ -912,7 +946,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     // comes with the default preset.
     if (saw_qm_preset && !saw_movement_hud) {
         s.apex_hud_enabled = s.qm_preset == QM_PRESET_APEX_LEGENDS || s.qm_preset == QM_PRESET_APEX_CLASSIC ||
-                             s.qm_preset == QM_PRESET_TITANFALL2;
+                             s.qm_preset == QM_PRESET_TITANFALL2 || s.qm_preset == QM_PRESET_TITANFALL2_CLASSIC;
     }
 
     // The older key followed the movement preset: off was a choice only in Apex, and on only elsewhere.

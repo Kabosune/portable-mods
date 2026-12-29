@@ -4,6 +4,7 @@
 #include "imgui_touch.h"
 #include "sandbox_app.h"
 #include "shader_preamble.h"
+#include "titanfall_ui.h"
 #include "ui_hud.h"
 
 #include <SDL3/SDL.h>
@@ -58,6 +59,7 @@ struct CliOptions {
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
     bool        ui_open       = false;
+    bool        assist_overlay = false;
     bool        debug_ellipse = false;
     int         ascii_mode    = 0;     // --ascii-mode [edges]: 1 = ASCII mode, 2 = + edge strokes
     bool        fullscreen    = false;      // --fullscreen: force fullscreen for this run
@@ -69,6 +71,7 @@ struct CliOptions {
     bool        touch_ui      = false;
     bool        demo_stick    = false;
     bool        flick_stick   = false;      // --flick-stick: enable Flick Stick for this run
+    std::vector<std::string> tune;          // --tune tune_gun_r201_clip=40: a line of the settings file, for this run
     std::string ui_scroll_to;               // --ui-scroll-to gyro|flick|mouse|range|drills: scroll panel to that section
     float       demo_stick_x  = 0.0f;
     float       demo_stick_y  = 0.0f;
@@ -137,6 +140,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--fpv-data-dir")  o.fpv_data_dir = next();
         else if (a == "--ui-open")       o.ui_open = true;
         else if (a == "--debug-ellipse") o.debug_ellipse = true;
+        else if (a == "--assist-overlay") o.assist_overlay = true;
         else if (a == "--ascii-mode") {
             o.ascii_mode = 1;
             if (i + 1 < argc && std::string(argv[i + 1]) == "edges") { o.ascii_mode = 2; ++i; }
@@ -151,6 +155,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--player-set-flick") o.player_flick = (next() == "1") ? 1 : 0;
         else if (a == "--touch-ui")      o.touch_ui = true;
         else if (a == "--flick-stick")   o.flick_stick = true;
+        else if (a == "--tune")          o.tune.push_back(next());
         else if (a == "--ui-scroll-to")  o.ui_scroll_to = next();
         else if (a == "--dummy")         o.dummy = next();
         else if (a == "--dummy-pattern") o.dummy_pattern = next();
@@ -225,6 +230,7 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "rope" || name == "rope-swing") return 8;
     if (name == "gear" || name == "maneuver-gear") return 10;
     if (name == "wallride" || name == "wall-ride") return 12;
+    if (name.rfind("titanfall", 0) == 0) return sb::kTitanfallTab; // titanfall, or titanfall-<page>
     return -1;
 }
 
@@ -1603,6 +1609,11 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 216: return st.app.pilot_state().swap_sec;
     case 218: { const sb::CameraBasis b = st.app.view_basis(); return std::atan2(b.right.z, b.up.z) * sb::kRadToDeg; } // the whole view's roll
     case 217: return st.app.dummies.aggregate_stats().damage;
+    case 219: return static_cast<float>(st.app.titanfall_changes());
+    case 220: return static_cast<float>(st.app.pilot.data[PG_R201].clip_size);
+    case 221: return static_cast<float>(sl_shots(&st.app.smart.cfg, &st.app.smart.st));
+    case 222: return st.app.qm_state.wall_running ? 1.0f : 0.0f;
+    case 223: return st.app.qm_params.wall_run_time_limit;
     default: return 0.0f;
     }
 }
@@ -1654,6 +1665,7 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
     if (g_web_state->cli.smoke_frames == 0) {
         g_web_state->app.migrate_default_movement();
         g_web_state->app.migrate_grapple_cooldown();
+        g_web_state->app.migrate_pilot_gun_roll();
     }
     const bool loaded = g_web_state->app.reload_persistent_data();
     if (loaded) {
@@ -1662,6 +1674,10 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
         g_web_state->app.phone_gyro_enabled = true;
         g_web_state->app.mark_player_prefs_persisted();
     }
+    // A link to a place (?place=pilot, apex, ...) keeps the movement that belongs there, whatever was saved
+    const std::string& place = g_web_state->cli.teleport;
+    if (place.rfind("pilot", 0) == 0) g_web_state->app.set_qm_preset(g_web_state->app.pilot_preset());
+    if (place.rfind("apex", 0) == 0)  g_web_state->app.set_qm_preset(g_web_state->app.apex_preset());
     g_web_state->app.fullscreen = g_web_state->applied_fullscreen;
     // Values as loaded (or defaults on a fresh install) count as saved; changes from here on auto-save.
     g_web_state->app.reset_settings_autosave();
@@ -1927,11 +1943,20 @@ int main(int argc, char** argv) {
         if (cli.screenshot_path.empty()) {
             app.migrate_default_movement();
             app.migrate_grapple_cooldown();
+            app.migrate_pilot_gun_roll();
         }
         app.load_settings(true);
 #endif
     }
     app.fullscreen_persisted = app.fullscreen;
+    for (const std::string& line : cli.tune) {
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos || !app.tuning.read(line.substr(0, eq), line.substr(eq + 1))) SDL_Log("[sandbox] --tune: unknown value %s", line.c_str());
+    }
+    if (!cli.tune.empty()) {
+        app.apply_tuning();
+        app.tuning.apply_movement(app.qm_preset, app.qm_params);
+    }
 
     // Apply CLI launch configuration (overrides loaded settings cleanly)
     if (!cli.preset.empty()) {
@@ -2022,6 +2047,11 @@ int main(int argc, char** argv) {
         app.ascii_edges = cli.ascii_mode > 1;
     }
     app.requested_ui_tab = parse_ui_tab_index(cli.ui_tab);
+    if (app.requested_ui_tab == sb::kTitanfallTab) {
+        static const char* const pages[] = {"titanfall-guns", "titanfall-lock", "titanfall-assist", "titanfall-move", "titanfall-courses"};
+        for (int i = 0; i < 5; ++i) if (cli.ui_tab == pages[i]) app.titanfall_page = i;
+        app.titanfall_only_changed = cli.ui_tab == "titanfall-changed";
+    }
     if (cli.fullscreen) {
         app.fullscreen = true;
     }
@@ -2060,6 +2090,7 @@ int main(int argc, char** argv) {
     if (cli.dummy_seed >= 0) app.dummies.cfg.seed = static_cast<uint32_t>(cli.dummy_seed);
     if (sb::WeaponId picked{}; sb::weapon_from_key(cli.weapon.c_str(), picked)) app.select_weapon(picked);
     app.force_ads_hold = cli.ads_hold;
+    if (cli.assist_overlay) app.assist.overlay = true;
     if (cli.force_original_aim >= 0) app.fa_force_original_aim = cli.force_original_aim != 0;
     if (!cli.dummy.empty() || !cli.dummy_pattern.empty() || cli.dummy_dist > 0 || cli.dummy_seed >= 0 ||
         !cli.dummy_rows.empty() || cli.dummy_per_row > 0) {

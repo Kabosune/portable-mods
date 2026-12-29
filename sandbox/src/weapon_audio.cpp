@@ -148,7 +148,7 @@ void WeaponAudioSynth::trigger_bolt_mech(int stage) {
     v.pitch_mult    = (v.variant == 1 ? 1.25f : (v.variant == 2 ? 0.85f : 1.0f)) * (1.0f + next_signed_unit(v.rng_state) * 0.03f);
 }
 
-void WeaponAudioSynth::trigger_bolt_ready() {
+void WeaponAudioSynth::trigger_bolt_ready(float pitch) {
     std::lock_guard<std::mutex> lock(mutex_);
     Voice& v = alloc_voice_locked();
     v = {};
@@ -157,7 +157,7 @@ void WeaponAudioSynth::trigger_bolt_ready() {
     v.total_samples = (kSampleRate * 75) / 1000; // 75 ms clack + bright tick
     seed_counter_  += 0x2545F491u;
     v.rng_state     = seed_counter_ ^ 0x68E31DA4u;
-    v.pitch_mult    = 1.0f + next_signed_unit(v.rng_state) * 0.01f;
+    v.pitch_mult    = pitch * (1.0f + next_signed_unit(v.rng_state) * 0.01f);
 }
 
 void WeaponAudioSynth::trigger_disc_break() {

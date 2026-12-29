@@ -57,6 +57,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     apex_traversal_cfg.enabled = false;
     apex_traversal.reset();
     apex_course.init(gym.apex_playground);
+    apply_tuning();
     set_qm_preset(kSandboxDefaultQmPreset);
 
     // Initialize weighty-aim with sandbox right-stick deadzone defaults (0.03 inner, 0.98 outer)
@@ -120,6 +121,7 @@ bool SandboxApp::init_headless() {
     apex_traversal_cfg.enabled = false;
     apex_traversal.reset();
     apex_course.init(gym.apex_playground);
+    apply_tuning();
     set_qm_preset(kSandboxDefaultQmPreset);
 
     // Initialize weighty-aim & free-aim
@@ -235,14 +237,14 @@ void SandboxApp::push_timing_feedback(const char* text, float delta_ms, TimingGr
 void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
     if (parkour.active) return; // parkour is always Titanfall 2; the player's choice comes back on leaving
     qm_preset = preset;
-    qm_preset_defaults(preset, &qm_params);
+    tuning.apply_movement(preset, qm_params);
     const float prev_pos[3] = {qm_state.pos[0], qm_state.pos[1], qm_state.pos[2]};
     qm_state_init(&qm_state, &qm_params);
     qm_state.pos[0] = prev_pos[0];
     qm_state.pos[1] = prev_pos[1];
     qm_state.pos[2] = prev_pos[2];
 
-    apex_traversal_cfg.game_climb = (preset == QM_PRESET_APEX_LEGENDS);
+    apex_traversal_cfg.game_climb = preset == QM_PRESET_APEX_LEGENDS && apex_game_climb;
     if (apex_preset_active()) {
         apex_original_values       = (preset == QM_PRESET_APEX_CLASSIC);
         apex_traversal_cfg.enabled = true;
@@ -254,9 +256,122 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
         }
     } else {
         apex_traversal_cfg.enabled = false;
-        show_apex_hud              = (preset == QM_PRESET_TITANFALL2);
+        show_apex_hud              = pilot_preset_active();
+    }
+    if (pilot_preset_active() && pilot_original_values != (preset == QM_PRESET_TITANFALL2_CLASSIC)) {
+        pilot_original_values = (preset == QM_PRESET_TITANFALL2_CLASSIC);
+        pilot_mantle_cfg      = pilot_mantle_defaults(pilot_original_values);
+        tuning.apply_mantle(pilot_mantle_cfg, pilot_original_values);
     }
     reset_apex_subsystems();
+}
+
+void SandboxApp::apply_tuning() {
+    for (int i = 0; i < PG_GUN_COUNT; ++i) {
+        tuning.apply_gun(i, pilot.data[i]);
+        WeaponStats& w = weapons[static_cast<int>(pilot_weapon(i))];
+        w.data = &pilot.data[i];
+        refresh_pilot_weapon(w);
+    }
+    sl_cfg_smart_pistol(&smart.cfg, kInch);
+    smart.cfg.damage = pilot.data[PG_SMART_PISTOL].damage_near;
+    tuning.apply_lock(smart.cfg);
+    asst_defaults(&assist.cfg, kInch);
+    tuning.apply_assist(assist.cfg);
+    tuning.apply_grapple(pilot_gr_params);
+    tuning.apply_mantle(pilot_mantle_cfg, pilot_original_values);
+}
+
+// Parkour moves by its own numbers: a change meanwhile goes to the player's movement that waits for its end
+void SandboxApp::apply_tuned_movement(TunePage page) {
+    if (page.part != TunePart::Movement) return;
+    if (parkour.active) {
+        if (page.index == parkour_saved.preset) tuning.apply_movement(parkour_saved.preset, parkour_saved.params);
+    } else if (page.index == qm_preset) {
+        tuning.apply_movement(qm_preset, qm_params);
+    }
+}
+
+void SandboxApp::set_tune(TunePage page, int id, float v) {
+    if (!tuning.set(page, id, v)) return;
+    apply_tuning();
+    apply_tuned_movement(page);
+}
+
+void SandboxApp::reset_tune(TunePage page, int id) {
+    tuning.reset(page, id);
+    apply_tuning();
+    apply_tuned_movement(page);
+}
+
+void SandboxApp::reset_tune(TunePage page) {
+    tuning.reset(page);
+    apply_tuning();
+    apply_tuned_movement(page);
+}
+
+// The pages and switches that the Titanfall 2 tab shows
+static constexpr TunePage kTitanfallPages[] = {
+    {TunePart::AllGuns, 0}, {TunePart::SmartPistol, 0}, {TunePart::AimAssist, 0}, {TunePart::Movement, QM_PRESET_TITANFALL2},
+    {TunePart::Movement, QM_PRESET_TITANFALL2_CLASSIC}, {TunePart::Grapple, 0}, {TunePart::Mantle, 0}, {TunePart::Mantle, 1},
+};
+
+int SandboxApp::titanfall_changes() const {
+    int n = 0;
+    for (int g = 0; g < PG_GUN_COUNT; ++g) n += tuning.changed_count({TunePart::Gun, g});
+    for (const TunePage& p : kTitanfallPages) n += tuning.changed_count(p);
+    const SandboxSettings def{};
+    n += pilot_gun_roll != def.pilot_gun_roll;
+    n += assist.enabled != def.aim_assist;
+    n += assist.strength != def.aim_assist_strength;
+    n += assist.overlay != def.aim_assist_overlay;
+    n += assist.game_stick != def.game_stick_speeds;
+    n += assist.stick.level != def.game_stick_level;
+    n += pilot_camera_tilt != def.pilot_camera_tilt;
+    n += pilot_slide_tilt != def.pilot_slide_tilt;
+    n += wall_run_free_look != def.wall_run_free_look;
+    n += pilot_mantle_exact != def.pilot_mantle_exact;
+    n += pilot_original_values != def.pilot_original_values;
+    n += pilot_gr_params.cooldown_scale != def.pilot_grapple_recharge;
+    n += (pilot_gr_params.hold_to_grapple != 0) != def.pilot_grapple_hold;
+    n += grapple_enabled != def.grapple_enabled;
+    n += show_grapple_visuals != def.grapple_visuals;
+    return n;
+}
+
+void SandboxApp::reset_titanfall() {
+    for (int g = 0; g < PG_GUN_COUNT; ++g) tuning.reset({TunePart::Gun, g});
+    for (const TunePage& p : kTitanfallPages) tuning.reset(p);
+    const SandboxSettings def{};
+    pilot_gun_roll     = def.pilot_gun_roll;
+    assist.enabled     = def.aim_assist;
+    assist.strength    = def.aim_assist_strength;
+    assist.overlay     = def.aim_assist_overlay;
+    assist.game_stick  = def.game_stick_speeds;
+    assist.stick.level = def.game_stick_level;
+    pilot_camera_tilt  = def.pilot_camera_tilt;
+    pilot_slide_tilt   = def.pilot_slide_tilt;
+    wall_run_free_look = def.wall_run_free_look;
+    pilot_mantle_exact = def.pilot_mantle_exact;
+    pilot_gr_params.cooldown_scale  = def.pilot_grapple_recharge;
+    pilot_gr_params.hold_to_grapple = def.pilot_grapple_hold ? 1 : 0;
+    grapple_enabled      = def.grapple_enabled;
+    show_grapple_visuals = def.grapple_visuals;
+    set_pilot_original_values(def.pilot_original_values);
+    apply_tuning();
+    if (pilot_preset_active() && !parkour.active) tuning.apply_movement(qm_preset, qm_params);
+}
+
+// Our first port's values or the game's. Another movement in use stays in use
+void SandboxApp::set_pilot_original_values(bool original) {
+    if (original == pilot_original_values) return;
+    if (pilot_preset_active()) {
+        set_qm_preset(original ? QM_PRESET_TITANFALL2_CLASSIC : QM_PRESET_TITANFALL2);
+        return;
+    }
+    pilot_original_values = original;
+    pilot_mantle_cfg      = pilot_mantle_defaults(original);
+    tuning.apply_mantle(pilot_mantle_cfg, original);
 }
 
 void SandboxApp::set_gr_preset(gr_preset_id_t preset) {
@@ -310,7 +425,7 @@ void SandboxApp::enter_pilot_course(bool yard) {
     if (drill.active()) stop_drill();
     if (adv_trainer.active()) stop_adv_trainer();
     if (duel.active()) stop_duel();
-    if (!pilot_preset_active()) set_qm_preset(QM_PRESET_TITANFALL2);
+    if (!pilot_preset_active()) set_qm_preset(pilot_preset());
     teleport(yard ? TeleportId::PilotYard : TeleportId::PilotCourse);
 }
 
@@ -321,7 +436,7 @@ float SandboxApp::slide_roll_deg() const {
 CameraBasis SandboxApp::view_basis() const {
     const CameraBasis flat = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad);
     const float roll_deg = (qm_state.view_roll_deg - qm_state.slide_roll_deg) * pilot_camera_tilt + slide_roll_deg() +
-                           (pilot_gun_out() ? pilot_state().cam_deg[2] : 0.0f);
+                           (pilot_gun_out() ? pilot.out.cam_roll_deg : 0.0f);
     return roll_deg == 0.0f ? flat : camera_basis_rolled(flat, roll_deg * kDegToRad);
 }
 
@@ -384,6 +499,7 @@ void SandboxApp::teleport(TeleportId id) {
     cam_yaw_rad    = tp.yaw_rad;
     cam_pitch_rad  = tp.pitch_rad;
     pilot.still();
+    pilot.refill_spare();
     smoothed_eye_h = player_char.eye_height;
     fa_reset_state(&fa_state);
     touch.clear_ads_toggle();
@@ -502,6 +618,7 @@ void SandboxApp::select_weapon(WeaponId id) {
         if (new_gun >= 0) pg_deploy(&pilot.st[new_gun], wait);
         pilot.out = PilotGunRig{}.out;
         pilot.reload_asked = false;
+        sl_clear(&smart.st);
     }
     const WeaponStats& w = weapons[i];
     weapon_fire.auto_fire = w.auto_fire;
@@ -529,11 +646,18 @@ Vec3 SandboxApp::eye_position() const {
     return {player_char.feet_pos.x, player_char.feet_pos.y, player_char.feet_pos.z + smoothed_eye_h};
 }
 
+float SandboxApp::weapon_world_fovy(float amount) const {
+    if (weapon().gun < 0) return ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), amount);
+    // mods/pilot-guns weapons blend the angle itself, not its tangent
+    const float aimed = ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), 1.0f);
+    return base_world_fovy_deg + (aimed - base_world_fovy_deg) * amount;
+}
+
 std::array<float, 2> SandboxApp::aim_reticle_deg() const {
     std::array<float, 2> r{fa_out.reticle_deg[0], fa_out.reticle_deg[1]};
     if (pilot_gun_out()) {
-        r[0] += pilot_state().gun_deg[1];
-        r[1] += pilot_state().gun_deg[0];
+        r[0] += pilot.out.gun_deg[1];
+        r[1] += pilot.out.gun_deg[0];
     }
     return r;
 }
@@ -1211,6 +1335,15 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.movement_muted           = movement.audio.muted();
     s.hip_fire_spread          = hip_fire_spread;
     s.weapon_recoil_enabled    = weapon_recoil_enabled;
+    s.pilot_gun_roll           = pilot_gun_roll;
+    s.aim_assist               = assist.enabled;
+    s.aim_assist_strength      = assist.strength;
+    s.aim_assist_overlay       = assist.overlay;
+    s.game_stick_speeds        = assist.game_stick;
+    s.game_stick_level         = assist.stick.level;
+    s.tuning                   = tuning;
+    s.qm_speed_scale           = qm_speed_scale;
+    s.apex_game_climb          = apex_game_climb;
     s.fullscreen               = fullscreen;
     s.base_world_fovy_deg      = base_world_fovy_deg;
     s.viewmodel_fovy_deg       = viewmodel_fovy_deg;
@@ -1301,6 +1434,7 @@ SandboxSettings SandboxApp::capture_settings() const {
 
     s.qm_preset       = static_cast<int>(qm_preset);
     s.apex_original_values = apex_original_values;
+    s.apex_easy_bounce     = apex_easy_bounce;
     s.tower_best = pogo.tower.best;
     s.pogo_preset     = static_cast<int>(pogo.preset);
     s.pogo_quirks     = pogo.quirk_mask();
@@ -1408,6 +1542,9 @@ SandboxSettings SandboxApp::capture_settings() const {
 
     s.pilot_camera_tilt         = pilot_camera_tilt;
     s.pilot_slide_tilt          = pilot_slide_tilt;
+    s.pilot_original_values     = pilot_original_values;
+    s.pilot_mantle_exact        = pilot_mantle_exact;
+    s.wall_run_free_look        = wall_run_free_look;
     s.apex_hud_enabled          = show_apex_hud;
     s.apex_practice_mode        = apex_practice_mode;
     s.apex_slowmo_scale         = slowmo_scale;
@@ -1439,6 +1576,8 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.grapple_cooldown_scale    = gr_params.cooldown_scale;
     s.grapple_pull_accel        = gr_params.pull_accel;
     s.grapple_steer_accel       = gr_params.steer_accel;
+    s.grapple_pull_delay        = gr_params.pull_delay_sec;
+    s.grapple_swing_pull        = gr_params.swing_pull_scale;
     s.grapple_break_angle_deg   = gr_params.break_angle_deg;
     s.grapple_jump_assist_ms    = gr_params.grapple_jump_assist_sec * 1000.0f;
 
@@ -1461,6 +1600,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
         weapons[i].ads_zoom  = std::clamp(s.weapon_ads_zoom[i], 1.0f, 8.0f);
         weapons[i].ads_time  = std::clamp(s.weapon_ads_time[i], 0.01f, 2.0f);
     }
+    tuning = s.tuning; // before the preset and the weapon, which use it
+    apply_tuning();
     // Legacy auto_fire / fire_rpm keys are the Auto Rifle (equal to weapon[0] whenever both are present)
     weapons[0].auto_fire = s.auto_fire;
     weapons[0].rpm       = std::clamp(s.fire_rpm, 60.0f, 1500.0f);
@@ -1475,6 +1616,13 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     set_movement_muted(s.movement_muted);
     hip_fire_spread       = s.hip_fire_spread;
     weapon_recoil_enabled = s.weapon_recoil_enabled;
+    pilot_gun_roll        = std::clamp(s.pilot_gun_roll, 0.0f, 1.0f);
+    assist.enabled        = s.aim_assist;
+    assist.strength       = std::clamp(s.aim_assist_strength, 0.0f, 1.0f);
+    assist.overlay        = s.aim_assist_overlay;
+    assist.game_stick     = s.game_stick_speeds;
+    assist.stick.level    = std::clamp(s.game_stick_level, 0, LS_LEVELS - 1);
+    qm_speed_scale        = std::clamp(s.qm_speed_scale, 0.5f, 2.0f);
     if (!weapon_recoil_enabled) {
         recoil_debt_deg = 0.0f;
         recoil_kick     = 0.0f;
@@ -1581,6 +1729,15 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_flick_state_init(&wa_player.flick_state);
 
     apex_original_values = s.apex_original_values;
+    apex_easy_bounce     = s.apex_easy_bounce;
+    apex_game_climb      = s.apex_game_climb;
+    if (pilot_original_values != s.pilot_original_values) {
+        pilot_original_values = s.pilot_original_values;
+        pilot_mantle_cfg      = pilot_mantle_defaults(pilot_original_values);
+        tuning.apply_mantle(pilot_mantle_cfg, pilot_original_values);
+    }
+    pilot_mantle_exact = s.pilot_mantle_exact;
+    wall_run_free_look = s.wall_run_free_look;
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
     pogo.tower.best = s.tower_best;
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
@@ -1716,6 +1873,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     pilot_gr_params = pilot_grapple_defaults();
     pilot_gr_params.cooldown_scale  = std::clamp(s.pilot_grapple_recharge, 0.0f, 2.0f);
     pilot_gr_params.hold_to_grapple = s.pilot_grapple_hold ? 1 : 0;
+    tuning.apply_grapple(pilot_gr_params);
     gr_preset = static_cast<gr_preset_id_t>(std::clamp(s.grapple_preset, 0, static_cast<int>(GR_PRESET_CUSTOM)));
     gr_params = grapple_defaults(gr_preset == GR_PRESET_CUSTOM ? GR_PRESET_APEX_PLAYGROUND : gr_preset);
     gr_params.max_length_m                = std::clamp(s.grapple_max_length_m, 6.0f, 60.0f);
@@ -1726,6 +1884,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gr_params.pull_accel                  = std::clamp(s.grapple_pull_accel, 5.0f, 80.0f);
     gr_params.steer_accel                 = std::clamp(s.grapple_steer_accel, 0.0f, 60.0f);
     gr_params.break_angle_deg             = std::clamp(s.grapple_break_angle_deg, 45.0f, 180.0f);
+    if (s.grapple_pull_delay >= 0.0f) gr_params.pull_delay_sec   = std::clamp(s.grapple_pull_delay, 0.0f, 0.5f);
+    if (s.grapple_swing_pull >= 0.0f) gr_params.swing_pull_scale = std::clamp(s.grapple_swing_pull, 0.1f, 1.5f);
     gr_params.grapple_jump_assist_sec     = std::clamp(s.grapple_jump_assist_ms, 0.0f, 120.0f) * 0.001f;
     show_grapple_debug_vectors            = s.grapple_debug_vectors;
     gr_state_init(&gr_state, &active_gr_params());
@@ -1895,6 +2055,15 @@ void SandboxApp::migrate_grapple_cooldown() {
     if (changed && save_sandbox_settings_file(settings_path, s)) sync_persistent_storage();
 }
 
+void SandboxApp::migrate_pilot_gun_roll() {
+    if (!claim_migration(data_dir, "default_pilot_gun_roll", "half")) return;
+    SandboxSettings s{};
+    if (!load_sandbox_settings_file(settings_path, s)) return; // new player: half is already the default
+    if (std::fabs(s.pilot_gun_roll - 1.0f) > 1e-3f) return;    // the player's own value, or none saved
+    s.pilot_gun_roll = SandboxSettings{}.pilot_gun_roll;
+    if (save_sandbox_settings_file(settings_path, s)) sync_persistent_storage();
+}
+
 bool SandboxApp::load_settings(bool apply_fullscreen) {
     SandboxSettings s = capture_settings();
     if (load_sandbox_settings_file(settings_path, s)) {
@@ -1964,9 +2133,10 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
 
     if (!active_gameplay) {
         // Keep World Vertical FOV preview, gyro calibration & stick curve visualizer alive while paused in menu
-        current_world_fovy = ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), ads_amount);
+        current_world_fovy = weapon_world_fovy(ads_amount);
         wa_gyro_menu_tick(&wa_player.gyro_cfg, &wa_player.gyro_state, &in.sensor, dt_sec);
         last_flick_yaw_deg = 0.0f;
+        assist.reset();
         wa_stick_state_t preview_st = wa_player.stick_state;
         wa_process_stick(&wa_player.stick_cfg, &preview_st, raw_x, raw_y, dt_sec,
                          wa_force_original_aim ? 1 : 0, last_wa_stick_out);
@@ -1979,7 +2149,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     pilot.aiming = aiming_now;
     if (pilot_gun_out()) {
         // The gun owns the zoom (it cannot aim while being swapped in); this is where it will be after its step this frame
-        const pg_gun* g = pg_gun_get(weapon().gun);
+        const pg_gun* g = &pilot.data[weapon().gun];
         const bool zooming = aiming_now && pilot_state().swap_sec <= 0.0f;
         host_ads.blend = pilot_state().zoom;
         host_ads.step(zooming, dt_sec, zooming ? g->zoom_in_sec : g->zoom_out_sec);
@@ -1987,7 +2157,7 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
         host_ads.step(aiming_now, dt_sec, weapon_ads_time());
     }
     ads_amount = host_ads.amount();
-    current_world_fovy = ads_world_fovy(base_world_fovy_deg, weapon_ads_zoom(), ads_amount);
+    current_world_fovy = weapon_world_fovy(ads_amount);
 
     // Natural focal-length (0% monitor-distance) zoom sensitivity using live mid-transition FOV:
     //   k = tan(current_world_fovy / 2) / tan(base_world_fovy_deg / 2)   (== 1/M at full zoom).
@@ -2006,9 +2176,12 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     // 1. weighty-aim stick response & turn boost (fed a centred stick in flick mode so boost decays),
     //    times weighty-aim's controller ADS Sensitivity (100% at hip -> ads_sensitivity at full ADS).
     //    That multiplier stacks on the zoom-sens look_scale below; mouse / touch / gyro / Flick Stick skip it.
+    //    While aim assist holds a target the boost is off: it would race past the slowdown.
+    wa_stick_cfg_t stick_cfg = wa_player.stick_cfg;
+    if (assist.out.target >= 0) stick_cfg.boost_mode = WA_BOOST_OFF;
     float stick_rate[2] = {0.0f, 0.0f};
     wa_process_stick_ads(
-        &wa_player.stick_cfg,
+        &stick_cfg,
         &wa_player.stick_state,
         flick_on ? 0.0f : raw_x,
         flick_on ? 0.0f : raw_y,
@@ -2025,11 +2198,19 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
         stick_rate[1] * full_stick_deg_per_sec * dt_sec,
     };
     float stick_defl = flick_on ? 0.0f : raw_stick_mag;
+    float stick_extra_deg[2] = {0.0f, 0.0f};
+    if (assist.game_stick) {
+        // Titanfall 2's own speeds in place of weighty-aim's
+        ls_step(&assist.stick, &assist.stick_st, flick_on ? 0.0f : raw_x, flick_on ? 0.0f : raw_y, dt_sec,
+                aiming_now && (weapon().gun < 0 || pilot_state().swap_sec <= 0.0f), assist.out.target >= 0, stick_deg, stick_extra_deg);
+        for (int i = 0; i < 2; ++i) stick_rate[i] = stick_deg[i];
+    }
     if (fa_scripted_look) {
         const float s = fa_scripted_input_sample(static_cast<float>(sim_time_sec));
         stick_deg[0] = s * full_stick_deg_per_sec * dt_sec;
         stick_deg[1] = 0.0f;
         stick_defl   = std::fabs(s);
+        stick_extra_deg[0] = stick_extra_deg[1] = 0.0f;
     }
 
     // 2. weighty-aim GyroWiki gyro pipeline (degrees/frame directly; never passes through stick curve)
@@ -2061,16 +2242,29 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
         (in.mouse_dy * mouse_y_sign * mouse_sens_deg_per_px + touch_look_dy_deg) * look_scale,
     };
 
+    // 3b. Aim assist changes what the stick does; every other way of looking stays as it is.
+    stick_deg[0] *= look_scale;
+    stick_deg[1] *= look_scale;
+    const float pointer_deg[2] = {
+        std::fabs(mouse_deg[0]) + std::fabs(last_gyro_out_deg[0] * look_scale) + std::fabs(last_flick_yaw_deg),
+        std::fabs(mouse_deg[1]) + std::fabs(last_gyro_out_deg[1] * look_scale),
+    };
+    const bool stick_live = std::hypot(stick_rate[0], stick_rate[1]) > 0.0f; // past the deadzone
+    step_aim_assist(in, dt_sec, stick_live ? std::min(1.0f, raw_stick_mag) : 0.0f, pointer_deg, flick_on || fa_scripted_look,
+                    aiming_now, stick_deg);
+    // The extra speed at a full push goes around the slowdown, as in the game
+    for (int i = 0; i < 2; ++i) stick_deg[i] += stick_extra_deg[i] * look_scale;
+
     // 4. Feed free-aim with fov_scale = tan(cur/2)/tan(hip/2) so ellipse & reticle stay screen-space consistent
     fa_input_t fin{};
-    fin.stick_deg[0]           = stick_deg[0] * look_scale;
-    fin.stick_deg[1]           = stick_deg[1] * look_scale;
+    fin.stick_deg[0]           = stick_deg[0];
+    fin.stick_deg[1]           = stick_deg[1];
     fin.mouse_deg[0]           = mouse_deg[0];
     fin.mouse_deg[1]           = mouse_deg[1];
     fin.gyro_deg[0]            = last_gyro_out_deg[0] * look_scale;
     fin.gyro_deg[1]            = last_gyro_out_deg[1] * look_scale;
     fin.stick_deflection       = stick_defl;
-    fin.full_stick_deg_per_sec = full_stick_deg_per_sec;
+    fin.full_stick_deg_per_sec = assist.game_stick ? ls_speed_of(assist.stick.level, 0)->yaw : full_stick_deg_per_sec;
     fin.dt_sec                 = dt_sec;
     fin.aiming                 = aiming_now ? 1 : 0;
     fin.gameplay_active        = 1;
@@ -2086,6 +2280,9 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     // Flick Stick turns the camera directly (a 90-180 deg flick would only slam free-aim's
     // reticle into its deadzone edge); it is a relative delta so gyro/mouse still add on top.
     cam_yaw_rad   -= last_flick_yaw_deg * kDegToRad;
+    // So does the turn aim assist adds: through free-aim it would push the reticle off the target it follows
+    cam_yaw_rad   -= assist.out.turn_deg[0] * kDegToRad;
+    cam_pitch_rad += assist.out.turn_deg[1] * kDegToRad;
     cam_pitch_rad  = std::clamp(cam_pitch_rad, -89.0f * kDegToRad, 89.0f * kDegToRad);
 
     // Optional CSV telemetry logging
@@ -2152,10 +2349,20 @@ void SandboxApp::step_movement_sounds(float dt_sec, bool audible) {
 void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec) {
     qm_stepped_ = false;
     qm_params.slide_no_cooldown = slide_boost_classic || parkour.active ? 0 : 1; // The player's choice, whatever preset is loaded; parkour keeps its own
+    if (qm_preset == QM_PRESET_APEX_LEGENDS) {
+        // Easy: the original port's reach and wait, from any wall contact instead of out of a climb
+        qm_params.wall_bounce_facing_loss = apex_easy_bounce ? 0.0f : 0.80f;
+        qm_params.wall_bounce_probe_dist  = apex_easy_bounce ? 0.90f : 0.4318f; // 17 u
+        qm_params.wall_bounce_cooldown    = apex_easy_bounce ? 0.35f : 0.0f;
+    }
+    qm_params.wall_run_free_look = wall_run_free_look && !parkour.active ? 1 : 0;
+    pilot_mantle_cfg.wall_run_first = pilot_mantle_cfg.pilot_rules && !pilot_mantle_exact;
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     bool sprint_held = in.sprint_held ||
         (input.bindings.auto_sprint_apex && (apex_preset_active() || pilot_preset_active()) &&
          in.move_forward > 0.1f && !in.crouch_held);
+    const bool apex_rules = qm_preset == QM_PRESET_APEX_LEGENDS;
+    if (apex_rules && std::hypot(in.move_forward, in.move_right) < 0.8f) sprint_held = false; // needs a nearly full stick
     // Firing or aiming a mods/pilot-guns weapon ends the sprint
     const bool gun_out = pilot_gun_out();
     pilot.sprint_asked = gun_out && sprint_held && player_char.on_ground && in.move_forward > 0.1f &&
@@ -2344,6 +2551,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             qm_state.vel[0] = gr_state.vel[0];
             qm_state.vel[1] = gr_state.vel[1];
             qm_state.vel[2] = gr_state.vel[2];
+            qm_state.gravity_owed      = 0.0f; // the rope has its own gravity
             qm_state.sliding           = 0;
             qm_state.coyote_timer      = 0.0f;
             qm_state.jump_buffer_timer = 0.0f;
@@ -2459,6 +2667,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             qin.wish_forward    = in.move_forward;
             qin.wish_right      = in.move_right;
             qin.cam_yaw_rad     = cam_yaw_rad;
+            qin.cam_pitch_rad   = cam_pitch_rad;
             qin.jump_held       = in.jump_held ? 1 : 0;
             qin.jump_pressed    = 0;
             qin.crouch_held     = in.crouch_held ? 1 : 0;
@@ -2510,6 +2719,16 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         move_press = 0;
     }
 
+    if ((qm_params.ground_free_decel > 0.0f || apex_rules) && player_char.on_ground) {
+        // Titanfall 2 and Apex walk faster on a half pushed stick than its share: length L counts as L * (2 - L)
+        float curve = 2.0f - std::min(std::hypot(wish_fwd, wish_rgt), 1.0f);
+        if (apex_rules && sprint_held) { // Apex: a sprinting stick is full from 0.8 on
+            const float len = std::clamp(std::hypot(wish_fwd, wish_rgt), 1e-3f, 1.0f), full = std::min(1.0f, 1.25f * len);
+            curve = full * (2.0f - full) / len;
+        }
+        wish_fwd *= curve;
+        wish_rgt *= curve;
+    }
     qm_input_t qin{};
     if (gun_out && player_char.on_ground && !qm_state.sliding) { // aiming slows the feet, never the air or a slide
         wish_fwd *= pilot.out.move_scale;
@@ -2519,6 +2738,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     qin.wish_forward    = wish_fwd;
     qin.wish_right      = wish_rgt;
     qin.cam_yaw_rad     = cam_yaw_rad;
+    qin.cam_pitch_rad   = cam_pitch_rad;
     qin.jump_held       = in.jump_held ? 1 : 0;
     qin.jump_pressed    = sub.jump_pressed ? 1 : 0;
     // Keep crouch locomotion consistent while physically trapped under a low tunnel ceiling
@@ -2655,6 +2875,87 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
 }
 
 // One frame of the mods/pilot-guns weapon in hand. Returns the shots fired.
+std::vector<AimTarget> SandboxApp::aim_targets() const {
+    std::vector<AimTarget> out;
+    if (fpv_mode || pogo.active || rope.active || gear.active || drill.active() || adv_trainer.active()) return out;
+    // Crouched, the game's collision box is 47 of its 72 units high
+    const auto height = [](float crouch) { return kDummyStandHeight * (1.0f - std::clamp(crouch, 0.0f, 1.0f) * (25.0f / 72.0f)); };
+    if (duel.active()) {
+        if (duel.bot_alive()) {
+            out.push_back({kDuelBotTargetId, duel.bot_feet_pos(), duel.bot_velocity(), duel.bot_zone_aim_point(DummyZone::UpperBody),
+                           duel.bot_zone_aim_point(DummyZone::Head), height(duel.bot_crouch_amount()), duel.config().bot_max_hp});
+        }
+    } else {
+        for (size_t i = 0; i < dummies.dummies.size(); ++i) {
+            const StrafeDummy& d = dummies.dummies[i];
+            if (!d.active()) continue;
+            out.push_back({static_cast<int>(i), d.feet_pos(), d.velocity(), d.zone_aim_point(DummyZone::UpperBody),
+                           d.zone_aim_point(DummyZone::Head), height(d.crouch_amount()), d.cfg.max_hp});
+        }
+    }
+    const Vec3 eye = eye_position();
+    const auto clear = [&](Vec3 p) {
+        const Vec3 d = p - eye;
+        const float dist = length(d);
+        return dist > 1e-3f && !physics.raycast_world(eye, d * (1.0f / dist), dist).hit;
+    };
+    for (AimTarget& t : out) {
+        t.center_clear = clear(t.center());
+        t.chest_clear  = clear(t.chest);
+    }
+    return out;
+}
+
+// Controller aim assist: changes the look stick's turn; assist.out.turn_deg is added to the camera by the caller.
+void SandboxApp::step_aim_assist(const InputFrame& in, float dt, float look, const float pointer_deg[2], bool blocked, bool aiming,
+                                 float stick_deg[2]) {
+    asst_cfg cfg = assist.cfg;
+    if (assist.game_stick) {
+        cfg.cutoff_hip_deg = ls_speed_of(assist.stick.level, 0)->cutoff_deg;
+        cfg.cutoff_aim_deg = ls_speed_of(assist.stick.level, 1)->cutoff_deg;
+    }
+    cfg.strength = assist.enabled ? assist.strength : 0.0f;
+    assist.targets = aim_targets();
+
+    std::vector<asst_target> targets;
+    for (const AimTarget& t : assist.targets) {
+        const Vec3 c = t.center();
+        targets.push_back({t.id, t.center_clear ? 1 : 0, {c.x, c.y, c.z},
+                           std::sqrt(2.0f * kTargetHalfWidth * kTargetHalfWidth + 0.25f * t.height * t.height),
+                           {t.velocity.x, t.velocity.y, t.velocity.z}, {t.chest.x, t.chest.y, t.chest.z}, 11.0f * kInch,
+                           {t.head.x, t.head.y, t.head.z}, 13.0f * kInch});
+    }
+
+    const Vec3 eye = eye_position(), fwd = current_shot_dir(), right = camera_basis_from_yaw_pitch(cam_yaw_rad, cam_pitch_rad).right;
+    asst_input ai{};
+    ai.dt_sec = dt;
+    ai.eye[0] = eye.x;       ai.eye[1] = eye.y;       ai.eye[2] = eye.z;
+    ai.forward[0] = fwd.x;   ai.forward[1] = fwd.y;   ai.forward[2] = fwd.z;
+    ai.right[0] = right.x;   ai.right[1] = right.y;   ai.right[2] = right.z;
+    ai.world_up[2] = 1.0f;
+    for (int i = 0; i < 3; ++i) ai.velocity[i] = qm_state.vel[i] * qm_speed_scale;
+    ai.view_pitch_deg = cam_pitch_rad * kRadToDeg - (pilot_gun_out() ? pilot_state().cam_deg[0] : recoil_debt_deg);
+    ai.fovy_deg    = current_world_fovy;
+    ai.aiming      = aiming && (weapon().gun < 0 || pilot_state().swap_sec <= 0.0f);
+    ai.zoom        = host_ads.blend;
+    ai.pull_from   = weapon_pull_from(weapon());
+    ai.pull_to     = 1.0f;
+    ai.pull_class  = weapon_pull_class(weapon());
+    ai.airborne    = !player_char.on_ground;
+    ai.wallrunning = qm_state.wall_running;
+    ai.stick_deg[0] = stick_deg[0];
+    ai.stick_deg[1] = stick_deg[1];
+    ai.look = look;
+    ai.move = std::hypot(in.left_stick_x, in.left_stick_y);
+    // Gyro, touch and Flick Stick turn the view by an angle: count it as a mouse would at the sandbox's default sensitivity
+    ai.pointer_counts = std::max({std::fabs(in.mouse_dx), std::fabs(in.mouse_dy),
+                                  std::max(pointer_deg[0], pointer_deg[1]) / SandboxSettings{}.mouse_sens_deg_per_px});
+    ai.blocked = blocked || fpv_mode || pogo.active || rope.active || gear.active;
+    asst_step(&cfg, &assist.st, &ai, targets.data(), static_cast<int>(targets.size()), &assist.out);
+    stick_deg[0] = assist.out.stick_deg[0];
+    stick_deg[1] = assist.out.stick_deg[1];
+}
+
 int SandboxApp::step_pilot_gun(float dt, const InputFrame& in, bool active) {
     const bool pad_reload = in.gp_west && static_cast<GyroButton>(wa_gyro_button) != GyroButton::West;
     pg_input gi{};
@@ -2673,12 +2974,46 @@ int SandboxApp::step_pilot_gun(float dt, const InputFrame& in, bool active) {
     gi.wallrunning = qm_state.wall_running;
     gi.speed_mps   = qm_state.horiz_speed * qm_speed_scale;
     gi.recoil_off  = !weapon_recoil_enabled;
+    gi.roll_cut    = 1.0f - pilot_gun_roll;
+    for (int i = 0; i < PG_GUN_COUNT; ++i) pilot.st[i].data = &pilot.data[i];
     pg_state& st = pilot.st[weapon().gun];
     const float reload_before = pilot.out.reload_frac;
+
+    // Smart Pistol: one pull fires every lock it has
+    const bool smart_out = smart_pistol_out();
+    if (smart_out) {
+        smart.targets = aim_targets();
+        std::vector<sl_target> targets;
+        for (const AimTarget& t : smart.targets) {
+            const Vec3 c = t.center();
+            targets.push_back({t.id, t.chest_clear ? 1 : 0, 0, t.max_hp, {t.chest.x, t.chest.y, t.chest.z}, {c.x, c.y, c.z},
+                               {kTargetHalfWidth, kTargetHalfWidth, 0.5f * t.height}});
+        }
+        const Vec3 eye = eye_position(), fwd = current_shot_dir();
+        const CameraBasis b = view_basis();
+        sl_input li{};
+        li.dt_sec = dt;
+        li.view = {{eye.x, eye.y, eye.z}, {fwd.x, fwd.y, fwd.z}, {b.right.x, b.right.y, b.right.z}, {b.up.x, b.up.y, b.up.z}};
+        li.searching = active && st.swap_sec <= 0.0f && st.reload_left_sec <= 0.0f && st.ammo > 0;
+        li.trigger_waiting = gi.fire_held;
+        const int ev = sl_step(&smart.cfg, &smart.st, &li, targets.data(), static_cast<int>(targets.size()));
+        if (ev) weapon_audio.trigger_bolt_ready((ev & SL_EV_FULL) ? 2.0f : 1.4f); // placeholder sound
+        gi.volley = sl_shots(&smart.cfg, &smart.st);
+    }
     pg_step(&st, &gi, &pilot.out);
 
     // Shots are aimed from the camera as it was at the start of the frame; the recoil lands on it after
-    for (int i = 0; i < pilot.out.shot_count; ++i) fire_hitscan(&pilot.out.shots[i]);
+    for (int i = 0; i < pilot.out.shot_count; ++i) {
+        const pg_shot& shot = pilot.out.shots[i];
+        const Vec3* at = nullptr;
+        if (smart_out) {
+            if (shot.burst_index == 0) sl_begin_burst(&smart.cfg, &smart.st);
+            const int id = sl_burst_target(&smart.st, shot.burst_index);
+            for (const AimTarget& t : smart.targets) if (id >= 0 && t.id == id) at = &t.chest;
+        }
+        fire_hitscan(&shot, at);
+        if (smart_out && smart.st.burst_count > 0 && shot.burst_index + 1 >= smart.st.burst_count) sl_clear(&smart.st);
+    }
     cam_pitch_rad = std::clamp(cam_pitch_rad + pilot.out.cam_delta_deg[0] * kDegToRad, -89.0f * kDegToRad, 89.0f * kDegToRad);
     cam_yaw_rad  -= pilot.out.cam_delta_deg[1] * kDegToRad;
 
@@ -2689,7 +3024,7 @@ int SandboxApp::step_pilot_gun(float dt, const InputFrame& in, bool active) {
     return pilot.out.shot_count;
 }
 
-void SandboxApp::fire_hitscan(const pg_shot* pilot_shot) {
+void SandboxApp::fire_hitscan(const pg_shot* pilot_shot, const Vec3* at) {
     const Vec3 eye = eye_position();
     const CameraBasis basis = view_basis();
     const WeaponStats& w = weapon();
@@ -2698,7 +3033,7 @@ void SandboxApp::fire_hitscan(const pg_shot* pilot_shot) {
     const float eff_hip_spread = (w.pellet_count > 1 || hip_fire_spread) ? w.hip_spread_deg : 0.0f;
     // A mods/pilot-guns shot already has its recoil and spread in its direction.
     const float spread = pilot_shot ? 0.0f : eff_hip_spread + (w.ads_spread_deg - eff_hip_spread) * ads_amount;
-    const Vec3 base_dir = pilot_shot
+    const Vec3 base_dir = at ? normalize(*at - eye) : pilot_shot
         ? shot_dir_at(fa_out.reticle_deg[0] + pilot_shot->offset_deg[1], fa_out.reticle_deg[1] + pilot_shot->offset_deg[0])
         : current_shot_dir();
     const int pellets = std::max(1, w.pellet_count);
@@ -3087,6 +3422,7 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                           player_char.on_ground, dev);
                 if (dev.respawn_player) {
                     physics.teleport_player(dev.respawn_pos);
+                    pilot.refill_spare();
                     movement.reset();
                     touch.clear_crouch_toggle();
                     player_char = physics.query_character_state();
@@ -4352,12 +4688,12 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
                                    std::tan(0.5f * std::max(1.0f, current_world_fovy) * kDegToRad);
         float pos_off[3] = {0, 0, 0};
         float rot_deg[2] = {0, 0};
-        // A mods/pilot-guns weapon also turns with its share of the recoil: exaggerated at the hip, true when aimed.
+        // A mods/pilot-guns weapon also turns with its share of the recoil, and stays level when the camera rolls.
         float vm_reticle[2] = {fa_out.reticle_deg[0], fa_out.reticle_deg[1]};
         const float gun_drop = vw.gun >= 0 ? pilot.drop(vw.gun) : 0.0f;
         if (vw.gun >= 0) {
-            vm_reticle[0] += pilot.out.model_deg[1] + (pilot.out.gun_deg[1] - pilot.out.model_deg[1]) * ads_amount;
-            vm_reticle[1] += pilot.out.model_deg[0] + (pilot.out.gun_deg[0] - pilot.out.model_deg[0]) * ads_amount;
+            vm_reticle[0] += pilot.out.model_deg[1];
+            vm_reticle[1] += pilot.out.model_deg[0];
         }
         fa_compute_ads_sight_pose(vm_reticle, vm_tan_scale, ads_amount, sight_local,
                                   -kViewmodelHipBase[2] - vw.sight_z, kViewmodelHipBase, pos_off, rot_deg);
@@ -4378,6 +4714,7 @@ void SandboxApp::render(int fb_w, int fb_h, int win_w, int win_h, float ui_scale
         vm.muzzle_z           = weapon().muzzle_z;
         vm.recoil_kick        = recoil_kick;
         vm.recoil_roll_deg    = recoil_roll_deg;
+        vm.view_roll_deg      = vw.gun >= 0 ? pilot.out.model_deg[2] : 0.0f;
         vm.muzzle_flash       = std::clamp(muzzle_flash_timer / 0.045f, 0.0f, 1.0f);
         vm.muzzle_flash_angle = muzzle_flash_angle;
         vm.viewmodel_fovy_deg = viewmodel_fovy_deg;

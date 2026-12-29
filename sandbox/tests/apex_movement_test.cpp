@@ -363,7 +363,9 @@ void test_slide_jump_bhop_and_edge_slide(SandboxApp& app) {
             app.cam_yaw_rad += (turn_rate * kDegToRad) * dt;
 
             // Fire wheel-down jump edge as player approaches ground (within jump_buffer_sec)
-            if (was_air && app.player_char.velocity.z < 0.0f && app.player_char.feet_pos.z < 0.35f) {
+            // The game keeps no early press: there the wheel has to hit the landing itself
+            if (real_values() ? was_air && app.player_char.on_ground
+                              : was_air && app.player_char.velocity.z < 0.0f && app.player_char.feet_pos.z < 0.35f) {
                 in.jump_pressed = true;
             }
             const bool prev_ground = app.player_char.on_ground;
@@ -418,7 +420,7 @@ void test_slide_jump_bhop_and_edge_slide(SandboxApp& app) {
             }
         }
         CHECK_F(left_edge_airborne && vz_at_departure > -1.2f && spd_at_departure > (real_values() ? 7.0f : 9.5f) &&
-                    app.player_char.feet_pos.z > 4.2f,
+                    app.player_char.feet_pos.z > (real_values() ? 4.1f : 4.2f),
                 "High-speed edge-slide launches cleanly airborne without Jolt floor-stick yank (vz=%.2f, hspd=%.2f, z=%.2f)",
                 vz_at_departure, spd_at_departure, app.player_char.feet_pos.z);
     }
@@ -499,9 +501,10 @@ TallClimb run_tall_climb(SandboxApp& app, int wall, int hz, float view_deg, char
         in.move_forward = 1.0f;
         in.sprint_held  = true;
         if (act != 'n' && i == hz / 5) in.jump_pressed = in.jump_held = true;
-        if (act == 'b' && !acted && t > 0.30f) { in.jump_pressed = in.jump_held = true; acted = true; }
+        if (act == 'b' && !acted && t > 0.26f) { in.jump_pressed = in.jump_held = true; acted = true; }
         if (r.climbed && r.climb_sec >= act_after) {
-            if (act == 'j' && !acted) in.jump_pressed = in.jump_held = true;
+            if ((act == 'j' || act == 'k') && !acted) in.jump_pressed = in.jump_held = true;
+            if (act == 'k') in.move_forward = 0.0f;
             if (act == 's') in.move_forward = -1.0f;
             if (act == 'r') in.move_forward = 0.0f;
             if (act == 'c') in.crouch_held = in.crouch_pressed = true;
@@ -528,7 +531,8 @@ TallClimb run_tall_climb(SandboxApp& app, int wall, int hz, float view_deg, char
             ended   = true;
             r.after = {app.qm_state.vel[0], app.qm_state.vel[1], app.qm_state.vel[2]};
         }
-        if (app.qm_state.wall_bounce_timer > 0.0f) r.bounced = true; // the one-tick flag can be gone by the end of a frame
+        // the one-tick flag can be gone by the end of a frame
+        if (app.qm_state.wall_bounce_timer > 0.0f || has_toast(app, "WALL BOUNCE")) r.bounced = true;
         r.peak_z = std::max(r.peak_z, p.z);
         was = now;
         if (!is_finite_state(app)) r.wrong_way = true;
@@ -555,12 +559,14 @@ void test_tall_wall_climb(SandboxApp& app) {
         a = run_tall_climb(app, 1, hz, 0.0f, 'n');
         CHECK_F(!a.climbed && a.peak_z < 0.2f, "%d Hz: running into it without a jump stays on the ground", hz);
         a = run_tall_climb(app, 1, hz, 0.0f, 'j');
-        CHECK_F(a.climbed && a.bounced && !a.reclimbed && a.after.y < -165.0f * u &&
-                    a.after.z > (204.9f - 750.0f / static_cast<float>(hz) - 2.0f) * u, // one tick of gravity later
-               
-                "%d Hz: Jump during a climb wall bounces (out %.0f, up %.0f u/s)", hz, -a.after.y / u, a.after.z / u);
+        const float tick = 750.0f / static_cast<float>(hz); // one tick of gravity, and of air control into the wall
+        CHECK_F(a.climbed && a.bounced && std::fabs(-a.after.y / u - 37.6f) < 0.7f * tick + 1.0f && a.after.z > (204.9f - tick - 2.0f) * u,
+                "%d Hz: Jump during a climb while pushing in barely leaves the wall (out %.0f, up %.0f u/s)", hz, -a.after.y / u, a.after.z / u);
+        a = run_tall_climb(app, 1, hz, 0.0f, 'k');
+        CHECK_F(a.climbed && a.bounced && !a.reclimbed && std::fabs(-a.after.y / u - 188.0f) < 2.0f && a.after.z > (204.9f - tick - 2.0f) * u,
+                "%d Hz: letting go of forward first is the full wall bounce (out %.0f, up %.0f u/s)", hz, -a.after.y / u, a.after.z / u);
         a = run_tall_climb(app, 1, hz, 0.0f, 'b');
-        CHECK_F(a.bounced && !a.climbed, "%d Hz: a quick second jump bounces before any climb", hz);
+        CHECK_F(!a.bounced && a.climbed, "%d Hz: a second jump while still rising fast does nothing", hz);
         a = run_tall_climb(app, 1, hz, 0.0f, 's');
         const TallClimb c = run_tall_climb(app, 1, hz, 0.0f, 'c');
         const TallClimb l = run_tall_climb(app, 1, hz, 0.0f, 'l');
@@ -614,7 +620,44 @@ void test_ledge_boost_and_mantle_jump(SandboxApp& app) {
                 launch_spd, lurch_after, app.player_char.feet_pos.x, app.player_char.feet_pos.y, app.player_char.feet_pos.z);
     }
 
-    // (b) Mantle Jump in Zone 2 Mantle Jump Shaft (cancel via S + jump within mantle_jump_window_sec)
+    // (b) Mantle Jump. The game's is a jump on the way forward, at sprint speed and with full jump height
+    if (real_values()) {
+        const auto& spawn = app.gym.apex_playground.zone2_mantle_jump_spawn;
+        for (const char act : {'j', 'k', 'r', 'f', 'i'}) {
+            reset_for_apex_test(app, spawn.position, spawn.yaw_rad, spawn.pitch_rad);
+            TraversalStepResult r{};
+            float lurch = 0.0f, up_z = 0.0f;
+            bool  acted = false, ended = false, jump_off = false;
+            for (int i = 0; i < 480 && !ended; ++i) {
+                InputFrame in{};
+                in.move_forward = 1.0f;
+                in.sprint_held  = true;
+                const auto& q = app.apex_traversal.qt_state();
+                const bool past_climb = q.active && q.elapsed > q.climb_sec + 0.02;
+                if (act == 'j' && app.apex_traversal.is_mantling()) { in.jump_pressed = in.jump_held = true; acted = true; }
+                if (past_climb && act == 'k') { in.move_forward = 0.0f; in.jump_pressed = in.jump_held = !acted; acted = true; }
+                if (past_climb && act == 'r') { in.move_forward = 0.0f; acted = true; }
+                if (act == 'i' && app.apex_traversal.is_mantling()) { in.move_forward = 0.0f; acted = true; }
+                step_and_track(app, in, dt);
+                r = app.last_traversal_result;
+                if (r.handoff_to_qm) {
+                    ended    = true;
+                    lurch    = app.qm_state.tap_strafe_timer;
+                    up_z     = app.qm_state.vel[2];
+                    jump_off = r.technique == TraversalTechnique::MantleJump;
+                }
+            }
+            const float out = horiz_speed(app), u = 0.0254f;
+            if (act == 'j') CHECK_F(ended && jump_off && std::fabs(out - 260.0f * u) < 0.05f && up_z > 280.0f * u && lurch > 0.45f && has_toast(app, "MANTLE JUMP"),
+                                    "Mantle jump: sprint speed and a full jump, opens the lurch window (%.0f out, %.0f up, lurch %.2f s)", out / u, up_z / u, lurch);
+            if (act == 'k') CHECK_F(ended && !jump_off && std::fabs(out - 188.0f * u) < 4.0f * u && up_z > 230.0f * u && lurch == 0.0f,
+                                    "Jump without pushing in kicks off the wall (%.0f out, %.0f up)", out / u, up_z / u);
+            if (act == 'r') CHECK_F(ended && !r.landed_on_top && out < 0.1f, "Letting go early in a mantle drops off (%.2f m/s)", out);
+            if (act == 'f') CHECK_F(ended && r.landed_on_top && std::fabs(out - 260.0f * u) < 0.05f, "A finished mantle leaves at sprint speed (%.0f u/s)", out / u);
+            if (act == 'i') CHECK_F(ended && r.landed_on_top && out < 0.01f, "Without input it ends standing still (%.2f m/s)", out);
+        }
+    } else
+    // Original port: Mantle Jump in Zone 2 Mantle Jump Shaft (cancel via S + jump within mantle_jump_window_sec)
     {
         const auto& spawn = app.gym.apex_playground.zone2_mantle_jump_spawn;
         reset_for_apex_test(app, spawn.position, spawn.yaw_rad, spawn.pitch_rad);
@@ -676,7 +719,9 @@ void test_supergliding_modes(SandboxApp& app) {
             in.move_forward = 1.0f;
             in.sprint_held  = auto_sprint;
             step_and_track(app, in, dt);
-            if (app.apex_traversal.in_superglide_window()) return true;
+            // The game's 400 u/s need a jump from over the ledge for the 10.5m gap, not from its near edge
+            if (app.apex_traversal.in_superglide_window() &&
+                (!real_values() || app.apex_traversal.window_remaining_sec() < 0.05f)) return true;
         }
         return false;
     };
@@ -715,7 +760,8 @@ void test_supergliding_modes(SandboxApp& app) {
             }
         }
         CHECK_F(in_win && sg.qt_event == QT_SUPERGLIDE && sg.sg_grade == SuperglideGrade::HitStrict &&
-                    launch_h >= 12.6f && launch_h <= 13.4f && launch_z >= 3.6f && launch_z <= 4.2f &&
+                    (real_values() ? std::fabs(launch_h - 400.0f * 0.0254f) < 0.05f && launch_z > 6.9f && launch_z < 7.4f
+                                   : launch_h >= 12.6f && launch_h <= 13.4f && launch_z >= 3.6f && launch_z <= 4.2f) &&
                     lurch_t > 0.30f && landed_across && has_toast(app, "SUPERGLIDE"),
                 "Strict 1-tick superglide fires HitStrict (h=%.2f, z=%.2f m/s, delta=+%.2f ms, lurch=%.2fs) & clears 10.5m gap",
                 launch_h, launch_z, sg.sg_delta_ms, lurch_t);
@@ -817,9 +863,28 @@ void test_supergliding_modes(SandboxApp& app) {
         step_and_track(app, cr, dt);
         const TraversalStepResult r = app.last_traversal_result;
         CHECK_F(r.qt_event == QT_SUPERGLIDE && r.sg_grade == SuperglideGrade::HitAssisted &&
-                    r.sg_delta_ms >= 22.0f && r.sg_delta_ms <= 28.0f && horiz_speed(app) >= 12.6f,
+                    r.sg_delta_ms >= 22.0f && r.sg_delta_ms <= 28.0f && horiz_speed(app) >= (real_values() ? 10.1f : 12.6f),
                 "Practice assist (35ms) fires HitAssisted on 3-tick crouch (delta=+%.2f ms, speed=%.2f m/s)",
                 r.sg_delta_ms, horiz_speed(app));
+    }
+
+    // (g) Game rules: the boost of a superglide is the slide boost, with its cooldown when that is on
+    if (real_values()) {
+        climb_to_window(0.0f, true);
+        app.slide_boost_classic     = true;
+        app.qm_state.slide_cooldown = 1.0f;
+        for (int k = 0; k < 2; ++k) {
+            InputFrame in{};
+            in.move_forward   = 1.0f;
+            in.sprint_held    = true;
+            in.jump_pressed   = in.jump_held = k == 0;
+            in.crouch_pressed = in.crouch_held = k == 1;
+            step_and_track(app, in, dt);
+        }
+        const float spd = horiz_speed(app);
+        app.slide_boost_classic = false;
+        CHECK_F(app.last_traversal_result.sg_grade == SuperglideGrade::HitStrict && std::fabs(spd - 260.0f * 0.0254f) < 0.05f,
+                "Superglide without a ready slide boost stays at sprint speed (%.2f m/s)", spd);
     }
 }
 
@@ -1221,7 +1286,9 @@ void test_course_bookmark_history_and_badges(SandboxApp& app) {
     }
 
     // (d) Wall-bounce check on Zone 3 wall-bounce panel (face at X=33.2 facing -X) so all 11 badges are verified
-    {
+    for (const bool easy : {false, true}) {
+        if (easy && !real_values()) break; // an option of the game's rules only
+        app.apex_easy_bounce = easy;
         reset_for_apex_test(app, {31.8f, 184.0f, 0.05f}, -kPi * 0.5f, 0.0f, {8.0f, 0.0f, 0.0f});
         InputFrame jmp{};
         jmp.move_forward = 1.0f;
@@ -1232,7 +1299,13 @@ void test_course_bookmark_history_and_badges(SandboxApp& app) {
         for (int i = 0; i < 40; ++i) {
             InputFrame in{};
             in.move_forward = 1.0f;
-            if (app.player_char.feet_pos.x > 32.35f) {
+            if (real_values() && !easy) {
+                // The game's bounce is a jump out of a wall climb: touch the wall, let go of forward, jump
+                if (app.apex_traversal.is_climbing()) {
+                    in.move_forward = 0.0f;
+                    in.jump_held = in.jump_pressed = true;
+                }
+            } else if (app.player_char.feet_pos.x > 32.35f) {
                 in.jump_held    = true;
                 in.jump_pressed = true;
             }
@@ -1243,8 +1316,16 @@ void test_course_bookmark_history_and_badges(SandboxApp& app) {
             }
         }
         CHECK_F(bounced && app.qm_state.vel[0] < -4.0f && app.qm_state.vel[2] > 4.5f && has_toast(app, "WALL BOUNCE"),
-                "Zone 3 wall-bounce triggers outward+upward kick (vx=%.2f, vz=%.2f m/s)",
+                "Zone 3 wall-bounce triggers outward+upward kick%s (vx=%.2f, vz=%.2f m/s)", easy ? ", easy option" : "",
                 app.qm_state.vel[0], app.qm_state.vel[2]);
+        if (easy) {
+            SandboxSettings s = app.capture_settings();
+            CHECK_F(s.apex_easy_bounce, "Easy wall bounce is part of the saved settings (%d)", s.apex_easy_bounce ? 1 : 0);
+            s.apex_easy_bounce = false;
+            app.apply_settings(s, false);
+            step_and_track(app, InputFrame{}, dt);
+            CHECK_F(!app.apex_easy_bounce && app.qm_params.wall_bounce_facing_loss > 0.0f, "Loading settings brings the game's wall bounce back (%.2f)", app.qm_params.wall_bounce_facing_loss);
+        }
     }
 
     // Verify all 11 required technique detection badges fired across the suite
@@ -1881,9 +1962,9 @@ void test_framerate_independence(SandboxApp& app) {
             in.sprint_held  = true;
             app.step_frame(in, 1.0f / 120.0f);
             if (app.apex_traversal.in_superglide_window()) {
-                // Pick a clean time ~35ms inside the 150ms superglide window aligned to 1/30s boundary
+                // A clean time inside the window, on a 1/30s boundary; late with the game's speeds, to clear the gap
                 const double win_start = static_cast<double>(i + 1) / 120.0;
-                ref_sg_t = std::ceil((win_start + 0.025) * 30.0) / 30.0;
+                ref_sg_t = std::ceil((win_start + (real_values() ? 0.09 : 0.025)) * 30.0) / 30.0;
                 break;
             }
         }
@@ -1968,13 +2049,13 @@ void test_framerate_independence(SandboxApp& app) {
     bool all_sg_ok = true;
     float sg_max_spd_err = 0.0f;
     for (int i = 0; i < 5; ++i) {
-        if (!sg[i].hit_strict || !sg[i].cleared_gap || sg[i].launch_h < 12.5f || sg[i].launch_h > 13.5f) {
+        if (!sg[i].hit_strict || !sg[i].cleared_gap || sg[i].launch_h < (real_values() ? 10.1f : 12.5f) || sg[i].launch_h > (real_values() ? 10.2f : 13.5f)) {
             all_sg_ok = false;
         }
         sg_max_spd_err = std::max(sg_max_spd_err, std::fabs(sg[i].launch_h - sg[2].launch_h));
     }
     CHECK_F(all_sg_ok && sg_max_spd_err < 0.25f,
-            "FPS Independence (c) Strict 1-tick Superglide fires HitStrict (~13 m/s) & clears 10.5m gap at ALL 5 FPS (dSpd=%.4f m/s)",
+            "FPS Independence (c) Strict 1-tick Superglide fires HitStrict & clears 10.5m gap at ALL 5 FPS (dSpd=%.4f m/s)",
             sg_max_spd_err);
 
     float gr_max_att = 0.0f, gr_max_peak = 0.0f, gr_max_det = 0.0f, gr_max_land = 0.0f;

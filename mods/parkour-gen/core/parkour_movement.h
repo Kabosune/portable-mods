@@ -8,7 +8,7 @@
 #include "qm_physics.h"
 
 static inline void pkg_movement_params(qm_params_t* p) {
-    qm_preset_defaults(QM_PRESET_TITANFALL2, p);
+    qm_preset_defaults(QM_PRESET_TITANFALL2_CLASSIC, p); /* the courses are planned for these numbers, not the newer Titanfall 2 preset */
     p->wall_coyote_sec = 0.0f;  /* a wall jump needs the wall */
     p->slide_no_cooldown = 0;   /* one slide boost per 2 s */
 }

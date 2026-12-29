@@ -32,6 +32,7 @@
 #include "weapon_audio.h"
 #include "weapons.h"
 #include "pilot_gun_rig.h"
+#include "aim_assist_rig.h"
 #include "weighty_aim.h"
 
 #include <SDL3/SDL.h>
@@ -80,7 +81,12 @@ struct SandboxApp {
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        active_ui_tab            = 0;     // Currently selected Tuning Panel tab
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Parkour, 10=Maneuver Gear, 11=Web Swing, 12=Wall Ride
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Parkour, 10=Maneuver Gear, 11=Web Swing, 12=Wall Ride, 20=Titanfall 2
+    int        linked_ui_tab            = -1; // tab a button in the menu asked for; opens on the next frame
+    int        titanfall_page           = 0;  // page of the Titanfall 2 tab (TitanfallPage), the gun it shows, and its switches. Not saved
+    int        titanfall_gun            = PG_R201;
+    bool       titanfall_only_changed   = false;
+    bool       titanfall_ask_reset      = false;
     bool       touch_ui_active() const { return mobile_ui_mode || touch_controls_enabled || imgui_touch_detected; }
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
@@ -119,8 +125,12 @@ struct SandboxApp {
         const WeaponStats& operator[](int i) const { return w[i]; }
     }                    weapons;
     PilotGunRig          pilot;                      // live state of the mods/pilot-guns weapons
+    AimAssistRig         assist;                     // controller aim assist: settings and live state
+    SmartLockRig         smart;                      // the Smart Pistol's locks
+    Tuning               tuning;                     // every number the player changed; use set_tune, not this, to change one
     WeaponId             current_weapon     = WeaponId::AutoRifle;
     bool                 hip_fire_spread    = false; // OFF by default: single-shot weapons fire dead-center from hip
+    float                pilot_gun_roll        = 0.5f; // share of the mods/pilot-guns recoil roll shown on the view: 1 = as in the game, 0 = level
     bool                 weapon_recoil_enabled = true; // ON by default: suppresses firing recoil kickback for all guns when OFF
     HostAds              host_ads{};
     bool                 force_ads_hold     = false; // CLI --ads-hold (scripted ADS captures)
@@ -158,7 +168,7 @@ struct SandboxApp {
     qm_stick_press_t move_stick_press{};
     bool           slide_boost_classic = false; // Each game's own cooldown; off = every fresh slide boosts
     qm_state_t     qm_state{};
-    float          qm_speed_scale = 1.0f;
+    float          qm_speed_scale = 1.0f; // saved
 
     // 1b. Grapple, Apex Traversal & Apex Course state
     bool                grapple_enabled = true;                     // the player's Grapple switch; see grapple_active()
@@ -168,11 +178,16 @@ struct SandboxApp {
     gr_params_t         pilot_gr_params = pilot_grapple_defaults(); // used instead of gr_params by the Titanfall 2 preset
     gr_state_t          gr_state{};
     bool                apex_original_values = false; // Apex option: first port's estimated values instead of game data
+    bool                apex_easy_bounce     = false; // Apex option: wall bounce off any wall in reach, without a climb first
+    bool                apex_game_climb = true;       // Apex option: the game's climb, mantle and superglide rules
     ApexTraversalConfig apex_traversal_cfg{};
     ApexTraversal       apex_traversal{};
     ApexTraversalConfig pilot_mantle_cfg = pilot_mantle_defaults(); // used instead of apex_traversal_cfg by the Titanfall 2 preset
     float               pilot_camera_tilt = 1.0f;                   // 0 = level camera, 1 = full lean
     float               pilot_slide_tilt  = 1.0f;                   // slide share of the lean, on top of pilot_camera_tilt
+    bool                pilot_original_values = false;              // Titanfall 2 option: our first port's movement instead of the game's
+    bool                pilot_mantle_exact = false;                 // Near a wall top: the game's rule (off = wall run unless facing the wall)
+    bool                wall_run_free_look = false;                 // Look anywhere during a wall run without slowing down
     TraversalStepResult last_traversal_result{};
     ApexCourse          apex_course{};
 
@@ -382,6 +397,9 @@ struct SandboxApp {
     const pg_state& pilot_state() const { return pilot.st[std::max(0, weapon().gun)]; }
     // The free-aim reticle plus the part of the recoil that turns the gun: {yaw right, pitch up} degrees
     std::array<float, 2> aim_reticle_deg() const;
+    bool smart_pistol_out() const { return pilot_gun_out() && weapon().gun == PG_SMART_PISTOL; }
+    std::vector<AimTarget> aim_targets() const; // everyone who can be aimed at now: the dummies, or the duel bot
+    float weapon_world_fovy(float amount) const; // vertical FOV with the weapon in hand, 0 = hip .. 1 = aimed
     const WeaponStats& weapon() const { return weapons[static_cast<int>(current_weapon)]; }
     // Effective ADS zoom / time for the current weapon (auto rifle follows the free-aim profile)
     float weapon_ads_zoom() const;
@@ -415,12 +433,23 @@ struct SandboxApp {
     void set_fpv_launch_pad(int pad_index);
     void set_drone_spawn_at_player();
     void set_qm_preset(qm_preset_id_t preset);
+    // The player's numbers (tuning.h). Safe at any moment; a movement value only reaches the player while its preset is in use
+    void set_tune(TunePage page, int id, float v);
+    void reset_tune(TunePage page, int id);
+    void reset_tune(TunePage page);
+    void apply_tuned_movement(TunePage page);
+    void apply_tuning(); // all of them except movement, which set_qm_preset applies
+    int  titanfall_changes() const; // how many values of the Titanfall 2 tab differ from their defaults
+    void set_pilot_original_values(bool original);
+    void reset_titanfall(); // everything on the Titanfall 2 tab
     void set_gr_preset(gr_preset_id_t preset);
     void enter_apex_playground(bool start_course = false);
     void enter_apex_zone(const TeleportPoint& tp); // Tuning Panel zone buttons
     bool is_in_apex_context() const;
     void enter_pilot_course(bool yard = false);
-    bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2; }
+    bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2 || qm_preset == QM_PRESET_TITANFALL2_CLASSIC; }
+    // The Titanfall 2 preset with the chosen movement values
+    qm_preset_id_t pilot_preset() const { return pilot_original_values ? QM_PRESET_TITANFALL2_CLASSIC : QM_PRESET_TITANFALL2; }
     bool apex_preset_active() const { return qm_preset == QM_PRESET_APEX_LEGENDS || qm_preset == QM_PRESET_APEX_CLASSIC; }
     // The Apex preset with the chosen movement values
     qm_preset_id_t apex_preset() const { return apex_original_values ? QM_PRESET_APEX_CLASSIC : QM_PRESET_APEX_LEGENDS; }
@@ -515,6 +544,7 @@ struct SandboxApp {
     void            mark_player_prefs_persisted();     // current gyro mode / flick count as already saved
     bool            load_settings(bool apply_fullscreen = true);
     void            migrate_default_movement(); // once per player, before loading: existing saves move to Titanfall 2
+    void            migrate_pilot_gun_roll();   // once per player, before loading: the old default recoil roll (1) becomes 0.5
     void            migrate_grapple_cooldown(); // once per player, before loading: the old default cooldown (1) becomes none
     void            reset_all_defaults();
     void            set_keyboard_layout(KeyboardLayout layout, bool notify_web = true);
@@ -549,7 +579,8 @@ private:
     void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
     bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
-    void fire_hitscan(const pg_shot* pilot_shot = nullptr);
+    void step_aim_assist(const InputFrame& in, float dt, float look, const float pointer_deg[2], bool blocked, bool aiming, float stick_deg[2]);
+    void fire_hitscan(const pg_shot* pilot_shot = nullptr, const Vec3* at = nullptr); // at: a locked shot goes to this point
     int  step_pilot_gun(float dt, const InputFrame& in, bool active);
     Vec3 shot_dir_at(float yaw_right_deg, float pitch_up_deg) const;
     void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);

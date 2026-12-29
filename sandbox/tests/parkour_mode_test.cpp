@@ -860,6 +860,22 @@ void test_apex_zone(SandboxApp& a) {
     a.enter_apex_zone(zone);
     CHECK(a.qm_preset == preset && a.qm_params.max_speed == tuned && kept(), "whoever plays Apex already keeps their own tuning");
 
+    // Numbers from the settings lists: a change during a run leaves the run alone and counts afterwards
+    a.leave_parkour();
+    a.set_qm_preset(preset);
+    const TunePage page{TunePart::Movement, preset};
+    begin(a, o, "4");
+    run(a, drive(0), 0.1f);
+    const qm_params_t during = a.qm_params;
+    a.set_tune(page, QMT_GRAVITY, 9.0f);
+    a.set_tune({TunePart::Movement, a.qm_preset}, QMT_GRAVITY, 9.0f);
+    run(a, drive(0), 0.1f);
+    CHECK(std::memcmp(&a.qm_params, &during, sizeof(during)) == 0, "a number changed in the menu does not bend a run");
+    a.leave_parkour();
+    CHECK(a.qm_params.gravity == 9.0f, "and counts after it");
+    a.tuning.reset_all();
+    a.set_qm_preset(preset);
+
     mine(QM_PRESET_TITANFALL2);
     begin(a, o, "4");
     a.leave_parkour();

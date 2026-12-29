@@ -601,6 +601,7 @@ bool PhysicsWorld::probe_ledge(Vec3 feet_pos, Vec3 wish_dir_xy, float max_rise_m
     out.top.z       = out.lip.z; // Guarantee exact lip.z == top.z per qm_traversal.h
     out.wall_normal = wall_n;
     out.rise_m      = rise;
+    out.gap_m       = std::max(0.0f, dist_from_wall - body_.radius);
     return true;
 }
 
@@ -797,7 +798,7 @@ RaycastHit PhysicsWorld::raycast_hitscan(Vec3 origin, Vec3 dir_unit, float max_d
     return best;
 }
 
-bool PhysicsWorld::probe_wall(Vec3 player_feet_pos, Vec3 probe_dir, float max_dist, qm_wall_probe_result_t* out_hit) const {
+bool PhysicsWorld::probe_wall(Vec3 player_feet_pos, Vec3 probe_dir, float max_dist, qm_wall_probe_result_t* out_hit, float max_lean) const {
     if (!impl_->initialized || !out_hit) return false;
     out_hit->hit = 0;
 
@@ -811,7 +812,7 @@ bool PhysicsWorld::probe_wall(Vec3 player_feet_pos, Vec3 probe_dir, float max_di
     if (!rh.hit) return false;
 
     // Reject floors and ceilings; require a mostly vertical wall surface
-    if (std::fabs(rh.normal.z) > 0.35f) return false;
+    if (rh.normal.z < -0.35f || rh.normal.z > max_lean) return false;
 
     out_hit->hit = 1;
     out_hit->normal[0] = rh.normal.x;
@@ -833,7 +834,8 @@ int PhysicsWorld::qm_wall_probe_callback(
         {pos[0], pos[1], pos[2]},
         {probe_dir[0], probe_dir[1], probe_dir[2]},
         max_dist_m,
-        out_hit) ? 1 : 0;
+        out_hit,
+        0.72f) ? 1 : 0; // the solver has its own, stricter limit where it needs one
 }
 
 } // namespace sb

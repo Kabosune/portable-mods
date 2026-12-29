@@ -101,7 +101,7 @@ void test_every_gun(SandboxApp& a) {
         // Recoil goes away by itself; only the lasting part stays
         const float pitch = a.cam_pitch_rad;
         const Result kick = run(a, 0.5f, 120.0f, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash, true);
-        run(a, 2.0f, 120.0f, Trigger::None, true);
+        run(a, 2.0f, 120.0f, Trigger::None); // hip again: the slow drift of an aimed SMG ends too
         const float left = (a.cam_pitch_rad - pitch) * kRadToDeg;
         const bool lasting = g->perm_pitch_deg != 0.0f || g->perm_pitch_random_deg != 0.0f;
         CHECK_F(kick.peak_up + kick.side > 0.1f && (lasting || std::fabs(left) < 0.03f), "%s kicked %.2f up / %.2f side, %.2f left", g->name, kick.peak_up, kick.side, left);
@@ -180,24 +180,76 @@ void test_movement(SandboxApp& a) {
     CHECK_F(std::fabs(hspeed(a) - sprint) < 0.05f, "auto rifle still runs at %.2f m/s while aiming", hspeed(a));
 }
 
-// The whole camera, with everything the sandbox adds, stays level while a gun fires
+// The camera rolls by exactly the gun's recoil roll, nothing on top; the setting takes it away
 void test_roll(SandboxApp& a) {
     a.teleport(TeleportId::AimingRange);
     for (int i = 0; i < PG_GUN_COUNT; ++i) {
         const pg_gun* g = pg_gun_get(i);
-        float most = 0.0f;
-        for (const float fps : {30.0f, 60.0f, 144.0f}) {
-            for (const bool aim : {false, true}) {
-                draw(a, i);
-                for (int k = 0; k < static_cast<int>(1.5f * fps); ++k) {
-                    run(a, 1.0f / fps, fps, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash, aim);
-                    const CameraBasis b = a.view_basis();
-                    most = std::max(most, std::fabs(std::atan2(b.right.z, b.up.z)) * kRadToDeg);
+        const float one = g->kick_roll_hard * (g->kick_roll_deg + g->kick_roll_max_deg);
+        float most[3] = {0.0f, 0.0f, 0.0f}, extra = 0.0f, tilt = 0.0f;
+        for (const int shown : {0, 1, 2}) { // level, the default half, the game's full strength
+            a.pilot_gun_roll = 0.5f * static_cast<float>(shown);
+            for (const float fps : {30.0f, 60.0f, 144.0f}) {
+                for (const bool aim : {false, true}) {
+                    draw(a, i);
+                    for (int k = 0; k < static_cast<int>(1.5f * fps); ++k) {
+                        run(a, 1.0f / fps, fps, g->fire_mode == PG_FIRE_AUTO ? Trigger::Hold : Trigger::Mash, aim);
+                        const CameraBasis b = a.view_basis();
+                        const float roll = std::atan2(-b.right.z, b.up.z) * kRadToDeg;
+                        most[shown] = std::max(most[shown], std::fabs(roll));
+                        extra = std::max(extra, std::fabs(roll - a.pilot.out.cam_roll_deg));
+                        tilt = std::max(tilt, std::fabs(a.pilot.out.model_deg[2] + roll));
+                    }
                 }
             }
         }
-        CHECK_F(most < 0.35f, "%s rolls the view by %.2f deg at most", g->name, most);
+        CHECK_F(most[0] < 1e-3f && extra < 1e-3f && tilt < 1e-3f && most[2] >= 0.5f * one && most[2] < 2.6f * one + 0.4f &&
+                std::fabs(most[1] - 0.5f * most[2]) < 1e-3f,
+                "%s rolls the view by %.2f deg at most, %.2f at half, %.3f when off, gun level within %.3f", g->name, most[2], most[1], most[0], tilt);
     }
+    a.pilot_gun_roll = 0.4f;
+    SandboxSettings back{};
+    CHECK_F(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), back) && std::fabs(back.pilot_gun_roll - 0.4f) < 1e-4f &&
+            SandboxSettings{}.pilot_gun_roll == 0.5f && SandboxApp{}.pilot_gun_roll == 0.5f, "roll setting is saved (%.2f)", back.pilot_gun_roll);
+    a.pilot_gun_roll = 0.5f;
+}
+
+// A save from the build whose default was 1 moves to 0.5 once; every other saved value and later choices stay
+void test_roll_default() {
+    const std::string dir = "pilot_guns_test_", ini = dir + "settings.ini", marker = dir + "default_pilot_gun_roll.txt";
+    const auto start = [&](float saved, bool fresh) { // the file as it is after the next start
+        if (fresh) std::remove(marker.c_str());
+        SandboxSettings s{};
+        s.pilot_gun_roll = saved;
+        s.weapon_selected = 5;
+        s.mouse_sens_deg_per_px = 0.031f;
+        save_sandbox_settings_file(ini, s);
+        SandboxApp a;
+        a.settings_autosave = false;
+        a.data_dir = dir;
+        a.settings_path = ini;
+        a.migrate_pilot_gun_roll();
+        SandboxSettings got{};
+        load_sandbox_settings_file(ini, got);
+        s.pilot_gun_roll = got.pilot_gun_roll;
+        CHECK_F(serialize_sandbox_settings_ini(got) == serialize_sandbox_settings_ini(s), "saved %.2f: every other setting is kept", saved);
+        return got.pilot_gun_roll;
+    };
+    const float moved = start(1.0f, true), later = start(1.0f, false), own = start(0.3f, true), level = start(0.0f, true);
+    CHECK_F(moved == 0.5f && later == 1.0f && std::fabs(own - 0.3f) < 1e-4f && level == 0.0f,
+            "old default 1 -> %.2f, 1 picked later stays %.2f, own 0.3 stays %.2f, own 0 stays %.2f", moved, later, own, level);
+    // No save yet: nothing is written, and a first save with 1 is kept
+    std::remove(marker.c_str());
+    std::remove(ini.c_str());
+    SandboxApp a;
+    a.settings_autosave = false;
+    a.data_dir = dir;
+    a.settings_path = ini;
+    a.migrate_pilot_gun_roll();
+    SandboxSettings none{};
+    CHECK_F(!load_sandbox_settings_file(ini, none) && start(1.0f, false) == 1.0f, "%s", "a new player's own 1 is kept");
+    std::remove(marker.c_str());
+    std::remove(ini.c_str());
 }
 
 // Modes without weapons keep their own keys and speed: no gun is out there, and it is back afterwards
@@ -227,7 +279,7 @@ void test_selection(SandboxApp& a) {
     for (int c = 0; c < PG_CLASS_COUNT; ++c) {
         for (int k = 0; k < 4; ++k) { id = next_pilot_weapon(id, c); order += std::string(weapon_key(id)) + " "; }
     }
-    CHECK_F(order == "car alternator r97 volt re45 p2016 wingman re45 r201 flatline hemlok g2a5 ", "class keys: %s", order.c_str());
+    CHECK_F(order == "car alternator r97 volt re45 p2016 wingman smartpistol r201 flatline hemlok g2a5 ", "class keys: %s", order.c_str());
     bool keys_ok = true;
     for (int i = 0; i < kWeaponCount; ++i) {
         WeaponId back{};
@@ -273,6 +325,7 @@ int main() {
     test_selection(app);
     test_every_gun(app);
     test_roll(app);
+    test_roll_default();
     test_cadence(app);
     test_damage(app);
     test_movement(app);

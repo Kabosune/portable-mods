@@ -600,7 +600,7 @@ void test_pilot_grapple(SandboxApp& a) {
         }
         CHECK_F(t < 4.0f && !gr_is_attached(&a.gr_state), "%.0f FPS: grapple up and onto a 14 m block in %.2f s", fps, t);
         if (ref_top == 0.0f) { ref_top = top; ref_y = at.y; ref_lip = t; }
-        CHECK_F(std::fabs(top - ref_top) < 1.0f && std::fabs(at.y - ref_y) < 1.0f && std::fabs(t - ref_lip) < 0.25f,
+        CHECK_F(std::fabs(top - ref_top) < 1.0f && std::fabs(at.y - ref_y) < 1.0f && std::fabs(t - ref_lip) < 0.5f, // the mantle's length comes in steps
                 "%.0f FPS matches 240 (top %.1f / %.1f, y %.1f / %.1f, block %.2f / %.2f s)", fps, top, ref_top, at.y, ref_y, t, ref_lip);
 
         // Swing: looking to the side while attached carries the player that way
@@ -920,7 +920,7 @@ void test_slides_in_world(SandboxApp& a) {
         a.step_frame(drive(1.0f, 0.0f, false, true), 1.0f / 120.0f);
         peak = std::max(peak, hspeed(a));
     }
-    CHECK_F(peak > 10.8f, "slide hill peaks at %.1f m/s, above the flat boost", peak);
+    CHECK_F(peak > (a.pilot_original_values ? 10.8f : 10.3f), "slide hill peaks at %.1f m/s, above the flat boost", peak);
 }
 
 void test_mantle(SandboxApp& a) {
@@ -1050,10 +1050,12 @@ void test_wall_run_beats_mantle(SandboxApp& a, bool verbose) {
                     for (float along : {0.0f, 2.0f, 4.0f, 6.0f, 9.0f, 11.0f}) {
                         for (float rise : {0.8f, 1.2f, 1.6f, 1.9f}) {
                             for (float strafe : {0.0f, 1.0f, -1.0f}) {
+                                // A diagonal key on top of a turned view: the game wants the input within 50 degrees too
+                                if (!a.pilot_original_values && std::fabs(off - 45.0f * strafe * static_cast<float>(side)) > 49.0f) continue;
                                 const SquareTry q = try_square(a, face, 125.0f, 12.0f, side, off, along, rise, running, strafe);
                                 ++grid;
                                 not_running += running && !q.was_running && rise > 1.0f; // head over the lip: no run there
-                                const bool late = q.mantle_sec < 0.0f || q.mantle_sec > 0.1f;
+                                const bool late = q.mantle_sec < 0.0f || q.mantle_sec > (a.pilot_original_values ? 0.1f : 0.2f);
                                 slow += late;
                                 worst = std::max(worst, q.mantle_sec);
                                 if (verbose && late) std::printf("    %d Hz side %d running %d off %.0f along %.0f rise %.1f strafe %.0f: %.2f s\n",
@@ -1129,7 +1131,8 @@ struct CourseResult {
     int   stage = 0; // furthest deck reached
 };
 
-CourseResult run_course(SandboxApp& a, float fps, bool verbose) {
+// look_back: the view turns right round on every wall and comes back in the air, while forward stays held
+CourseResult run_course(SandboxApp& a, float fps, bool verbose, bool look_back = false) {
     a.enter_pilot_course(false);
     run(a, drive(0.0f), 0.3f);
     const PilotCourseLayout& pc = a.gym.pilot_course;
@@ -1160,7 +1163,8 @@ CourseResult run_course(SandboxApp& a, float fps, bool verbose) {
             target_x = pc.lane_x - 1.4f;
             jump = ground && p.y > 160.8f;
         } else if (p.y < 194.0f) {                // left, right, left
-            target_x = p.y < 171.0f ? pc.lane_x - 2.2f : (p.y < 181.0f ? pc.lane_x + 2.2f : pc.lane_x - 2.2f);
+            const float off = a.pilot_original_values ? 2.2f : 3.0f; // the game's rules need contact, so aim past the wall face
+            target_x = p.y < 171.0f ? pc.lane_x - off : (p.y < 181.0f ? pc.lane_x + off : pc.lane_x - off);
             jump = q.wall_running && ((p.y > 171.0f && p.y < 175.0f) || (p.y > 181.0f && p.y < 185.0f) || p.y > 190.0f);
             jump = jump || (can_double && p.z < 3.0f);
         } else if (p.y < 216.0f && p.z < 7.4f) {  // bounce up between the two walls
@@ -1187,7 +1191,7 @@ CourseResult run_course(SandboxApp& a, float fps, bool verbose) {
         const float look = climbing ? 1.0f : 5.0f;
         yaw = std::clamp(-std::atan2(target_x - p.x, look), -1.1f, 1.1f);
         if (q.wall_running) yaw *= 0.3f;
-        a.cam_yaw_rad = yaw;
+        a.cam_yaw_rad = look_back && q.wall_running && q.wall_run_sec > 0.05f && p.y < 194.0f ? yaw + kPi : yaw;
         if (jump) since_jump = 0.0f;
         const float steer = q.wall_running ? 0.0f : std::clamp((target_x - p.x) * 0.6f - q.vel[0] * 0.25f, -1.0f, 1.0f);
         a.step_frame(drive(1.0f, steer, jump, crouch), dt);
@@ -1207,6 +1211,150 @@ CourseResult run_course(SandboxApp& a, float fps, bool verbose) {
     }
     if (verbose) std::printf("    end %.1f %.1f %.1f\n", a.player_char.feet_pos.x, a.player_char.feet_pos.y, a.player_char.feet_pos.z);
     return r;
+}
+
+// Full turns of the view during a run along the yard walls, and a look at what the course does with it
+void test_look_around(SandboxApp& a) {
+    const auto ini = serialize_sandbox_settings_ini(a.capture_settings());
+    SandboxSettings s{};
+    CHECK(!a.wall_run_free_look && !a.pilot_mantle_exact && deserialize_sandbox_settings_ini(ini, s) && !s.wall_run_free_look, "looking around is off by default, like the game");
+    a.wall_run_free_look = a.pilot_mantle_exact = true;
+    CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), s) && s.wall_run_free_look && s.pilot_mantle_exact, "both choices are saved");
+    a.wall_run_free_look = a.pilot_mantle_exact = false;
+    a.apply_settings(s);
+    CHECK(a.wall_run_free_look && a.pilot_mantle_exact, "and loaded");
+    a.pilot_mantle_exact = false;
+
+    a.enter_pilot_course(true);
+    const int normal_hz = a.physics_tick_hz;
+    for (const qm_preset_id_t preset : {QM_PRESET_TITANFALL2, QM_PRESET_TITANFALL2_CLASSIC}) {
+        a.set_qm_preset(preset);
+        for (int hz : {30, 60, 120, 240}) {
+            a.physics_tick_hz = hz;
+            for (int look = 0; look < 2; ++look) {
+                a.wall_run_free_look = look != 0;
+                float low = 100.0f, off_low = 100.0f;
+                int kept = 0, runs = 0;
+                for (int side = -1; side <= 1; side += 2) {
+                    for (int spin = -1; spin <= 1; spin += 2) {
+                        const float sd = static_cast<float>(side);
+                        place(a, {a.gym.pilot_course.yard_x + 1.65f * sd, 112.0f, 3.0f}, 0.0f, {1.5f * sd, 9.0f, 2.0f});
+                        run(a, drive(1.0f), 0.3f, 1.0f / 240.0f);
+                        float slowest = 100.0f;
+                        for (int i = 0; i < 288; ++i) { // one turn in 1.2 s
+                            a.cam_yaw_rad = static_cast<float>(spin * (i + 1)) * 2.0f * kPi / 288.0f;
+                            a.step_frame(drive(1.0f), 1.0f / 240.0f);
+                            slowest = std::min(slowest, a.qm_state.wall_running ? a.qm_state.vel[1] : -1.0f);
+                        }
+                        ++runs;
+                        kept += slowest > 8.3f;
+                        low = std::min(low, slowest);
+                        off_low = std::min(off_low, -slowest);
+                    }
+                }
+                if (look) CHECK_F(kept == runs, "%s, %d Hz: a full turn of the view keeps the run, both walls, both ways (slowest %.1f m/s)", qm_preset_name(preset), hz, low);
+                else CHECK_F(kept == 0, "%s, %d Hz: without the option every full turn brakes or ends the run (%d of %d kept)", qm_preset_name(preset), hz, kept, runs);
+            }
+        }
+        // Near the wall top, turning past the wall is not a mantle; pressing forward again while facing it is
+        a.physics_tick_hz = normal_hz;
+        a.wall_run_free_look = true;
+        const float face = a.gym.pilot_course.yard_x + 2.2f;
+        place(a, {face - 0.45f, 112.0f, 10.0f}, 0.0f, {1.0f, 9.0f, 1.0f});
+        run(a, drive(1.0f), 0.2f);
+        const bool ran = a.qm_state.wall_running != 0;
+        bool grabbed = false;
+        for (int i = 0; i < 60; ++i) {
+            a.cam_yaw_rad = -kPi * static_cast<float>(i + 1) / 60.0f;
+            a.step_frame(drive(1.0f), 1.0f / 120.0f);
+            grabbed = grabbed || a.apex_traversal.is_active();
+        }
+        const bool still = a.qm_state.wall_running != 0;
+        a.cam_yaw_rad = -kPi * 0.5f;
+        a.step_frame(drive(0.0f), 1.0f / 120.0f);
+        bool mantled = false;
+        for (int i = 0; i < 36; ++i) {
+            a.step_frame(drive(1.0f), 1.0f / 120.0f);
+            mantled = mantled || a.apex_traversal.is_active();
+        }
+        CHECK_F(ran && still && !grabbed && mantled, "%s: turning past the wall keeps running, pressing forward at it mantles", qm_preset_name(preset));
+    }
+    a.set_qm_preset(QM_PRESET_TITANFALL2);
+    a.wall_run_free_look = false;
+}
+
+// The game's own mantle: length by height, and the speed it hands back
+void test_game_mantle(SandboxApp& a) {
+    a.enter_pilot_course(true);
+    const float face = a.gym.pilot_course.yard_x + 2.2f; // lip at 12 m
+    const int normal_hz = a.physics_tick_hz;
+    // Length by ledge height as read from the game: 80 units 1.11 s, 70 1.0, 60 0.90, 40 0.44, 20 0.29
+    const auto length_of = [](float rise) {
+        const int band = rise > 70.0f ? 0 : rise > 50.0f ? 1 : rise > 30.0f ? 2 : 3;
+        static constexpr float sec[4] = {1.11f, 1.0f, 0.5f, 0.35f}, from[4] = {0.0f, 0.125f, 0.375f, 0.625f};
+        const float up = 80.0f / 110.0f;
+        return (1.0f - up * (80.0f - rise) / 80.0f) * sec[band] / (1.0f - up * from[band]);
+    };
+    CHECK(std::fabs(length_of(80.0f) - 1.11f) < 0.01f && std::fabs(length_of(60.0f) - 0.90f) < 0.01f && std::fabs(length_of(40.0f) - 0.44f) < 0.01f, "mantle lengths follow the game's table");
+    for (int hz : {30, 60, 120, 240}) {
+        a.physics_tick_hz = hz;
+        for (const float from_rise : {79.0f, 60.0f, 40.0f, 25.0f}) {
+            for (int hold = 0; hold < 2; ++hold) {
+                place(a, {face - 0.40f, 125.0f, 12.0f - from_rise * kUnit}, -kPi * 0.5f, {1.0f, 6.0f, 0.0f});
+                float started = -1.0f, t = 0.0f, rise = 0.0f, left = 0.0f;
+                bool active = false;
+                for (; t < 2.0f; t += 1.0f / 240.0f) {
+                    const float z = a.player_char.feet_pos.z;
+                    InputFrame in = drive(!hold && active && qt_progress(&a.apex_traversal.qt_state()) > 0.9f ? 0.0f : 1.0f);
+                    in.sprint_held = true;
+                    a.step_frame(in, 1.0f / 240.0f);
+                    if (!active && a.apex_traversal.is_active()) { started = t; rise = (12.0f - z) / kUnit; active = true; }
+                    if (active && !a.apex_traversal.is_active()) { left = hspeed(a); break; }
+                }
+                const float sec = t - started;
+                const float speed = hold ? 260.0f * kUnit : 0.0f;
+                CHECK_F(started >= 0.0f && std::fabs(sec - length_of(rise)) < 0.06f && std::fabs(left - speed) < 0.7f && std::fabs(a.qm_state.vel[1]) < 0.7f,
+                        "%d Hz: %.0f unit ledge takes %.2f s and hands back %.1f m/s", hz, rise, sec, left);
+            }
+        }
+    }
+    a.physics_tick_hz = normal_hz;
+    // Letting go early drops back, jump without pushing at the wall kicks off
+    for (int jump = 0; jump < 2; ++jump) {
+        place(a, {face - 0.40f, 125.0f, 12.0f - 78.0f * kUnit}, -kPi * 0.5f, {1.0f, 0.0f, 0.0f});
+        for (int i = 0; i < 60 && !a.apex_traversal.is_active(); ++i) a.step_frame(drive(1.0f), 1.0f / 120.0f);
+        run(a, drive(1.0f), jump ? 0.5f : 0.15f);
+        const bool on = a.apex_traversal.is_active();
+        a.step_frame(drive(0.0f, 0.0f, jump != 0), 1.0f / 120.0f);
+        run(a, drive(0.0f), 0.05f);
+        CHECK_F(on && !a.apex_traversal.is_active() && (jump ? a.qm_state.vel[0] < -4.5f && a.qm_state.vel[2] > 3.0f : a.qm_state.vel[2] < 0.0f),
+                "%s during a mantle", jump ? "jump kicks off the wall" : "letting go early drops");
+    }
+    // The exact rule takes 45 degree approaches near the top, the default runs
+    for (int exact = 0; exact < 2; ++exact) {
+        a.pilot_mantle_exact = exact != 0;
+        const WallTry t = try_wall(a, face, 125.0f, 12.0f, 1, 45.0f, 1.2f, 6.6f);
+        CHECK_F(t.mantled == (exact != 0) && (exact || t.ran), "45 degrees near the top: %s", exact ? "the game's rule mantles" : "wall run first");
+    }
+    a.pilot_mantle_exact = false;
+    // Half a stick walks at three quarters of the speed
+    a.teleport(TeleportId::HubSpawn);
+    InputFrame half = drive(0.5f);
+    a.input.bindings.auto_sprint_apex = false;
+    run(a, half, 0.4f);
+    CHECK_F(std::fabs(hspeed(a) - 173.5f * 0.75f * kUnit) < 0.05f, "half stick walks at %.2f m/s", hspeed(a));
+    a.input.bindings.auto_sprint_apex = true;
+}
+
+void test_course_look_back(SandboxApp& a, bool verbose) {
+    a.wall_run_free_look = true;
+    const CourseResult ahead = run_course(a, 120.0f, verbose);
+    const CourseResult back = run_course(a, 120.0f, verbose, true);
+    a.wall_run_free_look = false;
+    const CourseResult off = run_course(a, 120.0f, verbose, true);
+    CHECK_F(ahead.stage == 5 && back.stage == 5 && back.best_chain >= 3 && std::fabs(back.time - ahead.time) < 1.5f,
+            "course looking back on every wall: stage %d in %.1f s, chain %d (%.1f s looking ahead)", back.stage, back.time, back.best_chain, ahead.time);
+    CHECK_F(off.stage < 5 || off.time > ahead.time + 1.0f, "the same without the option: stage %d, chain %d", off.stage, off.best_chain);
 }
 
 void test_course(SandboxApp& a, bool verbose) {
@@ -1427,17 +1575,24 @@ void test_movement_sounds(SandboxApp& a) {
 } // namespace
 
 int main(int argc, char** argv) {
-    const bool verbose = argc > 1 && std::string(argv[1]) == "-v";
+    const std::string arg = argc > 1 ? argv[1] : "";
+    const bool verbose = arg == "-v";
+    // The suite in parts that can run side by side; everything without one of these.
+    // Only --moves touches the settings file and counts sounds.
+    auto part = [&](const char* name) { return arg.rfind("--", 0) != 0 || arg == name; };
     SandboxApp app{};
     if (!app.init_headless()) {
         std::fprintf(stderr, "init_headless failed\n");
         return 1;
     }
     app.adv_persist_to_disk = false;
+    if (part("--moves")) {
     test_default_movement(app);
     test_default_in_spawn_area_and_modes(app);
     test_player_height(app);
+    }
     app.fa_force_original_aim = true;
+    if (part("--moves")) {
     test_preset_and_settings(app);
     test_wall_run_in_world(app);
     test_wall_grace_cleared(app);
@@ -1449,15 +1604,33 @@ int main(int argc, char** argv) {
     test_grapple_touch_button(app);
     test_mantle(app);
     test_wall_run_beats_mantle(app, verbose);
+    test_game_mantle(app);
+    test_look_around(app);
+    }
+    app.set_qm_preset(QM_PRESET_TITANFALL2_CLASSIC); // our first port stays playable to compare
+    if (part("--classic")) {
+    test_wall_run_in_world(app);
+    test_slides_in_world(app);
+    test_mantle(app);
+    test_wall_run_beats_mantle(app, verbose);
+    test_course(app, verbose);
+    }
+    app.set_qm_preset(QM_PRESET_TITANFALL2);
+    if (part("--course")) {
+    test_course_look_back(app, verbose);
     for (const float h : {1.4f, 2.0f, 1.6f}) { // The courses stay passable at every height
         app.player_height_m = h;
         test_course(app, verbose);
     }
+    }
+    app.player_height_m = 1.6f;
+    if (part("--edges")) {
     test_map_edges(app);
     test_extreme_heights(app);
     test_controller_lurch(app);
     test_slide_boost_setting(app);
-    test_movement_sounds(app);
+    }
+    if (part("--moves")) test_movement_sounds(app);
     app.shutdown();
     std::printf("\n=== Pilot Movement: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -296,9 +296,23 @@ static void test_quake_movement_integration(const sb::GymMap& gym, sb::PhysicsWo
     wb_in.on_ground      = 0;
     wb_in.wall_probe     = &sb::PhysicsWorld::qm_wall_probe_callback;
     wb_in.wall_probe_ctx = &physics;
-    qm_step(&apex, &wb_in, &wb, &wb);
+    const qm_state_t wb_start = wb;
+    qm_params_t port{};
+    qm_preset_defaults(QM_PRESET_APEX_CLASSIC, &port);
+    qm_step(&port, &wb_in, &wb, &wb);
     CHECK(wb.wall_bounced != 0 && wb.vel[0] < -2.0f && wb.vel[2] > 3.0f,
           "qm_physics wall-bounce triggers off Jolt corridor wall and pushes player outward + upward");
+
+    // The game's rule needs a look at the wall as well
+    wb = wb_start;
+    qm_step(&apex, &wb_in, &wb, &wb);
+    const bool looking_away = wb.wall_bounced != 0;
+    wb = wb_start;
+    wb.pos[0] = -47.4f;
+    wb_in.cam_yaw_rad = -0.5f * sb::kPi;
+    qm_step(&apex, &wb_in, &wb, &wb);
+    CHECK(!looking_away && wb.wall_bounced != 0 && wb.vel[0] < -2.0f && wb.vel[2] > 3.0f,
+          "Apex wall-bounce triggers off the same wall only when looking at it");
 }
 
 static void test_weighty_aim_and_free_aim_composition() {

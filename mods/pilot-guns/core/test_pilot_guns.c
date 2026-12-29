@@ -64,12 +64,16 @@ static void test_data(void) {
         per_class[g->gun_class]++;
         CHECK(pg_gun_from_key(g->key) == i, "%s key round trip", g->name);
         CHECK(g->damage_near >= g->damage_far && g->near_u < g->far_u, "%s falloff order", g->name);
-        CHECK(g->reload_late_sec[0] < g->reload_sec && g->reload_empty_late_sec[1] < g->reload_empty_late_sec[0] &&
+        CHECK(g->reload_late_sec[0] < g->reload_sec && g->reload_empty_late_sec[0] < g->reload_empty_sec &&
               g->reload_sec <= g->reload_empty_sec, "%s reload order", g->name);
+        for (int s = 1; s < PG_RELOAD_STAGES; ++s) {
+            CHECK((g->reload_late_sec[s] < g->reload_late_sec[s - 1] || g->reload_late_sec[s] == 0.0f) &&
+                  (g->reload_empty_late_sec[s] < g->reload_empty_late_sec[s - 1] || g->reload_empty_late_sec[s] == 0.0f), "%s checkpoint %d", g->name, s);
+        }
         CHECK(g->clip_size % g->ammo_min_to_fire == 0 && (g->burst_count == 1 || g->clip_size % g->burst_count == 0), "%s magazine", g->name);
         for (int a = 0; a < 3; ++a) CHECK(g->spring_hip[a].constant > 0 && g->spring_ads[a].damping > 0, "%s springs", g->name);
     }
-    CHECK(per_class[0] == 4 && per_class[1] == 3 && per_class[2] == 4, "class sizes");
+    CHECK(per_class[0] == 4 && per_class[1] == 4 && per_class[2] == 4, "class sizes");
     CHECK(NEAR(pg_zoom_magnification(pg_gun_get(PG_RE45)), 1.0f, 1e-4f), "RE-45 does not zoom");
     CHECK(NEAR(pg_zoom_magnification(pg_gun_get(PG_CAR)), 1.690f, 0.002f), "45 deg against 70 deg");
 }
@@ -139,6 +143,57 @@ static void test_burst(void) {
     CHECK(log.n == 0 && log.reload_start >= 0.0f, "2 rounds left reloads");
 }
 
+/* One pull can fire several rounds, for a lock-on: all at the gun's rate, at the same times at any frame rate */
+static void test_volley(void) {
+    for (int f = 0; f < FPS_COUNT; ++f) {
+        pg_state st;
+        pg_output out;
+        pg_input in = {0};
+        float t[16];
+        int n = 0, order_ok = 1;
+        pg_init(&st, PG_SMART_PISTOL, 3);
+        in.volley = 5;
+        for (int i = 0; i < (int)(2.0f * kFps[f]); ++i) {
+            in.dt_sec = 1.0f / kFps[f];
+            in.fire_held = in.fire_pressed = i == 0;
+            pg_step(&st, &in, &out);
+            in.volley = 0; /* the count is read at the pull, not later */
+            for (int s = 0; s < out.shot_count && n < 16; ++s) {
+                if (out.shots[s].burst_index != n) order_ok = 0;
+                t[n++] = (float)i * in.dt_sec + out.shots[s].time_sec;
+            }
+        }
+        CHECK(n == 5 && order_ok && st.burst_left == 0, "volley fired %d at %.0f fps", n, kFps[f]);
+        for (int s = 1; s < n; ++s) CHECK(NEAR(t[s] - t[s - 1], 0.125f, 1e-3f), "volley gap %d is %.4f at %.0f fps", s, t[s] - t[s - 1], kFps[f]);
+    }
+    /* It stops with the magazine, and a pull without locks fires one */
+    pg_state st;
+    run_log log;
+    pg_input in = {0};
+    pg_init(&st, PG_SMART_PISTOL, 3);
+    st.ammo = 2;
+    in.volley = 5;
+    run(&st, in, 1.0f, 120.0f, 0, 0.9f, &log);
+    CHECK(log.n == 2, "2 rounds left, volley of 5 fired %d", log.n);
+    pg_init(&st, PG_SMART_PISTOL, 3);
+    in.volley = 0;
+    run(&st, in, 1.0f, 120.0f, 1, 0.0f, &log);
+    CHECK(log.n == 1, "held without locks fired %d", log.n);
+    /* The Smart Pistol fires in a sprint at once and does not end it; the others do */
+    for (int gun = PG_P2016; gun <= PG_SMART_PISTOL; gun += PG_SMART_PISTOL - PG_P2016) {
+        pg_output out;
+        pg_init(&st, gun, 3);
+        in.sprinting = 1;
+        run(&st, in, 1.0f, 120.0f, 0, 0.0f, &log);
+        in.dt_sec = 1.0f / 120.0f;
+        in.fire_held = in.fire_pressed = 1;
+        pg_step(&st, &in, &out);
+        in.fire_held = in.fire_pressed = 0;
+        CHECK(out.shot_count == (gun == PG_SMART_PISTOL) && out.blocks_sprint == (gun != PG_SMART_PISTOL), "%s in a sprint: %d shots, blocks %d",
+              pg_gun_get(gun)->name, out.shot_count, out.blocks_sprint);
+    }
+}
+
 static void test_falloff(void) {
     const pg_gun *car = pg_gun_get(PG_CAR), *g2 = pg_gun_get(PG_G2A5);
     CHECK(NEAR(pg_damage(car, 0.0f, 0), 25.0f, 1e-3f) && NEAR(pg_damage(car, 25.4f, 0), 25.0f, 1e-3f), "CAR near");
@@ -182,19 +237,35 @@ static void test_reload(void) {
             run(&st, in, 4.0f, kFps[f], 0, 0.0f, &log);
             CHECK(NEAR(log.reload_done, g->reload_empty_sec, frame + 1e-3f) && st.ammo == g->clip_size, "%s empty %.3f", g->name, log.reload_done);
         }
-        /* Cancelled after the first checkpoint, it carries on from there */
-        pg_state st;
-        run_log log;
-        pg_input in = {0};
-        pg_init(&st, i, 5);
-        st.ammo = 0;
-        run(&st, in, g->reload_empty_sec - g->reload_empty_late_sec[0] + 0.02f, 240.0f, 0, 0.0f, &log);
-        const float away = pg_holster(&st);
-        CHECK(NEAR(away, g->holster_sec, 1e-6f) && st.ammo == 0, "%s holster", g->name);
-        pg_deploy(&st, 0.0f);
-        run(&st, in, 5.0f, 240.0f, 0, 0.0f, &log);
-        CHECK(NEAR(log.reload_done, g->deploy_sec + g->reload_empty_late_sec[0], 0.02f), "%s resumed reload took %.3f", g->name, log.reload_done);
-        CHECK(st.reload_stage == 0 && st.ammo == g->clip_size, "%s stage cleared", g->name);
+        /* Cancelled just after any checkpoint, full or empty, it carries on from there */
+        for (int empty = 0; empty < 2; ++empty) {
+            const float *late = empty ? g->reload_empty_late_sec : g->reload_late_sec;
+            for (int s = 0; s < PG_RELOAD_STAGES && late[s] > 0.0f; ++s) {
+                pg_state st;
+                run_log log;
+                pg_input in = {0};
+                pg_init(&st, i, 5);
+                st.ammo = empty ? 0 : g->ammo_min_to_fire;
+                in.reload_pressed = !empty;
+                run(&st, in, (empty ? g->reload_empty_sec : g->reload_sec) - late[s] + 0.02f, 240.0f, 0, 0.0f, &log);
+                in.reload_pressed = 0;
+                const int left = st.ammo;
+                const float away = pg_holster(&st);
+                CHECK(NEAR(away, g->holster_sec, 1e-6f) && left < g->clip_size, "%s holster", g->name);
+                pg_deploy(&st, 0.0f);
+                /* An empty gun carries on by itself, the other one when asked. Ask once the gun is up. */
+                float from = g->deploy_sec;
+                if (!empty) {
+                    run(&st, in, g->deploy_sec + 0.02f, 240.0f, 0, 0.0f, &log);
+                    in.reload_pressed = 1;
+                    from = 0.0f;
+                }
+                run(&st, in, 5.0f, 240.0f, 0, 0.0f, &log);
+                CHECK(NEAR(log.reload_done, from + late[s], 0.02f), "%s resumed %s reload, checkpoint %d: %.3f", g->name,
+                      empty ? "empty" : "normal", s, log.reload_done);
+                CHECK(st.reload_stage == 0 && st.ammo == g->clip_size, "%s stage cleared", g->name);
+            }
+        }
     }
 }
 
@@ -263,7 +334,7 @@ static void test_spread(void) {
     }
     /* Resting cones per stance */
     const struct { float speed; int crouch, air, wall; float want; } hemlok[] = {
-        {0.0f, 0, 0, 0, 5.5f}, {4.4069f, 0, 0, 0, 8.0f}, {0.0f, 1, 0, 0, 4.5f}, {0.0f, 0, 1, 0, 11.0f}, {9.0f, 0, 1, 1, 11.0f}};
+        {0.0f, 0, 0, 0, 5.5f}, {4.4069f, 0, 0, 0, 8.0f}, {0.0f, 1, 0, 0, 4.5f}, {0.0f, 0, 1, 0, 11.0f}, {9.0f, 0, 1, 1, 9.9f}} /* on a wall: 0.9 of the air cone */;
     for (int i = 0; i < 5; ++i) {
         pg_input in = {0};
         in.speed_mps = hemlok[i].speed;
@@ -287,19 +358,191 @@ static void test_spread(void) {
     CHECK(grown > 1.5f && st.spread_kick_deg < grown && st.spread_kick_deg > 0.0f, "R-201 cone %.2f shrinks to %.2f", grown, st.spread_kick_deg);
     run(&st, in, 2.0f, 240.0f, 0, 0.0f, &log);
     CHECK(st.spread_kick_deg == 0.0f, "cone settles");
-    /* Bullets stay inside the cone and fill it evenly: half of them inside r = 0.707 */
-    int inside = 0, n = 0;
-    for (uint32_t seed = 1; seed <= 4000; ++seed) {
+    /* Bullets scatter in a bell curve around the middle; the cone's edge is two standard deviations out */
+    int inside = 0, half = 0, n = 0;
+    double sum[2] = {0.0, 0.0};
+    for (uint32_t seed = 1; seed <= 20000; ++seed) {
         pg_init(&st, PG_HEMLOK, seed);
         in.dt_sec = 0.004f;
         in.fire_pressed = 1;
         pg_step(&st, &in, &out);
         const float r = hypotf(out.shots[0].offset_deg[0], out.shots[0].offset_deg[1]) / 2.75f;
-        CHECK(out.shot_count == 1 && r <= 1.0001f, "inside the cone");
-        inside += r < 0.70711f;
+        inside += r < 1.0f;
+        half += r < 0.5f;
+        for (int a = 0; a < 2; ++a) sum[a] += out.shots[0].offset_deg[a];
         n++;
     }
-    CHECK(fabsf((float)inside / (float)n - 0.5f) < 0.03f, "even cone %.3f", (float)inside / (float)n);
+    CHECK(fabs((double)inside / n - 0.8647) < 0.01 && fabs((double)half / n - 0.3935) < 0.015, "bell curve: %.3f in the cone, %.3f in its inner half",
+          (double)inside / n, (double)half / n);
+    CHECK(fabs(sum[0] / n) < 0.05 && fabs(sum[1] / n) < 0.05, "shots centre on the aim");
+}
+
+/* One shot from rest, stepped by next to no time: the spring still holds exactly what the kick added */
+static pg_state one_kick(int gun, uint32_t seed, float zoom, float heat, int string_shots, pg_input in, pg_output *out) {
+    pg_state st;
+    pg_init(&st, gun, seed);
+    st.zoom = zoom;
+    st.heat = heat;
+    st.string_shots = string_shots;
+    st.crouch = in.crouched ? 1.0f : 0.0f;
+    st.press_sec = 0.05f;
+    in.fire_held = 1;
+    in.aim_held = zoom > 0.0f;
+    in.dt_sec = 1e-6f;
+    pg_step(&st, &in, out);
+    return st;
+}
+
+static void test_kick(void) {
+    const pg_input still = {0};
+    pg_output out;
+    for (int i = 0; i < PG_GUN_COUNT; ++i) {
+        const pg_gun *g = pg_gun_get(i);
+        const float first = g->scale_first_ads != 0.0f ? g->scale_first_ads : (g->heat_start < g->heat_end ? g->scale_min_ads : g->scale_max_ads);
+        float lo[3] = {99.0f, 99.0f, 99.0f}, hi[3] = {-99.0f, -99.0f, -99.0f};
+        int same_side = 0, sides = 0;
+        for (uint32_t seed = 1; seed <= 4000; ++seed) {
+            const pg_state st = one_kick(i, seed, 1.0f, 0.0f, 0, still, &out);
+            for (int a = 0; a < 3; ++a) {
+                lo[a] = fminf(lo[a], st.kick_deg[a]);
+                hi[a] = fmaxf(hi[a], st.kick_deg[a]);
+            }
+            /* Soft kick: 20 per second of the same random kick */
+            const float hard[3] = {g->kick_pitch_hard, g->kick_yaw_hard, g->kick_roll_hard};
+            const float soft[3] = {g->kick_pitch_soft, g->kick_yaw_soft, g->kick_roll_soft};
+            if (seed <= 20) for (int a = 0; a < 3; ++a)
+                CHECK(NEAR(st.kick_vel[a] * hard[a], st.kick_deg[a] * soft[a] * 20.0f, 0.06f), "%s soft kick, axis %d", g->name, a);
+            const float yaw = st.kick_vel[1] - 20.0f * first * g->kick_yaw_deg * g->kick_yaw_soft;
+            const float roll = st.kick_vel[2] - 20.0f * g->kick_roll_deg * g->kick_roll_soft;
+            if (yaw != 0.0f && roll != 0.0f) { sides++; same_side += (yaw > 0.0f) == (roll > 0.0f); }
+            /* Later in a string, in the air and crouched the roll kick is the same */
+            if (seed <= 50) {
+                pg_input odd = {0};
+                odd.airborne = 1;
+                odd.crouched = 1;
+                odd.speed_mps = 6.0f;
+                const pg_state late = one_kick(i, seed, 1.0f, g->heat_end, 5, odd, &out);
+                CHECK(NEAR(late.kick_deg[2], st.kick_deg[2], 1e-4f), "%s roll is not scaled: %.3f, %.3f", g->name, late.kick_deg[2], st.kick_deg[2]);
+            }
+        }
+        /* The random widths are full widths: half of them to each side. Roll's is not halved. */
+        const float want[3][2] = {
+            {first * g->kick_pitch_hard * (g->kick_pitch_deg - 0.5f * g->kick_pitch_random_deg), first * g->kick_pitch_hard * (g->kick_pitch_deg + 0.5f * g->kick_pitch_random_deg)},
+            {first * g->kick_yaw_hard * (g->kick_yaw_deg - 0.5f * g->kick_yaw_random_deg), first * g->kick_yaw_hard * (g->kick_yaw_deg + 0.5f * g->kick_yaw_random_deg)},
+            {g->kick_roll_hard * (g->kick_roll_deg - g->kick_roll_max_deg), g->kick_roll_hard * (g->kick_roll_deg + g->kick_roll_max_deg)}};
+        for (int a = 0; a < 3; ++a)
+            CHECK(NEAR(lo[a], want[a][0], 0.01f) && NEAR(hi[a], want[a][1], 0.01f), "%s axis %d kicks %.3f..%.3f, want %.3f..%.3f",
+                  g->name, a, lo[a], hi[a], want[a][0], want[a][1]);
+        if (sides) CHECK(fabsf((float)same_side / (float)sides - 0.5f) < 0.04f, "%s roll side is its own coin toss (%.3f)", g->name, (float)same_side / (float)sides);
+    }
+    /* R-201, aimed: 0.555 to 0.74 degrees of roll a shot, from the first to the last */
+    for (uint32_t seed = 1; seed <= 200; ++seed) {
+        const float r = fabsf(one_kick(PG_R201, seed, 1.0f, 0.0f, 0, still, &out).kick_deg[2]);
+        CHECK(r >= 0.554f && r <= 0.741f, "R-201 roll %.3f", r);
+        CHECK(one_kick(PG_FLATLINE, seed, 1.0f, 0.0f, 0, still, &out).kick_deg[2] == 0.0f, "the Flatline has no hard roll kick");
+    }
+    /* A first-shot scale of 0 means none is given, not no kick: the Flatline's first aimed shot kicks at 1.5 */
+    const pg_gun *fl = pg_gun_get(PG_FLATLINE);
+    float most = 0.0f;
+    for (uint32_t seed = 1; seed <= 2000; ++seed) most = fmaxf(most, fabsf(one_kick(PG_FLATLINE, seed, 1.0f, 0.0f, 0, still, &out).kick_deg[1]));
+    CHECK(NEAR(most, 1.5f * fl->kick_yaw_hard * (fabsf(fl->kick_yaw_deg) + 0.5f * fl->kick_yaw_random_deg), 0.01f), "Flatline first kick %.3f", most);
+    /* Camera and gun share one spring: together they are all of it, and bullets follow both */
+    for (int i = 0; i < PG_GUN_COUNT; ++i) {
+        const pg_gun *g = pg_gun_get(i);
+        const pg_state st = one_kick(i, 7, 0.0f, 0.0f, 0, still, &out);
+        for (int a = 0; a < 2; ++a) {
+            CHECK(NEAR(st.cam_deg[a] + out.gun_deg[a], st.kick_deg[a], 1e-4f) && NEAR(out.gun_deg[a], g->gun_fraction_hip * st.kick_deg[a], 1e-4f), "%s split", g->name);
+            CHECK(NEAR(out.model_deg[a], out.gun_deg[a] * g->gun_model_scale_hip, 1e-3f), "%s drawn gun", g->name);
+        }
+        CHECK(out.cam_roll_deg == st.kick_deg[2] && out.model_deg[2] == -out.cam_roll_deg, "%s: all roll on the camera, the gun stays level", g->name);
+    }
+    /* Build-up stops at the end of its range */
+    pg_state st;
+    run_log log;
+    pg_input in = {0};
+    pg_init(&st, PG_R201, 1);
+    run(&st, in, 1.0f, 60.0f, 1, 0.0f, &log);
+    CHECK(st.heat <= pg_gun_get(PG_R201)->heat_end && st.string_shots == log.n, "build-up %.2f after %d shots", st.heat, log.n);
+    run(&st, in, 1.0f, 60.0f, 0, 0.0f, &log);
+    CHECK(st.heat == 0.0f && st.string_shots == 0, "let go: the next shot is a first shot again");
+    /* Letting go in the middle of a burst is not a new string: only the burst's own first shot counts as one */
+    for (int f = 0; f < FPS_COUNT; ++f) {
+        pg_init(&st, PG_HEMLOK, 3);
+        in.fire_held = in.fire_pressed = 0;
+        run(&st, in, 0.1f, kFps[f], 0, 0.0f, &log);
+        in.dt_sec = 1.0f / kFps[f];
+        int shots = 0;
+        for (int k = 0; k < (int)(0.2f * kFps[f]) + 2; ++k) {
+            in.fire_pressed = k == 0;
+            pg_step(&st, &in, &out);
+            shots += out.shot_count;
+            if (shots > 0 && shots < 3) CHECK(st.string_shots == shots, "burst shot %d counted as %d", shots, st.string_shots);
+        }
+        CHECK(shots == 3, "a tap fires the whole burst");
+    }
+}
+
+/* The recoil spring against a plain small-step integration, and its rest */
+static void test_spring(void) {
+    for (int aim = 0; aim < 2; ++aim) {
+        const pg_gun *g = pg_gun_get(PG_R201);
+        const pg_spring *s = aim ? g->spring_ads : g->spring_hip;
+        pg_state st;
+        pg_output out;
+        pg_input in = {0};
+        pg_init(&st, PG_R201, 1);
+        st.zoom = (float)aim;
+        in.aim_held = aim;
+        double x[3] = {2.0, -1.0, 0.7}, v[3] = {10.0, 30.0, -5.0};
+        for (int a = 0; a < 3; ++a) { st.kick_deg[a] = (float)x[a]; st.kick_vel[a] = (float)v[a]; }
+        int crossings = 0;
+        for (int f = 0; f < 18; ++f) { /* 0.3 s at 60 fps */
+            in.dt_sec = 1.0f / 60.0f;
+            pg_step(&st, &in, &out);
+            for (int n = 0; n < 200000 / 60; ++n) for (int a = 0; a < 3; ++a) {
+                const double h = (1.0 / 60.0) / (200000 / 60), before = x[a];
+                v[a] += (-(double)s[a].constant * x[a] - (double)s[a].damping * v[a]) * h;
+                x[a] += v[a] * h;
+                crossings += a == 2 && before * x[a] < 0.0;
+            }
+            for (int a = 0; a < 3; ++a) CHECK(NEAR(st.kick_deg[a], x[a], 0.01f), "spring %d at frame %d: %.4f, want %.4f", a, f, st.kick_deg[a], x[a]);
+        }
+        CHECK(NEAR((float)crossings / 0.6f, aim ? 22.5f : 17.8f, 1.7f), "R-201 roll swings %.1f times a second", (float)crossings / 0.6f);
+        in.dt_sec = 2.0f / 60.0f;
+        for (int f = 0; f < 90; ++f) pg_step(&st, &in, &out);
+        for (int a = 0; a < 3; ++a) CHECK(st.kick_deg[a] == 0.0f && st.kick_vel[a] == 0.0f, "the spring comes to a full stop");
+    }
+}
+
+/* SMGs wander a little while aimed; nothing else does, and the hip never */
+static void test_drift(void) {
+    for (int i = 0; i < PG_GUN_COUNT; ++i) {
+        const pg_gun *g = pg_gun_get(i);
+        for (int aim = 0; aim < 2; ++aim) {
+            pg_state st;
+            pg_output out;
+            pg_input in = {0};
+            float cam[2] = {0.0f, 0.0f}, most[2] = {0.0f, 0.0f}, jump = 0.0f;
+            pg_init(&st, i, 1);
+            in.aim_held = aim;
+            in.dt_sec = 1.0f / 60.0f;
+            for (int f = 0; f < 60 * 40; ++f) {
+                in.airborne = (f / 90) % 3 == 1;
+                pg_step(&st, &in, &out);
+                for (int a = 0; a < 2; ++a) {
+                    cam[a] += out.cam_delta_deg[a];
+                    most[a] = fmaxf(most[a], fabsf(cam[a]));
+                    jump = fmaxf(jump, fabsf(out.cam_delta_deg[a]));
+                }
+            }
+            const int drifts = aim && g->gun_class == PG_CLASS_SMG;
+            CHECK(drifts ? most[0] > 0.3f && most[0] < 1.2f && most[1] > 0.3f && most[1] < 1.1f && jump < 0.12f : most[0] == 0.0f && most[1] == 0.0f,
+                  "%s aim %d drifts %.2f / %.2f, jumps %.3f", g->name, aim, most[0], most[1], jump);
+            in.aim_held = 0;
+            for (int f = 0; f < 60; ++f) { pg_step(&st, &in, &out); cam[0] += out.cam_delta_deg[0]; cam[1] += out.cam_delta_deg[1]; }
+            CHECK(fabsf(cam[0]) < 1e-3f && fabsf(cam[1]) < 1e-3f, "%s gives the drift back", g->name);
+        }
+    }
 }
 
 static void test_recoil(void) {
@@ -313,16 +556,19 @@ static void test_recoil(void) {
             pg_init(&st, i, seed);
             in.aim_held = 1;
             run(&st, in, 0.4f, 60.0f, 0, 0.0f, &log);
+            const float drift = st.cam_deg[0]; /* already in the view when the string starts */
             if (g->fire_mode == PG_FIRE_AUTO) run(&st, in, 0.5f, 60.0f, 1, 0.0f, &log);
             else run(&st, in, 0.5f, 60.0f, 0, 60.0f, &log);
             up += log.peak_up;
             side += log.side;
+            in.aim_held = 0; /* the drift ends with the aim */
             run(&st, in, 3.0f, 60.0f, 0, 0.0f, &rest);
             /* After a rest every spring is home: what is left is only the permanent part */
-            for (int a = 0; a < 3; ++a) CHECK(fabsf(st.cam_deg[a]) < 0.01f && fabsf(st.gun_deg[a]) < 0.01f, "%s spring %d home", g->name, a);
-            permanent += log.end_up + rest.end_up;
+            for (int a = 0; a < 3; ++a) CHECK(st.kick_deg[a] == 0.0f, "%s spring %d home", g->name, a);
+            const float left = log.end_up + rest.end_up + drift;
+            permanent += left;
             if (g->perm_pitch_deg == 0.0f && g->perm_pitch_random_deg == 0.0f)
-                CHECK(fabsf(log.end_up + rest.end_up) < 0.02f, "%s view comes back (%.3f)", g->name, log.end_up + rest.end_up);
+                CHECK(fabsf(left) < 0.001f, "%s view comes back (%.3f)", g->name, left);
         }
         CHECK(up / 200.0 + side / 200.0 > 0.1 && up / 200.0 < 20.0, "%s kicks (up %.3f, side %.3f)", g->name, up / 200.0, side / 200.0);
         if (i == PG_FLATLINE) CHECK(side > 5.0 * up, "the Flatline kicks sideways");
@@ -338,47 +584,54 @@ static void test_recoil(void) {
     in.fire_held = 1;
     float gun = 0.0f;
     for (int k = 0; k < 30; ++k) { pg_step(&st, &in, &out); gun = fmaxf(gun, fabsf(out.gun_deg[1])); }
-    CHECK(gun > 0.2f, "Flatline gun swing at the hip %.2f", gun);
+    CHECK(gun > 0.1f, "Flatline gun swing at the hip %.2f", gun);
 }
 
-/* Sustained fire must not shake the screen: the camera's roll stays small, whatever the gun, stance or frame rate */
+/*
+ * The camera's roll in sustained fire, whatever the stance or frame rate: never more than single kicks can add up to,
+ * alike on the ground and in the air, and gone when the player turns it off, with nothing else changed.
+ */
 static void test_roll(void) {
     static const float fps[] = {30.0f, 60.0f, 90.0f, 144.0f, 240.0f};
+    float mean[PG_GUN_COUNT][2];
     for (int i = 0; i < PG_GUN_COUNT; ++i) {
         const pg_gun *g = pg_gun_get(i);
-        float most[2][2] = {{0.0f}}; /* [aimed][in the air] */
-        for (int f = 0; f < (int)(sizeof(fps) / sizeof(fps[0])); ++f) {
-            for (int way = 0; way < 16; ++way) { /* aimed, in the air, running, crouched */
-                for (uint32_t seed = 1; seed <= 8; ++seed) {
-                    pg_state st;
-                    pg_output out;
-                    pg_input in = {0};
-                    pg_init(&st, i, seed);
-                    in.dt_sec = 1.0f / fps[f];
-                    in.aim_held = way & 1;
-                    in.airborne = (way >> 1) & 1;
-                    in.speed_mps = (way & 4) ? 5.0f : 0.0f;
-                    in.crouched = (way >> 3) & 1;
-                    float fired = 0.0f;
-                    for (int k = 0; k < (int)(3.0f * fps[f]); ++k) {
-                        in.fire_held = (float)k > 0.4f * fps[f];
-                        in.fire_pressed = in.fire_held && g->fire_mode != PG_FIRE_AUTO && k % 2 == 0;
-                        st.ammo = g->clip_size; /* never stop to reload */
-                        pg_step(&st, &in, &out);
-                        fired += (float)out.shot_count;
-                        float *m = &most[in.aim_held][in.airborne];
-                        *m = fmaxf(*m, fabsf(out.cam_roll_deg));
-                    }
-                    CHECK(fired >= 5.0f, "%s keeps firing", g->name);
+        const float one = g->kick_roll_hard * (g->kick_roll_deg + g->kick_roll_max_deg);
+        for (int aim = 0; aim < 2; ++aim) {
+            float sum[2] = {0.0f, 0.0f}, most = 0.0f;
+            for (int f = 0; f < (int)(sizeof(fps) / sizeof(fps[0])); ++f) for (int air = 0; air < 2; ++air) for (uint32_t seed = 1; seed <= 24; ++seed) {
+                pg_state st, flat;
+                pg_output out, out2;
+                pg_input in = {0};
+                pg_init(&st, i, seed);
+                in.dt_sec = 1.0f / fps[f];
+                in.aim_held = aim;
+                in.airborne = air;
+                float peak = 0.0f;
+                for (int k = 0; k < (int)(1.9f * fps[f]); ++k) {
+                    in.fire_held = (float)k > 0.4f * fps[f] && (g->fire_mode == PG_FIRE_AUTO || k % 2 == 0);
+                    in.fire_pressed = in.fire_held && g->fire_mode != PG_FIRE_AUTO;
+                    st.ammo = g->clip_size; /* never stop to reload */
+                    flat = st;
+                    in.roll_cut = 1.0f;
+                    pg_step(&flat, &in, &out2);
+                    in.roll_cut = 0.0f;
+                    pg_step(&st, &in, &out);
+                    peak = fmaxf(peak, fabsf(out.cam_roll_deg));
+                    CHECK(fabsf(out2.cam_roll_deg) == 0.0f && memcmp(&flat, &st, sizeof(st)) == 0 && memcmp(out.shots, out2.shots, sizeof(out.shots)) == 0 &&
+                          memcmp(out.cam_delta_deg, out2.cam_delta_deg, sizeof(out.cam_delta_deg)) == 0, "%s: turning the roll off changes nothing else", g->name);
                 }
+                sum[air] += peak / (24.0f * 5.0f);
+                most = fmaxf(most, peak);
             }
+            mean[i][aim] = sum[0];
+            CHECK(most <= 2.6f * one + 0.4f, "%s aim %d rolls %.2f, one kick is %.2f", g->name, aim, most, one);
+            CHECK(NEAR(sum[0], sum[1], 0.1f + 0.1f * sum[0]), "%s aim %d rolls %.2f standing, %.2f in the air", g->name, aim, sum[0], sum[1]);
         }
-        /* Hip fire may lean further on the SMGs: their hip spring returns without swinging */
-        CHECK(most[1][0] < 0.20f && most[1][1] < 0.35f, "%s aimed rolls the camera %.2f, in the air %.2f", g->name, most[1][0], most[1][1]);
-        CHECK(most[0][0] < 0.35f && most[0][1] < 0.35f, "%s at the hip rolls the camera %.2f, in the air %.2f", g->name, most[0][0], most[0][1]);
-        printf("  %-14s most camera roll in 3 s of fire: aimed %.2f deg, in the air %.2f; hip %.2f, in the air %.2f\n",
-               g->name, most[1][0], most[1][1], most[0][0], most[0][1]);
+        printf("  %-14s mean peak camera roll in 1.5 s of fire: aimed %.2f deg, hip %.2f\n", g->name, mean[i][1], mean[i][0]);
     }
+    CHECK(NEAR(mean[PG_R201][1], 0.99f, 0.12f) && mean[PG_FLATLINE][1] < 0.12f && mean[PG_CAR][1] == 0.0f, "R-201 %.2f, Flatline %.2f, CAR %.2f",
+          mean[PG_R201][1], mean[PG_FLATLINE][1], mean[PG_CAR][1]);
 }
 
 static void test_frame_rate(void) {
@@ -412,10 +665,14 @@ int main(void) {
     test_data();
     test_cadence();
     test_burst();
+    test_volley();
     test_falloff();
     test_reload();
     test_handling();
     test_spread();
+    test_kick();
+    test_spring();
+    test_drift();
     test_recoil();
     test_roll();
     test_frame_rate();

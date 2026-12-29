@@ -31,7 +31,8 @@ typedef enum qm_preset_id {
     QM_PRESET_CUSTOM       = 5,
     QM_PRESET_TITANFALL2   = 6, /* after CUSTOM so saved preset numbers keep their meaning */
     QM_PRESET_APEX_CLASSIC = 7, /* our first Apex port: estimated values, not an older Apex */
-    QM_PRESET_COUNT        = 8
+    QM_PRESET_TITANFALL2_CLASSIC = 8, /* our first Titanfall 2 port, kept to compare; not an older game version */
+    QM_PRESET_COUNT        = 9
 } qm_preset_id_t;
 
 typedef enum qm_move_mode {
@@ -166,8 +167,8 @@ typedef struct qm_params {
 
     /* ---- Apex Legends game data. Every field below is inert at 0. ---- */
 
-    /* Ground movement without friction (on when ground_decel > 0): speed along the input builds up in
-     * three steps, everything else brakes at ground_decel. Uses ground_accel_abs for the middle step. */
+    /* Ground movement without friction (on when ground_decel > 0): only speed the input does not ask for brakes,
+     * and the total speed picks one of three acceleration rates. Uses ground_accel_abs for the middle one. */
     float ground_decel;            /* m/s^2 */
     float ground_low_accel;        /* m/s^2 below ground_low_speed */
     float ground_low_speed;        /* m/s */
@@ -181,6 +182,41 @@ typedef struct qm_params {
     float land_jump_full_sec;      /* Full height again */
     float hop_speed_loss;          /* Speed lost by jumping soon after landing, never below sprint speed */
     float hop_loss_sec;            /* ...within this long of landing */
+
+    /* ---- Game formulas read from Titanfall 2. Every field below is inert at 0. ---- */
+
+    int   wall_run_game_rules;     /* 1 = the view steers the run in the wall plane (needs cam_pitch_rad), contact
+                                    * attaches, every way of letting go shoves off, reuse is measured from the start */
+    float wall_run_max_lean;       /* Largest normal.z of a wall that leans away (0 = same limit as leaning in) */
+    int   wall_run_free_look;      /* Host option: a held key keeps its direction while the view turns away */
+    float ground_free_decel;       /* Replaces friction: brakes only the speed the input does not ask for (m/s^2) */
+    int   slide_game_rules;        /* 1 = slides start on the crouch press or a landing, forward input does not push,
+                                    * slope pull uses the real incline and has no ceiling when slide_max_speed is 0 */
+    int   coyote_keep_fall;        /* 1 = a late jump is added to the falling speed */
+    int   tap_strafe_after_accel;  /* 1 = lurch comes after air acceleration */
+    int   gravity_half_steps;      /* 1 = half of gravity before the move, half after: height does not depend on dt */
+    float jump_wall_push;          /* Jumping while pushing into a touched wall adds this away from it, or towards it if negative (m/s) */
+    float land_hop_sec;            /* A ground jump this soon after landing is a hop: */
+    float land_hop_height_frac;    /* ...this part of the jump height */
+    float land_hop_speed_loss;     /* ...and this much speed lost (m/s) */
+    float land_hop_speed_floor;    /* ...but never below this speed */
+
+    /* ---- Game formulas read from Apex Legends. Every field below is inert at 0. ---- */
+
+    float ground_crouch_decel;     /* Replaces ground_decel while crouched (m/s^2) */
+    float sprint_min_forward;      /* Sprinting needs this share of the input to point forward */
+    int   air_speed_limit;         /* 1 = air acceleration turns but never raises the total speed above air_wish_cap */
+    float slide_refund_duck_sec;   /* >0: slide jumps follow Apex. Only a slide that began with the boost ready gives a long jump,
+                                    * the boost goes back only this soon after crouching, and the raise to
+                                    * slide_jump_min_speed looks at the speed from before that */
+    float slide_step_loss;         /* Speed lost per metre of height when a slide goes up a step (1/s) */
+    float land_slow_min_drop;      /* Landing from higher than this slows the player (m of free fall) */
+    float land_slow_max_drop;      /* ...and from here on stops them */
+    float land_slow_sec;           /* Time until full speed is back */
+    float land_slow_no_sprint;     /* No sprint while the speed share is below this */
+    float wall_bounce_facing_loss; /* >0: wall bounces follow Apex, a jump out of a climb: looking at the wall within
+                                    * wall_bounce_probe_dist, pushed off less (by up to this share) when looking and pushing in */
+    float wall_bounce_max_rise;    /* ...and not while rising faster than this, unless wall_climbing is set (m/s) */
 } qm_params_t;
 
 typedef struct qm_wall_probe_result {
@@ -215,6 +251,7 @@ typedef struct qm_input {
     void*              wall_probe_ctx;
     int move_press; /* 0 infer axis edges, +1 fresh combined wish, -1 suppress inference */
     int sprint_held; /* Only used when params.sprint_speed > 0 */
+    float cam_pitch_rad;      /* 0 = level, positive looks up; only used when params.wall_run_game_rules is set */
     int   leave_wall;         /* 1 = something else (a grapple) pulls the player off: ends a wall run, blocks a new one */
 } qm_input_t;
 
@@ -289,6 +326,26 @@ typedef struct qm_state {
     int   has_landed;
     int   left_by_jump;       /* Last take-off was a jump */
     float fall_speed;         /* Downward speed on the last airborne tick */
+
+    /* Titanfall 2 game rules */
+    float wall_start_z;       /* Feet height where the current run started */
+    float wall_nz;            /* Vertical part of the wall normal; wall_normal is its flat direction */
+    float last_vel[2];        /* Velocity given to the host last step, to notice a wall it stopped the player at */
+    float gravity_owed;       /* Second half of last tick's gravity */
+    int   slide_carried;      /* A slide ran off an edge and goes on at the next ground contact */
+
+    /* wall_run_free_look: the camera yaw each held key (forward, side) still refers to */
+    int   look_active;
+    int   look_held[2];
+    float look_yaw[2];
+    float move_yaw;           /* Yaw the movement used this step: the camera's, or the one a held key refers to */
+
+    /* Apex Legends game rules */
+    int   wall_climbing;      /* Set by the host for the step in which a jump leaves its wall climb; cleared by the step */
+    int   slide_long_jump;    /* This slide began with the boost ready */
+    float land_slow;          /* Share of speed taken by the last hard landing, fading over land_slow_sec */
+    float slide_last_z;       /* Feet height on the last sliding tick, to notice steps */
+    int   slide_last_flat;    /* ...and that tick was on level ground */
 } qm_state_t;
 
 /* Preset metadata & helpers */
@@ -302,6 +359,12 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* out_params);
 
 /* Initialize or reset persistent movement state cleanly for given parameters */
 void qm_state_init(qm_state_t* state, const qm_params_t* params);
+
+/*
+ * Start a slide in the air, boost included. Apex allows it for a crouch press exactly one tick after jumping out of
+ * the end of a mantle (a superglide); the host decides when. Returns 0 when the player is too slow for a slide.
+ */
+int qm_start_air_slide(const qm_params_t* params, qm_state_t* state);
 
 /* Compute horizontal speed hypot(vel[0], vel[1]) */
 float qm_horiz_speed(const float vel[3]);

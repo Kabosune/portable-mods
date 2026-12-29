@@ -12,7 +12,8 @@ A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`q
    - `mods/free-aim/core/free_aim.c`
    - `mods/touch-controls/core/touch_controls.c`
    - `mods/zoom-sens/core/zoom_sens.h` (header-only pure C11)
-   - `mods/pilot-guns/core/pilot_guns.c`, `pilot_guns_data.c`
+   - `mods/pilot-guns/core/pilot_guns.c`, `pilot_guns_data.c`, `smart_lock.c`
+   - `mods/aim-assist/core/aim_assist.c` (after the stick curve and zoom scale, before free-aim; its own turn goes straight to the camera)
    - `mods/aim-analytics/core/aim_analytics.c`
    - `mods/pogo-action/core/pogo_action.c`
    - `mods/wall-ride/core/wall_ride.c`
@@ -49,7 +50,7 @@ sandbox/
 │   ├── main.cpp                  # App entry, CLI flags (--smoke-frames, --screenshot, --adv-*, --duel-*), ImGui gamepad nav sync
 │   ├── math_types.h              # Vec2/Vec3/Mat4/Quat helpers + Z-up camera basis + boundary transforms
 │   ├── control_helpers.h         # WeaponFireController, MenuInputRouter, ControllerUiFocusRouter, AimStats, InputEdgeLatch, FPV RC mapper
-│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun) + the 11 guns of mods/pilot-guns, HostAds, focal-length zoom sens
+│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun) + the 12 guns of mods/pilot-guns, HostAds, focal-length zoom sens
 │   ├── weapon_audio.h / .cpp     # Pure C++20 48kHz stereo procedural gunshot, shotgun blast+rack, hit/headshot confirm & player-damaged synth
 │   ├── movement_audio.h / .cpp   # Synthesized movement sounds (jump, wall run, slide, landing, grapple, pogo...) & the rules that trigger them
 │   ├── sandbox_settings.h / .cpp # Plain-text INI serializer/deserializer for local sandbox_settings.ini
@@ -93,7 +94,8 @@ sandbox/
        ├──► ../mods/free-aim/core/free_aim.c              (C11, direct)
        ├──► ../mods/touch-controls/core/touch_controls.c  (C11, direct)
        ├──► ../mods/zoom-sens/core/zoom_sens.h            (C11 header-only)
-       ├──► ../mods/pilot-guns/core/pilot_guns*.c         (C11, direct)
+       ├──► ../mods/pilot-guns/core/pilot_guns*.c, smart_lock.c (C11, direct)
+       ├──► ../mods/aim-assist/core/aim_assist.c          (C11, direct)
        ├──► ../mods/aim-analytics/core/aim_analytics.c    (C11, direct)
        ├──► ../mods/pogo-action/core/pogo_action.c        (C11, direct)
        ├──► ../mods/wall-ride/core/wall_ride.c            (C11, direct)
@@ -266,7 +268,8 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
   - Top-left compact **Mode & Control Hint Bar** (`FPS` / `FPV`, active presets, fire mode/RPM, controller bypass badge) and top-right **Aiming Range Stats** badge (shots, hits, accuracy %, current/best hit streak).
 - **Tuning Panel (collapsible tabbed ImGui window when unlocked):**
   - **`Sandbox`:** Dedicated Sandbox Options tab grouping **Weapon** (Full-Auto/Semi-Auto, Fire Rate RPM, Gun Audio Volume/Mute, Hit-Confirm Sound), **Reticle Settings** (high-contrast neon-green outlined default, Crosshair+Dot/Crosshair/Dot/Circle+Dot styles, arm/gap/thickness/dot/outline/color/opacity + quick presets & split light/dark preview), **Display** (Fullscreen, World/Viewmodel FOV, Mouse Sens, HUD/ADS toggles), **Controls** (Controller Bypasses Menu default ON, gamepad/sensor status, `Start` toggle hint), and **Gym & Reset** (Quick Teleports, Reset Player/Drone, Aiming Stats + Reset, and Save/Load/Reset `sandbox_settings.ini`).
-  - **`Quake Move`:** All 7 presets (Titanfall 2 is the default, `kSandboxDefaultQmPreset`), tick-rate selector (`60/120/240 Hz`), `speed_scale`, and live sliders for core ground/air, slide, tap-strafe, dash, and wall-bounce parameters.
+  - **`Titanfall 2`** (`titanfall_ui.h/.cpp`): built from the lists in `tuning.h` (guns, Smart Pistol, aim assist, movement, grapple, mantle), so a new entry in a module's list shows up, saves and resets by itself.
+  - **`Quake Move`:** All 7 presets (Titanfall 2 is the default, `kSandboxDefaultQmPreset`), tick-rate selector (`60/120/240 Hz`), `speed_scale`, and, for every preset but Titanfall 2, its numbers in groups from the same lists, saved per preset.
   - **`Weighty Aim`:** Curve selector (`Classic`, `Linear`, `Balanced`, `Steady`, `Glide Precise` / `Glide` / `Glide Balanced` / `Glide Responsive`, `Custom 1`..`3`), sandbox right-stick deadzone defaults (`0.03` inner / `0.98` outer saturation) plus an Anti-Deadzone slider (default `0`), interactive **live Bezier response curve plot** (`wa_build_curve_graph()`, including the anti-deadzone step) with a plain slope readout ("Gentle start (0.40x) -> quick edge (1.83x)") and dead-start / steep-edge warnings side-by-side with a **live 2D circular stick & deadzone visualizer** (unit circle, `0.98` outer ring, `0.03` inner deadzone, raw stick & post-`weighty-aim` output vectors), deadzone/sensitivity/turn-boost sliders, Force Original Aim toggle, full gyro settings (mode, natural-unit sensitivity + Vertical % (default 75%), acceleration preset, auto-calibrate, pause-on-stick, Local/Player/World space, gyro button mode + binding, Invert X/Y, Calibrate Now, first-play calibration prompt, and a collapsed Advanced section for smoothing/tightening/raw accel/Player relax/source-axis inverts), a **Flick Stick** section below the gyro settings (on/off with live Idle/Flicking/Turning state; Flick Threshold, Flick Time, Turn Smoothing, Flick Snap and Reset Flick Tuning appear only while it is ticked). The gyro section's main area is Gyro Mode, Sensitivity, Vertical %, Acceleration preset, Gyro Space (description as a `(?)` tooltip; a one-line no-accelerometer note only for World/Player), Gyro Button Mode (+ binding unless Always On), Invert X/Y and Calibrate Now, plus a one-line status only when no gyro is found or while calibrating. The collapsed **Advanced** node holds Auto-Calibrate, Pause While Using Look Stick, smoothing/tightening, raw acceleration, Player relax, source-axis inverts, a collapsed **Diagnostics** node (status, live gyro/accel/sensor readout) and Reset Gyro Tuning at the bottom. The `Sandbox` tab shows the same gyro section.
   - **`Free-Aim`:** Preset picker (`Classic`..`Custom 3`), Force Original Aim toggle, zone/share/lead/catch-up/spring/sway/ADS/edge-auto-turn sliders, reticle profile controls, debug ellipse toggle, scripted look pattern toggle, and CSV telemetry logger (`fa_format_telemetry_csv_header/row`) with file export.
   - **`FPV Drone`:** FPS/FPV mode toggle, prominent **Reset Drone Position (`R`)**, quick **Launch Pads** (FPV Yard, Hub Plaza, Movement Wing, Aiming Range, plus "Set Drone Spawn Here"), camera view (`FPV`/`Chase`/`LOS`), Arm/Disarm switch, camera tilt / rate adjustment, motor/beep volume & mute, OSD toggle, `libfpv` F8 overlay trigger, and live telemetry (RPM, battery voltage, altitude, speed km/h, armed/arming flags).
