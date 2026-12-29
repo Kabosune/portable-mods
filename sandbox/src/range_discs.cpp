@@ -260,10 +260,10 @@ void DiscThrower::step(float dt) {
     }
 }
 
-DiscHit DiscThrower::raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const {
+DiscHit DiscThrower::raycast(Vec3 origin, Vec3 dir_unit, float max_dist, float grow) const {
     DiscHit best{};
     float best_t = max_dist;
-    const float r = clamped_radius();
+    const float r = clamped_radius() + grow;
     for (int i = 0; i < static_cast<int>(discs_.size()); ++i) {
         const Vec3 oc = discs_[static_cast<size_t>(i)].pos - origin;
         const float tc = dot(oc, dir_unit);

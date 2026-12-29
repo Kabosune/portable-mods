@@ -18,6 +18,7 @@ struct PilotGunRig {
     bool      sprint_asked   = false; // the player would be sprinting if the gun allowed it
     bool      reload_asked   = false; // latched by the reload key until the next gun step
     bool      prev_pad_reload = false;
+    bool      panel_open      = false; // at the last gun step
 
     PilotGunRig() {
         for (int i = 0; i < PG_GUN_COUNT; ++i) pg_init(&st[i], i, 0xC0FFEEu + static_cast<uint32_t>(i));

@@ -271,9 +271,11 @@ float pg_headshot_range_m(const pg_gun *g);
 /* The bolts of one shot of a gun with bolt_speed_u > 0. Returns how many; 0 for an instant gun. */
 int pg_shot_bolts(const pg_gun *g, const pg_shot *shot, pg_bolt out[PG_MAX_BOLTS]);
 
-/* Guns with cone_scale > 0: every target in sight inside the cone takes one hit. Its half angle, and the damage of the hit.
+/* Guns with cone_scale > 0: every target in sight inside the cone takes one hit. Its half angle, how far it
+ * reaches (the graze does not count for that), and the damage of the hit.
  * squarely = the body is well inside the cone, not just touched by its edge. */
 float pg_cone_half_deg(const pg_gun *g, float spread_deg);
+float pg_cone_range_m(const pg_gun *g);
 float pg_cone_damage(const pg_gun *g, float distance_m, int squarely, int headshot);
 
 /* Optical magnification at full aim: tan(base / 2) / tan(zoom / 2). */

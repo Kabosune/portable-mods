@@ -185,6 +185,20 @@ static void test_cone_blast(void) {
     for (int i = 0; i < 7; ++i) CHECK(NEAR(pg_cone_damage(g, table[i][0] * in, 1, 0), table[i][1], 0.01f), "%.0f units: %.2f", table[i][0], pg_cone_damage(g, table[i][0] * in, 1, 0));
     CHECK(NEAR(pg_cone_damage(g, 100.0f * in, 0, 0), 86.0f, 0.01f), "grazed counts as 130 units further: %.2f", pg_cone_damage(g, 100.0f * in, 0, 0));
     CHECK(NEAR(pg_cone_damage(g, 200.0f * in, 1, 1), 125.0f, 0.01f), "head %.2f", pg_cone_damage(g, 200.0f * in, 1, 1));
+    CHECK(NEAR(pg_cone_range_m(g), 750.0f * in, 1e-3f), "reach %.2f m", pg_cone_range_m(g));
+    /* The blast itself goes straight ahead */
+    EACH_FPS(f) {
+        sim s;
+        start(&s, PG_EVA8, kFps[f]);
+        pg_input p = {.fire_held = 1, .fire_pressed = 1, .recoil_off = 1, .dt_sec = 1.0f / kFps[f]};
+        int shots = 0;
+        for (int i = 0; i < (int)(2.0f * kFps[f]); ++i, p.fire_pressed = 0) {
+            pg_step(&s.st, &p, &s.out);
+            for (int k = 0; k < s.out.shot_count; ++k, ++shots)
+                CHECK(NEAR(s.out.shots[k].offset_deg[0], 0.0f, 1e-4f) && NEAR(s.out.shots[k].offset_deg[1], 0.0f, 1e-4f), "blast off by %.3f %.3f", s.out.shots[k].offset_deg[0], s.out.shots[k].offset_deg[1]);
+        }
+        CHECK(shots >= 5, "%d blasts", shots);
+    }
     /* The cone is the same in every stance */
     EACH_FPS(f) for (int k = 0; k < 6; ++k) {
         sim s;

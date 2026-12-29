@@ -257,7 +257,7 @@ Vec3 StrafeDummy::zone_aim_point(DummyZone z) const {
     return c;
 }
 
-DummyHit StrafeDummy::raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const {
+DummyHit StrafeDummy::raycast(Vec3 origin, Vec3 dir_unit, float max_dist, float grow) const {
     DummyHit best{};
     if (!active()) return best;
     float best_t = max_dist;
@@ -265,6 +265,7 @@ DummyHit StrafeDummy::raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const 
     for (int i = 0; i < n; ++i) {
         Vec3 c{}, h{};
         part_world_box(i, c, h);
+        h = h + Vec3{grow, grow, grow};
         float t = 0.0f;
         if (ray_yaw_box_intersect(origin, dir_unit, best_t, c, h, yaw_, t)) {
             best_t = t;
@@ -424,12 +425,12 @@ void DummySquad::step(float dt, Vec3 viewer) {
     for (auto& d : dummies) d.step(dt, viewer);
 }
 
-DummyHit DummySquad::raycast(Vec3 origin, Vec3 dir_unit, float max_dist, int* out_index) const {
+DummyHit DummySquad::raycast(Vec3 origin, Vec3 dir_unit, float max_dist, int* out_index, float grow) const {
     DummyHit best{};
     float best_d = max_dist;
     int best_i = -1;
     for (int i = 0; i < static_cast<int>(dummies.size()); ++i) {
-        const DummyHit h = dummies[static_cast<size_t>(i)].raycast(origin, dir_unit, best_d);
+        const DummyHit h = dummies[static_cast<size_t>(i)].raycast(origin, dir_unit, best_d, grow);
         if (h.hit) {
             best = h;
             best_d = h.distance;

@@ -150,6 +150,48 @@ static MeshData build_pilot_gun_mesh(int gun_class) {
         m.add_box({0.0f,  0.006f, -0.49f}, {0.012f, 0.012f, 0.045f}, dark);
         m.add_box({0.0f, -0.098f, -0.32f}, {0.015f, 0.064f, 0.022f}, dark);
         m.add_box({0.0f, -0.080f, -0.16f}, {0.017f, 0.046f, 0.024f}, dark);
+    } else if (gun_class == 3) { // machine gun: heavy body, box of rounds, legs folded under the barrel
+        front = -0.66f;
+        m.add_box({0.0f, -0.010f, -0.27f}, {0.034f, 0.044f, 0.180f}, body);
+        m.add_box({0.0f,  0.002f, -0.53f}, {0.026f, 0.026f, 0.085f}, dark);
+        m.add_box({0.0f,  0.002f, -0.69f}, {0.013f, 0.013f, 0.080f}, body);
+        m.add_box({0.0f, -0.108f, -0.31f}, {0.040f, 0.056f, 0.058f}, dark);
+        m.add_box({-0.012f, -0.032f, -0.58f}, {0.004f, 0.006f, 0.090f}, body);
+        m.add_box({ 0.012f, -0.032f, -0.58f}, {0.004f, 0.006f, 0.090f}, body);
+        m.add_box({0.0f, -0.092f, -0.13f}, {0.018f, 0.044f, 0.025f}, dark);
+        m.add_box({0.0f, -0.030f, -0.02f}, {0.026f, 0.040f, 0.070f}, dark);
+    } else if (gun_class == 4) { // shotgun: wide barrel over a tube
+        front = -0.60f;
+        m.add_box({0.0f, -0.004f, -0.25f}, {0.028f, 0.036f, 0.150f}, body);
+        m.add_box({0.0f,  0.014f, -0.51f}, {0.018f, 0.018f, 0.125f}, dark);
+        m.add_box({0.0f, -0.024f, -0.48f}, {0.014f, 0.014f, 0.085f}, body);
+        m.add_box({0.0f, -0.026f, -0.43f}, {0.024f, 0.021f, 0.050f}, dark);
+        m.add_box({0.0f, -0.086f, -0.14f}, {0.018f, 0.046f, 0.025f}, dark);
+        m.add_box({0.0f, -0.034f, -0.03f}, {0.022f, 0.036f, 0.065f}, dark);
+    } else if (gun_class == 5) { // sniper: long barrel and a scope on its rings; the sights are the scope
+        m.add_box({0.0f, -0.020f, -0.24f}, {0.028f, 0.034f, 0.150f}, body);
+        m.add_box({0.0f, -0.026f, -0.44f}, {0.030f, 0.026f, 0.110f}, dark);
+        m.add_box({0.0f,  0.002f, -0.68f}, {0.011f, 0.011f, 0.150f}, body);
+        m.add_box({0.0f,  0.002f, -0.83f}, {0.019f, 0.016f, 0.024f}, dark);
+        m.add_box({0.0f, -0.096f, -0.27f}, {0.016f, 0.044f, 0.030f}, dark);
+        m.add_box({0.0f, -0.078f, -0.11f}, {0.018f, 0.044f, 0.026f}, dark);
+        m.add_box({0.0f, -0.036f, -0.01f}, {0.024f, 0.040f, 0.075f}, dark);
+        m.add_box({0.0f,  0.028f, -0.20f}, {0.009f, 0.014f, 0.009f}, dark);
+        m.add_box({0.0f,  0.028f, -0.34f}, {0.009f, 0.014f, 0.009f}, dark);
+        m.add_box({0.0f,  0.049f, -0.27f}, {0.016f, 0.016f, 0.150f}, body);
+        m.add_box({0.0f,  0.049f, -0.43f}, {0.023f, 0.023f, 0.030f}, dark);
+        m.add_box({0.0f,  0.049f, -0.11f}, {0.020f, 0.020f, 0.020f}, dark);
+        m.add_box({0.0f,  0.049f, -0.464f}, {0.018f, 0.018f, 0.003f}, glow);
+        return m;
+    } else if (gun_class == 6) { // Charge Rifle: open rails around a glowing core
+        front = -0.62f;
+        m.add_box({0.0f, -0.010f, -0.24f}, {0.030f, 0.040f, 0.150f}, body);
+        m.add_box({-0.022f, 0.004f, -0.56f}, {0.006f, 0.024f, 0.175f}, dark);
+        m.add_box({ 0.022f, 0.004f, -0.56f}, {0.006f, 0.024f, 0.175f}, dark);
+        m.add_box({0.0f,  0.004f, -0.54f}, {0.008f, 0.008f, 0.160f}, glow);
+        m.add_box({0.0f, -0.026f, -0.70f}, {0.026f, 0.006f, 0.022f}, body);
+        m.add_box({0.0f, -0.088f, -0.14f}, {0.018f, 0.046f, 0.025f}, dark);
+        m.add_box({0.0f, -0.034f, -0.02f}, {0.024f, 0.038f, 0.065f}, dark);
     } else {                     // rifle: long handguard, stock
         front = -0.62f;
         m.add_box({0.0f, -0.006f, -0.26f}, {0.027f, 0.038f, 0.170f}, body);
@@ -392,7 +434,7 @@ bool Renderer::init(const MeshData& gym_mesh) {
 
     weapon_mesh_.upload(build_weapon_viewmodel_mesh());
     battle_rifle_mesh_.upload(build_battle_rifle_viewmodel_mesh());
-    for (int i = 0; i < 3; ++i) pilot_gun_mesh_[i].upload(build_pilot_gun_mesh(i));
+    for (int i = 0; i < 7; ++i) pilot_gun_mesh_[i].upload(build_pilot_gun_mesh(i));
     sniper_mesh_.upload(build_sniper_viewmodel_mesh());
     sniper_bolt_mesh_.upload(build_sniper_bolt_mesh());
     clay_disc_mesh_.upload(build_clay_disc_mesh());
@@ -686,7 +728,8 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     // Hip resting position in camera space (+X right, +Y up, -Z forward); ADS centers barrel
     const Vec3 hip_base{kViewmodelHipBase[0], kViewmodelHipBase[1], kViewmodelHipBase[2]};
     // Working the bolt (sniper) or racking the pump (shotgun): brings/cants the weapon subtly while cycling
-    const float bolt_work  = (vm.weapon == 2) ? std::clamp(std::max(vm.bolt_lift, vm.bolt_travel), 0.0f, 1.0f) : 0.0f;
+    const bool  turn_bolt  = vm.weapon == 2 || vm.turn_bolt;
+    const float bolt_work  = turn_bolt ? std::clamp(std::max(vm.bolt_lift, vm.bolt_travel), 0.0f, 1.0f) : 0.0f;
     const float bolt_bring = bolt_work * (1.0f - 0.7f * std::clamp(vm.ads_amount, 0.0f, 1.0f));
     const float pump_work  = (vm.weapon == 3) ? std::clamp(vm.bolt_travel, 0.0f, 1.0f) * (1.0f - 0.65f * std::clamp(vm.ads_amount, 0.0f, 1.0f)) : 0.0f;
     const Vec3 pos = {
@@ -716,10 +759,17 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     else if (vm.weapon >= 4) {
         static const Vec3 kTints[] = {{0.55f, 0.62f, 0.72f}, {0.80f, 0.62f, 0.40f}, {0.42f, 0.46f, 0.52f}, {0.40f, 0.72f, 0.86f},
                                       {0.60f, 0.60f, 0.66f}, {0.46f, 0.50f, 0.44f}, {0.90f, 0.84f, 0.72f},
-                                      {0.52f, 0.58f, 0.48f}, {0.78f, 0.46f, 0.32f}, {0.70f, 0.68f, 0.48f}, {0.44f, 0.54f, 0.68f}};
-        const Vec3 c = kTints[std::clamp(vm.tint, 0, static_cast<int>(std::size(kTints)) - 1)];
+                                      {0.52f, 0.58f, 0.48f}, {0.78f, 0.46f, 0.32f}, {0.70f, 0.68f, 0.48f}, {0.44f, 0.54f, 0.68f},
+                                      {0.44f, 0.54f, 0.68f}, // the Smart Pistol
+                                      {0.62f, 0.64f, 0.58f}, {0.50f, 0.56f, 0.42f}, {0.48f, 0.50f, 0.58f}, {0.86f, 0.70f, 0.40f},
+                                      {0.66f, 0.72f, 0.80f}, {0.74f, 0.44f, 0.34f}, {0.84f, 0.76f, 0.52f}, {0.56f, 0.52f, 0.44f},
+                                      {0.62f, 0.50f, 0.42f}, {0.50f, 0.44f, 0.40f}, {0.46f, 0.66f, 0.74f}, {0.72f, 0.40f, 0.42f}};
+        const float k = std::clamp(vm.glow, 0.0f, 1.0f);
+        const Vec3 c = kTints[std::clamp(vm.tint, 0, static_cast<int>(std::size(kTints)) - 1)] * (1.0f - k) + Vec3{1.35f, 0.55f, 0.22f} * k;
+        glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.55f * k);
         glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), c.x, c.y, c.z);
-        pilot_gun_mesh_[std::min(vm.weapon - 4, 2)].draw();
+        pilot_gun_mesh_[std::min(vm.weapon - 4, 6)].draw();
+        glUniform1f(glGetUniformLocation(scene_prog_, "u_emissive"), 0.0f);
         glUniform3f(glGetUniformLocation(scene_prog_, "u_tint"), 1.0f, 1.0f, 1.0f);
     }
     else                     weapon_mesh_.draw();
@@ -738,7 +788,7 @@ void Renderer::render_viewmodel(const ViewmodelRenderParams& vm, int vp_w, int v
     }
 
     // Animated sniper bolt: handle rotates up about the bolt axis, then the bolt slides back / forward
-    if (vm.weapon == 2) {
+    if (turn_bolt) {
         const float lift = std::clamp(vm.bolt_lift, 0.0f, 1.0f);
         const float travel = std::clamp(vm.bolt_travel, 0.0f, 1.0f);
         const Vec3 axis_root{0.0f, 0.010f, -0.135f}; // bolt top peeks above the receiver

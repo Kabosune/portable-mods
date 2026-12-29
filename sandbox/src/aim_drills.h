@@ -121,8 +121,11 @@ public:
     // records per-pellet hits, and returns the number of pellets that hit.
     int on_shot_pellets(Vec3 eye, const std::vector<Vec3>& dirs, const std::vector<float>& world_max_dists,
                         std::vector<float>* out_hit_dists = nullptr, std::vector<int>* out_hit_indices = nullptr);
+    // The same for a shot whose bolts are still on their way: the pull when it is fired, then every bolt that reaches a target.
+    void on_bolts_fired(int bolts);
+    void on_bolt_hit(int index, bool first_of_pull);
     // Nearest-hit distance of a ray against live drill targets (for tracers); <0 if none.
-    float raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_index = nullptr) const;
+    float raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_index = nullptr, float grow = 0.0f) const;
 
     DrillPhase phase() const { return phase_; }
     bool  active() const { return phase_ == DrillPhase::Countdown || phase_ == DrillPhase::Running; }

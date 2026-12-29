@@ -160,7 +160,12 @@ public:
                                                   std::vector<bool>* out_hit_flags = nullptr);
 
     // Oriented hitbox raycast against the bot (only when alive during Countdown/Fighting).
-    DummyHit raycast_bot(Vec3 origin, Vec3 dir_unit, float max_dist) const;
+    DummyHit raycast_bot(Vec3 origin, Vec3 dir_unit, float max_dist, float grow = 0.0f) const;
+
+    // A shot whose bolts are still on their way: every bolt that reaches the bot (dist_m = how far it flew), then the whole
+    // pull once. The round goes on until on_bolts_over gets a pull that killed.
+    DuelPlayerShotFeedback on_bolt_hit(const DummyHit& hit, float dist_m, const WeaponStats& weapon_stats);
+    void on_bolts_over(double sim_time_sec, const BoltPull& pull);
 
     // Render bot mannequin, held weapon, muzzle flash, and floating HP bar.
     void append_render_boxes(std::vector<RenderBox>& out) const;
@@ -205,6 +210,9 @@ public:
     void seed_demo_summary(const DuelConfig& cfg, const aa_settings_snapshot_t& settings_snap);
 
 private:
+    void hurt_bot(DuelPlayerShotFeedback& fb); // takes fb.damage off the bot and fills in fb.killed
+    void record_player_shot(double sim_time_sec, Vec3 aim, int weapon_id, int pellets, float player_speed_mps, const DuelPlayerShotFeedback& fb);
+
     enum class BotTactic : int {
         StrafeEngage = 0,
         PeekCover,

@@ -1198,7 +1198,7 @@ static void draw_trainer_trends_window(SandboxApp& app, int win_w, int win_h) {
 static void draw_duel_live_overlay(const SandboxApp& app, int win_w, int win_h) {
     if (!app.duel.active() || app.fpv_mode) return;
 
-    const bool any_panel = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+    const bool any_panel = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open;
     ImDrawList* dl = any_panel ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
     const float w = static_cast<float>(win_w);
     const float h = static_cast<float>(win_h);

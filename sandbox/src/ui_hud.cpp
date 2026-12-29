@@ -937,9 +937,45 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
     const float s = std::max(1.0f, ImGui::GetFontSize() / 16.0f);
     const float px_per_tan = 0.5f * h / std::tan(0.5f * std::max(1.0f, app.current_world_fovy) * kDegToRad);
 
+    const bool scoped = app.scope_view_active();
+    const ImU32 mark_dark = IM_COL32(0, 0, 0, 150), mark_lit = IM_COL32(255, 255, 255, 210);
+    // Cone blast: a ring around everything it hits, aimed or not
+    if (g->cone_scale > 0.0f) {
+        const float r = px_per_tan * std::tan(pg_cone_half_deg(g, app.pilot.out.spread_deg) * kDegToRad);
+        for (int i = 0; i < 4; ++i) {
+            const float a = (0.25f + 0.5f * static_cast<float>(i)) * kPi;
+            dl->PathArcTo(ImVec2(cx, cy), r, a - 0.5f, a + 0.5f, 16);
+            dl->PathStroke(mark_dark, ImDrawFlags_None, 3.5f * s);
+            dl->PathArcTo(ImVec2(cx, cy), r, a - 0.5f, a + 0.5f, 16);
+            dl->PathStroke(mark_lit, ImDrawFlags_None, 1.6f * s);
+        }
+    }
+    // Fixed pattern: a dot where every bolt goes
+    if (g->bolts > 1) {
+        const float k = px_per_tan * (g->pattern_hip + (g->pattern_ads - g->pattern_hip) * st.zoom);
+        for (int i = 0; i < std::min(g->bolts, PG_MAX_BOLTS); ++i) {
+            const ImVec2 p(cx + g->bolt_at[i][0] * k, cy - g->bolt_at[i][1] * k);
+            dl->AddCircleFilled(p, 3.0f * s, mark_dark, 12);
+            dl->AddCircleFilled(p, 1.9f * s, mark_lit, 12);
+        }
+    }
+    // Charge and speed-up fill an arc on the right, heat one on the left
+    auto gauge = [&](bool left, float frac, ImU32 col) {
+        const float r = 30.0f * s, from = left ? 0.75f * kPi : 0.25f * kPi, to = left ? 1.25f * kPi : -0.25f * kPi;
+        dl->PathArcTo(ImVec2(cx, cy), r, from, to, 24);
+        dl->PathStroke(IM_COL32(0, 0, 0, 120), ImDrawFlags_None, 6.0f * s);
+        dl->PathArcTo(ImVec2(cx, cy), r, from, from + (to - from) * std::clamp(frac, 0.0f, 1.0f), 24);
+        dl->PathStroke(col, ImDrawFlags_None, 3.5f * s);
+    };
+    if (g->charge_sec > 0.0f && app.pilot.out.charge_frac > 0.0f)
+        gauge(false, app.pilot.out.charge_frac, app.pilot.out.charge_frac >= 1.0f ? IM_COL32(120, 255, 170, 255) : IM_COL32(255, 178, 80, 240));
+    if (g->fire_rate_max_per_sec > 0.0f && app.pilot.out.speedup_frac > 0.0f) gauge(false, app.pilot.out.speedup_frac, IM_COL32(110, 210, 255, 235));
+    if (g->refill_per_sec > 0.0f && app.pilot.out.heat_frac > 0.0f)
+        gauge(true, app.pilot.out.heat_frac, app.pilot.out.heat_frac > 0.8f ? IM_COL32(255, 80, 60, 255) : IM_COL32(255, 170, 70, 235));
+
     // Four ticks on the edge of the cone: about 6 bullets in 7 land inside them
-    const float hip = 1.0f - st.zoom;
-    if (hip > 0.02f) {
+    const float hip = g->cone_scale > 0.0f || scoped ? 0.0f : 1.0f - st.zoom;
+    if (hip > 0.02f && (app.pilot.out.spread_deg > 0.0f || g->bolts <= 1)) {
         const float r = std::max(5.0f * s, px_per_tan * std::tan(0.5f * app.pilot.out.spread_deg * kDegToRad));
         const float len = 6.0f * s;
         const ImU32 dark = IM_COL32(0, 0, 0, static_cast<int>(150.0f * hip)), lit = IM_COL32(255, 255, 255, static_cast<int>(225.0f * hip));
@@ -956,7 +992,9 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
     const bool touch = app.touch_controls_enabled;
     const float fs = ImGui::GetFontSize() * (touch ? 1.1f : 2.0f);
     char rounds[32];
-    if (g->spare_ammo > 0) std::snprintf(rounds, sizeof(rounds), "%d / %d  +%d", st.ammo, g->clip_size, st.spare);
+    if (g->no_magazine && g->spare_ammo > 0) std::snprintf(rounds, sizeof(rounds), "%d", st.spare);
+    else if (g->no_magazine) std::snprintf(rounds, sizeof(rounds), "Endless");
+    else if (g->spare_ammo > 0) std::snprintf(rounds, sizeof(rounds), "%d / %d  +%d", st.ammo, g->clip_size, st.spare);
     else                   std::snprintf(rounds, sizeof(rounds), "%d / %d", st.ammo, g->clip_size);
     const ImVec2 rs = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, rounds);
     const ImVec2 ns = ImGui::CalcTextSize(g->name);
@@ -968,17 +1006,51 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
         dl->AddText(font, size, ImVec2(p.x + 1.5f, p.y + 1.5f), IM_COL32(0, 0, 0, 190), t);
         dl->AddText(font, size, p, col, t);
     };
-    const bool low = st.ammo * 4 <= g->clip_size;
+    const bool low = g->no_magazine ? g->spare_ammo > 0 && st.spare * 4 <= g->spare_ammo : st.ammo * 4 <= g->clip_size;
     text(fs, rs.x, y1 - rs.y, low ? IM_COL32(255, 120, 90, 255) : IM_COL32(245, 250, 255, 255), rounds);
     if (!touch) text(ImGui::GetFontSize(), ns.x, y1 - rs.y - ns.y - 2.0f * s, IM_COL32(175, 205, 232, 240), g->name);
     if (app.pilot.out.reload_frac >= 0.0f) {
         const ImVec2 a(x1 - box_w, y1 + 5.0f * s), b(x1, y1 + 10.0f * s);
         dl->AddRectFilled(a, b, IM_COL32(20, 26, 34, 200), 2.0f);
         dl->AddRectFilled(a, ImVec2(a.x + box_w * app.pilot.out.reload_frac, b.y), IM_COL32(255, 214, 120, 255), 2.0f);
-        const char* tag = "RELOADING";
+        const char* tag = g->refill_per_sec > 0.0f ? "OVERHEATED" : "RELOADING";
         const ImVec2 ts = ImGui::CalcTextSize(tag);
         dl->AddText(ImVec2(cx - 0.5f * ts.x + 1.0f, cy + 71.0f * s), IM_COL32(0, 0, 0, 180), tag);
         dl->AddText(ImVec2(cx - 0.5f * ts.x, cy + 70.0f * s), IM_COL32(255, 214, 120, 235), tag);
+    }
+}
+
+// The group of the weapon just picked: which ones are in it, and which groups lie beside it
+static void draw_weapon_strip(const SandboxApp& app, ImDrawList* dl, float w, float h) {
+    const float a = std::clamp(app.weapon_strip_timer / 0.35f, 0.0f, 1.0f);
+    if (a <= 0.0f) return;
+    const float s = std::max(1.0f, ImGui::GetFontSize() / 16.0f), pad = 9.0f * s, lh = ImGui::GetTextLineHeight();
+    const int group = weapon_group(app.current_weapon);
+    std::vector<WeaponId> list;
+    float width = 0.0f;
+    for (int i = 0; i < kWeaponCount; ++i) {
+        const WeaponId id = static_cast<WeaponId>(i);
+        if (weapon_group(id) != group) continue;
+        list.push_back(id);
+        width += ImGui::CalcTextSize(weapon_short_name(id)).x + 2.0f * pad;
+    }
+    auto alpha = [&](int v) { return static_cast<int>(static_cast<float>(v) * a); };
+    char title[96];
+    std::snprintf(title, sizeof(title), "%s  <  %s  >  %s", weapon_group_name((group + kWeaponGroups - 1) % kWeaponGroups), weapon_group_name(group),
+                  weapon_group_name((group + 1) % kWeaponGroups));
+    const ImVec2 ts = ImGui::CalcTextSize(title);
+    const float y = h * 0.17f, half = 0.5f * std::max(width, ts.x + 2.0f * pad);
+    dl->AddRectFilled(ImVec2(0.5f * w - half - pad, y - 5.0f * s), ImVec2(0.5f * w + half + pad, y + 2.0f * lh + 14.0f * s), IM_COL32(10, 15, 22, alpha(205)), 7.0f * s);
+    dl->AddText(ImVec2(0.5f * (w - ts.x), y), IM_COL32(150, 180, 208, alpha(235)), title);
+    float x = 0.5f * (w - width);
+    const float y1 = y + lh + 6.0f * s;
+    for (const WeaponId id : list) {
+        const char* name = weapon_short_name(id);
+        const float tw = ImGui::CalcTextSize(name).x + 2.0f * pad;
+        const bool now = id == app.current_weapon;
+        if (now) dl->AddRectFilled(ImVec2(x, y1 - 2.0f * s), ImVec2(x + tw, y1 + lh + 3.0f * s), IM_COL32(245, 190, 84, alpha(235)), 4.0f * s);
+        dl->AddText(ImVec2(x + pad, y1), now ? IM_COL32(20, 22, 26, alpha(255)) : IM_COL32(236, 243, 250, alpha(245)), name);
+        x += tw;
     }
 }
 
@@ -1665,7 +1737,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     if (!app.show_hud) return;
 
     // Draw HUD behind ImGui windows while the Tuning Panel or Trainer Analytics popups are open so reticle/speedometer never obscure controls
-    const bool any_ui_modal = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open;
+    const bool any_ui_modal = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open;
     ImDrawList* dl = any_ui_modal ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
     if (app.pogo.active && !app.fpv_mode) {
         draw_pogo_hud(app, dl, win_w, win_h);
@@ -1825,7 +1897,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         char reset_hint[64]; // R reloads while a mods/pilot-guns weapon is out
         std::snprintf(reset_hint, sizeof(reset_hint), app.pilot_gun_out() ? "%s: Reload  |  Bksp: Reset" : "%s: Reset", k_rst);
         char line2[220];
-        if (app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open) {
+        if (app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open) {
             const char* ctrl_mode = app.controller_ui_focus
                 ? "Select/View: Controller -> UI"
                 : (app.controller_bypasses_menu ? "Select/View: Controller -> Game" : "Select/View: UI Focus");
@@ -1844,11 +1916,11 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           k_grp, k_bmk, k_slo, k_rst);
         } else if (app.grapple_active()) {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-7/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
+                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
                           k_grp, k_grp2, k_bmk, reset_hint);
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-7/D-pad: Weapon  |  %s: Drill  |  %s: FPV  |  %s  |  H: Compact  |  F1: HUD",
+                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s: Drill  |  %s: FPV  |  %s  |  H: Compact  |  F1: HUD",
                           k_bmk, kb.is_esdf() ? "U" : "F", reset_hint);
         }
 #else
@@ -1858,11 +1930,11 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           k_grp, k_bmk, k_slo, k_rst);
         } else if (app.grapple_active()) {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-7/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
+                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
                           k_grp, k_grp2, k_bmk, reset_hint);
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-7/D-pad: Weapon  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
+                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
                           k_bmk, reset_hint);
         }
 #endif
@@ -2071,6 +2143,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         }
         if (app.pilot_gun_out()) draw_pilot_gun_hud(app, dl, rx, ry, w, h);
         if (app.smart_pistol_out()) draw_smart_lock_hud(app, dl, rx, ry, w, h);
+        draw_weapon_strip(app, dl, w, h);
         if (app.assist.overlay) draw_aim_assist_overlay(app, dl, w, h);
         if (!scoped && app.grapple_active()) {
             draw_grapple_reticle_hud(app, dl, rx, ry);
@@ -3184,15 +3257,23 @@ static void draw_dummy_zone_table(const DummyStats& ds) {
 
 static void draw_weapon_section(SandboxApp& app) {
     ImGui::SeparatorText("Weapon");
-    const char* names[kWeaponCount];
-    for (int i = 0; i < kWeaponCount; ++i) names[i] = weapon_name(static_cast<WeaponId>(i));
-    int wi = static_cast<int>(app.current_weapon);
-    if (ImGui::Combo("Weapon (1-7, D-pad)", &wi, names, kWeaponCount)) app.select_weapon(static_cast<WeaponId>(wi));
+    if (ImGui::BeginCombo("Weapon (1-9, 0, D-pad)", weapon_name(app.current_weapon), ImGuiComboFlags_HeightLargest)) {
+        for (int group = 0; group < kWeaponGroups; ++group) {
+            ImGui::SeparatorText(weapon_group_name(group));
+            for (int i = 0; i < kWeaponCount; ++i) {
+                const WeaponId id = static_cast<WeaponId>(i);
+                if (weapon_group(id) == group && ImGui::Selectable(weapon_name(id), id == app.current_weapon)) app.select_weapon(id);
+            }
+        }
+        ImGui::EndCombo();
+    }
     WeaponStats& w = app.weapons[static_cast<int>(app.current_weapon)];
     if (w.gun >= 0) {
         const pg_gun* g = weapon_gun(w);
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("%.0f damage close up, %d rounds, %.2f s reload. All its values are in the Titanfall 2 tab.", g->damage_near, g->clip_size, g->reload_sec);
+        if (g->no_magazine) ImGui::TextDisabled("%.0f damage close up, no magazine, no reload. All its values are in the Titanfall 2 tab.", g->damage_near);
+        else ImGui::TextDisabled("%.0f damage close up%s, %d rounds, %.2f s reload. All its values are in the Titanfall 2 tab.", g->damage_near, g->bolts > 1 ? " per bolt" : "",
+                                 g->clip_size, g->refill_per_sec > 0.0f ? g->reload_empty_sec : g->reload_sec);
         ImGui::PopTextWrapPos();
         draw_titanfall_link(app, "Tune This Gun", TitanfallPage::Guns);
     } else {
@@ -3715,6 +3796,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     draw_touch_overlay(app);
     draw_drill_summary_window(app, win_w, win_h);
     draw_trainer_overlays_and_windows(app, win_w, win_h);
+    draw_weapon_list(app, win_w, win_h);
 
     if (!app.ui_open) return;
 

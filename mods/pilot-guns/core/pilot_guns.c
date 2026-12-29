@@ -193,7 +193,7 @@ static void fire_one(pg_state *st, const pg_gun *g, const pg_input *in, float ti
         float n[2], cam[2];
         rnd_normal2(st, n);
         camera_part(g, st, in, cam);
-        const float sigma = 0.5f * tanf(0.5f * cone * PI_F / 180.0f);
+        const float sigma = g->cone_scale > 0.0f ? 0.0f : 0.5f * tanf(0.5f * cone * PI_F / 180.0f); /* a cone blast fills its cone */
         const float share = gun_share(g, st);
         pg_shot *s = &out->shots[out->shot_count++];
         s->time_sec = time_sec;
@@ -577,6 +577,8 @@ int pg_shot_bolts(const pg_gun *g, const pg_shot *shot, pg_bolt out[PG_MAX_BOLTS
 }
 
 float pg_cone_half_deg(const pg_gun *g, float spread_deg) { return clampf(0.5f * spread_deg * g->cone_scale, 0.0f, 89.0f); }
+
+float pg_cone_range_m(const pg_gun *g) { return g->far_u * PG_METERS_PER_UNIT; }
 
 float pg_cone_damage(const pg_gun *g, float distance_m, int squarely, int headshot) {
     return pg_damage(g, distance_m + (squarely ? 0.0f : g->cone_graze_u * PG_METERS_PER_UNIT), headshot);

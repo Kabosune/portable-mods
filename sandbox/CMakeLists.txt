@@ -300,6 +300,7 @@ set(SANDBOX_APP_SOURCES
   src/input_manager.cpp
   src/renderer.cpp
   src/sandbox_app.cpp
+  src/sandbox_bolts.cpp
   src/ui_hud.cpp
   src/titanfall_ui.cpp
   src/trainer_ui.cpp
@@ -431,10 +432,11 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
   # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Rope Swing, Maneuver Gear and Maneuver Gear Classic movement, Pilot Guns)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test gear_mode_test gear_classic_mode_test pilot_guns_test aim_assist_test tuning_test titanfall_ui_test)
+  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test gear_mode_test gear_classic_mode_test pilot_guns_test heavy_guns_test aim_assist_test tuning_test titanfall_ui_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp
+      src/sandbox_bolts.cpp
       src/input_manager.cpp
       src/renderer.cpp
     )
@@ -484,6 +486,10 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     elseif(MOVE_TEST STREQUAL "pilot_movement_test")
       foreach(PILOT_PART moves classic course edges)
         add_test(NAME ${MOVE_TEST}_${PILOT_PART} COMMAND ${MOVE_TEST} --${PILOT_PART})
+      endforeach()
+    elseif(MOVE_TEST STREQUAL "heavy_guns_test")
+      foreach(HEAVY_PART flight walls rest)
+        add_test(NAME ${MOVE_TEST}_${HEAVY_PART} COMMAND ${MOVE_TEST} ${HEAVY_PART})
       endforeach()
     elseif(MOVE_TEST STREQUAL "tuning_test")
       foreach(TUNING_PART ends rest)

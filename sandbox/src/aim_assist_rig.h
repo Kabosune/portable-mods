@@ -59,13 +59,18 @@ struct SmartLockRig {
     SmartLockRig() { sl_cfg_smart_pistol(&cfg, kInch); }
 };
 
-// How the aim-down-sights pull works with a weapon. mods/pilot-guns: from the game's files. The sandbox's own: our choice.
+// How the aim-down-sights pull works with a weapon. mods/pilot-guns: from the game's files, where the Longbow, the Kraber
+// and the Charge Rifle name no class and so get the usual one. The sandbox's own: our choice.
 inline asst_pull_class weapon_pull_class(const WeaponStats& w) {
     if (w.gun < 0) return w.is_shotgun ? ASST_PULL_BROAD : ASST_PULL_PRECISE;
-    return w.gun == PG_SMART_PISTOL || pg_gun_get(w.gun)->gun_class == PG_CLASS_SMG ? ASST_PULL_BROAD : ASST_PULL_PRECISE;
+    const pg_class c = pg_gun_get(w.gun)->gun_class;
+    return c == PG_CLASS_SMG || c == PG_CLASS_SHOTGUN || w.gun == PG_SMART_PISTOL || w.gun == PG_MOZAMBIQUE ? ASST_PULL_BROAD : ASST_PULL_PRECISE;
 }
 inline float weapon_pull_from(const WeaponStats& w) { // share of the zoom at which the pull starts
     return w.gun >= 0 && pg_gun_get(w.gun)->gun_class == PG_CLASS_SMG ? 0.05f : 0.2f;
+}
+inline float weapon_pull_to(const WeaponStats& w) { // and at which it is over
+    return w.gun == PG_SPITFIRE ? 0.6f : (w.gun == PG_DEVOTION ? 0.7f : 1.0f);
 }
 
 } // namespace sb

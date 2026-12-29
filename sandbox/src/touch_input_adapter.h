@@ -16,6 +16,7 @@ namespace sb {
 // policy on top:
 //   - FPS preset (Two-Thumb or Claw, user-selectable) vs automatic FPV Mode-2.
 //   - Contextual Dash button (enabled only when Dash is enabled & ready, or in Edit Mode).
+//   - Contextual Reload button (only while a gun with a magazine is out).
 //   - Contextual Grapple button (enabled only while the movement has a grapple and it is switched on).
 //   - Rope Swing: a layout of its own (build_rope_layout), with its own slots for Swing, Jump and View.
 //   - Maneuver Gear: a layout of its own (build_gear_layout) with a hook beside each thumb;
@@ -61,7 +62,7 @@ enum class TouchControlSlot : int {
     Reset,         // Reset pill
     Hud,           // HUD +/- pill
     Mode,          // Mode (FPS/FPV) pill
-    Reload,        // Reload (extensible)
+    Reload,        // Contextual Reload
     Grapple,       // Contextual Grapple
     Swing,         // Rope Swing: hold to swing
     SwingJump,     // Rope Swing: jump beside Swing
@@ -165,6 +166,7 @@ struct TouchFrameOutput {
     bool fire_pressed        = false;
     bool ads_pressed         = false;
     bool gyro_pressed        = false;
+    bool reload_pressed      = false;
     bool weapon_next_pressed = false;
     bool weapon_prev_pressed = false;
     bool fpv_arm_pressed     = false;
@@ -207,6 +209,7 @@ public:
     void set_gyro_pill(bool visible, bool active, const char* label); // Syncs optional Gyro button pill
     void set_dash_available(bool available);    // Contextual Dash: shown only when enabled & ready (or Edit Mode)
     void set_grapple_available(bool available); // Contextual Grapple: same rules as Dash
+    void set_reload_available(bool available);  // Contextual Reload: same rules as Dash
     void set_release_to_fire_weapon(bool weapon_uses_release); // True for Shotgun / Sniper
     void cancel_armed_fire();                   // Cancels armed release-to-fire shot cleanly without firing
 
@@ -338,6 +341,7 @@ private:
     char gyro_pill_label_[TC_LABEL_LEN] = "Gyro";
     bool dash_available_         = false;
     bool grapple_available_      = false;
+    bool reload_available_ = false;
     bool release_to_fire_weapon_ = false;
 
     TouchFpsPreset fps_preset_   = TouchFpsPreset::TwoThumb;

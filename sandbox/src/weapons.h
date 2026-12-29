@@ -8,6 +8,7 @@
 
 #include "math_types.h"
 #include "range_common.h"
+#include "range_dummy.h"
 #include "zoom_sens.h"
 #include "pilot_guns.h"
 
@@ -31,6 +32,13 @@ inline WeaponId pilot_weapon(int gun) { return static_cast<WeaponId>(kEditableWe
 inline int      pilot_gun_of(WeaponId id) { return static_cast<int>(id) >= kEditableWeaponCount ? static_cast<int>(id) - kEditableWeaponCount : -1; }
 // The next gun of a class: from another class, its first gun; from inside it, the one after (wraps).
 WeaponId next_pilot_weapon(WeaponId current, int gun_class);
+
+// The gun list: group 0 = the sandbox's own weapons, then one group per class of mods/pilot-guns.
+constexpr int kWeaponGroups = 1 + PG_CLASS_COUNT;
+int         weapon_group(WeaponId id);
+const char* weapon_group_name(int group);
+WeaponId    step_weapon(WeaponId current, int step);       // next (+1) or previous (-1) in the order of the list, wraps
+WeaponId    step_weapon_group(WeaponId current, int step); // the first weapon of the next or previous group, wraps
 
 const char* weapon_name(WeaponId id);
 const char* weapon_short_name(WeaponId id); // compact label for touch button / compact HUD
@@ -66,6 +74,7 @@ struct WeaponStats {
     // (front post tip / bead / scope axis) and z of the rear sight (eye relief = 0.05 m + |sight_z|)
     float sight_y           = 0.062f;
     float sight_z           = -0.14f;
+    float extra_range_m     = 0.0f;   // a mods/pilot-guns target that the blast only grazed counts as this much farther away
     int   gun               = -1;     // pg_gun_id when mods/pilot-guns runs this weapon, else -1
     const pg_gun* data      = nullptr; // the player's changed numbers for that gun; none = the module's
 };
@@ -105,7 +114,7 @@ inline EffectiveWeaponRecoil effective_weapon_recoil(const WeaponStats& w, bool 
 }
 
 inline float weapon_damage_at_distance(const WeaponStats& w, float dist_m) {
-    if (w.gun >= 0) return pg_damage(weapon_gun(w), dist_m, 0);
+    if (w.gun >= 0) return pg_damage(weapon_gun(w), dist_m + w.extra_range_m, 0);
     return w.damage * weapon_falloff_mult(w, dist_m);
 }
 
@@ -113,8 +122,15 @@ inline float weapon_damage_at_distance(const WeaponStats& w, float dist_m) {
 inline float weapon_zone_mult(const WeaponStats& w, bool head, float dist_m, float target_mult) {
     if (w.gun < 0) return target_mult;
     const pg_gun* g = weapon_gun(w);
+    dist_m += w.extra_range_m;
     const float body = pg_damage(g, dist_m, 0);
     return head && body > 0.0f ? pg_damage(g, dist_m, 1) / body : 1.0f;
+}
+
+// What StrafeDummy::apply_hit has to get, which multiplies by the dummy's own zone value again
+inline float dummy_base_damage(const WeaponStats& w, const StrafeDummy& dummy, DummyZone zone, float dist_m) {
+    const float zone_mult = std::max(0.01f, dummy.zone_mult(zone));
+    return weapon_damage_at_distance(w, dist_m) * weapon_zone_mult(w, zone == DummyZone::Head, dist_m, zone_mult) / zone_mult;
 }
 
 // Shots to kill `hp` with `damage` x `mult` per trigger pull (>= 1).
