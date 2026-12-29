@@ -73,7 +73,7 @@ static void test_data(void) {
         CHECK(g->clip_size % g->ammo_min_to_fire == 0 && (g->burst_count == 1 || g->clip_size % g->burst_count == 0), "%s magazine", g->name);
         for (int a = 0; a < 3; ++a) CHECK(g->spring_hip[a].constant > 0 && g->spring_ads[a].damping > 0, "%s springs", g->name);
     }
-    CHECK(per_class[0] == 4 && per_class[1] == 3 && per_class[2] == 4, "class sizes");
+    CHECK(per_class[0] == 4 && per_class[1] == 4 && per_class[2] == 4, "class sizes");
     CHECK(NEAR(pg_zoom_magnification(pg_gun_get(PG_RE45)), 1.0f, 1e-4f), "RE-45 does not zoom");
     CHECK(NEAR(pg_zoom_magnification(pg_gun_get(PG_CAR)), 1.690f, 0.002f), "45 deg against 70 deg");
 }
@@ -141,6 +141,57 @@ static void test_burst(void) {
     st.ammo = 2;
     run(&st, in, 0.5f, 60.0f, 1, 0.0f, &log);
     CHECK(log.n == 0 && log.reload_start >= 0.0f, "2 rounds left reloads");
+}
+
+/* One pull can fire several rounds, for a lock-on: all at the gun's rate, at the same times at any frame rate */
+static void test_volley(void) {
+    for (int f = 0; f < FPS_COUNT; ++f) {
+        pg_state st;
+        pg_output out;
+        pg_input in = {0};
+        float t[16];
+        int n = 0, order_ok = 1;
+        pg_init(&st, PG_SMART_PISTOL, 3);
+        in.volley = 5;
+        for (int i = 0; i < (int)(2.0f * kFps[f]); ++i) {
+            in.dt_sec = 1.0f / kFps[f];
+            in.fire_held = in.fire_pressed = i == 0;
+            pg_step(&st, &in, &out);
+            in.volley = 0; /* the count is read at the pull, not later */
+            for (int s = 0; s < out.shot_count && n < 16; ++s) {
+                if (out.shots[s].burst_index != n) order_ok = 0;
+                t[n++] = (float)i * in.dt_sec + out.shots[s].time_sec;
+            }
+        }
+        CHECK(n == 5 && order_ok && st.burst_left == 0, "volley fired %d at %.0f fps", n, kFps[f]);
+        for (int s = 1; s < n; ++s) CHECK(NEAR(t[s] - t[s - 1], 0.125f, 1e-3f), "volley gap %d is %.4f at %.0f fps", s, t[s] - t[s - 1], kFps[f]);
+    }
+    /* It stops with the magazine, and a pull without locks fires one */
+    pg_state st;
+    run_log log;
+    pg_input in = {0};
+    pg_init(&st, PG_SMART_PISTOL, 3);
+    st.ammo = 2;
+    in.volley = 5;
+    run(&st, in, 1.0f, 120.0f, 0, 0.9f, &log);
+    CHECK(log.n == 2, "2 rounds left, volley of 5 fired %d", log.n);
+    pg_init(&st, PG_SMART_PISTOL, 3);
+    in.volley = 0;
+    run(&st, in, 1.0f, 120.0f, 1, 0.0f, &log);
+    CHECK(log.n == 1, "held without locks fired %d", log.n);
+    /* The Smart Pistol fires in a sprint at once and does not end it; the others do */
+    for (int gun = PG_P2016; gun <= PG_SMART_PISTOL; gun += PG_SMART_PISTOL - PG_P2016) {
+        pg_output out;
+        pg_init(&st, gun, 3);
+        in.sprinting = 1;
+        run(&st, in, 1.0f, 120.0f, 0, 0.0f, &log);
+        in.dt_sec = 1.0f / 120.0f;
+        in.fire_held = in.fire_pressed = 1;
+        pg_step(&st, &in, &out);
+        in.fire_held = in.fire_pressed = 0;
+        CHECK(out.shot_count == (gun == PG_SMART_PISTOL) && out.blocks_sprint == (gun != PG_SMART_PISTOL), "%s in a sprint: %d shots, blocks %d",
+              pg_gun_get(gun)->name, out.shot_count, out.blocks_sprint);
+    }
 }
 
 static void test_falloff(void) {
@@ -614,6 +665,7 @@ int main(void) {
     test_data();
     test_cadence();
     test_burst();
+    test_volley();
     test_falloff();
     test_reload();
     test_handling();

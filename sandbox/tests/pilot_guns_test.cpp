@@ -258,7 +258,7 @@ void test_selection(SandboxApp& a) {
     for (int c = 0; c < PG_CLASS_COUNT; ++c) {
         for (int k = 0; k < 4; ++k) { id = next_pilot_weapon(id, c); order += std::string(weapon_key(id)) + " "; }
     }
-    CHECK_F(order == "car alternator r97 volt re45 p2016 wingman re45 r201 flatline hemlok g2a5 ", "class keys: %s", order.c_str());
+    CHECK_F(order == "car alternator r97 volt re45 p2016 wingman smartpistol r201 flatline hemlok g2a5 ", "class keys: %s", order.c_str());
     bool keys_ok = true;
     for (int i = 0; i < kWeaponCount; ++i) {
         WeaponId back{};

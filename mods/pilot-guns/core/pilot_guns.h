@@ -1,5 +1,5 @@
 /*
- * pilot_guns.h - Pure-C11 gunplay core for eleven fast movement-shooter guns.
+ * pilot_guns.h - Pure-C11 gunplay core for twelve fast movement-shooter guns.
  *
  * Covers fire cadence, bursts, magazines and reloads (with checkpoints),
  * hip and aimed spread, spring recoil shared between camera and gun, aim-down-
@@ -40,6 +40,7 @@ typedef enum pg_gun_id {
     PG_CAR = 0, PG_ALTERNATOR, PG_R97, PG_VOLT,   /* SMGs */
     PG_RE45, PG_P2016, PG_WINGMAN,                /* pistols */
     PG_R201, PG_FLATLINE, PG_HEMLOK, PG_G2A5,     /* rifles */
+    PG_SMART_PISTOL,                              /* pistol; its lock-on is in smart_lock.h. Last, so saved ids stay valid */
     PG_GUN_COUNT
 } pg_gun_id;
 
@@ -59,6 +60,7 @@ typedef struct pg_gun {
     float fire_rate_per_sec;
     int   burst_count;           /* 1 = no burst */
     float burst_delay_sec;       /* from the last shot of a burst to the next burst */
+    int   fires_sprinting;       /* 1 = firing does not end the sprint and needs no raise first */
     int   clip_size, ammo_min_to_fire;
 
     /* Damage per bullet: near -> far -> very far, straight lines between */
@@ -110,6 +112,7 @@ typedef struct pg_input {
     float dt_sec;
     int   fire_held, fire_pressed;   /* pressed = went down this frame */
     int   aim_held;
+    int   volley;                    /* rounds this pull fires, one after the other at the gun's rate, e.g. one per lock. 0 or 1: the gun's own */
     int   reload_pressed;
     int   sprinting;                 /* the player is asking to sprint */
     int   crouched, airborne, wallrunning;
@@ -151,7 +154,7 @@ typedef struct pg_state {
     int      gun;
     int      ammo;
     float    cooldown_sec;
-    int      burst_left;
+    int      burst_left, burst_size;
     float    press_sec;          /* > 0: a trigger pull is waiting */
     float    swap_sec;
     float    lowered;            /* 0 up .. 1 lowered for sprinting */

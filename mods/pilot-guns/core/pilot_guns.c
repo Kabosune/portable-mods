@@ -169,7 +169,7 @@ static void fire_one(pg_state *st, const pg_gun *g, const pg_input *in, float ti
         for (int i = 0; i < 2; ++i)
             s->offset_deg[i] = cam[i] - cam_start[i] + perm[i] + share * st->kick_deg[i] + atanf(sigma * n[i]) * 180.0f / PI_F;
         s->spread_deg = cone;
-        s->burst_index = g->fire_mode == PG_FIRE_BURST ? g->burst_count - st->burst_left : 0;
+        s->burst_index = st->burst_size - st->burst_left;
     }
 
     /* The bullet leaves first, then the gun kicks */
@@ -202,7 +202,7 @@ static void fire_one(pg_state *st, const pg_gun *g, const pg_input *in, float ti
     st->total_shots++;
     st->press_sec = 0.0f;
     st->cooldown_sec = 1.0f / g->fire_rate_per_sec;
-    if (g->fire_mode == PG_FIRE_BURST) {
+    if (st->burst_left > 0) {
         st->burst_left--;
         if (st->burst_left <= 0 || st->ammo <= 0) {
             st->burst_left = 0;
@@ -300,8 +300,11 @@ int pg_step(pg_state *st, const pg_input *input, pg_output *out) {
         const int can_act = st->swap_sec <= 0.0f && st->reload_left_sec <= 0.0f && st->cooldown_sec <= 0.0f;
         if (can_act && st->burst_left == 0 && st->ammo < g->ammo_min_to_fire) {
             start_reload(st, g, out);
-        } else if (can_act && wants && st->lowered <= 0.0f) {
-            if (g->fire_mode == PG_FIRE_BURST && st->burst_left == 0) st->burst_left = g->burst_count;
+        } else if (can_act && wants && (st->lowered <= 0.0f || g->fires_sprinting)) {
+            if (st->burst_left == 0) {
+                const int rounds = in.volley > 1 ? in.volley : g->burst_count;
+                st->burst_left = st->burst_size = rounds > 1 ? rounds : 0;
+            }
             fire_one(st, g, &in, now, cam_start, perm, out);
         }
         if (total - now <= TIME_EPS) break;
@@ -313,7 +316,7 @@ int pg_step(pg_state *st, const pg_input *input, pg_output *out) {
         if (st->reload_left_sec > 0.0f) h = fminf(h, st->reload_left_sec);
 
         const int busy = trigger || st->burst_left > 0;
-        const int down = in.sprinting && !busy && !in.aim_held;
+        const int down = in.sprinting && (!busy || g->fires_sprinting) && !in.aim_held;
         if (!down && st->lowered > 0.0f) h = fminf(h, st->lowered * g->raise_sec);
         h = fmaxf(h, TIME_EPS);
 
@@ -325,7 +328,7 @@ int pg_step(pg_state *st, const pg_input *input, pg_output *out) {
         step_reload(st, g, h, out);
 
         /* A pull made while the gun is still coming up waits for it */
-        if (st->lowered <= 0.0f) st->press_sec = tickf(st->press_sec, h);
+        if (st->lowered <= 0.0f || g->fires_sprinting) st->press_sec = tickf(st->press_sec, h);
         st->lowered = down ? fminf(1.0f, st->lowered + h / g->lower_sec)
                            : fmaxf(0.0f, st->lowered - (h + TIME_EPS) / g->raise_sec);
 
@@ -364,7 +367,7 @@ int pg_step(pg_state *st, const pg_input *input, pg_output *out) {
     out->spread_deg = cone_now(st);
     out->zoom_frac = st->zoom;
     out->move_scale = mixf(1.0f, g->ads_move_scale, st->zoom);
-    out->blocks_sprint = in.aim_held || in.fire_held || st->press_sec > 0.0f || st->burst_left > 0;
+    out->blocks_sprint = in.aim_held || (!g->fires_sprinting && (in.fire_held || st->press_sec > 0.0f || st->burst_left > 0));
     if (st->reload_left_sec > 0.0f) {
         const float full = st->reload_empty ? g->reload_empty_sec : g->reload_sec;
         out->reload_frac = clampf(1.0f - st->reload_left_sec / full, 0.0f, 1.0f);
