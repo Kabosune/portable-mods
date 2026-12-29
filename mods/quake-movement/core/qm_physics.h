@@ -189,6 +189,8 @@ typedef struct qm_params {
                                     * attaches, every way of letting go shoves off, reuse is measured from the start */
     float wall_run_max_lean;       /* Largest normal.z of a wall that leans away (0 = same limit as leaning in) */
     int   wall_run_free_look;      /* Host option: a held key keeps its direction while the view turns away */
+    float wall_run_look_back_speed; /* Our own addition, with wall_run_free_look: share of the run's speed while looking
+                                     * straight back, 0.1..1. 1 (or 0 = not set) = no slower */
     float ground_free_decel;       /* Replaces friction: brakes only the speed the input does not ask for (m/s^2) */
     int   slide_game_rules;        /* 1 = slides start on the crouch press or a landing, forward input does not push,
                                     * slope pull uses the real incline and has no ceiling when slide_max_speed is 0 */
@@ -338,6 +340,7 @@ typedef struct qm_state {
     int   look_active;
     int   look_held[2];
     float look_yaw[2];
+    float wall_look_slow;     /* wall_run_look_back_speed: part of the run's speed taken away now, 0 = none */
     float move_yaw;           /* Yaw the movement used this step: the camera's, or the one a held key refers to */
 
     /* Apex Legends game rules */

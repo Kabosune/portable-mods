@@ -515,6 +515,12 @@ void draw_top(SandboxApp& app) {
         app.set_pilot_original_values(pick == 1);
     row_check("free_look", "Look Around While Wall Running", app.wall_run_free_look, def.wall_run_free_look,
               "On: hold your move key and look anywhere, even straight back. Off, like the game: looking away from the run slows you down.");
+    if (app.wall_run_free_look) {
+        float percent = std::round(100.0f * app.wall_run_look_back_speed);
+        if (row_slider("look_back", "Speed While Looking Back", percent, 100.0f * def.wall_run_look_back_speed, 10.0f, 100.0f, "%.0f%%",
+                       "Our own addition, not in the game. How fast the run goes while you look straight back. Up to 45 degrees off the run you keep full speed."))
+            app.wall_run_look_back_speed = std::round(percent) / 100.0f;
+    }
 }
 
 void draw_tab_reset(SandboxApp& app) {

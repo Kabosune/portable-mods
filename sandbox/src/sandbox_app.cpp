@@ -316,6 +316,7 @@ int SandboxApp::titanfall_changes() const {
     n += pilot_camera_tilt != def.pilot_camera_tilt;
     n += pilot_slide_tilt != def.pilot_slide_tilt;
     n += wall_run_free_look != def.wall_run_free_look;
+    n += wall_run_free_look && wall_run_look_back_speed != def.wall_run_look_back_speed; // hidden, and without effect, while that is off
     n += pilot_mantle_exact != def.pilot_mantle_exact;
     n += pilot_original_values != def.pilot_original_values;
     n += pilot_gr_params.cooldown_scale != def.pilot_grapple_recharge;
@@ -339,6 +340,7 @@ void SandboxApp::reset_titanfall() {
     pilot_camera_tilt  = def.pilot_camera_tilt;
     pilot_slide_tilt   = def.pilot_slide_tilt;
     wall_run_free_look = def.wall_run_free_look;
+    wall_run_look_back_speed = def.wall_run_look_back_speed;
     pilot_mantle_exact = def.pilot_mantle_exact;
     pilot_gr_params.cooldown_scale  = def.pilot_grapple_recharge;
     pilot_gr_params.hold_to_grapple = def.pilot_grapple_hold ? 1 : 0;
@@ -1392,6 +1394,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.pilot_original_values     = pilot_original_values;
     s.pilot_mantle_exact        = pilot_mantle_exact;
     s.wall_run_free_look        = wall_run_free_look;
+    s.wall_run_look_back_speed  = wall_run_look_back_speed;
     s.apex_hud_enabled          = show_apex_hud;
     s.apex_practice_mode        = apex_practice_mode;
     s.apex_slowmo_scale         = slowmo_scale;
@@ -1580,6 +1583,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     }
     pilot_mantle_exact = s.pilot_mantle_exact;
     wall_run_free_look = s.wall_run_free_look;
+    wall_run_look_back_speed = std::clamp(s.wall_run_look_back_speed, 0.1f, 1.0f);
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
     pogo.tower.best = s.tower_best;
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
@@ -2199,6 +2203,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         qm_params.wall_bounce_cooldown    = apex_easy_bounce ? 0.35f : 0.0f;
     }
     qm_params.wall_run_free_look = wall_run_free_look ? 1 : 0;
+    qm_params.wall_run_look_back_speed = wall_run_look_back_speed;
     pilot_mantle_cfg.wall_run_first = pilot_mantle_cfg.pilot_rules && !pilot_mantle_exact;
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     bool sprint_held = in.sprint_held ||

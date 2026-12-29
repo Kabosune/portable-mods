@@ -183,6 +183,7 @@ struct SandboxApp {
     float               pilot_slide_tilt  = 1.0f;                   // slide share of the lean, on top of pilot_camera_tilt
     bool                pilot_original_values = false;              // Titanfall 2 option: our first port's movement instead of the game's
     bool                pilot_mantle_exact = false;                 // Near a wall top: the game's rule (off = wall run unless facing the wall)
+    float               wall_run_look_back_speed = 1.0f;            // With it: share of the speed while looking straight back, 0.1 .. 1
     bool                wall_run_free_look = false;                 // Look anywhere during a wall run without slowing down
     TraversalStepResult last_traversal_result{};
     ApexCourse          apex_course{};

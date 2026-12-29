@@ -502,8 +502,8 @@ static int qm_pilot_try_air_jump(const qm_params_t* p, const qm_pilot_wish_t* w,
     return 1;
 }
 
-/* One tick of motion along the wall. Leaves st->wall_running at 0 when the run ends. */
-static void qm_pilot_wall_move(const qm_params_t* p, const qm_input_t* in,
+/* One tick of motion along the wall at full speed. Leaves st->wall_running at 0 when the run ends. */
+static void qm_pilot_wall_move_full(const qm_params_t* p, const qm_input_t* in,
                                const qm_pilot_wish_t* w, float dt, qm_state_t* st) {
     if (p->wall_run_game_rules) {
         qm_pilot_wall_move_game(p, in, w, dt, st);
@@ -584,6 +584,49 @@ static void qm_pilot_wall_move(const qm_params_t* p, const qm_input_t* in,
     st->vel[2] = vz;
 }
 
+/* ---- Slower while looking back (wall_run_look_back_speed, our own addition) ----
+ * The run itself is always worked out at full speed, so its height, its time limit and every way of leaving it stay the same.
+ * Only the motion along the wall is scaled, and that share changes smoothly, at the pace of the wall's friction.
+ * Leaving the wall keeps the speed the player really has. */
+#define QM_LOOK_BACK_FROM 0.785f /* angle between view and run, seen from above: full speed up to here (rad) ... */
+#define QM_LOOK_BACK_TO   3.142f /* ... and the chosen share here */
+#define QM_LOOK_BACK_MIN  0.10f
+
+static void qm_pilot_scale_along(qm_state_t* st, const float n[2], float scale) {
+    const float along = st->vel[0] * -n[1] + st->vel[1] * n[0];
+    st->vel[0] += -n[1] * along * (scale - 1.0f);
+    st->vel[1] += n[0] * along * (scale - 1.0f);
+}
+
+static void qm_pilot_wall_move(const qm_params_t* p, const qm_input_t* in,
+                               const qm_pilot_wish_t* w, float dt, qm_state_t* st) {
+    const float old_n[2] = { st->wall_normal[0], st->wall_normal[1] };
+    const float was = st->wall_look_slow;
+    if (was > 0.0f) qm_pilot_scale_along(st, old_n, 1.0f / (1.0f - was));
+    qm_pilot_wall_move_full(p, in, w, dt, st);
+    if (!st->wall_running) {
+        if (was > 0.0f) qm_pilot_scale_along(st, old_n, 1.0f - was);
+        st->wall_look_slow = 0.0f;
+        return;
+    }
+    const float share = p->wall_run_look_back_speed;
+    float target = 0.0f;
+    if (p->wall_run_free_look && share > 0.0f && share < 1.0f) {
+        const float tx = -st->wall_normal[1], ty = st->wall_normal[0];
+        const float push = (w->dir[0] * tx + w->dir[1] * ty) * w->scale;
+        const float run = fabsf(push) > 0.05f ? push : st->vel[0] * tx + st->vel[1] * ty;
+        const float ahead = (w->view_fwd[0] * tx + w->view_fwd[1] * ty) * (run < 0.0f ? -1.0f : 1.0f);
+        const float turned = qm_pilot_clamp((acosf(qm_pilot_clamp(ahead, -1.0f, 1.0f)) - QM_LOOK_BACK_FROM) /
+                                            (QM_LOOK_BACK_TO - QM_LOOK_BACK_FROM), 0.0f, 1.0f);
+        target = (1.0f - fmaxf(share, QM_LOOK_BACK_MIN)) * turned * turned * (3.0f - 2.0f * turned);
+    }
+    if (was <= 0.0f && target <= 0.0f) return;
+    float slow = target + (was - target) * expf(-p->wall_run_friction * dt);
+    if (target <= 0.0f && slow < 1e-4f) slow = 0.0f;
+    st->wall_look_slow = slow;
+    qm_pilot_scale_along(st, st->wall_normal, 1.0f - slow);
+}
+
 /* Slide lean (game data): nothing at the first speed, full at the second, eased per second in and out. */
 #define QM_SLIDE_LEAN_MIN_SPEED  QM_HU(125.0f)
 #define QM_SLIDE_LEAN_FULL_SPEED QM_HU(400.0f)
@@ -657,7 +700,7 @@ static float qm_pilot_look_score(const qm_state_t* st, int axis, int sign, float
     const float tx = -st->wall_normal[1], ty = st->wall_normal[0];
     const float push = (d[0] * tx + d[1] * ty) * (float)sign;
     const float along = st->vel[0] * tx + st->vel[1] * ty;
-    return fabsf(along) < 1.0f ? fabsf(push) : push * (along < 0.0f ? -1.0f : 1.0f);
+    return fabsf(along) < 1.0f - st->wall_look_slow ? fabsf(push) : push * (along < 0.0f ? -1.0f : 1.0f);
 }
 
 /* Turns view and keys into the frame the movement uses. Returns its yaw; wf, wr and pitch are rewritten to match. */
