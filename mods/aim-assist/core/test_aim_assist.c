@@ -1,0 +1,429 @@
+/* Unit tests for aim_assist. Exits non-zero when a check fails. */
+#include "aim_assist.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static int g_fail = 0, g_checks = 0;
+#define CHECK(cond, ...) do { g_checks++; if (!(cond)) { g_fail++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+#define NEAR(a, b, eps) (fabsf((float)(a) - (float)(b)) <= (eps))
+#define DEG (3.14159265358979f / 180.0f)
+
+static const float kFps[] = {30.0f, 60.0f, 120.0f, 240.0f};
+static asst_cfg cfg; /* inches: x right, y forward, z up; the eye is at 0 */
+
+/* A small world: a view, a player and up to 4 targets, stepped at any frame rate */
+typedef struct {
+    asst_state st;
+    asst_input in;
+    asst_output out;
+    asst_target t[4];
+    int   n;
+    float yaw, pitch, recoil;
+    float stick[2];     /* degrees per second */
+    float zoom_rate;    /* per second */
+    float pushed[2], turned[2]; /* totals of stick_deg and turn_deg */
+} world;
+
+/* A standing pilot whose center is `yaw` degrees right of straight ahead, level with the eye */
+static asst_target pilot(int id, float dist, float yaw, float vx) {
+    asst_target t = {.id = id, .visible = 1, .radius = 42.5f, .chest_radius = 11.0f, .head_radius = 13.0f, .velocity = {vx, 0, 0}};
+    t.center[0] = t.chest[0] = t.head[0] = dist * sinf(yaw * DEG);
+    t.center[1] = t.chest[1] = t.head[1] = dist * cosf(yaw * DEG);
+    t.head[2] = 30.0f;
+    return t;
+}
+
+static world start(void) {
+    world w = {0};
+    asst_reset(&w.st);
+    w.st.stick_last = 1;
+    w.in = (asst_input){.fovy_deg = 55.0f, .world_up = {0, 0, 1}, .pull_from = 0.2f, .pull_to = 1.0f, .pull_class = ASST_PULL_PRECISE};
+    return w;
+}
+
+static void frame(world *w, float dt) {
+    const float y = w->yaw * DEG, p = (w->pitch + w->recoil) * DEG;
+    w->in.dt_sec = dt;
+    w->in.forward[0] = sinf(y) * cosf(p); w->in.forward[1] = cosf(y) * cosf(p); w->in.forward[2] = sinf(p);
+    w->in.right[0] = cosf(y); w->in.right[1] = -sinf(y); w->in.right[2] = 0.0f;
+    w->in.view_pitch_deg = w->pitch;
+    w->in.zoom = fminf(1.0f, fmaxf(0.0f, w->in.zoom + w->zoom_rate * dt));
+    for (int i = 0; i < 2; ++i) w->in.stick_deg[i] = w->stick[i] * dt;
+    asst_step(&cfg, &w->st, &w->in, w->t, w->n, &w->out);
+    for (int i = 0; i < 2; ++i) { w->pushed[i] += w->out.stick_deg[i]; w->turned[i] += w->out.turn_deg[i]; }
+    w->yaw += w->out.stick_deg[0] + w->out.turn_deg[0];
+    w->pitch += w->out.stick_deg[1] + w->out.turn_deg[1];
+    for (int k = 0; k < w->n; ++k)
+        for (int i = 0; i < 3; ++i) {
+            const float d = (w->t[k].velocity[i] - w->in.velocity[i]) * dt; /* the eye stays at 0 */
+            w->t[k].center[i] += d; w->t[k].chest[i] += d; w->t[k].head[i] += d;
+        }
+}
+
+static void run(world *w, float fps, float sec) {
+    const int n = (int)lroundf(sec * fps);
+    for (int i = 0; i < n; ++i) frame(w, 1.0f / fps);
+}
+
+static void test_untouched(void) {
+    for (int k = 0; k < 7; ++k) {
+        world w = start();
+        w.t[0] = pilot(1, 500.0f, 0.0f, 250.0f);
+        w.n = 1;
+        w.stick[0] = 60.0f; w.in.look = 0.5f; w.in.move = 1.0f; w.zoom_rate = 4.0f; w.in.aiming = 1;
+        asst_defaults(&cfg, 1.0f);
+        if (k == 0) w.n = 0;
+        if (k == 1) cfg.strength = 0.0f;
+        if (k == 2) w.t[0].visible = 0; /* behind a wall */
+        if (k == 3) w.in.blocked = 1;
+        if (k == 4) w.in.pointer_counts = 50.0f;
+        if (k == 5) cfg.strength = NAN;
+        if (k == 6) w.t[0].center[0] = NAN;
+        run(&w, 60.0f, 1.0f);
+        CHECK(NEAR(w.pushed[0], 60.0f, 1e-3f) && w.turned[0] == 0.0f && w.turned[1] == 0.0f && w.out.target == -1, "case %d changed the view: %f %f", k, w.pushed[0], w.turned[0]);
+    }
+    asst_defaults(&cfg, 1.0f);
+
+    /* No input at all: a standing player's view does not move, whatever the target does */
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0.0f, 250.0f);
+    w.n = 1;
+    run(&w, 60.0f, 0.2f);
+    CHECK(w.yaw == 0.0f && w.pitch == 0.0f, "moved without input: %f %f", w.yaw, w.pitch);
+    CHECK(w.out.target == 1, "the target is still seen");
+
+    /* Bad frame times leave the stick as it was */
+    const float bad[] = {0.0f, -1.0f, NAN, INFINITY};
+    for (int i = 0; i < 4; ++i) {
+        w.in.dt_sec = bad[i];
+        w.in.stick_deg[0] = 3.0f;
+        CHECK(asst_step(&cfg, &w.st, &w.in, w.t, 1, &w.out) == 0 && w.out.stick_deg[0] == 3.0f && w.out.turn_deg[0] == 0.0f, "dt %f", bad[i]);
+    }
+    memset(w.in.forward, 0, sizeof(w.in.forward));
+    w.in.dt_sec = 0.01f;
+    asst_step(&cfg, &w.st, &w.in, w.t, 1, &w.out);
+    CHECK(w.out.stick_deg[0] == 3.0f && w.out.target == -1, "a view without a direction");
+}
+
+/* Where the regions end at 500 units: worked out by hand from the rules */
+static asst_region region_at(float yaw, float pitch, float vx, int held) {
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0.0f, vx);
+    w.t[0].chest_radius = 0.0f;
+    w.n = 1;
+    if (held) w.st.id = 1;
+    w.yaw = yaw; w.pitch = pitch;
+    frame(&w, 1.0f / 1000.0f);
+    return w.out.region;
+}
+
+static void test_regions(void) {
+    CHECK(region_at(2.88f, 0, 0, 0) == ASST_INNER && region_at(2.97f, 0, 0, 0) == ASST_OUTER, "inner region sideways: 2.9 degrees");
+    CHECK(region_at(0, 4.8f, 0, 0) == ASST_INNER && region_at(0, -4.8f, 0, 0) == ASST_INNER, "inner region up and down: 4.9 degrees");
+    CHECK(region_at(4.8f, 0, 0, 0) == ASST_OUTER && region_at(4.95f, 0, 0, 0) == ASST_NONE, "outer region: 4.9 degrees");
+    CHECK(region_at(5.3f, 0, 0, 1) == ASST_OUTER && region_at(5.45f, 0, 0, 1) == ASST_NONE, "outer region of the held target: 5.4 degrees");
+    CHECK(region_at(-7.2f, 0, 250.0f, 0) == ASST_OUTER && region_at(-7.4f, 0, 250.0f, 0) == ASST_NONE, "outer region of a fast target: x1.49");
+
+    /* Range: too small from the hip, any size while aiming; too close */
+    struct { float dist; int aiming, air, wall, want; } c[] = {
+        {1650, 0, 0, 0, 1}, {1675, 0, 0, 0, 0}, {4000, 1, 0, 0, 1}, {99, 0, 0, 0, 1}, {96, 0, 0, 0, 0},
+        {160, 0, 1, 0, 1}, {156, 0, 1, 0, 0}, {243, 0, 0, 1, 1}, {239, 0, 0, 1, 0}};
+    for (int i = 0; i < (int)(sizeof(c) / sizeof(c[0])); ++i) {
+        world w = start();
+        w.t[0] = pilot(1, c[i].dist, 0, 0);
+        w.n = 1;
+        w.in.aiming = c[i].aiming; w.in.airborne = c[i].air; w.in.wallrunning = c[i].wall;
+        frame(&w, 0.001f);
+        CHECK((w.out.target == 1) == c[i].want, "range case %d", i);
+    }
+
+    /* Recoil moves the regions but not the steep-look limit */
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0, 0);
+    w.n = 1;
+    w.recoil = 6.5f;
+    frame(&w, 0.001f);
+    CHECK(w.out.target == -1, "recoil carries the aim off the target");
+    w.pitch = -6.5f;
+    frame(&w, 0.001f);
+    CHECK(w.out.region == ASST_INNER, "and back on");
+}
+
+static void test_slowdown(void) {
+    for (int f = 0; f < 4; ++f) {
+        world w = start();
+        w.t[0] = pilot(1, 500.0f, 0, 0);
+        w.n = 1;
+        w.stick[0] = 10.0f; w.in.look = 0.3f;
+        w.yaw = -1.0f;
+        run(&w, kFps[f], 0.2f);
+        CHECK(NEAR(w.pushed[0], 1.3f, 1e-3f), "x0.65 on the target at %.0f fps: %f", kFps[f], w.pushed[0]);
+        w.t[0].visible = 0;
+        w.pushed[0] = 0.0f;
+        run(&w, kFps[f], 0.1f);
+        CHECK(NEAR(w.pushed[0], 0.65f, 0.02f), "stays 0.1 s: %f", w.pushed[0]);
+        w.pushed[0] = 0.0f;
+        run(&w, kFps[f], 0.1f);
+        CHECK(NEAR(w.pushed[0], 0.825f, 0.02f), "gone over the next 0.1 s: %f", w.pushed[0]);
+        w.pushed[0] = 0.0f;
+        run(&w, kFps[f], 0.1f);
+        CHECK(NEAR(w.pushed[0], 1.0f, 0.01f), "then the stick is free: %f", w.pushed[0]);
+    }
+    /* Half strength is half the slowdown */
+    cfg.strength = 0.5f;
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0, 0);
+    w.n = 1;
+    w.stick[1] = 10.0f; w.in.look = 0.3f;
+    run(&w, 60.0f, 0.1f);
+    CHECK(NEAR(w.pushed[1], 0.825f, 1e-3f), "strength 0.5: %f", w.pushed[1]);
+    asst_defaults(&cfg, 1.0f);
+}
+
+static void test_follow(void) {
+    for (int f = 0; f < 4; ++f) {
+        world w = start();
+        w.t[0] = pilot(1, 500.0f, 0, 250.0f);
+        w.n = 1;
+        w.in.move = 1.0f;
+        run(&w, kFps[f], 0.1f);
+        CHECK(NEAR(w.yaw, 0.6f * atan2f(25.0f, 500.0f) / DEG, 0.01f), "60%% of the target's motion at %.0f fps: %f", kFps[f], w.yaw);
+    }
+    /* The player's own strafe counts the same way */
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0, 0);
+    w.n = 1;
+    w.in.move = 1.0f; w.in.velocity[0] = 250.0f;
+    frame(&w, 0.01f);
+    CHECK(NEAR(w.yaw, -0.6f * atan2f(2.5f, 500.0f) / DEG, 1e-3f), "own strafe: %f", w.yaw);
+    /* A mover's height change turns the view up too; airborne needs no stick */
+    w = start();
+    w.t[0] = pilot(1, 500.0f, 0, 0);
+    w.t[0].velocity[2] = 100.0f;
+    w.n = 1;
+    frame(&w, 0.01f);
+    CHECK(w.pitch == 0.0f, "standing still without a stick");
+    w.in.airborne = 1;
+    frame(&w, 0.01f);
+    CHECK(NEAR(w.pitch, 0.6f * atan2f(1.0f, 500.0f) / DEG, 1e-3f), "up: %f", w.pitch);
+
+    /* Steep looks: follow fades from 60 to 65 degrees down, all is off beyond, and above 50 up */
+    const float pitch[] = {-55.0f, -62.5f, -66.0f, 49.0f, 51.0f}, share[] = {0.6f, 0.3f, 0.0f, 0.6f, 0.0f};
+    for (int i = 0; i < 5; ++i) {
+        w = start();
+        w.t[0] = pilot(1, 500.0f, 0, 0);
+        w.t[0].center[1] = 500.0f * cosf(pitch[i] * DEG);
+        w.t[0].center[2] = 500.0f * sinf(pitch[i] * DEG);
+        w.t[0].velocity[0] = 100.0f;
+        w.n = 1;
+        w.pitch = pitch[i]; w.in.move = 1.0f;
+        frame(&w, 0.001f);
+        const float all = atan2f(0.1f, w.t[0].center[1]) / DEG;
+        CHECK(NEAR(w.turned[0], share[i] * all, 0.02f * all), "pitch %.1f: %f of %f", pitch[i], w.turned[0], all);
+        CHECK((w.out.target == 1) == (share[i] > 0.0f), "pitch %.1f: target", pitch[i]);
+    }
+}
+
+/* The stick is given back when it tracks along with a target that crosses fast */
+static void test_tracking(void) {
+    struct { float vx, sx, sy, yaw; int aiming; float want; } c[] = {
+        {700.0f, 50, 0, -1, 0, 1.0f},     /* 54 degrees: along, target ahead */
+        {500.0f, 50, 0, -1, 0, 0.65f},    /* 45 degrees: under the hip cutoff */
+        {500.0f, 50, 0, -1, 1, 1.0f},     /* but over the aimed one */
+        {700.0f, -50, 0, -1, 0, 0.65f},   /* against it */
+        {700.0f, 50, 0, 1, 0, 0.65f},     /* aim already ahead of the target */
+        {700.0f, 50, 50, -1, 0, 0.8975f}, /* 45 degrees off: 0.71 of the way */
+    };
+    for (int i = 0; i < 6; ++i) {
+        world w = start();
+        w.t[0] = pilot(1, 500.0f, 0, c[i].vx);
+        w.n = 1;
+        w.yaw = c[i].yaw; w.stick[0] = c[i].sx; w.stick[1] = c[i].sy; w.in.look = 1.0f; w.in.aiming = c[i].aiming;
+        frame(&w, 0.001f);
+        CHECK(NEAR(w.out.slow, c[i].want, 2e-3f), "tracking case %d: %f", i, w.out.slow);
+    }
+    cfg.cutoff_hip_deg = -1.0f;
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0, 700.0f);
+    w.n = 1;
+    w.yaw = -1.0f; w.stick[0] = 50.0f; w.in.look = 1.0f;
+    frame(&w, 0.001f);
+    CHECK(NEAR(w.out.slow, 0.65f, 1e-4f), "a negative cutoff never lets go");
+    asst_defaults(&cfg, 1.0f);
+}
+
+static world zoom_in(float yaw, float fps, int pull_class) {
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0, 0);
+    w.n = 1;
+    w.yaw = yaw;
+    w.in.aiming = 1; w.in.pull_class = pull_class;
+    w.zoom_rate = 1.0f / 0.2f;
+    run(&w, fps, 0.3f);
+    return w;
+}
+
+static void test_pull(void) {
+    for (int f = 0; f < 4; ++f) {
+        world w = zoom_in(3.0f, kFps[f], ASST_PULL_PRECISE);
+        CHECK(NEAR(w.yaw, 0.75f, 0.01f), "3 degrees become 0.75 at %.0f fps: %f", kFps[f], w.yaw);
+        w = zoom_in(3.0f, kFps[f], ASST_PULL_BROAD);
+        CHECK(NEAR(w.yaw, 1.5f, 0.01f), "broad: 1.5 at %.0f fps: %f", kFps[f], w.yaw);
+    }
+    CHECK(NEAR(zoom_in(4.95f, 60, ASST_PULL_PRECISE).yaw, 4.95f / 4.0f, 0.02f), "starts within 5.0 degrees");
+    CHECK(zoom_in(5.2f, 60, ASST_PULL_PRECISE).yaw == 5.2f, "not further out");
+    CHECK(zoom_in(1.2f, 60, ASST_PULL_PRECISE).yaw == 1.2f, "already on the chest");
+    CHECK(zoom_in(3.0f, 60, ASST_PULL_NONE).yaw == 3.0f, "a weapon without it");
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0, 0);
+    w.n = 1;
+    w.pitch = 3.2f; /* on the head */
+    w.in.aiming = 1; w.zoom_rate = 5.0f;
+    run(&w, 60.0f, 0.3f);
+    CHECK(w.pitch == 3.2f, "already on the head: %f", w.pitch);
+
+    /* Again only after 0.6 s */
+    for (int k = 0; k < 2; ++k) {
+        w = zoom_in(3.0f, 60.0f, ASST_PULL_PRECISE);
+        w.zoom_rate = -5.0f;
+        run(&w, 60.0f, k ? 0.65f : 0.4f);
+        w.yaw = 3.0f;
+        w.zoom_rate = 5.0f;
+        run(&w, 60.0f, 0.3f);
+        CHECK(NEAR(w.yaw, k ? 0.75f : 3.0f, 0.01f), "second zoom %d: %f", k, w.yaw);
+    }
+    cfg.strength = 0.5f;
+    CHECK(NEAR(zoom_in(3.0f, 60, ASST_PULL_PRECISE).yaw, 1.5f, 0.01f), "strength 0.5 is half as many halvings");
+    asst_defaults(&cfg, 1.0f);
+}
+
+static void test_choice(void) {
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0, 0);
+    w.t[1] = pilot(2, 400.0f, 1.0f, 0);
+    w.t[2] = pilot(3, 300.0f, -7.0f, 0);
+    w.n = 3;
+    frame(&w, 0.01f);
+    CHECK(w.out.target == 2, "the nearest of those in the inner region: %d", w.out.target);
+    w.yaw = -4.0f; /* outer of 1 and held 2, inner of 3 */
+    frame(&w, 0.01f);
+    CHECK(w.out.target == 2, "the held one stays: %d", w.out.target);
+    w.t[1].visible = 0;
+    frame(&w, 0.01f);
+    CHECK(w.out.target == 3 && w.out.region == ASST_INNER, "then inner before outer: %d", w.out.target);
+}
+
+static void test_devices(void) {
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0, 0);
+    w.n = 1;
+    w.in.look = 0.5f;
+    frame(&w, 1.0f / 60.0f);
+    CHECK(w.out.active && w.out.target == 1, "stick");
+    w.in.pointer_counts = 9.0f;
+    run(&w, 60.0f, 1.0f);
+    CHECK(w.out.active, "a mouse that is only nudged");
+    w.in.pointer_counts = 30.0f;
+    frame(&w, 1.0f / 60.0f);
+    CHECK(!w.out.active, "a clear mouse movement");
+    w.in.pointer_counts = 0.0f;
+    run(&w, 60.0f, 1.9f);
+    CHECK(!w.out.active, "off for 2 s");
+    run(&w, 60.0f, 0.2f);
+    CHECK(w.out.active, "then back, with the stick in use");
+    w.in.look = 0.0f;
+    w.in.pointer_counts = 30.0f;
+    frame(&w, 1.0f / 60.0f);
+    w.in.pointer_counts = 0.0f;
+    run(&w, 60.0f, 3.0f);
+    CHECK(!w.out.active, "not before the stick is used again");
+    w.in.look = 0.5f;
+    frame(&w, 1.0f / 60.0f);
+    CHECK(w.out.active, "now it is");
+    /* The same movement at any frame rate: 540 counts a second is a nudge, 900 is clear */
+    for (int f = 0; f < 4; ++f)
+        for (int k = 0; k < 2; ++k) {
+            w = start();
+            w.in.look = 0.5f;
+            w.in.pointer_counts = (k ? 900.0f : 540.0f) / kFps[f];
+            run(&w, kFps[f], 1.0f);
+            CHECK(w.out.active == (k == 0), "%.0f fps, %s", kFps[f], k ? "clear" : "nudge");
+        }
+}
+
+/* A whole fight, the same at every frame rate: strafing both ways, stick sweep, zoom in and out, a target that hides,
+   another that takes over. No frame may turn the view further than the stick and the target's own motion explain. */
+static void test_scene(void) {
+    float end[4][2];
+    for (int f = 0; f < 4; ++f) {
+        world w = start();
+        w.t[0] = pilot(1, 600.0f, -3.0f, 150.0f);
+        w.t[1] = pilot(2, 450.0f, 14.0f, -120.0f);
+        w.n = 2;
+        w.in.move = 1.0f; w.in.look = 0.4f; w.in.velocity[0] = 60.0f;
+        float jump = 0.0f, last = -1.0f, now;
+        const float dt = 1.0f / kFps[f];
+        const int frames = (int)lroundf(1.6f * kFps[f]);
+        for (int i = 0; i < frames; ++i) {
+            const float t = (float)i * dt + 1e-4f;
+            w.stick[0] = t < 0.8f ? 12.0f : -9.0f;
+            w.stick[1] = 1.0f;
+            w.zoom_rate = t >= 0.4f && t < 0.6f ? 5.0f : (t >= 1.0f ? -5.0f : 0.0f);
+            w.in.aiming = t >= 0.4f && t < 1.0f;
+            w.t[0].visible = t < 1.2f;
+            const float before = w.yaw;
+            frame(&w, dt);
+            now = (w.yaw - before) / dt;
+            /* the zoom pull is the one part meant to be quick */
+            if (last >= -900.0f && w.zoom_rate <= 0.0f && fabsf(now) > jump) jump = fabsf(now);
+            last = now;
+        }
+        end[f][0] = w.yaw; end[f][1] = w.pitch;
+        CHECK(jump < 12.0f + 0.6f * 30.0f, "%.0f fps: turned %.1f degrees/s", kFps[f], jump);
+        CHECK(NEAR(end[f][0], end[0][0], 0.06f) && NEAR(end[f][1], end[0][1], 0.06f), "%.0f fps ends at %f %f, 30 fps at %f %f", kFps[f],
+              end[f][0], end[f][1], end[0][0], end[0][1]);
+    }
+}
+
+/* Any scale and any axes */
+static void test_units(void) {
+    world a = zoom_in(3.0f, 60.0f, ASST_PULL_PRECISE);
+    asst_defaults(&cfg, 0.0254f);
+    world w = start();
+    w.t[0] = pilot(1, 500.0f, 0, 0);
+    for (int i = 0; i < 3; ++i) { w.t[0].center[i] *= 0.0254f; w.t[0].chest[i] *= 0.0254f; w.t[0].head[i] *= 0.0254f; }
+    w.t[0].radius *= 0.0254f; w.t[0].chest_radius *= 0.0254f; w.t[0].head_radius *= 0.0254f;
+    w.n = 1;
+    w.yaw = 3.0f; w.in.aiming = 1; w.zoom_rate = 5.0f;
+    run(&w, 60.0f, 0.3f);
+    CHECK(NEAR(w.yaw, a.yaw, 1e-3f), "meters: %f against %f", w.yaw, a.yaw);
+    asst_defaults(&cfg, 1.0f);
+
+    /* y up, -z forward */
+    asst_state st;
+    asst_output out;
+    asst_reset(&st);
+    st.stick_last = 1;
+    asst_target t = {.id = 5, .visible = 1, .radius = 42.5f, .center = {0, 0, -500}, .velocity = {250, 0, 0}};
+    asst_input in = {.dt_sec = 0.01f, .forward = {0, 0, -1}, .right = {1, 0, 0}, .world_up = {0, 1, 0}, .fovy_deg = 55, .move = 1};
+    asst_step(&cfg, &st, &in, &t, 1, &out);
+    CHECK(NEAR(out.turn_deg[0], 0.6f * atan2f(2.5f, 500.0f) / DEG, 1e-3f), "y up: %f", out.turn_deg[0]);
+}
+
+int main(void) {
+    asst_defaults(&cfg, 1.0f);
+    test_untouched();
+    test_regions();
+    test_slowdown();
+    test_follow();
+    test_tracking();
+    test_pull();
+    test_choice();
+    test_devices();
+    test_scene();
+    test_units();
+    printf("%d checks, %d failed\n", g_checks, g_fail);
+    return g_fail != 0;
+}
