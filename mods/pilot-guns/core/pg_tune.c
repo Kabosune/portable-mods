@@ -6,9 +6,19 @@
 
 #define M PG_METERS_PER_UNIT
 #define MOST_ALL 3.0f
+#define GRAVITY_U 750.0f /* what grenades fall with, units per second^2 */
 
 /* game data: the spare rounds of the guns that can run out of them */
-static int spare_rounds(int gun) { return gun == PG_SMART_PISTOL ? 24 : gun == PG_CHARGE_RIFLE ? 20 : 0; }
+static int spare_rounds(int gun) {
+    switch (gun) {
+    case PG_SMART_PISTOL: return 24;
+    case PG_CHARGE_RIFLE: return 20;
+    case PG_MGL:          return 30;
+    case PG_THUNDERBOLT:  return 6;
+    case PG_ARCHER:       return 7;
+    default:              return 0;
+    }
+}
 
 static const pgt_setting kSettings[PGT_COUNT] = {
     [PGT_DAMAGE_NEAR]     = {"damage_near", "Damage Up Close", "%.0f", "One bullet to the body, up to the first distance below.", 1, 500, PGT_G_DAMAGE, PGT_INT, 0},
@@ -28,7 +38,7 @@ static const pgt_setting kSettings[PGT_COUNT] = {
     [PGT_CHARGE_AUTO]     = {"charge_auto", "Fire by Itself When Charged", "%.0f", "Off: keep holding as long as you like and fire by letting go, as in the game.", 0, 1, PGT_G_FIRING, PGT_SWITCH, 0},
     [PGT_CHARGE_FADE]     = {"charge_fade", "Charge Fades Over", "%.2f s", "Let go too early and the charge runs out over this time. What is left counts for the next try.", 0, 5, PGT_G_FIRING, PGT_FLOAT, 1},
     [PGT_CLIP]            = {"clip", "Magazine", "%.0f rounds", "Rounds before a reload.", 1, 200, PGT_G_FIRING, PGT_INT, 0},
-    [PGT_LIMITED_SPARE]   = {"limited_spare", "Limited Spare Ammo", "%.0f", "Off: endless. On: as many as in the game, 24 for the Smart Pistol and 20 for the Charge Rifle. They come back when you respawn or teleport.", 0, 1, PGT_G_FIRING, PGT_SWITCH, 0},
+    [PGT_LIMITED_SPARE]   = {"limited_spare", "Limited Spare Ammo", "%.0f", "Off: endless. On: as many as in the game: Smart Pistol 24, Charge Rifle 20, MGL 30, Thunderbolt 6, Archer 7. They come back when you respawn or teleport.", 0, 1, PGT_G_FIRING, PGT_SWITCH, 0},
     [PGT_REFILL_RATE]     = {"refill_rate", "Cooling Speed", "%.1f rounds/s", "How fast the magazine fills up again while you do not fire.", 0.5f, 60, PGT_G_FIRING, PGT_FLOAT, 0},
     [PGT_REFILL_DELAY]    = {"refill_delay", "Cooling Starts After", "%.2f s", "Counted from the last shot.", 0, 5, PGT_G_FIRING, PGT_FLOAT, 0},
     [PGT_BURST_COUNT]     = {"burst_count", "Burst Size", "%.0f rounds", "Rounds per pull.", 1, 8, PGT_G_FIRING, PGT_INT, 0},
@@ -39,6 +49,27 @@ static const pgt_setting kSettings[PGT_COUNT] = {
     [PGT_BOLT_DROP]       = {"bolt_drop", "Bolt Drop", "%.2fx", "How much bolts fall on the way. 0 = dead straight.", 0, 10, PGT_G_BOLTS, PGT_FLOAT, 0},
     [PGT_BOLT_SIZE]       = {"bolt_size", "Bolt Size", "%.2fx", "How near a bolt has to pass to count as a hit. It grows in the first moments of flight.", 0, 4, PGT_G_BOLTS, PGT_FLOAT, 1},
     [PGT_BOLT_LIFE]       = {"bolt_life", "Bolt Range", "%.2fx", "How long the bolts last before they fade.", 0.25f, 5, PGT_G_BOLTS, PGT_FLOAT, 1},
+
+    [PGT_GRAVITY]         = {"gravity", "Gravity", "%.2fx", "How hard the shot falls. 1 = like a thrown grenade, 0 = dead straight.", 0, 3, PGT_G_BOLTS, PGT_FLOAT, 0},
+    [PGT_NEEDS_AIM]       = {"needs_aim", "Only Fires When Aimed", "%.0f", "On, as in the game: aim down the sights first.", 0, 1, PGT_G_FIRING, PGT_SWITCH, 0},
+    [PGT_NEEDS_LOCK]      = {"needs_lock", "Only Fires With a Lock", "%.0f", "On, as in the game. Off: without a lock the rocket flies straight.", 0, 1, PGT_G_FIRING, PGT_SWITCH, 0},
+    [PGT_LOCK_TIME]       = {"lock_time", "Lock Time", "%.2fx", "Half = locks in half the time.", 0.1f, 3, PGT_G_FIRING, PGT_FLOAT, 0},
+    [PGT_LOCK_RANGE]      = {"lock_range", "Lock Range", "%.0f m", "How far away a target can be locked.", 10, 300, PGT_G_FIRING, PGT_FLOAT, 1},
+    [PGT_HOMING]          = {"homing", "Homing", "%.2fx", "How sharply the rocket turns towards its target. 0 = not at all.", 0, 4, PGT_G_BOLTS, PGT_FLOAT, 0},
+    [PGT_TOP_SPEED]       = {"top_speed", "Rocket Top Speed", "%.1f m/s", "It speeds up to this on the way.", 10, 200, PGT_G_BOLTS, PGT_FLOAT, 1},
+
+    [PGT_BLAST_DAMAGE]    = {"blast_damage", "Blast Damage", "%.0f", "In the middle of the explosion, on top of a direct hit.", 0, 500, PGT_G_BLAST, PGT_INT, 0},
+    [PGT_BLAST_RADIUS]    = {"blast_radius", "Blast Radius", "%.1f m", "Nothing is hurt or pushed past this.", 0.2f, 20, PGT_G_BLAST, PGT_FLOAT, 0},
+    [PGT_BLAST_INNER]     = {"blast_inner", "Full Blast Up To", "%.1f m", "From here on it gets weaker. Never more than the radius.", 0, 20, PGT_G_BLAST, PGT_FLOAT, 1},
+    [PGT_BLAST_PUSH]      = {"blast_push", "Push", "%.2fx", "How hard the explosion throws people, you included.", 0, 10, PGT_G_BLAST, PGT_FLOAT, 0},
+    [PGT_FUSE]            = {"fuse", "Fuse", "%.2f s", "Sticky ones count from sticking, the others from the shot.", 0.05f, 10, PGT_G_BLAST, PGT_FLOAT, 0},
+    [PGT_STICKY]          = {"sticky", "Sticky", "%.0f", "On: stays where it hits. Off: bounces.", 0, 1, PGT_G_BLAST, PGT_SWITCH, 0},
+    [PGT_BOUNCE]          = {"bounce", "Bounce", "%.2fx", "Speed kept when it bounces.", 0, 2, PGT_G_BLAST, PGT_FLOAT, 1},
+    [PGT_MAGNET]          = {"magnet", "Magnet", "%.2fx", "How hard it is drawn to the armoured target.", 0, 4, PGT_G_BLAST, PGT_FLOAT, 0},
+    [PGT_ZAP_DAMAGE]      = {"zap_damage", "Lightning Damage", "%.2fx", "What the ball does to everything it passes.", 0, 10, PGT_G_BLAST, PGT_FLOAT, 0},
+    [PGT_ZAP_RANGE]       = {"zap_range", "Lightning Reach", "%.2fx", "How near the ball has to pass.", 0, 4, PGT_G_BLAST, PGT_FLOAT, 0},
+    [PGT_ZAP_GAP]         = {"zap_gap", "Time Between Strikes", "%.2f s", "The ball strikes again after this long.", 0.05f, 3, PGT_G_BLAST, PGT_FLOAT, 1},
+    [PGT_ARMOUR_DAMAGE]   = {"armour_damage", "Damage to Armour", "%.2fx", "Only for the armoured target.", 0, 5, PGT_G_DAMAGE, PGT_FLOAT, 1},
 
     [PGT_RECOIL_UP]       = {"recoil_up", "Recoil Up", "%.2fx", "How far shots push the aim up or down. 0 = not at all.", 0, 3, PGT_G_RECOIL, PGT_FLOAT, 0},
     [PGT_RECOIL_SIDE]     = {"recoil_side", "Recoil Sideways", "%.2fx", "How far shots push the aim left or right. 0 = not at all.", 0, 3, PGT_G_RECOIL, PGT_FLOAT, 0},
@@ -75,7 +106,7 @@ static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi 
 const pgt_setting *pgt_info(int id) { return id < 0 || id >= PGT_COUNT ? NULL : &kSettings[id]; }
 
 const char *pgt_group_name(int group) {
-    static const char *const names[PGT_GROUP_COUNT] = {"Damage", "Firing", "Bolts", "Recoil", "Spread", "Aiming", "Reload & Swap"};
+    static const char *const names[PGT_GROUP_COUNT] = {"Damage", "Firing", "Flight", "Explosion", "Recoil", "Spread", "Aiming", "Reload & Swap"};
     return group < 0 || group >= PGT_GROUP_COUNT ? "" : names[group];
 }
 
@@ -99,9 +130,27 @@ int pgt_has(int gun, int id) {
     case PGT_REFILL_RATE:
     case PGT_REFILL_DELAY:  return g->refill_per_sec > 0.0f;
     case PGT_PATTERN:       return g->bolts > 1;
-    case PGT_BOLT_SPEED:
-    case PGT_BOLT_DROP:
-    case PGT_BOLT_SIZE:     return g->bolt_speed_u > 0.0f;
+    case PGT_BOLT_SPEED:    return g->bolt_speed_u > 0.0f;
+    case PGT_BOLT_DROP:     return g->bolt_speed_u > 0.0f && g->gun_class != PG_CLASS_LAUNCHER;
+    case PGT_GRAVITY:       return g->gun_class == PG_CLASS_LAUNCHER;
+    case PGT_BOLT_SIZE:     return g->bolt_speed_u > 0.0f && g->bolt_size_u[3] > 0.0f && g->shell != PG_SHELL_GRENADE;
+    case PGT_NEEDS_AIM:     return g->needs_aim;
+    case PGT_NEEDS_LOCK:
+    case PGT_LOCK_TIME:
+    case PGT_LOCK_RANGE:    return g->needs_lock;
+    case PGT_HOMING:
+    case PGT_TOP_SPEED:     return g->homing_u > 0.0f;
+    case PGT_BLAST_DAMAGE:
+    case PGT_BLAST_RADIUS:
+    case PGT_BLAST_INNER:
+    case PGT_BLAST_PUSH:    return g->blast_outer_u > 0.0f;
+    case PGT_FUSE:
+    case PGT_STICKY:
+    case PGT_BOUNCE:        return g->shell == PG_SHELL_GRENADE;
+    case PGT_MAGNET:        return g->magnet_accel_u > 0.0f;
+    case PGT_ZAP_DAMAGE:
+    case PGT_ZAP_RANGE:
+    case PGT_ZAP_GAP:       return g->zap_sec > 0.0f;
     case PGT_BOLT_LIFE:     return g->bolt_life_sec[1] > 0.0f;
     case PGT_BLAST_WIDTH:   return g->cone_scale > 0.0f;
     case PGT_CLIP:
@@ -152,6 +201,25 @@ float pgt_default(int gun, int id) {
     case PGT_LIMITED_SPARE:   return g->spare_ammo > 0 ? 1.0f : 0.0f;
     case PGT_BURST_COUNT:     return (float)g->burst_count;
     case PGT_BURST_DELAY:     return g->burst_delay_sec;
+    case PGT_GRAVITY:         return g->bolt_fall_u / GRAVITY_U;
+    case PGT_NEEDS_AIM:       return g->needs_aim ? 1.0f : 0.0f;
+    case PGT_NEEDS_LOCK:      return g->needs_lock ? 1.0f : 0.0f;
+    case PGT_LOCK_RANGE:      return g->lock_range_u * M;
+    case PGT_TOP_SPEED:       return g->homing_speed_u * M;
+    case PGT_BLAST_DAMAGE:    return g->blast_damage;
+    case PGT_BLAST_RADIUS:    return g->blast_outer_u * M;
+    case PGT_BLAST_INNER:     return g->blast_inner_u * M;
+    case PGT_FUSE:            return g->sticks ? g->stick_fuse_sec : g->fuse_sec;
+    case PGT_STICKY:          return g->sticks ? 1.0f : 0.0f;
+    case PGT_ZAP_GAP:         return g->zap_sec;
+    case PGT_LOCK_TIME:
+    case PGT_HOMING:
+    case PGT_BLAST_PUSH:
+    case PGT_BOUNCE:
+    case PGT_MAGNET:
+    case PGT_ZAP_DAMAGE:
+    case PGT_ZAP_RANGE:
+    case PGT_ARMOUR_DAMAGE:
     case PGT_PATTERN:
     case PGT_BOLT_DROP:
     case PGT_BOLT_SIZE:
@@ -275,6 +343,53 @@ void pgt_apply(int gun, const float v[PGT_COUNT], const pgt_all *all, pg_gun *ou
     if (changed[PGT_BOLT_SIZE])       scale(g.bolt_size_u, 4, x[PGT_BOLT_SIZE]);
     if (changed[PGT_BOLT_LIFE])       scale(g.bolt_life_sec, 2, x[PGT_BOLT_LIFE]);
 
+    if (changed[PGT_GRAVITY])         g.bolt_fall_u = x[PGT_GRAVITY] * GRAVITY_U;
+    if (changed[PGT_NEEDS_AIM])       g.needs_aim = x[PGT_NEEDS_AIM] > 0.5f;
+    if (changed[PGT_NEEDS_LOCK])      g.needs_lock = x[PGT_NEEDS_LOCK] > 0.5f;
+    if (changed[PGT_LOCK_TIME])       scale(g.lock_sec, 2, x[PGT_LOCK_TIME]);
+    if (changed[PGT_LOCK_RANGE])      g.lock_range_u = x[PGT_LOCK_RANGE] / M;
+    if (changed[PGT_HOMING])          g.homing_u *= x[PGT_HOMING];
+    if (changed[PGT_TOP_SPEED])       g.homing_speed_u = x[PGT_TOP_SPEED] / M;
+
+    if (changed[PGT_BLAST_DAMAGE]) {
+        g.blast_damage_armour *= x[PGT_BLAST_DAMAGE] / g.blast_damage;
+        g.blast_damage = x[PGT_BLAST_DAMAGE];
+    }
+    if (changed[PGT_BLAST_RADIUS]) {
+        /* the inner part keeps its share, unless it has a value of its own */
+        g.blast_inner_u *= x[PGT_BLAST_RADIUS] / M / g.blast_outer_u;
+        g.blast_outer_u = x[PGT_BLAST_RADIUS] / M;
+    }
+    if (changed[PGT_BLAST_INNER])     g.blast_inner_u = x[PGT_BLAST_INNER] / M;
+    if (g.blast_inner_u > g.blast_outer_u) g.blast_inner_u = g.blast_outer_u;
+    if (changed[PGT_BLAST_PUSH])      g.blast_force *= x[PGT_BLAST_PUSH];
+    if (changed[PGT_FUSE] || changed[PGT_STICKY]) {
+        g.sticks = x[PGT_STICKY] > 0.5f;
+        g.stick_fuse_sec = g.sticks ? x[PGT_FUSE] : 0.0f;
+        g.fuse_sec = g.sticks ? 0.0f : x[PGT_FUSE];
+    }
+    if (changed[PGT_BOUNCE]) {
+        g.bounce_shallow = fminf(1.0f, g.bounce_shallow * x[PGT_BOUNCE]);
+        g.bounce_sharp = fminf(1.0f, g.bounce_sharp * x[PGT_BOUNCE]);
+    }
+    if (changed[PGT_MAGNET])          g.magnet_accel_u *= x[PGT_MAGNET];
+    if (changed[PGT_ZAP_DAMAGE]) {
+        g.zap_damage *= x[PGT_ZAP_DAMAGE];
+        g.zap_damage_armour *= x[PGT_ZAP_DAMAGE];
+    }
+    if (changed[PGT_ZAP_RANGE]) {
+        g.zap_range_u *= x[PGT_ZAP_RANGE];
+        g.zap_range_armour_u *= x[PGT_ZAP_RANGE];
+    }
+    if (changed[PGT_ZAP_GAP])         g.zap_sec = x[PGT_ZAP_GAP];
+    if (changed[PGT_ARMOUR_DAMAGE]) {
+        const float k = x[PGT_ARMOUR_DAMAGE];
+        g.armour_near *= k;
+        g.armour_far *= k;
+        g.blast_damage_armour *= k;
+        g.zap_damage_armour *= k;
+    }
+
     if (changed[PGT_RECOIL_UP]) {
         const float k = x[PGT_RECOIL_UP];
         g.overheat_pitch_deg *= k;
@@ -343,10 +458,21 @@ void pgt_apply(int gun, const float v[PGT_COUNT], const pgt_all *all, pg_gun *ou
     const float damage = all && isfinite(all->damage) ? clampf(all->damage, 0.0f, MOST_ALL) : 1.0f;
     const float recoil = all && isfinite(all->recoil) ? clampf(all->recoil, 0.0f, MOST_ALL) : 1.0f;
     const float spread = all && isfinite(all->spread) ? clampf(all->spread, 0.0f, MOST_ALL) : 1.0f;
+    const float blast = all && isfinite(all->blast) ? clampf(all->blast, 0.0f, MOST_ALL) : 1.0f;
+    const float push = all && isfinite(all->push) ? clampf(all->push, 0.0f, MOST_ALL) : 1.0f;
+    if (blast != 1.0f) {
+        g.blast_damage *= blast;
+        g.blast_damage_armour *= blast;
+    }
+    if (push != 1.0f) g.blast_force *= push;
     if (damage != 1.0f) {
         g.damage_near *= damage;
         g.damage_far *= damage;
         g.damage_very_far *= damage;
+        g.armour_near *= damage;
+        g.armour_far *= damage;
+        g.zap_damage *= damage;
+        g.zap_damage_armour *= damage;
     }
     if (recoil != 1.0f) {
         float *const part[] = {

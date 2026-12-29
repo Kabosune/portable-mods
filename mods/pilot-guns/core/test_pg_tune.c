@@ -22,7 +22,7 @@ static tally play(pg_state *st, float fps, float sec, int aim) {
         pg_output out;
         const float now = (float)i / fps;
         const int phase = (int)(now / 0.8f) % 5;
-        pg_input in = {.dt_sec = 1.0f / fps, .fire_held = 1, .fire_pressed = i % 2 == 0, .aim_held = aim, .crouched = phase == 1,
+        pg_input in = {.dt_sec = 1.0f / fps, .fire_held = 1, .fire_pressed = i % 2 == 0, .aim_held = aim || pg_data(st)->needs_aim, .locked = 1, .crouched = phase == 1,
                        .airborne = phase == 2, .wallrunning = phase == 3, .sprinting = phase == 4 && !aim, .speed_mps = phase ? 5.0f : 0.0f};
         if (pg_data(st)->charge_sec > 0.0f) in.fire_held = charge < 1.0f; /* let go when full */
         const int before = st->ammo;
@@ -51,7 +51,7 @@ static void test_defaults(void) {
     for (int g = 0; g < PG_GUN_COUNT; ++g) {
         float v[PGT_COUNT];
         pgt_defaults(g, v);
-        const pgt_all all = {1.0f, 1.0f, 1.0f};
+        const pgt_all all = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
         pg_gun out;
         pgt_apply(g, v, &all, &out);
         CHECK(memcmp(&out, pg_gun_get(g), sizeof(out)) == 0, "%s changed by its defaults", pg_gun_get(g)->name);
@@ -79,7 +79,7 @@ static void test_bad_values(void) {
     CHECK(pgt_set(PG_R201, v, PGT_CLIP, 17.6f) && v[PGT_CLIP] == 18.0f, "whole rounds: %f", v[PGT_CLIP]);
     /* Garbage straight into the array is caught by pgt_apply */
     for (int i = 0; i < PGT_COUNT; ++i) v[i] = i % 3 == 0 ? NAN : (i % 3 == 1 ? 1e30f : -1e30f);
-    const pgt_all all = {NAN, 1e9f, -4.0f};
+    const pgt_all all = {NAN, 1e9f, -4.0f, NAN, INFINITY};
     pg_gun g;
     pgt_apply(PG_R201, v, &all, &g);
     pg_state st;
@@ -99,7 +99,7 @@ static void test_ends(void) {
                 pgt_defaults(g, v);
                 for (int k = 0; k < PGT_COUNT; ++k)
                     if (i < 0 || i == k) pgt_set(g, v, k, end ? pgt_info(k)->hi : pgt_info(k)->lo);
-                const pgt_all all = {i < 0 ? 3.0f * end : 1.0f, i < 0 ? 3.0f * end : 1.0f, i < 0 ? 3.0f * end : 1.0f};
+                const pgt_all all = {i < 0 ? 3.0f * end : 1.0f, i < 0 ? 3.0f * end : 1.0f, i < 0 ? 3.0f * end : 1.0f, i < 0 ? 3.0f * end : 1.0f, i < 0 ? 3.0f * end : 1.0f};
                 pg_gun gun;
                 pgt_apply(g, v, &all, &gun);
                 for (int f = 0; f < 2; ++f) {
@@ -163,7 +163,7 @@ static void test_meaning(void) {
 
     /* No recoil and no spread at all: every shot goes where the gun points */
     pgt_defaults(PG_CAR, v);
-    const pgt_all none = {1.0f, 0.0f, 0.0f};
+    const pgt_all none = {1.0f, 0.0f, 0.0f, 1.0f, 1.0f};
     pgt_apply(PG_CAR, v, &none, &g);
     pg_init(&st, PG_CAR, 3);
     st.data = &g;
@@ -224,10 +224,11 @@ static void test_live_changes(void) {
                 bad += t.bad;
                 shots += t.shots;
             }
-            CHECK(bad == 0 && shots > (pg_sustained_rate(pg_gun_get(g)) < 2.0f ? 5 : 20), "%s at %.0f fps: %d bad, %d shots", gun.name, kFps[f], bad, shots);
+            const int slow = pg_sustained_rate(pg_gun_get(g)) < 2.0f || pg_gun_get(g)->gun_class == PG_CLASS_LAUNCHER;
+            CHECK(bad == 0 && shots > (slow ? 5 : 20), "%s at %.0f fps: %d bad, %d shots", gun.name, kFps[f], bad, shots);
             /* Not stuck: with its own numbers back, the gun fires within a second and a half after the reload */
             st.data = NULL;
-            CHECK(play(&st, kFps[f], 8.0f, 0).shots > (pg_sustained_rate(pg_gun_get(g)) < 2.0f ? 1 : 5), "%s is stuck", gun.name);
+            CHECK(play(&st, kFps[f], 8.0f, 0).shots > (slow ? 1 : 5), "%s is stuck", gun.name);
         }
     /* A magazine that shrinks and grows */
     float v[PGT_COUNT];

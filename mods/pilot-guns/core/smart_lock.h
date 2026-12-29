@@ -76,6 +76,8 @@ typedef struct sl_state {
 enum { SL_EV_LOCK = 1 << 0, SL_EV_FULL = 1 << 1 }; /* one more lock finished; a target got its last one */
 
 void sl_cfg_smart_pistol(sl_cfg *cfg, float unit);
+/* One lock on one target, as a rocket launcher needs it */
+void sl_cfg_launcher(sl_cfg *cfg, float unit, float range, float angle_deg, float near_sec, float far_sec);
 
 /* The values a player may change, for a settings page. Lengths are shown in meters; `unit` = an inch in the host's unit, as
  * in sl_cfg_smart_pistol(). Changing them while locking is safe. */

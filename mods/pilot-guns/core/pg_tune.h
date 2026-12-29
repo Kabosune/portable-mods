@@ -24,6 +24,9 @@ typedef enum pgt_id {
     PGT_FIRE_RATE, PGT_SHOT_GAP, PGT_RATE_MAX, PGT_SPEEDUP, PGT_BOLT_WAIT, PGT_CHARGE, PGT_CHARGE_AUTO, PGT_CHARGE_FADE,
     PGT_CLIP, PGT_LIMITED_SPARE, PGT_REFILL_RATE, PGT_REFILL_DELAY, PGT_BURST_COUNT, PGT_BURST_DELAY,
     PGT_PATTERN, PGT_BOLT_SPEED, PGT_BOLT_DROP, PGT_BOLT_SIZE, PGT_BOLT_LIFE,
+    PGT_GRAVITY, PGT_NEEDS_AIM, PGT_NEEDS_LOCK, PGT_LOCK_TIME, PGT_LOCK_RANGE, PGT_HOMING, PGT_TOP_SPEED,
+    PGT_BLAST_DAMAGE, PGT_BLAST_RADIUS, PGT_BLAST_INNER, PGT_BLAST_PUSH, PGT_FUSE, PGT_STICKY, PGT_BOUNCE, PGT_MAGNET,
+    PGT_ZAP_DAMAGE, PGT_ZAP_RANGE, PGT_ZAP_GAP, PGT_ARMOUR_DAMAGE,
     PGT_RECOIL_UP, PGT_RECOIL_SIDE, PGT_RECOIL_SETTLE,
     PGT_BLAST_WIDTH, PGT_SPREAD_STAND, PGT_SPREAD_AIR, PGT_SPREAD_RUN, PGT_SPREAD_SPRINT, PGT_SPREAD_CROUCH, PGT_SPREAD_WALLRUN, PGT_SPREAD_AIMED,
     PGT_SPREAD_GROW, PGT_SPREAD_GROW_MAX, PGT_SPREAD_SHRINK,
@@ -32,7 +35,7 @@ typedef enum pgt_id {
     PGT_COUNT
 } pgt_id;
 
-typedef enum pgt_group { PGT_G_DAMAGE = 0, PGT_G_FIRING, PGT_G_BOLTS, PGT_G_RECOIL, PGT_G_SPREAD, PGT_G_AIMING, PGT_G_RELOAD, PGT_GROUP_COUNT } pgt_group;
+typedef enum pgt_group { PGT_G_DAMAGE = 0, PGT_G_FIRING, PGT_G_BOLTS, PGT_G_BLAST, PGT_G_RECOIL, PGT_G_SPREAD, PGT_G_AIMING, PGT_G_RELOAD, PGT_GROUP_COUNT } pgt_group;
 typedef enum pgt_kind { PGT_FLOAT = 0, PGT_INT, PGT_SWITCH } pgt_kind;
 
 typedef struct pgt_setting {
@@ -46,8 +49,8 @@ typedef struct pgt_setting {
     int   advanced;       /* rarely needed: fold it away */
 } pgt_setting;
 
-/* On top of the per-gun values, for all guns. 1 = as they are, 0..3 */
-typedef struct pgt_all { float damage, recoil, spread; } pgt_all;
+/* On top of the per-gun values, for all guns. 1 = as they are, 0..3. damage is for hits, blast and push for explosions */
+typedef struct pgt_all { float damage, recoil, spread, blast, push; } pgt_all;
 
 const pgt_setting *pgt_info(int id);          /* NULL for a bad id */
 const char *pgt_group_name(int group);

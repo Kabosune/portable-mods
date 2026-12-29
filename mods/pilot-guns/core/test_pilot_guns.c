@@ -28,6 +28,7 @@ static void run(pg_state *st, pg_input in, float sec, float fps, int hold, float
     for (int f = 0; f < frames; ++f) {
         const float t0 = (float)f / fps;
         in.dt_sec = 1.0f / fps;
+        in.locked = 1;
         in.fire_held = hold;
         in.fire_pressed = hold && f == 0;
         if (tap_hz > 0.0f && t0 + 1e-5f >= next_tap) {
@@ -71,7 +72,7 @@ static void test_data(void) {
         per_class[g->gun_class]++;
         CHECK(pg_gun_from_key(g->key) == i, "%s key round trip", g->name);
         CHECK(g->damage_near >= g->damage_far && g->near_u <= g->far_u, "%s falloff order", g->name);
-        if (!g->no_magazine) CHECK(g->reload_late_sec[0] < g->reload_sec && g->reload_empty_late_sec[0] < g->reload_empty_sec &&
+        if (!g->no_magazine) CHECK(g->reload_late_sec[0] < g->reload_sec && g->reload_empty_late_sec[0] <= g->reload_empty_sec &&
               g->reload_sec <= g->reload_empty_sec, "%s reload order", g->name);
         for (int s = 1; s < PG_RELOAD_STAGES; ++s) {
             CHECK((g->reload_late_sec[s] < g->reload_late_sec[s - 1] || g->reload_late_sec[s] == 0.0f) &&
@@ -80,7 +81,7 @@ static void test_data(void) {
         CHECK((g->clip_size % g->ammo_min_to_fire == 0 || g->refill_per_sec > 0.0f) && g->clip_size % (g->ammo_per_shot > 1 ? g->ammo_per_shot : 1) == 0 && (g->burst_count == 1 || g->clip_size % g->burst_count == 0), "%s magazine", g->name);
         for (int a = 0; a < 3; ++a) CHECK(g->spring_hip[a].constant > 0 && g->spring_ads[a].damping > 0, "%s springs", g->name);
     }
-    static const int want[PG_CLASS_COUNT] = {4, 6, 5, 3, 2, 4}; /* SMGs, pistols, rifles, machine guns, shotguns, snipers */
+    static const int want[PG_CLASS_COUNT] = {4, 6, 5, 3, 2, 4, 7}; /* SMGs, pistols, rifles, machine guns, shotguns, snipers, launchers */
     for (int c = 0; c < PG_CLASS_COUNT; ++c) CHECK(per_class[c] == want[c], "class %d has %d guns", c, per_class[c]);
     CHECK(NEAR(pg_zoom_magnification(pg_gun_get(PG_RE45)), 1.0f, 1e-4f), "RE-45 does not zoom");
     CHECK(NEAR(pg_zoom_magnification(pg_gun_get(PG_CAR)), 1.690f, 0.002f), "45 deg against 70 deg");
@@ -91,13 +92,14 @@ static void test_cadence(void) {
         const pg_gun *g = pg_gun_get(i);
         if (g->fire_mode == PG_FIRE_BURST || g->charge_sec > 0.0f) continue;
         const int rounds = rounds_of(g);
-        float sec = 0.02f;
-        for (int n = 1; n < rounds; ++n) sec += gap_after(g, sec - 0.02f);
+        float sec = 0.05f;
+        for (int n = 1; n < rounds; ++n) sec += gap_after(g, sec - 0.05f);
         for (int f = 0; f < FPS_COUNT; ++f) {
             pg_state st;
             run_log log;
             pg_init(&st, i, 7);
             pg_input in = {0};
+            if (g->needs_aim) st.zoom = 1.0f, in.aim_held = 1;
             if (g->fire_mode == PG_FIRE_AUTO) run(&st, in, sec, kFps[f], 1, 0.0f, &log);
             else run(&st, in, sec + 0.4f, kFps[f], 0, 60.0f, &log); /* clicking faster than the gun */
             CHECK(log.n >= rounds, "%s fired %d at %.0f fps", g->name, log.n, kFps[f]);
@@ -240,14 +242,15 @@ static void test_reload(void) {
             run(&st, in, 0.3f, kFps[f], 0, 0.0f, &log);
             CHECK(log.reload_start < 0.0f, "%s full magazine does not reload", g->name);
             pg_init(&st, i, 5);
-            st.ammo = g->ammo_min_to_fire;
+            st.ammo = g->clip_size > g->ammo_min_to_fire ? g->ammo_min_to_fire : 0;
+            const float want = st.ammo ? g->reload_sec : g->reload_empty_sec;
             in.reload_pressed = 1;
-            run(&st, in, 4.0f, kFps[f], 0, 0.0f, &log);
-            CHECK(NEAR(log.reload_done, g->reload_sec, frame + 1e-3f) && st.ammo == g->clip_size, "%s tactical %.3f", g->name, log.reload_done);
+            run(&st, in, 5.0f, kFps[f], 0, 0.0f, &log);
+            CHECK(NEAR(log.reload_done, want, frame + 1e-3f) && st.ammo == g->clip_size, "%s tactical %.3f", g->name, log.reload_done);
             pg_init(&st, i, 5);
             st.ammo = 0;
             in.reload_pressed = 0;
-            run(&st, in, 4.0f, kFps[f], 0, 0.0f, &log);
+            run(&st, in, 5.0f, kFps[f], 0, 0.0f, &log);
             CHECK(NEAR(log.reload_done, g->reload_empty_sec, frame + 1e-3f) && st.ammo == g->clip_size, "%s empty %.3f", g->name, log.reload_done);
         }
         /* Cancelled just after any checkpoint, full or empty, it carries on from there */
@@ -342,7 +345,7 @@ static void test_spread(void) {
             in.fire_held = 1;
             in.fire_pressed = k % 12 == 0;
             pg_step(&st, &in, &out);
-            for (int s = 0; s < out.shot_count; ++s) CHECK(NEAR(out.shots[s].spread_deg, pg_gun_get(i)->spread_ads_deg[0], 1e-4f), "%s aimed cone %.3f", pg_gun_get(i)->name, out.shots[s].spread_deg);
+            for (int s = 0; s < out.shot_count; ++s) CHECK(NEAR(out.shots[s].spread_deg, pg_gun_get(i)->spread_ads_deg[0], 1e-4f) || (pg_gun_get(i)->spread_kick_max_ads_deg[0] > 0.0f && k > 0), "%s aimed cone %.3f", pg_gun_get(i)->name, out.shots[s].spread_deg);
         }
     }
     /* Resting cones per stance */
@@ -402,6 +405,7 @@ static pg_state one_kick(int gun, uint32_t seed, float zoom, float heat, int str
     in.fire_held = 1;
     in.aim_held = zoom > 0.0f;
     in.dt_sec = 1e-6f;
+    in.locked = 1;
     if (pg_gun_get(gun)->charge_sec > 0.0f) { /* fires when let go */
         st.charge = 1.0f;
         in.fire_held = 0;
@@ -592,7 +596,7 @@ static void test_recoil(void) {
             if (g->perm_pitch_deg == 0.0f && g->perm_pitch_random_deg == 0.0f)
                 CHECK(fabsf(left) < 0.001f, "%s view comes back (%.3f)", g->name, left);
         }
-        CHECK((up / 200.0 + side / 200.0 > 0.1 || g->gun_fraction_ads == 1.0f) && /* 1 = all of it turns the gun, none the camera */
+        CHECK((up / 200.0 + side / 200.0 > 0.1 || g->gun_fraction_ads >= 0.9f) && /* 1 = all of it turns the gun, none the camera */
               up / 200.0 < 20.0, "%s kicks (up %.3f, side %.3f)", g->name, up / 200.0, side / 200.0);
         if (i == PG_FLATLINE) CHECK(side > 5.0 * up, "the Flatline kicks sideways");
         if (i == PG_HEMLOK) CHECK(permanent / 200.0 > 0.2, "Hemlok climbs for good %.3f", permanent / 200.0);

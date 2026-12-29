@@ -420,10 +420,11 @@ int pg_step(pg_state *st, const pg_input *input, pg_output *out) {
         const int charges = g->charge_sec > 0.0f, charged = charges && st->charge >= 1.0f;
         const int trigger = charges ? in.fire_held : st->press_sec > 0.0f || (g->fire_mode == PG_FIRE_AUTO && in.fire_held);
         const int wants = (charges ? charged && (!in.fire_held || g->charge_fires_itself) : trigger) || st->burst_left > 0;
+        const int allowed = (!g->needs_aim || st->zoom >= 1.0f) && (!g->needs_lock || in.locked);
         const int can_act = st->swap_sec <= 0.0f && st->reload_left_sec <= 0.0f && st->cooldown_sec <= 0.0f;
         if (can_act && st->burst_left == 0 && st->ammo < g->ammo_min_to_fire && pg_can_reload(st)) {
             start_reload(st, g, out);
-        } else if (can_act && wants && enough_ammo(g, st) && (st->lowered <= 0.0f || g->fires_sprinting)) {
+        } else if (can_act && wants && allowed && enough_ammo(g, st) && (st->lowered <= 0.0f || g->fires_sprinting)) {
             if (st->burst_left == 0) {
                 const int rounds = in.volley > 1 ? in.volley : g->burst_count;
                 st->burst_left = st->burst_size = rounds > 1 ? rounds : 0;
@@ -439,6 +440,7 @@ int pg_step(pg_state *st, const pg_input *input, pg_output *out) {
         if (st->reload_left_sec > 0.0f) h = fminf(h, st->reload_left_sec);
 
         const int busy = trigger || st->burst_left > 0;
+        if (g->needs_aim && st->zoom < 1.0f && in.aim_held && st->swap_sec <= 0.0f) h = fminf(h, fmaxf((1.0f - st->zoom) * g->zoom_in_sec, TIME_EPS));
         const int down = in.sprinting && (!busy || g->fires_sprinting) && !in.aim_held;
         if (!down && st->lowered > 0.0f) h = fminf(h, st->lowered * g->raise_sec);
         const int charging = charges && in.fire_held && enough_ammo(g, st) && st->swap_sec <= 0.0f && st->reload_left_sec <= 0.0f &&
@@ -555,6 +557,12 @@ float pg_damage(const pg_gun *g, float distance_m, int headshot) {
     return headshot && distance_m <= pg_headshot_range_m(g) ? dmg * g->headshot_scale : dmg;
 }
 
+float pg_armour_damage(const pg_gun *g, float distance_m) {
+    const float d = isfinite(distance_m) && distance_m > 0.0f ? distance_m / PG_METERS_PER_UNIT : 0.0f;
+    if (g->far_u <= g->near_u) return d <= g->near_u ? g->armour_near : g->armour_far;
+    return floorf(mixf(g->armour_near, g->armour_far, clampf((d - g->near_u) / (g->far_u - g->near_u), 0.0f, 1.0f)) + 1e-3f);
+}
+
 float pg_headshot_range_m(const pg_gun *g) {
     if (g->bolt_speed_u > 0.0f) return g->far_u * PG_METERS_PER_UNIT; /* bolts: the second distance, even where there is a third */
     return fmaxf(g->far_u, g->very_far_u) * PG_METERS_PER_UNIT;
@@ -595,7 +603,7 @@ float pg_sustained_rate(const pg_gun *g) {
         return extra > 0.0f ? 1.0f / (1.0f / top + extra) : top;
     }
     const float cycle = (float)(g->burst_count - 1) / g->fire_rate_per_sec +
-                        fmaxf(g->burst_delay_sec, 1.0f / g->fire_rate_per_sec);
+                        fmaxf(g->burst_delay_sec, 1.0f / g->fire_rate_per_sec) + g->charge_sec;
     return (float)g->burst_count / cycle;
 }
 

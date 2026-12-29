@@ -21,6 +21,15 @@ void sl_cfg_smart_pistol(sl_cfg *cfg, float unit) {
     };
 }
 
+void sl_cfg_launcher(sl_cfg *cfg, float unit, float range, float angle_deg, float near_sec, float far_sec) {
+    *cfg = (sl_cfg){
+        .range = range * unit, .keep_range = 50.0f * unit, .angle_deg = angle_deg, .start_share = 0.85f,
+        .near_sec = near_sec, .far_sec = far_sec, .weak_near_sec = near_sec, .weak_far_sec = far_sec,
+        .new_target_sec = 0.0f, .hold_sec = 0.5f, .max_charging = 1, .max_burst = 1,
+        .damage = 1.0f, .weak_damage_scale = 1.0f, .fixed_locks = 1,
+    };
+}
+
 static const sl_setting kSettings[SLS_COUNT] = {
     [SLS_RANGE]    = {"range", "Lock Range", "%.1f m", "How far away a target can be locked.", 5, 100, 0, 0},
     [SLS_ANGLE]    = {"angle", "Search Angle", "%.0f deg", "How wide the gun looks for targets around the crosshair. About the full width.", 10, 60, 0, 0},
