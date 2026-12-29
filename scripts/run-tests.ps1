@@ -260,6 +260,23 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
     },
     @{
+        Name    = 'test_heavy_guns'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns_data.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_heavy_guns.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_projectile'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\projectiles\core\projectile.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\test_projectile.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\projectiles\core')
+    },
+    @{
         Name    = 'test_look_stick'
         Sources = @(
             (Join-Path $RepoRoot 'mods\aim-assist\core\look_stick.c'),
