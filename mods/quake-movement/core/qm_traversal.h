@@ -19,7 +19,8 @@ typedef struct {
     float mantle_rise, climb_end_speed, climb_fade_rise, eye_height;
     float mantle_eye[3]; /* below [0], below [1], below [2], otherwise high */
     float mantle_sec[4];
-    /* Optional Titanfall 2 timing; off while ledge_full_rise is 0. One move whose progress runs from 0 to 1 at a
+    /* Optional game timing (Titanfall 2, Apex); off while ledge_full_rise is 0. With mantle_rise it replaces the
+     * mantle after the climb, otherwise the whole move. One move whose progress runs from 0 to 1 at a
      * steady rate: the first ledge_full_rise / (ledge_full_rise + ledge_depth) of it goes up, the rest forward.
      * Lower ledges start further in. Uses eye_height, mantle_eye and mantle_sec for the length. */
     float ledge_full_rise, ledge_depth;
@@ -96,12 +97,13 @@ static inline int qt_begin(qt_state_t *s, const qt_params_t *p, qt_path_t path) 
     }
     s->progress0 = s->progress_rate = s->progress_up = 0;
     if (p->ledge_full_rise > 0) {
+        rise -= s->climb_rise;
         float eye = p->eye_height - rise;
         int band = eye < p->mantle_eye[0] ? 0 : eye < p->mantle_eye[1] ? 1 : eye < p->mantle_eye[2] ? 2 : 3;
         s->progress_up = p->ledge_full_rise / (p->ledge_full_rise + p->ledge_depth);
         s->progress0 = s->progress_up * fmaxf(0.f, 1.f - rise / p->ledge_full_rise);
         s->progress_rate = (1.f - s->progress_up * p->ledge_start[band]) / p->mantle_sec[band];
-        s->lift_sec = (s->progress_up - s->progress0) / s->progress_rate;
+        s->lift_sec = (double)s->climb_sec + (s->progress_up - s->progress0) / s->progress_rate;
         s->pull_sec = (1.f - s->progress_up) / s->progress_rate;
     }
     for (int i = 0; i < 3; ++i) {
@@ -113,7 +115,7 @@ static inline int qt_begin(qt_state_t *s, const qt_params_t *p, qt_path_t path) 
 
 /* Progress of an active mantle with ledge_full_rise timing, 0..1 */
 static inline float qt_progress(const qt_state_t *s) {
-    return fminf(1.f, s->progress0 + (float)s->elapsed * s->progress_rate);
+    return fminf(1.f, s->progress0 + fmaxf(0.f, (float)(s->elapsed - s->climb_sec)) * s->progress_rate);
 }
 
 static inline qt_event_t qt_step(qt_state_t *s, const qt_params_t *p, qt_input_t in) {
@@ -152,7 +154,7 @@ static inline qt_event_t qt_step(qt_state_t *s, const qt_params_t *p, qt_input_t
         /* climb, then the lifting half of the mantle, as a share of the whole rise */
         float rise = s->path.lip[2] - s->path.start[2], since = (float)s->elapsed - s->climb_sec;
         float h = since < 0 ? fminf(qt_climb_height(p, (float)s->elapsed), s->climb_rise)
-                            : s->climb_rise + (rise - s->climb_rise) * since / s->pull_sec;
+                            : s->climb_rise + (rise - s->climb_rise) * since / (float)(s->lift_sec - s->climb_sec);
         t = h / rise;
     }
     if (s->elapsed + 1e-7 >= end) s->active = 0;
