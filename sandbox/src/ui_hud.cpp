@@ -3113,8 +3113,8 @@ static void draw_pilot_gun_facts(SandboxApp& app) {
     ImGui::TextDisabled("Aim %.2f s, %.2fx zoom, %.0f%% move speed", g->zoom_in_sec, pg_zoom_magnification(g), g->ads_move_scale * 100.0f);
     ImGui::TextDisabled("Hip cone %.1f deg standing, %.1f in the air, 0 when aimed", g->spread_stand_deg, g->spread_air_deg);
     ImGui::TextDisabled("R or X / pad West: reload (automatic when empty)");
-    ImGui::SliderFloat("Recoil Screen Roll", &app.pilot_gun_roll, 0.0f, 1.0f, "%.2f");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far recoil tilts the view. 1 = as in Titanfall 2, 0 = level.\nAim, bullets and the rest of the recoil stay the same.");
+    ImGui::SliderFloat("Recoil Screen Roll (1 = game)", &app.pilot_gun_roll, 0.0f, 1.0f, "%.2f");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far recoil tilts the view and the gun with it.\n1 = full strength, as in Titanfall 2. 0.5 = half (default). 0 = level.\nAim, bullets and the rest of the recoil stay the same.");
 }
 
 static void draw_weapon_section(SandboxApp& app) {

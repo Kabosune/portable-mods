@@ -186,9 +186,9 @@ void test_roll(SandboxApp& a) {
     for (int i = 0; i < PG_GUN_COUNT; ++i) {
         const pg_gun* g = pg_gun_get(i);
         const float one = g->kick_roll_hard * (g->kick_roll_deg + g->kick_roll_max_deg);
-        float most[2] = {0.0f, 0.0f}, extra = 0.0f, tilt = 0.0f;
-        for (const bool shown : {false, true}) {
-            a.pilot_gun_roll = shown ? 1.0f : 0.0f;
+        float most[3] = {0.0f, 0.0f, 0.0f}, extra = 0.0f, tilt = 0.0f;
+        for (const int shown : {0, 1, 2}) { // level, the default half, the game's full strength
+            a.pilot_gun_roll = 0.5f * static_cast<float>(shown);
             for (const float fps : {30.0f, 60.0f, 144.0f}) {
                 for (const bool aim : {false, true}) {
                     draw(a, i);
@@ -203,14 +203,53 @@ void test_roll(SandboxApp& a) {
                 }
             }
         }
-        CHECK_F(most[0] < 1e-3f && extra < 1e-3f && tilt < 1e-3f && most[1] >= 0.5f * one && most[1] < 2.6f * one + 0.4f,
-                "%s rolls the view by %.2f deg at most, %.3f with the setting off, gun level within %.3f", g->name, most[1], most[0], tilt);
+        CHECK_F(most[0] < 1e-3f && extra < 1e-3f && tilt < 1e-3f && most[2] >= 0.5f * one && most[2] < 2.6f * one + 0.4f &&
+                std::fabs(most[1] - 0.5f * most[2]) < 1e-3f,
+                "%s rolls the view by %.2f deg at most, %.2f at half, %.3f when off, gun level within %.3f", g->name, most[2], most[1], most[0], tilt);
     }
     a.pilot_gun_roll = 0.4f;
     SandboxSettings back{};
     CHECK_F(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), back) && std::fabs(back.pilot_gun_roll - 0.4f) < 1e-4f &&
-            SandboxSettings{}.pilot_gun_roll == 1.0f, "roll setting is saved (%.2f)", back.pilot_gun_roll);
-    a.pilot_gun_roll = 1.0f;
+            SandboxSettings{}.pilot_gun_roll == 0.5f && SandboxApp{}.pilot_gun_roll == 0.5f, "roll setting is saved (%.2f)", back.pilot_gun_roll);
+    a.pilot_gun_roll = 0.5f;
+}
+
+// A save from the build whose default was 1 moves to 0.5 once; every other saved value and later choices stay
+void test_roll_default() {
+    const std::string dir = "pilot_guns_test_", ini = dir + "settings.ini", marker = dir + "default_pilot_gun_roll.txt";
+    const auto start = [&](float saved, bool fresh) { // the file as it is after the next start
+        if (fresh) std::remove(marker.c_str());
+        SandboxSettings s{};
+        s.pilot_gun_roll = saved;
+        s.weapon_selected = 5;
+        s.mouse_sens_deg_per_px = 0.031f;
+        save_sandbox_settings_file(ini, s);
+        SandboxApp a;
+        a.settings_autosave = false;
+        a.data_dir = dir;
+        a.settings_path = ini;
+        a.migrate_pilot_gun_roll();
+        SandboxSettings got{};
+        load_sandbox_settings_file(ini, got);
+        s.pilot_gun_roll = got.pilot_gun_roll;
+        CHECK_F(serialize_sandbox_settings_ini(got) == serialize_sandbox_settings_ini(s), "saved %.2f: every other setting is kept", saved);
+        return got.pilot_gun_roll;
+    };
+    const float moved = start(1.0f, true), later = start(1.0f, false), own = start(0.3f, true), level = start(0.0f, true);
+    CHECK_F(moved == 0.5f && later == 1.0f && std::fabs(own - 0.3f) < 1e-4f && level == 0.0f,
+            "old default 1 -> %.2f, 1 picked later stays %.2f, own 0.3 stays %.2f, own 0 stays %.2f", moved, later, own, level);
+    // No save yet: nothing is written, and a first save with 1 is kept
+    std::remove(marker.c_str());
+    std::remove(ini.c_str());
+    SandboxApp a;
+    a.settings_autosave = false;
+    a.data_dir = dir;
+    a.settings_path = ini;
+    a.migrate_pilot_gun_roll();
+    SandboxSettings none{};
+    CHECK_F(!load_sandbox_settings_file(ini, none) && start(1.0f, false) == 1.0f, "%s", "a new player's own 1 is kept");
+    std::remove(marker.c_str());
+    std::remove(ini.c_str());
 }
 
 void test_selection(SandboxApp& a) {
@@ -265,6 +304,7 @@ int main() {
     test_selection(app);
     test_every_gun(app);
     test_roll(app);
+    test_roll_default();
     test_cadence(app);
     test_damage(app);
     test_movement(app);

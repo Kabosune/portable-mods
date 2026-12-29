@@ -117,7 +117,7 @@ struct SandboxApp {
     PilotGunRig          pilot;                      // live state of the mods/pilot-guns weapons
     WeaponId             current_weapon     = WeaponId::AutoRifle;
     bool                 hip_fire_spread    = false; // OFF by default: single-shot weapons fire dead-center from hip
-    float                pilot_gun_roll        = 1.0f; // share of the mods/pilot-guns recoil roll shown on the camera: 1 = as in the game
+    float                pilot_gun_roll        = 0.5f; // share of the mods/pilot-guns recoil roll shown on the view: 1 = as in the game, 0 = level
     bool                 weapon_recoil_enabled = true; // ON by default: suppresses firing recoil kickback for all guns when OFF
     HostAds              host_ads{};
     bool                 force_ads_hold     = false; // CLI --ads-hold (scripted ADS captures)
@@ -470,6 +470,7 @@ struct SandboxApp {
     void            mark_player_prefs_persisted();     // current gyro mode / flick count as already saved
     bool            load_settings(bool apply_fullscreen = true);
     void            migrate_default_movement(); // once per player, before loading: existing saves move to Titanfall 2
+    void            migrate_pilot_gun_roll();   // once per player, before loading: the old default recoil roll (1) becomes 0.5
     void            migrate_grapple_cooldown(); // once per player, before loading: the old default cooldown (1) becomes none
     void            reset_all_defaults();
     void            set_keyboard_layout(KeyboardLayout layout, bool notify_web = true);

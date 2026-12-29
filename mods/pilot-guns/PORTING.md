@@ -77,7 +77,7 @@ crosshair     = camera + out.gun_deg;  /* bullets go there, not to the middle of
 6. **All of the roll goes to the camera, and the drawn gun turns back by the same amount.** The gun therefore stays level with the world, and gun, sights and scenery tilt together on the screen. A gun that stays fixed to the tilting camera can make the same roll look rougher.
 7. Aiming swaps the springs and the kick scale and closes the cone. **Every gun here has a cone of 0 when aimed**, moving or not. What is left is recoil, which a player can learn, and on the SMGs a slow drift of the view of about half a degree.
 
-**The roll is a real shake.** The roll springs swing about 20 times a second, so guns with a large hard roll kick visibly rattle the edges of the screen. That is what the game's program does with these numbers. Players who do not like it can turn it down: `roll_cut` (0 = full, 1 = none) changes the camera and the drawn gun only, never the aim or the bullets. The sandbox has it as **Recoil Screen Roll**. Do not add a second shake or tilt in [GAME].
+**The roll is a real shake.** The roll springs swing about 20 times a second, so guns with a large hard roll kick visibly rattle the edges of the screen. That is what the game's program does with these numbers. Players who do not like it can turn it down: `roll_cut` (0 = full, 1 = none) changes the camera and the drawn gun only, never the aim or the bullets. The game uses full strength, and so does the core unless you say otherwise. The sandbox has the setting as **Recoil Screen Roll** (1 = as in the game, 0 = level) and starts at 0.5, half strength, by the owner's choice. Do not add a second shake or tilt in [GAME].
 
 | Camera, degrees | First shot, aimed: up / side / roll | Most in 1.5 s, aimed: up / side / roll | Most in 1.5 s, hip: up / side / roll |
 | :--- | :--- | :--- | :--- |
@@ -93,7 +93,7 @@ crosshair     = camera + out.gun_deg;  /* bullets go there, not to the middle of
 | Hemlok BF-R | 0.14 / 0.03 / 0.99 | 3.50 / 0.90 / 1.40 | 3.78 / 1.00 / 1.87 |
 | G2A5 | 0.10 / 0.12 / 1.47 | 0.15 / 0.28 / 1.88 | 0.11 / 0.14 / 1.79 |
 
-Means over 100 strings, standing.
+Means over 100 strings, standing, at the game's full roll. The sandbox's default shows half of the roll and all of the rest.
 
 What makes them feel the way they do:
 
@@ -268,7 +268,7 @@ The names were matched through each file's `printname` and the game's English te
 5. Fire at 10 m and 60 m, at body and head: compare with section 6.
 6. Start a reload, swap late in it, swap back and reload: the rest is shorter.
 7. Swap in the middle of a string: the view does not stay kicked.
-8. Fire the R-201 aimed: the screen tilts by about 1° at most in a usual string and settles right after the last shot; the Flatline stays level. If the R-201 tilts by more, look for a second shake in [GAME], roll applied twice, or roll multiplied by the kick scale.
+8. Fire the R-201 aimed: the screen tilts by about 1° at most in a usual string (half of that in the sandbox by default) and settles right after the last shot; the Flatline stays level. If the R-201 tilts by more, look for a second shake in [GAME], roll applied twice, or roll multiplied by the kick scale.
 9. Set `roll_cut` to 1: the view stays level and the bullets land in the same places.
 
 ```sh

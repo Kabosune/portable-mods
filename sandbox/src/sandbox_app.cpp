@@ -1741,6 +1741,15 @@ void SandboxApp::migrate_grapple_cooldown() {
     if (changed && save_sandbox_settings_file(settings_path, s)) sync_persistent_storage();
 }
 
+void SandboxApp::migrate_pilot_gun_roll() {
+    if (!claim_migration(data_dir, "default_pilot_gun_roll", "half")) return;
+    SandboxSettings s{};
+    if (!load_sandbox_settings_file(settings_path, s)) return; // new player: half is already the default
+    if (std::fabs(s.pilot_gun_roll - 1.0f) > 1e-3f) return;    // the player's own value, or none saved
+    s.pilot_gun_roll = SandboxSettings{}.pilot_gun_roll;
+    if (save_sandbox_settings_file(settings_path, s)) sync_persistent_storage();
+}
+
 bool SandboxApp::load_settings(bool apply_fullscreen) {
     SandboxSettings s = capture_settings();
     if (load_sandbox_settings_file(settings_path, s)) {
