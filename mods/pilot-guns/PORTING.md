@@ -4,6 +4,8 @@ Eleven fast movement-shooter guns: 4 SMGs, 3 pistols and 4 rifles, tuned with th
 
 The module holds tuning numbers and original code. It contains no models, animations, sounds, scripts or code from the game.
 
+The rest of the game's weapons (20 more guns, grenades, melee) are studied but not built: [docs/research/titanfall2-weapons.md](../../docs/research/titanfall2-weapons.md).
+
 ## 1. What the core does, and what stays yours
 
 | Core (`core/`, pure C11) | [GAME] adapter |
