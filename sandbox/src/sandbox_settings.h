@@ -144,6 +144,9 @@ struct SandboxSettings {
     int   qm_preset       = static_cast<int>(kSandboxDefaultQmPreset);
     float pilot_camera_tilt = 1.0f; // Titanfall 2 wall-run / slide camera lean, 0..1
     float pilot_slide_tilt  = 1.0f; // slide share of that lean, 0..1
+    bool  pilot_original_values = false; // Titanfall 2: our first port's movement instead of the game's
+    bool  pilot_mantle_exact = false;    // Titanfall 2 near a wall top: the game's rule; off = wall run first
+    bool  wall_run_free_look = false;    // look anywhere during a wall run; off = like the game
     float tower_best = 0;
     int   pogo_preset     = 0;   // mods/pogo-action preset (0 = Prototype, 1 = Fixed)
     int   pogo_quirks     = 255; // quirk toggles as bits (Prototype = all on)

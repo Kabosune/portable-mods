@@ -249,7 +249,11 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
         }
     } else {
         apex_traversal_cfg.enabled = false;
-        show_apex_hud              = (preset == QM_PRESET_TITANFALL2);
+        show_apex_hud              = pilot_preset_active();
+    }
+    if (pilot_preset_active() && pilot_original_values != (preset == QM_PRESET_TITANFALL2_CLASSIC)) {
+        pilot_original_values = (preset == QM_PRESET_TITANFALL2_CLASSIC);
+        pilot_mantle_cfg      = pilot_mantle_defaults(pilot_original_values);
     }
     reset_apex_subsystems();
 }
@@ -280,7 +284,7 @@ void SandboxApp::enter_pilot_course(bool yard) {
     if (drill.active()) stop_drill();
     if (adv_trainer.active()) stop_adv_trainer();
     if (duel.active()) stop_duel();
-    if (!pilot_preset_active()) set_qm_preset(QM_PRESET_TITANFALL2);
+    if (!pilot_preset_active()) set_qm_preset(pilot_preset());
     teleport(yard ? TeleportId::PilotYard : TeleportId::PilotCourse);
 }
 
@@ -1270,6 +1274,9 @@ SandboxSettings SandboxApp::capture_settings() const {
 
     s.pilot_camera_tilt         = pilot_camera_tilt;
     s.pilot_slide_tilt          = pilot_slide_tilt;
+    s.pilot_original_values     = pilot_original_values;
+    s.pilot_mantle_exact        = pilot_mantle_exact;
+    s.wall_run_free_look        = wall_run_free_look;
     s.apex_hud_enabled          = show_apex_hud;
     s.apex_practice_mode        = apex_practice_mode;
     s.apex_slowmo_scale         = slowmo_scale;
@@ -1437,6 +1444,12 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     wa_flick_state_init(&wa_player.flick_state);
 
     apex_original_values = s.apex_original_values;
+    if (pilot_original_values != s.pilot_original_values) {
+        pilot_original_values = s.pilot_original_values;
+        pilot_mantle_cfg      = pilot_mantle_defaults(pilot_original_values);
+    }
+    pilot_mantle_exact = s.pilot_mantle_exact;
+    wall_run_free_look = s.wall_run_free_look;
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
     pogo.tower.best = s.tower_best;
     pogo.set_preset(static_cast<pa_preset_id_t>(std::clamp(s.pogo_preset, 0, PA_PRESET_COUNT - 1)));
@@ -2006,6 +2019,8 @@ void SandboxApp::step_movement_sounds(float dt_sec, bool audible) {
 void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec) {
     qm_stepped_ = false;
     qm_params.slide_no_cooldown = slide_boost_classic ? 0 : 1; // The player's choice, whatever preset is loaded
+    qm_params.wall_run_free_look = wall_run_free_look ? 1 : 0;
+    pilot_mantle_cfg.wall_run_first = pilot_mantle_cfg.pilot_rules && !pilot_mantle_exact;
     const float sc = std::clamp(qm_speed_scale, 0.25f, 3.0f);
     bool sprint_held = in.sprint_held ||
         (input.bindings.auto_sprint_apex && (apex_preset_active() || pilot_preset_active()) &&
@@ -2313,6 +2328,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             qin.wish_forward    = in.move_forward;
             qin.wish_right      = in.move_right;
             qin.cam_yaw_rad     = cam_yaw_rad;
+            qin.cam_pitch_rad   = cam_pitch_rad;
             qin.jump_held       = in.jump_held ? 1 : 0;
             qin.jump_pressed    = 0;
             qin.crouch_held     = in.crouch_held ? 1 : 0;
@@ -2364,6 +2380,12 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         move_press = 0;
     }
 
+    if (qm_params.ground_free_decel > 0.0f && player_char.on_ground) {
+        // Titanfall 2 walks faster on a half pushed stick than its share: length L counts as L * (2 - L)
+        const float curve = 2.0f - std::min(std::hypot(wish_fwd, wish_rgt), 1.0f);
+        wish_fwd *= curve;
+        wish_rgt *= curve;
+    }
     qm_input_t qin{};
     if (gun_out && player_char.on_ground && !qm_state.sliding) { // aiming slows the feet, never the air or a slide
         wish_fwd *= pilot.out.move_scale;
@@ -2373,6 +2395,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     qin.wish_forward    = wish_fwd;
     qin.wish_right      = wish_rgt;
     qin.cam_yaw_rad     = cam_yaw_rad;
+    qin.cam_pitch_rad   = cam_pitch_rad;
     qin.jump_held       = in.jump_held ? 1 : 0;
     qin.jump_pressed    = sub.jump_pressed ? 1 : 0;
     // Keep crouch locomotion consistent while physically trapped under a low tunnel ceiling

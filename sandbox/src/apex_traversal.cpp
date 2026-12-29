@@ -54,6 +54,21 @@ bool pilot_wants_mantle(const ApexTraversalConfig& cfg, const Vec3& n, const flo
     return std::fabs(vel[1] * n.x - vel[0] * n.y) <= kPilotSideSpeed + (cfg.max_side_speed - kPilotSideSpeed) * t;
 }
 
+// Mantle rules read from the game
+constexpr float kPilotViewAngle     = 50.0f;           // view and input must both be within this of straight at the wall
+constexpr float kPilotRunViewAngle  = 45.0f;           // the view during a wall run
+constexpr float kPilotRunIntoSpeed  = 100.0f * kUnit;  // during a wall run: no faster into the wall than this
+constexpr float kPilotForward       = 0.3f;            // forward input needed
+constexpr float kPilotReach         = 4.5f * kUnit;    // how far ahead along the view the wall may be
+constexpr float kPilotStepHeight    = 18.0f * kUnit;   // lower edges are steps, not ledges
+constexpr float kPilotTryHeights[5] = {80.0f * kUnit, 66.5f * kUnit, 34.5f * kUnit, 26.5f * kUnit, 16.5f * kUnit};
+constexpr float kPilotTicksPerSec   = 60.0f;           // inferred: one of those heights is tried every tick of the game
+constexpr float kPilotStartCooldown = 0.25f;
+constexpr float kPilotDropCooldown  = 0.50f;
+constexpr float kPilotInto          = 0.1f;            // input into the wall that keeps the mantle going
+constexpr float kPilotBack          = -0.5f;           // input away from it that gives it up
+constexpr float kPilotJumpOffSec    = 0.1f;
+
 float approach(float v, float target, float step) {
     return v < target ? std::min(target, v + step) : std::max(target, v - step);
 }
@@ -77,7 +92,7 @@ qt_params_t apex_game_climb(qt_params_t base) {
     return q;
 }
 
-ApexTraversalConfig pilot_mantle_defaults() {
+ApexTraversalConfig pilot_mantle_defaults(bool original) {
     ApexTraversalConfig c{};
     c.qt.max_rise            = 80.0f * 0.0254f; // game data: automantle height
     c.max_push_angle_deg     = 35.0f;           // tuned: the game allows 50, which took 45 degree wall runs
@@ -87,6 +102,23 @@ ApexTraversalConfig pilot_mantle_defaults() {
     c.airborne_only          = true;
     c.launches               = false;
     c.mantle_jump_window_sec = 0.0f;
+    if (!original) {
+        c.pilot_rules        = true;
+        c.wall_run_first     = true;             // tuned: the game's own rules grab the top on every 45 degree approach
+        c.qt.ledge_full_rise = 80.0f * kUnit;    // game data
+        c.qt.ledge_depth     = 30.0f * kUnit;    // game formula: 16 + up to 12 + the gap to the wall
+        c.qt.eye_height      = 60.0f * kUnit;    // game data
+        c.qt.mantle_eye[0]   = -10.0f * kUnit;   // game data
+        c.qt.mantle_eye[1]   = 10.0f * kUnit;    // game data
+        c.qt.mantle_eye[2]   = 30.0f * kUnit;    // game data
+        c.qt.mantle_sec[0]   = 1.11f;            // game data
+        c.qt.mantle_sec[1]   = 1.0f;             // game data
+        c.qt.mantle_sec[2]   = 0.5f;             // game data
+        c.qt.mantle_sec[3]   = 0.35f;            // game data
+        c.qt.ledge_start[1]  = 0.125f;           // game data
+        c.qt.ledge_start[2]  = 0.375f;           // game data
+        c.qt.ledge_start[3]  = 0.625f;           // game data
+    }
     return c;
 }
 
@@ -107,6 +139,91 @@ void ApexTraversal::reset() {
     regrab_cooldown_   = 0.0f;
     has_ground_        = false;
     wall_climb_        = false;
+    mantle_clock_      = 0.0;
+    start_cooldown_    = 0.0f;
+    jump_off_queued_   = false;
+}
+
+// Titanfall 2: is there a ledge this tick, and does the player mean it?
+bool ApexTraversal::pilot_mantle_probe(const ApexTraversalConfig& cfg, const PhysicsWorld& world, const qm_state_t& qm_state,
+                                       const TraversalInput& in, const float fwd[2], const float wish[2], float wish_len,
+                                       float dt, LedgeProbeResult& out) {
+    const double before = mantle_clock_;
+    mantle_clock_ += static_cast<double>(dt) * kPilotTicksPerSec;
+    if (start_cooldown_ > 0.0f || (in.on_ground && !in.jump_held) || wish_len < 1e-3f ||
+        (in.wish_forward < kPilotForward && !in.auto_mantle_hint)) {
+        return false;
+    }
+    const Vec3 feet{qm_state.pos[0], qm_state.pos[1], qm_state.pos[2]};
+    const Vec3 view{fwd[0], fwd[1], 0.0f};
+    const int  first = static_cast<int>(std::floor(before)) + 1, last = static_cast<int>(std::floor(mantle_clock_));
+    for (int slot = first; slot <= last; ++slot) {
+        const float height = std::min(kPilotTryHeights[slot % 5], cfg.qt.max_rise);
+        LedgeProbeResult probe{};
+        if (!world.probe_ledge(feet, view, height, probe)) continue;
+        const Vec3& n = probe.wall_normal;
+        const bool  running    = qm_state.wall_running != 0;
+        const float facing     = -(view.x * n.x + view.y * n.y);
+        const float pushing    = -(wish[0] * n.x + wish[1] * n.y) / wish_len;
+        const float into_speed = -(qm_state.vel[0] * n.x + qm_state.vel[1] * n.y);
+        const float ahead      = qm_state.vel[0] * view.x + qm_state.vel[1] * view.y;
+        if (facing < std::cos((running ? kPilotRunViewAngle : kPilotViewAngle) * kDegToRad) ||
+            pushing < std::cos(kPilotViewAngle * kDegToRad) || (running && into_speed > kPilotRunIntoSpeed) ||
+            probe.gap_m > facing * std::max(kPilotReach, ahead * std::max(dt, 1.0f / kPilotTicksPerSec)) ||
+            (!running && probe.lip.z - feet.z <= kPilotStepHeight)) {
+            continue;
+        }
+        if (cfg.wall_run_first &&
+            !pilot_wants_mantle(cfg, n, fwd, Vec3{wish[0] / wish_len, wish[1] / wish_len, 0.0f}, qm_state.vel, running)) {
+            continue;
+        }
+        out = probe;
+        return true;
+    }
+    return false;
+}
+
+// Titanfall 2: what the stick and jump do during a mantle. Returns true when it ended here.
+bool ApexTraversal::step_pilot_input(float dt, const TraversalInput& in, const float wish[2], float wish_len,
+                                     qm_state_t& qm_state, const qm_params_t& qm_params, TraversalStepResult& res) {
+    const float progress = qt_progress(&qt_);
+    const float into     = -(wish[0] * wall_normal_.x + wish[1] * wall_normal_.y);
+    const bool  up_done  = progress >= qt_.progress_up;
+    if (into > kPilotInto) {
+        jump_off_queued_ = false; // climbing on: jump is ignored
+    } else {
+        jump_off_queued_ = jump_off_queued_ || in.jump_pressed;
+    }
+    const bool jump_off = jump_off_queued_ && (qt_.elapsed >= kPilotJumpOffSec || progress > 0.5f);
+    const bool lowest   = active_params_.eye_height - (qt_.path.lip[2] - qt_.path.start[2]) < active_params_.mantle_eye[0];
+    const bool give_up  = into < kPilotBack || (into <= kPilotInto && !up_done && progress < (lowest ? 0.3f : 0.4f));
+    if (!jump_off && (!give_up || jump_off_queued_)) return false;
+
+    qt_input_t cin{};
+    cin.dt     = dt;
+    cin.cancel = 1;
+    qt_step(&qt_, &active_params_, cin);
+    qt_.vel[0] = qt_.vel[1] = qt_.vel[2] = 0.0f;
+    if (jump_off && up_done) {
+        const float speed = in.sprint_held && in.wish_forward > 0.35f ? qm_params.sprint_speed : qm_params.max_speed;
+        const float scale = wish_len > 1.0f ? speed / wish_len : speed;
+        qt_.vel[0] = wish[0] * scale;
+        qt_.vel[1] = wish[1] * scale;
+        qt_.vel[2] = qm_params.jump_speed;
+    } else if (jump_off) {
+        qt_.vel[0] = wall_normal_.x * qm_params.wall_jump_out;
+        qt_.vel[1] = wall_normal_.y * qm_params.wall_jump_out;
+        qt_.vel[2] = qm_params.wall_jump_up;
+    }
+    clear_climb_tracking();
+    regrab_cooldown_ = kPilotDropCooldown;
+    apply_handoff_to_qm(dt, QT_CANCEL, jump_off, qm_state, qm_params, res);
+    if (jump_off) {
+        res.technique      = TraversalTechnique::MantleJump;
+        qm_state.jumped    = 1;
+        qm_state.wall_weak = 0;
+    }
+    return true;
 }
 
 bool ApexTraversal::is_climbing() const {
@@ -149,6 +266,9 @@ void ApexTraversal::apply_handoff_to_qm(
     qm_state.vel[0] = qt_.vel[0];
     qm_state.vel[1] = qt_.vel[1];
     qm_state.vel[2] = qt_.vel[2];
+    qm_state.last_vel[0]  = qt_.vel[0]; // the speed from before the mantle is no wall contact
+    qm_state.last_vel[1]  = qt_.vel[1];
+    qm_state.gravity_owed = 0.0f;
 
     qm_state.sliding           = 0;
     qm_state.wall_running      = 0;
@@ -189,11 +309,14 @@ TraversalStepResult ApexTraversal::step(
     if (regrab_cooldown_ > 0.0f) {
         regrab_cooldown_ = std::max(0.0f, regrab_cooldown_ - dt);
     }
+    start_cooldown_ = std::max(0.0f, start_cooldown_ - dt);
 
     // Compute world-space horizontal wish direction matching qm_physics.h yaw basis
     float fwd[2] = {0.0f, 1.0f};
     float rgt[2] = {1.0f, 0.0f};
-    qm_yaw_basis(in.cam_yaw_rad, fwd, rgt);
+    // With free look, a wall run is steered by the yaw its keys refer to; a passing glance at the wall is no mantle
+    const bool looking_away = !qt_.active && qm_params.wall_run_free_look && qm_state.wall_running && qm_state.look_active;
+    qm_yaw_basis(looking_away ? qm_state.move_yaw : in.cam_yaw_rad, fwd, rgt);
     const float wish_world_x = fwd[0] * in.wish_forward + rgt[0] * in.wish_right;
     const float wish_world_y = fwd[1] * in.wish_forward + rgt[1] * in.wish_right;
     const float wish_len     = std::hypot(wish_world_x, wish_world_y);
@@ -277,7 +400,7 @@ TraversalStepResult ApexTraversal::step(
             mantle_jump_timer_ = std::max(0.0f, mantle_jump_timer_ - dt);
         }
 
-        if (!cfg.enabled || regrab_cooldown_ > 0.0f || (cfg.airborne_only && in.on_ground)) {
+        if (!cfg.enabled || regrab_cooldown_ > 0.0f || (cfg.airborne_only && in.on_ground && !cfg.pilot_rules)) {
             return res;
         }
 
@@ -311,7 +434,10 @@ TraversalStepResult ApexTraversal::step(
         const Vec3& probe_dir = look_first ? view_dir : push_dir;
 
         LedgeProbeResult probe{};
-        if (!world.probe_ledge(feet_pos, probe_dir, qt.max_rise, probe)) {
+        const float wish_xy[2] = {wish_world_x, wish_world_y};
+        if (cfg.pilot_rules) {
+            if (!pilot_mantle_probe(cfg, world, qm_state, in, fwd, wish_xy, wish_len, dt, probe)) return res;
+        } else if (!world.probe_ledge(feet_pos, probe_dir, qt.max_rise, probe)) {
             const float wish[2] = {wish_world_x, wish_world_y};
             if (cfg.game_climb && !in.on_ground && !in.crouch_held && explicit_forward && !in.jump_pressed &&
                 (cfg.auto_mantle_on_forward || jump_intent) &&
@@ -321,7 +447,7 @@ TraversalStepResult ApexTraversal::step(
             return res;
         }
 
-        if (look_first &&
+        if (look_first && !cfg.pilot_rules &&
             (wish_len <= 0.1f || !pilot_wants_mantle(cfg, probe.wall_normal, fwd, push_dir, qm_state.vel, qm_state.wall_running != 0))) {
             return res;
         }
@@ -349,6 +475,8 @@ TraversalStepResult ApexTraversal::step(
         last_wall_normal_  = probe.wall_normal;
         mantle_jump_timer_ = 0.0f;
         clear_climb_tracking();
+        start_cooldown_  = kPilotStartCooldown;
+        jump_off_queued_ = false;
         just_started = true;
     }
 
@@ -366,9 +494,14 @@ TraversalStepResult ApexTraversal::step(
     const bool tick_crouch_pressed = just_started ? false : in.crouch_pressed;
     const bool tick_boost_pressed  = (just_started || !cfg.launches) ? false : in.boost_pressed;
 
+    if (cfg.pilot_rules && cfg.enabled && !in.cancel_pressed && !just_started && active_params_.ledge_full_rise > 0.0f) {
+        const float wish_xy[2] = {wish_world_x, wish_world_y};
+        if (step_pilot_input(dt, in, wish_xy, wish_len, qm_state, qm_params, res)) return res;
+    }
+
     // Determine whether this tick cancels climb/mantle (explicit cancel, disabled, S back-off, or crouch cancel)
     const bool external_cancel = !cfg.enabled || in.cancel_pressed;
-    const bool back_cancel     = !just_started && (in.wish_forward < -0.5f);
+    const bool back_cancel     = !just_started && !cfg.pilot_rules && (in.wish_forward < -0.5f);
     const bool crouch_cancel   = tick_crouch_pressed && !tick_jump_pressed && !was_strict_armed && !assist_armed_ &&
                                  (!in_pull || in.wish_forward <= 0.2f);
     const bool user_cancel     = back_cancel || crouch_cancel;
@@ -530,6 +663,16 @@ TraversalStepResult ApexTraversal::step(
             // Standing up from a mantle is not a landing from a jump
             qm_state.air_sec      = 0.0f;
             qm_state.left_by_jump = 0;
+        }
+        if (cfg.pilot_rules) {
+            // The game hands over at walking, sprinting or crouching speed, or standing still; the entry speed is gone
+            const float into  = -(wish_world_x * wall_normal_.x + wish_world_y * wall_normal_.y);
+            const float speed = in.crouch_held ? qm_params.crouch_speed
+                : in.sprint_held && in.wish_forward > 0.35f ? qm_params.sprint_speed : qm_params.max_speed;
+            const float scale = into > 0.0f ? (wish_len > 1.0f ? speed / wish_len : speed) : 0.0f;
+            qt_.vel[0] = wish_world_x * scale;
+            qt_.vel[1] = wish_world_y * scale;
+            qt_.vel[2] = 0.0f;
         }
         res.technique = TraversalTechnique::Mantle;
         apply_handoff_to_qm(dt, QT_FINISH, false, qm_state, qm_params, res);

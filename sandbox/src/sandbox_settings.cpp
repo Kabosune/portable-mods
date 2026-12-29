@@ -180,6 +180,9 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "qm_preset=" << s.qm_preset << "\n";
     oss << "pilot_camera_tilt=" << s.pilot_camera_tilt << "\n";
     oss << "pilot_slide_tilt=" << s.pilot_slide_tilt << "\n";
+    oss << "pilot_original_values=" << (s.pilot_original_values ? 1 : 0) << "\n";
+    oss << "pilot_mantle_exact=" << (s.pilot_mantle_exact ? 1 : 0) << "\n";
+    oss << "wall_run_free_look=" << (s.wall_run_free_look ? 1 : 0) << "\n";
     oss << "tower_best=" << s.tower_best << "\n";
     oss << "pogo_preset=" << s.pogo_preset << "\n";
     oss << "pogo_quirks=" << s.pogo_quirks << "\n";
@@ -763,6 +766,9 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "apex_superglide_assist_ms") { s.apex_superglide_assist_ms = parse_float(val, s.apex_superglide_assist_ms, 0.0f, 80.0f); parsed_keys++; }
         else if (key == "apex_mantle_jump_horiz")    { s.apex_mantle_jump_horiz = parse_float(val, s.apex_mantle_jump_horiz, 4.0f, 25.0f); parsed_keys++; }
         else if (key == "apex_mantle_jump_up")       { s.apex_mantle_jump_up = parse_float(val, s.apex_mantle_jump_up, 2.0f, 18.0f); parsed_keys++; }
+        else if (key == "pilot_original_values")     { s.pilot_original_values = parse_bool(val, s.pilot_original_values); parsed_keys++; }
+        else if (key == "pilot_mantle_exact")        { s.pilot_mantle_exact = parse_bool(val, s.pilot_mantle_exact); parsed_keys++; }
+        else if (key == "wall_run_free_look")        { s.wall_run_free_look = parse_bool(val, s.wall_run_free_look); parsed_keys++; }
         else if (key == "apex_original_values")      { s.apex_original_values = parse_bool(val, s.apex_original_values); parsed_keys++; }
         else if (key == "apex_auto_mantle")          { s.apex_auto_mantle = parse_bool(val, s.apex_auto_mantle); parsed_keys++; }
         else if (key == "apex_course_best_sec")      { s.apex_course_best_sec = parse_float(val, s.apex_course_best_sec, 0.0f, 86400.0f); parsed_keys++; }
@@ -876,7 +882,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
     // comes with the default preset.
     if (saw_qm_preset && !saw_movement_hud) {
         s.apex_hud_enabled = s.qm_preset == QM_PRESET_APEX_LEGENDS || s.qm_preset == QM_PRESET_APEX_CLASSIC ||
-                             s.qm_preset == QM_PRESET_TITANFALL2;
+                             s.qm_preset == QM_PRESET_TITANFALL2 || s.qm_preset == QM_PRESET_TITANFALL2_CLASSIC;
     }
 
     // The older key followed the movement preset: off was a choice only in Apex, and on only elsewhere.

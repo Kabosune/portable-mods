@@ -25,6 +25,9 @@ struct ApexTraversalConfig {
     bool        launches                = true;  // superglide / ledge boost / timing grades
     // Apex preset: climb height, climb speed and mantle time come from game data instead of the qt sliders.
     bool        game_climb              = false;
+    // Titanfall 2: start conditions, timing and exits read from the game (TITANFALL_INTEGRATION.md)
+    bool        pilot_rules             = false;
+    bool        wall_run_first          = false; // with pilot_rules: keep our angle and speed limits on top, so glancing passes wall run
 };
 
 enum class SuperglideGrade : int {
@@ -78,7 +81,8 @@ inline const char* traversal_technique_name(TraversalTechnique t) {
 qt_params_t apex_game_climb(qt_params_t base);
 
 // Mantle setup used by the Titanfall 2 preset (sources: mods/quake-movement/TITANFALL_INTEGRATION.md)
-ApexTraversalConfig pilot_mantle_defaults();
+// original: our first port's mantle
+ApexTraversalConfig pilot_mantle_defaults(bool original = false);
 
 struct TraversalInput {
     float wish_forward     = 0.0f;  // -1..+1 (W=+1, S=-1)
@@ -141,6 +145,11 @@ public:
 
 private:
     void  clear_climb_tracking();
+    bool  pilot_mantle_probe(const ApexTraversalConfig& cfg, const PhysicsWorld& world, const qm_state_t& qm_state,
+                             const TraversalInput& in, const float fwd[2], const float wish[2], float wish_len, float dt,
+                             LedgeProbeResult& out);
+    bool  step_pilot_input(float dt, const TraversalInput& in, const float wish[2], float wish_len,
+                           qm_state_t& qm_state, const qm_params_t& qm_params, TraversalStepResult& res);
     float climb_base(float feet_z) const;
     bool  probe_climb_wall(const PhysicsWorld& world, Vec3 feet_pos, Vec3 dir, float max_gap,
                            Vec3& out_normal, float& out_gap) const;
@@ -174,6 +183,11 @@ private:
     float regrab_cooldown_   = 0.0f;
     float ground_z_          = 0.0f;  // floor that climbs are measured from; lowered by falling and by each climb
     bool  has_ground_        = false;
+
+    // Titanfall 2 rules
+    double mantle_clock_     = 0.0;   // in 60ths of a second: which ledge height is tried next
+    float  start_cooldown_   = 0.0f;
+    bool   jump_off_queued_  = false;
 
     // Climb up a wall with no ledge in reach (Apex preset only)
     bool  wall_climb_        = false;

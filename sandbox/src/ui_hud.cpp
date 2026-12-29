@@ -4060,16 +4060,26 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS, QM_PRESET_QUAKE_VQ3, QM_PRESET_QUAKE_CPMA,
                 QM_PRESET_HALF_LIFE,  QM_PRESET_DEADLOCK,     QM_PRESET_CUSTOM,
             };
-            const qm_preset_id_t shown = app.apex_preset_active() ? QM_PRESET_APEX_LEGENDS : app.qm_preset;
+            const qm_preset_id_t shown = app.apex_preset_active() ? QM_PRESET_APEX_LEGENDS
+                : app.pilot_preset_active() ? QM_PRESET_TITANFALL2 : app.qm_preset;
             if (ImGui::BeginCombo("Preset", qm_preset_name(shown))) {
                 for (const qm_preset_id_t id : kPresetOrder) {
                     const bool sel = (shown == id);
                     if (ImGui::Selectable(qm_preset_name(id), sel)) {
-                        app.set_qm_preset(id == QM_PRESET_APEX_LEGENDS ? app.apex_preset() : id);
+                        app.set_qm_preset(id == QM_PRESET_APEX_LEGENDS ? app.apex_preset() : id == QM_PRESET_TITANFALL2 ? app.pilot_preset() : id);
                     }
                     if (sel) ImGui::SetItemDefaultFocus();
                 }
                 ImGui::EndCombo();
+            }
+            if (app.pilot_preset_active()) {
+                int values = app.pilot_original_values ? 1 : 0;
+                if (ImGui::Combo("Movement Values##pilot", &values, "Like the game (default)\0Original port\0")) {
+                    app.set_qm_preset(values == 1 ? QM_PRESET_TITANFALL2_CLASSIC : QM_PRESET_TITANFALL2);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Original port: our first Titanfall 2 movement, to compare. Not an older version of the game.");
+                }
             }
 
             draw_grapple_switch(app);
@@ -4169,10 +4179,15 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                         SB_COPY_WALL(wall_jump_input);       SB_COPY_WALL(wall_jump_repel_sec);
                         SB_COPY_WALL(wall_run_tilt_deg);     SB_COPY_WALL(wall_run_tilt_rate);
                         SB_COPY_WALL(wall_run_tilt_lead_sec); SB_COPY_WALL(wall_coyote_sec);
+                        SB_COPY_WALL(wall_run_game_rules);   SB_COPY_WALL(wall_run_max_lean);
 #undef SB_COPY_WALL
                     }
                     q.wall_run_enabled = wr ? 1 : 0;
                 }
+                ImGui::Checkbox("Look Around While Wall Running", &app.wall_run_free_look);
+                if (app.ui_scroll_to == "wallrun") ImGui::SetScrollHereY(0.0f);
+                ImGui::TextDisabled(app.wall_run_free_look ? "Hold your move key and look anywhere, even straight back."
+                                                           : "Off, like the game: looking away from the run slows you down.");
                 ImGui::SliderFloat("Wall Speed Cap (m/s)",   &q.wall_run_max_speed, 3.0f, 20.0f);
                 ImGui::SliderFloat("Wall Accel (m/s^2)",     &q.wall_run_accel, 5.0f, 80.0f);
                 ImGui::SliderFloat("Wall Friction",          &q.wall_run_friction, 0.0f, 8.0f);
@@ -4180,7 +4195,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SliderFloat("Gravity Fade-In (s)",    &q.wall_run_gravity_ramp, 0.0f, 3.0f);
                 ImGui::SliderFloat("Contact Lift (m/s)",     &q.wall_run_up_boost, 0.0f, 12.0f);
                 ImGui::SliderFloat("Attach Reach (m)",       &q.wall_run_probe_dist, 0.10f, 1.0f);
-                ImGui::SliderFloat("Attach Min Speed (m/s)", &q.wall_run_min_speed, 0.0f, 8.0f);
+                if (!q.wall_run_game_rules) ImGui::SliderFloat("Attach Min Speed (m/s)", &q.wall_run_min_speed, 0.0f, 8.0f);
                 ImGui::SliderFloat("Wall Jump Out (m/s)",    &q.wall_jump_out, 0.0f, 14.0f);
                 ImGui::SliderFloat("Wall Jump Up (m/s)",     &q.wall_jump_up, 0.0f, 14.0f);
                 ImGui::SliderFloat("Wall Jump Speed Gain",   &q.wall_jump_input, 0.0f, 8.0f, "%.2f m/s");
@@ -4206,15 +4221,23 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 }
                 if (app.pilot_preset_active()) {
                     ImGui::Checkbox("Auto Mantle##pilot",         &app.pilot_mantle_cfg.enabled);
-                    ImGui::SliderFloat("Mantle Facing Angle##pilot", &app.pilot_mantle_cfg.max_push_angle_deg, 10.0f, 80.0f, "%.0f deg");
-                    ImGui::SliderFloat("Mantle Reach (m)##pilot", &app.pilot_mantle_cfg.qt.max_rise, 0.5f, 4.0f);
-                    ImGui::SliderFloat("Mantle Climb (m/s)##pilot", &app.pilot_mantle_cfg.qt.climb_speed, 1.0f, 12.0f);
+                    if (!app.pilot_original_values) {
+                        int near_top = app.pilot_mantle_exact ? 1 : 0;
+                        if (ImGui::Combo("Near a Wall Top##pilot", &near_top, "Wall run first (default)\0Like the game\0")) app.pilot_mantle_exact = near_top == 1;
+                        ImGui::TextDisabled(app.pilot_mantle_exact ? "Mantles whenever you push within 50 degrees of the wall."
+                                                                   : "Mantles when you face the wall; at an angle you wall run.");
+                    }
+                    if (app.pilot_original_values) {
+                        ImGui::SliderFloat("Mantle Facing Angle##pilot", &app.pilot_mantle_cfg.max_push_angle_deg, 10.0f, 80.0f, "%.0f deg");
+                        ImGui::SliderFloat("Mantle Reach (m)##pilot", &app.pilot_mantle_cfg.qt.max_rise, 0.5f, 4.0f);
+                        ImGui::SliderFloat("Mantle Climb (m/s)##pilot", &app.pilot_mantle_cfg.qt.climb_speed, 1.0f, 12.0f);
+                    }
                 }
             }
             ImGui::Spacing();
             if (ImGui::Button("Reset Quake Move Defaults")) {
                 qm_preset_defaults(app.qm_preset, &app.qm_params);
-                app.pilot_mantle_cfg = pilot_mantle_defaults();
+                app.pilot_mantle_cfg = pilot_mantle_defaults(app.pilot_original_values);
             }
         }
 

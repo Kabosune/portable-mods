@@ -170,6 +170,9 @@ struct SandboxApp {
     ApexTraversalConfig pilot_mantle_cfg = pilot_mantle_defaults(); // used instead of apex_traversal_cfg by the Titanfall 2 preset
     float               pilot_camera_tilt = 1.0f;                   // 0 = level camera, 1 = full lean
     float               pilot_slide_tilt  = 1.0f;                   // slide share of the lean, on top of pilot_camera_tilt
+    bool                pilot_original_values = false;              // Titanfall 2 option: our first port's movement instead of the game's
+    bool                pilot_mantle_exact = false;                 // Near a wall top: the game's rule (off = wall run unless facing the wall)
+    bool                wall_run_free_look = false;                 // Look anywhere during a wall run without slowing down
     TraversalStepResult last_traversal_result{};
     ApexCourse          apex_course{};
 
@@ -386,7 +389,9 @@ struct SandboxApp {
     void enter_apex_playground(bool start_course = false);
     bool is_in_apex_context() const;
     void enter_pilot_course(bool yard = false);
-    bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2; }
+    bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2 || qm_preset == QM_PRESET_TITANFALL2_CLASSIC; }
+    // The Titanfall 2 preset with the chosen movement values
+    qm_preset_id_t pilot_preset() const { return pilot_original_values ? QM_PRESET_TITANFALL2_CLASSIC : QM_PRESET_TITANFALL2; }
     bool apex_preset_active() const { return qm_preset == QM_PRESET_APEX_LEGENDS || qm_preset == QM_PRESET_APEX_CLASSIC; }
     // The Apex preset with the chosen movement values
     qm_preset_id_t apex_preset() const { return apex_original_values ? QM_PRESET_APEX_CLASSIC : QM_PRESET_APEX_LEGENDS; }
