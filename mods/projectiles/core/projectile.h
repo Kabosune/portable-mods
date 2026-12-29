@@ -64,6 +64,16 @@ int prj_launch(const prj_desc *d, const float origin[3], const float dir[3], con
  */
 int prj_step(const prj_desc *d, prj_state *st, float dt_sec, prj_sweep_fn sweep, void *user);
 
+/* Turns a flying projectile towards a point: new direction = that of velocity + turn * 60 * dt * direction to the target.
+ * The speed is not changed by the turning, only by the last two: it climbs to top_speed */
+typedef struct prj_homing {
+    float turn;            /* speed units */
+    float speedup;         /* speed gained per second, 0 = none */
+    float top_speed;
+} prj_homing;
+/* prj_step() with homing. target NULL = it flies straight on */
+int prj_step_homing(const prj_desc *d, const prj_homing *h, prj_state *st, const float target[3], float dt_sec, prj_sweep_fn sweep, void *user);
+
 float prj_size(const prj_desc *d, float age_sec);
 
 #ifdef __cplusplus

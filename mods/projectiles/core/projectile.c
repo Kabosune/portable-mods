@@ -4,6 +4,7 @@
 #include <string.h>
 
 #define TIME_EPS 1e-6f
+#define HOMING_PIECE (1.0f / 240.0f) /* short enough that the curve is the same at any frame rate */
 
 static float length3(const float v[3]) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
 static int finite3(const float v[3]) { return isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]); }
@@ -84,4 +85,20 @@ int prj_step(const prj_desc *d, prj_state *st, float dt_sec, prj_sweep_fn sweep,
         left -= h;
     }
     return 0;
+}
+
+int prj_step_homing(const prj_desc *d, const prj_homing *h, prj_state *st, const float target[3], float dt_sec, prj_sweep_fn sweep, void *user) {
+    if (!st->flying || !isfinite(dt_sec) || dt_sec <= 0.0f) return 0;
+    int events = 0;
+    for (float left = fminf(dt_sec, PRJ_MAX_DT); left > TIME_EPS && st->flying; left -= HOMING_PIECE) {
+        const float dt = fminf(left, HOMING_PIECE), speed = length3(st->vel);
+        float to[3], v[3];
+        for (int i = 0; i < 3; ++i) to[i] = target ? target[i] - st->pos[i] : 0.0f;
+        const float far = length3(to);
+        for (int i = 0; i < 3; ++i) v[i] = st->vel[i] + (target && far > 1e-6f ? to[i] / far * h->turn * 60.0f * dt : 0.0f);
+        const float n = length3(v), now = speed < h->top_speed ? fminf(h->top_speed, speed + h->speedup * dt) : speed;
+        if (isfinite(n) && n > 1e-6f) for (int i = 0; i < 3; ++i) st->vel[i] = v[i] / n * now;
+        events |= prj_step(d, st, dt, sweep, user);
+    }
+    return events;
 }
