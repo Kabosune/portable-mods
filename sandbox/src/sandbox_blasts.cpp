@@ -548,7 +548,7 @@ void paint_fx(const BlastFx& f, const Paint& p) {
         break;
     }
     case BlastFx::Zap:
-        p.jagged(f.at, f.to, 0.022f * left + 0.006f, f.color, f.seed + static_cast<uint32_t>(f.age * 20.0f), 0.06f);
+        p.jagged(f.at, f.to, 0.009f * left + 0.004f, f.color, f.seed + static_cast<uint32_t>(f.age * 20.0f), 0.06f);
         p.puff(f.to, 0.35f, f.color, 0.35f * left, 1.0f);
         break;
     case BlastFx::Trail:
@@ -669,10 +669,10 @@ void SandboxApp::add_blast_visuals(Vec3 eye, std::vector<RenderBox>& boxes, std:
             const float r = gun == PG_THUNDERBOLT ? 0.10f + 0.7f * prj_size(&b.desc, b.st.age_sec) : (gun == PG_EPG ? 0.17f : 0.11f);
             p.puff(at, 1.9f * r, color, 0.38f, 1.0f);
             p.puff(at, r, mix(color, {1, 1, 1}, 0.6f), 0.9f, 1.0f);
-            beams.push_back({at - dir * std::min(b.st.travelled, gun == PG_THUNDERBOLT ? 0.3f : 1.1f), at, 0.35f * r, color, 1.0f});
+            beams.push_back({at - dir * std::min(b.st.travelled, gun == PG_THUNDERBOLT ? 0.3f : 1.1f), at, std::min(0.045f, 0.35f * r), color, 1.0f});
             if (gun == PG_THUNDERBOLT) {
                 const uint32_t beat = b.pull + static_cast<uint32_t>(b.st.age_sec * 14.0f) * 13u;
-                for (int i = 0; i < 4; ++i) p.jagged(at, at + rnd_dir(beat, static_cast<uint32_t>(i)) * (3.2f * r), 0.010f, color, beat + static_cast<uint32_t>(i), 0.14f);
+                for (int i = 0; i < 5; ++i) p.jagged(at, at + rnd_dir(beat, static_cast<uint32_t>(i)) * (3.2f * r), 0.005f, color, beat + static_cast<uint32_t>(i), 0.14f);
             }
         }
     }

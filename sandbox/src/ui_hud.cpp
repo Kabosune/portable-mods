@@ -2144,11 +2144,11 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           k_grp, k_bmk, k_slo, k_rst);
         } else if (app.grapple_active()) {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
+                          "Tab/Esc/Start: Menu  |  1-9, 0, -/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
                           k_grp, k_grp2, k_bmk, reset_hint);
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s: Drill  |  %s: FPV  |  %s  |  H: Compact  |  F1: HUD",
+                          "Tab/Esc/Start: Menu  |  1-9, 0, -/D-pad: Weapon  |  %s: Drill  |  %s: FPV  |  %s  |  H: Compact  |  F1: HUD",
                           k_bmk, kb.is_esdf() ? "U" : "F", reset_hint);
         }
 #else
@@ -2158,11 +2158,11 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           k_grp, k_bmk, k_slo, k_rst);
         } else if (app.grapple_active()) {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
+                          "Tab/Esc/Start: Menu  |  1-9, 0, -/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
                           k_grp, k_grp2, k_bmk, reset_hint);
         } else {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
+                          "Tab/Esc/Start: Menu  |  1-9, 0, -/D-pad: Weapon  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
                           k_bmk, reset_hint);
         }
 #endif
@@ -3492,7 +3492,7 @@ static void draw_dummy_zone_table(const DummyStats& ds) {
 
 static void draw_weapon_section(SandboxApp& app) {
     ImGui::SeparatorText("Weapon");
-    if (ImGui::BeginCombo("Weapon (1-9, 0, D-pad)", weapon_name(app.current_weapon), ImGuiComboFlags_HeightLargest)) {
+    if (ImGui::BeginCombo("Weapon (1-9, 0, -, D-pad)", weapon_name(app.current_weapon), ImGuiComboFlags_HeightLargest)) {
         for (int group = 0; group < kWeaponGroups; ++group) {
             ImGui::SeparatorText(weapon_group_name(group));
             for (int i = 0; i < kWeaponCount; ++i) {
