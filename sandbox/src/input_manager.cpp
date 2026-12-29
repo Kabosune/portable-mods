@@ -197,6 +197,8 @@ void InputManager::push_webhid_gamepad(float lx, float ly, float rx, float ry,
             if (jump_event_ns_accum_ == 0) jump_event_ns_accum_ = ts ? ts : 1;
             history_.push(t_sec, "JMP");
         }
+        crouch_tapped_[CrouchButtons::Pad]    |= webhid_button_idx_is_set(newly_pressed, bindings.pad_crouch);
+        crouch_tapped_[CrouchButtons::PadAlt] |= webhid_button_idx_is_set(newly_pressed, bindings.pad_crouch_alt);
         if (webhid_button_idx_is_set(newly_pressed, bindings.pad_crouch) ||
             webhid_button_idx_is_set(newly_pressed, bindings.pad_crouch_alt)) {
             if (crouch_event_ns_accum_ == 0) crouch_event_ns_accum_ = ts ? ts : 1;
@@ -282,7 +284,6 @@ void InputManager::clear_transient_state() {
     digital_move_press_accum_      = 0;
     key_jump_pressed_accum_        = false;
     wheel_jump_pressed_accum_      = false;
-    key_crouch_pressed_accum_      = false;
     key_grapple_pressed_accum_     = false;
     wheel_grapple_pressed_accum_   = false;
     mouse4_grapple_pressed_accum_  = false;
@@ -295,6 +296,8 @@ void InputManager::clear_transient_state() {
     prev_webhid_buttons_           = 0;
     prev_jump_                     = false;
     prev_crouch_                   = false;
+    crouch_buttons_.reset();
+    for (bool& t : crouch_tapped_) t = false;
     prev_dash_                     = false;
     prev_fire_                     = false;
     prev_kbm_ads_                  = false;
@@ -603,6 +606,7 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured, bool m
                 if (jump_event_ns_accum_ == 0) jump_event_ns_accum_ = ts ? ts : 1;
                 history_.push(t_sec, "JMP");
             } else if (btn == bindings.pad_crouch || btn == bindings.pad_crouch_alt) {
+                crouch_tapped_[btn == bindings.pad_crouch ? CrouchButtons::Pad : CrouchButtons::PadAlt] = true;
                 if (crouch_event_ns_accum_ == 0) crouch_event_ns_accum_ = ts ? ts : 1;
                 history_.push(t_sec, "CRH");
             } else if (btn == bindings.pad_grapple) {
@@ -657,7 +661,7 @@ void InputManager::process_event(const SDL_Event& e, bool mouse_captured, bool m
             }
             if (sc_matches(bindings.crouch) || sc_matches(bindings.crouch_alt) ||
                 (esdf && sc == SDL_SCANCODE_LCTRL)) {
-                key_crouch_pressed_accum_ = true;
+                crouch_tapped_[sc_matches(bindings.crouch) || !sc_matches(bindings.crouch_alt) ? CrouchButtons::Key : CrouchButtons::KeyAlt] = true;
                 if (crouch_event_ns_accum_ == 0) crouch_event_ns_accum_ = ts ? ts : 1;
                 history_.push(t_sec, "CRH");
             }
@@ -830,10 +834,6 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     float move_rgt = digital_rgt;
 
     bool jump_now        = key_down(bindings.jump);
-    // WASD: Left Ctrl and C crouch. ESDF: Z (acts as Ctrl), C, and Left Ctrl all crouch so Ctrl+W is avoided.
-    bool crouch_now      = key_down(bindings.crouch) || key_down(bindings.crouch_alt) ||
-                           (esdf && key_down(SDL_SCANCODE_LCTRL));
-    const bool key_crouch = crouch_now;
     bool sprint_now      = key_down(bindings.sprint);
     bool dash_now        = key_down(bindings.sprint);
     bool grapple_now     = key_down(bindings.grapple) || key_down(bindings.grapple_alt) ||
@@ -897,8 +897,6 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
             }
 
             jump_now        = jump_now        || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_jump);
-            crouch_now      = crouch_now      || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_crouch)
-                                              || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_crouch_alt);
             sprint_now      = sprint_now      || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_sprint);
             dash_now        = dash_now        || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_sprint);
             grapple_now     = grapple_now     || webhid_button_idx_is_set(webhid_gp_.buttons, bindings.pad_grapple);
@@ -968,7 +966,6 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
             }
 
             jump_now        = jump_now        || sdl_pad_down(bindings.pad_jump);
-            crouch_now      = crouch_now      || sdl_pad_down(bindings.pad_crouch) || sdl_pad_down(bindings.pad_crouch_alt);
             sprint_now      = sprint_now      || sdl_pad_down(bindings.pad_sprint);
             // Dash on L3 only: L1 toggles free-aim Force Original Aim (SandboxApp)
             dash_now        = dash_now        || sdl_pad_down(bindings.pad_sprint);
@@ -1005,13 +1002,40 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
         }
     }
 
+    // WASD: Left Ctrl and C crouch. ESDF: Z (acts as Ctrl), C, and Left Ctrl all crouch so Ctrl+W is avoided.
+    CrouchButtons::In crouch_in;
+    auto raw_key = [&](int sc) { return keys && sc > 0 && sc < num_keys && keys[sc]; };
+    crouch_in.down[CrouchButtons::Key]    = raw_key(bindings.crouch) || (esdf && (raw_key(SDL_SCANCODE_LCTRL) || (bindings.crouch == SDL_SCANCODE_LCTRL && raw_key(SDL_SCANCODE_Z))));
+    crouch_in.down[CrouchButtons::KeyAlt] = raw_key(bindings.crouch_alt) || (esdf && bindings.crouch_alt == SDL_SCANCODE_LCTRL && raw_key(SDL_SCANCODE_Z));
+    auto raw_pad = [&](int b) { return has_webhid_gamepad_ ? webhid_button_idx_is_set(webhid_gp_.buttons, b) : sdl_pad_down(b); };
+    crouch_in.down[CrouchButtons::Pad]    = raw_pad(bindings.pad_crouch);
+    crouch_in.down[CrouchButtons::PadAlt] = raw_pad(bindings.pad_crouch_alt);
+    const bool toggles[CrouchButtons::Count] = {bindings.crouch_toggle, bindings.crouch_alt_toggle, bindings.pad_crouch_toggle, bindings.pad_crouch_alt_toggle};
+    for (int i = 0; i < CrouchButtons::Count; ++i) {
+        crouch_in.tapped[i]  = crouch_tapped_[i];
+        crouch_in.toggle[i]  = toggles[i];
+        crouch_in.allowed[i] = i < CrouchButtons::Pad ? allow_kbm : allow_gamepad;
+        crouch_tapped_[i]    = false;
+    }
+    crouch_in.latching = crouch_latching_;
+    crouch_in.tap_only = crouch_tap_only_;
+    const int64_t crouch_pad = has_webhid_gamepad_ ? -1 : gamepad_ ? static_cast<int64_t>(gamepad_id_) : 0;
+    if (crouch_pad != crouch_pad_) { // Another controller, or none any more: stand up, and wait for a new press
+        if (crouch_buttons_.owner >= CrouchButtons::Pad) crouch_buttons_.release();
+        if (crouch_pad_ != 0) crouch_buttons_.was_down[CrouchButtons::Pad] = crouch_buttons_.was_down[CrouchButtons::PadAlt] = true;
+        crouch_pad_ = crouch_pad;
+    }
+    const CrouchButtons::Out crouch = crouch_buttons_.step(crouch_in);
+    const bool crouch_now = crouch.held;
+    const bool key_crouch = allow_kbm && (crouch_in.down[CrouchButtons::Key] || crouch_in.down[CrouchButtons::KeyAlt] ||
+                                          (crouch_buttons_.latched && crouch_buttons_.owner < CrouchButtons::Pad));
+
     // Apex auto-sprint supplies sprint_held when moving forward without crouching (for superglides)
     if (bindings.auto_sprint_apex && move_fwd > 0.35f && !crouch_now) {
         sprint_now = true;
     }
 
     const bool kbm_jump_ev     = allow_kbm && (key_jump_pressed_accum_ || wheel_jump_pressed_accum_);
-    const bool kbm_crouch_ev   = allow_kbm && key_crouch_pressed_accum_;
     const bool kbm_grapple_ev  = allow_kbm && (key_grapple_pressed_accum_ || wheel_grapple_pressed_accum_ ||
                                                mouse4_grapple_pressed_accum_);
     const bool kbm_boost_ev    = allow_kbm && key_boost_pressed_accum_;
@@ -1025,7 +1049,8 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     out.jump_pressed          = (jump_now && !prev_jump_) || kbm_jump_ev;
     out.crouch_held           = crouch_now;
     out.key_crouch_held       = key_crouch;
-    out.crouch_pressed        = (crouch_now && !prev_crouch_) || kbm_crouch_ev;
+    out.crouch_pressed        = (crouch_now && !prev_crouch_) || crouch.pressed;
+    out.crouch_toggled_on     = crouch.toggled_on;
     out.dash_pressed          = dash_now && !prev_dash_;
     out.sprint_held           = sprint_now;
     out.grapple_held          = grapple_now;
@@ -1064,7 +1089,6 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     digital_move_press_accum_     = 0;
     key_jump_pressed_accum_       = false;
     wheel_jump_pressed_accum_     = false;
-    key_crouch_pressed_accum_     = false;
     key_grapple_pressed_accum_    = false;
     wheel_grapple_pressed_accum_  = false;
     mouse4_grapple_pressed_accum_ = false;

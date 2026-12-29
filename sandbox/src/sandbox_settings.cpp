@@ -417,6 +417,10 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "bind_pad_ledge_boost=" << s.bindings.pad_ledge_boost << "\n";
     oss << "bind_pad_quick_reset=" << s.bindings.pad_quick_reset << "\n";
     oss << "bind_pad_slowmo=" << s.bindings.pad_slowmo << "\n";
+    oss << "bind_crouch_toggle=" << (s.bindings.crouch_toggle ? 1 : 0) << "\n";
+    oss << "bind_crouch_alt_toggle=" << (s.bindings.crouch_alt_toggle ? 1 : 0) << "\n";
+    oss << "bind_pad_crouch_toggle=" << (s.bindings.pad_crouch_toggle ? 1 : 0) << "\n";
+    oss << "bind_pad_crouch_alt_toggle=" << (s.bindings.pad_crouch_alt_toggle ? 1 : 0) << "\n";
     oss << "bind_auto_sprint_apex=" << (s.bindings.auto_sprint_apex ? 1 : 0) << "\n";
     return oss.str();
 }
@@ -900,6 +904,10 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "bind_pad_grapple")          { s.bindings.pad_grapple = parse_int(val, s.bindings.pad_grapple, 0, 25); parsed_keys++; }
         else if (key == "bind_pad_ledge_boost")      { s.bindings.pad_ledge_boost = parse_int(val, s.bindings.pad_ledge_boost, 0, 25); parsed_keys++; }
         else if (key == "bind_pad_quick_reset")      { s.bindings.pad_quick_reset = parse_int(val, s.bindings.pad_quick_reset, 0, 25); parsed_keys++; }
+        else if (key == "bind_crouch_toggle")        { s.bindings.crouch_toggle = parse_bool(val, s.bindings.crouch_toggle); parsed_keys++; }
+        else if (key == "bind_crouch_alt_toggle")    { s.bindings.crouch_alt_toggle = parse_bool(val, s.bindings.crouch_alt_toggle); parsed_keys++; }
+        else if (key == "bind_pad_crouch_toggle")    { s.bindings.pad_crouch_toggle = parse_bool(val, s.bindings.pad_crouch_toggle); parsed_keys++; }
+        else if (key == "bind_pad_crouch_alt_toggle"){ s.bindings.pad_crouch_alt_toggle = parse_bool(val, s.bindings.pad_crouch_alt_toggle); parsed_keys++; }
         else if (key == "bind_pad_slowmo")           { s.bindings.pad_slowmo = parse_int(val, s.bindings.pad_slowmo, 0, 25); parsed_keys++; }
         else if (key == "bind_auto_sprint_apex")     { s.bindings.auto_sprint_apex = parse_bool(val, s.bindings.auto_sprint_apex); parsed_keys++; }
     }

@@ -3554,6 +3554,17 @@ static void draw_mouse_section(SandboxApp& app) {
     ImGui::Checkbox("Invert Y (mouse)", &app.mouse_invert_y);
 }
 
+// Toggle or Hold, for one crouch button
+static void crouch_choice(const char* id, bool& toggle, bool own_line) {
+    ImGui::PushID(id);
+    const ImGuiStyle& style = ImGui::GetStyle();
+    ImGui::SetNextItemWidth(ImGui::CalcTextSize("Toggle").x + 2.0f * style.FramePadding.x + ImGui::GetFrameHeight() + 4.0f);
+    int pick = toggle ? 0 : 1;
+    if (ImGui::Combo(own_line ? "to crouch, with this button" : "##choice", &pick, "Toggle\0Hold\0")) toggle = pick == 0;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle: press to crouch or slide, press again or jump to stand up.\nHold: crouched while the button is down.");
+    ImGui::PopID();
+}
+
 // Shown in Sandbox > Controller and in Apex & Grapple > Bindings
 static void draw_pad_bindings(ControlBindings& b) {
     static const struct { int btn; const char* name; } kPadBtns[] = {
@@ -3584,7 +3595,9 @@ static void draw_pad_bindings(ControlBindings& b) {
     };
     pad_combo("Pad Jump",        b.pad_jump);
     pad_combo("Pad Crouch",      b.pad_crouch);
+    crouch_choice("pad_crouch", b.pad_crouch_toggle, true);
     pad_combo("Pad Crouch (2nd button)", b.pad_crouch_alt); // R3 by default
+    crouch_choice("pad_crouch_alt", b.pad_crouch_alt_toggle, true);
     pad_combo("Pad Sprint",      b.pad_sprint);
     pad_combo("Pad Grapple",     b.pad_grapple);
     pad_combo("Pad Ledge Boost", b.pad_ledge_boost);
@@ -3606,7 +3619,7 @@ static void draw_controller_section(SandboxApp& app) {
                             "layout: switch this browser to a Gamepad layout in Steam.");
     }
     ImGui::PopTextWrapPos();
-    ImGui::TextDisabled("Crouch / slide is on two buttons: B / Circle and R3 unless changed here. Maneuver Gear always uses R3 for it, and B / Circle for gas.");
+    ImGui::TextDisabled("Crouch / slide is on two buttons unless changed here: hold B / Circle, or press R3 to crouch and again (or jump) to stand up. Maneuver Gear always uses R3 for it, and B / Circle for gas.");
     draw_pad_bindings(app.input.bindings);
     if (ImGui::Button("Reset Controller Buttons")) {
         const ControlBindings def{};
@@ -3614,6 +3627,8 @@ static void draw_controller_section(SandboxApp& app) {
         b.pad_jump        = def.pad_jump;
         b.pad_crouch      = def.pad_crouch;
         b.pad_crouch_alt  = def.pad_crouch_alt;
+        b.pad_crouch_toggle     = def.pad_crouch_toggle;
+        b.pad_crouch_alt_toggle = def.pad_crouch_alt_toggle;
         b.pad_sprint      = def.pad_sprint;
         b.pad_grapple     = def.pad_grapple;
         b.pad_ledge_boost = def.pad_ledge_boost;
@@ -5443,6 +5458,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     if (listening) ImGui::PopStyleColor();
                     ImGui::SameLine();
                     ImGui::TextUnformatted(r.label);
+                    if (r.id == 1 || r.id == 2) {
+                        ImGui::SameLine();
+                        crouch_choice(r.label, r.id == 1 ? b.crouch_toggle : b.crouch_alt_toggle, false);
+                    }
                 }
 
                 ImGui::SeparatorText("Mouse Wheel & Side Buttons");

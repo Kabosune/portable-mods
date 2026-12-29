@@ -89,7 +89,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | `B` / `Gamepad East` | — | Beeper (hold) |
 | `Mouse` | Look (`free-aim` + camera) | Pointer (when overlay/UI unlocked) |
 | `Space` / `Gamepad South` | Jump / Auto-Bhop / Wall-Bounce | — |
-| `Ctrl` / `C` / `Gamepad East` / `R3` | Crouch / Crouch-Slide (touch: tap on, tap off; `Crouch: Hold` in the touch settings) | — |
+| `Ctrl` / `C` / `Gamepad East` / `R3` | Crouch / Crouch-Slide. Each button can be `Toggle` (press to crouch or slide, press again or jump to stand up) or `Hold`, next to its binding in `Tab` > `Sandbox`. By default `R3` toggles and the others are held (touch: tap on, tap off; `Crouch: Hold` in the touch settings) | — |
 | `Left Shift` / `L3` | Dash (Deadlock / Custom) | — |
 | `LB` / `L1` | Toggle free-aim **Force Original Aim** (default ON; HUD toast shows the new state; skipped if L1 is the Gyro Button) | — |
 | Controller touchpad | Trackpad aim (`mods/trackpad-aim`): DualSense / DS4 touchpad, Steam Deck right pad, relative like a mouse | — |

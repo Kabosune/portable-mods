@@ -220,7 +220,7 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
 | **Move** | `W / A / S / D` | — | Left Stick (continuous analog -> `move_press = -1`, no unintended stick lurch; **Controller Lurch**, off by default, sends `+1` on a flick, see `core/qm_stick.h`) |
 | **Jump / Bhop / Grapple Jump** | `Space` | `MWheelDown` (`Jump`) | South (`A` / `Cross`) |
 | **Tap-Strafe Forward Pulse** | `W` (fresh key taps) | `MWheelUp` (`Tap-Strafe (W)`) | — (or rebind) |
-| **Crouch / Slide / Grapple Cancel** | `Left Ctrl` or `C` *(browser: prefer `C` to avoid `Ctrl+W`)* | — | East (`B` / `Circle`) or Right Stick (`R3`) |
+| **Crouch / Slide / Grapple Cancel** | `Left Ctrl` or `C` *(browser: prefer `C` to avoid `Ctrl+W`)* | — | East (`B` / `Circle`, hold) or Right Stick (`R3`, toggle); Toggle or Hold can be chosen per button |
 | **Sprint (Superglide prerequisite)** | `Left Shift` *(Auto-Sprint ON by default in Apex and Titanfall 2)* | — | Left Stick (`L3`) |
 | **Pathfinder Grapple** | `Q` or `F` *(overrides FPV toggle while grapple enabled)* | `Mouse4` (Side Back) | Left Shoulder (`LB` / `L1`) *(touch: `Grapple`)* |
 | **Ledge Boost (Optional Mantle Boost)** | `V` | — | Right Shoulder (`RB` / `R1`) |

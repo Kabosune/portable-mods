@@ -188,7 +188,8 @@ void SandboxApp::reset_apex_subsystems() {
     gr_state_init(&gr_state, &active_gr_params());
     edge_latch.clear();
     touch.clear_crouch_toggle();
-    touch_crouch_release      = false;
+    input.release_crouch();
+    crouch_release            = false;
     prev_tr_climbing          = false;
     prev_tr_mantling          = false;
     horiz_accel_mps2          = 0.0f;
@@ -3508,6 +3509,7 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                     pilot.refill_spare();
                     movement.reset();
                     touch.clear_crouch_toggle();
+                    input.release_crouch();
                     player_char = physics.query_character_state();
                     qm_state_init(&qm_state, &qm_params);
                     qm_state.pos[0] = player_char.feet_pos.x;
@@ -4117,7 +4119,13 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     if (scripted_in) {
         in = *scripted_in;
     } else {
+        const bool own_crouch = pogo.active || swinging() || gear.active || wallride.active || fpv_mode; // these use the buttons their own way
+        const bool tap_only   = qm_state.wall_running || apex_traversal.is_active() || gr_is_attached(&gr_state);
+        input.set_crouch_context(!own_crouch, tap_only);
         in = input.sample(routing.allow_kbm, routing.allow_gamepad);
+        // A toggled crouch ends with a jump, as on touch. One that lets go of a wall, ledge or rope is only a tap.
+        if (in.crouch_toggled_on) crouch_release = tap_only;
+        else if (input.crouch_latched() && in.jump_pressed) crouch_release = true;
         gear_left_crouch = gear_left_crouch && in.crouch_held && !in.key_crouch_held;
         if (gear_left_crouch) in.crouch_held = in.crouch_pressed = false; // Still the gas or the cable of Maneuver Gear
         input.consume_mouse_delta();
@@ -4179,9 +4187,9 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             in.crouch_pressed = in.crouch_pressed || touch_out.crouch_pressed;
             // Latched touch crouch ends with a jump. A tap that lets go of a wall, ledge or rope is only a tap.
             if (touch_out.crouch_pressed) {
-                touch_crouch_release = qm_state.wall_running || apex_traversal.is_active() || gr_is_attached(&gr_state);
+                crouch_release = qm_state.wall_running || apex_traversal.is_active() || gr_is_attached(&gr_state);
             } else if (in.jump_pressed) {
-                touch_crouch_release = true;
+                crouch_release = true;
             }
             in.dash_pressed   = in.dash_pressed   || touch_out.dash_pressed;
             in.grapple_held    = in.grapple_held    || touch_out.grapple_held;
@@ -4594,9 +4602,10 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                 step_movement_sounds(fixed_dt, active_fps && window_focused);
                 sim_accumulator = std::max(0.0, sim_accumulator - fixed_dt_d);
             }
-            if (stepped && (touch_crouch_release || apex_traversal.is_active())) {
+            if (stepped && (crouch_release || apex_traversal.is_active())) {
                 touch.clear_crouch_toggle();
-                touch_crouch_release = false;
+                if (!qm_state.sliding) input.release_crouch(); // the slide of a superglide goes on
+                crouch_release = false;
             }
         }
         recover_fallen_player();
