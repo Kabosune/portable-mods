@@ -300,6 +300,7 @@ void draw_guns(SandboxApp& app) {
         const char* special = g.charge_sec > 0.0f && !g.charge_fires_itself ? " Hold the trigger until it is charged, then let go." :
                               g.fire_rate_max_per_sec > 0.0f ? " The longer you hold the trigger, the faster it fires." :
                               g.cone_scale > 0.0f ? " Everyone inside the ring takes one hit, the closer the harder." :
+                              gun == PG_DOUBLE_TAKE ? " Two visible bolts side by side and a faint one between them, all with the same damage." :
                               g.bolts > 1 ? " Its bolts always fly in the pattern of the dots." :
                               g.bolt_speed_u > 0.0f ? " Its bolts take time to arrive and drop: aim ahead." : "";
         char text[480];

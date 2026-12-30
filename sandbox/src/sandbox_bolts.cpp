@@ -179,6 +179,7 @@ void SandboxApp::fire_bolts(const pg_shot& shot, float fly_sec) {
         b.desc   = bolt_desc(g, pattern[i].life_sec);
         b.weapon = pull.weapon;
         b.pull   = pull.id;
+        b.faint  = pattern[i].faint != 0;
         b.muzzle = muzzle_position() - eye;
         const float o[3] = {eye.x, eye.y, eye.z}, d[3] = {to.x, to.y, to.z};
         if (launcher) {
@@ -242,7 +243,7 @@ void SandboxApp::fly_bolt(FlyingBolt& b, float dt) {
     if (!b.st.flying) return;
     const int ev = prj_step(&b.desc, &b.st, dt, sweep, &look);
     const Vec3 at = b.drawn_pos();
-    tracers.push_back({b.drawn, at, look.hit.is_target(), 0.10f, 0.10f});
+    if (!b.faint) tracers.push_back({b.drawn, at, look.hit.is_target(), 0.10f, 0.10f});
     b.drawn = at;
     if (b.st.flying) return;
     if (BoltPull* p = bolts.pull(b.pull)) p->in_air--;
@@ -254,7 +255,7 @@ void SandboxApp::land_bolt(const FlyingBolt& b, const ShotTarget& t) {
     if (!found) return;
     BoltPull& pull = *found;
     const Vec3 at = t.point;
-    for (int i = 0; i < 3; ++i) { // sparks
+    for (int i = 0; i < 3 && !b.faint; ++i) { // sparks
         const Vec3 off{spread_rng.range(-0.16f, 0.16f), spread_rng.range(-0.16f, 0.16f), spread_rng.range(-0.05f, 0.18f)};
         tracers.push_back({at, at + off, t.is_target(), 0.12f, 0.12f});
     }
@@ -342,8 +343,8 @@ void SandboxApp::land_bolt(const FlyingBolt& b, const ShotTarget& t) {
     // One sound for all bolts of a pull that arrive together
     if (bolts.heard != pull.id) {
         if (head || (killed && t.kind == ShotTarget::Trainer)) weapon_audio.trigger_headshot_confirm();
-        else                                                   weapon_audio.trigger_hit_confirm();
-        bolts.heard = pull.id;
+        else                                                   weapon_audio.trigger_hit_confirm(b.faint ? 0.35f : 1.0f);
+        if (!b.faint) bolts.heard = pull.id;
     }
     hit_marker_timer = head ? 0.32f : 0.22f;
     hit_marker_was_target = true;
@@ -421,7 +422,9 @@ void SandboxApp::add_bolt_beams(std::vector<OrientedBeam>& out) const {
         const Vec3 dir = normalize(Vec3{b.st.vel[0], b.st.vel[1], b.st.vel[2]});
         const float size = prj_size(&b.desc, b.st.age_sec);
         const float len = std::min(b.st.travelled, b.desc.speed > 150.0f ? 2.2f : 0.7f);
-        out.push_back({b.drawn - dir * len, b.drawn, std::clamp(0.3f * size, 0.012f, 0.055f), bolt_color(gun), 1.0f});
+        // How little the game shows of a faint bolt is not known: a short, thin, dim streak is our guess
+        if (b.faint) out.push_back({b.drawn - dir * (0.4f * len), b.drawn, 0.005f, bolt_color(gun) * 0.45f, 0.5f});
+        else         out.push_back({b.drawn - dir * len, b.drawn, std::clamp(0.3f * size, 0.012f, 0.055f), bolt_color(gun), 1.0f});
     }
     for (const FadingBeam& f : shot_beams) {
         OrientedBeam b = f.beam;

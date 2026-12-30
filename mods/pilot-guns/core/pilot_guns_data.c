@@ -581,7 +581,7 @@ static const pg_gun kGuns[PG_GUN_COUNT] = {
         .fire_rate_per_sec = 2.0f, .burst_count = 1, .burst_delay_sec = 0.0f, .clip_size = 12, .ammo_min_to_fire = 2, .ammo_per_shot = 2,
         .bolt_speed_u = 10000.0f, .bolt_fall_u = 67.5f, .bolt_inherit = 0.0f, .bolt_life_ads_scale = 1.0f,
         .bolt_size_u = {0.0f, 3.0f, 4.0f, 6.0f}, .bolt_grow_sec = {0.035f, 0.08f, 0.18f},
-        .bolts = 3, .bolt_at = {{-0.25f, 0.0f}, {0.25f, 0.0f}, {0.0f, 0.0f}}, .pattern_hip = 0.015f, .pattern_ads = 0.015f,
+        .bolts = 3, .faint_bolts = 1u << 2, .bolt_at = {{-0.25f, 0.0f}, {0.25f, 0.0f}, {0.0f, 0.0f}}, .pattern_hip = 0.015f, .pattern_ads = 0.015f,
         .damage_near = 30.0f, .damage_far = 30.0f, .damage_very_far = 0.0f, .armour_near = 165.0f, .armour_far = 165.0f, .headshot_scale = 2.0f,
         .near_u = 4500.0f, .far_u = 15000.0f, .very_far_u = 0.0f,
         .reload_sec = 2.4f, .reload_late_sec = {1.26f}, .reload_empty_sec = 3.4f, .reload_empty_late_sec = {2.26f, 1.26f},

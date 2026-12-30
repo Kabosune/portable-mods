@@ -95,12 +95,13 @@ void WeaponAudioSynth::trigger_shotgun_blast() {
     v.pitch_mult = 1.0f + jitter * 0.03f;
 }
 
-void WeaponAudioSynth::trigger_hit_confirm() {
+void WeaponAudioSynth::trigger_hit_confirm(float gain) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!hit_confirm_enabled_) return;
     Voice& v = alloc_voice_locked();
     v = {};
     v.kind          = VoiceKind::HitConfirm;
+    v.gain          = std::clamp(gain, 0.0f, 1.0f);
     v.sample_index  = 0;
     v.total_samples = (kSampleRate * 36) / 1000; // 36 ms crisp tick/ping
     seed_counter_  += 0x7F4A7C15u;
@@ -349,7 +350,7 @@ void WeaponAudioSynth::render_stereo(float* out_stereo, int frame_count) {
                 const float click_env = std::exp(-t / 0.0018f);
                 const float click = next_signed_unit(v.rng_state) * click_env * 0.25f;
                 const float ping = (std::sin(v.phase_body) * 0.68f + std::sin(v.phase_overtone) * 0.32f) * tone_env * 0.55f;
-                const float s = (ping + click) * attack * fade_out;
+                const float s = (ping + click) * attack * fade_out * v.gain;
                 mix_l += s;
                 mix_r += s;
             } else if (v.kind == VoiceKind::HeadshotConfirm) {

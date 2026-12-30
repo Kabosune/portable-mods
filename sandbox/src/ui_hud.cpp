@@ -951,10 +951,11 @@ static void draw_pilot_gun_hud(const SandboxApp& app, ImDrawList* dl, float cx, 
             dl->PathStroke(mark_lit, ImDrawFlags_None, 1.6f * s);
         }
     }
-    // Fixed pattern: a dot where every bolt goes
+    // Fixed pattern: a dot where every bolt goes that you can see
     if (g->bolts > 1) {
         const float k = px_per_tan * (g->pattern_hip + (g->pattern_ads - g->pattern_hip) * st.zoom);
         for (int i = 0; i < std::min(g->bolts, PG_MAX_BOLTS); ++i) {
+            if (g->faint_bolts >> i & 1u) continue;
             const ImVec2 p(cx + g->bolt_at[i][0] * k, cy - g->bolt_at[i][1] * k);
             dl->AddCircleFilled(p, 3.0f * s, mark_dark, 12);
             dl->AddCircleFilled(p, 1.9f * s, mark_lit, 12);

@@ -525,7 +525,7 @@ Zoom is `tan(35°) / tan(zoom_fov / 2)`, from the game's 70° base view. Damage 
 
 **Kraber-AP.** One hit kills. The bolt leaves at 10000 units/s and drops with 0.25 of normal gravity, so at 100 m it needs 0.39 s and falls by 0.37 m. After a shot the bolt must be worked: `rechamber_time` 1.6 s comes on top of the normal wait, 2.14 s from shot to shot [program, likely]. The hip cone is 10°, 12° when running, so it is an aimed weapon only in practice.
 
-**D-2 Double Take.** Three bolts side by side for two rounds: one straight, one 0.25 to each side, times 0.015: 0.43° between left and right [script]. All three hits do 90; with one head hit it kills. The kick has a part that stays (`viewkick_perm_pitch_base`), so you re-aim after every shot.
+**D-2 Double Take.** Two visible bolts and a faint one between them for two rounds: one 0.25 to each side, one straight, times 0.015: 0.43° between left and right [script]. The middle bolt is set to reduced effects and never ricochets, not even with the Ricochet mod, but does the same damage [script]. What reduced effects leave visible is not known. All three hits do 90; with one head hit it kills. The kick has a part that stays (`viewkick_perm_pitch_base`), so you re-aim after every shot.
 
 **Longbow-DMR.** Instant bullets, no falloff at any range, two body hits or one head hit. The aimed cone is 0.05° standing, 0 crouched and 0.15° in the air. It has the Double Take's kick, cut to 0.65 when aimed, which is why it can be fired at three per second and still track.
 

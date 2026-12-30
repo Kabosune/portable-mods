@@ -343,6 +343,7 @@ struct SandboxApp {
     bool  weapon_assist_off() const { return !sniper_assist && weapon_no_stick_assist(weapon()); }
     std::vector<Victim> victims() const;                 // everyone a blast can reach
     void  explode(Vec3 at, const prj_blast& b, const BlastSource& src, Vec3 color);
+    void  add_bolt_beams(std::vector<OrientedBeam>& out) const;
     void  add_blast_visuals(Vec3 eye, std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, std::vector<RenderPuff>& puffs) const;
     void  throw_nade(float fuse_left, float fly_sec);
     int   shot_mode() const;                             // 0 range, 1 drill, 2 duel, 3 trainer
@@ -649,7 +650,6 @@ private:
     void land_bolt(const FlyingBolt& b, const ShotTarget& t);
     void count_pull(BoltPull& p);
     void sweep_up_bolts();
-    void add_bolt_beams(std::vector<OrientedBeam>& out) const;
     Vec3 shot_dir_at(float yaw_right_deg, float pitch_up_deg) const;
     void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);
     void rebuild_range_render_items(bool drill_was_active);

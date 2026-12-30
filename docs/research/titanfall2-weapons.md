@@ -161,7 +161,7 @@ What that means for a pilot with 100 health: a Frag kills within 162 units (4.1 
 ## 7. Shotguns
 
 - **EVA-8** [script, falloff from the program]: the half-angle of the cone is half the spread × 1.1, so 4.4°. Each target in sight inside it takes one hit. If its body is not squarely hit, 130 units are added to the distance. Damage: 200 up to 100 units, then `200·100 / distance`: 100 at 200 units, 50 at 400, about 27 just before 750, 10 from there on. **So it kills in one shot up to 200 units, 5 m.** What the left-over bullets do was not traced.
-- **Mastiff, Mozambique, Double Take** [script]: direction = forward + up·a·k + right·b·k, with the table in [the guns document](titanfall2-weapons-guns.md) and `k` blended by the aim. The bolts die by age, not by distance.
+- **Mastiff, Mozambique, Double Take** [script]: direction = forward + up·a·k + right·b·k, with the table in [the guns document](titanfall2-weapons-guns.md) and `k` blended by the aim. The bolts die by age, not by distance. The Double Take's middle bolt has reduced effects, so players see two; no bolt of the other two guns has that.
 - **Several instant bullets in one shot** each draw their own direction from the cone.
 
 ## 8. Areas and the pull

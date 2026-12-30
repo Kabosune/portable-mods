@@ -444,7 +444,8 @@ for (int b = 0; b < n; b++) {
     /* aim = the shot's own direction, offset_deg included */
     dir = normalize(aim + right * bolt[b].right + up * bolt[b].up);
     /* speed bolt_speed_u, falls bolt_fall_u, inherits bolt_inherit of the shooter's velocity,
-       size bolt_size_u / bolt_grow_sec, gone after bolt[b].life_sec. It has flown dt - time_sec already. */
+       size bolt_size_u / bolt_grow_sec, gone after bolt[b].life_sec. It has flown dt - time_sec already.
+       bolt[b].faint: it hits like the others, but show and sound it barely or not at all */
 }
 /* damage = pg_damage(g, distance_flown_m, is_head) */
 ```
@@ -474,7 +475,7 @@ Test bolts against the world as a thin line and against bodies with half of the 
 - **Charge Rifle:** 1.3 s to charge, then at least 1 s to the next shot. An early release drains the charge over 1 s. It has no magazine and never reloads.
 - **EVA-8:** 200 damage up to 100 units (2.5 m), then 20000 divided by the distance in units: 100 at 5 m, 50 at 10 m. A target that is only grazed counts as 130 units further away, and never takes less than 10. Beyond 750 units (19 m) nothing is hit.
 - **Kraber:** 1.6 s for the bolt on top of the 0.54 s between shots: 2.14 s.
-- **Double Take:** 2 rounds per shot, 3 bolts. **Mozambique** 3 bolts, **Mastiff** 8, one round per shot. Damage is per bolt.
+- **Double Take:** 2 rounds per shot, 3 bolts: two visible ones and a faint one between them (`faint`), all with the same damage. **Mozambique** 3 bolts, **Mastiff** 8, one round per shot. Damage is per bolt.
 - **L-STAR:** starts to refill 0.8 s after the last shot, 9 rounds per second. It needs 9 rounds to start a string. Run dry, it overheats and is out for 6.03 s.
 
 ### Bolts
@@ -488,7 +489,7 @@ Test bolts against the world as a thin line and against bodies with half of the 
 | Double Take | 254.0 (10000) | 1.71 (67.5) | no limit | 0, 3 after 0.035 s, 4 after 0.08 s, 6 at 0.18 s | 3 |
 | L-STAR | 88.9 (3500) | 1.91 (75) | no limit | 0, 5 after 0.075 s, 7 after 0.18 s, 7 at 0.18 s | 1 |
 
-Patterns, as a share of the aim direction (right, up): Mozambique (±0.4, -0.2) and (0, 0); Mastiff ±0.15, ±0.3, ±0.6, ±1.2 in a flat line; Double Take ±0.25 and 0. Mozambique and Mastiff times 0.05 from the hip and 0.025 aimed; Double Take always times 0.015. They do not turn with a tilted view.
+Patterns, as a share of the aim direction (right, up): Mozambique (±0.4, -0.2) and (0, 0); Mastiff ±0.15, ±0.3, ±0.6, ±1.2 in a flat line; Double Take ±0.25 and a faint one at 0. Mozambique and Mastiff times 0.05 from the hip and 0.025 aimed; Double Take always times 0.015. They do not turn with a tilted view.
 
 ### Handling, times in seconds
 
@@ -533,7 +534,7 @@ Kick, springs and drift are in `pilot_guns_data.c`. The Charge Rifle is the only
 - **Devotion:** weak for the first half second, a buzz saw after one and a half. You win by starting early and never letting go.
 - **L-STAR:** glowing bolts slow enough to need lead, and no reload as long as you stop before it runs dry.
 - **Longbow-DMR:** quick two-shot sniper, instant hits.
-- **Double Take:** three bolts side by side, forgiving to the left and right.
+- **Double Take:** looks like two bolts side by side, with a faint third between them. Forgiving to the left and right. Muzzle flash, sound and crosshair read as two. If you build the Ricochet mod, the faint bolt never bounces.
 - **Kraber:** one hit kills, one miss costs two seconds.
 - **Charge Rifle:** a decision made 1.3 seconds early.
 - **EVA-8:** no pellet luck. If the ring covers someone near, they are hit fully.
@@ -548,6 +549,8 @@ Files are `scripts/weapons/mp_weapon_<name>.txt`: `rspn101_og`, `lmg`, `dmr`, `e
 | What | How sure |
 | :--- | :--- |
 | Every number in the tables, change of units included | files |
+| The Double Take's middle bolt has reduced effects and never ricochets. The Mastiff and Mozambique have no such bolt | script |
+| How little of that bolt is seen and heard. The sandbox: a short, thin, dim streak, no trail, no sparks, a quieter hit sound if it hits alone | guess |
 | Patterns, their scales, bolt lifetimes, the EVA-8's cone, reach and falloff, charge and release | script |
 | Bolts fall with 750 units/s² times their own share; hit width jumps twice, then grows in a line | program |
 | Rate, not time between shots, climbs in a straight line; charge drains in a line; rounds refill one by one | program |

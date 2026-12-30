@@ -32,6 +32,7 @@ struct FlyingBolt {
     uint32_t  pull   = 0;
     Vec3      muzzle{};     // from the eye, where it starts, to the drawn muzzle. The drawing slides from one path to the other
     Vec3      drawn{};      // last drawn point, for the trail
+    bool      faint = false; // hits like the others, but is hardly shown (the Double Take's middle bolt)
     // Launchers (sandbox_blasts.cpp)
     bool       launcher = false;
     prj_thrown shell{};         // PG_SHELL_GRENADE: bounces and sticks; st is a copy of its flight

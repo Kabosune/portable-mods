@@ -164,7 +164,11 @@ static void test_patterns(void) {
                   "%s aim %d: %d bolts, %.4f..%.4f, low %.4f", g->name, aim, n, left, right, low);
             /* The same pattern every time; only the lifetimes are random */
             if (seed == 1) memcpy(first, b, sizeof(first));
-            for (int i = 0; i < n; ++i) CHECK(b[i].right == first[i].right && b[i].up == first[i].up, "%s bolt %d moved", g->name, i);
+            for (int i = 0; i < n; ++i) {
+                CHECK(b[i].right == first[i].right && b[i].up == first[i].up, "%s bolt %d moved", g->name, i);
+                /* Only the Double Take's middle bolt is hardly shown */
+                CHECK(b[i].faint == (want[k].gun == PG_DOUBLE_TAKE && b[i].right == 0.0f), "%s bolt %d faint %d", g->name, i, b[i].faint);
+            }
         }
         const float longer = aim ? g->bolt_life_ads_scale : 1.0f;
         CHECK(seen[0] >= want[k].life[0] * longer - 1e-4f && seen[1] <= want[k].life[1] * longer + 1e-4f && seen[1] - seen[0] >= 0.9f * longer * (want[k].life[1] - want[k].life[0]),

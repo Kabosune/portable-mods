@@ -129,6 +129,23 @@ void test_hits(SandboxApp& a) {
     }
 }
 
+// ---- The Double Take looks like two bolts, and its faint middle one hits like the others
+void test_faint_bolt(SandboxApp& a) {
+    for (const int gun : {PG_DOUBLE_TAKE, PG_MASTIFF, PG_MOZAMBIQUE}) for (const float fps : kFps) {
+        scene(a, gun, 4);
+        a.tracers.clear();
+        pull(a, fps);
+        const int all = pg_gun_get(gun)->bolts, faint = gun == PG_DOUBLE_TAKE ? 1 : 0;
+        std::vector<OrientedBeam> beams;
+        a.add_bolt_beams(beams);
+        const auto thin = std::count_if(beams.begin(), beams.end(), [](const OrientedBeam& b) { return b.radius < 0.01f; });
+        const auto dim = std::count_if(a.bolts.flying.begin(), a.bolts.flying.end(), [](const FlyingBolt& b) { return b.faint; });
+        CHECK_F(static_cast<int>(a.bolts.flying.size()) == all && dim == faint && thin == faint, "%s at %.0f fps: %zu bolts, %d faint, %d thin",
+                pg_gun_get(gun)->name, fps, a.bolts.flying.size(), static_cast<int>(dim), static_cast<int>(thin));
+        CHECK_F(static_cast<int>(a.tracers.size()) == all - faint, "%s at %.0f fps: %zu trails", pg_gun_get(gun)->name, fps, a.tracers.size());
+    }
+}
+
 // ---- How long a bolt takes, and how far it falls
 void test_flight(SandboxApp& a) {
     for (const int gun : kBolts) {
@@ -433,7 +450,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     const auto want = [&](const char* name) { return part == "all" || part == name; };
-    if (want("flight")) { test_hits(app); test_flight(app); }
+    if (want("flight")) { test_hits(app); test_faint_bolt(app); test_flight(app); }
     if (want("walls")) { test_no_tunnelling(app); test_blast(app); }
     if (want("rest")) { test_picking(app); test_settings(app); test_special(app); test_exercises(app); test_duel(app); }
     std::printf("\nheavy_guns_test %s: %d passed, %d failed\n", part.c_str(), g_pass, g_fail);

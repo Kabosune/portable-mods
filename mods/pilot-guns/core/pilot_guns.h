@@ -98,6 +98,7 @@ typedef struct pg_gun {
     int   bolts;                 /* bolts per shot, 0 or 1 = one straight ahead */
     float bolt_at[PG_MAX_BOLTS][2];     /* the fixed pattern: right, up */
     float pattern_hip, pattern_ads;     /* times this: the share of the aim direction */
+    unsigned faint_bolts;               /* bit i: bolt i of the pattern counts in full but is hardly shown */
 
     /* One hit per target inside a cone, by distance, instead of bullets: pg_cone_* below. 0 = no */
     float cone_scale;            /* half angle of the cone = half of the spread * this */
@@ -208,6 +209,7 @@ typedef struct pg_shot {
 typedef struct pg_bolt {
     float right, up;      /* direction = forward + right * this + up * this, with right and up level with the world */
     float life_sec;       /* 0 = no limit */
+    int   faint;          /* 1 = it hits like the others, but draw and sound it barely or not at all, and never let it ricochet */
 } pg_bolt;
 
 enum {

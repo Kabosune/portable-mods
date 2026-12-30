@@ -30,7 +30,7 @@ public:
     // Trigger a distinct pump-action shotgun blast (deep chest thump + wide blast + mechanical pump rack).
     void trigger_shotgun_blast();
     // Trigger a crisp high-pitched hit-confirm tick/ping (~36 ms) when enabled.
-    void trigger_hit_confirm();
+    void trigger_hit_confirm(float gain = 1.0f);
     // Trigger a distinct two-note rising headshot "ding" (~140 ms) when hit-confirm is enabled.
     void trigger_headshot_confirm(float pitch = 0);
     // Trigger a low punchy player-damaged thud (~110 ms) for 1v1 Duel Arena feedback.

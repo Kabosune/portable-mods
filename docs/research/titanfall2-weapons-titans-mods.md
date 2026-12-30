@@ -18,7 +18,7 @@ A change marked × multiplies the gun's own value. "All" means all 31 pilot guns
 | HCOG, Holosight, Redline, AOG, Threat Scope | `hcog`, `holosight`, `redline_sight`, `aog`, `threat_scope` | the sight, and on some guns the zoom. Redline `zoom_fov` 25 (2.22 becomes 3.16 times); AOG 20 (3.97 times); HCOG 35 on G2A5, Alternator and both Wingmans; Holosight 35 on the Alternator, 38 on the Spitfire, 45 on L-STAR and Devotion; Threat Scope 30 on the L-STAR |
 | Variable Zoom | `scope_4x` | a key switches the zoom to `zoom_fov` 7 (11.4 times) and back, in 0.2 s. Snipers |
 | Stabilizer | `stabilizer` | less sway when aimed. Snipers |
-| Ricochet | `ricochet` | bolts bounce up to 2 times, keep 0.7 of their speed and all their damage, and cannot hurt the shooter. Kraber, Double Take, Wingman Elite |
+| Ricochet | `ricochet` | bolts bounce up to 2 times, keep 0.7 of their speed and all their damage, and cannot hurt the shooter. Kraber, Double Take (not its faint middle bolt), Wingman Elite |
 | Charge Hack | `quick_charge` | Charge Rifle: charge time ×0.33, cooldown ×0.66, 250 less damage to pilots and 325 less to Titans, no cone at all, push 50000 |
 | Pro Screen | `pro_screen` | shows a kill counter. No effect on the gun |
 

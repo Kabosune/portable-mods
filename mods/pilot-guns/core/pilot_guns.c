@@ -584,6 +584,7 @@ int pg_shot_bolts(const pg_gun *g, const pg_shot *shot, pg_bolt out[PG_MAX_BOLTS
     for (int i = 0; i < count; ++i) {
         out[i].right = g->bolt_at[i][0] * k;
         out[i].up = g->bolt_at[i][1] * k;
+        out[i].faint = (int)(g->faint_bolts >> i & 1u);
         out[i].life_sec = mixf(g->bolt_life_sec[0], g->bolt_life_sec[1], rnd01(&r));
         if (shot->zoom > 0.8f) out[i].life_sec *= g->bolt_life_ads_scale;
     }
