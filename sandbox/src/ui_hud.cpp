@@ -57,7 +57,7 @@ static ImU32 timing_grade_color(SandboxApp::TimingGradeKind g, float alpha = 1.0
 static void draw_grapple_visuals_switch(SandboxApp& app) {
     ImGui::SameLine();
     ImGui::Checkbox("Grapple Aim Visuals", &app.show_grapple_visuals);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pink means a target is in reach. Green means scenery. The rope and hook always show.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The ring turns green when something is in range. The rope and hook always show.");
 }
 
 static void draw_scenery_only_switch(SandboxApp& app) {
@@ -89,9 +89,6 @@ static void draw_grapple_switch(SandboxApp& app) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kEstimateHelp);
 }
 
-// The hook would catch an enemy or a target, not the scenery
-static constexpr ImU32 kTargetRing = IM_COL32(255, 110, 205, 245);
-
 static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, float rx, float ry) {
     if (!app.grapple_active() || !app.show_grapple_visuals) return;
     const gr_state_t& gs = app.gr_state;
@@ -101,46 +98,46 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
     const bool on_cd   = (gp.cooldown_scale > 0.0f && gs.phase == GR_IDLE && gs.cooldown_remaining_sec > 0.01f);
     const bool attached = gr_is_attached(&gs) != 0;
 
-    ImU32 ring_col = IM_COL32(150, 162, 178, 120);
+    ImU32 ring_col = IM_COL32(150, 162, 178, 60);
     float ring_r   = 15.0f;
     float ring_th  = 1.8f;
 
     if (gs.phase == GR_SHOOTING) {
         const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(app.sim_time_sec) * 28.0f);
-        ring_col = IM_COL32(240, 248, 255, static_cast<int>(185 + 70 * pulse));
+        ring_col = IM_COL32(240, 248, 255, static_cast<int>(92 + 35 * pulse));
         ring_r   = 15.0f + 2.5f * pulse;
         ring_th  = 2.4f;
     } else if (gs.phase == GR_ATTACHED_DELAY || gs.phase == GR_PULLING) {
-        ring_col = IM_COL32(70, 182, 255, 242);
+        ring_col = IM_COL32(70, 182, 255, 121);
         ring_r   = 16.5f;
         ring_th  = 2.6f;
     } else if (gs.phase == GR_SWINGING) {
-        ring_col = IM_COL32(64, 245, 255, 248);
+        ring_col = IM_COL32(64, 245, 255, 124);
         ring_r   = 17.5f;
         ring_th  = 2.8f;
     } else if (gs.phase == GR_RETRACTING) {
-        ring_col = IM_COL32(160, 210, 232, 165);
+        ring_col = IM_COL32(160, 210, 232, 82);
         ring_r   = 14.5f;
         ring_th  = 1.8f;
     } else if (on_cd) {
-        ring_col = IM_COL32(255, 178, 62, 215);
+        ring_col = IM_COL32(255, 178, 62, 107);
         ring_r   = 15.5f;
         ring_th  = 2.0f;
     } else if (gs.preview_in_range) {
-        ring_col = gs.preview_target_id ? kTargetRing : IM_COL32(76, 248, 142, 232);
+        ring_col = IM_COL32(76, 248, 142, 116);
         ring_r   = 15.5f;
-        ring_th  = gs.preview_target_id ? 3.0f : 2.2f;
+        ring_th  = 2.2f;
     }
 
-    dl->AddCircle(c, ring_r + 0.8f, IM_COL32(0, 0, 0, 110), 40, ring_th + 1.4f);
+    dl->AddCircle(c, ring_r + 0.8f, IM_COL32(0, 0, 0, 55), 40, ring_th + 1.4f);
     dl->AddCircle(c, ring_r, ring_col, 40, ring_th);
 
     // Distance preview when idle & in range
     if (gs.phase == GR_IDLE && !on_cd && gs.preview_in_range) {
         char dist_txt[24];
-        std::snprintf(dist_txt, sizeof(dist_txt), gs.preview_target_id ? "%.1fm target" : "%.1fm", gs.preview_dist_m);
+        std::snprintf(dist_txt, sizeof(dist_txt), "%.1fm", gs.preview_dist_m);
         dl->AddText(ImVec2(rx + ring_r + 7.0f, ry - 7.0f), IM_COL32(0, 0, 0, 190), dist_txt);
-        dl->AddText(ImVec2(rx + ring_r + 6.0f, ry - 8.0f), gs.preview_target_id ? kTargetRing : IM_COL32(95, 255, 155, 240), dist_txt);
+        dl->AddText(ImVec2(rx + ring_r + 6.0f, ry - 8.0f), IM_COL32(95, 255, 155, 240), dist_txt);
     } else if (on_cd) {
         char cd_txt[24];
         std::snprintf(cd_txt, sizeof(cd_txt), "CD %.1fs", gs.cooldown_remaining_sec);
@@ -155,9 +152,9 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
         const int left = gr_charges(&gp, &gs);
         for (int i = 0; i < max_charges; ++i) {
             const ImVec2 dot(rx + (static_cast<float>(i) - 0.5f * static_cast<float>(max_charges - 1)) * 10.0f, ry + ring_r + 9.0f);
-            dl->AddCircleFilled(dot, 4.2f, IM_COL32(0, 0, 0, 150), 16);
-            if (i < left) dl->AddCircleFilled(dot, 3.0f, IM_COL32(110, 226, 255, 245), 16);
-            else dl->AddCircle(dot, 2.6f, IM_COL32(170, 186, 204, 210), 16, 1.2f);
+            dl->AddCircleFilled(dot, 4.2f, IM_COL32(0, 0, 0, 75), 16);
+            if (i < left) dl->AddCircleFilled(dot, 3.0f, IM_COL32(110, 226, 255, 122), 16);
+            else dl->AddCircle(dot, 2.6f, IM_COL32(170, 186, 204, 105), 16, 1.2f);
         }
     }
 

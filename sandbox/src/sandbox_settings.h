@@ -273,7 +273,7 @@ struct SandboxSettings {
     float drill_duration_s     = 30.0f;
 
     // Weapons (index = sb::WeaponId: 0 Auto Rifle, 1 Battle Rifle, 2 Sniper, 3 Shotgun, then mods/pilot-guns, whose numbers are fixed)
-    int   weapon_selected      = 0;
+    int   weapon_selected      = static_cast<int>(pilot_weapon(PG_CAR));
     float weapon_damage[kEditableWeaponCount]   = {18.0f, 36.0f, 75.0f, 15.12f};
     bool  weapon_auto[kEditableWeaponCount]     = {true, false, false, false};
     float weapon_rpm[kEditableWeaponCount]      = {600.0f, 650.0f, 60.0f, 84.0f};

@@ -427,15 +427,16 @@ void test_settings(SandboxApp& a) {
     CHECK_F(def.aim_assist && def.aim_assist_strength == 1.0f && !def.aim_assist_overlay, "on at normal strength by default, overlay off (%d)", def.aim_assist_overlay);
     a.apply_settings(def, false);
 
-    // The devices: stick and touch on, the rest off. An old file that had the assist off turns every device off
+    // The devices: stick, touch and gyro on, the rest off. An old file that had the assist off turns every device off
     CHECK_F(a.titanfall_changes() == 0 && def.aim_assist_devices.on[ASST_STICK] && def.aim_assist_devices.on[ASST_TOUCH] && !def.aim_assist_devices.on[ASST_MOUSE] &&
-            !def.aim_assist_devices.on[ASST_TRACKPAD] && !def.aim_assist_devices.on[ASST_GYRO], "devices by default, %d changes", a.titanfall_changes());
+            !def.aim_assist_devices.on[ASST_TRACKPAD] && def.aim_assist_devices.on[ASST_GYRO], "devices by default, %d changes", a.titanfall_changes());
     a.assist.devices.on[ASST_MOUSE] = true;
     a.assist.devices.on[ASST_TOUCH] = false;
+    a.assist.devices.on[ASST_GYRO] = false;
     a.assist.devices.strength[ASST_GYRO] = 0.3f;
     SandboxSettings kept{};
     const bool read = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), kept);
-    CHECK_F(read && a.titanfall_changes() == 3 && kept.aim_assist_devices.changes(a.assist.devices) == 0, "device switches are counted (%d) and saved", a.titanfall_changes());
+    CHECK_F(read && a.titanfall_changes() == 4 && kept.aim_assist_devices.changes(a.assist.devices) == 0, "device switches are counted (%d) and saved", a.titanfall_changes());
     a.reset_titanfall();
     CHECK_F(a.titanfall_changes() == 0 && a.assist.devices.changes(AssistDevices{}) == 0, "and reset (%d)", a.titanfall_changes());
     SandboxSettings old{};
@@ -446,7 +447,7 @@ void test_settings(SandboxApp& a) {
     CHECK_F(!a.assist.out.active && a.assist.out.target == -1 && a.assist.out.slow == 1.0f, "off in the old file is off for touch (%d)", a.assist.out.target);
     SandboxSettings bad{};
     deserialize_sandbox_settings_ini("aim_assist_touch=maybe\naim_assist_touch_strength=nan\naim_assist_mouse_strength=9\naim_assist_gyro=\n", bad);
-    CHECK_F(bad.aim_assist_devices.on[ASST_TOUCH] && bad.aim_assist_devices.strength[ASST_TOUCH] == asst_device_usual(ASST_TOUCH) && bad.aim_assist_devices.strength[ASST_MOUSE] <= 1.0f && !bad.aim_assist_devices.on[ASST_GYRO],
+    CHECK_F(bad.aim_assist_devices.on[ASST_TOUCH] && bad.aim_assist_devices.strength[ASST_TOUCH] == asst_device_usual(ASST_TOUCH) && bad.aim_assist_devices.strength[ASST_MOUSE] <= 1.0f && bad.aim_assist_devices.on[ASST_GYRO],
             "bad values fall back (%.2f)", bad.aim_assist_devices.strength[ASST_MOUSE]);
     a.apply_settings(def, false);
 }

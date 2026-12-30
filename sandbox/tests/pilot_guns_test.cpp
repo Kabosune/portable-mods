@@ -331,6 +331,13 @@ int main() {
         std::fprintf(stderr, "init_headless failed\n");
         return 1;
     }
+    CHECK_F(app.weapon().gun == PG_CAR && SandboxSettings{}.weapon_selected == static_cast<int>(app.current_weapon),
+            "CAR selected on startup and reset (%d)", app.weapon().gun);
+    SandboxSettings saved{}, unsaved{};
+    deserialize_sandbox_settings_ini("weapon_selected=0\n", saved);
+    deserialize_sandbox_settings_ini("aim_assist=1\n", unsaved);
+    CHECK_F(saved.weapon_selected == 0 && unsaved.weapon_selected == static_cast<int>(pilot_weapon(PG_CAR)),
+            "a saved Auto Rifle stays, a file without a weapon gets the CAR (%d, %d)", saved.weapon_selected, unsaved.weapon_selected);
     test_selection(app);
     test_every_gun(app);
     test_roll(app);

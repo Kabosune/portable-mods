@@ -36,7 +36,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     // Aiming Range strafe dummies (one per 10/25/50 m row by default) + drill CSV (same writable data dir as sandbox_settings.ini)
     dummies.rebuild();
     discs.reset();
-    select_weapon(WeaponId::AutoRifle);
+    select_weapon(current_weapon);
     if (!data_dir.empty()) {
         const char back = data_dir.back();
         const std::string sep = (back == '/' || back == '\\') ? "" : "/";
@@ -111,7 +111,7 @@ bool SandboxApp::init_headless() {
 
     dummies.rebuild();
     discs.reset();
-    select_weapon(WeaponId::AutoRifle);
+    select_weapon(current_weapon);
     update_range_lane_visibility();
 
     // Initialize quake-movement, Pathfinder grapple, Apex traversal & Apex course

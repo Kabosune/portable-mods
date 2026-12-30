@@ -28,7 +28,7 @@ It does not bend bullets, and it never moves the view for a player who stands st
 | Touch | on | 0.8 |
 | Mouse | off | 0.5 when switched on |
 | Trackpad | off | 0.8 when switched on |
-| Gyro | off | 0.5 when switched on |
+| Gyro | on in the sandbox | 0.5 |
 
 **Why 0.8 for touch:** with a simulated thumb, a slow swipe stays on the body about 35% longer and the error behind a strafing target falls by about 40%. The follow then does 48% of the tracking. More than 0.8 would do over half of it, which comes close to aiming by itself.
 

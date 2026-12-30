@@ -131,7 +131,7 @@ struct SandboxApp {
     AimAssistRig         assist;                     // aim assist: settings and live state
     SmartLockRig         smart;                      // the Smart Pistol's locks
     Tuning               tuning;                     // every number the player changed; use set_tune, not this, to change one
-    WeaponId             current_weapon     = WeaponId::AutoRifle;
+    WeaponId             current_weapon     = pilot_weapon(PG_CAR);
     bool                 hip_fire_spread    = false; // OFF by default: single-shot weapons fire dead-center from hip
     float                pilot_gun_roll        = 0.5f; // share of the mods/pilot-guns recoil roll shown on the view: 1 = as in the game, 0 = level
     bool                 weapon_recoil_enabled = true; // ON by default: suppresses firing recoil kickback for all guns when OFF

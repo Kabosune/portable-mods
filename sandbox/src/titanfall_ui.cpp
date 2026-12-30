@@ -599,7 +599,7 @@ void draw_movement(SandboxApp& app) {
         bool hold = gp.hold_to_grapple != 0;
         if (row_check("hold", "Hold to Grapple", hold, def.pilot_grapple_hold, "On: let go of the button to let go of the rope. Off: press again or crouch.")) gp.hold_to_grapple = hold ? 1 : 0;
         row_check("scenery", "Scenery Only", app.grapple_scenery_only, def.grapple_scenery_only, kSceneryOnlyHelp);
-        row_check("visuals", "Grapple Aim Ring", app.show_grapple_visuals, def.grapple_visuals, "Pink means a target is in reach. Green means scenery. Shared with Apex. The rope always shows.");
+        row_check("visuals", "Grapple Aim Ring", app.show_grapple_visuals, def.grapple_visuals, "The ring turns green when something is in range. Shared with Apex. The rope always shows.");
         tune_rows(app, grapple, -1);
         if (reset_button("Grapple", grapple_changes)) {
             app.reset_tune(grapple);
@@ -673,7 +673,7 @@ void draw_top(SandboxApp& app) {
     ImGui::EndDisabled();
     for (int i = 0; i < Tuning::count(TunePart::AllGuns); ++i)
         if (Tuning::info(TunePart::AllGuns, i).group == 0) row_tune(app, {TunePart::AllGuns, 0}, i); // the others lead the Explosions page
-    row_check("assist", "Aim Assist", app.assist.enabled, def.aim_assist, "With every gun, on the dummies and the duel bot. For a controller's stick as in Titanfall 2, and for touch in our own way. The Aim Assist page has a switch for each device; mouse, trackpad and gyro start off.");
+    row_check("assist", "Aim Assist", app.assist.enabled, def.aim_assist, "With every gun, on the dummies and the duel bot. For a controller's stick as in Titanfall 2, and for touch and gyro in our own way. The Aim Assist page has a switch for each device. Mouse and trackpad start off.");
     ImGui::BeginDisabled(!app.assist.enabled);
     row_slider("strength", "Aim Assist Strength", app.assist.strength, def.aim_assist_strength, 0.0f, ASST_MAX_STRENGTH, "%.2fx",
                "All enabled devices. 0 = off, 1 = normal, 10 = maximum. Ctrl-click to enter a precise value.", false);

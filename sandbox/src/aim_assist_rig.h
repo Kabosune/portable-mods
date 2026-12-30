@@ -30,7 +30,7 @@ constexpr float kTargetHalfWidth = 16.0f * kInch; // of the game's collision box
 
 // One switch and one strength per look device, by asst_device
 struct AssistDevices {
-    std::array<bool, ASST_DEVICE_COUNT>  on{true, true, false, false, false};
+    std::array<bool, ASST_DEVICE_COUNT>  on{true, true, false, false, true};
     std::array<float, ASST_DEVICE_COUNT> strength{};
     AssistDevices() { for (int d = 0; d < ASST_DEVICE_COUNT; ++d) strength[d] = asst_device_usual(d); }
     int changes(const AssistDevices& def) const {
