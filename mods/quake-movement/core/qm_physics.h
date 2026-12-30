@@ -261,6 +261,10 @@ typedef struct qm_input {
     int   leave_wall;         /* 1 = something else (a grapple) pulls the player off: ends a wall run, blocks a new one */
 } qm_input_t;
 
+typedef enum qm_wall_boost {
+    QM_WALL_BOOST_NONE, QM_WALL_BOOST_EDGE, QM_WALL_BOOST_END
+} qm_wall_boost_t;
+
 typedef struct qm_state {
     float pos[3];
     float vel[3];
@@ -359,6 +363,7 @@ typedef struct qm_state {
     float slide_last_z;       /* Feet height on the last sliding tick, to notice steps */
     int   slide_last_flat;    /* ...and that tick was on level ground */
     int   crouch_kicked;      /* This tick's wall jump also got the wall exit shove */
+    qm_wall_boost_t wall_boost; /* Exit shove carried through grace or taken on this jump */
 } qm_state_t;
 
 /* Preset metadata & helpers */

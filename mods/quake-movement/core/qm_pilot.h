@@ -272,6 +272,13 @@ static void qm_pilot_limit(float* a, float* b, float limit) {
     }
 }
 
+/* Use the same support check on a jump tick, which skips wall movement. */
+static int qm_pilot_wall_support(const qm_params_t* p, const qm_input_t* in, const qm_state_t* st,
+                                 float n[2], float* nz, float* dist) {
+    return qm_pilot_probe_span(p, in, st, 0.0f, QM_HU(32.0f), -st->wall_normal[0], -st->wall_normal[1],
+                               p->wall_run_probe_dist + 0.05f, n, nz, dist);
+}
+
 /* One tick along the wall. Leaves st->wall_running at 0 when the run ends. */
 static void qm_pilot_wall_move_game(const qm_params_t* p, const qm_input_t* in, const qm_pilot_wish_t* w, float dt,
                                     qm_state_t* st) {
@@ -282,7 +289,7 @@ static void qm_pilot_wall_move_game(const qm_params_t* p, const qm_input_t* in, 
         qm_pilot_leave_wall(p, st);
         return;
     }
-    const int found = qm_pilot_probe_span(p, in, st, 0.0f, QM_HU(32.0f), -ox, -oy, reach, n, &nz, &dist);
+    const int found = qm_pilot_wall_support(p, in, st, n, &nz, &dist);
     if (found && n[0] * ox + n[1] * oy < p->wall_run_turn_dot) {
         qm_pilot_start_coyote(p, st); /* a sharp corner lets go without a shove */
         qm_pilot_leave_wall(p, st);
@@ -295,6 +302,7 @@ static void qm_pilot_wall_move_game(const qm_params_t* p, const qm_input_t* in, 
         st->wall_away_timer > p->wall_run_away_sec) {
         if (!in->crouch_held) {
             qm_pilot_start_coyote(p, st);
+            st->wall_boost = found ? QM_WALL_BOOST_END : QM_WALL_BOOST_EDGE;
         }
         qm_pilot_fall_off(p, st);
         return;

@@ -765,7 +765,54 @@ static void test_crouch_kick(void) {
     }
 }
 
+static void test_wall_kick_timing(void) {
+    for (int r = 1; r < 4; ++r) {
+        const float hz = k_rates[r];
+        sim_t s;
+        on_wall(&s, hz, 1, 15.0f);
+        float previous = 100.0f;
+        for (int i = 0; i <= (int)hz / 30; ++i) {
+            sim_t jump = s;
+            tick(&jump, k_jump);
+            CHECK(jump.st.wall_jumped && near(jump.st.vel[1] - s.st.vel[1], HU(80), 0.001f) &&
+                  near(jump.st.vel[0], -HU(205), 0.001f), "same kick impulse on later ticks");
+            CHECK(spd(&jump) < previous, "above run speed, wall friction favors the first tick");
+            previous = spd(&jump);
+            tick(&s, k_fwd);
+        }
+
+        on_wall(&s, hz, 1, 6.6f);
+        s.w.walls[0].s0 = -1.0f; /* right wall ends at y = 1 */
+        while (s.st.pos[1] <= 1.0f && s.t < 1.0f) tick(&s, k_fwd);
+        CHECK(s.st.wall_running && s.st.wall_run_sec > 0.1f, "run past the end before the next support check");
+        sim_t plain = s, edge = s, off = s;
+        ctl_t both = k_jump;
+        both.crouch = 1;
+        off.p.crouch_kick = 0;
+        tick(&plain, k_jump);
+        tick_edges(&off, both, 1);
+        tick_edges(&edge, both, 1);
+        CHECK(!plain.st.crouch_kicked && spd(&plain) == spd(&off), "ordinary jump on the edge");
+        CHECK(edge.st.crouch_kicked && edge.st.wall_boost == QM_WALL_BOOST_EDGE &&
+              near(edge.st.vel[0], plain.st.vel[0] - HU(70), 0.002f), "crouched edge boost");
+        tick(&s, k_fwd);
+        tick_edges(&s, both, 1);
+        CHECK(s.st.wall_jumped && !s.st.crouch_kicked && s.st.wall_boost == QM_WALL_BOOST_EDGE &&
+              near(s.st.vel[0], edge.st.vel[0], 0.002f), "late jump keeps just one shove");
+
+        on_wall(&s, hz, 1, 6.6f);
+        tick(&s, k_jump);
+        ctl_t right = k_idle;
+        right.r = 1;
+        while (!s.st.wall_running && s.t < 2.0f) tick(&s, right);
+        CHECK(s.st.wall_run_started && s.st.wall_start_z < 10.0f, "steering back regrabs below initial contact");
+        tick(&s, k_jump);
+        CHECK(s.st.wall_jumped && s.st.wall_run_count == 2 && !s.st.air_jumps_used, "a second wall kick");
+    }
+}
+
 int main(void) {
+    test_wall_kick_timing();
     test_crouch_kick();
     test_ground();
     test_jumps();

@@ -1191,6 +1191,8 @@ void qm_step(
         }
     }
 
+    if (st.wall_coyote_timer <= 0.0f) st.wall_boost = QM_WALL_BOOST_NONE;
+
     /* A hard landing keeps the feet slow for a while */
     if (on_ground && st.land_slow > 0.0f) {
         const float t = st.since_land_sec / fmaxf(params->land_slow_sec, QM_MIN_EPS);
@@ -1359,9 +1361,15 @@ void qm_step(
         /* Three contact ticks at 120 Hz (our timing estimate). End the run first so
          * the normal late jump keeps the shove. No grace or second exit is armed. */
         if (params->crouch_kick && params->wall_run_game_rules && st.wall_running &&
-            st.wall_run_sec < 0.025f && !input->leave_wall && input->jump_pressed && input->crouch_pressed) {
-            qm_pilot_fall_off(params, &st);
-            st.crouch_kicked = 1;
+            !input->leave_wall && input->jump_pressed && input->crouch_pressed) {
+            float n[2];
+            const int edge = !st.wall_run_started && input->wall_probe &&
+                             !qm_pilot_wall_support(params, input, &st, n, NULL, NULL);
+            if (edge || st.wall_run_sec < 0.025f) {
+                qm_pilot_fall_off(params, &st);
+                st.crouch_kicked = 1;
+                if (edge) st.wall_boost = QM_WALL_BOOST_EDGE;
+            }
         }
         qm_pilot_wall_jump(params, &pilot_wish, &st);
         st.jump_buffer_timer = 0.0f;
