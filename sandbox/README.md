@@ -432,11 +432,11 @@ See [android/README.md](android/README.md) for the Android Gradle + CMake + NDK 
 
 ## Slide Boost
 
-**Slide Boost** in the `Quake Move` tab sets how often sliding from a sprint gives a speed boost, and is saved. *No cooldown* (default) boosts every new slide; *Classic* keeps each preset's own cooldown (2 s between slide starts in Titanfall 2 and Apex Legends). Boost size, required speed and boost cap are the same in both.
+**Slide Boost** is one choice for all movements, in three places: the `Quake Move` tab, the top of the `Apex & Grapple` tab, and `Titanfall 2` > Movement > **Sliding**. It sets how often sliding from a sprint gives a speed boost, and is saved. *No cooldown* (default) boosts every new slide; *Classic* keeps each preset's own cooldown (2 s between slide starts in Titanfall 2 and Apex Legends). Boost size, required speed and boost cap are the same in both.
 
 ## Slide In Any Direction
 
-**Slide In Any Direction** is our own addition for Titanfall 2 and Apex Legends, off by default and saved. On: run backwards, sideways or diagonally and press crouch to slide that way, with the normal boost and the Slide Boost cooldown above. Keep holding your move key and the slide goes on whichever way you look; push against it to brake. Off, like the games: a crouch press only slides forward, and a landing in any direction. It is one switch for both games, under **Slide** on the Movement page of the `Titanfall 2` tab, and under **Slide** in the `Quake Move` tab while Apex Legends is on. The other movements with a slide already allow it.
+**Slide In Any Direction** is our own addition for Titanfall 2 and Apex Legends, off by default and saved. On: run backwards, sideways or diagonally and press crouch to slide that way, with the normal boost and the Slide Boost cooldown above. Keep holding your move key and the slide goes on whichever way you look; push against it to brake. Off, like the games: a crouch press only slides forward, and a landing in any direction. It is one switch for both games, under **Sliding** on the Movement page of the `Titanfall 2` tab, and under **Sliding** in the `Quake Move` tab while Apex Legends is on. The other movements with a slide already allow it.
 
 ## Player Height
 

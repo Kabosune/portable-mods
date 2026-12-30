@@ -27,6 +27,8 @@ std::string saved(const SandboxApp& a) {
     return serialize_sandbox_settings_ini(a.capture_settings());
 }
 
+constexpr int kSlideBoostOnly = 1000;
+
 void frame(SandboxApp& a, float width, ImVec2 mouse, bool down, int other = -1) {
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(width, 2400.0f);
@@ -37,7 +39,8 @@ void frame(SandboxApp& a, float width, ImVec2 mouse, bool down, int other = -1) 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(ImVec2(width, 2400.0f));
     ImGui::Begin("tab", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
-    if (other >= 0) draw_movement_tunes(a, static_cast<qm_preset_id_t>(other)); // as the Quake Move tab does
+    if (other == kSlideBoostOnly) draw_slide_boost(a); // as the Quake Move and the Apex & Grapple tab do
+    else if (other >= 0) draw_movement_tunes(a, static_cast<qm_preset_id_t>(other)); // as the Quake Move tab does
     else            draw_titanfall_tab(a);
     ImGui::End();
     ImGui::Render();
@@ -106,6 +109,48 @@ int main() {
     }
     check(most > 30, "the clicks reached the settings", most);
 
+    // Slide Boost is one choice, wherever it is picked
+    {
+        app.reset_all_defaults();
+        app.set_qm_preset(QM_PRESET_TITANFALL2);
+        check(!app.slide_boost_classic && app.titanfall_changes() == 0, "no cooldown by default", app.titanfall_changes());
+        const auto click = [&](ImVec2 at, int other) {
+            frame(app, 492.0f, at, false, other);
+            frame(app, 492.0f, at, true, other);
+            frame(app, 492.0f, at, false, other);
+            frame(app, 492.0f, at, false, other);
+        };
+        const auto popup = [] { return ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup); };
+        for (int i = 0; i < 3; ++i) frame(app, 492.0f, away, false, kSlideBoostOnly);
+        const float line = ImGui::GetTextLineHeightWithSpacing();
+        click(ImVec2(40.0f, 18.0f), kSlideBoostOnly);
+        check(popup(), "the shared dropdown opens");
+        click(ImVec2(40.0f, 18.0f + 2.4f * line), kSlideBoostOnly);
+        check(app.slide_boost_classic, "Classic picked in the shared dropdown");
+        app.step_frame(InputFrame{}, 1.0f / 60.0f);
+        check(!app.qm_params.slide_no_cooldown && app.titanfall_changes() == 1, "the Titanfall 2 tab and the movement have it at once", app.titanfall_changes());
+        // The Titanfall 2 page with only the changes shows just this row; pick No cooldown there
+        app.titanfall_page = static_cast<int>(TitanfallPage::Movement);
+        app.titanfall_only_changed = true;
+        int picked_at = -1;
+        for (int y = 20; y < 700 && picked_at < 0; y += 8) {
+            app.titanfall_only_changed = true; // the click before may have switched it off
+            for (int i = 0; i < 2; ++i) frame(app, 492.0f, away, false);
+            click(ImVec2(120.0f, static_cast<float>(y)), -1);
+            if (popup()) {
+                click(ImVec2(120.0f, static_cast<float>(y) + 1.4f * line), -1);
+                if (!app.slide_boost_classic) picked_at = y;
+            }
+            if (popup()) click(ImVec2(480.0f, 2300.0f), -1);
+        }
+        app.step_frame(InputFrame{}, 1.0f / 60.0f);
+        check(picked_at > 0 && app.qm_params.slide_no_cooldown && app.pilot_preset_active(), "No cooldown picked in the Titanfall 2 tab", picked_at);
+        app.titanfall_only_changed = false;
+        app.slide_boost_classic = true;
+        app.set_qm_preset(QM_PRESET_APEX_LEGENDS);
+        check(app.slide_boost_classic, "another movement keeps the choice");
+    }
+
     // What the menu changes is saved by itself, and a new start reads it from the file
     for (const bool close_menu : {true, false}) {
         app.reset_all_defaults();
@@ -117,6 +162,7 @@ int main() {
         app.settings_autosave = app.ui_open = true;
         app.tick_settings_autosave(false);
         app.slide_any_direction = true;
+        app.slide_boost_classic = close_menu;
         app.set_unlimited_ammo(true);
         app.set_pilot_skill(PilotSkill::Stim);
         app.blasts.self_push = 2.0f;
@@ -129,6 +175,7 @@ int main() {
         check(next.init_headless(), "a new start", close_menu);
         next.load_settings();
         check(next.slide_any_direction, "Slide In Any Direction survives a new start", close_menu);
+        check(next.slide_boost_classic == close_menu, "and so does Slide Boost, either way", close_menu);
         check(next.unlimited_ammo && next.stim_chosen() && next.blasts.self_push == 2.0f && next.nades.kind == GN_SATCHEL, "and so do the ammo, skill, push and grenade", close_menu);
         const std::string was = saved(app), now = saved(next);
         std::istringstream one(was), two(now);

@@ -345,6 +345,7 @@ int SandboxApp::titanfall_changes() const {
     n += pilot_camera_tilt != def.pilot_camera_tilt;
     n += pilot_slide_tilt != def.pilot_slide_tilt;
     n += !pilot_original_values && slide_any_direction != def.slide_any_direction; // not shown for the port, which has slides of its own
+    n += slide_boost_classic != def.slide_boost_classic;
     n += wall_run_free_look != def.wall_run_free_look;
     n += wall_run_free_look && wall_run_look_back_speed != def.wall_run_look_back_speed; // hidden, and without effect, while that is off
     n += pilot_mantle_exact != def.pilot_mantle_exact;
@@ -378,6 +379,7 @@ void SandboxApp::reset_titanfall() {
     pilot_camera_tilt  = def.pilot_camera_tilt;
     pilot_slide_tilt   = def.pilot_slide_tilt;
     slide_any_direction = def.slide_any_direction;
+    slide_boost_classic = def.slide_boost_classic;
     wall_run_free_look = def.wall_run_free_look;
     wall_run_look_back_speed = def.wall_run_look_back_speed;
     pilot_mantle_exact = def.pilot_mantle_exact;

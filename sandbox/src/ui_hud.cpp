@@ -4571,11 +4571,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::TextDisabled("Eyes at %.2f m, crouched %.2f m tall. Pogo, the swing and gear modes, Parkour and Wall Ride keep their own body.", body.eye, body.crouch);
             ImGui::PopTextWrapPos();
 
-            int slide_mode = app.slide_boost_classic ? 1 : 0;
-            if (ImGui::Combo("Slide Boost", &slide_mode, "No cooldown\0Classic\0")) app.slide_boost_classic = slide_mode == 1;
-            if (!app.qm_params.slide_enabled) ImGui::TextDisabled("This preset has no slide.");
-            else if (app.slide_boost_classic) ImGui::TextDisabled("Speed boost from a sprint slide at most every %.1f s, like the game.", app.qm_params.slide_cooldown_sec);
-            else                              ImGui::TextDisabled("Every new slide from a sprint gets the speed boost.");
+            draw_slide_boost(app);
 
             // Physics tick rate selector (60 / 120 / 240 Hz)
             const char* ticks[] = {"60 Hz", "120 Hz", "240 Hz"};
@@ -5400,6 +5396,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 zone_btn("Z4d Tower",        ap.zone4d_tower_spawn,       false);
                 ImGui::TreePop();
             }
+
+            draw_slide_boost(app); // for the Apex and the grapple part below alike
 
             // --- Practice & Assist ---
             if (ImGui::CollapsingHeader("Practice & Assist", ImGuiTreeNodeFlags_DefaultOpen)) {

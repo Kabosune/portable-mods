@@ -24,6 +24,9 @@ void draw_weapon_list(SandboxApp& app, int win_w, int win_h);
 // A button elsewhere in the menu that opens the tab at one of its pages. Changes no setting
 void draw_titanfall_link(SandboxApp& app, const char* label, TitanfallPage page);
 
+// "Slide Boost", one choice for all movements: the same dropdown in the Quake Move and the Apex & Grapple tab
+void draw_slide_boost(SandboxApp& app);
+
 // The movement numbers of one preset, one foldable group after the other (also for the Quake Move tab)
 void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset);
 

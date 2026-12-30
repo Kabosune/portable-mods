@@ -626,7 +626,7 @@ void draw_movement(SandboxApp& app) {
     }
     if (g_look.only_changed) return;
     ImGui::Spacing();
-    note("Shared by all movements: slide boost cooldown, player height, tick rate and speed scale.");
+    note("Shared by all movements: Slide Boost, player height, tick rate and speed scale.");
     if (ImGui::Button("Open Quake Move")) app.linked_ui_tab = 1;
 }
 
@@ -733,6 +733,16 @@ void draw_titanfall_link(SandboxApp& app, const char* label, TitanfallPage page)
     }
 }
 
+static const char* const kSlideBoost[] = {"No cooldown", "Classic"};
+
+void draw_slide_boost(SandboxApp& app) {
+    int pick = app.slide_boost_classic ? 1 : 0;
+    if (ImGui::Combo("Slide Boost", &pick, kSlideBoost, 2)) app.slide_boost_classic = pick == 1;
+    if (!app.qm_params.slide_enabled) ImGui::TextDisabled("This preset has no slide.");
+    else if (app.slide_boost_classic) ImGui::TextDisabled("Speed boost from a sprint slide at most every %.1f s, like the game.", app.qm_params.slide_cooldown_sec);
+    else                              ImGui::TextDisabled("Every new slide from a sprint gets the speed boost.");
+}
+
 void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
     const TunePage page{TunePart::Movement, preset};
     const bool titanfall = preset == QM_PRESET_TITANFALL2 || preset == QM_PRESET_TITANFALL2_CLASSIC;
@@ -741,7 +751,7 @@ void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
         {QMT_G_GROUND, QMT_G_JUMP, QMT_G_AIR, QMT_G_LURCH, QMT_G_SLIDE, QMT_G_DASH, QMT_G_BOUNCE, QMT_G_WALL},
         {QMT_G_WALL, QMT_G_GROUND, QMT_G_JUMP, QMT_G_SLIDE, QMT_G_AIR, QMT_G_LURCH, QMT_G_DASH, QMT_G_BOUNCE},
     };
-    const bool any_way_def = SandboxSettings{}.slide_any_direction;
+    const bool any_way_def = SandboxSettings{}.slide_any_direction, classic_def = SandboxSettings{}.slide_boost_classic;
     ImGui::PushID(static_cast<int>(preset));
     for (int n = 0; n < QMT_GROUP_COUNT; ++n) {
         const int group = kOrder[titanfall][n];
@@ -749,8 +759,16 @@ void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
         const int gate = qmt_group_switch(group);
         // One switch for Titanfall 2 and Apex; the other movements with slides start them in any direction already
         const bool any_way = group == QMT_G_SLIDE && (preset == QM_PRESET_TITANFALL2 || preset == QM_PRESET_APEX_LEGENDS);
-        const int changes = t.changed + (any_way && app.slide_any_direction != any_way_def);
+        const bool boost = group == QMT_G_SLIDE && titanfall; // the other tabs have their own dropdown for it
+        const int changes = t.changed + (any_way && app.slide_any_direction != any_way_def) + (boost && app.slide_boost_classic != classic_def);
         if (t.shown == 0 || !group_header(qmt_group_name(group), changes, n < 2)) continue;
+        if (boost) {
+            int pick = app.slide_boost_classic ? 1 : 0;
+            if (row_combo("slide_boost", "Slide Boost", pick, classic_def ? 1 : 0, kSlideBoost, 2,
+                          "No cooldown: every new slide from a sprint gets the speed boost. Classic: at most one every 2 s, like the game. "
+                          "One choice for all movements, also in the Quake Move and the Apex & Grapple tab."))
+                app.slide_boost_classic = pick == 1;
+        }
         if (any_way)
             row_check("any_way", "Slide In Any Direction", app.slide_any_direction, any_way_def,
                       "Our own addition, not in the games. On: run backwards or sideways and press crouch to slide that way, with the normal boost. Keep holding your move key and look anywhere. "
@@ -760,6 +778,7 @@ void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
         if (reset_button(qmt_group_name(group), changes)) {
             reset_group(app, page, group);
             if (any_way) app.slide_any_direction = any_way_def;
+            if (boost) app.slide_boost_classic = classic_def;
         }
     }
     ImGui::PopID();
@@ -789,7 +808,7 @@ void draw_titanfall_tab(SandboxApp& app) {
             app.titanfall_gun = i;
             const ImGuiID before = g_held;
             draw_guns(app);
-            if (g_held != before) g_held_gun = i;
+            if (g_held != before) g_held_gun = g_held ? i : -1;
         }
         app.titanfall_gun = gun;
         draw_tilt_row(app);
