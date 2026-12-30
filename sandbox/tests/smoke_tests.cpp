@@ -4310,7 +4310,7 @@ static void test_keyboard_layout_esdf_bindings_and_settings() {
     CHECK(!b.is_esdf() && b.keyboard_layout == sb::KeyboardLayout::Wasd &&
           b.move_forward == 26 && b.move_left == 4 && b.move_back == 22 && b.move_right == 7 &&
           b.crouch == 224 && b.crouch_alt == 6 && b.grapple == 20 && b.grapple_alt == 9 &&
-          b.quick_reset == 21 && b.slowmo_toggle == 23 && b.bookmark_save == 13 && b.throw_key() == 10,
+          b.quick_reset == 21 && b.slowmo_toggle == 23 && b.bookmark_save == 13 && b.kThrowKey == 10,
           "ControlBindings defaults preserve WASD + Left Ctrl/C crouch");
 
     // Custom controller / wheel preferences survive switching keyboard layouts
@@ -4324,7 +4324,7 @@ static void test_keyboard_layout_esdf_bindings_and_settings() {
           b.jump == 44 && b.sprint == 225 &&
           b.crouch == 29 && b.crouch_alt == 6 &&
           b.grapple == 26 && b.grapple_alt == 5 &&
-          b.ledge_boost == 25 && b.quick_reset == 23 && b.slowmo_toggle == 28 && b.bookmark_save == 13 && b.throw_key() == 10,
+          b.ledge_boost == 25 && b.quick_reset == 23 && b.slowmo_toggle == 28 && b.bookmark_save == 13 && b.kThrowKey == 10,
           "ESDF layout sets E/S/D/F move, Z as Ctrl crouch, C crouch alt, and right-shifted non-colliding actions");
     CHECK(b.pad_jump == 3 && b.wheel_up == sb::WheelAction::Grapple && !b.mouse4_grapple,
           "Switching to ESDF preserves gamepad, wheel, and side-button bindings");
@@ -4334,7 +4334,7 @@ static void test_keyboard_layout_esdf_bindings_and_settings() {
         b.move_forward, b.move_back, b.move_left, b.move_right,
         b.jump, b.crouch, b.crouch_alt, b.sprint,
         b.grapple, b.grapple_alt, b.ledge_boost,
-        b.quick_reset, b.slowmo_toggle, b.bookmark_save, b.throw_key(),
+        b.quick_reset, b.slowmo_toggle, b.bookmark_save, b.kThrowKey,
     };
     bool unique = true;
     for (size_t i = 0; i < sizeof(esdf_keys) / sizeof(esdf_keys[0]); ++i) {

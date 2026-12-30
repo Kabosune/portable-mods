@@ -18,14 +18,6 @@ namespace sb {
 static constexpr float kMpsToUps = 33.68f; // Quake 3 conversion (9.5 m/s ~= 320 UPS)
 static constexpr float kMpsToHu  = 39.3701f; // Source / Apex conversion (1.0 m = 39.3701 hu)
 
-static const char* key_short_label(int scancode) {
-    if (scancode == SDL_SCANCODE_LCTRL || scancode == SDL_SCANCODE_RCTRL) return "Ctrl";
-    if (scancode == SDL_SCANCODE_LSHIFT || scancode == SDL_SCANCODE_RSHIFT) return "Shift";
-    if (scancode == SDL_SCANCODE_SPACE) return "Space";
-    const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode));
-    return (name && name[0]) ? name : "?";
-}
-
 static void draw_keyboard_layout_picker(SandboxApp& app, const char* id_suffix) {
     const bool esdf = app.input.bindings.is_esdf();
     int layout_idx = esdf ? 1 : 0;
@@ -42,7 +34,7 @@ static void draw_keyboard_layout_picker(SandboxApp& app, const char* id_suffix) 
                             "Maneuver Gear W/R hooks, G both, B auto.",
                             key_short_label(app.input.bindings.grapple), key_short_label(app.input.bindings.grapple_alt),
                             key_short_label(app.input.bindings.quick_reset), key_short_label(app.input.bindings.slowmo_toggle),
-                            key_short_label(app.input.bindings.bookmark_save), key_short_label(app.input.bindings.throw_key()));
+                            key_short_label(app.input.bindings.bookmark_save), key_short_label(ControlBindings::kThrowKey));
     } else {
         ImGui::TextDisabled("Browser tip: ESDF + Z as Ctrl avoids Ctrl+W closing the browser tab.");
     }
@@ -588,9 +580,9 @@ static void draw_apex_movement_hud(
         // 5a. Top-center Practice Status Bar (below Course HUD if shown)
         {
             const auto& kb = app.input.bindings;
-            const char* k_rst = key_short_label(kb.quick_reset);
-            const char* k_bmk = key_short_label(kb.bookmark_save);
-            const char* k_slo = key_short_label(kb.slowmo_toggle);
+            const char* k_rst = action_key_label(app, kb.quick_reset);
+            const char* k_bmk = action_key_label(app, kb.bookmark_save);
+            const char* k_slo = action_key_label(app, kb.slowmo_toggle);
             char bar[160];
             if (app.slowmo_active) {
                 std::snprintf(bar, sizeof(bar), "SLOW-MO %.2fx  |  %s: Reset%s  |  %s: Bookmark  |  %s: Slow-Mo",
@@ -1081,7 +1073,7 @@ static void draw_grenade_hud(const SandboxApp& app, ImDrawList* dl, float cx, fl
     else std::snprintf(text, sizeof(text), "%s  %d / %d", g.name, have, g.carried);
     if (!touch) {
         const size_t used = std::strlen(text);
-        std::snprintf(text + used, sizeof(text) - used, "   [%s]", app.input.has_gamepad() && app.assist.last_used == ASST_STICK ? "Y" : key_short_label(app.input.bindings.throw_key()));
+        std::snprintf(text + used, sizeof(text) - used, "   [%s]", app.input.has_gamepad() && app.assist.last_used == ASST_STICK ? "Y" : key_short_label(ControlBindings::kThrowKey));
     }
     const ImVec2 ts = ImGui::CalcTextSize(text);
     // Above the rounds on desktop; on touch under them, small
@@ -2160,11 +2152,11 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         }
 #endif
         const auto& kb = app.input.bindings;
-        const char* k_grp  = key_short_label(kb.grapple);
-        const char* k_grp2 = key_short_label(kb.grapple_alt);
-        const char* k_bmk  = key_short_label(kb.bookmark_save);
-        const char* k_slo  = key_short_label(kb.slowmo_toggle);
-        const char* k_rst  = key_short_label(kb.quick_reset);
+        const char* k_grp  = action_key_label(app, kb.grapple);
+        const char* k_grp2 = action_key_label(app, kb.grapple_alt);
+        const char* k_bmk  = action_key_label(app, kb.bookmark_save);
+        const char* k_slo  = action_key_label(app, kb.slowmo_toggle);
+        const char* k_rst  = action_key_label(app, kb.quick_reset);
         char reset_hint[64]; // R reloads while a mods/pilot-guns weapon is out
         std::snprintf(reset_hint, sizeof(reset_hint), app.pilot_gun_out() ? "%s: Reload  |  Bksp: Reset" : "%s: Reset", k_rst);
         char line2[220];
@@ -4014,14 +4006,13 @@ static void draw_drill_section(SandboxApp& app) {
     int seed = static_cast<int>(c.seed);
     if (ImGui::InputInt("Drill Seed", &seed)) c.seed = static_cast<uint32_t>(std::max(0, seed));
 
-    char drill_btn[64];
-    std::snprintf(drill_btn, sizeof(drill_btn), "%s Drill (%s)###drill_start", app.drill.active() ? "Restart" : "Start", key_short_label(app.input.bindings.bookmark_save));
+    const std::string drill_btn = drill_button_label(app);
     if (app.drill.active()) {
-        if (ImGui::Button(drill_btn)) app.start_drill();
+        if (ImGui::Button(drill_btn.c_str())) app.start_drill();
         ImGui::SameLine();
         if (ImGui::Button("Stop Drill")) app.stop_drill();
     } else {
-        if (ImGui::Button(drill_btn)) app.start_drill();
+        if (ImGui::Button(drill_btn.c_str())) app.start_drill();
     }
     const int best = app.drill_best[static_cast<int>(c.type)][static_cast<int>(c.difficulty)];
     if (best >= 0) ImGui::Text("Personal best: %d", best);
@@ -4080,7 +4071,7 @@ static void draw_drill_summary_window(SandboxApp& app, int win_w, int win_h) {
         ImGui::EndTable();
     }
     if (!app.drill_status.empty()) ImGui::TextDisabled("%s", app.drill_status.c_str());
-    const char* drill_key = key_short_label(app.input.bindings.bookmark_save);
+    const char* drill_key = action_key_label(app, app.input.bindings.bookmark_save);
     char restart_btn[64];
     std::snprintf(restart_btn, sizeof(restart_btn), "Restart (%s / Back)###drill_restart", drill_key);
     if (ImGui::Button(restart_btn)) app.start_drill();
@@ -5408,7 +5399,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::Checkbox("Practice Mode (History/Log/Hotkeys)", &app.apex_practice_mode);
 
                 char slo_lbl[48];
-                std::snprintf(slo_lbl, sizeof(slo_lbl), "Slow-Mo Active (%s)##apex_slo", key_short_label(app.input.bindings.slowmo_toggle));
+                std::snprintf(slo_lbl, sizeof(slo_lbl), "Slow-Mo Active (%s)##apex_slo", action_key_label(app, app.input.bindings.slowmo_toggle));
                 ImGui::Checkbox(slo_lbl, &app.slowmo_active);
                 auto slow_btn = [&](const char* lbl, float sc_val) {
                     touch_same_line_or_wrap(auto_btn_w(lbl, 46.0f));
@@ -5433,8 +5424,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     app.set_tune({TunePart::Movement, app.qm_preset}, QMT_AUTO_BHOP, abhop ? 1.0f : 0.0f);
 
                 char bmk_lbl[48], rst_lbl[48];
-                std::snprintf(bmk_lbl, sizeof(bmk_lbl), "Save Bookmark (%s)##apex_bmk", key_short_label(app.input.bindings.bookmark_save));
-                std::snprintf(rst_lbl, sizeof(rst_lbl), "Quick Reset (%s)##apex_rst", key_short_label(app.input.bindings.quick_reset));
+                std::snprintf(bmk_lbl, sizeof(bmk_lbl), "Save Bookmark (%s)##apex_bmk", action_key_label(app, app.input.bindings.bookmark_save));
+                std::snprintf(rst_lbl, sizeof(rst_lbl), "Quick Reset (%s)##apex_rst", action_key_label(app, app.input.bindings.quick_reset));
                 if (ImGui::Button(bmk_lbl)) {
                     app.apex_course.set_bookmark(app.player_char.feet_pos, app.cam_yaw_rad, app.cam_pitch_rad);
                     app.push_timing_feedback("Practice Bookmark Saved", 0.0f, SandboxApp::TimingGradeKind::Good);
@@ -5621,8 +5612,13 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     }
                 }
 
-                ImGui::TextDisabled("%s: throw a grenade", key_short_label(b.throw_key()));
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("G in both layouts. If you give G to an action above, the throw moves to the next free key of J, B and N.");
+                ImGui::TextDisabled("%s: throw a grenade", key_short_label(ControlBindings::kThrowKey));
+                if (const char* clash = b.action_on(ControlBindings::kThrowKey)) {
+                    ImGui::PushTextWrapPos(0.0f);
+                    ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f), "%s is also %s. Where grenades work, it throws and %s has no key; everywhere else it is %s.",
+                                       key_short_label(ControlBindings::kThrowKey), clash, clash, clash);
+                    ImGui::PopTextWrapPos();
+                }
 
                 ImGui::SeparatorText("Mouse Wheel & Side Buttons");
                 const bool esdf = b.is_esdf();

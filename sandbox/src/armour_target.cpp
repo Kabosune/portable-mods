@@ -4,9 +4,10 @@ namespace sb {
 
 namespace {
 
-// To the right as seen from the firing line, in the gap between the 25 m row (Y 39) and the moving target at Y 49.
-// Behind that, clay discs of the wall and backstop launchers would fly through it.
-constexpr float kLeft = 4.0f, kRight = 10.0f, kSpeed = 1.6f;
+// Outside the range, to the right of the firing line: it walks across the line of fire that leaves the range by the gap in
+// the right wall. No dummy, moving target or clay disc comes near that line, and the largest blast (8.9 m) reaches nothing.
+constexpr float kMiddleX = 25.34f, kMiddleY = 22.73f, kHalfWalk = 3.0f, kSpeed = 1.6f;
+constexpr float kFace = -71.0f * kDegToRad; // its front looks at the firing position
 
 struct Part { Vec3 center, half; Vec3 color; int leg; }; // local: faces -Y like the dummies
 constexpr Vec3 kPlate{0.42f, 0.45f, 0.47f}, kDark{0.17f, 0.19f, 0.22f}, kTrim{0.86f, 0.55f, 0.16f};
@@ -50,29 +51,37 @@ void ArmourTarget::step(float dt) {
         pause_ -= dt;
         vel_ = {};
     } else {
-        vel_ = {dir_ * kSpeed * (1.0f - slow_), 0.0f, 0.0f};
-        feet_ = feet_ + vel_ * dt;
-        walk_ += std::fabs(vel_.x) * dt;
-        if ((dir_ > 0.0f && feet_.x > kRight) || (dir_ < 0.0f && feet_.x < kLeft)) {
-            feet_.x = std::clamp(feet_.x, kLeft, kRight);
+        const float speed = kSpeed * (1.0f - slow_);
+        vel_ = Vec3{std::cos(kFace), std::sin(kFace), 0.0f} * (dir_ * speed);
+        along_ += dir_ * speed * dt;
+        walk_ += speed * dt;
+        if (dir_ * along_ > kHalfWalk) {
+            along_ = dir_ * kHalfWalk;
             dir_ = -dir_;
             pause_ = 1.2f;
             vel_ = {};
         }
+        feet_ = place(along_);
     }
     // It turns a little into its walk, but keeps showing its front to the firing line
     const float want = pause_ > 0.0f ? 0.0f : 0.45f * dir_;
-    yaw_ += std::clamp(want - yaw_, -0.9f * dt, 0.9f * dt);
+    turn_ += std::clamp(want - turn_, -0.9f * dt, 0.9f * dt);
 }
+
+Vec3 ArmourTarget::place(float along) {
+    return {kMiddleX + along * std::cos(kFace), kMiddleY + along * std::sin(kFace), 0.0f};
+}
+
+float ArmourTarget::yaw() const { return kFace + turn_; }
 
 void ArmourTarget::part(int i, Vec3& center, Vec3& half, float& yaw) const {
     const Part& p = kParts[i];
     Vec3 local = p.center;
     if (p.leg) local.y += (p.leg == 1 ? 1.0f : -1.0f) * 0.42f * std::sin(walk_ * 2.2f) * std::clamp(2.6f - local.z, 0.0f, 1.0f);
-    const float c = std::cos(yaw_), s = std::sin(yaw_);
+    yaw = this->yaw();
+    const float c = std::cos(yaw), s = std::sin(yaw);
     center = {feet_.x + local.x * c - local.y * s, feet_.y + local.x * s + local.y * c, feet_.z + local.z};
     half = p.half;
-    yaw = yaw_;
 }
 
 float ArmourTarget::raycast(Vec3 from, Vec3 dir_unit, float max_dist, float grow) const {
@@ -113,9 +122,10 @@ void ArmourTarget::append_render_boxes(std::vector<RenderBox>& out) const {
     RenderBox bar{};
     bar.center = feet_ + Vec3{0.0f, 0.0f, kHeight + 0.35f};
     bar.half = {w + 0.04f, 0.02f, 0.10f};
+    bar.yaw_rad = kFace;
     bar.color = {0.08f, 0.09f, 0.11f};
     out.push_back(bar);
-    bar.center = bar.center + Vec3{-w * (1.0f - left), -0.04f, 0.0f};
+    bar.center = bar.center + Vec3{std::cos(kFace), std::sin(kFace), 0.0f} * (-w * (1.0f - left)) + Vec3{std::sin(kFace), -std::cos(kFace), 0.0f} * 0.04f;
     bar.half = {std::max(0.01f, w * left), 0.02f, 0.07f};
     bar.color = {0.30f, 0.80f, 0.95f};
     bar.emissive = 0.55f;

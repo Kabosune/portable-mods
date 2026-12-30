@@ -301,21 +301,28 @@ struct ControlBindings {
         }
     }
 
-    bool uses_key(int scancode) const {
-        for (const int k : {move_forward, move_back, move_left, move_right, jump, crouch, crouch_alt, sprint, grapple,
-                            grapple_alt, ledge_boost, quick_reset, slowmo_toggle, bookmark_save}) {
-            if (k == scancode) return true;
+    // The action on this key as the menu calls it, or null
+    const char* action_on(int scancode) const {
+        const struct { int key; const char* name; } all[] = {
+            {move_forward, "Forward"}, {move_back, "Back"}, {move_left, "Left"}, {move_right, "Right"}, {jump, "Jump"},
+            {crouch, "Crouch"}, {crouch_alt, "Crouch Alt"}, {sprint, "Sprint"}, {grapple, "Grapple / Stim"},
+            {grapple_alt, "Grapple / Stim Alt"}, {ledge_boost, "Ledge Boost"}, {quick_reset, "Quick Reset"},
+            {slowmo_toggle, "Slow-Mo"}, {bookmark_save, "Drill / Save Bookmark"},
+        };
+        for (const auto& a : all) {
+            if (a.key == scancode) return a.name;
         }
-        return false;
+        return nullptr;
     }
+    bool uses_key(int scancode) const { return action_on(scancode) != nullptr; }
 
-    // Grenades: G in both layouts. An action the player put on G keeps it, and the throw takes the next free key of
-    // J, B, N, so no key does two things. 0: none is free.
-    int throw_key() const {
-        for (const int k : {10, 13, 5, 17}) {
-            if (!uses_key(k)) return k;
-        }
-        return 0;
+    // Grenades: G throws in both layouts, wherever grenades can be thrown. An action the player put on G as well works
+    // everywhere else (see SandboxApp::nade_key and InputManager::reserve_key).
+    static constexpr int kThrowKey = 10;
+    // The next grenade: next to the walking hand. 0: the player uses that key for something else, which wins
+    int next_grenade_key() const {
+        const int k = is_esdf() ? 4 : 29;
+        return uses_key(k) ? 0 : k;
     }
 
     // Saves from before G threw grenades: the old default keys of drills and bookmarks (G, ESDF B) and of the second

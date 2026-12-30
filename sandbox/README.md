@@ -103,9 +103,9 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | `R` or `X` / `Gamepad West` | Reload, with a pilot gun out (in Apex and practice places `R` keeps its reset; use `X`) | — |
 | Charge Rifle | Hold fire until the arc turns green, then let go. Letting go earlier does not fire | — |
 | L-STAR | Stop firing before the arc fills up: it cools down by itself. Run dry, it overheats for 6 s | — |
-| `G` / `Y` / **grenade button** on touch | Throw a grenade (`mods/grenades`), in the Aiming Range and the duel. Hold to cook a frag. With satchels out: tap for one more, hold to set them off; touch has a **Set off** button. If you give `G` to another action, the throw moves to the next free key of `J`, `B` and `N` | — |
+| `G` / `Y` / **grenade button** on touch | Throw a grenade (`mods/grenades`), in the Aiming Range and the duel. Hold to cook a frag. With satchels out: tap for one more, hold to set them off; touch has a **Set off** button. If you put another action on `G`, `G` still throws wherever grenades work, and that action works everywhere else; Bindings shows the clash | — |
 | `Z` (ESDF: `A`) / `Y` + `D-pad Left / Right` | Next grenade: Frag, Arc, Firestar, Gravity Star, Electric Smoke, Satchel. `Shift` goes back | — |
-| Launchers | Your own blast pushes you, so rocket jumps work. The Archer fires only when aimed and locked on: switch on the **Armoured Target** (`Titanfall 2` tab, Explosions). It walks on the right of the range, 30 m from the firing line | — |
+| Launchers | Your own blast pushes you, so rocket jumps work. The Archer fires only when aimed and locked on: switch on the **Armoured Target** (`Titanfall 2` tab, Explosions). It walks outside the range, about 27 m to the right of the firing line, behind the gap in the right wall | — |
 | **Unlimited Ammo** | One switch below the gun picker in the `Titanfall 2` tab, also in the weapon list and the `Sandbox` tab. Off by default. No reload, no overheating, no grenade recharge. Drills, trainer and duel keep their limits | — |
 | Smart Pistol | Keep targets inside the orange arcs until their boxes turn red, then fire once: every lock is a shot | — |
 | `Backspace` | Reset player, with a pilot gun out | — |

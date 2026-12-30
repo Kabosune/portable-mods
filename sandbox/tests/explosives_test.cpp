@@ -711,6 +711,11 @@ struct Hands {
         e.key.down = down;
         a.input.process_event(e, true, false);
     }
+    bool drill(int sc) { // a press that main.cpp offers to the grenades and then to the drills
+        const bool took = !a.nade_key(sc, false) && a.drill_key(sc);
+        wait(0.05f);
+        return took;
+    }
     void wait(float sec) {
         for (int i = 0; i < static_cast<int>(sec * 120.0f + 0.5f); ++i) a.step_frame(1.0f / 120.0f, true);
     }
@@ -723,7 +728,7 @@ void test_keys(SandboxApp& a) {
         const char* name = keyboard_layout_name(layout);
         a.input.bindings = ControlBindings::for_layout(layout);
         const ControlBindings& b = a.input.bindings;
-        CHECK_F(b.throw_key() == SDL_SCANCODE_G && b.bookmark_save == SDL_SCANCODE_J && !b.uses_key(SDL_SCANCODE_G), "%s: G throws, J is for drills", name);
+        CHECK_F(b.kThrowKey == SDL_SCANCODE_G && b.bookmark_save == SDL_SCANCODE_J && !b.uses_key(SDL_SCANCODE_G), "%s: G throws, J is for drills", name);
         Hands h{a};
         scene(a);
         a.select_nade(GN_FRAG);
@@ -770,31 +775,59 @@ void test_keys(SandboxApp& a) {
         CHECK_F(a.apex_course.has_bookmark() && a.nades.thrown == thrown + (can ? 1 : 0), "%s: J saves the bookmark only", name);
         a.apex_course.clear_bookmark();
         a.clear_blasts();
+
+        // J starts a drill, and starts a running one again
+        scene(a);
+        h.wait(0.3f);
+        thrown = a.nades.thrown;
+        const bool began = h.drill(SDL_SCANCODE_J) && a.drill.active();
+        h.wait(1.5f);
+        const float left = a.drill.countdown_left();
+        const bool again = h.drill(SDL_SCANCODE_J) && a.drill.active();
+        CHECK_F(began && again && left < 1.0f && a.drill.countdown_left() > left + 1.0f && a.nades.thrown == thrown, "%s: J restarts a running drill (countdown %.2f, then %.2f)", name, left, a.drill.countdown_left());
+        a.stop_drill();
     }
 
-    // A player's own action on G keeps it; the throw takes a free key
-    for (const KeyboardLayout layout : {KeyboardLayout::Wasd, KeyboardLayout::Esdf}) {
-        ControlBindings b = ControlBindings::for_layout(layout);
-        b.bookmark_save = SDL_SCANCODE_G;
-        CHECK_F(b.throw_key() == SDL_SCANCODE_J, "bookmark on G: throw on %d", b.throw_key());
-        b = ControlBindings::for_layout(layout);
-        b.grapple_alt = SDL_SCANCODE_G;
-        CHECK_F(b.throw_key() == SDL_SCANCODE_B, "grapple on G: throw on %d", b.throw_key());
-        b.jump = SDL_SCANCODE_B;
-        CHECK_F(b.throw_key() == SDL_SCANCODE_N, "G, J and B taken: throw on %d", b.throw_key());
-    }
-    a.input.bindings = ControlBindings::for_layout(KeyboardLayout::Wasd);
-    a.input.bindings.grapple_alt = SDL_SCANCODE_G;
+    // A player's own action on G: where grenades work G only throws, everywhere else it is that action
     Hands h{a};
+    a.input.bindings = ControlBindings::for_layout(KeyboardLayout::Wasd);
+    a.input.bindings.jump = SDL_SCANCODE_G;
+    CHECK_F(std::string(a.input.bindings.action_on(SDL_SCANCODE_G)) == "Jump", "%s", "the menu knows the clash");
     scene(a);
     a.select_nade(GN_FRAG);
     h.wait(0.5f);
-    const int thrown = a.nades.thrown;
-    h.tap(SDL_SCANCODE_G);
-    const int by_g = a.nades.thrown - thrown;
+    int thrown = a.nades.thrown;
+    float top = 0.0f;
+    const auto press = [&] {
+        const float z = a.player_char.feet_pos.z;
+        top = 0.0f;
+        h.key(SDL_SCANCODE_G, true);
+        for (int i = 0; i < 30; ++i) h.wait(1.0f / 120.0f), top = std::max(top, a.player_char.feet_pos.z - z);
+        h.key(SDL_SCANCODE_G, false);
+        for (int i = 0; i < 90; ++i) h.wait(1.0f / 120.0f), top = std::max(top, a.player_char.feet_pos.z - z);
+    };
+    press();
+    CHECK_F(a.nades.thrown == thrown + 1 && top < 0.02f, "jump on G, grenades on: %d thrown, %.2f m up", a.nades.thrown - thrown, top);
+    a.nades.on = false;
+    thrown = a.nades.thrown;
+    press();
+    CHECK_F(a.nades.thrown == thrown && top > 0.2f, "jump on G, no grenades here: %d thrown, %.2f m up", a.nades.thrown - thrown, top);
+    a.nades.on = true;
+    a.nades.on = false;
+    a.input.bindings = ControlBindings::for_layout(KeyboardLayout::Wasd);
+    a.input.bindings.bookmark_save = SDL_SCANCODE_G;
+    CHECK_F(h.drill(SDL_SCANCODE_G), "%s", "drill on G, no grenades here: it starts");
+    a.stop_drill();
+    a.nades.on = true;
+    h.wait(0.5f);
+    const bool began = h.drill(SDL_SCANCODE_G);
     h.wait(1.0f);
-    h.tap(SDL_SCANCODE_B);
-    CHECK_F(by_g == 0 && a.nades.thrown == thrown + 1, "own grapple on G: G throws %d, B throws %d", by_g, a.nades.thrown - thrown - by_g);
+    CHECK_F(!began && !a.drill.active() && a.nades.thrown == thrown + 1, "drill on G in the range: G throws (%d) and starts none", a.nades.thrown - thrown);
+    a.start_drill();
+    h.wait(0.2f);
+    CHECK_F(h.drill(SDL_SCANCODE_G) && a.drill.active(), "%s", "in a drill there are no grenades: G restarts it");
+    a.stop_drill();
+    for (const int free_key : {SDL_SCANCODE_J, SDL_SCANCODE_B, SDL_SCANCODE_N, SDL_SCANCODE_E, SDL_SCANCODE_R}) CHECK_F(!a.nade_key(free_key, false), "key %d never throws", free_key);
     a.input.bindings = before;
     a.clear_blasts();
 }
@@ -822,13 +855,13 @@ void test_key_migration() {
         s.bindings.bookmark_save = got.bindings.bookmark_save;
         s.bindings.grapple_alt = got.bindings.grapple_alt;
         CHECK_F(serialize_sandbox_settings_ini(got) == serialize_sandbox_settings_ini(s), "%s", "every other setting is kept");
-        CHECK_F(!got.bindings.uses_key(got.bindings.throw_key()), "throw key %d is free", got.bindings.throw_key());
         return Keys{got.bindings.bookmark_save, got.bindings.grapple_alt};
     };
     const auto is = [](Keys k, int bookmark, int alt) { return k.bookmark == bookmark && k.grapple_alt == alt; };
     constexpr auto W = KeyboardLayout::Wasd, E = KeyboardLayout::Esdf;
     constexpr int G = SDL_SCANCODE_G, B = SDL_SCANCODE_B, J = SDL_SCANCODE_J, F = SDL_SCANCODE_F, K = SDL_SCANCODE_K, X = SDL_SCANCODE_X;
     CHECK_F(is(start(W, {G, F}, true), J, F), "%s", "WASD: G moves to J");
+    for (const KeyboardLayout l : {W, E}) CHECK_F(!ControlBindings::for_layout(l).uses_key(G) && ControlBindings::for_layout(l).next_grenade_key() > 0, "%s: no default is on a grenade key", keyboard_layout_name(l));
     CHECK_F(is(start(W, {G, F}, false), G, F), "%s", "WASD: G picked later stays");
     CHECK_F(is(start(E, {B, G}, true), J, B), "%s", "ESDF: B moves to J, second grapple G to B");
     CHECK_F(is(start(E, {B, G}, false), B, G), "%s", "ESDF: B and G picked later stay");
@@ -850,69 +883,108 @@ void test_key_migration() {
     std::remove(ini.c_str());
 }
 
-// ---- Where the armoured target walks: on the right, and nothing else of the range touches it
+// ---- The armoured target's lane: everything of the range moves as it can, and nothing comes near the line of fire or the blasts
 void test_target_place(SandboxApp& a) {
     scene(a);
     ArmourTarget& t = a.blasts.armour;
     t.on = true;
     t.reset();
-    const GymMap gym = GymMap::build();
-    const auto gap = [&](Vec3 c, Vec3 half) { // from a box along the axes to the target; its turned boxes count as their outlines
-        std::vector<RenderBox> parts;
-        t.append_render_boxes(parts);
-        float best = 1e9f;
-        for (const RenderBox& p : parts) {
-            const float cs = std::fabs(std::cos(p.yaw_rad)), sn = std::fabs(std::sin(p.yaw_rad));
-            const Vec3 e{p.half.x * cs + p.half.y * sn, p.half.x * sn + p.half.y * cs, p.half.z};
-            const Vec3 d{std::max(0.0f, std::fabs(p.center.x - c.x) - e.x - half.x), std::max(0.0f, std::fabs(p.center.y - c.y) - e.y - half.y), std::max(0.0f, std::fabs(p.center.z - c.z) - e.z - half.z)};
-            best = std::min(best, length(d));
-        }
-        return best;
-    };
+    GymMap gym = GymMap::build();
+    DummySquad squad;
+    squad.cfg.enabled = true;
+    squad.cfg.jump = squad.cfg.crouch = true;
+    squad.row_mask = 7;
+    squad.per_row = kDummyMaxPerRow;
+    squad.rebuild();
     DiscThrower discs;
     discs.cfg.seed = 7;
     discs.reset();
-    float left = 1e9f, right = -1e9f, front = 1e9f, back = -1e9f, disc = 1e9f, mover = 1e9f, launcher = 1e9f;
-    int blocked = 0, rays = 0, thrown = 0;
-    constexpr float dt = 1.0f / 60.0f;
-    for (int i = 0; i < 60 * 1800; ++i) { // half an hour of discs
-        t.step(dt);
-        discs.step(dt);
-        thrown = discs.stats.launched;
-        for (const ClayDisc& d : discs.discs()) {
-            if (std::fabs(d.pos.x) < 13.65f && std::fabs(d.pos.y - t.feet().y) < 6.0f) disc = std::min(disc, gap(d.pos, {}) - discs.cfg.radius);
-        }
-        if (i >= 60 * 40 || i % 6) continue; // several walks to and fro
-        std::vector<RenderBox> parts;
-        t.append_render_boxes(parts);
+
+    constexpr float kLargestBlast = 350.0f * M;
+    for (int k = 0; k < GN_COUNT; ++k) CHECK_F(gn_get(k)->blast_outer_u * M <= kLargestBlast + 1e-3f, "%s", gn_get(k)->name);
+    for (int g = 0; g < PG_GUN_COUNT; ++g) CHECK_F(pg_gun_get(g)->blast_outer_u * M <= kLargestBlast, "%s", pg_gun_get(g)->name);
+    const auto outline = [](const RenderBox& p, float& ex, float& ey) {
+        const float cs = std::fabs(std::cos(p.yaw_rad)), sn = std::fabs(std::sin(p.yaw_rad));
+        ex = p.half.x * cs + p.half.y * sn;
+        ey = p.half.x * sn + p.half.y * cs;
+    };
+    const auto gap = [&](const std::vector<RenderBox>& parts, Vec3 c, float hx, float hy, float hz) {
+        float best = 1e9f;
         for (const RenderBox& p : parts) {
-            const float cs = std::fabs(std::cos(p.yaw_rad)), sn = std::fabs(std::sin(p.yaw_rad));
-            left  = std::min(left,  p.center.x - p.half.x * cs - p.half.y * sn);
-            right = std::max(right, p.center.x + p.half.x * cs + p.half.y * sn);
-            front = std::min(front, p.center.y - p.half.x * sn - p.half.y * cs);
-            back  = std::max(back,  p.center.y + p.half.x * sn + p.half.y * cs);
+            float ex = 0, ey = 0;
+            outline(p, ex, ey);
+            best = std::min(best, length(Vec3{std::max(0.0f, std::fabs(p.center.x - c.x) - ex - hx), std::max(0.0f, std::fabs(p.center.y - c.y) - ey - hy), std::max(0.0f, std::fabs(p.center.z - c.z) - p.half.z - hz)}));
         }
-        for (const RangeTarget& m : gym.targets) {
-            if (!m.moving || m.base_pos.y < 20.0f || m.base_pos.y > 75.0f || std::fabs(m.base_pos.x) > 13.0f) continue;
-            const Vec3 reach{std::fabs(m.move_axis.x) * m.move_amplitude, std::fabs(m.move_axis.y) * m.move_amplitude, std::fabs(m.move_axis.z) * m.move_amplitude};
-            mover = std::min(mover, gap(m.base_pos, m.half_extents + reach));
+        return best;
+    };
+    float dummy = 1e9f, mover = 1e9f, disc = 1e9f, solid = 1e9f, lane_dummy = 1e9f, lane_mover = 1e9f, lane_disc = 1e9f, x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, near_m = 1e9f, far_m = 0.0f, angle0 = 1e9f, angle1 = 0.0f;
+    int lines = 0, blocked = 0, side_lines = 0, side_blocked = 0;
+    constexpr float dt = 1.0f / 60.0f;
+    const Vec3 eye = GymMap::get_teleport(TeleportId::AimingRange).position + Vec3{0, 0, 1.58f};
+    // How far a box stays from the line of fire, seen from above
+    const auto to_line = [](Vec3 from, Vec3 to, Vec3 c, float r) {
+        const Vec3 d{to.x - from.x, to.y - from.y, 0.0f}, v{c.x - from.x, c.y - from.y, 0.0f};
+        const float k = std::clamp((v.x * d.x + v.y * d.y) / (d.x * d.x + d.y * d.y), 0.0f, 1.0f);
+        return std::hypot(v.x - k * d.x, v.y - k * d.y) - r;
+    };
+    for (int i = 0; i < 60 * 600; ++i) { // ten minutes of everything at once
+        t.step(dt);
+        squad.step(dt, eye);
+        discs.step(dt);
+        gym.update_targets(static_cast<float>(i) * dt, dt);
+        if (i % 4) continue;
+        std::vector<RenderBox> parts, people;
+        t.append_render_boxes(parts);
+        parts.resize(parts.size() - 2); // without its health bar
+        squad.append_render_boxes(people);
+        for (const RenderBox& p : parts) {
+            float ex = 0, ey = 0;
+            outline(p, ex, ey);
+            x0 = std::min(x0, p.center.x - ex), x1 = std::max(x1, p.center.x + ex), y0 = std::min(y0, p.center.y - ey), y1 = std::max(y1, p.center.y + ey);
+            const Vec3 to = p.center - eye;
+            const float dist = length(to), deg = std::atan2(to.x, to.y) / kDegToRad;
+            near_m = std::min(near_m, dist), far_m = std::max(far_m, dist), angle0 = std::min(angle0, deg), angle1 = std::max(angle1, deg);
+            // What stands between: from the firing position to every part of it
+            ++lines;
+            const Vec3 dir = to * (1.0f / dist);
+            bool hit = a.physics.raycast_world(eye, dir, dist).hit || squad.raycast(eye, dir, dist, nullptr).hit || discs.raycast(eye, dir, dist).hit;
+            for (const RangeTarget& m : gym.targets) {
+                float at = 0.0f;
+                hit = hit || (m.moving && ray_yaw_box_intersect(eye, dir, dist, m.current_pos, m.half_extents, 0.0f, at));
+            }
+            blocked += hit;
+            for (const RenderBox& d : people) lane_dummy = std::min(lane_dummy, to_line(eye, p.center, d.center, std::hypot(d.half.x, d.half.y)));
+            for (const RangeTarget& m : gym.targets) if (m.moving) lane_mover = std::min(lane_mover, to_line(eye, p.center, m.current_pos, std::hypot(m.half_extents.x, m.half_extents.y)));
+            for (const ClayDisc& d : discs.discs()) if (d.pos.x < 25.0f) lane_disc = std::min(lane_disc, to_line(eye, p.center, d.pos, discs.cfg.radius));
         }
-        for (const float side : {-1.0f, 1.0f}) launcher = std::min(launcher, gap({side * 13.38f, kDiscMidLauncherY, kDiscMidLauncherZ}, {0.29f, 0.56f, 1.1f}));
-        for (float x = -12.0f; x <= 12.0f; x += 2.0f) { // from everywhere along the firing line to its body, over a row of standing dummies
-            const Vec3 eye{x, 14.0f, 1.63f}, to = t.middle() - eye;
+        for (const float x : {-8.0f, -4.0f, 4.0f, 8.0f}) { // elsewhere behind the counter, to its middle
+            const Vec3 from{x, eye.y, eye.z}, to = t.middle() - from;
             const float dist = length(to);
-            ++rays;
-            const float at_row = eye.z + to.z * (39.0f - eye.y) / to.y;
-            if (a.physics.raycast_world(eye, to * (1.0f / dist), dist).hit || t.raycast(eye, to * (1.0f / dist), dist) < 0.0f || at_row < 1.9f) ++blocked;
+            ++side_lines;
+            side_blocked += a.physics.raycast_world(from, to * (1.0f / dist), dist).hit || squad.raycast(from, to * (1.0f / dist), dist, nullptr).hit || discs.raycast(from, to * (1.0f / dist), dist).hit;
+        }
+        for (const RenderBox& d : people) {
+            float ex = 0, ey = 0;
+            outline(d, ex, ey);
+            dummy = std::min(dummy, gap(parts, d.center, ex, ey, d.half.z));
+        }
+        for (const RangeTarget& m : gym.targets) if (m.moving) mover = std::min(mover, gap(parts, m.current_pos, m.half_extents.x, m.half_extents.y, m.half_extents.z));
+        for (const ClayDisc& d : discs.discs()) disc = std::min(disc, gap(parts, d.pos, 0, 0, 0) - discs.cfg.radius);
+        if (i % 40 == 0 && i < 60 * 40) { // walls and buildings all around, from each part of it
+            for (const RenderBox& p : parts)
+                for (int k = 0; k < 72; ++k) {
+                    const Vec3 dir{std::cos(k * kPi / 36.0f), std::sin(k * kPi / 36.0f), 0.0f};
+                    const RaycastHit w = a.physics.raycast_world(p.center, dir, 40.0f);
+                    if (w.hit) solid = std::min(solid, w.distance - std::hypot(p.half.x, p.half.y));
+                }
         }
     }
-    std::printf("       target x %.2f..%.2f, y %.2f..%.2f; wall %.2f m, 25 m row %.2f m, 50 m row %.2f m, moving targets %.2f m, wall launchers %.2f m, discs %.2f m (%d thrown), %d of %d lines blocked\n",
-                left, right, front, back, 13.65f - right, front - 39.0f, 64.0f - back, mover, launcher, disc, thrown, blocked, rays);
-    CHECK_F(left > 0.0f, "%s", "it stays on the right");
-    CHECK_F(13.65f - right > 1.5f && front - 39.0f > 2.5f && 64.0f - back > 10.0f, "%s", "clear of the wall and the dummy rows");
-    CHECK_F(mover > 2.5f && launcher > 2.5f, "moving targets %.2f m, launchers %.2f m", mover, launcher);
-    CHECK_F(thrown > 2000 && disc > 0.0f, "%d discs, the closest %.2f m away", thrown, disc);
-    CHECK_F(rays > 0 && blocked == 0, "%d of %d lines of fire blocked", blocked, rays);
+    std::printf("       target x %.2f..%.2f, y %.2f..%.2f, %.1f..%.1f m away, %.0f..%.0f deg to the right\n", x0, x1, y0, y1, near_m, far_m, angle0, angle1);
+    std::printf("       gaps to it: walls and buildings %.2f m, dummies %.2f, moving targets %.2f, discs %.2f (%d thrown); largest blast %.2f m\n", solid, dummy, mover, disc, discs.stats.launched, kLargestBlast);
+    std::printf("       gaps to the line of fire: dummies %.2f m, moving targets %.2f, discs %.2f; %d of %d lines blocked, from the sides %d of %d\n", lane_dummy, lane_mover, lane_disc, blocked, lines, side_blocked, side_lines);
+    CHECK_F(solid > kLargestBlast && dummy > kLargestBlast && mover > kLargestBlast && disc > 0.0f, "room for the largest blast: %.2f %.2f %.2f, discs %.2f", solid, dummy, mover, disc);
+    CHECK_F(blocked == 0 && lines > 100000 && side_blocked == 0, "%d of %d lines blocked, %d from the sides", blocked, lines, side_blocked);
+    CHECK_F(lane_dummy > 0.5f && lane_mover > 0.5f && lane_disc > 0.0f, "clear of the line of fire: %.2f %.2f %.2f", lane_dummy, lane_mover, lane_disc);
     CHECK_F(!SandboxSettings{}.armoured_target, "%s", "still off by default");
     t.on = false;
 }

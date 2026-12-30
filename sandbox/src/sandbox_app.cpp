@@ -767,6 +767,12 @@ void SandboxApp::start_drill() {
     update_range_lane_visibility();
 }
 
+bool SandboxApp::drill_key(int scancode) {
+    if (scancode != input.bindings.bookmark_save || fpv_mode || pogo.active || swinging() || parkour.active || gear.active || wallride.active || is_in_apex_context()) return false;
+    start_drill();
+    return true;
+}
+
 void SandboxApp::stop_drill() {
     drill.stop();
     drill_summary_open = false;
@@ -4324,6 +4330,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         const bool own_crouch = pogo.active || swinging() || gear.active || wallride.active || fpv_mode; // these use the buttons their own way
         const bool tap_only   = qm_state.wall_running || apex_traversal.is_active() || gr_is_attached(&gr_state);
         input.set_crouch_context(!own_crouch, tap_only);
+        input.reserve_key(nades_usable() ? ControlBindings::kThrowKey : 0);
         in = input.sample(routing.allow_kbm, routing.allow_gamepad);
         // A toggled crouch ends with a jump, as on touch. One that lets go of a wall, ledge or rope is only a tap.
         if (in.crouch_toggled_on) crouch_release = tap_only;
@@ -4370,8 +4377,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     float touch_look_dy = 0.0f;
     if (!modal_ui_open && nades_usable()) { // the throw key (G) and Y / Triangle
         const bool* keys = routing.allow_kbm && !scripted_in ? SDL_GetKeyboardState(nullptr) : nullptr;
-        const int  throw_sc = input.bindings.throw_key();
-        const bool key = keys && throw_sc > 0 && keys[throw_sc];
+        const bool key = keys && keys[ControlBindings::kThrowKey];
         const bool pad = routing.allow_gamepad && in.gp_north && static_cast<GyroButton>(wa_gyro_button) != GyroButton::North;
         in.nade_held    = in.nade_held || key || pad;
         in.nade_pressed = in.nade_pressed || nade_key_pressed || (pad && !prev_pad_throw);

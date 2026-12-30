@@ -143,6 +143,8 @@ public:
 
     // Build current input snapshot with independent KB+Mouse and Gamepad gating.
     InputFrame sample(bool allow_kbm, bool allow_gamepad);
+    // This key does something else right now (a grenade): a player's binding on it stays silent until it is let go. 0 = none
+    void reserve_key(int scancode) { reserved_key_ = scancode; }
     // Reset mouse delta accumulator after consuming in simulation step
     void consume_mouse_delta();
     // Clear held buttons, deltas, and edge trackers (call on app background / focus loss)
@@ -261,6 +263,7 @@ private:
     bool     key_reset_pressed_accum_       = false;
     bool     key_slowmo_pressed_accum_      = false;
     bool     key_bookmark_pressed_accum_    = false;
+    int      reserved_key_ = 0, withheld_key_ = 0;
     uint64_t jump_event_ns_accum_           = 0;
     uint64_t crouch_event_ns_accum_         = 0;
     uint32_t prev_webhid_buttons_           = 0;

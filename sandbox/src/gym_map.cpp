@@ -217,7 +217,8 @@ GymMap GymMap::build() {
     // -----------------------------------------------------------------------
     // Side lane dividers & range backstop
     m.add_box({-14.0f, 44.0f, 2.5f}, {0.35f, 32.0f, 2.5f}, {0.38f, 0.40f, 0.45f}, 1.0f);
-    m.add_box({ 14.0f, 44.0f, 2.5f}, {0.35f, 32.0f, 2.5f}, {0.38f, 0.40f, 0.45f}, 1.0f);
+    // The right one starts later: the gap is the line of fire to the armoured target (armour_target.cpp)
+    m.add_box({ 14.0f, 0.5f * (kRangeRightWallY + 76.0f), 2.5f}, {0.35f, 0.5f * (76.0f - kRangeRightWallY), 2.5f}, {0.38f, 0.40f, 0.45f}, 1.0f);
     m.add_box({  0.0f, 76.0f, 4.0f}, {14.35f, 0.5f, 4.0f}, {0.30f, 0.32f, 0.36f}, 1.0f);
 
     // Shooting booth low counter at Y = 16.5 (player stands at Y = 14 facing +Y)

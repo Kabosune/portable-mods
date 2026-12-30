@@ -26,7 +26,7 @@ public:
     float hp() const { return hp_; }
     Vec3  feet() const { return feet_; }
     Vec3  velocity() const { return vel_; }
-    float yaw() const { return yaw_; }
+    float yaw() const;
     Vec3  middle() const { return feet_ + Vec3{0.0f, 0.0f, 0.55f * kHeight}; }
     Vec3  eyes() const { return feet_ + Vec3{0.0f, 0.0f, 0.86f * kHeight}; }
     void  set_slow(float share) { slow_ = share; }
@@ -37,11 +37,13 @@ public:
     void  append_render_boxes(std::vector<RenderBox>& out) const;
 
 private:
+    static Vec3 place(float along);
     void part(int i, Vec3& center, Vec3& half, float& yaw) const;
 
-    Vec3  feet_{8.0f, 44.0f, 0.0f};
+    Vec3  feet_ = place(1.0f);
+    float along_ = 1.0f;   // on its path, from the middle
     Vec3  vel_{};
-    float yaw_   = 0.0f;
+    float turn_  = 0.0f; // into its walk
     float dir_   = -1.0f;
     float pause_ = 0.0f;
     float walk_  = 0.0f; // leg swing

@@ -379,7 +379,7 @@ void draw_explosions(SandboxApp& app) {
     row_check("self_damage", "Damage to Yourself", app.blasts.self_damage, def.blast_self_damage, "In the duel your own blasts hurt you. Nothing in the range uses your health, so there it changes nothing.");
     row_slider("effects", "Flashes & Screen Shake", app.blasts.effects, def.blast_effects, 0.0f, 1.0f, "%.2fx", "Bright flashes, the blue of a shock and the shake of a blast close by. 0 = none. Your aim is never moved.");
     if (row_check("armour", "Armoured Target", app.blasts.armour.on, def.armoured_target,
-                  "A big walking target on the right of the Aiming Range, behind the 25 m dummies, for the weapons against Titans: Archer, Thunderbolt, MGL and Charge Rifle. It takes their Titan damage and counts in no drill or statistic."))
+                  "A big walking target for the weapons against Titans: Archer, Thunderbolt, MGL and Charge Rifle. It walks outside the Aiming Range, far to the right of the firing line, behind the gap in the right wall. It takes their Titan damage and counts in no drill or statistic."))
         app.blasts.armour.reset();
     if (g_look.only_changed) return;
     ImGui::Spacing();
@@ -446,10 +446,10 @@ void draw_grenades(SandboxApp& app) {
         "Lies where it lands until you set it off. Throw several. Tap the button for one more, hold it to set all of them off. On touch there is a Set off button.",
     };
     ImGui::SeparatorText(gn_get(app.nades.kind)->name);
-    const int  throw_sc = app.input.bindings.throw_key();
+    const int next_sc = app.input.bindings.next_grenade_key();
     char text[420];
     std::snprintf(text, sizeof(text), "%s Throw: %s, Y / Triangle or the grenade button on touch. Next grenade: %s, or hold Y / Triangle and press the D-pad left or right.",
-                  kWhat[app.nades.kind], throw_sc ? SDL_GetScancodeName(static_cast<SDL_Scancode>(throw_sc)) : "no free key", app.input.bindings.is_esdf() ? "A" : "Z");
+                  kWhat[app.nades.kind], key_short_label(ControlBindings::kThrowKey), next_sc ? key_short_label(next_sc) : "no key");
     note(text);
     draw_grenade(app, app.nades.kind);
 }
@@ -731,6 +731,22 @@ void draw_titanfall_link(SandboxApp& app, const char* label, TitanfallPage page)
         app.linked_ui_tab  = kTitanfallTab;
         app.titanfall_page = static_cast<int>(page);
     }
+}
+
+const char* key_short_label(int scancode) {
+    if (scancode == SDL_SCANCODE_LCTRL || scancode == SDL_SCANCODE_RCTRL) return "Ctrl";
+    if (scancode == SDL_SCANCODE_LSHIFT || scancode == SDL_SCANCODE_RSHIFT) return "Shift";
+    if (scancode == SDL_SCANCODE_SPACE) return "Space";
+    const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode));
+    return (name && name[0]) ? name : "?";
+}
+
+const char* action_key_label(const SandboxApp& app, int scancode) {
+    return scancode == ControlBindings::kThrowKey && app.nades_usable() ? "no key" : key_short_label(scancode);
+}
+
+std::string drill_button_label(const SandboxApp& app) {
+    return std::string(app.drill.active() ? "Restart" : "Start") + " Drill (" + action_key_label(app, app.input.bindings.bookmark_save) + ")###drill_start";
 }
 
 static const char* const kSlideBoost[] = {"No cooldown", "Classic"};

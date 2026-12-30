@@ -109,6 +109,23 @@ int main() {
     }
     check(most > 30, "the clicks reached the settings", most);
 
+    // The drill button names the key that is bound
+    {
+        const auto drill = [&](const char* text) { check(drill_button_label(app) == std::string(text) + "###drill_start", text); };
+        app.reset_all_defaults();
+        app.teleport(TeleportId::AimingRange);
+        drill("Start Drill (J)");
+        app.input.bindings.bookmark_save = SDL_SCANCODE_K;
+        drill("Start Drill (K)");
+        app.start_drill();
+        drill("Restart Drill (K)");
+        app.input.bindings.bookmark_save = SDL_SCANCODE_G;
+        drill("Restart Drill (G)"); // no grenades in a drill
+        app.stop_drill();
+        drill("Start Drill (no key)"); // here G throws
+        check(std::string(action_key_label(app, SDL_SCANCODE_K)) == "K", "other keys keep their name");
+    }
+
     // Slide Boost is one choice, wherever it is picked
     {
         app.reset_all_defaults();

@@ -1059,6 +1059,8 @@ struct MainLoopState {
                         app.show_hud = !app.show_hud;
                         continue;
                     }
+                    // Grenades first: where they work, G throws, whatever else the player put on it; Z (ESDF A) changes them
+                    if (app.nade_key(sc, (e.key.mod & SDL_KMOD_SHIFT) != 0)) continue;
                     if (key == SDLK_H) {
                         app.hud_expanded = !app.hud_expanded;
                         continue;
@@ -1185,12 +1187,7 @@ struct MainLoopState {
                         app.pick_weapon(sb::next_pilot_weapon(app.current_weapon, PG_CLASS_LAUNCHER));
                         continue;
                     }
-                    // Grenades: G throws, Z (ESDF A) changes them
-                    if (app.nade_key(sc, (e.key.mod & SDL_KMOD_SHIFT) != 0)) continue;
-                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active && !app.is_in_apex_context()) {
-                        app.start_drill(); // Start / restart the selected Aiming Range drill
-                        continue;
-                    }
+                    if (app.drill_key(sc)) continue; // starts / restarts the selected Aiming Range drill
 #if SB_WITH_FPV
                     if (key == SDLK_V && app.fpv_mode) {
                         const int next_v = (static_cast<int>(app.fpv_cam_view) + 1) % 3;

@@ -49,6 +49,8 @@ struct TeleportPoint {
     float       pitch_rad;
 };
 
+constexpr float kRangeRightWallY = 30.4f; // the right side wall of the Aiming Range starts here, the left one at 12
+
 struct RangeTarget {
     int         id = 0;
     std::string label;

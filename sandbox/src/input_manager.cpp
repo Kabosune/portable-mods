@@ -27,7 +27,7 @@ static_assert(ControlBindings{}.quick_reset     == SDL_SCANCODE_R,      "Control
 static_assert(ControlBindings{}.slowmo_toggle   == SDL_SCANCODE_T,      "ControlBindings::slowmo_toggle mismatch");
 static_assert(ControlBindings{}.bookmark_save   == SDL_SCANCODE_J,      "ControlBindings::bookmark_save mismatch");
 static_assert(SDL_SCANCODE_E == 8 && SDL_SCANCODE_Z == 29 && SDL_SCANCODE_Y == 28 && SDL_SCANCODE_B == 5 &&
-              SDL_SCANCODE_G == 10 && SDL_SCANCODE_N == 17,
+              ControlBindings::kThrowKey == SDL_SCANCODE_G && SDL_SCANCODE_A == 4,
               "Layout and throw key scancode constants mismatch");
 static_assert(ControlBindings{}.pad_jump        == SDL_GAMEPAD_BUTTON_SOUTH,          "ControlBindings::pad_jump mismatch");
 static_assert(ControlBindings{}.pad_crouch      == SDL_GAMEPAD_BUTTON_EAST,           "ControlBindings::pad_crouch mismatch");
@@ -810,8 +810,11 @@ InputFrame InputManager::sample(bool allow_kbm, bool allow_gamepad) {
     const bool* keys = SDL_GetKeyboardState(&num_keys);
 
     const bool esdf = bindings.is_esdf();
+    if (reserved_key_ > 0) withheld_key_ = reserved_key_;
+    else if (!keys || withheld_key_ >= num_keys || !keys[withheld_key_]) withheld_key_ = 0; // until it is let go
     auto key_down = [&](int scancode) -> bool {
         if (!allow_kbm || !keys) return false;
+        if (withheld_key_ > 0 && scancode == withheld_key_) return false;
         if (scancode > 0 && scancode < num_keys && keys[scancode]) return true;
         // In ESDF layout, Z acts as Left Ctrl for any gameplay binding set to Left Ctrl.
         if (esdf && scancode == SDL_SCANCODE_LCTRL && SDL_SCANCODE_Z < num_keys && keys[SDL_SCANCODE_Z]) {

@@ -24,6 +24,13 @@ void draw_weapon_list(SandboxApp& app, int win_w, int win_h);
 // A button elsewhere in the menu that opens the tab at one of its pages. Changes no setting
 void draw_titanfall_link(SandboxApp& app, const char* label, TitanfallPage page);
 
+// Short name of a key
+const char* key_short_label(int scancode);
+// The same for a player's action: "no key" where that key throws a grenade instead
+const char* action_key_label(const SandboxApp& app, int scancode);
+// "Start Drill (J)" or "Restart Drill (J)", with the key that is bound
+std::string drill_button_label(const SandboxApp& app);
+
 // "Slide Boost", one choice for all movements: the same dropdown in the Quake Move and the Apex & Grapple tab
 void draw_slide_boost(SandboxApp& app);
 

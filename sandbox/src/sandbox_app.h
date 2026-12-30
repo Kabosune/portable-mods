@@ -356,6 +356,7 @@ struct SandboxApp {
     void  set_unlimited_ammo(bool on);
     bool  nades_usable() const;                          // a grenade can be thrown here and now
     bool  nade_key(int scancode, bool back);             // a key went down: true if it threw or changed the grenade
+    bool  drill_key(int scancode);                       // the same for the key that starts or restarts a drill
     void  select_nade(int kind);
     int   set_off_satchels();                            // returns how many there are
     void  clear_blasts();                                // everything that burns, flies or pushes is gone

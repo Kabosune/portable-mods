@@ -23,8 +23,8 @@ bool SandboxApp::nades_usable() const {
 
 bool SandboxApp::nade_key(int scancode, bool back) {
     if (!nades_usable() || scancode <= 0) return false;
-    if (scancode == input.bindings.throw_key()) nade_key_pressed = true;
-    else if (scancode == (input.bindings.is_esdf() ? SDL_SCANCODE_A : SDL_SCANCODE_Z)) nade_key_step = back ? -1 : 1;
+    if (scancode == ControlBindings::kThrowKey) nade_key_pressed = true;
+    else if (scancode == input.bindings.next_grenade_key()) nade_key_step = back ? -1 : 1;
     else return false;
     return true;
 }
