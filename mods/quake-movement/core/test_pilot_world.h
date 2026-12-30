@@ -93,7 +93,7 @@ static void add_wall(sim_t* s, float nx, float ny, float d, float s0, float s1) 
     s->w.walls[s->w.count++] = k;
 }
 
-static void tick(sim_t* s, ctl_t c) {
+static void tick_edges(sim_t* s, ctl_t c, int crouch_pressed) {
     qm_input_t in;
     memset(&in, 0, sizeof(in));
     in.dt_sec = s->dt;
@@ -104,6 +104,7 @@ static void tick(sim_t* s, ctl_t c) {
     in.jump_pressed = c.jump;
     in.jump_held = c.jump;
     in.crouch_held = c.crouch;
+    in.crouch_pressed = crouch_pressed;
     in.sprint_held = c.sprint;
     in.on_ground = s->w.floor && s->st.pos[2] <= 0.0f && s->st.vel[2] <= 0.0f;
     in.wall_probe = probe;
@@ -126,6 +127,8 @@ static void tick(sim_t* s, ctl_t c) {
     }
     s->t += s->dt;
 }
+
+static void tick(sim_t* s, ctl_t c) { tick_edges(s, c, 0); }
 
 static void run(sim_t* s, ctl_t c, float sec) {
     int n = (int)(sec / s->dt + 0.5f);

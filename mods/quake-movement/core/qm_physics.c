@@ -508,6 +508,7 @@ void qm_preset_defaults(qm_preset_id_t preset, qm_params_t* p) {
         p->slide_walk_min_speed = 0.0f;             /* G: walking is too slow to slide */
         p->slide_max_speed = 0.0f;                  /* G: slopes have no ceiling */
         p->wall_run_game_rules = 1;                 /* G */
+        p->crouch_kick = 1;
         p->wall_run_max_lean = 0.70f;               /* G */
         p->wall_run_min_speed = 0.0f;               /* G */
         p->wall_run_min_air_sec = 0.0f;             /* G */
@@ -1020,6 +1021,7 @@ void qm_step(
     st.wall_run_started = 0;
     st.wall_run_ended = 0;
     st.wall_jumped = 0;
+    st.crouch_kicked = 0;
     st.air_jumped = 0;
 
     if (!qm_isfinite3(st.pos)) {
@@ -1354,6 +1356,13 @@ void qm_step(
         }
     } else if ((st.wall_running && st.jump_buffer_timer > 0.0f) ||
                (st.wall_coyote_timer > 0.0f && input->jump_pressed)) {
+        /* Three contact ticks at 120 Hz (our timing estimate). End the run first so
+         * the normal late jump keeps the shove. No grace or second exit is armed. */
+        if (params->crouch_kick && params->wall_run_game_rules && st.wall_running &&
+            st.wall_run_sec < 0.025f && !input->leave_wall && input->jump_pressed && input->crouch_pressed) {
+            qm_pilot_fall_off(params, &st);
+            st.crouch_kicked = 1;
+        }
         qm_pilot_wall_jump(params, &pilot_wish, &st);
         st.jump_buffer_timer = 0.0f;
         if (params->tap_strafe_enabled) {

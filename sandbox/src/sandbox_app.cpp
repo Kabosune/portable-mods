@@ -2903,7 +2903,9 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         qin.crouch_held = in.crouch_held ? 1 : 0;
     }
     qin.sprint_held     = sprint_held ? 1 : 0;
-    qin.crouch_pressed  = sub.crouch_pressed ? 1 : 0;
+    // The hook owns its release press. Parkour keeps its existing movement rules.
+    qin.crouch_pressed  = sub.crouch_pressed && !parkour.active &&
+                          !(grapple_active() && (gr_is_attached(&gr_state) || gr_state.just_detached)) ? 1 : 0;
     qin.dash_pressed    = sub.dash_pressed ? 1 : 0;
     qin.on_ground       = player_char.on_ground ? 1 : 0;
     if (qm_state.wall_running && player_char.on_ground) {
@@ -2948,6 +2950,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         blasts.slide_sec = std::max(0.0f, blasts.slide_sec - dt_sec);
     }
     qm_step(reeling || sliding_feet ? &reel_params : &move_params, &qin, &qm_state, &qm_state);
+    if (qm_state.crouch_kicked) crouch_release = true; // first contact can precede the toggle's wall context
     qm_stepped_ = true;
     bool lifted = false;
     if (pushed || !blasts.pulls.empty()) {

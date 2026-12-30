@@ -213,6 +213,7 @@ qmt_set(&p, QMT_WALL_TIME, 3.0f);                        /* clamps; ignores NaN 
 | `wall_min_speed` | Attach From | `wall_run_min_speed` | 0 to 8 m/s |
 | `wall_grace` | Late Wall Jump | `wall_coyote_sec` | 0 to 0.5 s |
 | `wall_tilt` | Wall Lean | `wall_run_tilt_deg` | 0 to 45 deg |
+| `crouch_kick` | Crouch Kick (Titanfall 2) | `crouch_kick` | on / off, default on |
 | `dash` | Dash | `dash_enabled` | on / off |
 | `dash_speed` | Dash Speed | `dash_impulse` | 3 to 40 m/s |
 | `dash_jump` | Dash Jump Boost | `dash_jump_boost` | 0 to 12 m/s |

@@ -127,6 +127,13 @@ The speed changes at the pace of the wall's friction (`wall_run_friction`, 4 per
 speed brought into the run included. Height, time limit and every way of leaving the wall are those of the run at full speed. A
 wall jump or double jump starts from the speed the player really has, and nothing more is taken in the air.
 
+**Crouch Kick.** Under Titanfall 2 → Movement → Wall Running, enabled by default. Send fresh
+`crouch_pressed` and `jump_pressed` together on one physics step. The sandbox splits a known jump-first
+pair over two steps. A held or latched crouch alone still gives the wall bump. A successful kick sets
+`wall_jumped` and `crouch_kicked` for one step and keeps the double jump. The TF2SR glossary describes
+the combination. We model it as the existing 70 u/s outward shove followed by a wall jump. The first
+25 ms (ticks 1–3 at 120 Hz) are a tuning estimate, not a verified game constant.
+
 **Late wall jump.** For 0.2 s after a run ends without a jump, jump still performs a wall jump and keeps the double jump.
 Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
 

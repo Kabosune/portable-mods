@@ -55,6 +55,7 @@ int main(void) {
         qm_preset_defaults((qm_preset_id_t)preset, &raw);
         qmt_base((qm_preset_id_t)preset, 0, &base);
         qmt_base((qm_preset_id_t)preset, 1, &wall);
+        CHECK(qmt_used(&wall, QMT_CROUCH_KICK) == (preset == QM_PRESET_TITANFALL2), "only the current Pilot has crouch kicks");
         CHECK(memcmp(&raw, &base, sizeof(raw)) == 0, "the base is the preset, bit for bit");
         CHECK(wall.wall_run_time_limit > 0.0f && wall.wall_run_enabled == raw.wall_run_enabled, "wall values for every preset");
         for (int i = 0; i < QMT_COUNT; ++i) {

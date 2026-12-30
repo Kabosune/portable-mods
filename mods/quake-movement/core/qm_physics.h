@@ -222,6 +222,7 @@ typedef struct qm_params {
     float wall_bounce_facing_loss; /* >0: wall bounces follow Apex, a jump out of a climb: looking at the wall within
                                     * wall_bounce_probe_dist, pushed off less (by up to this share) when looking and pushing in */
     float wall_bounce_max_rise;    /* ...and not while rising faster than this, unless wall_climbing is set (m/s) */
+    int   crouch_kick;             /* Pilot: fresh crouch + jump together on early wall contact */
 } qm_params_t;
 
 typedef struct qm_wall_probe_result {
@@ -357,6 +358,7 @@ typedef struct qm_state {
     float land_slow;          /* Share of speed taken by the last hard landing, fading over land_slow_sec */
     float slide_last_z;       /* Feet height on the last sliding tick, to notice steps */
     int   slide_last_flat;    /* ...and that tick was on level ground */
+    int   crouch_kicked;      /* This tick's wall jump also got the wall exit shove */
 } qm_state_t;
 
 /* Preset metadata & helpers */

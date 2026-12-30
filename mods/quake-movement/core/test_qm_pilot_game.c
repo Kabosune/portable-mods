@@ -729,7 +729,44 @@ static void test_chain(void) {
     }
 }
 
+static void test_crouch_kick(void) {
+    ctl_t both = k_jump, duck = k_fwd;
+    both.crouch = duck.crouch = 1;
+    for (int r = 0; r < 4; ++r) {
+        sim_t start;
+        on_wall(&start, k_rates[r], 1, 6.6f);
+        start.st.air_jumps_used = 1;
+        for (int i = 0; i <= 7; ++i) {
+            sim_t plain = start, kick = start, held = start, off = start;
+            off.p.crouch_kick = 0;
+            tick(&plain, k_jump);
+            tick_edges(&kick, both, 1);
+            tick(&held, both);
+            tick_edges(&off, both, 1);
+            const int early = i * 40 < (int)k_rates[r];
+            CHECK(plain.st.wall_jumped && kick.st.wall_jumped && kick.st.crouch_kicked == early, "early contact window");
+            CHECK(near(kick.st.vel[0], plain.st.vel[0] - (early ? HU(70) : 0), 0.002f) &&
+                  near(kick.st.vel[1], plain.st.vel[1], 0.002f) && kick.st.vel[2] == plain.st.vel[2], "only the exit shove");
+            CHECK(!off.st.crouch_kicked && !held.st.crouch_kicked && spd(&off) == spd(&plain) && spd(&held) == spd(&plain),
+                  "switch off or crouch already held leaves the normal kick");
+            CHECK(!kick.st.wall_running && !kick.st.wall_weak && !kick.st.air_jumps_used && !kick.st.wall_coyote_timer,
+                  "one exit, double jump available");
+            tick_edges(&kick, both, 1);
+            CHECK(!kick.st.crouch_kicked && !kick.st.wall_jumped && kick.st.air_jumped, "another press spends the double jump");
+            tick_edges(&plain, duck, 1);
+            CHECK(!plain.st.crouch_kicked, "jump first");
+            tick(&start, k_fwd);
+        }
+        on_wall(&start, k_rates[r], 1, 6.6f);
+        tick_edges(&start, duck, 1);
+        CHECK(start.st.wall_run_ended && !start.st.wall_jumped && near(start.st.vel[0], -HU(70), 0.001f), "bump");
+        tick(&start, both);
+        CHECK(start.st.air_jumped && !start.st.crouch_kicked, "crouch first");
+    }
+}
+
 int main(void) {
+    test_crouch_kick();
     test_ground();
     test_jumps();
     test_wall_push();

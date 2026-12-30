@@ -65,6 +65,7 @@ static const entry kList[QMT_COUNT] = {
     F(QMT_SLIDE_STEER, slide_steer_accel, "slide_steer", "Slide Steering", "%.2f", "How far you can steer a slide.", 0, 5, QMT_G_SLIDE, 1),
 
     B(QMT_WALL, wall_run_enabled, "wall_run", "Wall Run", "Jump along a wall to run on it.", QMT_G_WALL, 0),
+    B(QMT_CROUCH_KICK, crouch_kick, "crouch_kick", "Crouch Kick", "Press crouch and jump together as you touch the wall for an extra push away. First 25 ms only. Holding crouch in advance gives no extra push.", QMT_G_WALL, 0),
     F(QMT_WALL_TIME, wall_run_time_limit, "wall_time", "Wall Run Time", "%.2f s", "The longest run on one wall.", 0.25f, 30, QMT_G_WALL, 0),
     F(QMT_WALL_SPEED, wall_run_max_speed, "wall_speed", "Wall Run Speed", MS, "The speed a run builds up to.", 2, 30, QMT_G_WALL, 0),
     F(QMT_WALL_JUMP_OUT, wall_jump_out, "wall_jump_out", "Wall Jump Away", MS, "Speed away from the wall.", 0, 20, QMT_G_WALL, 0),
@@ -176,6 +177,7 @@ int qmt_used(const qm_params_t *b, int id) {
     case QMT_SLIDE_JUMP_BOOST:  return b->slide_jump_speed <= 0.0f;
     case QMT_SLIDE_JUMP_SPEED:  return b->slide_jump_speed > 0.0f;
     case QMT_WALL_MIN_SPEED:    return !b->wall_run_game_rules;
+    case QMT_CROUCH_KICK:       return b->crouch_kick;
     default:                    return id >= 0 && id < QMT_COUNT;
     }
 }
