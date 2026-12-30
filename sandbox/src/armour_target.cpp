@@ -4,7 +4,9 @@ namespace sb {
 
 namespace {
 
-constexpr float kLeft = -10.0f, kRight = -4.0f, kLane = 46.0f, kSpeed = 1.6f; // between the 25 m and the 50 m row
+// To the right as seen from the firing line, in the gap between the 25 m row (Y 39) and the moving target at Y 49.
+// Behind that, clay discs of the wall and backstop launchers would fly through it.
+constexpr float kLeft = 4.0f, kRight = 10.0f, kSpeed = 1.6f;
 
 struct Part { Vec3 center, half; Vec3 color; int leg; }; // local: faces -Y like the dummies
 constexpr Vec3 kPlate{0.42f, 0.45f, 0.47f}, kDark{0.17f, 0.19f, 0.22f}, kTrim{0.86f, 0.55f, 0.16f};

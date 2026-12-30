@@ -379,7 +379,7 @@ void draw_explosions(SandboxApp& app) {
     row_check("self_damage", "Damage to Yourself", app.blasts.self_damage, def.blast_self_damage, "In the duel your own blasts hurt you. Nothing in the range uses your health, so there it changes nothing.");
     row_slider("effects", "Flashes & Screen Shake", app.blasts.effects, def.blast_effects, 0.0f, 1.0f, "%.2fx", "Bright flashes, the blue of a shock and the shake of a blast close by. 0 = none. Your aim is never moved.");
     if (row_check("armour", "Armoured Target", app.blasts.armour.on, def.armoured_target,
-                  "A big walking target at the end of the Aiming Range for the weapons against Titans: Archer, Thunderbolt, MGL and Charge Rifle. It takes their Titan damage and counts in no drill or statistic."))
+                  "A big walking target on the right of the Aiming Range, behind the 25 m dummies, for the weapons against Titans: Archer, Thunderbolt, MGL and Charge Rifle. It takes their Titan damage and counts in no drill or statistic."))
         app.blasts.armour.reset();
     if (g_look.only_changed) return;
     ImGui::Spacing();
@@ -446,10 +446,10 @@ void draw_grenades(SandboxApp& app) {
         "Lies where it lands until you set it off. Throw several. Tap the button for one more, hold it to set all of them off. On touch there is a Set off button.",
     };
     ImGui::SeparatorText(gn_get(app.nades.kind)->name);
-    const bool esdf = app.input.bindings.is_esdf();
+    const int  throw_sc = app.input.bindings.throw_key();
     char text[420];
     std::snprintf(text, sizeof(text), "%s Throw: %s, Y / Triangle or the grenade button on touch. Next grenade: %s, or hold Y / Triangle and press the D-pad left or right.",
-                  kWhat[app.nades.kind], esdf ? "R" : "E", esdf ? "A" : "Z");
+                  kWhat[app.nades.kind], throw_sc ? SDL_GetScancodeName(static_cast<SDL_Scancode>(throw_sc)) : "no free key", app.input.bindings.is_esdf() ? "A" : "Z");
     note(text);
     draw_grenade(app, app.nades.kind);
 }

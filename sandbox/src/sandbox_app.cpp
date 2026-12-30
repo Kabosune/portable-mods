@@ -2152,6 +2152,13 @@ void SandboxApp::migrate_pilot_gun_roll() {
     if (save_sandbox_settings_file(settings_path, s)) sync_persistent_storage();
 }
 
+void SandboxApp::migrate_drill_key() {
+    if (!claim_migration(data_dir, "default_drill_key", "j")) return;
+    SandboxSettings s{};
+    if (!load_sandbox_settings_file(settings_path, s)) return; // new player: J is already the default
+    if (s.bindings.move_old_default_keys() && save_sandbox_settings_file(settings_path, s)) sync_persistent_storage();
+}
+
 bool SandboxApp::load_settings(bool apply_fullscreen) {
     SandboxSettings s = capture_settings();
     if (load_sandbox_settings_file(settings_path, s)) {
@@ -4359,9 +4366,10 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     const bool allow_touch_gameplay = touch_controls_enabled && routing.allow_kbm;
     float touch_look_dx = 0.0f;
     float touch_look_dy = 0.0f;
-    if (!modal_ui_open && nades_usable()) { // the throw key (E, with ESDF R) and Y / Triangle
+    if (!modal_ui_open && nades_usable()) { // the throw key (G) and Y / Triangle
         const bool* keys = routing.allow_kbm && !scripted_in ? SDL_GetKeyboardState(nullptr) : nullptr;
-        const bool key = keys && keys[input.bindings.is_esdf() ? SDL_SCANCODE_R : SDL_SCANCODE_E];
+        const int  throw_sc = input.bindings.throw_key();
+        const bool key = keys && throw_sc > 0 && keys[throw_sc];
         const bool pad = routing.allow_gamepad && in.gp_north && static_cast<GyroButton>(wa_gyro_button) != GyroButton::North;
         in.nade_held    = in.nade_held || key || pad;
         in.nade_pressed = in.nade_pressed || nade_key_pressed || (pad && !prev_pad_throw);
@@ -4737,7 +4745,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             in.move_right = (std::sin(static_cast<float>(sim_time_sec) * 2.4f) >= 0.0f) ? 0.85f : -0.85f;
         }
 
-        // 2. Apex Practice Mode hotkeys (Quick Reset R, Bookmark G, Slow-Mo T)
+        // 2. Apex Practice Mode hotkeys (Quick Reset R, Bookmark J, Slow-Mo T)
         bool did_quick_reset = false;
         if (active_fps && is_in_apex_context()) {
             if (in.slowmo_toggle_pressed) {

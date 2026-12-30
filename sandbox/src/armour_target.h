@@ -39,10 +39,10 @@ public:
 private:
     void part(int i, Vec3& center, Vec3& half, float& yaw) const;
 
-    Vec3  feet_{-8.0f, 46.0f, 0.0f};
+    Vec3  feet_{8.0f, 44.0f, 0.0f};
     Vec3  vel_{};
     float yaw_   = 0.0f;
-    float dir_   = 1.0f;
+    float dir_   = -1.0f;
     float pause_ = 0.0f;
     float walk_  = 0.0f; // leg swing
     float hp_    = kMaxHp;

@@ -355,6 +355,7 @@ struct SandboxApp {
     bool  ammo_unlimited() const { return unlimited_ammo && shot_mode() == 0; } // drills, trainer and duel keep their limits, or their best scores would be worth nothing
     void  set_unlimited_ammo(bool on);
     bool  nades_usable() const;                          // a grenade can be thrown here and now
+    bool  nade_key(int scancode, bool back);             // a key went down: true if it threw or changed the grenade
     void  select_nade(int kind);
     int   set_off_satchels();                            // returns how many there are
     void  clear_blasts();                                // everything that burns, flies or pushes is gone
@@ -587,6 +588,7 @@ struct SandboxApp {
     void            mark_player_prefs_persisted();     // current gyro mode / flick count as already saved
     bool            load_settings(bool apply_fullscreen = true);
     void            migrate_default_movement(); // once per player, before loading: existing saves move to Titanfall 2
+    void            migrate_drill_key();        // once per player, before loading: drills and bookmarks move to J, ESDF grapple alt to B
     void            migrate_pilot_gun_roll();   // once per player, before loading: the old default recoil roll (1) becomes 0.5
     void            migrate_grapple_cooldown(); // once per player, before loading: the old default cooldown (1) becomes none
     void            reset_all_defaults();

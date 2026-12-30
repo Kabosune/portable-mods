@@ -38,8 +38,11 @@ static void draw_keyboard_layout_picker(SandboxApp& app, const char* id_suffix) 
     ImGui::PushTextWrapPos(0.0f);
     if (app.input.bindings.is_esdf()) {
         ImGui::TextDisabled("ESDF active: E/S/D/F move, Z acts as Ctrl (crouch/slide/lock), C also crouches, "
-                            "W/G grapple, T reset, Y slow-mo/lock, B drill/bookmark, Pogo W dive / R dash, "
-                            "Maneuver Gear W/R hooks, G both, B auto.");
+                            "%s/%s grapple, %s reset, %s slow-mo/lock, %s drill/bookmark, %s grenade, Pogo W dive / R dash, "
+                            "Maneuver Gear W/R hooks, G both, B auto.",
+                            key_short_label(app.input.bindings.grapple), key_short_label(app.input.bindings.grapple_alt),
+                            key_short_label(app.input.bindings.quick_reset), key_short_label(app.input.bindings.slowmo_toggle),
+                            key_short_label(app.input.bindings.bookmark_save), key_short_label(app.input.bindings.throw_key()));
     } else {
         ImGui::TextDisabled("Browser tip: ESDF + Z as Ctrl avoids Ctrl+W closing the browser tab.");
     }
@@ -1078,7 +1081,7 @@ static void draw_grenade_hud(const SandboxApp& app, ImDrawList* dl, float cx, fl
     else std::snprintf(text, sizeof(text), "%s  %d / %d", g.name, have, g.carried);
     if (!touch) {
         const size_t used = std::strlen(text);
-        std::snprintf(text + used, sizeof(text) - used, "   [%s]", app.input.has_gamepad() && app.assist.last_used == ASST_STICK ? "Y" : app.input.bindings.is_esdf() ? "R" : "E");
+        std::snprintf(text + used, sizeof(text) - used, "   [%s]", app.input.has_gamepad() && app.assist.last_used == ASST_STICK ? "Y" : key_short_label(app.input.bindings.throw_key()));
     }
     const ImVec2 ts = ImGui::CalcTextSize(text);
     // Above the rounds on desktop; on touch under them, small
@@ -4011,12 +4014,14 @@ static void draw_drill_section(SandboxApp& app) {
     int seed = static_cast<int>(c.seed);
     if (ImGui::InputInt("Drill Seed", &seed)) c.seed = static_cast<uint32_t>(std::max(0, seed));
 
+    char drill_btn[64];
+    std::snprintf(drill_btn, sizeof(drill_btn), "%s Drill (%s)###drill_start", app.drill.active() ? "Restart" : "Start", key_short_label(app.input.bindings.bookmark_save));
     if (app.drill.active()) {
-        if (ImGui::Button("Restart Drill (G)")) app.start_drill();
+        if (ImGui::Button(drill_btn)) app.start_drill();
         ImGui::SameLine();
         if (ImGui::Button("Stop Drill")) app.stop_drill();
     } else {
-        if (ImGui::Button("Start Drill (G)")) app.start_drill();
+        if (ImGui::Button(drill_btn)) app.start_drill();
     }
     const int best = app.drill_best[static_cast<int>(c.type)][static_cast<int>(c.difficulty)];
     if (best >= 0) ImGui::Text("Personal best: %d", best);
@@ -4075,10 +4080,13 @@ static void draw_drill_summary_window(SandboxApp& app, int win_w, int win_h) {
         ImGui::EndTable();
     }
     if (!app.drill_status.empty()) ImGui::TextDisabled("%s", app.drill_status.c_str());
-    if (ImGui::Button("Restart (G / Back)")) app.start_drill();
+    const char* drill_key = key_short_label(app.input.bindings.bookmark_save);
+    char restart_btn[64];
+    std::snprintf(restart_btn, sizeof(restart_btn), "Restart (%s / Back)###drill_restart", drill_key);
+    if (ImGui::Button(restart_btn)) app.start_drill();
     ImGui::SameLine();
     if (ImGui::Button("Close")) open = false;
-    if (!app.ui_open) ImGui::TextDisabled("Open the menu (Tab / Start / MENU) to click; G or Back restarts.");
+    if (!app.ui_open) ImGui::TextDisabled("Open the menu (Tab / Start / MENU) to click; %s or Back restarts.", drill_key);
     ImGui::End();
     if (!open) {
         app.drill.dismiss();
@@ -5591,7 +5599,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     {"Ledge Boost",   6, &b.ledge_boost},
                     {"Quick Reset",   7, &b.quick_reset},
                     {"Slow-Mo",       8, &b.slowmo_toggle},
-                    {"Save Bookmark", 9, &b.bookmark_save},
+                    {"Drill / Save Bookmark", 9, &b.bookmark_save},
                 };
                 for (const auto& r : kb_rows) {
                     const bool listening = (app.rebind_action_id == r.id);
@@ -5614,6 +5622,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                         crouch_choice(r.label, r.id == 1 ? b.crouch_toggle : b.crouch_alt_toggle, false);
                     }
                 }
+
+                ImGui::TextDisabled("%s: throw a grenade", key_short_label(b.throw_key()));
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("G in both layouts. If you give G to an action above, the throw moves to the next free key of J, B and N.");
 
                 ImGui::SeparatorText("Mouse Wheel & Side Buttons");
                 const bool esdf = b.is_esdf();

@@ -233,11 +233,11 @@ struct ControlBindings {
     int crouch_alt    = 6;   // SDL_SCANCODE_C
     int sprint        = 225; // SDL_SCANCODE_LSHIFT
     int grapple       = 20;  // SDL_SCANCODE_Q (ESDF: W = 26)
-    int grapple_alt   = 9;   // SDL_SCANCODE_F (ESDF: G = 10)
+    int grapple_alt   = 9;   // SDL_SCANCODE_F (ESDF: B = 5)
     int ledge_boost   = 25;  // SDL_SCANCODE_V
     int quick_reset   = 21;  // SDL_SCANCODE_R (ESDF: T = 23)
     int slowmo_toggle = 23;  // SDL_SCANCODE_T (ESDF: Y = 28)
-    int bookmark_save = 10;  // SDL_SCANCODE_G (ESDF: B = 5)
+    int bookmark_save = 13;  // SDL_SCANCODE_J in both layouts: aim drills and practice bookmarks
 
     // Mouse wheel & side button bindings
     WheelAction wheel_up       = WheelAction::ForwardTapStrafe;
@@ -278,11 +278,11 @@ struct ControlBindings {
             crouch_alt    = 6;   // SDL_SCANCODE_C
             sprint        = 225; // SDL_SCANCODE_LSHIFT
             grapple       = 26;  // SDL_SCANCODE_W
-            grapple_alt   = 10;  // SDL_SCANCODE_G
+            grapple_alt   = 5;   // SDL_SCANCODE_B
             ledge_boost   = 25;  // SDL_SCANCODE_V
             quick_reset   = 23;  // SDL_SCANCODE_T
             slowmo_toggle = 28;  // SDL_SCANCODE_Y
-            bookmark_save = 5;   // SDL_SCANCODE_B
+            bookmark_save = 13;  // SDL_SCANCODE_J
         } else {
             move_forward  = 26;  // SDL_SCANCODE_W
             move_back     = 22;  // SDL_SCANCODE_S
@@ -297,8 +297,41 @@ struct ControlBindings {
             ledge_boost   = 25;  // SDL_SCANCODE_V
             quick_reset   = 21;  // SDL_SCANCODE_R
             slowmo_toggle = 23;  // SDL_SCANCODE_T
-            bookmark_save = 10;  // SDL_SCANCODE_G
+            bookmark_save = 13;  // SDL_SCANCODE_J
         }
+    }
+
+    bool uses_key(int scancode) const {
+        for (const int k : {move_forward, move_back, move_left, move_right, jump, crouch, crouch_alt, sprint, grapple,
+                            grapple_alt, ledge_boost, quick_reset, slowmo_toggle, bookmark_save}) {
+            if (k == scancode) return true;
+        }
+        return false;
+    }
+
+    // Grenades: G in both layouts. An action the player put on G keeps it, and the throw takes the next free key of
+    // J, B, N, so no key does two things. 0: none is free.
+    int throw_key() const {
+        for (const int k : {10, 13, 5, 17}) {
+            if (!uses_key(k)) return k;
+        }
+        return 0;
+    }
+
+    // Saves from before G threw grenades: the old default keys of drills and bookmarks (G, ESDF B) and of the second
+    // grapple key (ESDF G) become today's. Every other key is the player's own and stays, and so does an old default
+    // whose new key the player already uses. True: something changed.
+    bool move_old_default_keys() {
+        bool changed = false;
+        if (bookmark_save == (is_esdf() ? 5 : 10) && !uses_key(13)) {
+            bookmark_save = 13;
+            changed = true;
+        }
+        if (is_esdf() && grapple_alt == 10 && !uses_key(5)) {
+            grapple_alt = 5;
+            changed = true;
+        }
+        return changed;
     }
 
     static ControlBindings for_layout(KeyboardLayout layout) {

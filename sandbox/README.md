@@ -103,9 +103,9 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | `R` or `X` / `Gamepad West` | Reload, with a pilot gun out (in Apex and practice places `R` keeps its reset; use `X`) | — |
 | Charge Rifle | Hold fire until the arc turns green, then let go. Letting go earlier does not fire | — |
 | L-STAR | Stop firing before the arc fills up: it cools down by itself. Run dry, it overheats for 6 s | — |
-| `E` (ESDF: `R`) / `Y` / **grenade button** on touch | Throw a grenade (`mods/grenades`), in the Aiming Range and the duel. Hold to cook a frag. With satchels out: tap for one more, hold to set them off; touch has a **Set off** button | — |
+| `G` / `Y` / **grenade button** on touch | Throw a grenade (`mods/grenades`), in the Aiming Range and the duel. Hold to cook a frag. With satchels out: tap for one more, hold to set them off; touch has a **Set off** button. If you give `G` to another action, the throw moves to the next free key of `J`, `B` and `N` | — |
 | `Z` (ESDF: `A`) / `Y` + `D-pad Left / Right` | Next grenade: Frag, Arc, Firestar, Gravity Star, Electric Smoke, Satchel. `Shift` goes back | — |
-| Launchers | Your own blast pushes you, so rocket jumps work. The Archer fires only when aimed and locked on: switch on the **Armoured Target** (`Titanfall 2` tab, Explosions) | — |
+| Launchers | Your own blast pushes you, so rocket jumps work. The Archer fires only when aimed and locked on: switch on the **Armoured Target** (`Titanfall 2` tab, Explosions). It walks on the right of the range, 30 m from the firing line | — |
 | **Unlimited Ammo** | One switch below the gun picker in the `Titanfall 2` tab, also in the weapon list and the `Sandbox` tab. Off by default. No reload, no overheating, no grenade recharge. Drills, trainer and duel keep their limits | — |
 | Smart Pistol | Keep targets inside the orange arcs until their boxes turn red, then fire once: every lock is a shot | — |
 | `Backspace` | Reset player, with a pilot gun out | — |
@@ -116,7 +116,7 @@ Normal play captures the mouse, which confines the Windows cursor to the game ev
 | `L` / `L3` + `D-pad Right` | Toggle Wall Ride mode | — |
 | `V` | — | Cycle FPV / Chase / LOS camera |
 | `R` | Reset player to active teleport (with a pilot gun out: reload) | Repair & reset drone upright to launch pad |
-| `G` | Start / restart the selected Aim Drill (teleports to the Aiming Range) | — |
+| `J` | Start / restart the selected Aim Drill (teleports to the Aiming Range), or save a bookmark in the Apex practice courses. Rebind it in `Tab` > `Sandbox` > Bindings; a saved old default (`G`, ESDF `B`) moves to `J` once | — |
 | `Gamepad Select / View (Back)` | Open Tuning Panel with controller UI focus; when UI is open, toggle controller between `Controller -> UI` (ImGui navigation) and `Controller -> Game` | Open Tuning Panel / toggle controller UI vs flight focus |
 | `Tab` / `Esc` / `Gamepad Start` | Unlock mouse & toggle Tuning Panel (closing UI restores gameplay focus automatically) | Unlock mouse & toggle Tuning Panel |
 | `F11` / `Alt+Enter` | Toggle borderless desktop fullscreen (desktop launches fullscreen; choice is saved) | Toggle borderless desktop fullscreen |
@@ -362,7 +362,7 @@ The Aiming Range (`--teleport aim`) keeps its 3 sine-wave box movers. The 10 / 2
 
 **Mouse** (Sandbox tab, second section, also linked from the Weapon and Range sections): sensitivity in degrees per count (the legacy `mouse_sens_deg_per_px` key; default 0.06, about 19.1 cm/360 at 800 DPI, the same on every platform), an editable **Mouse DPI** (default 800) with a **cm/360** readout, editable **CS2 / Source** (0.022°/count) and **Valorant** (0.07°/count) equivalents, automatic focal-length zoom sensitivity, and **Invert Y**. All persist in the INI.
 
-**Aim Drills** (Sandbox tab → *Aim Drills*, or press `G`): timed scenarios. Starting a drill teleports you to the firing line, hides the moving box targets, the dummies and the clay discs, and runs a 2 s countdown.
+**Aim Drills** (Sandbox tab → *Aim Drills*, or press `J`): timed scenarios. Starting a drill teleports you to the firing line, hides the moving box targets, the dummies and the clay discs, and runs a 2 s countdown.
 | Drill | What it trains | Scoring |
 | :--- | :--- | :--- |
 | **Static Grid** | 1–5 targets alive (3 by default) on a 5×3 grid; each kill respawns one in a random free cell | kills × accuracy % |

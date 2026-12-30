@@ -25,9 +25,10 @@ static_assert(ControlBindings{}.grapple_alt     == SDL_SCANCODE_F,      "Control
 static_assert(ControlBindings{}.ledge_boost     == SDL_SCANCODE_V,      "ControlBindings::ledge_boost mismatch");
 static_assert(ControlBindings{}.quick_reset     == SDL_SCANCODE_R,      "ControlBindings::quick_reset mismatch");
 static_assert(ControlBindings{}.slowmo_toggle   == SDL_SCANCODE_T,      "ControlBindings::slowmo_toggle mismatch");
-static_assert(ControlBindings{}.bookmark_save   == SDL_SCANCODE_G,      "ControlBindings::bookmark_save mismatch");
-static_assert(SDL_SCANCODE_E == 8 && SDL_SCANCODE_Z == 29 && SDL_SCANCODE_Y == 28 && SDL_SCANCODE_B == 5,
-              "ESDF scancode constants mismatch");
+static_assert(ControlBindings{}.bookmark_save   == SDL_SCANCODE_J,      "ControlBindings::bookmark_save mismatch");
+static_assert(SDL_SCANCODE_E == 8 && SDL_SCANCODE_Z == 29 && SDL_SCANCODE_Y == 28 && SDL_SCANCODE_B == 5 &&
+              SDL_SCANCODE_G == 10 && SDL_SCANCODE_N == 17,
+              "Layout and throw key scancode constants mismatch");
 static_assert(ControlBindings{}.pad_jump        == SDL_GAMEPAD_BUTTON_SOUTH,          "ControlBindings::pad_jump mismatch");
 static_assert(ControlBindings{}.pad_crouch      == SDL_GAMEPAD_BUTTON_EAST,           "ControlBindings::pad_crouch mismatch");
 static_assert(ControlBindings{}.pad_crouch_alt  == SDL_GAMEPAD_BUTTON_RIGHT_STICK,    "ControlBindings::pad_crouch_alt mismatch");

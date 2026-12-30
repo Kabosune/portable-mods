@@ -699,6 +699,224 @@ void test_touch() {
     }
 }
 
+// ---- Keys: G throws in both layouts, E and R do not, and no key does two things
+struct Hands {
+    SandboxApp& a;
+    void key(int sc, bool down) { // as main.cpp does it: the grenades look first, then the input manager
+        const_cast<bool*>(SDL_GetKeyboardState(nullptr))[sc] = down; // no window here, so nothing else writes it
+        if (down && a.nade_key(sc, false)) return;
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        e.key.scancode = static_cast<SDL_Scancode>(sc);
+        e.key.down = down;
+        a.input.process_event(e, true, false);
+    }
+    void wait(float sec) {
+        for (int i = 0; i < static_cast<int>(sec * 120.0f + 0.5f); ++i) a.step_frame(1.0f / 120.0f, true);
+    }
+    void tap(int sc, float held = 0.05f) { key(sc, true); wait(held); key(sc, false); wait(0.9f); }
+};
+
+void test_keys(SandboxApp& a) {
+    const ControlBindings before = a.input.bindings;
+    for (const KeyboardLayout layout : {KeyboardLayout::Wasd, KeyboardLayout::Esdf}) {
+        const char* name = keyboard_layout_name(layout);
+        a.input.bindings = ControlBindings::for_layout(layout);
+        const ControlBindings& b = a.input.bindings;
+        CHECK_F(b.throw_key() == SDL_SCANCODE_G && b.bookmark_save == SDL_SCANCODE_J && !b.uses_key(SDL_SCANCODE_G), "%s: G throws, J is for drills", name);
+        Hands h{a};
+        scene(a);
+        a.select_nade(GN_FRAG);
+        h.wait(0.5f);
+        int thrown = a.nades.thrown;
+        h.tap(SDL_SCANCODE_E);
+        h.tap(SDL_SCANCODE_R);
+        CHECK_F(a.nades.thrown == thrown && a.nades.hand.phase == GN_READY, "%s: E and R throw nothing", name);
+        scene(a);
+        a.select_nade(GN_FRAG);
+        h.wait(0.5f);
+        thrown = a.nades.thrown;
+        h.key(SDL_SCANCODE_G, true);
+        h.wait(1.0f);
+        CHECK_F(a.nades.thrown == thrown && a.nades.hand.phase == GN_HELD, "%s: holding G cooks (%d thrown)", name, a.nades.thrown - thrown);
+        h.key(SDL_SCANCODE_G, false);
+        h.wait(0.5f);
+        CHECK_F(a.nades.thrown == thrown + 1, "%s: letting go throws one (%d)", name, a.nades.thrown - thrown);
+        h.wait(4.0f);
+        a.clear_blasts();
+        a.nades.refill();
+        a.select_nade(GN_SATCHEL);
+        h.wait(0.5f);
+        h.tap(SDL_SCANCODE_G);
+        h.tap(SDL_SCANCODE_G);
+        const int lie = a.nades.satchels();
+        h.key(SDL_SCANCODE_G, true);
+        h.wait(1.0f);
+        h.key(SDL_SCANCODE_G, false);
+        CHECK_F(lie == 2 && a.nades.satchels() == 0, "%s: G throws satchels (%d) and sets them off (%d left)", name, lie, a.nades.satchels());
+
+        // J saves a bookmark in the Apex courses and throws nothing; G throws there and saves none
+        scene(a);
+        a.teleport(TeleportId::ApexPlayground);
+        a.apex_course.clear_bookmark();
+        h.wait(0.3f);
+        a.select_nade(GN_FRAG);
+        h.wait(0.3f);
+        const bool can = a.nades_usable();
+        thrown = a.nades.thrown;
+        h.tap(SDL_SCANCODE_G);
+        CHECK_F(a.is_in_apex_context() && !a.apex_course.has_bookmark() && a.nades.thrown == thrown + (can ? 1 : 0), "%s: G in the Apex course (%d thrown)", name, a.nades.thrown - thrown);
+        h.tap(SDL_SCANCODE_J);
+        CHECK_F(a.apex_course.has_bookmark() && a.nades.thrown == thrown + (can ? 1 : 0), "%s: J saves the bookmark only", name);
+        a.apex_course.clear_bookmark();
+        a.clear_blasts();
+    }
+
+    // A player's own action on G keeps it; the throw takes a free key
+    for (const KeyboardLayout layout : {KeyboardLayout::Wasd, KeyboardLayout::Esdf}) {
+        ControlBindings b = ControlBindings::for_layout(layout);
+        b.bookmark_save = SDL_SCANCODE_G;
+        CHECK_F(b.throw_key() == SDL_SCANCODE_J, "bookmark on G: throw on %d", b.throw_key());
+        b = ControlBindings::for_layout(layout);
+        b.grapple_alt = SDL_SCANCODE_G;
+        CHECK_F(b.throw_key() == SDL_SCANCODE_B, "grapple on G: throw on %d", b.throw_key());
+        b.jump = SDL_SCANCODE_B;
+        CHECK_F(b.throw_key() == SDL_SCANCODE_N, "G, J and B taken: throw on %d", b.throw_key());
+    }
+    a.input.bindings = ControlBindings::for_layout(KeyboardLayout::Wasd);
+    a.input.bindings.grapple_alt = SDL_SCANCODE_G;
+    Hands h{a};
+    scene(a);
+    a.select_nade(GN_FRAG);
+    h.wait(0.5f);
+    const int thrown = a.nades.thrown;
+    h.tap(SDL_SCANCODE_G);
+    const int by_g = a.nades.thrown - thrown;
+    h.wait(1.0f);
+    h.tap(SDL_SCANCODE_B);
+    CHECK_F(by_g == 0 && a.nades.thrown == thrown + 1, "own grapple on G: G throws %d, B throws %d", by_g, a.nades.thrown - thrown - by_g);
+    a.input.bindings = before;
+    a.clear_blasts();
+}
+
+// Old saves: default keys move once, by layout; every other key and every later choice stays
+void test_key_migration() {
+    const std::string dir = "explosives_test_", ini = dir + "settings.ini", marker = dir + "default_drill_key.txt";
+    struct Keys { int bookmark, grapple_alt; };
+    const auto start = [&](KeyboardLayout layout, Keys saved, bool first, int jump = SDL_SCANCODE_SPACE) { // the keys after the next start
+        if (first) std::remove(marker.c_str());
+        SandboxSettings s{};
+        s.bindings = ControlBindings::for_layout(layout);
+        s.bindings.bookmark_save = saved.bookmark;
+        s.bindings.grapple_alt = saved.grapple_alt;
+        s.bindings.jump = jump;
+        s.mouse_sens_deg_per_px = 0.031f;
+        save_sandbox_settings_file(ini, s);
+        SandboxApp a;
+        a.settings_autosave = false;
+        a.data_dir = dir;
+        a.settings_path = ini;
+        a.migrate_drill_key();
+        SandboxSettings got{};
+        load_sandbox_settings_file(ini, got);
+        s.bindings.bookmark_save = got.bindings.bookmark_save;
+        s.bindings.grapple_alt = got.bindings.grapple_alt;
+        CHECK_F(serialize_sandbox_settings_ini(got) == serialize_sandbox_settings_ini(s), "%s", "every other setting is kept");
+        CHECK_F(!got.bindings.uses_key(got.bindings.throw_key()), "throw key %d is free", got.bindings.throw_key());
+        return Keys{got.bindings.bookmark_save, got.bindings.grapple_alt};
+    };
+    const auto is = [](Keys k, int bookmark, int alt) { return k.bookmark == bookmark && k.grapple_alt == alt; };
+    constexpr auto W = KeyboardLayout::Wasd, E = KeyboardLayout::Esdf;
+    constexpr int G = SDL_SCANCODE_G, B = SDL_SCANCODE_B, J = SDL_SCANCODE_J, F = SDL_SCANCODE_F, K = SDL_SCANCODE_K, X = SDL_SCANCODE_X;
+    CHECK_F(is(start(W, {G, F}, true), J, F), "%s", "WASD: G moves to J");
+    CHECK_F(is(start(W, {G, F}, false), G, F), "%s", "WASD: G picked later stays");
+    CHECK_F(is(start(E, {B, G}, true), J, B), "%s", "ESDF: B moves to J, second grapple G to B");
+    CHECK_F(is(start(E, {B, G}, false), B, G), "%s", "ESDF: B and G picked later stay");
+    CHECK_F(is(start(W, {K, X}, true), K, X) && is(start(E, {K, X}, true), K, X), "%s", "own keys stay");
+    CHECK_F(is(start(W, {B, G}, true), B, G), "%s", "WASD: B and G are no defaults there");
+    CHECK_F(is(start(E, {K, G}, true), K, B) && is(start(E, {B, X}, true), J, X), "%s", "ESDF: each key by itself");
+    CHECK_F(is(start(W, {G, F}, true, J), G, F) && is(start(E, {B, G}, true, J), B, G), "%s", "own action on J: nothing is put on top of it");
+    // No save yet: a first save with G is the player's own
+    std::remove(marker.c_str());
+    std::remove(ini.c_str());
+    SandboxApp a;
+    a.settings_autosave = false;
+    a.data_dir = dir;
+    a.settings_path = ini;
+    a.migrate_drill_key();
+    SandboxSettings none{};
+    CHECK_F(!load_sandbox_settings_file(ini, none) && is(start(W, {G, F}, false), G, F), "%s", "a new player's own G is kept");
+    std::remove(marker.c_str());
+    std::remove(ini.c_str());
+}
+
+// ---- Where the armoured target walks: on the right, and nothing else of the range touches it
+void test_target_place(SandboxApp& a) {
+    scene(a);
+    ArmourTarget& t = a.blasts.armour;
+    t.on = true;
+    t.reset();
+    const GymMap gym = GymMap::build();
+    const auto gap = [&](Vec3 c, Vec3 half) { // from a box along the axes to the target; its turned boxes count as their outlines
+        std::vector<RenderBox> parts;
+        t.append_render_boxes(parts);
+        float best = 1e9f;
+        for (const RenderBox& p : parts) {
+            const float cs = std::fabs(std::cos(p.yaw_rad)), sn = std::fabs(std::sin(p.yaw_rad));
+            const Vec3 e{p.half.x * cs + p.half.y * sn, p.half.x * sn + p.half.y * cs, p.half.z};
+            const Vec3 d{std::max(0.0f, std::fabs(p.center.x - c.x) - e.x - half.x), std::max(0.0f, std::fabs(p.center.y - c.y) - e.y - half.y), std::max(0.0f, std::fabs(p.center.z - c.z) - e.z - half.z)};
+            best = std::min(best, length(d));
+        }
+        return best;
+    };
+    DiscThrower discs;
+    discs.cfg.seed = 7;
+    discs.reset();
+    float left = 1e9f, right = -1e9f, front = 1e9f, back = -1e9f, disc = 1e9f, mover = 1e9f, launcher = 1e9f;
+    int blocked = 0, rays = 0, thrown = 0;
+    constexpr float dt = 1.0f / 60.0f;
+    for (int i = 0; i < 60 * 1800; ++i) { // half an hour of discs
+        t.step(dt);
+        discs.step(dt);
+        thrown = discs.stats.launched;
+        for (const ClayDisc& d : discs.discs()) {
+            if (std::fabs(d.pos.x) < 13.65f && std::fabs(d.pos.y - t.feet().y) < 6.0f) disc = std::min(disc, gap(d.pos, {}) - discs.cfg.radius);
+        }
+        if (i >= 60 * 40 || i % 6) continue; // several walks to and fro
+        std::vector<RenderBox> parts;
+        t.append_render_boxes(parts);
+        for (const RenderBox& p : parts) {
+            const float cs = std::fabs(std::cos(p.yaw_rad)), sn = std::fabs(std::sin(p.yaw_rad));
+            left  = std::min(left,  p.center.x - p.half.x * cs - p.half.y * sn);
+            right = std::max(right, p.center.x + p.half.x * cs + p.half.y * sn);
+            front = std::min(front, p.center.y - p.half.x * sn - p.half.y * cs);
+            back  = std::max(back,  p.center.y + p.half.x * sn + p.half.y * cs);
+        }
+        for (const RangeTarget& m : gym.targets) {
+            if (!m.moving || m.base_pos.y < 20.0f || m.base_pos.y > 75.0f || std::fabs(m.base_pos.x) > 13.0f) continue;
+            const Vec3 reach{std::fabs(m.move_axis.x) * m.move_amplitude, std::fabs(m.move_axis.y) * m.move_amplitude, std::fabs(m.move_axis.z) * m.move_amplitude};
+            mover = std::min(mover, gap(m.base_pos, m.half_extents + reach));
+        }
+        for (const float side : {-1.0f, 1.0f}) launcher = std::min(launcher, gap({side * 13.38f, kDiscMidLauncherY, kDiscMidLauncherZ}, {0.29f, 0.56f, 1.1f}));
+        for (float x = -12.0f; x <= 12.0f; x += 2.0f) { // from everywhere along the firing line to its body, over a row of standing dummies
+            const Vec3 eye{x, 14.0f, 1.63f}, to = t.middle() - eye;
+            const float dist = length(to);
+            ++rays;
+            const float at_row = eye.z + to.z * (39.0f - eye.y) / to.y;
+            if (a.physics.raycast_world(eye, to * (1.0f / dist), dist).hit || t.raycast(eye, to * (1.0f / dist), dist) < 0.0f || at_row < 1.9f) ++blocked;
+        }
+    }
+    std::printf("       target x %.2f..%.2f, y %.2f..%.2f; wall %.2f m, 25 m row %.2f m, 50 m row %.2f m, moving targets %.2f m, wall launchers %.2f m, discs %.2f m (%d thrown), %d of %d lines blocked\n",
+                left, right, front, back, 13.65f - right, front - 39.0f, 64.0f - back, mover, launcher, disc, thrown, blocked, rays);
+    CHECK_F(left > 0.0f, "%s", "it stays on the right");
+    CHECK_F(13.65f - right > 1.5f && front - 39.0f > 2.5f && 64.0f - back > 10.0f, "%s", "clear of the wall and the dummy rows");
+    CHECK_F(mover > 2.5f && launcher > 2.5f, "moving targets %.2f m, launchers %.2f m", mover, launcher);
+    CHECK_F(thrown > 2000 && disc > 0.0f, "%d discs, the closest %.2f m away", thrown, disc);
+    CHECK_F(rays > 0 && blocked == 0, "%d of %d lines of fire blocked", blocked, rays);
+    CHECK_F(!SandboxSettings{}.armoured_target, "%s", "still off by default");
+    t.on = false;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -715,6 +933,8 @@ int main(int argc, char** argv) {
     if (want("grenades")) { test_grenades(app); test_hand(app); test_many(app); }
     if (want("unlimited")) test_unlimited(app);
     if (want("walls")) test_walls(app);
+    if (want("keys")) { test_keys(app); test_key_migration(); }
+    if (want("target")) test_target_place(app);
     if (want("rest")) { test_cleanup(app); test_duel(app); test_assist(app); test_touch(); test_settings(app); }
     std::printf("\nexplosives_test %s: %d passed, %d failed\n", part.c_str(), g_pass, g_fail);
     return g_fail || g_pass == 0 ? 1 : 0;

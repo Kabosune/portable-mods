@@ -222,11 +222,11 @@ All movement, grapple, traversal, and practice bindings are customizable in **Ta
 | **Tap-Strafe Forward Pulse** | `W` (fresh key taps) | `MWheelUp` (`Tap-Strafe (W)`) | — (or rebind) |
 | **Crouch / Slide / Grapple Cancel** | `Left Ctrl` or `C` *(browser: prefer `C` to avoid `Ctrl+W`)* | — | East (`B` / `Circle`, hold) or Right Stick (`R3`, toggle); Toggle or Hold can be chosen per button |
 | **Sprint (Superglide prerequisite)** | `Left Shift` *(Auto-Sprint ON by default in Apex and Titanfall 2)* | — | Left Stick (`L3`) |
-| **Pathfinder Grapple** | `Q` or `F` *(overrides FPV toggle while grapple enabled)* | `Mouse4` (Side Back) | Left Shoulder (`LB` / `L1`) *(touch: `Grapple`)* |
+| **Pathfinder Grapple** | `Q` or `F` (ESDF: `W` or `B`) *(overrides FPV toggle while grapple enabled)* | `Mouse4` (Side Back) | Left Shoulder (`LB` / `L1`) *(touch: `Grapple`)* |
 | **Ledge Boost (Optional Mantle Boost)** | `V` | — | Right Shoulder (`RB` / `R1`) |
 | **Quick Reset (Bookmark / Checkpoint / Spawn)** | `R` | — | D-Pad Up |
 | **Toggle Slow-Motion (`0.25x / 0.50x / 0.75x / 1.00x`)** | `T` | — | D-Pad Down |
-| **Save Practice Bookmark** | `G` | — | *(UI button in `Apex & Grapple` tab)* |
+| **Save Practice Bookmark** | `J` | — | *(UI button in `Apex & Grapple` tab)* |
 | **Tuning Panel / Pause** | `Tab` or `Esc` | — | `Start` / `Options` |
 | **Compact HUD / Toggle HUD** | `H` / `F1` | — | — |
 

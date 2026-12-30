@@ -1185,17 +1185,8 @@ struct MainLoopState {
                         app.pick_weapon(sb::next_pilot_weapon(app.current_weapon, PG_CLASS_LAUNCHER));
                         continue;
                     }
-                    // Grenades sit next to the walking hand: E throws and Z changes them, with ESDF R and A
-                    if (app.nades_usable()) {
-                        if (sc == (kb.is_esdf() ? SDL_SCANCODE_R : SDL_SCANCODE_E)) {
-                            app.nade_key_pressed = true;
-                            continue;
-                        }
-                        if (sc == (kb.is_esdf() ? SDL_SCANCODE_A : SDL_SCANCODE_Z)) {
-                            app.nade_key_step = (e.key.mod & SDL_KMOD_SHIFT) ? -1 : 1;
-                            continue;
-                        }
-                    }
+                    // Grenades: G throws, Z (ESDF A) changes them
+                    if (app.nade_key(sc, (e.key.mod & SDL_KMOD_SHIFT) != 0)) continue;
                     if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active && !app.is_in_apex_context()) {
                         app.start_drill(); // Start / restart the selected Aiming Range drill
                         continue;
@@ -1748,6 +1739,7 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
         g_web_state->app.migrate_default_movement();
         g_web_state->app.migrate_grapple_cooldown();
         g_web_state->app.migrate_pilot_gun_roll();
+        g_web_state->app.migrate_drill_key();
     }
     const bool loaded = g_web_state->app.reload_persistent_data();
     if (loaded) {
@@ -2031,6 +2023,7 @@ int main(int argc, char** argv) {
             app.migrate_default_movement();
             app.migrate_grapple_cooldown();
             app.migrate_pilot_gun_roll();
+            app.migrate_drill_key();
         }
         app.load_settings(true);
 #endif

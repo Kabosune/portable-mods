@@ -1215,7 +1215,7 @@ void test_course_bookmark_history_and_badges(SandboxApp& app) {
                 app.apex_course.run_time_sec, app.apex_course.best_time_sec);
     }
 
-    // (b) Bookmark save (G) + Quick Reset (R) restores exact transform & zeroes velocity
+    // (b) Bookmark save (J) + Quick Reset (R) restores exact transform & zeroes velocity
     {
         const Vec3 bm_pos{-45.0f, 114.0f, 0.05f};
         reset_for_apex_test(app, bm_pos, 0.75f, -0.15f);
@@ -1226,7 +1226,7 @@ void test_course_bookmark_history_and_badges(SandboxApp& app) {
         InputFrame save_in{};
         save_in.bookmark_save_pressed = true;
         step_and_track(app, save_in, dt);
-        CHECK(app.apex_course.has_bookmark(), "Bookmark hotkey (G) saves custom practice bookmark");
+        CHECK(app.apex_course.has_bookmark(), "Bookmark hotkey (J) saves custom practice bookmark");
 
         // Move away with high speed
         for (int i = 0; i < 60; ++i) {

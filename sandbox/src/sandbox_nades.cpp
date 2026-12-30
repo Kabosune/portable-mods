@@ -21,6 +21,14 @@ bool SandboxApp::nades_usable() const {
     return shot_mode() == 0 || (shot_mode() == 2 && duel.fighting());
 }
 
+bool SandboxApp::nade_key(int scancode, bool back) {
+    if (!nades_usable() || scancode <= 0) return false;
+    if (scancode == input.bindings.throw_key()) nade_key_pressed = true;
+    else if (scancode == (input.bindings.is_esdf() ? SDL_SCANCODE_A : SDL_SCANCODE_Z)) nade_key_step = back ? -1 : 1;
+    else return false;
+    return true;
+}
+
 void SandboxApp::select_nade(int kind) {
     kind = ((kind % GN_COUNT) + GN_COUNT) % GN_COUNT;
     if (kind != nades.kind) nades.put_away();
