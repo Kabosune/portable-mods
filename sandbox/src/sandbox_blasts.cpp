@@ -65,7 +65,8 @@ std::vector<Victim> SandboxApp::victims() const {
             const StrafeDummy& d = dummies.dummies[i];
             if (d.active()) add(Victim::Dummy, static_cast<int>(i), d.feet_pos(), tall(d.crouch_amount()), d.zone_aim_point(DummyZone::Head), kTargetHalfWidth);
         }
-        if (blasts.armour.active()) add(Victim::Armour, 0, blasts.armour.feet(), ArmourTarget::kHeight, blasts.armour.eyes(), ArmourTarget::kHalfWidth);
+        for (int i = 0; i < ArmourTargets::kCount; ++i)
+            if (const ArmourTarget* t = blasts.armour.standing(i)) add(Victim::Armour, i, t->feet(), ArmourTarget::kHeight, t->eyes(), ArmourTarget::kHalfWidth);
         if (discs_active()) {
             const float r = discs.cfg.radius;
             for (int i = static_cast<int>(discs.discs().size()) - 1; i >= 0; --i) { // the last first: a break takes it off the list
@@ -106,8 +107,9 @@ int SandboxApp::blast(Vec3 at, const prj_blast& b, const BlastSource& src) {
     const float where[3] = {at.x, at.y, at.z};
     BoltPull* pull = src.weapon >= 0 ? bolts.pull(src.pull) : nullptr;
     int   hurt = 0, kills = 0;
-    float dealt = 0.0f, armour_dealt = 0.0f, hp_left = -1.0f;
-    bool  bot_down = false, armour_down = false, armour_hit = false;
+    float dealt = 0.0f, armour_dealt = 0.0f, hp_left = -1.0f, armour_left = 0.0f;
+    int   armour_hit = 0;
+    bool  bot_down = false, armour_down = false;
     blasts.blasts_dealt++;
     for (const Victim& v : victims()) {
         prj_blast_hit h{};
@@ -142,9 +144,12 @@ int SandboxApp::blast(Vec3 at, const prj_blast& b, const BlastSource& src) {
             break;
         }
         case Victim::Armour:
-            armour_down = blasts.armour.damage(h.damage);
-            armour_dealt += h.damage;
-            armour_hit = h.damage > 0.0f;
+            if (ArmourTarget* t = blasts.armour.standing(v.index); t && h.damage > 0.0f) {
+                armour_down = t->damage(h.damage) || armour_down;
+                armour_dealt += h.damage;
+                armour_left = t->hp();
+                armour_hit++;
+            }
             continue;
         case Victim::Player: {
             if (src.spares_player) continue;
@@ -170,7 +175,7 @@ int SandboxApp::blast(Vec3 at, const prj_blast& b, const BlastSource& src) {
         dealt = pull->damage; // the text counts the direct hit too
         armour_dealt = pull->armour_damage += armour_dealt;
     }
-    if (hurt > 0 || armour_hit) {
+    if (hurt > 0 || armour_hit > 0) {
         if (!src.quiet || kills > 0 || armour_down) {
             weapon_audio.trigger_hit_confirm();
             hit_marker_timer = std::max(hit_marker_timer, kills > 0 ? 0.32f : 0.22f);
@@ -189,8 +194,8 @@ int SandboxApp::blast(Vec3 at, const prj_blast& b, const BlastSource& src) {
         if (hurt == 1 && kills == 0 && hp_left >= 0.0f) {
             std::snprintf(text, sizeof(text), "  (%.0f left)", static_cast<double>(hp_left));
             last_hit_text += text;
-        } else if (hurt == 0 && !armour_down) {
-            std::snprintf(text, sizeof(text), "(%.0f left)", static_cast<double>(blasts.armour.hp()));
+        } else if (hurt == 0 && !armour_down && armour_hit == 1) {
+            std::snprintf(text, sizeof(text), "(%.0f left)", static_cast<double>(armour_left));
             last_hit_text += text;
         }
         last_hit_timer = 3.2f;
@@ -229,7 +234,7 @@ void SandboxApp::shock_near(Vec3 at, const gn_type& g) {
         Shocked* on = nullptr;
         if (v.kind == Victim::Player) on = &blasts.player_shock;
         else if (v.kind == Victim::Bot) on = &blasts.bot_shock;
-        else if (v.kind == Victim::Armour) on = &blasts.armour_shock;
+        else if (v.kind == Victim::Armour) on = &blasts.armour_shock[static_cast<size_t>(v.index)];
         else if (v.kind == Victim::Dummy) {
             blasts.dummy_shock.resize(dummies.dummies.size());
             on = &blasts.dummy_shock[static_cast<size_t>(v.index)];
@@ -251,7 +256,7 @@ void SandboxApp::step_blasts(float dt) {
     };
     slowed(blasts.player_shock);
     duel.bot_slow = slowed(blasts.bot_shock);
-    blasts.armour.set_slow(slowed(blasts.armour_shock));
+    for (size_t i = 0; i < blasts.armour_shock.size(); ++i) blasts.armour.each[i].set_slow(slowed(blasts.armour_shock[i]));
     blasts.dummy_shock.resize(dummies.dummies.size());
     for (size_t i = 0; i < dummies.dummies.size(); ++i) dummies.dummies[i].set_slow(slowed(blasts.dummy_shock[i]));
 }
@@ -270,7 +275,7 @@ void SandboxApp::clear_blasts() {
     duel.smoke.clear();
     duel.bot_slow = 0.0f;
     for (StrafeDummy& d : dummies.dummies) d.set_slow(0.0f);
-    blasts.armour.set_slow(0.0f);
+    for (ArmourTarget& t : blasts.armour.each) t.set_slow(0.0f);
     sl_clear(&archer.st);
 }
 
@@ -289,9 +294,11 @@ bool SandboxApp::holder(int kind, int index, Vec3& feet, float& yaw) const {
         return duel.bot_alive();
     }
     if (kind == ShotTarget::Armour) {
-        feet = blasts.armour.feet();
-        yaw = blasts.armour.yaw();
-        return blasts.armour.active();
+        const ArmourTarget* t = blasts.armour.standing(index);
+        if (!t) return false;
+        feet = t->feet();
+        yaw = t->yaw();
+        return true;
     }
     return false;
 }
@@ -424,8 +431,11 @@ void SandboxApp::fly_launcher(FlyingBolt& b, float dt) {
             return 1;
         };
         prj_magnet magnet{};
-        if (g.magnet_accel_u > 0.0f && shot_mode() == 0 && blasts.armour.active()) {
-            put(magnet.at, blasts.armour.middle());
+        const ArmourTarget* pulls = nullptr; // the nearer one
+        for (int i = 0; g.magnet_accel_u > 0.0f && shot_mode() == 0 && i < ArmourTargets::kCount; ++i)
+            if (const ArmourTarget* t = blasts.armour.standing(i); t && (!pulls || length_sq(t->middle() - before) < length_sq(pulls->middle() - before))) pulls = t;
+        if (pulls) {
+            put(magnet.at, pulls->middle());
             magnet.range = g.magnet_range_u * M;
             magnet.accel = g.magnet_accel_u * M;
         }
@@ -451,8 +461,8 @@ void SandboxApp::fly_launcher(FlyingBolt& b, float dt) {
             return 1;
         };
         float target[3];
-        const bool homes = b.locked && g.homing_u > 0.0f && blasts.armour.active();
-        if (homes) put(target, blasts.armour.middle());
+        const ArmourTarget* homes = b.locked && g.homing_u > 0.0f ? blasts.armour.standing(b.homes_on) : nullptr;
+        if (homes) put(target, homes->middle());
         const prj_homing homing{g.homing_u * M, g.homing_speedup_u * M, g.homing_speed_u * M};
         int ev = 0;
         for (float left = dt; left > 1e-6f && b.st.flying;) {

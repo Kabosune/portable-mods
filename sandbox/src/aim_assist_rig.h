@@ -11,22 +11,26 @@
 #include "weapons.h"
 
 #include <array>
+#include <cmath>
 #include <vector>
 
 namespace sb {
 
 constexpr float kInch = PG_METERS_PER_UNIT;
 
-// Something to aim at: a range dummy (id = its index) or the duel bot
+// Something to aim at: a range dummy (id = its index), the duel bot or an armoured target
+constexpr int   kDuelBotTargetId = 1000;
+constexpr int   kArmourTargetId  = 2000; // and its number
+constexpr float kTargetHalfWidth = 16.0f * kInch; // of the game's collision box; the height is the target's own
 struct AimTarget {
     int   id = -1;
     Vec3  feet{}, velocity{}, chest{}, head{};
     float height = kDummyStandHeight, max_hp = 100.0f;
     bool  center_clear = false, chest_clear = false; // no wall between the eye and that point
+    float half_width = kTargetHalfWidth, chest_radius = 11.0f * kInch, head_radius = 13.0f * kInch;
+    float radius() const { return std::sqrt(2.0f * half_width * half_width + 0.25f * height * height); } // half the diagonal of its box
     Vec3  center() const { return feet + Vec3{0.0f, 0.0f, 0.5f * height}; }
 };
-constexpr int   kDuelBotTargetId = 1000;
-constexpr float kTargetHalfWidth = 16.0f * kInch; // of the game's collision box; the height is the target's own
 
 // One switch and one strength per look device, by asst_device
 struct AssistDevices {
@@ -48,6 +52,8 @@ struct AimAssistRig {
     bool  enabled  = true; // every device
     float strength = 1.0f; // 0 .. ASST_MAX_STRENGTH, 1 = normal, every device
     AssistDevices devices;
+    bool  override_on = false;        // one strength instead of the shared one times the device's; switches no device on
+    float override_strength = 1.0f;  // 0 .. ASST_MAX_STRENGTH
     int   last_used = -1;  // asst_device the player looked around with last, with or without assist
     bool  touch_held = false, touch_edge = false; // this frame: a finger looks around or moves the player; edge turning
     bool  overlay  = false;

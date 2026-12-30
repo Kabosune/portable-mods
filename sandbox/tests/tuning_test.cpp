@@ -312,8 +312,9 @@ void test_effects(SandboxApp& a) {
     CHECK_F(a.pilot_state().spare == 24, "%d after a teleport", a.pilot_state().spare);
     a.reset_titanfall();
 
-    // Titanfall 2's stick speeds: 160 deg/s and up to 220 more, 110 when aimed; off, nothing changes
+    // Titanfall 2's stick speeds: 160 deg/s and up to 220 more, 110 when aimed; off, nothing changes. Nobody to assist with
     a.dummies.cfg.enabled = false;
+    a.blasts.armour.on = false;
     a.dummies.rebuild();
     a.select_weapon(WeaponId::AutoRifle);
     const auto turn = [&](float x, bool aim) {
@@ -336,6 +337,7 @@ void test_effects(SandboxApp& a) {
     a.assist.game_stick = false;
     CHECK_F(turn(1.0f, false) == before, "off is as before (%.3f)", before);
     a.fa_force_original_aim = original;
+    a.blasts.armour.on = true;
     a.dummies.cfg.enabled = true;
     a.dummies.rebuild();
 }

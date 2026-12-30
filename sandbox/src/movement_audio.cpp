@@ -47,9 +47,11 @@ constexpr Recipe kRecipes[] = {
     /* Boost */          {0.12f, {{{kTone, 0, .004f, .080f, .32f, 82, 118, 1}, {kNoise, 0, .012f, .110f, .74f, 620, 2700, .9f}, {kTone, 0, .012f, .075f, .055f, 330, 640, 1}}}},
     /* Dash */           {0.12f, {{{kTone, 0, .003f, .050f, .28f, 135, 60, 1}, {kNoise, 0, .005f, .085f, .56f, 2300, 720, .9f}}}},
     /* TapStrafe */      {0.18f, {{{kNoise, 0, .010f, .030f, .22f, 1300, 2100, 1.0f}}}},
+#if SB_WITH_POGO
     /* PogoBounce */     {0.06f, {{{kTone, 0, .002f, .075f, .32f, 150, 310, 1}, {kTone, 0, .002f, .040f, .080f, 302, 640, 1}, {kNoise, 0, .001f, .018f, .42f, 1500, 800, .9f}}}},
     /* Dive */           {0.25f, {{{kNoise, 0, .030f, .110f, .50f, 2300, 620, .9f}, {kTone, 0, .015f, .080f, .085f, 290, 125, 1}}}},
     /* Swing */          {0.10f, {{{kNoise, 0, .024f, .042f, .56f, 850, 2100, 1.1f}}}},
+#endif
     /* StimStart */      {0.10f, {{{kNoise, 0, .004f, .070f, .52f, 2600, 900, 1.0f}, {kTone, .020f, .030f, .140f, .20f, 180, 420, 1}, {kTone, .060f, .040f, .125f, .070f, 360, 840, 1}, {kNoise, .040f, .060f, .125f, .22f, 600, 2200, .8f}}}},
     /* StimEnd */        {0.10f, {{{kTone, 0, .020f, .110f, .16f, 400, 170, 1}, {kNoise, 0, .030f, .100f, .24f, 1900, 600, .9f}}}},
     /* StimReady */      {0.10f, {{{kTone, 0, .004f, .070f, .11f, 520, 524, 1}, {kTone, .080f, .004f, .100f, .11f, 780, 784, 1}}}},
@@ -370,6 +372,7 @@ void MovementSounds::step(const MoveSoundInput& in, bool audible) {
     vel_z_        = in.vel_z;
 }
 
+#if SB_WITH_POGO
 void MovementSounds::pogo(uint32_t events, float land_speed, bool audible) {
     if (!audible) return;
     if (events & PA_EV_POGO)                      audio.play(MoveSound::PogoBounce);
@@ -381,6 +384,7 @@ void MovementSounds::pogo(uint32_t events, float land_speed, bool audible) {
     if (land_speed > 2.0f)                        audio.play(MoveSound::Land, ramp(3.0f, 32.0f, land_speed));
 }
 
+#endif
 void MovementSounds::frame(float dt, bool audible) {
     audio.tick(dt);
     if (!audible) {

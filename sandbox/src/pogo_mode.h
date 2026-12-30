@@ -16,6 +16,22 @@
 
 namespace sb {
 
+#if !SB_WITH_POGO
+// Left out of this build. Only the saved values stay, so that saving does not lose them
+struct PogoMode {
+    static constexpr bool active = false;
+    struct Tower {
+        static constexpr bool active = false, hard = false;
+        float best = 0.0f;
+    } tower;
+    pa_preset_id_t preset = PA_PRESET_PROTOTYPE;
+    int quirks = 255;
+    void set_preset(pa_preset_id_t p) { preset = p; }
+    int  quirk_mask() const { return quirks; }
+    void apply_quirk_mask(int m) { quirks = m; }
+};
+#else
+
 inline Vec3 pogo_to_zup(const float y[3]) { return {y[0], -y[2], y[1]}; }
 inline void pogo_to_yup(Vec3 z, float out[3]) {
     out[0] = z.x;
@@ -153,5 +169,7 @@ private:
     void physics_tick(PhysicsWorld& phys, float dt, const PogoFrameInput& in);
     void note(const char* text);
 };
+
+#endif
 
 } // namespace sb

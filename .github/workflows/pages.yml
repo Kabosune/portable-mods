@@ -28,6 +28,8 @@ jobs:
             # Promote by updating this full SHA. commit.txt comes from this checkout.
             ref: '5db6533ab5cf1189336c50b9d93fd3bd557ee2fc'
             emsdk: '7.0.5'
+            # Pogo Action is for the test site only
+            cmake_args: -DSANDBOX_WITH_POGO=OFF
           - branch: test
             ref: refs/heads/test
             emsdk: latest
@@ -58,7 +60,7 @@ jobs:
           emcmake cmake -S sandbox -B sandbox/build-web \
             -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DSANDBOX_WITH_FPV=OFF
+            -DSANDBOX_WITH_FPV=OFF ${{ matrix.cmake_args }}
           cmake --build sandbox/build-web --target portable_mods_sandbox --parallel
 
       - name: Stage browser assets

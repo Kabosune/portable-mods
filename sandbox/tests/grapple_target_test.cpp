@@ -127,17 +127,19 @@ void exercise(SandboxApp& a, int fps, bool pilot) {
           "flying hook tracks the same point on the moving box");
     a.teleport(TeleportId::AimingRange);
 
-    auto& armour = a.blasts.armour;
-    armour.on = true;
-    armour.reset();
+    a.blasts.armour.on = true;
+    a.blasts.armour.reset();
+    for (auto& armour : a.blasts.armour.each) {
+    a.blasts.armour.on = true;
     a.physics.teleport_player(armour.feet() + Vec3{0, -9, 0.05f});
     run(0.15f);
     aim(armour.feet() + Vec3{0, 0, 4});
     run(0.55f, true);
     check(a.gr_state.target_id == armour.life() && !a.gr_state.target_moved && a.qm_state.vel[1] > 0, "heavy armour pulls player");
-    armour.on = false;
+    a.blasts.armour.on = false;
     run(0.05f);
     check(!a.gr_state.target_id, "disabled armour releases");
+    }
     a.start_drill();
     check(!a.grapple_takes_targets(), "no drill targets");
     a.stop_drill();

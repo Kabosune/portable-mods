@@ -501,10 +501,15 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             // Placed and labelled by build_rope_layout or build_gear_layout
         } else if (b.action == TC_ACTION_RESET) {
             b.pos[0] = 0.340f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
-            set_label(b, pogo_mode_ ? (crown_ ? "Spar" : "Crown") : "Reset");
+            set_label(b, SB_WITH_POGO && pogo_mode_ ? (crown_ ? "Spar" : "Crown") : "Reset");
         } else if (b.action == TC_ACTION_MODE_SWITCH) {
             b.pos[0] = 0.447f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
+#if SB_WITH_POGO
             set_label(b, fpv_mode_ ? "FPS" : (!pogo_mode_ ? "Pogo" : (fpv_available_ ? "FPV" : "FPS")));
+#else
+            b.enabled = (fpv_available_ || layout_edit_mode_) ? 1 : 0; // no other mode to switch to
+            set_label(b, fpv_mode_ ? "FPS" : "FPV");
+#endif
         } else if (b.action == TC_ACTION_HUD_TOGGLE) {
             b.pos[0] = 0.553f; b.pos[1] = 0.052f; b.half_w = 0.060f; b.radius = 0.032f;
             set_label(b, hud_expanded_ ? "HUD -" : "HUD +");
@@ -515,7 +520,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
             set_label(b, weapon_label_);
         }
 
-        if (pogo_mode_) {
+        if (SB_WITH_POGO && pogo_mode_) {
             if (b.action == TC_ACTION_CROUCH) set_label(b, "Dive");
             if (b.action == TC_ACTION_FIRE) {
                 set_label(b, "Attack");

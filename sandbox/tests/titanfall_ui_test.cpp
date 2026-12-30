@@ -12,6 +12,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -27,7 +28,7 @@ std::string saved(const SandboxApp& a) {
     return serialize_sandbox_settings_ini(a.capture_settings());
 }
 
-constexpr int kSlideBoostOnly = 1000;
+constexpr int kSlideBoostOnly = 1000, kResetOnly = 1001;
 
 void frame(SandboxApp& a, float width, ImVec2 mouse, bool down, int other = -1) {
     ImGuiIO& io = ImGui::GetIO();
@@ -40,6 +41,7 @@ void frame(SandboxApp& a, float width, ImVec2 mouse, bool down, int other = -1) 
     ImGui::SetNextWindowSize(ImVec2(width, 2400.0f));
     ImGui::Begin("tab", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
     if (other == kSlideBoostOnly) draw_slide_boost(a); // as the Quake Move and the Apex & Grapple tab do
+    else if (other == kResetOnly) draw_reset_everything(a); // as the top of the menu does
     else if (other >= 0) draw_movement_tunes(a, static_cast<qm_preset_id_t>(other)); // as the Quake Move tab does
     else            draw_titanfall_tab(a);
     ImGui::End();
@@ -204,6 +206,79 @@ int main() {
         std::remove(app.settings_path.c_str());
     }
     app.reset_all_defaults();
+
+    // Reset Everything: whatever the settings file can hold goes back, in every tab, and only after the question
+    {
+        SandboxApp fresh; // a new player
+        fresh.settings_autosave = fresh.adv_persist_to_disk = false;
+        check(fresh.init_headless(), "a new player");
+        fresh.reset_all_defaults();
+        const std::string plain = saved(app);
+        const auto lines = [](const std::string& ini) {
+            std::vector<std::string> out;
+            std::istringstream in(ini);
+            for (std::string l; std::getline(in, l);) out.push_back(l);
+            return out;
+        };
+        const auto differ = [&](const std::string& a, const std::string& b, bool print) {
+            const std::vector<std::string> x = lines(a), y = lines(b);
+            int n = x.size() != y.size();
+            for (size_t i = 0; i < std::min(x.size(), y.size()); ++i)
+                if (x[i] != y[i]) { ++n; if (print) std::printf("       %s -> %s\n", x[i].c_str(), y[i].c_str()); }
+            return n;
+        };
+        int keys = 0, moved = 0;
+        std::string untouched;
+        for (int way = 0; way < 2; ++way) { // every number a little up, then a little down: a value at one end moves the other way
+            std::ostringstream other;
+            for (const std::string& l : lines(plain)) {
+                const size_t eq = l.find('=');
+                char* end = nullptr;
+                const double v = eq == std::string::npos ? 0.0 : std::strtod(l.c_str() + eq + 1, &end);
+                if (eq == std::string::npos || end == l.c_str() + eq + 1 || *end) { other << l << "\n"; continue; }
+                const bool whole = l.find('.', eq) == std::string::npos;
+                other << l.substr(0, eq + 1) << (whole ? (way == 0 ? v + 1.0 : (v == 1.0 ? 0.0 : v - 1.0)) : (way == 0 ? v * 1.1 + 0.05 : v * 0.8)) << "\n";
+            }
+            SandboxSettings s{};
+            deserialize_sandbox_settings_ini(other.str(), s);
+            app.apply_settings(s, false);
+            const std::string changed = saved(app);
+            keys = static_cast<int>(lines(plain).size());
+            const int n = differ(plain, changed, false);
+            moved = std::max(moved, n);
+            app.adv_trainer_cfg.seed += 5;
+            app.duel_cfg.first_to_rounds += 1;
+            app.hud_expanded = !app.hud_expanded;
+            const float record = app.apex_course.best_time_sec = 31.5f;
+            for (int i = 0; i < 3; ++i) frame(app, 492.0f, away, false, kResetOnly);
+            const auto click = [&](float x, float y) {
+                for (const bool down : {false, true, false, false}) frame(app, 492.0f, ImVec2(x, y), down, kResetOnly);
+            };
+            const float text = 2.0f * ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y;
+            click(40.0f, 18.0f);
+            check(app.ask_reset_everything && saved(app).size() > 0 && differ(changed, saved(app), false) <= 1, "it asks first", way);
+            click(200.0f, 18.0f + text); // Cancel
+            check(!app.ask_reset_everything && app.duel_cfg.first_to_rounds != DuelConfig{}.first_to_rounds, "Cancel changes nothing", way);
+            click(40.0f, 18.0f);
+            click(40.0f, 18.0f + text); // Yes
+            check(!app.ask_reset_everything && app.duel_cfg.first_to_rounds == DuelConfig{}.first_to_rounds && app.adv_trainer_cfg.seed == AdvTrainerConfig{}.seed, "Yes resets what no file keeps", way);
+            check(app.apex_course.best_time_sec == record, "a best time stays", way);
+            check(app.blasts.armour.on, "the armoured targets are on again", way);
+            SandboxSettings now = app.capture_settings();
+            const SandboxSettings def{};
+            now.apex_course_best_sec = def.apex_course_best_sec, now.apex_course_best_stim_sec = def.apex_course_best_stim_sec, now.tower_best = def.tower_best;
+            std::copy(std::begin(def.gear_course_best), std::end(def.gear_course_best), std::begin(now.gear_course_best));
+            std::copy(&def.gear_dummies_best[0][0], &def.gear_dummies_best[0][0] + 2 * MG_PRESET_COUNT, &now.gear_dummies_best[0][0]);
+            std::copy(std::begin(def.maneuver.course_best), std::end(def.maneuver.course_best), std::begin(now.maneuver.course_best));
+            std::copy(&def.maneuver.dummies_best[0][0], &def.maneuver.dummies_best[0][0] + 2 * MG_PRESET_COUNT, &now.maneuver.dummies_best[0][0]);
+            std::copy(&def.maneuver.flow_best[0][0][0], &def.maneuver.flow_best[0][0][0] + 6 * MG_PRESET_COUNT, &now.maneuver.flow_best[0][0][0]);
+            check(differ(saved(fresh), serialize_sandbox_settings_ini(now), true) == 0, "every saved setting is back at its default", way);
+            app.apex_course.best_time_sec = 0.0f;
+        }
+        fresh.shutdown();
+        std::printf("       Reset Everything: %d of %d lines of the settings file were changed and came back\n", moved, keys);
+        check(moved > keys / 2, "most settings were really changed", moved);
+    }
 
     // The tab's reset covers all it shows
     app.reset_titanfall();

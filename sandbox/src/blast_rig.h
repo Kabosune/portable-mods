@@ -56,7 +56,7 @@ struct BlastRig {
     static constexpr float  kTopSpeed = 25.4f; // m/s a push can give at most: 1000 units per second
     static constexpr float  kTopPush  = 15.0f; // m/s one blast of your own can add
 
-    ArmourTarget armour;
+    ArmourTargets armour;
 
     // The player's choices
     float self_push   = 1.5f;     // times the push of your own blast on you. A guess: the game's value for a pilot is not known
@@ -68,7 +68,8 @@ struct BlastRig {
     float slide_sec = 0.0f;       // the ground holds the player less for a moment after a push
     struct Pull { prj_pull pull{}; Vec3 at{}; };
     std::vector<Pull> pulls;      // that act right now
-    Shocked player_shock, bot_shock, armour_shock;
+    Shocked player_shock, bot_shock;
+    std::array<Shocked, ArmourTargets::kCount> armour_shock;
     std::vector<Shocked> dummy_shock;
 
     std::vector<BlastFx> fx;
@@ -87,7 +88,8 @@ struct BlastRig {
         push = {};
         slide_sec = 0.0f;
         pulls.clear();
-        player_shock = bot_shock = armour_shock = {};
+        player_shock = bot_shock = {};
+        armour_shock = {};
         dummy_shock.clear();
         fx.clear();
         shake = flash = 0.0f;

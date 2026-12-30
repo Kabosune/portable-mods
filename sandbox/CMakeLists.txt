@@ -26,6 +26,8 @@ else()
   set(_sb_default_with_fpv ON)
 endif()
 option(SANDBOX_WITH_FPV "Build with libfpv FPV drone simulator" ${_sb_default_with_fpv})
+# OFF leaves Pogo Action out of the program: mode, menu, links, model and sounds. The main site is built that way.
+option(SANDBOX_WITH_POGO "Include the Pogo Action mode" ON)
 
 if(SANDBOX_WITH_FPV AND NOT EXISTS "${LIBFPV_DIR}/CMakeLists.txt")
   message(FATAL_ERROR "libfpv submodule not initialized. Run: git submodule update --init && git -C mods/fpv-drone/vendor/libfpv submodule update --init")
@@ -189,7 +191,7 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/touch-controls/core/tc_look_accel.c"
   "${MODS_DIR}/trackpad-aim/core/trackpad_aim.c"
   "${MODS_DIR}/aim-analytics/core/aim_analytics.c"
-  "${MODS_DIR}/pogo-action/core/pogo_action.c"
+  $<$<BOOL:${SANDBOX_WITH_POGO}>:${MODS_DIR}/pogo-action/core/pogo_action.c>
   "${MODS_DIR}/parkour-gen/core/parkour_gen.c"
   "${MODS_DIR}/wall-ride/core/wall_ride.c"
   "${MODS_DIR}/pilot-guns/core/pilot_guns.c"
@@ -289,6 +291,10 @@ file(READ "${WEB_MOD}/LICENSE" WEB_LICENSE)
 file(READ "${luau_SOURCE_DIR}/LICENSE.txt" LUAU_NOTICE)
 file(READ "${luau_SOURCE_DIR}/lua_LICENSE.txt" LUA_NOTICE)
 configure_file("${WEB_MOD}/source/web_script.inc.in" generated/web_script.inc @ONLY)
+set(SANDBOX_POGO_SOURCES "")
+if(SANDBOX_WITH_POGO)
+  set(SANDBOX_POGO_SOURCES src/pogo_mode.cpp src/player_model.c src/player_rig.cpp "${CMAKE_CURRENT_BINARY_DIR}/hornet_glb.c")
+endif()
 add_library(sandbox_sim STATIC
   src/web_mode.cpp
   src/web_character.cpp
@@ -304,7 +310,6 @@ add_library(sandbox_sim STATIC
   src/physics_world.cpp
   src/apex_traversal.cpp
   src/apex_course.cpp
-  src/pogo_mode.cpp
   src/parkour_mode.cpp
   src/rope_body.cpp
   src/rope_fx.cpp
@@ -321,13 +326,12 @@ add_library(sandbox_sim STATIC
   src/brush_stroke.c
   src/web_pad_layout.c
   src/ascii_glyphs.c
-  src/player_model.c
-  src/player_rig.cpp
-  "${CMAKE_CURRENT_BINARY_DIR}/hornet_glb.c"
+  ${SANDBOX_POGO_SOURCES}
 )
 target_include_directories(sandbox_sim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(sandbox_sim PUBLIC
   SB_WITH_FPV=$<IF:$<BOOL:${SANDBOX_WITH_FPV}>,1,0>
+  SB_WITH_POGO=$<IF:$<BOOL:${SANDBOX_WITH_POGO}>,1,0>
 )
 target_include_directories(sandbox_sim PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(sandbox_sim PUBLIC
@@ -400,6 +404,14 @@ if(ANDROID)
   target_link_libraries(${SANDBOX_APP_TARGET} PRIVATE GLESv3 EGL android log)
 elseif(EMSCRIPTEN)
   set(_sb_web_shell "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+  if(NOT SANDBOX_WITH_POGO) # The page's text and links come without it too
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_sb_web_shell}")
+    file(READ "${_sb_web_shell}" _sb_page)
+    string(REGEX REPLACE "<!--pogo-->[^\n]*<!--/pogo-->" "" _sb_page "${_sb_page}")
+    string(REGEX REPLACE "[^\n]*//pogo\n" "" _sb_page "${_sb_page}")
+    set(_sb_web_shell "${CMAKE_CURRENT_BINARY_DIR}/generated/shell.html")
+    file(WRITE "${_sb_web_shell}" "${_sb_page}")
+  endif()
   set(_sb_web_hid   "${CMAKE_CURRENT_SOURCE_DIR}/web/webhid_controller.js")
   set(_sb_exported_funcs "['_main','_sb_web_push_device_motion','_sb_web_push_webhid_imu','_sb_web_push_webhid_gamepad','_sb_web_push_webhid_touchpad','_sb_web_set_webhid_connected','_sb_web_on_user_gesture','_sb_web_set_canvas_size','_sb_web_set_safe_area','_sb_web_on_visibility_change','_sb_web_on_window_focus_change','_sb_web_debug_state','_sb_web_on_storage_ready','_sb_web_on_pointer_lock_change','_sb_web_reset_input','_sb_web_enable_touch_ui','_sb_web_toggle_menu','_sb_web_set_mouse_motion_scale','_sb_web_debug_set','_sb_web_controller_report','_sb_web_steam_desktop_hint','_sb_web_set_keyboard_layout']")
   target_link_options(${SANDBOX_APP_TARGET} PRIVATE
@@ -442,7 +454,7 @@ endif()
 # ---------------------------------------------------------------------------
 # 8. Headless Automated Smoke Test Suite (CTest — desktop/host builds)
 # ---------------------------------------------------------------------------
-if(NOT ANDROID AND NOT EMSCRIPTEN)
+if(NOT ANDROID AND NOT EMSCRIPTEN AND SANDBOX_WITH_POGO) # the suites also play Pogo
   add_executable(pogo_tower_test tests/pogo_tower_test.cpp)
   target_link_libraries(pogo_tower_test PRIVATE sandbox_sim)
   if(MINGW)

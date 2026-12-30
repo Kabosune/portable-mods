@@ -16,7 +16,9 @@ namespace sb {
 enum class MoveSound : uint8_t {
     Jump, DoubleJump, SlideJump, WallJump, WallRunStart, WallStep, ClimbStep, SlideStart, Land,
     GrappleFire, GrappleAttach, GrappleMiss, GrappleRelease, Mantle, Boost, Dash, TapStrafe,
+#if SB_WITH_POGO
     PogoBounce, Dive, Swing,
+#endif
     StimStart, StimEnd, StimReady, StimDenied,
     Count
 };
@@ -103,8 +105,10 @@ public:
 
     void reset(); // Player was moved or the mode changed: forget the past and stop the loops
     void step(const MoveSoundInput& in, bool audible);
+#if SB_WITH_POGO
     // Pogo Action: PA_EV_* bits and landing speed since the last frame.
     void pogo(uint32_t events, float land_speed, bool audible);
+#endif
     void frame(float dt, bool audible); // Once per rendered frame, after the substeps
 
 private:

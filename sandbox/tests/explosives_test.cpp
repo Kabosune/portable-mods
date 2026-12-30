@@ -137,10 +137,11 @@ void test_launchers(SandboxApp& a) {
     }
 }
 
-// ---- The armoured target: only there when switched on, takes Titan damage, and no statistic sees it
+// ---- The armoured targets: there by default, take Titan damage, and no statistic sees it
 void test_armour(SandboxApp& a) {
-    CHECK_F(!SandboxSettings{}.armoured_target && !a.blasts.armour.active(), "%s", "off by default");
-    for (const int gun : kArmourGuns) {
+    CHECK_F(SandboxSettings{}.armoured_target && ArmourTargets{}.on, "%s", "on by default");
+    for (const int gun : kArmourGuns) for (int one = 0; one < ArmourTargets::kCount; ++one) {
+        ArmourTarget &armour = a.blasts.armour.each[static_cast<size_t>(one)], &other = a.blasts.armour.each[static_cast<size_t>(1 - one)];
         const pg_gun* g = pg_gun_get(gun);
         for (const float fps : {30.0f, 120.0f}) {
             scene(a, gun);
@@ -149,24 +150,50 @@ void test_armour(SandboxApp& a) {
             a.blasts.armour.on = true;
             a.blasts.armour.reset();
             const auto track = [&] {
-                const Vec3 mid = a.blasts.armour.middle();
+                const Vec3 mid = armour.middle();
                 const float t = g->bolt_speed_u > 0.0f ? length(mid - a.eye_position()) / (g->bolt_speed_u * M) : 0.0f;
                 const float dist = length(mid - a.eye_position());
-                aim_at(a, mid + a.blasts.armour.velocity() * (gun == PG_ARCHER ? 0.0f : t) + Vec3{0, 0, 0.5f * g->bolt_fall_u * M * t * t - dist * std::tan(g->lift_deg * kDegToRad)});
+                aim_at(a, mid + armour.velocity() * (gun == PG_ARCHER ? 0.0f : t) + Vec3{0, 0, 0.5f * g->bolt_fall_u * M * t * t - dist * std::tan(g->lift_deg * kDegToRad)});
             };
             run(a, gun == PG_ARCHER ? 2.6f : 0.8f, fps, hold(false, true), track);
-            if (gun == PG_ARCHER) CHECK_F(a.archer.st.count > 0 && a.archer.st.lock[0].progress >= static_cast<float>(a.archer.st.lock[0].need), "the Archer locks on (%d, %.2f, sight %d, aiming %d, swap %.2f, ammo %d)", a.archer.st.count, a.archer.st.lock[0].progress, !a.physics.raycast_world(a.eye_position(), normalize(a.blasts.armour.middle() - a.eye_position()), length(a.blasts.armour.middle() - a.eye_position())).hit, a.pilot.aiming, a.pilot_state().swap_sec, a.pilot_state().ammo);
+            if (gun == PG_ARCHER) CHECK_F(a.archer.st.count > 0 && a.archer.st.lock[0].id == one && a.archer.st.lock[0].progress >= static_cast<float>(a.archer.st.lock[0].need), "the Archer locks on (%d, %.2f, sight %d, aiming %d, swap %.2f, ammo %d)", a.archer.st.count, a.archer.st.lock[0].progress, !a.physics.raycast_world(a.eye_position(), normalize(armour.middle() - a.eye_position()), length(armour.middle() - a.eye_position())).hit, a.pilot.aiming, a.pilot_state().swap_sec, a.pilot_state().ammo);
             one_shot(a, fps, true, track);
             if (gun == PG_ARCHER) a.cam_yaw_rad += 0.5f; // it follows by itself
             run(a, 4.0f, fps, hold(false, gun != PG_ARCHER));
-            const float lost = ArmourTarget::kMaxHp - a.blasts.armour.hp();
-            std::printf("       %-12s %.0f on armour at %.0f fps\n", g->name, lost, fps);
-            CHECK_F(lost > 0.4f * (pg_armour_damage(g, 40.0f) + g->blast_damage_armour), "%s on armour at %.0f fps: %.0f", g->name, fps, lost);
+            const float lost = ArmourTarget::kMaxHp - armour.hp();
+            std::printf("       %-12s %.0f on armour %d at %.0f fps\n", g->name, lost, one + 1, fps);
+            CHECK_F(lost > 0.4f * (pg_armour_damage(g, 40.0f) + g->blast_damage_armour), "%s on armour %d at %.0f fps: %.0f", g->name, one + 1, fps, lost);
+            CHECK_F(other.hp() > ArmourTarget::kMaxHp - 0.5f * lost, "%s: the other one gets little or nothing (%.0f left)", g->name, other.hp());
             a.dummies.cfg.enabled = true;
             CHECK_F(a.aim_stats.shots_fired == 0 && a.aim_stats.target_hits == 0 && a.dummies.aggregate_stats().total_hits() == 0, "%s: no statistic changes (%d)", g->name, a.aim_stats.shots_fired);
         }
     }
-    // Drills and the duel never have it
+    // Each has its own health, flash, death and return; the grapple, bullets and blasts tell them apart
+    {
+        scene(a, PG_ARCHER);
+        ArmourTargets& both = a.blasts.armour;
+        both.on = true;
+        both.reset();
+        const Vec3 eye = a.eye_position();
+        for (int i = 0; i < ArmourTargets::kCount; ++i) {
+            int index = -1;
+            const Vec3 to = both.each[static_cast<size_t>(i)].middle() - eye;
+            CHECK_F(both.raycast(eye, normalize(to), 60.0f, &index) > 0.0f && index == i, "a ray at number %d finds it (%d)", i + 1, index);
+        }
+        const int life0 = both.each[0].life(), life1 = both.each[1].life();
+        CHECK_F(life0 != life1, "%s", "two lives");
+        CHECK_F(both.each[0].damage(1e6f) && !both.standing(0) && both.standing(1) && both.each[1].hp() == ArmourTarget::kMaxHp, "%s", "one destroyed, the other unhurt");
+        run(a, 1.0f, 60.0f);
+        int armoured = 0;
+        for (const Victim& v : a.victims()) armoured += v.kind == Victim::Armour;
+        CHECK_F(armoured == 1, "%d can be hurt by blasts", armoured);
+        run(a, ArmourTarget::kRespawnSec, 60.0f);
+        CHECK_F(both.standing(0) && both.each[0].hp() == ArmourTarget::kMaxHp && both.each[0].life() != life0 && both.each[1].life() == life1, "%s", "it comes back as a new one, the other stays");
+        both.on = false;
+        CHECK_F(!both.standing(0) && !both.standing(1), "%s", "one switch for both");
+    }
+    // Drills and the duel never have them
+    a.blasts.armour.on = true;
     a.start_duel();
     run(a, 0.3f, 60.0f);
     bool there = false;
@@ -526,7 +553,7 @@ void test_unlimited(SandboxApp& a) {
             const int full = g.no_magazine ? 1 : g.clip_size;
             const auto pull_on = [&](float sec, const Each& each) {
                 for (int i = 0; i < static_cast<int>(sec * fps); ++i) {
-                    if (g.needs_lock) aim_at(a, a.blasts.armour.middle());
+                    if (g.needs_lock) aim_at(a, a.blasts.armour.each[0].middle());
                     InputFrame in = hold(true, true);
                     if (g.fire_mode == PG_FIRE_AUTO && i > 0) in.fire_pressed = false;
                     if (g.charge_sec > 0.0f && !g.charge_fires_itself) in.fire_held = a.pilot.out.charge_frac < 1.0f;
@@ -628,7 +655,7 @@ void test_settings(SandboxApp& a) {
     a.blasts.self_push = 2.5f;
     a.blasts.self_damage = false;
     a.blasts.effects = 0.3f;
-    a.blasts.armour.on = true;
+    a.blasts.armour.on = false;
     a.set_unlimited_ammo(true);
     a.nades.on = false;
     a.sniper_assist = true;
@@ -641,10 +668,10 @@ void test_settings(SandboxApp& a) {
     SandboxSettings back{};
     CHECK_F(deserialize_sandbox_settings_ini(ini, back), "%s", "read back");
     a.apply_settings(back, false);
-    CHECK_F(a.titanfall_changes() == 9 && a.nades.data[GN_FRAG].fuse_sec == 1.5f && a.blasts.self_push == 2.5f && !a.blasts.self_damage && a.blasts.armour.on && a.unlimited_ammo && !a.nades.on && a.sniper_assist && a.nades.kind == GN_SMOKE,
+    CHECK_F(a.titanfall_changes() == 9 && a.nades.data[GN_FRAG].fuse_sec == 1.5f && a.blasts.self_push == 2.5f && !a.blasts.self_damage && !a.blasts.armour.on && a.unlimited_ammo && !a.nades.on && a.sniper_assist && a.nades.kind == GN_SMOKE,
             "%d changes loaded", a.titanfall_changes());
     SandboxSettings old{};
-    CHECK_F(deserialize_sandbox_settings_ini("gun_audio_volume=0.5\nweapon_selected=16\ngrenade_selected=nonsense\n", old) && old.grenades && old.grenade_selected == 0 && old.blast_self_push == 1.5f && old.weapon_selected == 16,
+    CHECK_F(deserialize_sandbox_settings_ini("gun_audio_volume=0.5\nweapon_selected=16\ngrenade_selected=nonsense\n", old) && old.grenades && old.grenade_selected == 0 && old.blast_self_push == 1.5f && old.weapon_selected == 16 && old.armoured_target,
             "%s", "an old file loads with the new things at their defaults");
     a.apply_settings(SandboxSettings{}, false);
     a.reset_titanfall();
@@ -883,12 +910,26 @@ void test_key_migration() {
     std::remove(ini.c_str());
 }
 
-// ---- The armoured target's lane: everything of the range moves as it can, and nothing comes near the line of fire or the blasts
+// ---- The armoured targets' lanes: everything of the range moves as it can, and nothing comes near the lines of fire or the blasts
 void test_target_place(SandboxApp& a) {
     scene(a);
-    ArmourTarget& t = a.blasts.armour;
-    t.on = true;
-    t.reset();
+    { // they never meet, whatever slows one of them down
+        ArmourTargets& both = a.blasts.armour;
+        both.reset();
+        std::vector<Vec3> at[2];
+        for (int i = 0; i < 2; ++i)
+            for (int k = 0; k < 60 * 12; ++k) both.each[static_cast<size_t>(i)].step(1.0f / 60.0f), at[i].push_back(both.each[static_cast<size_t>(i)].feet());
+        float near_each = 1e9f, seen = 1e9f, eye_y = GymMap::get_teleport(TeleportId::AimingRange).position.y;
+        for (const Vec3& p : at[0]) for (const Vec3& q : at[1]) {
+            near_each = std::min(near_each, length(p - q));
+            seen = std::min(seen, std::fabs(std::atan2(p.x, p.y - eye_y) - std::atan2(q.x, q.y - eye_y)) / kDegToRad);
+        }
+        std::printf("       the two: at least %.2f m and %.1f degrees between their middles\n", near_each, seen);
+        CHECK_F(near_each > 5.0f && seen > 8.0f, "they never meet or hide each other: %.2f m, %.1f deg", near_each, seen);
+        both.reset();
+    }
+    for (int one = 0; one < ArmourTargets::kCount; ++one) {
+    ArmourTarget t(one);
     GymMap gym = GymMap::build();
     DummySquad squad;
     squad.cfg.enabled = true;
@@ -979,14 +1020,13 @@ void test_target_place(SandboxApp& a) {
                 }
         }
     }
-    std::printf("       target x %.2f..%.2f, y %.2f..%.2f, %.1f..%.1f m away, %.0f..%.0f deg to the right\n", x0, x1, y0, y1, near_m, far_m, angle0, angle1);
+    std::printf("       target %d: x %.2f..%.2f, y %.2f..%.2f, %.1f..%.1f m away, %.0f..%.0f deg to the right\n", one + 1, x0, x1, y0, y1, near_m, far_m, angle0, angle1);
     std::printf("       gaps to it: walls and buildings %.2f m, dummies %.2f, moving targets %.2f, discs %.2f (%d thrown); largest blast %.2f m\n", solid, dummy, mover, disc, discs.stats.launched, kLargestBlast);
     std::printf("       gaps to the line of fire: dummies %.2f m, moving targets %.2f, discs %.2f; %d of %d lines blocked, from the sides %d of %d\n", lane_dummy, lane_mover, lane_disc, blocked, lines, side_blocked, side_lines);
     CHECK_F(solid > kLargestBlast && dummy > kLargestBlast && mover > kLargestBlast && disc > 0.0f, "room for the largest blast: %.2f %.2f %.2f, discs %.2f", solid, dummy, mover, disc);
     CHECK_F(blocked == 0 && lines > 100000 && side_blocked == 0, "%d of %d lines blocked, %d from the sides", blocked, lines, side_blocked);
     CHECK_F(lane_dummy > 0.5f && lane_mover > 0.5f && lane_disc > 0.0f, "clear of the line of fire: %.2f %.2f %.2f", lane_dummy, lane_mover, lane_disc);
-    CHECK_F(!SandboxSettings{}.armoured_target, "%s", "still off by default");
-    t.on = false;
+    }
 }
 
 } // namespace

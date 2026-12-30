@@ -112,7 +112,7 @@ struct CliOptions {
     bool        duel_start        = false;
     std::string duel_difficulty;            // easy | medium | hard | pro
     int         duel_rounds       = 0;
-    bool        armour_target = false;      // the armoured target of the Aiming Range is on
+    bool        armour_target = false;      // the armoured targets of the Aiming Range are on
     std::string duel_bot_weapon;            // auto | battle | sniper | shotgun
     float       duel_countdown    = -1.0f;
     int         duel_seed         = -1;
@@ -237,7 +237,9 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "fpv" || name == "drone") return 4;
 #endif
     if (name == "trainer" || name == "adv" || name == "advanced") return 5;
+#if SB_WITH_POGO
     if (name == "pogo" || name == "pogo-action") return 6;
+#endif
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     if (name == "parkour") return 9;
     if (name == "web" || name == "web-swing") return 11;
@@ -1078,11 +1080,13 @@ struct MainLoopState {
                         continue;
                     }
 #endif
+#if SB_WITH_POGO
                     if (key == SDLK_P) {
                         app.toggle_pogo_mode();
                         sync_mouse_capture();
                         continue;
                     }
+#endif
                     if (!app.pogo.active && key == SDLK_K) {
                         if (app.parkour.active) app.leave_parkour();
                         else app.enter_parkour();
@@ -1093,10 +1097,12 @@ struct MainLoopState {
                         app.parkour_restart(true);
                         continue;
                     }
+#if SB_WITH_POGO
                     if (app.pogo.active && (key==SDLK_N || key==SDLK_M)) {
                         app.pogo.start_spar(key==SDLK_N ? 1 : 3);
                         continue;
                     }
+#endif
                     if (key == SDLK_I) {
                         app.toggle_web_mode();
                         sync_mouse_capture();
@@ -1137,6 +1143,7 @@ struct MainLoopState {
                         app.rope.first_person = !app.rope.first_person;
                         continue;
                     }
+#if SB_WITH_POGO
                     if (app.pogo.active && key == SDLK_K) {
                         app.pogo.start_spar();
                         continue;
@@ -1156,6 +1163,7 @@ struct MainLoopState {
                         else app.pogo.retry();
                         continue;
                     }
+#endif
                     // mods/pilot-guns: R reloads (X does too, also where R restarts a course); Backspace resets the player instead
                     if (app.pilot_gun_out() && (key == SDLK_X || (sc == kb.quick_reset && !app.is_in_apex_context()))) {
                         app.pilot.reload_asked = true;
@@ -1447,6 +1455,7 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 17: return st.app.input.swap_sticks ? 1.0f : 0.0f;
     case 18: return st.app.mouse_sens_deg_per_px;
     case 19: return st.app.settings_autosave ? 1.0f : 0.0f;
+#if SB_WITH_POGO
     case 40: return st.app.pogo.active ? (st.app.pogo.tower.active ? 2.f : 1.f) : 0.f;
     case 41: return st.app.pogo.feet.z;
     case 42: return st.app.pogo.tower.elapsed;
@@ -1468,11 +1477,14 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 58: return st.app.pogo.state.cam_pitch_deg;
     case 59: return st.app.pogo.feet.x;
     case 68: return st.app.pogo.on_floor;
+#endif
     case 21: return ImGui::GetIO().MouseDown[0] ? 1.0f : 0.0f;
     case 22: return static_cast<float>(st.app.active_ui_tab);
     case 23: return st.app.input.bindings.is_esdf() ? 1.0f : 0.0f;
     case 24: return st.app.player_char.crouching ? 1.0f : 0.0f;
+#if SB_WITH_POGO
     case 25: return st.app.pogo.state.dashing ? 1.0f : 0.0f;
+#endif
     case 20: return st.app.input.has_gamepad() ? 1.0f : 0.0f;
     case 60: return st.app.qm_state.horiz_speed * st.app.qm_speed_scale;
     case 61: return st.app.qm_state.vel[2];
@@ -1654,19 +1666,19 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 233: return static_cast<float>(st.app.pilot_state().spare);
     case 234: return st.app.weapon_list_open ? 1.0f : 0.0f;
     case 235: return static_cast<float>(st.app.aim_stats.shots_fired);
-    // Grenades and explosions: kind, in hand, thrown, in the world, blasts dealt; armoured target: health, degrees right and up
-    // from the crosshair; Archer lock 0..1; pushing speed upwards; phase of the hand; satchels out
+    // Grenades and explosions: kind, in hand, thrown, in the world, blasts dealt; armoured targets: health, degrees right and up
+    // from the crosshair (260..262: the second one); Archer lock 0..1; pushing speed upwards; phase of the hand; satchels out
     case 238: return static_cast<float>(st.app.nades.kind);
     case 239: return st.app.nades.hand.have[st.app.nades.kind];
     case 240: return static_cast<float>(st.app.nades.thrown);
     case 241: return static_cast<float>(st.app.nades.live.size());
     case 242: return static_cast<float>(st.app.blasts.blasts_dealt);
-    case 243: return st.app.blasts.armour.on ? st.app.blasts.armour.hp() : -1.0f;
-    case 244: case 245: {
-        const sb::Vec3 d = st.app.blasts.armour.middle() - st.app.eye_position();
+    case 243: case 260: return st.app.blasts.armour.on ? st.app.blasts.armour.each[field == 260].hp() : -1.0f;
+    case 244: case 245: case 261: case 262: {
+        const sb::Vec3 d = st.app.blasts.armour.each[field > 260].middle() - st.app.eye_position();
         const sb::CameraBasis b = st.app.view_basis();
         const float x = sb::dot(d, b.right), y = sb::dot(d, b.up), z = sb::dot(d, b.forward);
-        return std::atan2(field == 244 ? x : y, z) * sb::kRadToDeg;
+        return std::atan2(field == 244 || field == 261 ? x : y, z) * sb::kRadToDeg;
     }
     case 246: return st.app.archer.st.count > 0 ? st.app.archer.st.lock[0].progress / static_cast<float>(std::max(1, st.app.archer.st.lock[0].need)) : 0.0f;
     case 247: return st.app.qm_state.vel[2];
@@ -2074,11 +2086,13 @@ int main(int argc, char** argv) {
         app.fpv.set_active_mode(true, app.fpv_cam_view);
     }
 #endif
+#if SB_WITH_POGO
     if (cli.mode == "pogo" || cli.mode == "tower" || cli.mode == "crown" || cli.mode == "prism")
         app.toggle_pogo_mode();
     if (cli.mode == "crown") app.pogo.start_tower(false,true);
     if (cli.mode == "prism") app.pogo.start_spar();
     if (cli.mode == "tower") app.pogo.start_tower(false);
+#endif
     if (cli.mode == "web" || cli.mode == "web-swing") app.toggle_web_mode();
     if (cli.mode == "wallride") app.toggle_wall_ride_mode();
     if (cli.mode == "rope") {

@@ -309,10 +309,10 @@ void draw_guns(SandboxApp& app) {
                               gun == PG_SOFTBALL ? "Its grenades drop fast, stick to whatever they hit and go off a moment later." :
                               gun == PG_SIDEWINDER ? "Small rockets, one after the other, each with a small blast." :
                               gun == PG_COLD_WAR ? "Hold the trigger for half a second: it fires a burst of four energy bolts by itself." :
-                              gun == PG_MGL ? "Its magnetic grenades bend towards the armoured target and stick to it." :
+                              gun == PG_MGL ? "Its magnetic grenades bend towards the nearer armoured target and stick to it." :
                               gun == PG_THUNDERBOLT ? "A slow ball that zaps everyone it passes, then goes off." :
-                              "Aim down the sights at the armoured target until the ring closes. Only then it fires, and the rocket follows.";
-            std::snprintf(text, sizeof(text), "%s A dummy with %.0f health takes %d direct %s. On the armoured target a direct hit does %.0f. Your own blast pushes you, so rocket jumps work. %s",
+                              "Aim down the sights at an armoured target until the ring closes. Only then it fires, and the rocket follows.";
+            std::snprintf(text, sizeof(text), "%s A dummy with %.0f health takes %d direct %s. On an armoured target a direct hit does %.0f. Your own blast pushes you, so rocket jumps work. %s",
                           own, hp, body, body == 1 ? "hit" : "hits", all * pg_armour_damage(&g, 1.0f) + g.blast_damage_armour, reload);
         } else std::snprintf(text, sizeof(text), "%s.%s Close up, a dummy with %.0f health takes %d %s to the body or %d to the head%s. %s",
                       mode, special, hp, body, body == 1 ? "shot" : "shots", head, g.bolts > 1 ? " if every bolt hits" : "", reload);
@@ -378,8 +378,8 @@ void draw_explosions(SandboxApp& app) {
                "How hard your own blasts throw you: this makes rocket jumps. The game's value for a pilot is not known, so the default was set by feel. 0 = none.");
     row_check("self_damage", "Damage to Yourself", app.blasts.self_damage, def.blast_self_damage, "In the duel your own blasts hurt you. Nothing in the range uses your health, so there it changes nothing.");
     row_slider("effects", "Flashes & Screen Shake", app.blasts.effects, def.blast_effects, 0.0f, 1.0f, "%.2fx", "Bright flashes, the blue of a shock and the shake of a blast close by. 0 = none. Your aim is never moved.");
-    if (row_check("armour", "Armoured Target", app.blasts.armour.on, def.armoured_target,
-                  "A big walking target for the weapons against Titans: Archer, Thunderbolt, MGL and Charge Rifle. It walks outside the Aiming Range, far to the right of the firing line, behind the gap in the right wall. It takes their Titan damage and counts in no drill or statistic."))
+    if (row_check("armour", "Armoured Targets", app.blasts.armour.on, def.armoured_target,
+                  "Two big walking targets for the weapons against Titans: Archer, Thunderbolt, MGL and Charge Rifle. They walk between the Aiming Range and the parkour area: turn right at the firing line and look through the gap in the wall. They take Titan damage and count in no drill or statistic."))
         app.blasts.armour.reset();
     if (g_look.only_changed) return;
     ImGui::Spacing();
@@ -464,11 +464,18 @@ void draw_assist_devices(SandboxApp& app) {
     };
     AssistDevices& now = app.assist.devices;
     const AssistDevices def;
-    const int changes = now.changes(def) + (app.sniper_assist != SandboxSettings{}.aim_assist_snipers);
+    const SandboxSettings usual{};
+    const int changes = now.changes(def) + (app.sniper_assist != usual.aim_assist_snipers) + (app.assist.override_on != usual.aim_assist_override) +
+                        (app.assist.override_strength != usual.aim_assist_override_strength);
     if (!group_header("Devices", changes, true)) return;
     const int in_use = app.assist.last_used >= 0 ? app.assist.last_used
                                                  : (app.touch_controls_enabled ? ASST_TOUCH : (app.input.has_gamepad() ? ASST_STICK : ASST_MOUSE));
     ImGui::BeginDisabled(!app.assist.enabled);
+    row_check("override", "Override Strength", app.assist.override_on, usual.aim_assist_override,
+              "One strength for every device that is switched on below. The separate strengths and the Aim Assist Strength at the top wait until you switch this off. It switches no device on.");
+    if (app.assist.override_on || app.assist.override_strength != usual.aim_assist_override_strength)
+        row_slider("override_strength", "Strength for All", app.assist.override_strength, usual.aim_assist_override_strength, 0.0f, ASST_MAX_STRENGTH, "%.2fx",
+                   "0 = off, 1 = as in the game, 10 = maximum. Follow is complete from about 1.7x and the slowdown is strongest from about 2.6x. Above that only the pull while you start to aim keeps growing. Ctrl-click to enter a precise value.", false);
     for (int d = 0; d < ASST_DEVICE_COUNT; ++d) {
         ImGui::PushID(d);
         char text[64];
@@ -476,7 +483,9 @@ void draw_assist_devices(SandboxApp& app) {
         row_check("on", text, now.on[d], def.on[d], kHelp[d]);
         if (now.on[d] || now.strength[d] != def.strength[d]) {
             std::snprintf(text, sizeof(text), "%s Strength", d == ASST_STICK ? "Stick" : asst_device_name(d));
+            ImGui::BeginDisabled(app.assist.override_on);
             row_slider("strength", text, now.strength[d], def.strength[d], 0.0f, 1.0f, "%.2fx", "Times the Aim Assist Strength at the top.");
+            ImGui::EndDisabled();
         }
         if (d == ASST_STICK && now.on[d])
             row_check("snipers", "Stick Assist with Snipers", app.sniper_assist, SandboxSettings{}.aim_assist_snipers,
@@ -485,7 +494,12 @@ void draw_assist_devices(SandboxApp& app) {
     }
     ImGui::EndDisabled();
     if (!app.assist.enabled && !g_look.only_changed) note("Aim Assist is off at the top, so it is off for every device.");
-    if (reset_button("Devices", changes)) now = def, app.sniper_assist = SandboxSettings{}.aim_assist_snipers;
+    if (reset_button("Devices", changes)) {
+        now = def;
+        app.sniper_assist            = usual.aim_assist_snipers;
+        app.assist.override_on       = usual.aim_assist_override;
+        app.assist.override_strength = usual.aim_assist_override_strength;
+    }
 }
 
 void draw_aim_assist(SandboxApp& app) {
@@ -674,7 +688,7 @@ void draw_top(SandboxApp& app) {
     for (int i = 0; i < Tuning::count(TunePart::AllGuns); ++i)
         if (Tuning::info(TunePart::AllGuns, i).group == 0) row_tune(app, {TunePart::AllGuns, 0}, i); // the others lead the Explosions page
     row_check("assist", "Aim Assist", app.assist.enabled, def.aim_assist, "With every gun, on the dummies and the duel bot. For a controller's stick as in Titanfall 2, and for touch and gyro in our own way. The Aim Assist page has a switch for each device. Mouse and trackpad start off.");
-    ImGui::BeginDisabled(!app.assist.enabled);
+    ImGui::BeginDisabled(!app.assist.enabled || app.assist.override_on);
     row_slider("strength", "Aim Assist Strength", app.assist.strength, def.aim_assist_strength, 0.0f, ASST_MAX_STRENGTH, "%.2fx",
                "All enabled devices. 0 = off, 1 = normal, 10 = maximum. Ctrl-click to enter a precise value.", false);
     ImGui::EndDisabled();
@@ -715,6 +729,24 @@ void draw_tab_reset(SandboxApp& app) {
 }
 
 } // namespace
+
+void draw_reset_everything(SandboxApp& app) {
+    ImGui::PushID("reset_everything");
+    if (!app.ask_reset_everything) {
+        if (ImGui::Button("Reset Everything")) app.ask_reset_everything = true;
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Text, kChangedColor);
+        ImGui::TextWrapped("Set every setting in every tab back to its default, with your keys and touch layout? Best times stay.");
+        ImGui::PopStyleColor();
+        if (ImGui::Button("Yes, Reset Everything")) {
+            app.reset_all_defaults();
+            app.ask_reset_everything = false;
+        }
+        touch_same_line_or_wrap(ImGui::CalcTextSize("Cancel").x + 2.0f * ImGui::GetStyle().FramePadding.x);
+        if (ImGui::Button("Cancel")) app.ask_reset_everything = false;
+    }
+    ImGui::PopID();
+}
 
 void draw_port_attempt_notice(SandboxApp& app, bool apex) {
     if (app.parkour.active || !(apex ? app.apex_original_values : app.pilot_original_values)) return;

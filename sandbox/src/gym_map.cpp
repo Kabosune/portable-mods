@@ -188,7 +188,7 @@ GymMap GymMap::build() {
     MeshData& m = gym.static_mesh;
 
     // -----------------------------------------------------------------------
-    // Main floor ends at X=40, clear of the armoured target and its blast radius.
+    // Main floor ends at X=40, clear of the armoured targets and their blast radius.
     const Vec3 floor_col{0.46f, 0.49f, 0.53f};
     m.add_box({-25.0f, -5.0f, -0.5f}, {65.0f, 105.0f, 0.5f}, floor_col, 1.0f);
 
@@ -278,7 +278,7 @@ GymMap GymMap::build() {
     // -----------------------------------------------------------------------
     // Side lane dividers & range backstop
     m.add_box({-14.0f, 44.0f, 2.5f}, {0.35f, 32.0f, 2.5f}, {0.38f, 0.40f, 0.45f}, 1.0f);
-    // The right one starts later: the gap is the line of fire to the armoured target (armour_target.cpp)
+    // The right one starts later: the gap is the line of fire to the armoured targets (armour_target.cpp)
     m.add_box({ 14.0f, 0.5f * (kRangeRightWallY + 76.0f), 2.5f}, {0.35f, 0.5f * (76.0f - kRangeRightWallY), 2.5f}, {0.38f, 0.40f, 0.45f}, 1.0f);
     m.add_box({  0.0f, 76.0f, 4.0f}, {14.35f, 0.5f, 4.0f}, {0.30f, 0.32f, 0.36f}, 1.0f);
 

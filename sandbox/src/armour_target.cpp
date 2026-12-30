@@ -4,10 +4,15 @@ namespace sb {
 
 namespace {
 
-// Outside the range, to the right of the firing line: it walks across the line of fire that leaves the range by the gap in
-// the right wall. No dummy, moving target or clay disc comes near that line, and the largest blast (8.9 m) reaches nothing.
-constexpr float kMiddleX = 25.34f, kMiddleY = 22.73f, kHalfWalk = 3.0f, kSpeed = 1.6f;
-constexpr float kFace = -71.0f * kDegToRad; // its front looks at the firing position
+// Outside the range, between its right wall and the parkour area: they walk across the lines of fire that leave the range by
+// the gap in the right wall. No dummy, moving target or clay disc comes near those lines, the largest blast (8.9 m) reaches
+// no wall, dummy or firing line, and the two never meet.
+struct Spot { float x, y, face; }; // middle of its walk; its front looks at the firing position
+constexpr Spot kSpots[ArmourTargets::kCount] = {
+    {27.6f, 19.0f, -79.7f * kDegToRad},
+    {27.6f, 29.5f, -60.7f * kDegToRad},
+};
+constexpr float kHalfWalk = 2.0f, kSpeed = 1.6f;
 
 struct Part { Vec3 center, half; Vec3 color; int leg; }; // local: faces -Y like the dummies
 constexpr Vec3 kPlate{0.42f, 0.45f, 0.47f}, kDark{0.17f, 0.19f, 0.22f}, kTrim{0.86f, 0.55f, 0.16f};
@@ -34,13 +39,11 @@ constexpr int kPartCount = static_cast<int>(sizeof(kParts) / sizeof(kParts[0]));
 } // namespace
 
 void ArmourTarget::reset() {
-    const bool was = on;
-    *this = ArmourTarget{};
-    on = was;
+    *this = ArmourTarget{spot_};
 }
 
 void ArmourTarget::step(float dt) {
-    if (!on || dt <= 0.0f) return;
+    if (dt <= 0.0f) return;
     flash_ = std::max(0.0f, flash_ - dt);
     if (hp_ <= 0.0f) {
         back_ -= dt;
@@ -52,7 +55,7 @@ void ArmourTarget::step(float dt) {
         vel_ = {};
     } else {
         const float speed = kSpeed * (1.0f - slow_);
-        vel_ = Vec3{std::cos(kFace), std::sin(kFace), 0.0f} * (dir_ * speed);
+        vel_ = Vec3{std::cos(kSpots[spot_].face), std::sin(kSpots[spot_].face), 0.0f} * (dir_ * speed);
         along_ += dir_ * speed * dt;
         walk_ += speed * dt;
         if (dir_ * along_ > kHalfWalk) {
@@ -68,11 +71,12 @@ void ArmourTarget::step(float dt) {
     turn_ += std::clamp(want - turn_, -0.9f * dt, 0.9f * dt);
 }
 
-Vec3 ArmourTarget::place(float along) {
-    return {kMiddleX + along * std::cos(kFace), kMiddleY + along * std::sin(kFace), 0.0f};
+Vec3 ArmourTarget::place(float along) const {
+    const Spot& s = kSpots[spot_];
+    return {s.x + along * std::cos(s.face), s.y + along * std::sin(s.face), 0.0f};
 }
 
-float ArmourTarget::yaw() const { return kFace + turn_; }
+float ArmourTarget::yaw() const { return kSpots[spot_].face + turn_; }
 
 void ArmourTarget::part(int i, Vec3& center, Vec3& half, float& yaw) const {
     const Part& p = kParts[i];
@@ -97,6 +101,18 @@ float ArmourTarget::raycast(Vec3 from, Vec3 dir_unit, float max_dist, float grow
     return hit ? best : -1.0f;
 }
 
+float ArmourTargets::raycast(Vec3 from, Vec3 dir_unit, float max_dist, int* index, float grow) const {
+    float best = -1.0f;
+    for (int i = 0; i < kCount; ++i) {
+        const ArmourTarget* t = standing(i);
+        const float at = t ? t->raycast(from, dir_unit, best < 0.0f ? max_dist : best, grow) : -1.0f;
+        if (at < 0.0f) continue;
+        best = at;
+        if (index) *index = i;
+    }
+    return best;
+}
+
 bool ArmourTarget::damage(float amount) {
     if (!active() || amount <= 0.0f) return false;
     hp_ = std::max(0.0f, hp_ - amount);
@@ -108,7 +124,7 @@ bool ArmourTarget::damage(float amount) {
 }
 
 void ArmourTarget::append_render_boxes(std::vector<RenderBox>& out) const {
-    if (!on || (hp_ <= 0.0f && flash_ <= 0.0f)) return;
+    if (hp_ <= 0.0f && flash_ <= 0.0f) return;
     const float f = std::clamp(flash_ / 0.2f, 0.0f, 1.0f) * 0.55f;
     for (int i = 0; i < kPartCount; ++i) {
         RenderBox b{};
@@ -118,14 +134,15 @@ void ArmourTarget::append_render_boxes(std::vector<RenderBox>& out) const {
         out.push_back(b);
     }
     if (hp_ <= 0.0f) return;
+    const float face = kSpots[spot_].face;
     const float left = hp_ / kMaxHp, w = 1.2f;
     RenderBox bar{};
     bar.center = feet_ + Vec3{0.0f, 0.0f, kHeight + 0.35f};
     bar.half = {w + 0.04f, 0.02f, 0.10f};
-    bar.yaw_rad = kFace;
+    bar.yaw_rad = face;
     bar.color = {0.08f, 0.09f, 0.11f};
     out.push_back(bar);
-    bar.center = bar.center + Vec3{std::cos(kFace), std::sin(kFace), 0.0f} * (-w * (1.0f - left)) + Vec3{std::sin(kFace), -std::cos(kFace), 0.0f} * 0.04f;
+    bar.center = bar.center + Vec3{std::cos(face), std::sin(face), 0.0f} * (-w * (1.0f - left)) + Vec3{std::sin(face), -std::cos(face), 0.0f} * 0.04f;
     bar.half = {std::max(0.01f, w * left), 0.02f, 0.07f};
     bar.color = {0.30f, 0.80f, 0.95f};
     bar.emissive = 0.55f;

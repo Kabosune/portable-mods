@@ -159,7 +159,7 @@ void SandboxApp::fly_nade(LiveNade& l, float dt) {
         const ShotTarget& t = look.direct;
         const Vec3 push = (length(vel) > 0.1f ? normalize(vel) : Vec3{}) * (g.hit_force * GN_METERS_PER_UNIT / PRJ_MASS);
         if (t.kind == ShotTarget::Armour) {
-            if (g.hit_damage_armour > 0.0f) blasts.armour.damage(g.hit_damage_armour);
+            if (g.hit_damage_armour > 0.0f) blasts.armour.each[static_cast<size_t>(t.index)].damage(g.hit_damage_armour);
         } else if (t.kind == ShotTarget::Dummy) {
             StrafeDummy& d = dummies.dummies[static_cast<size_t>(t.index)];
             d.shove(push);
@@ -251,20 +251,22 @@ void SandboxApp::show_nade_hit(const char* name, const DummyShotResult& r) {
     last_hit_timer = 3.2f;
 }
 
-// What the armoured target needs from the Archer: one lock, by the rules of the Smart Pistol
+// The Archer locks on to one of the armoured targets: one lock, by the rules of the Smart Pistol
 void SandboxApp::step_archer_lock(float dt, bool searching) {
     const pg_gun& g = *weapon_gun(weapon());
     sl_cfg_launcher(&archer.cfg, kInch, g.lock_range_u, g.lock_angle_deg, g.lock_sec[0], g.lock_sec[1]);
     std::vector<sl_target> targets;
     const Vec3 eye = eye_position(), fwd = current_shot_dir();
-    if (shot_mode() == 0 && blasts.armour.active()) {
-        const Vec3 c = blasts.armour.middle();
+    for (int i = 0; shot_mode() == 0 && i < ArmourTargets::kCount; ++i) {
+        const ArmourTarget* armour = blasts.armour.standing(i);
+        if (!armour) continue;
+        const Vec3 c = armour->middle();
         sl_target t{};
-        t.id = 0;
+        t.id = i;
         t.visible = clear_line(eye, c);
         t.max_health = 1.0f;
         put(t.lock_point, c);
-        put(t.box_center, blasts.armour.feet() + Vec3{0.0f, 0.0f, 0.5f * ArmourTarget::kHeight});
+        put(t.box_center, armour->feet() + Vec3{0.0f, 0.0f, 0.5f * ArmourTarget::kHeight});
         put(t.box_half, {ArmourTarget::kHalfWidth, ArmourTarget::kHalfWidth, 0.5f * ArmourTarget::kHeight});
         targets.push_back(t);
     }

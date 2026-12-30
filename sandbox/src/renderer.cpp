@@ -464,12 +464,14 @@ bool Renderer::init(const MeshData& gym_mesh) {
     drone_body_mesh_.upload(build_drone_body_mesh());
     drone_prop_mesh_.upload(build_drone_prop_mesh());
 
+#if SB_WITH_POGO
     if (player_rig_.load()) {
         player_mesh_.upload(player_rig_.mesh);
         std::printf("[Renderer] Hornet V4 player model: %u triangles\n", player_mesh_.index_count/3);
     } else {
         std::printf("[Renderer] Hornet V4 load failed, using box placeholder\n");
     }
+#endif
     return true;
 }
 
@@ -639,6 +641,7 @@ void Renderer::render_world(
         }
     }
 
+#if SB_WITH_POGO
     // 2b. Player model (Pogo third person)
     if (actor.visible && has_player_model()) {
         const Vec3 hip{0.0f, 0.0f, 0.9f};
@@ -657,6 +660,7 @@ void Renderer::render_world(
         player_mesh_.draw();
     }
 
+#endif
     // 2b3. Character that is built anew every frame
     if (moving_mesh && !moving_mesh->indices.empty()) {
         glUniformMatrix4fv(loc_model, 1, GL_FALSE, ident.m);

@@ -30,7 +30,10 @@ static void draw_keyboard_layout_picker(SandboxApp& app, const char* id_suffix) 
     ImGui::PushTextWrapPos(0.0f);
     if (app.input.bindings.is_esdf()) {
         ImGui::TextDisabled("ESDF active: E/S/D/F move, Z acts as Ctrl (crouch/slide/lock), C also crouches, "
-                            "%s/%s grapple, %s reset, %s slow-mo/lock, %s drill/bookmark, %s grenade, Pogo W dive / R dash, "
+                            "%s/%s grapple, %s reset, %s slow-mo/lock, %s drill/bookmark, %s grenade, "
+#if SB_WITH_POGO
+                            "Pogo W dive / R dash, "
+#endif
                             "Maneuver Gear W/R hooks, G both, B auto.",
                             key_short_label(app.input.bindings.grapple), key_short_label(app.input.bindings.grapple_alt),
                             key_short_label(app.input.bindings.quick_reset), key_short_label(app.input.bindings.slowmo_toggle),
@@ -1121,14 +1124,19 @@ static void draw_grenade_hud(const SandboxApp& app, ImDrawList* dl, float cx, fl
     }
 }
 
-// Archer: a ring that closes on the armoured target while it locks
+// Archer: a ring that closes on an armoured target while it locks
 static void draw_archer_hud(const SandboxApp& app, ImDrawList* dl, float cx, float cy, float w, float h) {
     const float s = std::max(1.0f, ImGui::GetFontSize() / 16.0f);
     const sl_state& st = app.archer.st;
-    ImVec2 c;
-    float k = 0.0f;
-    if (st.count > 0 && app.blasts.armour.active() && aim_point_px(app, app.blasts.armour.middle(), w, h, c, k)) {
-        const float part = std::clamp(st.lock[0].progress / static_cast<float>(std::max(1, st.lock[0].need)), 0.0f, 1.0f);
+    bool any = false;
+    for (int n = 0; n < st.count; ++n) {
+        const sl_lock& l = st.lock[n];
+        const ArmourTarget* t = app.blasts.armour.standing(l.id);
+        ImVec2 c;
+        float k = 0.0f;
+        if (!t || !aim_point_px(app, t->middle(), w, h, c, k)) continue;
+        any = true;
+        const float part = std::clamp(l.progress / static_cast<float>(std::max(1, l.need)), 0.0f, 1.0f);
         const bool full = part >= 0.999f;
         const ImU32 col = full ? IM_COL32(255, 70, 60, 255) : IM_COL32(255, 190, 90, 240);
         const float r = std::max(12.0f * s, 1.6f * k) * (1.6f - 0.6f * part);
@@ -1141,8 +1149,9 @@ static void draw_archer_hud(const SandboxApp& app, ImDrawList* dl, float cx, flo
             const ImVec2 ts = ImGui::CalcTextSize("LOCKED");
             dl->AddText(ImVec2(c.x - 0.5f * ts.x, c.y + r + 6.0f * s), col, "LOCKED");
         }
-    } else if (app.pilot.aiming) {
-        const char* t = app.blasts.armour.on ? "NO TARGET" : "NO TARGET - switch on the Armoured Target in Titanfall 2 > Explosions";
+    }
+    if (!any && app.pilot.aiming) {
+        const char* t = app.blasts.armour.on ? "NO TARGET" : "NO TARGET - switch on the Armoured Targets in Titanfall 2 > Explosions";
         const ImVec2 ts = ImGui::CalcTextSize(t);
         dl->AddText(ImVec2(cx - 0.5f * ts.x + 1.0f, cy + 53.0f * s), IM_COL32(0, 0, 0, 180), t);
         dl->AddText(ImVec2(cx - 0.5f * ts.x, cy + 52.0f * s), IM_COL32(255, 190, 120, 230), t);
@@ -1203,7 +1212,7 @@ static void draw_aim_assist_overlay(const SandboxApp& app, ImDrawList* dl, float
         float k = 0.0f;
         if (!t.center_clear || !aim_point_px(app, t.center(), w, h, c, k)) continue;
         const bool held = app.assist.out.target == t.id;
-        const float radius = std::sqrt(2.0f * kTargetHalfWidth * kTargetHalfWidth + 0.25f * t.height * t.height);
+        const float radius = t.radius();
         const float outer = (held && app.assist.out.outer_radius > 0.0f ? app.assist.out.outer_radius : radius) * k;
         const float inner = radius * cfg.inner_scale * k, up = radius * cfg.inner_offset * k;
         const ImU32 area = held ? IM_COL32(90, 220, 255, 230) : IM_COL32(200, 210, 220, 90);
@@ -1297,6 +1306,7 @@ static void draw_bolt_cycle_indicator(ImDrawList* dl, float cx, float cy, float 
     }
 }
 
+#if SB_WITH_POGO
 // Pogo Action HUD: status banner, controls and a live readout of the core state.
 static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int win_h) {
     const PogoMode& pg = app.pogo;
@@ -1438,6 +1448,7 @@ static void draw_pogo_hud(const SandboxApp& app, ImDrawList* dl, int win_w, int 
         dl->AddText(c, IM_COL32(255, 236, 160, static_cast<int>(255 * a)), pg.last_event.c_str());
     }
 }
+#endif
 
 // Every Maneuver Gear key with its name in the active layout
 struct GearHelpText { std::string keys, pad, slash, slash_key, pad_slash; };
@@ -1990,10 +2001,12 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     // Draw HUD behind ImGui windows while the Tuning Panel or Trainer Analytics popups are open so reticle/speedometer never obscure controls
     const bool any_ui_modal = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open;
     ImDrawList* dl = any_ui_modal ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
+#if SB_WITH_POGO
     if (app.pogo.active && !app.fpv_mode) {
         draw_pogo_hud(app, dl, win_w, win_h);
         return;
     }
+#endif
     if (app.web.active && !app.fpv_mode) {
         const auto& f = app.web.flight;
         const float y = app.touch_controls_enabled ? app.touch.top_pills_bottom_y() + 6.f : 14.f;
@@ -4127,7 +4140,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     draw_trainer_overlays_and_windows(app, win_w, win_h);
     draw_weapon_list(app, win_w, win_h);
 
-    if (!app.ui_open) return;
+    if (!app.ui_open) {
+        app.ask_reset_everything = false;
+        return;
+    }
     if (app.parkour.active && !app.parkour.tuning) {
         draw_parkour_menu(app, win_w, win_h);
         return;
@@ -4167,6 +4183,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         ImGui::PushStyleColor(ImGuiCol_Text, badge_col);
         ImGui::TextWrapped("%s", badge_txt);
         ImGui::PopStyleColor();
+        draw_reset_everything(app);
         ImGui::Separator();
     }
 
@@ -4213,7 +4230,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 #endif
         {5,  "Trainer"},
         {9,  "Parkour"},
+#if SB_WITH_POGO
         {6,  "Pogo Action"},
+#endif
         {8,  "Rope Swing"},
         {10, "Maneuver Gear"},
         {12, "Wall Ride"},
@@ -4534,8 +4553,6 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (ImGui::Button("Save Settings")) app.save_settings();
             touch_same_line_or_wrap(auto_btn_w("Load Settings", 100.0f));
             if (ImGui::Button("Load Settings")) app.load_settings(true);
-            touch_same_line_or_wrap(auto_btn_w("Reset All Defaults", 130.0f));
-            if (ImGui::Button("Reset All Defaults")) app.reset_all_defaults();
             if (!app.settings_status.empty()) {
                 ImGui::TextDisabled("%s", app.settings_status.c_str());
             }
@@ -4589,7 +4606,13 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                                ImGuiSliderFlags_AlwaysClamp);
             const PlayerBody body = PlayerBody::of_height(app.player_height_m);
             ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextDisabled("Eyes at %.2f m, crouched %.2f m tall. Pogo, the swing and gear modes, Parkour and Wall Ride keep their own body.", body.eye, body.crouch);
+            ImGui::TextDisabled("Eyes at %.2f m, crouched %.2f m tall. "
+#if SB_WITH_POGO
+                                "Pogo, the "
+#else
+                                "The "
+#endif
+                                "swing and gear modes, Parkour and Wall Ride keep their own body.", body.eye, body.crouch);
             ImGui::PopTextWrapPos();
 
             draw_slide_boost(app);
@@ -4972,6 +4995,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         }
 
         // ===================================================================
+#if SB_WITH_POGO
         // TAB 7: pogo-action (third-person pogo-bounce platformer core)
         // ===================================================================
         if (app.active_ui_tab == 6) {
@@ -5135,6 +5159,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                                 pg.hit_total);
         }
 
+#endif
         if (app.active_ui_tab == 12) draw_wall_ride_tab(app);
 
         // ===================================================================

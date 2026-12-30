@@ -81,7 +81,7 @@ Each module's `PORTING.md` is written as a self-contained porting blueprint:
 
 ## Testing Sandbox
 
-A standalone **SDL3 + OpenGL 3.3 Core / OpenGL ES 3.0 + Dear ImGui + Jolt Physics** testing gym in [`sandbox/`](sandbox/README.md) links all mod cores directly (zero duplicated code) so you can playtest movement physics, right-stick curves & gyro/Flick Stick aim, unlocked free-aim reticles, focal-length zoom sensitivity, a third-person pogo-bounce platformer mode, a rope-swinging mode with its own city blocks, 4 weapons (including 2× Battle Rifle, 5× Sniper, and Pump Shotgun), an 8-scenario Advanced Aim Trainer with analytics & A/B compare, a symmetric 1v1 Duel Arena vs a humanlike bot, and Betaflight SimITL FPV flight on desktop and Android.
+A standalone **SDL3 + OpenGL 3.3 Core / OpenGL ES 3.0 + Dear ImGui + Jolt Physics** testing gym in [`sandbox/`](sandbox/README.md) links all mod cores directly (zero duplicated code) so you can playtest movement physics, right-stick curves & gyro/Flick Stick aim, unlocked free-aim reticles, focal-length zoom sensitivity, a third-person pogo-bounce platformer mode (desktop builds and the test branch, not the main site), a rope-swinging mode with its own city blocks, 4 weapons (including 2× Battle Rifle, 5× Sniper, and Pump Shotgun), an 8-scenario Advanced Aim Trainer with analytics & A/B compare, a symmetric 1v1 Duel Arena vs a humanlike bot, and Betaflight SimITL FPV flight on desktop and Android.
 
 - **Build, Controls & CLI Guide:** [sandbox/README.md](sandbox/README.md)
 - **Architecture & Coordinate Contracts:** [sandbox/ARCHITECTURE.md](sandbox/ARCHITECTURE.md)

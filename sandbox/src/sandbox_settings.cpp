@@ -99,6 +99,8 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
         oss << "aim_assist_" << assist_device_key(d) << "=" << (s.aim_assist_devices.on[d] ? 1 : 0) << "\n";
         oss << "aim_assist_" << assist_device_key(d) << "_strength=" << s.aim_assist_devices.strength[d] << "\n";
     }
+    oss << "aim_assist_override=" << (s.aim_assist_override ? 1 : 0) << "\n";
+    oss << "aim_assist_override_strength=" << s.aim_assist_override_strength << "\n";
     oss << "aim_assist_overlay=" << (s.aim_assist_overlay ? 1 : 0) << "\n";
     oss << "aim_assist_snipers=" << (s.aim_assist_snipers ? 1 : 0) << "\n";
     oss << "blast_self_push=" << s.blast_self_push << "\n";
@@ -535,6 +537,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "hip_fire_spread")           { s.hip_fire_spread = parse_bool(val, s.hip_fire_spread); parsed_keys++; }
         else if (key == "aim_assist")                { s.aim_assist = parse_bool(val, s.aim_assist); parsed_keys++; }
         else if (key == "aim_assist_strength")       { s.aim_assist_strength = parse_float(val, s.aim_assist_strength, 0.0f, ASST_MAX_STRENGTH); parsed_keys++; }
+        else if (key == "aim_assist_override")       { s.aim_assist_override = parse_bool(val, s.aim_assist_override); parsed_keys++; }
+        else if (key == "aim_assist_override_strength") { s.aim_assist_override_strength = parse_float(val, s.aim_assist_override_strength, 0.0f, ASST_MAX_STRENGTH); parsed_keys++; }
         else if (parse_assist_device(key, val, s.aim_assist_devices)) { parsed_keys++; }
         else if (key == "aim_assist_overlay")        { s.aim_assist_overlay = parse_bool(val, s.aim_assist_overlay); parsed_keys++; }
         else if (key == "aim_assist_snipers")        { s.aim_assist_snipers = parse_bool(val, s.aim_assist_snipers); parsed_keys++; }

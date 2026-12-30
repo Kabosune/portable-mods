@@ -83,8 +83,8 @@ void SandboxApp::find_body(Vec3 from, Vec3 dir, float max_dist, float grow, Shot
         if (h.hit && index >= 0) take(ShotTarget::Dummy, index, h.distance), t.part = h;
         const DiscHit disc = discs_active() ? discs.raycast(from, dir, t.distance, grow) : DiscHit{};
         if (disc.hit) take(ShotTarget::Disc, disc.index, disc.distance);
-        const float armour = blasts.armour.raycast(from, dir, t.distance, grow);
-        if (armour >= 0.0f) take(ShotTarget::Armour, 0, armour);
+        const float armour = blasts.armour.raycast(from, dir, t.distance, &index, grow);
+        if (armour >= 0.0f) take(ShotTarget::Armour, index, armour);
         break;
     }
     }
@@ -188,6 +188,7 @@ void SandboxApp::fire_bolts(const pg_shot& shot, float fly_sec) {
             b.desc.inherit = 1.0f;
             b.launcher = true;
             b.locked   = g.needs_lock != 0;
+            if (b.locked && sl_begin_burst(&archer.cfg, &archer.st) > 0) b.homes_on = sl_burst_target(&archer.st, 0);
             b.zap_sec  = g.zap_sec;
             if (g.shell == PG_SHELL_GRENADE) {
                 // Without a fuse of its own, and if it never sticks, it still has to end
@@ -265,7 +266,7 @@ void SandboxApp::land_bolt(const FlyingBolt& b, const ShotTarget& t) {
     if (t.kind == ShotTarget::Armour) {
         const float armour = pg_armour_damage(weapon_gun(w), b.st.travelled);
         pull.armour_damage += armour;
-        hit_armour(armour, w, b.st.travelled);
+        hit_armour(t.index, armour, w, b.st.travelled);
         return;
     }
     const float flown = b.st.travelled;
@@ -376,21 +377,26 @@ void SandboxApp::book_kill(BoltPull& pull, bool in_duel) {
     count_pull(pull);
 }
 
-// Within a few meters of it, as seen from here
+// Within a few meters of one of them, as seen from here
 bool SandboxApp::aimed_at_armour(Vec3 dir) const {
-    if (shot_mode() != 0 || !blasts.armour.active()) return false;
-    // Only to the sides: a lobbed shell is aimed high above it
-    Vec3 to = blasts.armour.middle() - eye_position();
-    to.z = dir.z = 0.0f;
-    if (length(dir) < 0.2f) return false;
+    dir.z = 0.0f; // only to the sides: a lobbed shell is aimed high above it
+    if (shot_mode() != 0 || length(dir) < 0.2f) return false;
     dir = normalize(dir);
-    const float along = dot(to, dir);
-    return along > 0.0f && length(to - dir * along) < 3.0f + 0.05f * along; // slow shells need some lead
+    for (int i = 0; i < ArmourTargets::kCount; ++i) {
+        const ArmourTarget* t = blasts.armour.standing(i);
+        if (!t) continue;
+        Vec3 to = t->middle() - eye_position();
+        to.z = 0.0f;
+        const float along = dot(to, dir);
+        if (along > 0.0f && length(to - dir * along) < 3.0f + 0.05f * along) return true; // slow shells need some lead
+    }
+    return false;
 }
 
-// The armoured target takes only what a gun does to armour, and is in no statistics
-void SandboxApp::hit_armour(float damage, const WeaponStats& w, float flown) {
-    const bool down = blasts.armour.damage(damage);
+// The armoured targets take only what a gun does to armour, and are in no statistics
+void SandboxApp::hit_armour(int index, float damage, const WeaponStats& w, float flown) {
+    ArmourTarget& target = blasts.armour.each[static_cast<size_t>(index)];
+    const bool down = target.damage(damage);
     if (damage > 0.0f) weapon_audio.trigger_hit_confirm();
     else               weapon_audio.trigger_bolt_mech(2);
     if (damage > 0.0f) {
@@ -401,7 +407,7 @@ void SandboxApp::hit_armour(float damage, const WeaponStats& w, float flown) {
     char text[160];
     if (damage <= 0.0f)  std::snprintf(text, sizeof(text), "Armour: the %s does nothing to it", w.gun >= 0 ? pg_gun_get(w.gun)->name : "weapon");
     else if (down)       std::snprintf(text, sizeof(text), "Armour (%.1fm)  -%.0f  DESTROYED", static_cast<double>(flown), static_cast<double>(damage));
-    else                 std::snprintf(text, sizeof(text), "Armour (%.1fm)  -%.0f  (%.0f left)", static_cast<double>(flown), static_cast<double>(damage), static_cast<double>(blasts.armour.hp()));
+    else                 std::snprintf(text, sizeof(text), "Armour (%.1fm)  -%.0f  (%.0f left)", static_cast<double>(flown), static_cast<double>(damage), static_cast<double>(target.hp()));
     last_hit_text = text;
     last_hit_timer = 3.2f;
 }
@@ -409,7 +415,7 @@ void SandboxApp::hit_armour(float damage, const WeaponStats& w, float flown) {
 void SandboxApp::count_pull(BoltPull& p) {
     if (p.counted) return;
     p.counted = true;
-    if ((p.armour_damage > 0.0f || p.at_armour) && p.hits == 0) return; // it went to the armoured target, which is no practice
+    if ((p.armour_damage > 0.0f || p.at_armour) && p.hits == 0) return; // it went to an armoured target, which is no practice
     aim_stats.record_shot(p.hits > 0, p.fired, p.hits);
     if (p.mode == 2) duel.on_bolts_over(range_sim_time, p);
     if (p.mode == 3) adv_trainer.on_bolts_over(range_sim_time, p);

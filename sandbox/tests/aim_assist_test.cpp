@@ -407,6 +407,124 @@ void test_duel_bot(SandboxApp& a) {
     a.select_weapon(WeaponId::AutoRifle);
 }
 
+// One strength for every device that is on, up to 10x: it does what it says, and stays calm there
+void test_override(SandboxApp& a) {
+    AimAssistRig& s = a.assist;
+    // The strengths it stands in for no longer count; an equal product gives the same turn to the bit
+    const auto pass = [&](bool on, float over, float shared, float device) {
+        s.override_on = on;
+        s.override_strength = over;
+        s.devices.strength[ASST_STICK] = device;
+        return pass_across(a, shared, 60.0f).sec;
+    };
+    const float normal = pass(false, 1.0f, 1.0f, 1.0f), third = pass(false, 1.0f, 0.3f, 0.5f);
+    const float one = pass(true, 1.0f, 0.3f, 0.5f), two = pass(true, 2.0f, 0.3f, 0.5f), ten = pass(true, 10.0f, 0.3f, 0.5f), ten_shared = pass(false, 1.0f, 10.0f, 1.0f), none = pass(true, 0.0f, 0.3f, 0.5f), off = pass(false, 0.0f, 0.0f, 1.0f);
+    std::printf("       override: %.3f s across at 0x, %.3f at 1x, %.3f at 2x, %.3f at 10x; %.3f at the separate strengths\n", none, one, two, ten, third);
+    CHECK_F(one == normal && one > third && ten == ten_shared && two > one && ten > two && none == off, "%s", "the override replaces the other strengths");
+    // A device that is off stays off
+    s.enabled = true;
+    s.strength = 1.0f;
+    s.override_on = true;
+    s.override_strength = 10.0f;
+    s.devices = AssistDevices{};
+    s.devices.on[ASST_MOUSE] = false;
+    scene(a, WeaponId::AutoRifle, 0.0f);
+    { Pointer hand(a, ASST_MOUSE); for (int i = 0; i < 10; ++i) hand.step(i % 2 ? 60.0f : -60.0f, 1.0f / 60.0f); }
+    CHECK_F(!s.out.active, "%s", "it switches no device on");
+    s.enabled = false;
+    scene(a, WeaponId::AutoRifle, 0.0f);
+    run(a, 0.2f, 60.0f, stick(0.1f));
+    CHECK_F(!s.out.active, "%s", "nor the whole assist");
+    s.enabled = true;
+    // At 10x, on a dummy that changes direction and while the aim closes in: no number breaks, no swing past the target, no shaking
+    for (const int dev : {ASST_STICK, ASST_TOUCH, ASST_MOUSE}) {
+        s.devices.on[dev] = true;
+        for (const float fps : kFpsList) {
+            const float dt = 1.0f / fps;
+            const auto step = [&](Pointer& p, float deg_s, bool ads) {
+                InputFrame in = dev == ASST_STICK ? stick(0.0f, 0.0f, 0.2f) : InputFrame{};
+                in.ads_held = ads;
+                if (dev == ASST_STICK) a.step_frame(in, dt);
+                else p.step(deg_s, dt, in);
+            };
+            bool sane = true;
+            float lag = 0.0f, past = 0.0f, still = 0.0f, most = 0.0f;
+            {
+                scene(a, WeaponId::AutoRifle, 0.0f, DummyPattern::StrafeADAD);
+                Pointer p(a, dev);
+                for (int i = 0; i < static_cast<int>(1.5f * fps); ++i) {
+                    const float yaw = a.cam_yaw_rad;
+                    step(p, i % 2 ? 3.0f : -3.0f, false);
+                    sane = sane && std::isfinite(a.cam_yaw_rad) && std::isfinite(a.cam_pitch_rad) && std::isfinite(s.out.slow);
+                    lag = std::max(lag, std::fabs(off_x(a, a.dummies.dummies[0].zone_aim_point(DummyZone::UpperBody))));
+                    most = std::max(most, std::fabs(a.cam_yaw_rad - yaw) * kRadToDeg * fps);
+                }
+            }
+            {
+                scene(a, pilot_weapon(PG_R201), 2.5f);
+                Pointer p(a, dev);
+                const Vec3 chest = a.dummies.dummies[0].zone_aim_point(DummyZone::UpperBody);
+                const float side = off_x(a, chest) > 0.0f ? 1.0f : -1.0f;
+                InputFrame in = stick(0.0f);
+                in.ads_held = true;
+                step(p, 3.0f, true);
+                for (int i = 0; i < static_cast<int>(1.2f * fps); ++i) {
+                    const float yaw = a.cam_yaw_rad;
+                    if (dev == ASST_STICK) a.step_frame(in, dt); else p.step(0.0f, dt, in);
+                    sane = sane && std::isfinite(a.cam_yaw_rad) && std::isfinite(a.cam_pitch_rad);
+                    past = std::max(past, -side * off_x(a, chest));
+                    if (i > static_cast<int>(0.9f * fps)) still = std::max(still, std::fabs(a.cam_yaw_rad - yaw) * kRadToDeg);
+                }
+            }
+            std::printf("       10x, %s at %.0f fps: %.2f deg behind a strafe (fastest turn %.0f deg/s), %.3f past the chest, %.4f per frame at rest\n", asst_device_name(dev), fps, lag, most, past, still);
+            CHECK_F(sane && past < 0.3f && still < 0.02f && lag < 6.0f && most < 200.0f, "%s stays calm at 10x at %.0f fps", asst_device_name(dev), fps);
+        }
+    }
+    a.apply_settings(SandboxSettings{}, false);
+    a.discs.cfg.enabled = false;
+
+    // Saved, counted, reset; a limit and a fallback for what a file may hold
+    s.override_on = true;
+    s.override_strength = 7.5f;
+    SandboxSettings back{};
+    const std::string ini = serialize_sandbox_settings_ini(a.capture_settings());
+    CHECK_F(a.titanfall_changes() == 2, "%d changes counted", a.titanfall_changes());
+    a.reset_titanfall();
+    CHECK_F(!s.override_on && s.override_strength == 1.0f && a.titanfall_changes() == 0, "off at %.2fx after the tab's reset", s.override_strength);
+    CHECK_F(deserialize_sandbox_settings_ini(ini, back), "%s", "read back");
+    a.apply_settings(back, false);
+    CHECK_F(s.override_on && s.override_strength == 7.5f, "loaded at %.2fx", s.override_strength);
+    a.reset_all_defaults();
+    a.discs.cfg.enabled = false;
+    CHECK_F(!s.override_on && s.override_strength == 1.0f, "off at %.2fx after Reset Everything", s.override_strength);
+    CHECK_F(deserialize_sandbox_settings_ini("aim_assist_override=1\naim_assist_override_strength=20\n", back) && back.aim_assist_override_strength == 10.0f, "capped at %.2fx", back.aim_assist_override_strength);
+    SandboxSettings odd{};
+    deserialize_sandbox_settings_ini("aim_assist_override=maybe\naim_assist_override_strength=nan\n", odd);
+    CHECK_F(!odd.aim_assist_override && odd.aim_assist_override_strength == 1.0f, "nonsense falls back to %.2fx", odd.aim_assist_override_strength);
+    SandboxSettings old{};
+    deserialize_sandbox_settings_ini("aim_assist_strength=4\naim_assist_touch_strength=0.5\n", old);
+    CHECK_F(!old.aim_assist_override && old.aim_assist_strength == 4.0f && old.aim_assist_devices.strength[ASST_TOUCH] == 0.5f, "an old file keeps its strengths (%.2f)", old.aim_assist_strength);
+}
+
+// The armoured targets are aimed at like everyone else, whichever is nearer to the crosshair
+void test_armoured_targets(SandboxApp& a) {
+    a.assist.enabled = true;
+    a.assist.strength = 1.0f;
+    for (int i = 0; i < ArmourTargets::kCount; ++i) {
+        scene(a, WeaponId::AutoRifle, 0.0f);
+        a.blasts.armour.on = true;
+        a.blasts.armour.reset();
+        aim_at(a, a.blasts.armour.each[static_cast<size_t>(i)].middle(), 2.0f);
+        run(a, 0.2f, 60.0f, stick(0.1f));
+        CHECK_F(a.assist.out.active && a.assist.out.target == kArmourTargetId + i, "assist on armoured target %d (%d)", i + 1, a.assist.out.target);
+        a.blasts.armour.on = false;
+        run(a, 0.1f, 60.0f, stick(0.1f));
+        CHECK_F(a.assist.out.target < 0, "none when they are off (%d)", a.assist.out.target);
+    }
+    a.blasts.armour.on = true;
+    for (const AimTarget& t : a.aim_targets()) CHECK_F(t.id < kDuelBotTargetId, "the Smart Pistol leaves them alone (%d)", t.id);
+}
+
 void test_settings(SandboxApp& a) {
     a.assist.enabled = false;
     a.assist.strength = 0.4f;
@@ -468,6 +586,8 @@ int main() {
     test_pull(app);
     test_other_devices(app);
     test_touch_and_mouse(app);
+    test_override(app);
+    test_armoured_targets(app);
     test_walls_and_modes(app);
     test_with_free_aim(app);
     test_smart_pistol(app);

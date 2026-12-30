@@ -186,7 +186,9 @@ private:
     GpuMesh player_mesh_;
     GpuMesh moving_gpu_;
     std::vector<GpuMesh> prop_gpu_;
+#if SB_WITH_POGO
     PlayerRig player_rig_;
+#endif
 };
 
 } // namespace sb

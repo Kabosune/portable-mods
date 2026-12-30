@@ -38,7 +38,8 @@ struct FlyingBolt {
     prj_thrown shell{};         // PG_SHELL_GRENADE: bounces and sticks; st is a copy of its flight
     Holding    on{};
     bool       touched = false; // the direct hit counts once
-    bool       locked  = false; // homes in on the armoured target
+    bool       locked  = false; // homes in on an armoured target
+    int        homes_on = -1;   // its number
     float      zap_sec = 0.0f;  // until the next one
     float      trail_m = 0.0f;
     Vec3       pos() const { return {st.pos[0], st.pos[1], st.pos[2]}; }

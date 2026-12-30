@@ -1,4 +1,4 @@
-// What the grapple can catch: the world, and in the range and the duel also the dummies, the bot, the armoured target and the
+// What the grapple can catch: the world, and in the range and the duel also the dummies, the bot, the armoured targets and the
 // moving boxes. The rope itself is in mods/grapple.
 
 #include "sandbox_app.h"
@@ -44,7 +44,9 @@ int SandboxApp::grapple_ray(const float from[3], const float dir[3], float max_d
             int index = -1;
             const DummyHit b = app->dummies.raycast(o, d, near, &index, 0.0f);
             if (b.hit && index >= 0) take(app->dummies.dummies[static_cast<size_t>(index)].life(), b.distance);
-            take(app->blasts.armour.life(), app->blasts.armour.raycast(o, d, near));
+            int plate = 0;
+            const float at_armour = app->blasts.armour.raycast(o, d, near, &plate);
+            take(app->blasts.armour.each[static_cast<size_t>(plate)].life(), at_armour);
             for (const RangeTarget& t : app->gym.targets) {
                 float at = 0.0f;
                 if (!t.hidden && ray_yaw_box_intersect(o, d, near, t.current_pos, t.half_extents, 0.0f, at))
@@ -109,9 +111,10 @@ int SandboxApp::grapple_target_pose(int id, gr_target_t* out, void* user) {
         out->on_ground = d.on_floor() ? 1 : 0;
         return 1;
     }
-    const ArmourTarget& armour = app->blasts.armour;
-    if (id == armour.life()) {
-        if (!armour.active()) return 0;
+    for (int i = 0; i < ArmourTargets::kCount; ++i) {
+        if (id != app->blasts.armour.each[static_cast<size_t>(i)].life()) continue;
+        if (!app->blasts.armour.standing(i)) return 0;
+        const ArmourTarget& armour = app->blasts.armour.each[static_cast<size_t>(i)];
         put(out->pos, armour.feet());
         put(out->vel, armour.velocity());
         out->yaw_rad = armour.yaw();

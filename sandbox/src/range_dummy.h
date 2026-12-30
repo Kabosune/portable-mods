@@ -97,8 +97,8 @@ struct BoltPull {
     int       target_id    = -1;   // of the advanced trainer
     bool      killed       = false;
     bool      counted      = false;
-    bool  at_armour = false;      // meant for the armoured target: a miss is no practice either
-    float armour_damage = 0.0f; // of the armoured target, which is not in the statistics
+    bool  at_armour = false;      // meant for an armoured target: a miss is no practice either
+    float armour_damage = 0.0f; // of the armoured targets, which are not in the statistics
 };
 
 constexpr int kDummyMaxWeapons = 48; // every sb::WeaponId

@@ -90,6 +90,7 @@ struct SandboxApp {
     int        titanfall_gun            = PG_R201;
     bool       titanfall_only_changed   = false;
     bool       titanfall_ask_reset      = false;
+    bool       ask_reset_everything     = false; // "Reset Everything" at the top of the menu was pressed: it asks first
     bool       touch_ui_active() const { return mobile_ui_mode || touch_controls_enabled || imgui_touch_detected; }
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
@@ -340,7 +341,7 @@ struct SandboxApp {
     BoltRig                 bolts; // shots of mods/pilot-guns still in the air
     BlastRig                blasts;                      // explosions and what they do (sandbox_blasts.cpp)
     NadeRig                 nades;                       // grenades (sandbox_nades.cpp)
-    SmartLockRig            archer;                      // the Archer's lock on the armoured target
+    SmartLockRig            archer;                      // the Archer's lock on an armoured target
     bool                    nade_key_pressed = false;    // latched by the throw key until the next frame
     int                     nade_key_step    = 0;        // the same for the key that changes the grenade
     bool                    prev_pad_throw   = false;
@@ -442,7 +443,7 @@ struct SandboxApp {
     // The free-aim reticle plus the part of the recoil that turns the gun: {yaw right, pitch up} degrees
     std::array<float, 2> aim_reticle_deg() const;
     bool smart_pistol_out() const { return pilot_gun_out() && weapon().gun == PG_SMART_PISTOL; }
-    std::vector<AimTarget> aim_targets() const; // everyone who can be aimed at now: the dummies, or the duel bot
+    std::vector<AimTarget> aim_targets(bool armour = false) const; // everyone who can be aimed at now: the dummies, or the duel bot. armour: the armoured targets too
     float weapon_world_fovy(float amount) const; // vertical FOV with the weapon in hand, 0 = hip .. 1 = aimed
     const WeaponStats& weapon() const { return weapons[static_cast<int>(current_weapon)]; }
     // Effective ADS zoom / time for the current weapon (auto rifle follows the free-aim profile)
@@ -536,7 +537,11 @@ struct SandboxApp {
     void push_technique_toast(const char* label, const char* detail, uint32_t color_rgba);
     void push_timing_feedback(const char* text, float delta_ms, TimingGradeKind grade);
     void toggle_fpv_mode();
+#if SB_WITH_POGO
     void toggle_pogo_mode();
+#else
+    void toggle_pogo_mode() {}
+#endif
     void enter_parkour();
     void leave_parkour();
     void parkour_restart(bool new_seed);
@@ -670,7 +675,7 @@ private:
     ShotTarget find_bolt_target(const prj_sweep& s) const;
     void book_kill(BoltPull& pull, bool in_duel);
     bool aimed_at_armour(Vec3 dir) const;
-    void hit_armour(float damage, const WeaponStats& w, float flown);
+    void hit_armour(int index, float damage, const WeaponStats& w, float flown);
     std::vector<Vec3> blast_dirs(Vec3 eye, Vec3 dir, const pg_gun& g, float spread_deg, std::vector<bool>& squarely) const;
     void fire_bolts(const pg_shot& shot, float fly_sec); // fly_sec: what is left of the frame after the shot
     void step_bolts(float dt);
