@@ -777,7 +777,8 @@ void draw_weapon_list(SandboxApp& app, int win_w, int win_h) {
     if (ImGui::Begin("Weapons###weapon_list", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
         const float label = narrow ? 0.0f : 7.5f * em;
-        const int   cols = narrow ? 3 : 6;
+        const int   cols = narrow ? 3 : 7; // the launchers are the longest group
+        const float inner = ImGui::GetContentRegionMax().x; // less where a scroll bar takes some
         for (int group = 0; group <= kWeaponGroups; ++group) { // the last row is the grenades
             const bool nades = group == kWeaponGroups;
             if (group == 0) {
@@ -792,13 +793,14 @@ void draw_weapon_list(SandboxApp& app, int win_w, int win_h) {
                 ImGui::TextDisabled("%s", title);
             }
             const float left = st.WindowPadding.x + label;
-            const float cell = (width - left - st.WindowPadding.x - static_cast<float>(cols - 1) * st.ItemSpacing.x) / static_cast<float>(cols);
+            const float cell = (inner - left - static_cast<float>(cols - 1) * st.ItemSpacing.x) / static_cast<float>(cols);
             int n = 0;
             for (int i = 0; i < (nades ? static_cast<int>(GN_COUNT) : kWeaponCount); ++i) {
                 const WeaponId id = static_cast<WeaponId>(i);
                 if (!nades && weapon_group(id) != group) continue;
                 if (n % cols > 0) ImGui::SameLine();
-                else if (!narrow) ImGui::SameLine(left);
+                else if (!narrow && n == 0) ImGui::SameLine(left);
+                else if (!narrow) ImGui::SetCursorPosX(left);
                 ++n;
                 const bool now = nades ? i == app.nades.kind : id == app.current_weapon;
                 if (now) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.72f, 0.50f, 0.16f, 1.0f));
