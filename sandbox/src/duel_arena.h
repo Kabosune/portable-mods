@@ -174,6 +174,8 @@ public:
     bool hurt_player(double sim_time_sec, float damage, DuelPlayerDamageEvent& out_event);
     void push_bot(Vec3 dv);
     void set_bot_velocity(Vec3 v); // for a pull that lasts
+    void reel_bot(Vec3 v);         // on a rope: call it every step while it lasts. The feet do not brake meanwhile
+    int  bot_life() const { return bot_life_; } // another number in every round
     struct Smoke { Vec3 center{}; float radius = 0.0f; };
     std::vector<Smoke> smoke;      // the bot does not see through these. The host sets them every step
     float bot_slow = 0.0f;         // share of its walking and turning a shock takes away, set every step
@@ -202,6 +204,7 @@ public:
     Vec3      bot_eye_pos() const;
     Vec3      bot_muzzle_pos() const;
     Vec3      bot_velocity() const { return {bot_qm_.vel[0], bot_qm_.vel[1], bot_qm_.vel[2]}; }
+    bool      bot_on_ground() const { return bot_on_ground_; }
     float     bot_yaw_rad() const { return bot_render_yaw_; }
     float     bot_crouch_amount() const { return bot_crouch_; }
     bool      bot_has_los() const { return bot_has_los_; }
@@ -285,6 +288,8 @@ private:
     float            bot_render_yaw_       = kPi; // dummy_parts() yaw (local -Y = forward)
     float            bot_crouch_           = 0.0f;
     float            bot_crouch_target_    = 0.0f;
+    float            bot_reeled_sec_       = 0.0f; // the rope still holds it this long without another reel_bot()
+    int              bot_life_             = next_target_life();
 
     // Bot tactical movement state
     BotTactic        bot_tactic_           = BotTactic::StrafeEngage;

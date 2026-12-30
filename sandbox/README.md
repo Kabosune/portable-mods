@@ -393,6 +393,25 @@ The Aiming Range (`--teleport aim`) keeps its 3 sine-wave box movers. The 10 / 2
 
 ---
 
+### Grappling range targets and the duel bot
+
+Choose Grapple and aim at the chest of a nearby dummy in the Aiming Range
+(`--teleport aim`). A pink ring marked **target** means the hook can catch it.
+Green means scenery. Press your grapple key (Q, F or Mouse 4 by default).
+Press again or crouch to let go, or release the button with *Hold to Grapple*.
+Lead a moving target to allow for hook flight. Walls can block the shot or cut
+the pull. Step past the firing counter if it stops a low pull.
+
+The duel bot and dummies come toward you as you reel in. Dummies walk back
+after release. The optional armoured target and visible moving boxes pull
+you along while keeping their routes. Clay discs are excluded. The hook
+does no damage and awards no hits or points. Drills, trainer and Parkour
+keep their existing scenery hooks and ignore these targets.
+
+Both Titanfall 2 and Apex catch targets by default. Turn on **Scenery Only**
+under Titanfall 2 → Movement → Grapple or **Grapple Scenery Only** under
+Apex & Grapple to pass through targets. Both controls save the same setting.
+
 ## Advanced Aim Trainer & 1v1 Duel Arena (`Trainer` Tab)
 
 ### Advanced Aim Trainer (South Studio Wing, `--teleport trainer`)

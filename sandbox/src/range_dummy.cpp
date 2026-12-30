@@ -67,6 +67,9 @@ void StrafeDummy::reset() {
     jump_z_ = jump_vz_ = 0.0f;
     shove_ = {};
     slow_ = 0.0f;
+    strayed_ = false;
+    reeled_sec_ = 0.0f;
+    life_ = next_target_life();
     hp_ = cfg.max_hp;
     respawn_timer_ = 0.0f;
     first_dmg_time_ = -1.0f;
@@ -150,6 +153,7 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
     flash_timer_ = std::max(0.0f, flash_timer_ - dt);
     if (!cfg.enabled) return;
 
+    if (length_sq(lane_center() - lane_center_) > 0.01f) strayed_ = false; // another lane: it starts there
     lane_center_ = lane_center();
     const float hw = std::max(0.3f, cfg.lane_half_width);
 
@@ -166,10 +170,19 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
             leg_timer_ = 0.0f;
             jump_z_ = jump_vz_ = 0.0f;
             shove_ = {};
+            strayed_ = false;
+            reeled_sec_ = 0.0f;
+            life_ = next_target_life();
         }
         return;
     }
     if (!cfg.hp_enabled && hp_ <= 0.0f) hp_ = cfg.max_hp;
+
+    if (strayed_) {
+        step_strayed(dt);
+        face(viewer_pos);
+        return;
+    }
 
     // Snap into the lane when the row / lane slot changes
     if (std::fabs(feet_.y - lane_center_.y) > 3.5f || std::fabs(feet_.x - lane_center_.x) > hw + 1.0f) {
@@ -244,9 +257,82 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
     }
     feet_.z = lane_center_.z + jump_z_;
 
-    // Face the shooter (local -Y -> direction to viewer)
+    face(viewer_pos);
+}
+
+// Local -Y -> direction to viewer
+void StrafeDummy::face(Vec3 viewer_pos) {
     const Vec3 d = viewer_pos - feet_;
     if (d.x * d.x + d.y * d.y > 1e-4f) yaw_ = std::atan2(d.x, -d.y);
+}
+
+namespace {
+// The part of the range a dummy on a rope can be taken to, and the low counter in it (gym_map.cpp): it goes over that
+constexpr float kFloorX = 13.2f, kFloorY0 = 12.4f, kFloorY1 = 75.0f;
+constexpr float kCounterX = 8.4f, kCounterY = 16.5f, kCounterHalf = 0.75f, kCounterTop = 0.92f, kCounterRise = 0.7f;
+
+float range_floor(Vec3 p) {
+    const float out = std::max(std::fabs(p.x) - kCounterX, std::fabs(p.y - kCounterY) - kCounterHalf);
+    const float t = std::clamp(1.0f - out / kCounterRise, 0.0f, 1.0f);
+    return kCounterTop * t * t * (3.0f - 2.0f * t);
+}
+} // namespace
+
+bool StrafeDummy::on_floor() const { return jump_z_ <= (strayed_ ? range_floor(feet_) : 0.0f) + 0.01f; }
+
+void StrafeDummy::reel(Vec3 v) {
+    if (!active()) return;
+    strayed_ = true;
+    reeled_sec_ = 0.1f;
+    vel_ = wish_ = {};
+    shove_ = {v.x, v.y, 0.0f};
+    if (v.z > 0.0f || jump_z_ > 0.0f) jump_vz_ = v.z;
+}
+
+// Dragged, sliding to a stop, or walking back. It takes no part in the strafing meanwhile
+void StrafeDummy::step_strayed(float dt) {
+    const bool held = reeled_sec_ > 0.0f;
+    reeled_sec_ = std::max(0.0f, reeled_sec_ - dt);
+
+    const float hw = cfg.pattern == DummyPattern::Static ? 0.0f : 0.8f * std::max(0.3f, cfg.lane_half_width);
+    const Vec3  goal{std::clamp(feet_.x, lane_center_.x - hw, lane_center_.x + hw), lane_center_.y, feet_.z};
+    const Vec3  way = goal - feet_;
+    const float left = length(way);
+    const bool  sliding = length_sq(shove_) > 0.01f;
+    Vec3 want{};
+    if (!held && !sliding && jump_z_ <= range_floor(feet_) + 0.01f) {
+        if (left < 0.15f) {
+            strayed_ = false;
+            leg_timer_ = 0.0f;
+        } else {
+            const float accel = std::max(0.1f, cfg.accel_mps2);
+            const float speed = std::max(2.5f, cfg.max_speed_mps) * (1.0f - slow_);
+            want = way * (std::min(speed, std::sqrt(2.0f * accel * left)) / left);
+        }
+    }
+    const Vec3  dv = want - vel_;
+    const float dv_len = length(dv), max_dv = std::max(0.1f, cfg.accel_mps2) * dt;
+    vel_ = dv_len <= max_dv ? want : vel_ + dv * (max_dv / dv_len);
+    feet_ = feet_ + (vel_ + shove_) * dt;
+    if (std::fabs(feet_.x) > kFloorX && feet_.x * shove_.x > 0.0f) shove_.x = 0.0f;
+    if ((feet_.y < kFloorY0 && shove_.y < 0.0f) || (feet_.y > kFloorY1 && shove_.y > 0.0f)) shove_.y = 0.0f;
+    feet_.x = std::clamp(feet_.x, -kFloorX, kFloorX);
+    feet_.y = std::clamp(feet_.y, kFloorY0, kFloorY1);
+
+    const float ground = range_floor(feet_);
+    jump_z_ += jump_vz_ * dt;
+    if (jump_z_ <= ground) {
+        jump_z_ = ground;
+        jump_vz_ = std::max(0.0f, jump_vz_);
+        if (!held) {
+            const float speed = length(shove_), loss = 16.0f * dt;
+            shove_ = speed > loss ? shove_ * (1.0f - loss / speed) : Vec3{};
+        }
+    } else if (!held) {
+        jump_vz_ -= 9.81f * dt;
+    }
+    feet_.z = lane_center_.z + jump_z_;
+    crouch_ = std::max(0.0f, crouch_ - 7.0f * dt);
 }
 
 void StrafeDummy::part_world_box(int idx, Vec3& center, Vec3& half) const {

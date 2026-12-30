@@ -163,6 +163,12 @@ public:
     // A pull towards a point: call it every step while it lasts. vel is changed the way the pull wants it
     Vec3 drift() const { return {vel_.x + shove_.x, vel_.y + shove_.y, jump_vz_}; }
     void set_drift(Vec3 v);
+    // On a rope: call it every step while it lasts. The dummy leaves its lane with that velocity, stays on the range floor and
+    // walks back afterwards
+    void reel(Vec3 v);
+    bool strayed() const { return strayed_; }
+    bool on_floor() const;
+    int  life() const { return life_; } // another number after every reset and respawn
     void set_slow(float share) { slow_ = share; } // 0 = none, 1 = stands still. Holds until it is set again
 
     void append_render_boxes(std::vector<RenderBox>& out) const;
@@ -178,6 +184,8 @@ public:
 private:
     void choose_next_leg(bool force_flip);
     void take_damage(DummyShotResult& r, int weapon);
+    void step_strayed(float dt);
+    void face(Vec3 viewer_pos);
 
     RangeRng rng_{1234u};
     Vec3     feet_{0.0f, 24.0f, 0.0f};
@@ -193,6 +201,9 @@ private:
     float    jump_vz_      = 0.0f;
     Vec3     shove_{};         // from blasts and pulls, on top of its own walking
     float    slow_         = 0.0f;
+    bool     strayed_      = false; // a rope took it out of its lane, or it is on its way back
+    float    reeled_sec_   = 0.0f;  // the rope still holds it this long without another reel()
+    int      life_         = next_target_life();
     float    hp_           = 100.0f;
     float    respawn_timer_ = 0.0f;
     float    first_dmg_time_ = -1.0f;

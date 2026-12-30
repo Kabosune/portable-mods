@@ -355,6 +355,7 @@ int SandboxApp::titanfall_changes() const {
     n += grapple_enabled != def.grapple_enabled;
     n += static_cast<int>(pilot_skill) != def.pilot_skill;
     n += show_grapple_visuals != def.grapple_visuals;
+    n += grapple_scenery_only != def.grapple_scenery_only;
     return n;
 }
 
@@ -387,6 +388,7 @@ void SandboxApp::reset_titanfall() {
     pilot_gr_params.hold_to_grapple = def.pilot_grapple_hold ? 1 : 0;
     grapple_enabled      = def.grapple_enabled;
     show_grapple_visuals = def.grapple_visuals;
+    grapple_scenery_only = def.grapple_scenery_only;
     set_pilot_skill(static_cast<PilotSkill>(def.pilot_skill));
     set_pilot_original_values(def.pilot_original_values);
     apply_tuning();
@@ -1642,6 +1644,7 @@ SandboxSettings SandboxApp::capture_settings() const {
 
     s.grapple_enabled           = grapple_enabled;
     s.grapple_visuals           = show_grapple_visuals;
+    s.grapple_scenery_only      = grapple_scenery_only;
     s.grapple_extra             = grapple_extra;
     s.pilot_skill               = static_cast<int>(pilot_skill);
     s.pilot_grapple_recharge    = pilot_gr_params.cooldown_scale;
@@ -1962,6 +1965,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
 
     grapple_enabled = s.grapple_enabled;
     show_grapple_visuals = s.grapple_visuals;
+    grapple_scenery_only = s.grapple_scenery_only;
     grapple_extra   = s.grapple_extra;
     pilot_gr_params = pilot_grapple_defaults();
     pilot_gr_params.cooldown_scale  = std::clamp(s.pilot_grapple_recharge, 0.0f, 2.0f);
@@ -2569,49 +2573,6 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     const gr_params_t& gp = active_gr_params();
     const bool reel = grapple_active() && gp.solver == GR_SOLVER_REEL;
     if (grapple_active()) {
-        struct GrappleRayCtx {
-            const PhysicsWorld* world;
-            bool exact; // no aim assist: a rope lying close to a wall must not count as blocked
-        };
-        auto gr_raycast_cb = [](const float origin[3], const float dir[3], float max_dist_m,
-                                gr_raycast_hit_t* out_hit, void* user_ctx) -> int {
-            auto* ctx = static_cast<const GrappleRayCtx*>(user_ctx);
-            if (!ctx || !ctx->world || !out_hit) return 0;
-            const Vec3 o{origin[0], origin[1], origin[2]};
-            const Vec3 d{dir[0], dir[1], dir[2]};
-            RaycastHit h = ctx->world->raycast_world(o, d, max_dist_m);
-            if (!h.hit && !ctx->exact) {
-                // Thin-pole / overhead-beam assist: 4-ray diamond offset +/-0.14 m
-                const Vec3 world_up = (std::fabs(d.z) < 0.95f) ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{1.0f, 0.0f, 0.0f};
-                const Vec3 right = normalize(cross(d, world_up));
-                const Vec3 up    = normalize(cross(right, d));
-                constexpr float kOff = 0.14f;
-                const Vec3 offsets[4] = {right * kOff, right * (-kOff), up * kOff, up * (-kOff)};
-                float best_dist = max_dist_m + 1.0f;
-                for (int i = 0; i < 4; ++i) {
-                    const RaycastHit cand = ctx->world->raycast_world(o + offsets[i], d, max_dist_m);
-                    if (cand.hit && cand.distance < best_dist) {
-                        best_dist = cand.distance;
-                        h = cand;
-                    }
-                }
-            }
-            if (!h.hit) {
-                out_hit->hit = 0;
-                return 0;
-            }
-            out_hit->hit        = 1;
-            out_hit->point[0]   = h.point.x;
-            out_hit->point[1]   = h.point.y;
-            out_hit->point[2]   = h.point.z;
-            out_hit->normal[0]  = h.normal.x;
-            out_hit->normal[1]  = h.normal.y;
-            out_hit->normal[2]  = h.normal.z;
-            out_hit->distance_m = h.distance;
-            return 1;
-        };
-
-        GrappleRayCtx gr_ray_ctx{&physics, reel && gr_is_attached(&gr_state) != 0};
         gr_input_t gr_in{};
         gr_in.dt_sec          = dt_sec;
         gr_in.pos[0]          = player_char.feet_pos.x;
@@ -2640,10 +2601,13 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         gr_in.crouch_pressed  = sub.crouch_pressed ? 1 : 0;
         gr_in.crouch_held     = in.crouch_held ? 1 : 0;
         gr_in.safety_abort    = 0;
-        gr_in.raycast         = gr_raycast_cb;
-        gr_in.raycast_ctx     = &gr_ray_ctx;
+        gr_in.raycast         = &SandboxApp::grapple_ray;
+        gr_in.raycast_ctx     = this;
+        gr_in.target          = &SandboxApp::grapple_target_pose;
+        gr_in.target_ctx      = this;
 
         gr_step(&gp, &gr_in, &gr_state, &gr_state);
+        pull_grapple_target();
 
         if (gr_state.request_lurch_window != 0 && qm_params.tap_strafe_enabled != 0) {
             qm_state.tap_strafe_timer = qm_params.tap_strafe_window_sec;
@@ -3766,7 +3730,12 @@ void SandboxApp::build_grapple_visuals(
     if (gr_state.phase != GR_IDLE) {
         const float break_deg = active_gr_params().break_angle_deg; // 180: looking away never breaks the rope
         const Vec3 start = eye + basis.right * (-0.25f) - basis.up * 0.20f + basis.forward * 0.28f;
-        const Vec3 hook{gr_state.hook_pos[0], gr_state.hook_pos[1], gr_state.hook_pos[2]};
+        float at[3] = {gr_state.hook_pos[0], gr_state.hook_pos[1], gr_state.hook_pos[2]};
+        gr_target_t held{};
+        // Targets move on after the player's last step: draw the hook where the target is drawn
+        if (gr_state.target_id && gr_is_attached(&gr_state) && grapple_target_pose(gr_state.target_id, &held, const_cast<SandboxApp*>(this)))
+            gr_target_point(&gr_state, &held, at);
+        const Vec3 hook{at[0], at[1], at[2]};
         const bool near_break = gr_is_attached(&gr_state) && break_deg < 180.0f &&
                                 (gr_state.look_angle_deg >= break_deg - 12.0f);
         const float break_t = near_break
@@ -3782,8 +3751,7 @@ void SandboxApp::build_grapple_visuals(
         if (gr_is_attached(&gr_state)) {
             out_beams.push_back({start, hook, rope_r, rope_col, 0.92f});
             // Glowing anchor diamond marker at anchor_pos
-            const Vec3 anchor{gr_state.anchor_pos[0], gr_state.anchor_pos[1], gr_state.anchor_pos[2]};
-            extra_boxes.push_back({anchor, {0.14f, 0.14f, 0.14f}, 0.785398f, rope_col, 1.0f});
+            extra_boxes.push_back({hook, {0.14f, 0.14f, 0.14f}, 0.785398f, rope_col, 1.0f});
         } else {
             // Subtle curved segments while shooting / retracting
             constexpr int kSegs = 6;
@@ -4144,6 +4112,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
         clear_blasts();
         nades.refill();
         blast_mode_seen = mode_now;
+        if (gr_state.target_id) gr_cancel(&active_gr_params(), &gr_state);
     }
 
     // Sync touch adapter mode / UI gate (mods/touch-controls presets: FPS Two-Thumb/Claw, FPV Mode-2)
