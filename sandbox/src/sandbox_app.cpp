@@ -186,6 +186,7 @@ void SandboxApp::reset_apex_subsystems() {
     apex_traversal.reset();
     last_traversal_result = {};
     gr_state_init(&gr_state, &active_gr_params());
+    qm_stim_init(&stim);
     edge_latch.clear();
     touch.clear_crouch_toggle();
     touch_crouch_release      = false;
@@ -280,6 +281,7 @@ void SandboxApp::apply_tuning() {
     tuning.apply_assist(assist.cfg);
     tuning.apply_grapple(pilot_gr_params);
     tuning.apply_mantle(pilot_mantle_cfg, pilot_original_values);
+    tuning.apply_stim(stim_cfg);
 }
 
 // Parkour moves by its own numbers: a change meanwhile goes to the player's movement that waits for its end
@@ -314,6 +316,7 @@ void SandboxApp::reset_tune(TunePage page) {
 static constexpr TunePage kTitanfallPages[] = {
     {TunePart::AllGuns, 0}, {TunePart::SmartPistol, 0}, {TunePart::AimAssist, 0}, {TunePart::Movement, QM_PRESET_TITANFALL2},
     {TunePart::Movement, QM_PRESET_TITANFALL2_CLASSIC}, {TunePart::Grapple, 0}, {TunePart::Mantle, 0}, {TunePart::Mantle, 1},
+    {TunePart::Stim, 0},
 };
 
 int SandboxApp::titanfall_changes() const {
@@ -337,6 +340,7 @@ int SandboxApp::titanfall_changes() const {
     n += pilot_gr_params.cooldown_scale != def.pilot_grapple_recharge;
     n += (pilot_gr_params.hold_to_grapple != 0) != def.pilot_grapple_hold;
     n += grapple_enabled != def.grapple_enabled;
+    n += static_cast<int>(pilot_skill) != def.pilot_skill;
     n += show_grapple_visuals != def.grapple_visuals;
     return n;
 }
@@ -361,9 +365,17 @@ void SandboxApp::reset_titanfall() {
     pilot_gr_params.hold_to_grapple = def.pilot_grapple_hold ? 1 : 0;
     grapple_enabled      = def.grapple_enabled;
     show_grapple_visuals = def.grapple_visuals;
+    set_pilot_skill(static_cast<PilotSkill>(def.pilot_skill));
     set_pilot_original_values(def.pilot_original_values);
     apply_tuning();
     if (pilot_preset_active() && !parkour.active) tuning.apply_movement(qm_preset, qm_params);
+}
+
+void SandboxApp::set_pilot_skill(PilotSkill skill) {
+    if (skill == pilot_skill || skill < PilotSkill::Grapple || skill >= PilotSkill::Count) return;
+    pilot_skill = skill;
+    qm_stim_init(&stim);
+    if (pilot_preset_active() && !parkour.active) gr_state_init(&gr_state, &active_gr_params()); // the speed the rope gave stays
 }
 
 // Our first port's values or the game's. Another movement in use stays in use
@@ -1572,10 +1584,12 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.apex_mantle_jump_up       = apex_traversal_cfg.mantle_jump_up_speed;
     s.apex_auto_mantle          = apex_traversal_cfg.auto_mantle_on_forward;
     s.apex_course_best_sec      = apex_course.best_time_sec;
+    s.apex_course_best_stim_sec = apex_course.best_stim_sec;
 
     s.grapple_enabled           = grapple_enabled;
     s.grapple_visuals           = show_grapple_visuals;
     s.grapple_extra             = grapple_extra;
+    s.pilot_skill               = static_cast<int>(pilot_skill);
     s.pilot_grapple_recharge    = pilot_gr_params.cooldown_scale;
     s.pilot_grapple_hold        = pilot_gr_params.hold_to_grapple != 0;
     s.grapple_preset            = static_cast<int>(gr_preset);
@@ -1880,6 +1894,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     apex_traversal_cfg.mantle_jump_up_speed   = std::clamp(s.apex_mantle_jump_up, 2.0f, 18.0f);
     apex_traversal_cfg.auto_mantle_on_forward = s.apex_auto_mantle;
     apex_course.best_time_sec                 = std::max(0.0f, s.apex_course_best_sec);
+    apex_course.best_stim_sec                 = std::max(0.0f, s.apex_course_best_stim_sec);
 
     grapple_enabled = s.grapple_enabled;
     show_grapple_visuals = s.grapple_visuals;
@@ -1888,6 +1903,9 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     pilot_gr_params.cooldown_scale  = std::clamp(s.pilot_grapple_recharge, 0.0f, 2.0f);
     pilot_gr_params.hold_to_grapple = s.pilot_grapple_hold ? 1 : 0;
     tuning.apply_grapple(pilot_gr_params);
+    pilot_skill = static_cast<PilotSkill>(std::clamp(s.pilot_skill, 0, static_cast<int>(PilotSkill::Count) - 1));
+    tuning.apply_stim(stim_cfg);
+    qm_stim_init(&stim);
     gr_preset = static_cast<gr_preset_id_t>(std::clamp(s.grapple_preset, 0, static_cast<int>(GR_PRESET_CUSTOM)));
     gr_params = grapple_defaults(gr_preset == GR_PRESET_CUSTOM ? GR_PRESET_APEX_PLAYGROUND : gr_preset);
     gr_params.max_length_m                = std::clamp(s.grapple_max_length_m, 6.0f, 60.0f);
@@ -2369,7 +2387,22 @@ void SandboxApp::step_movement_sounds(float dt_sec, bool audible) {
         m.rope_length      = gr_state.live_rope_len_m;
         m.boosted         |= gr_state.grapple_jumped != 0;
     }
+    m.stim_started = stim.started != 0;
+    m.stim_ended   = stim.ended != 0;
+    m.stim_ready   = stim.ready != 0;
+    m.stim_denied  = stim.denied != 0;
     movement.step(m, audible);
+}
+
+void SandboxApp::step_stim(bool pressed, float dt_sec) {
+    if (!stim_chosen()) {
+        qm_stim_init(&stim); // another movement or skill: nothing goes on in the background
+        return;
+    }
+    // The module counts a pilot's 100 health; the duel can have another amount
+    const float unit = duel.config().player_max_hp / 100.0f;
+    duel.heal_player(unit * qm_stim_step(&stim_cfg, &stim, dt_sec, pressed ? 1 : 0, duel.player_missing_hp() / unit));
+    if (stim.started) push_technique_toast("STIM", "", 0xFFB4F078u);
 }
 
 void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec) {
@@ -2395,6 +2428,16 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     pilot.sprint_asked = gun_out && sprint_held && player_char.on_ground && in.move_forward > 0.1f &&
                          (apex_preset_active() || pilot_preset_active());
     if (gun_out && pilot.out.blocks_sprint) sprint_held = false;
+
+    // Stim: the movement below runs on a faster copy of the values while it works
+    step_stim(sub.grapple_pressed, dt_sec);
+    qm_params_t stim_params;
+    const bool boosted = qm_stim_speed(&stim_cfg, &stim) > 1.0f;
+    if (boosted) {
+        stim_params = qm_params;
+        qm_stim_apply(&stim_cfg, &stim, &stim_params);
+    }
+    const qm_params_t& move_params = boosted ? stim_params : qm_params;
 
     // Sync solver position with Jolt CharacterVirtual
     qm_state.pos[0] = player_char.feet_pos.x;
@@ -2429,14 +2472,14 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         fpv.set_pilot_position(player_char.feet_pos);
 
         if (update_course && !parkour.active && (gym.apex_playground.contains(player_char.feet_pos) || apex_course.active)) {
-            apex_course.start_or_update(dt_sec, player_char.feet_pos, cur_spd, player_char.on_ground);
+            apex_course.start_or_update(dt_sec, player_char.feet_pos, cur_spd, player_char.on_ground, qm_stim_active(&stim) != 0);
             if (apex_course.just_hit_checkpoint) {
                 weapon_audio.trigger_hit_confirm();
             }
             if (apex_course.just_finished) {
                 weapon_audio.trigger_headshot_confirm();
                 char detail[64];
-                std::snprintf(detail, sizeof(detail), "%.2fs", apex_course.run_time_sec);
+                std::snprintf(detail, sizeof(detail), apex_course.stim_run ? "%.2fs with Stim" : "%.2fs", apex_course.run_time_sec);
                 push_technique_toast("COURSE FINISH", detail, 0xFF56F090u);
             }
         }
@@ -2626,7 +2669,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         tr_in.auto_mantle_hint = grapple_active() && (gr_state.post_detach_mantle_timer > 0.0f);
 
         const TraversalStepResult tr_res = apex_traversal.step(
-            dt_sec, traversal_cfg, physics, qm_state, qm_params, tr_in);
+            dt_sec, traversal_cfg, physics, qm_state, move_params, tr_in);
         last_traversal_result = tr_res;
 
         const bool now_climb  = apex_traversal.is_climbing();
@@ -2705,7 +2748,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             qin.wall_probe      = &PhysicsWorld::qm_wall_probe_callback;
             qin.wall_probe_ctx  = &physics;
             qin.move_press      = -1;
-            qm_step(&qm_params, &qin, &qm_state, &qm_state);
+            qm_step(&move_params, &qin, &qm_state, &qm_state);
             qm_stepped_ = true;
 
             const Vec3 desired_vel = {qm_state.vel[0] * sc, qm_state.vel[1] * sc, qm_state.vel[2]};
@@ -2809,7 +2852,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     if (reel && gr_state.just_detached && gr_state.last_detach_reason == GR_DETACH_ARRIVAL) {
         qin.leave_wall = 1; // or the wall run would eat the hop that carries the player over the edge
     }
-    qm_step(reeling ? &reel_params : &qm_params, &qin, &qm_state, &qm_state);
+    qm_step(reeling ? &reel_params : &move_params, &qin, &qm_state, &qm_state);
     qm_stepped_ = true;
 
     // Apply optional adapter-level speed_scale without mutating qm_params presets
@@ -3501,6 +3544,7 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                 if (dev.respawn_player) {
                     physics.teleport_player(dev.respawn_pos);
                     pilot.refill_spare();
+                    qm_stim_init(&stim);
                     movement.reset();
                     touch.clear_crouch_toggle();
                     player_char = physics.query_character_state();
@@ -3526,6 +3570,8 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                 }
                 for (const auto& pd : dev.player_damage) {
                     const bool head = (pd.zone == DummyZone::Head);
+                    qm_stim_damaged(&stim);
+                    if (pd.killed) qm_stim_stop(&stim);
                     weapon_audio.trigger_player_damaged(head);
                     duel_damage_flash = std::min(1.0f, std::max(duel_damage_flash, head ? 0.92f : 0.65f));
                     duel_damage_indicators.push_back({pd.source_pos, 0.90f, 0.90f, pd.damage, head});
@@ -3968,7 +4014,13 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                                  qm_state.dash_timer <= 0.0f &&
                                  (qm_state.stamina + 1e-4f >= qm_params.dash_stamina_cost);
         touch.set_dash_available(dash_usable);
-        touch.set_grapple_available(!fpv_mode && !pogo.active && grapple_active());
+        touch.set_grapple_available(!fpv_mode && !pogo.active && skill_button_active());
+        char skill[24];
+        if (!stim_chosen()) std::snprintf(skill, sizeof(skill), "Grapple");
+        else if (qm_stim_active(&stim)) std::snprintf(skill, sizeof(skill), "Stim %.0fs", std::ceil(stim.speed_left));
+        else if (stim.recharge_left > 0.0f) std::snprintf(skill, sizeof(skill), "Wait %.0fs", std::ceil(stim.recharge_left));
+        else std::snprintf(skill, sizeof(skill), "Stim");
+        touch.set_grapple_label(skill);
         touch.set_reload_available(pilot_gun_out() && !weapon_gun(weapon())->no_magazine && weapon_gun(weapon())->refill_per_sec <= 0.0f);
     }
     {
@@ -4139,7 +4191,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     // a press begun in a menu never toggles on resume; skipped while L1 is the Gyro Button or fires the grapple.
     {
         const bool l1_free = static_cast<GyroButton>(wa_gyro_button) != GyroButton::LeftShoulder &&
-                             !(grapple_active() && input.bindings.pad_grapple == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+                             !(skill_button_active() && input.bindings.pad_grapple == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
         int force = fa_force_original_aim ? 1 : 0;
         if (fa_toggle_button_step(&fa_toggle_btn, input.is_button_held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) ? 1 : 0,
                                   (routing.allow_gamepad && !pogo.active && !swinging() && !parkour.active && !gear.active && !wallride.active && !fpv_mode && l1_free) ? 1 : 0, &force)) {

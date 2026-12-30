@@ -50,6 +50,10 @@ constexpr Recipe kRecipes[] = {
     /* PogoBounce */     {0.06f, {{{kTone, 0, .002f, .075f, .32f, 150, 310, 1}, {kTone, 0, .002f, .040f, .080f, 302, 640, 1}, {kNoise, 0, .001f, .018f, .42f, 1500, 800, .9f}}}},
     /* Dive */           {0.25f, {{{kNoise, 0, .030f, .110f, .50f, 2300, 620, .9f}, {kTone, 0, .015f, .080f, .085f, 290, 125, 1}}}},
     /* Swing */          {0.10f, {{{kNoise, 0, .024f, .042f, .56f, 850, 2100, 1.1f}}}},
+    /* StimStart */      {0.10f, {{{kNoise, 0, .004f, .070f, .52f, 2600, 900, 1.0f}, {kTone, .020f, .030f, .140f, .20f, 180, 420, 1}, {kTone, .060f, .040f, .160f, .070f, 360, 840, 1}, {kNoise, .040f, .060f, .150f, .22f, 600, 2200, .8f}}}},
+    /* StimEnd */        {0.10f, {{{kTone, 0, .020f, .110f, .16f, 400, 170, 1}, {kNoise, 0, .030f, .100f, .24f, 1900, 600, .9f}}}},
+    /* StimReady */      {0.10f, {{{kTone, 0, .004f, .070f, .11f, 520, 524, 1}, {kTone, .080f, .004f, .100f, .11f, 780, 784, 1}}}},
+    /* StimDenied */     {0.15f, {{{kTone, 0, .002f, .030f, .14f, 210, 150, 1}, {kNoise, 0, .001f, .014f, .20f, 1100, 700, 1.0f}}}},
 };
 static_assert(sizeof(kRecipes) / sizeof(kRecipes[0]) == static_cast<size_t>(MoveSound::Count));
 
@@ -352,6 +356,11 @@ void MovementSounds::step(const MoveSoundInput& in, bool audible) {
     if (!in.grapple_pulling) reel_ = 0.0f;
     rope_ = in.grapple_pulling ? in.rope_length : 0.0f;
     goals_[static_cast<size_t>(MoveLoop::Reel)] = {in.grapple_pulling ? 0.30f + 0.70f * ramp(1.0f, 16.0f, reel_) : 0.0f, ramp(1.0f, 28.0f, reel_), 0.0f};
+
+    if (in.stim_started) play(MoveSound::StimStart);
+    if (in.stim_ended)   play(MoveSound::StimEnd);
+    if (in.stim_ready)   play(MoveSound::StimReady);
+    if (in.stim_denied)  play(MoveSound::StimDenied);
 
     was_ground_   = ground;
     was_sliding_  = sliding;

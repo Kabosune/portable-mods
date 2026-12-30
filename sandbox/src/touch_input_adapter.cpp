@@ -451,6 +451,7 @@ void TouchInputAdapter::build_layout(tc_layout_t& l) const {
 
         if (b.action == kTouchActionGrapple) {
             b.enabled = ((grapple_available_ && !pogo_mode_) || layout_edit_mode_) ? 1 : 0;
+            if (!rope) set_label(b, grapple_label_);
         }
 
         if (b.action == TC_ACTION_RELOAD && !rope) {
@@ -805,6 +806,14 @@ void TouchInputAdapter::set_grapple_available(bool available) {
         grapple_available_ = available;
         if (!fpv_mode_) refresh_layout(false);
     }
+}
+
+void TouchInputAdapter::set_grapple_label(const char* text) {
+    char next[TC_LABEL_LEN];
+    std::snprintf(next, sizeof(next), "%s", text && text[0] ? text : "Grapple");
+    if (std::strcmp(grapple_label_, next) == 0) return;
+    std::snprintf(grapple_label_, sizeof(grapple_label_), "%s", next);
+    if (!fpv_mode_) refresh_layout(false);
 }
 
 void TouchInputAdapter::set_release_to_fire(bool enable) {

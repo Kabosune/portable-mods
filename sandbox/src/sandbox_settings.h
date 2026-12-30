@@ -36,6 +36,12 @@ constexpr float kAdsVmOffsetMaxZ     =  0.15f;
 // Movement a player starts with, until they pick (and save) another preset.
 constexpr qm_preset_id_t kSandboxDefaultQmPreset = QM_PRESET_TITANFALL2;
 
+// What the grapple button does with Titanfall 2 movement. A new skill gets its entry before Count and a key and a name below.
+enum class PilotSkill : int { Grapple = 0, Stim, Count };
+const char* pilot_skill_key(PilotSkill skill);  // settings file, --skill and ?skill=
+const char* pilot_skill_name(PilotSkill skill); // on screen
+bool pilot_skill_from_key(const char* key, PilotSkill& out);
+
 struct SandboxSettings {
     // Weapon & Audio
     bool  auto_fire            = true;   // legacy keys = Auto Rifle fire mode / RPM (kept for old ini files)
@@ -287,6 +293,7 @@ struct SandboxSettings {
 
     bool  grapple_enabled            = true;  // ini key grapple_switch; the older key grapple_enabled is only read
     bool  grapple_extra              = false; // Pathfinder grapple on movements that have none of their own
+    int   pilot_skill                = 0;     // Titanfall 2 skill, a PilotSkill; ini key pilot_skill holds its name
     float pilot_grapple_recharge     = 0.0f;  // Titanfall 2 grapple recharge time scale: 0 = unlimited uses, 1 = as in the game
     bool  pilot_grapple_hold         = false;
     int   grapple_preset             = static_cast<int>(GR_PRESET_APEX_PLAYGROUND);
@@ -305,6 +312,7 @@ struct SandboxSettings {
     float grapple_swing_pull         = -1.0f;
 
     float apex_course_best_sec       = 0.0f;
+    float apex_course_best_stim_sec  = 0.0f;  // runs in which Stim was used
 
     ControlBindings bindings{};
 };

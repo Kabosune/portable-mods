@@ -67,6 +67,10 @@ static void draw_grapple_visuals_switch(SandboxApp& app) {
 
 // The Grapple switch, shared by every settings page that shows it
 static void draw_grapple_switch(SandboxApp& app) {
+    if (app.stim_chosen()) {
+        ImGui::TextUnformatted("Skill: Stim, chosen in the Titanfall 2 tab");
+        return;
+    }
     if (app.grapple_in_preset()) {
         ImGui::Checkbox("Grapple", &app.grapple_enabled);
         return;
@@ -196,6 +200,32 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
     }
 }
 
+// Around the crosshair: time left while Stim works, then a dim ring that fills up until it is ready
+static void draw_stim_ring(const SandboxApp& app, ImDrawList* dl, float rx, float ry) {
+    const bool active = qm_stim_active(&app.stim) != 0;
+    if (!active && app.stim.recharge_left <= 0.0f) return;
+    const float full = std::max(0.01f, app.stim_cfg.duration_sec + app.stim_cfg.speed_extra_sec);
+    const float part = std::clamp(active ? app.stim.speed_left / full : qm_stim_charge(&app.stim_cfg, &app.stim), 0.0f, 1.0f);
+    if (part <= 0.0f) return;
+    dl->PathArcTo(ImVec2(rx, ry), 17.0f, -0.5f * kPi, -0.5f * kPi + 2.0f * kPi * part, 40);
+    dl->PathStroke(active ? IM_COL32(120, 240, 180, 220) : IM_COL32(190, 205, 215, 90), 0, active ? 2.6f : 1.6f);
+}
+
+// A soft tint at the edges, stronger the faster you go. It comes in quickly, never flashes, and fades with the effect
+static void draw_stim_view(const SandboxApp& app, ImDrawList* dl, float w, float h) {
+    const float left = qm_stim_view(&app.stim_cfg, &app.stim);
+    if (left <= 0.0f || app.stim_cfg.view_strength <= 0.0f) return;
+    const float in    = std::clamp((app.stim_cfg.duration_sec - app.stim.effect_left) / 0.25f, 0.0f, 1.0f);
+    const float speed = std::clamp(app.qm_state.horiz_speed / 9.1f, 0.0f, 1.0f);
+    const float a     = 0.24f * std::clamp(app.stim_cfg.view_strength, 0.0f, 1.0f) * left * in * (0.35f + 0.65f * speed);
+    const ImU32 outer = IM_COL32(110, 235, 175, static_cast<int>(255.0f * a)), inner = IM_COL32(110, 235, 175, 0);
+    const float band  = 0.16f * std::min(w, h);
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(w, band), outer, outer, inner, inner);
+    dl->AddRectFilledMultiColor(ImVec2(0, h - band), ImVec2(w, h), inner, inner, outer, outer);
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(band, h), outer, inner, inner, outer);
+    dl->AddRectFilledMultiColor(ImVec2(w - band, 0), ImVec2(w, h), inner, outer, outer, inner);
+}
+
 static const char* movement_hud_state(const SandboxApp& app, ImU32& state_col) {
     const char* state_str = "AIR";
     state_col = IM_COL32(115, 205, 255, 255);
@@ -323,7 +353,7 @@ static void draw_apex_movement_hud(
         const char* state_str = movement_hud_state(app, state_col);
 
         const float card_w = 278.0f;
-        const bool show_gr_line = app.grapple_active();
+        const bool show_gr_line = app.skill_button_active();
         const bool pilot = app.pilot_preset_active();
         const float card_h = 18.0f + lh * (3.0f + (show_gr_line ? 1.0f : 0.0f) + (pilot ? 1.0f : 0.0f)) + 38.0f;
         const ImVec2 p0(safe_l + 14.0f, h - safe_b - card_h - 14.0f);
@@ -424,7 +454,11 @@ static void draw_apex_movement_hud(
         if (show_gr_line) {
             char gl[96];
             const gr_params_t& gp = app.active_gr_params();
-            if (gp.cooldown_scale <= 0.0f) {
+            if (app.stim_chosen()) {
+                if (qm_stim_active(&app.stim)) std::snprintf(gl, sizeof(gl), "Stim: %.1fs left", app.stim.speed_left);
+                else if (app.stim.recharge_left > 0.0f) std::snprintf(gl, sizeof(gl), "Stim: ready in %.0fs", std::ceil(app.stim.recharge_left));
+                else std::snprintf(gl, sizeof(gl), "Stim: ready");
+            } else if (gp.cooldown_scale <= 0.0f) {
                 if (pilot) std::snprintf(gl, sizeof(gl), "Grapple: unlimited uses");
                 else std::snprintf(gl, sizeof(gl), "Grapple: 2D %.1fm | no cooldown | %s", app.gr_state.travel_2d_m,
                                    gr_detach_reason_name(app.gr_state.last_detach_reason));
@@ -521,12 +555,14 @@ static void draw_apex_movement_hud(
         } else {
             std::snprintf(c1, sizeof(c1), "APEX COURSE READY  |  Pass Start Gate");
         }
-        if (app.apex_course.best_time_sec > 0.0f) {
-            std::snprintf(c2, sizeof(c2), "PB: %.2f s  |  Peak: %.1f m/s  |  Air: %.1fs / Gnd: %.1fs",
-                          app.apex_course.best_time_sec, app.apex_course.peak_run_speed_mps,
+        const bool  stim_run = app.apex_course.stim_run; // these runs have a best time of their own
+        const float best = stim_run ? app.apex_course.best_stim_sec : app.apex_course.best_time_sec;
+        if (best > 0.0f) {
+            std::snprintf(c2, sizeof(c2), "%s: %.2f s  |  Peak: %.1f m/s  |  Air: %.1fs / Gnd: %.1fs",
+                          stim_run ? "PB with Stim" : "PB", best, app.apex_course.peak_run_speed_mps,
                           app.apex_course.air_time_sec, app.apex_course.ground_time_sec);
         } else {
-            std::snprintf(c2, sizeof(c2), "PB: --  |  Peak: %.1f m/s  |  Air: %.1fs / Gnd: %.1fs",
+            std::snprintf(c2, sizeof(c2), "%s: --  |  Peak: %.1f m/s  |  Air: %.1fs / Gnd: %.1fs", stim_run ? "PB with Stim" : "PB",
                           app.apex_course.peak_run_speed_mps,
                           app.apex_course.air_time_sec, app.apex_course.ground_time_sec);
         }
@@ -2056,12 +2092,12 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
                           k_rst, kb.is_esdf() ? "U" : "F");
         } else if (app.is_in_apex_context()) {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  %s: Grapple  |  %s: Bookmark  |  %s: Slow-Mo  |  %s: Reset  |  H: Compact  |  F1: HUD",
-                          k_grp, k_bmk, k_slo, k_rst);
-        } else if (app.grapple_active()) {
+                          "Tab/Esc/Start: Menu  |  %s: %s  |  %s: Bookmark  |  %s: Slow-Mo  |  %s: Reset  |  H: Compact  |  F1: HUD",
+                          k_grp, app.skill_button_name(), k_bmk, k_slo, k_rst);
+        } else if (app.skill_button_active()) {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
-                          k_grp, k_grp2, k_bmk, reset_hint);
+                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s/%s: %s  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
+                          k_grp, k_grp2, app.skill_button_name(), k_bmk, reset_hint);
         } else {
             std::snprintf(line2, sizeof(line2),
                           "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s: Drill  |  %s: FPV  |  %s  |  H: Compact  |  F1: HUD",
@@ -2070,12 +2106,12 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
 #else
         else if (app.is_in_apex_context()) {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  %s: Grapple  |  %s: Bookmark  |  %s: Slow-Mo  |  %s: Reset  |  H: Compact  |  F1: HUD",
-                          k_grp, k_bmk, k_slo, k_rst);
-        } else if (app.grapple_active()) {
+                          "Tab/Esc/Start: Menu  |  %s: %s  |  %s: Bookmark  |  %s: Slow-Mo  |  %s: Reset  |  H: Compact  |  F1: HUD",
+                          k_grp, app.skill_button_name(), k_bmk, k_slo, k_rst);
+        } else if (app.skill_button_active()) {
             std::snprintf(line2, sizeof(line2),
-                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s/%s: Grapple  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
-                          k_grp, k_grp2, k_bmk, reset_hint);
+                          "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s/%s: %s  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
+                          k_grp, k_grp2, app.skill_button_name(), k_bmk, reset_hint);
         } else {
             std::snprintf(line2, sizeof(line2),
                           "Tab/Esc/Start: Menu  |  1-9, 0/D-pad: Weapon  |  %s: Drill  |  %s  |  H: Compact  |  F1: HUD",
@@ -2291,6 +2327,10 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         if (app.assist.overlay) draw_aim_assist_overlay(app, dl, w, h);
         if (!scoped && app.grapple_active()) {
             draw_grapple_reticle_hud(app, dl, rx, ry);
+        }
+        if (app.stim_chosen()) {
+            draw_stim_view(app, dl, w, h);
+            if (!scoped) draw_stim_ring(app, dl, rx, ry);
         }
 
         // Hit marker X flash at reticle position
@@ -4324,7 +4364,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 #if SB_WITH_FPV
             touch_same_line_or_wrap(auto_btn_w("Reset Drone Position (R in FPV)", 160.0f));
             if (ImGui::Button("Reset Drone Position (R in FPV)")) app.fpv.reset_drone();
-            const char* fpv_sw_lbl = app.fpv_mode ? "Switch to FPS Mode (F)" : app.grapple_active() ? "Switch to FPV Drone" : "Switch to FPV Drone (F)";
+            const char* fpv_sw_lbl = app.fpv_mode ? "Switch to FPS Mode (F)" : app.skill_button_active() ? "Switch to FPV Drone" : "Switch to FPV Drone (F)";
             if (ImGui::Button(fpv_sw_lbl)) {
                 app.toggle_fpv_mode();
             }
@@ -4664,7 +4704,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             if (!app.fpv.is_ready()) {
                 ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "libfpv failed to initialize.");
             } else {
-                if (ImGui::Button(app.fpv_mode ? "Return to FPS Mode (F)" : app.grapple_active() ? "Enter FPV Drone Mode" : "Enter FPV Drone Mode (F)")) {
+                if (ImGui::Button(app.fpv_mode ? "Return to FPS Mode (F)" : app.skill_button_active() ? "Enter FPV Drone Mode" : "Enter FPV Drone Mode (F)")) {
                     app.toggle_fpv_mode();
                 }
                 touch_same_line_or_wrap(auto_btn_w("Reset Drone Position (R)", 160.0f));
@@ -5282,6 +5322,11 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                         app.apex_course.best_split_times_sec.clear();
                     }
                 }
+                if (app.apex_course.best_stim_sec > 0.0f) {
+                    ImGui::Text("Course PB with Stim: %.2f s", app.apex_course.best_stim_sec);
+                    ImGui::SameLine();
+                    if (touch_small_button("Reset PB##stim", touch_ui)) app.apex_course.best_stim_sec = 0.0f;
+                }
             }
 
             // --- Pathfinder Grapple ---
@@ -5407,8 +5452,8 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     {"Crouch",        1, &b.crouch},
                     {"Crouch Alt",    2, &b.crouch_alt},
                     {"Sprint",        3, &b.sprint},
-                    {"Grapple",       4, &b.grapple},
-                    {"Grapple Alt",   5, &b.grapple_alt},
+                    {"Grapple / Stim", 4, &b.grapple},
+                    {"Grapple / Stim Alt", 5, &b.grapple_alt},
                     {"Ledge Boost",   6, &b.ledge_boost},
                     {"Quick Reset",   7, &b.quick_reset},
                     {"Slow-Mo",       8, &b.slowmo_toggle},

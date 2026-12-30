@@ -1,7 +1,7 @@
 #pragma once
 
 // Every number the player may change in the pilot guns, the Smart Pistol, aim assist, the movement presets and the Titanfall 2
-// grapple and mantle. One list interface for all of them, so the menu, the settings file and the tests need no code per value.
+// grapple, Stim and mantle. One list interface for all of them, so the menu, the settings file and the tests need no code per value.
 // The numbers of the modules stay as they are: the app builds changed copies from this (SandboxApp::apply_tuning).
 
 #include "aim_assist.h"
@@ -9,6 +9,7 @@
 #include "grapple_physics.h"
 #include "look_stick.h"
 #include "pg_tune.h"
+#include "qm_stim.h"
 #include "qm_tune.h"
 #include "smart_lock.h"
 
@@ -19,7 +20,7 @@
 
 namespace sb {
 
-enum class TunePart : int { Gun = 0, AllGuns, SmartPistol, AimAssist, Movement, Grapple, Mantle, Count };
+enum class TunePart : int { Gun = 0, AllGuns, SmartPistol, AimAssist, Movement, Grapple, Mantle, Stim, Count };
 
 // One list of settings. index: pg_gun_id for Gun, qm_preset_id_t for Movement, 1 = original port for Mantle, else 0
 struct TunePage {
@@ -40,6 +41,12 @@ struct TuneInfo {
 
 constexpr int kGrappleTunes = 8;
 constexpr int kMantleTunes  = 4;
+constexpr int kStimTunes    = 9;
+
+// The pilot skill Stim: the module's values and how strongly the view shows it
+struct StimSettings : qm_stim_params_t {
+    float view_strength = 1.0f; // 0 = no view effect
+};
 
 class Tuning {
 public:
@@ -64,6 +71,7 @@ public:
     void apply_movement(qm_preset_id_t preset, qm_params_t& out) const;
     void apply_grapple(gr_params_t& p) const;
     void apply_mantle(ApexTraversalConfig& c, bool original) const;
+    void apply_stim(StimSettings& s) const;
 
     // Settings file: one "tune_..." line for every changed value, none for the rest
     void write(std::ostream& out) const;
@@ -83,6 +91,7 @@ private:
     std::array<Move, QM_PRESET_COUNT>    move_{};
     std::array<float, kGrappleTunes>     grapple_{};
     std::array<std::array<float, kMantleTunes>, 2> mantle_{}; // like the game, original port
+    std::array<float, kStimTunes>        stim_{};
 };
 
 } // namespace sb

@@ -44,6 +44,7 @@ std::vector<TunePage> all_pages() {
     p.push_back({TunePart::Grapple, 0});
     p.push_back({TunePart::Mantle, 0});
     p.push_back({TunePart::Mantle, 1});
+    p.push_back({TunePart::Stim, 0});
     return p;
 }
 
@@ -205,7 +206,7 @@ void test_presets(SandboxApp& a) {
 // ---- Both ends of every setting ----
 void test_ends(SandboxApp& a) {
     const auto pages = {gun_page(PG_R201), gun_page(PG_HEMLOK), gun_page(PG_SMART_PISTOL), TunePage{TunePart::AllGuns, 0}, kLock, kAssist, kMove,
-                        TunePage{TunePart::Grapple, 0}, TunePage{TunePart::Mantle, 0}};
+                        TunePage{TunePart::Grapple, 0}, TunePage{TunePart::Mantle, 0}, TunePage{TunePart::Stim, 0}};
     for (const TunePage& page : pages)
         for (int i = 0; i < Tuning::count(page.part); ++i) {
             if (!Tuning::has(page, i)) continue;

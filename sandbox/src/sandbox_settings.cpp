@@ -13,6 +13,19 @@
 
 namespace sb {
 
+const char* pilot_skill_key(PilotSkill skill) { return skill == PilotSkill::Stim ? "stim" : "grapple"; }
+const char* pilot_skill_name(PilotSkill skill) { return skill == PilotSkill::Stim ? "Stim" : "Grapple"; }
+
+bool pilot_skill_from_key(const char* key, PilotSkill& out) {
+    for (int i = 0; key && i < static_cast<int>(PilotSkill::Count); ++i) {
+        const auto skill = static_cast<PilotSkill>(i);
+        if (std::string(key) != pilot_skill_key(skill)) continue;
+        out = skill;
+        return true;
+    }
+    return false;
+}
+
 static std::string trim_ws(const std::string& s) {
     size_t a = 0;
     while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) a++;
@@ -364,12 +377,14 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "apex_auto_mantle=" << (s.apex_auto_mantle ? 1 : 0) << "\n";
     oss << "apex_game_climb=" << (s.apex_game_climb ? 1 : 0) << "\n";
     oss << "qm_speed_scale=" << s.qm_speed_scale << "\n";
-    oss << "apex_course_best_sec=" << s.apex_course_best_sec << "\n\n";
+    oss << "apex_course_best_sec=" << s.apex_course_best_sec << "\n";
+    oss << "apex_course_best_stim_sec=" << s.apex_course_best_stim_sec << "\n\n";
 
     oss << "[grapple]\n";
     oss << "grapple_switch=" << (s.grapple_enabled ? 1 : 0) << "\n";
     oss << "grapple_visuals=" << (s.grapple_visuals ? 1 : 0) << "\n";
     oss << "grapple_extra=" << (s.grapple_extra ? 1 : 0) << "\n";
+    oss << "pilot_skill=" << pilot_skill_key(static_cast<PilotSkill>(s.pilot_skill)) << "\n";
     oss << "pilot_grapple_recharge=" << s.pilot_grapple_recharge << "\n";
     oss << "pilot_grapple_hold=" << (s.pilot_grapple_hold ? 1 : 0) << "\n";
     oss << "grapple_preset=" << s.grapple_preset << "\n";
@@ -853,6 +868,8 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "qm_speed_scale")            { s.qm_speed_scale = parse_float(val, s.qm_speed_scale, 0.5f, 2.0f); parsed_keys++; }
         else if (key == "apex_auto_mantle")          { s.apex_auto_mantle = parse_bool(val, s.apex_auto_mantle); parsed_keys++; }
         else if (key == "apex_course_best_sec")      { s.apex_course_best_sec = parse_float(val, s.apex_course_best_sec, 0.0f, 86400.0f); parsed_keys++; }
+        else if (key == "apex_course_best_stim_sec") { s.apex_course_best_stim_sec = parse_float(val, s.apex_course_best_stim_sec, 0.0f, 86400.0f); parsed_keys++; }
+        else if (key == "pilot_skill")               { if (PilotSkill k{}; pilot_skill_from_key(val.c_str(), k)) { s.pilot_skill = static_cast<int>(k); } parsed_keys++; }
         else if (key == "grapple_switch")            { s.grapple_enabled = parse_bool(val, s.grapple_enabled); saw_grapple_switch = true; parsed_keys++; }
         else if (key == "grapple_enabled")           { old_grapple_enabled = parse_bool(val, false) ? 1 : 0; parsed_keys++; }
         else if (key == "grapple_visuals")           { s.grapple_visuals = parse_bool(val, s.grapple_visuals); parsed_keys++; }

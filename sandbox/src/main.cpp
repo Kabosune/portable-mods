@@ -82,6 +82,7 @@ struct CliOptions {
     std::string dummy_rows;                 // e.g. "10,25,50"
     int         dummy_per_row = 0;          // 1..3
     std::string weapon;                     // auto | battle | sniper
+    std::string skill;                      // --skill grapple|stim
     bool        ads_hold      = false;      // hold ADS (scripted captures)
     int         force_original_aim = -1;    // free-aim Force Original Aim: -1 keep (default ON), 0 / 1 force
     int         dummy_seed    = -1;
@@ -116,6 +117,14 @@ struct CliOptions {
     bool        duel_player_bot   = false;
     bool        duel_show_summary = false;
 };
+
+// --skill and ?skill=stim: the skill, with the movement it belongs to. A place with a movement of its own comes after this and wins
+static void apply_link_skill(sb::SandboxApp& app, const CliOptions& cli) {
+    sb::PilotSkill skill{};
+    if (!sb::pilot_skill_from_key(cli.skill.c_str(), skill)) return;
+    app.set_pilot_skill(skill);
+    if (!app.pilot_preset_active()) app.set_qm_preset(app.pilot_preset());
+}
 
 static CliOptions parse_cli(int argc, char** argv) {
     CliOptions o{};
@@ -164,6 +173,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--dummy-rows")    o.dummy_rows = next();
         else if (a == "--dummy-per-row") o.dummy_per_row = std::atoi(next().c_str());
         else if (a == "--weapon")        o.weapon = next();
+        else if (a == "--skill")         o.skill = next();
         else if (a == "--ads-hold")      o.ads_hold = true;
         else if (a == "--force-original-aim") o.force_original_aim = 1;
         else if (a == "--no-force-original-aim") o.force_original_aim = 0; // free-aim live (default is ON)
@@ -1052,7 +1062,7 @@ struct MainLoopState {
 #if SB_WITH_FPV
                     const bool f_is_move = (sc == kb.move_forward || sc == kb.move_back ||
                                             sc == kb.move_left || sc == kb.move_right);
-                    const bool f_is_grapple = !app.fpv_mode && app.grapple_active() &&
+                    const bool f_is_grapple = !app.fpv_mode && app.skill_button_active() &&
                         (sc == kb.grapple || sc == kb.grapple_alt);
                     const bool fpv_key = kb.is_esdf() ? (key == SDLK_U)
                                                       : (key == SDLK_F && !f_is_grapple && !f_is_move && !app.gear.active);
@@ -1465,6 +1475,11 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 65: return st.app.slowmo_active ? st.app.slowmo_scale : 1.0f;
     case 66: return static_cast<float>(st.app.qm_preset);
     case 67: return st.app.grapple_active() ? 1.0f : 0.0f;
+    case 210: return static_cast<float>(st.app.pilot_skill);
+    case 211: return qm_stim_speed(&st.app.stim_cfg, &st.app.stim);
+    case 212: return st.app.stim.speed_left;
+    case 213: return st.app.stim.recharge_left;
+    case 214: return st.app.qm_state.wall_running ? 1.0f : 0.0f;
     case 70: return st.app.rope.active ? 1.0f : 0.0f;
     case 71: return static_cast<float>(st.app.rope.state.phase);
     case 72: return st.app.rope.state.speed;
@@ -1701,6 +1716,7 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
         g_web_state->app.phone_gyro_enabled = true;
         g_web_state->app.mark_player_prefs_persisted();
     }
+    apply_link_skill(g_web_state->app, g_web_state->cli);
     // A link to a place (?place=pilot, apex, ...) keeps the movement that belongs there, whatever was saved
     const std::string& place = g_web_state->cli.teleport;
     if (place.rfind("pilot", 0) == 0) g_web_state->app.set_qm_preset(g_web_state->app.pilot_preset());
@@ -1996,6 +2012,7 @@ int main(int argc, char** argv) {
             app.set_qm_preset(pid);
         }
     }
+    apply_link_skill(app, cli);
     if (cli.teleport == "movement")      app.teleport(sb::TeleportId::MovementWing);
     else if (cli.teleport == "aim")      app.teleport(sb::TeleportId::AimingRange);
 #if SB_WITH_FPV

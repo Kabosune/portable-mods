@@ -462,6 +462,20 @@ void draw_movement(SandboxApp& app) {
         }
     }
 
+    // Stim
+    const TunePage stim{TunePart::Stim, 0};
+    const int stim_changes = app.tuning.changed_count(stim);
+    if (group_header("Stim", stim_changes, app.pilot_skill == PilotSkill::Stim)) {
+        if (!g_look.only_changed) {
+            note(app.pilot_skill == PilotSkill::Stim
+                     ? "Press the grapple button to use it. Healing works in the 1v1 Duel; elsewhere you have no health to heal."
+                     : "Choose Stim as the Skill at the top to use it.");
+        }
+        tune_rows(app, stim, -1);
+        if (!g_look.only_changed) note("The Apex Course keeps its own best time for runs with Stim. Parkour never uses it.");
+        if (reset_button("Stim", stim_changes)) app.reset_tune(stim);
+    }
+
     // Grapple
     const TunePage grapple{TunePart::Grapple, 0};
     gr_params_t& gp = app.pilot_gr_params;
@@ -469,6 +483,7 @@ void draw_movement(SandboxApp& app) {
                     (app.grapple_enabled != def.grapple_enabled) + (app.show_grapple_visuals != def.grapple_visuals);
     const int grapple_changes = app.tuning.changed_count(grapple) + own;
     if (group_header("Grapple", grapple_changes, false)) {
+        if (app.pilot_skill != PilotSkill::Grapple && !g_look.only_changed) note("Choose Grapple as the Skill at the top to use it. Apex always has its own.");
         row_check("grapple", "Grapple", app.grapple_enabled, def.grapple_enabled, "Off: no grapple in Titanfall 2 and Apex movement. They share this switch.");
         row_slider("recharge", "Recharge Time", gp.cooldown_scale, def.pilot_grapple_recharge, 0.0f, 2.0f, gp.cooldown_scale > 0.0f ? "%.2fx" : "none, endless uses",
                    "0 = endless uses. 1 = the game's wait.");
@@ -521,6 +536,14 @@ void draw_courses(SandboxApp& app) {
 void draw_top(SandboxApp& app) {
     const SandboxSettings def{};
     if (!g_look.only_changed) draw_gun_picker(app);
+    ImGui::BeginDisabled(app.parkour.active);
+    const char* skills[static_cast<int>(PilotSkill::Count)];
+    for (int i = 0; i < static_cast<int>(PilotSkill::Count); ++i) skills[i] = pilot_skill_name(static_cast<PilotSkill>(i));
+    int skill = static_cast<int>(app.pilot_skill);
+    if (row_combo("skill", "Skill", skill, def.pilot_skill, skills, static_cast<int>(PilotSkill::Count),
+                  "What the grapple button does with Titanfall 2 movement. Stim: faster for a few seconds, and it heals you in the 1v1 Duel. Its settings are on the Movement page."))
+        app.set_pilot_skill(static_cast<PilotSkill>(skill));
+    ImGui::EndDisabled();
     for (int i = 0; i < Tuning::count(TunePart::AllGuns); ++i) row_tune(app, {TunePart::AllGuns, 0}, i);
     row_check("assist", "Aim Assist", app.assist.enabled, def.aim_assist, "With every gun, on the dummies and the duel bot. For a controller's stick as in Titanfall 2, and for touch in our own way. The Aim Assist page has a switch for each device; mouse, trackpad and gyro start off.");
     ImGui::BeginDisabled(!app.assist.enabled);

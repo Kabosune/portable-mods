@@ -184,6 +184,41 @@ Fire at a surface in range. The pull builds up speed, and looking past the hook 
 let go. Jumping on the rope is a normal double jump and does not let go. A hook further along the same wall keeps the wall
 run; one in the open pulls the player off it. Reaching a ledge hops up, and holding forward mantles it. A miss costs nothing.
 
+### Stim
+
+The pilot's other skill here: `core/qm_stim.h`, a small module of its own. `qm_physics` does not know it. The host gives `qm_step` a
+copy of the values that `qm_stim_apply` has made faster, so nothing changes for a host or a preset that does not use it.
+
+Sources: **files** = the game's weapon settings, **script** = its scripts, **program** = the compiled movement code, **inferred** =
+follows from those but was not found written down. Nothing was measured in the running game.
+
+| What | Value | Source |
+| --- | --- | --- |
+| Speed limits: walk, sprint, crouch, air steering, wall run along, back and up | × 1.8 (1 + 2 × 0.4) | script (0.4), program (formula) |
+| Push along a wall | 1500 → 2700 u/s² | program |
+| Most speed one lurch can turn | × 1.8 | program |
+| Speed out of a mantle | × 1.8 | program |
+| Loss of speed in a slide | keeps 0.78 per second instead of 0.70 | program |
+| Not changed: ground and air acceleration, braking, slide start, boost and its limit, wall friction, upward push on a wall | | program |
+| Not changed: jumps, wall jumps, gravity, time on a wall | | inferred |
+| Speed added at the moment of use | none | script, program |
+| Length of the effect | 3 s (2 s in the campaign) | files |
+| Length of the speed | 3.5 s, the last 0.25 s of it easing out along half a cosine | script (times), program (shape) |
+| Two at once | the stronger one counts, they do not add up | program |
+| Recharge | 25 s, starting when the 3 s are over, so 28 s from use to use; one use in stock | files, program (order) |
+| Healing while it works | 120 health/s of 100, not until 2 s after the last damage. Without Stim: 60/s after 5 s | script |
+| Shooting, sprinting, sliding, wall running while using it | all go on, no animation of the hands | files |
+| Field of view | not changed | script, program |
+
+Speeds on flat ground and walls: sprint 6.60 → 11.89 m/s, run 4.41 → 7.93, crouch 2.03 → 3.66, air steering 1.52 → 2.74, wall run
+9.5 → 17.1 m/s, where the push and the friction of the wall balance. A running start is above the limit of the slide boost, so a slide with Stim
+starts without the boost.
+
+Ours: healing runs evenly, where the game heals in steps of a tenth of a second. One use gives back at most 100 health, a setting;
+the game has no such limit, which only matters when you are hit again in between. Using it again while it works (only possible
+without a recharge) starts the time over. The game refuses to climb into one kind of window while it works; that is left out. The game's normal
+healing without Stim is left out too.
+
 ### Known differences from the game
 
 - Near a wall top the default prefers the wall run (see above).
@@ -195,7 +230,7 @@ run; one in the open pulls the player off it. Reaching a ledge hops up, and hold
 - The 30 u/s towards a touched wall are added to ground and late jumps only; the game adds them to double jumps as well.
 - The slide boost has no cooldown, the grapple is unlimited and sprint is automatic by default in the sandbox. These are choices.
 - The grapple rope does not wrap around corners, and grappling other players, titans and pickups is left out.
-- Hanging on a wall while aiming, stim, phase shift and titans are left out.
+- Hanging on a wall while aiming, phase shift and titans are left out.
 - `Wall Run Enabled` can be switched on in other presets from the tuning panel; it is off by default.
 
 The Apex preset uses `slide_game_rules`, `coyote_keep_fall`, `tap_strafe_after_accel`, `gravity_half_steps` and `jump_wall_push`
@@ -216,6 +251,12 @@ too (see [APEX_INTEGRATION.md](APEX_INTEGRATION.md)). They are separate switches
    use gravity × `gravity_frac` and the `reel_air_*` air control. Set `leave_wall` when the hook pulls off a wall, and
    `on_ground = 0` on `release_ground`. Call `gr_cancel` when a mantle starts.
 
+8. Stim: call `qm_stim_step` once per tick before the movement, with the skill button's press and the health the player is missing,
+   and add the health it returns. Copy your `qm_params_t`, run `qm_stim_apply` on the copy and use it for `qm_step` and mantles of that
+   tick. Call `qm_stim_damaged` on every hit, `qm_stim_stop` on death and `qm_stim_init` on respawn, teleport and reset. `qm_stim_view`
+   (1 to 0) is for a screen effect, `qm_stim_charge` for the recharge display, and `started`, `ended`, `ready` and `denied` for sounds.
+   A host without health passes 0.
+
 ## Sandbox
 
 This is the sandbox's default movement: a fresh start and **Reset All Defaults** both lead here, while a saved preset is
@@ -230,7 +271,7 @@ From the command line: `--teleport pilot`, `--teleport pilot_yard`, `--preset ti
 | Slide, drop off a wall | Ctrl or C | B / Circle or R3 | Crouch (tap on, tap off; can be set to Hold) |
 | Sprint (automatic by default) | Shift | L3 | automatic |
 | Mantle | look at the ledge and hold forward in the air | same | same |
-| Grapple; press again or crouch to let go | Q, F or Mouse 4 | LB / L1 | Grapple |
+| Skill: grapple (press again or crouch to let go) or Stim | Q, F or Mouse 4 | LB / L1 | Grapple / Stim |
 | Reset | R | | |
 
 **Pilot Course**: slide ramp, a single wall over a 20 m gap, a left-right-left chain over 32 m, a climb between two walls
@@ -247,3 +288,15 @@ by default, saved, and nothing but the player changes it. While it is off, `F` s
 Force Original Aim. *Recharge Time* is 0 by default: unlimited uses. 1 is the real game's cooldown. *Hold to Grapple* lets go with the
 button. The ring around the crosshair turns green in range; with a cooldown, the dots under it are the uses left. Saves from when 1 was the default
 are moved to 0 once.
+
+**Skill**, near the top of the tab, chooses what the grapple button does: *Grapple* (default) or *Stim*. It is saved, and it only counts
+for Titanfall 2 movement; Apex keeps its own grapple. `--skill stim`, or `&skill=stim` in a link, starts with it. Changing it puts the other
+skill away at once, also in the middle of a swing.
+
+**Stim** (*Movement* page, *Stim* group): speed, duration, recharge (0 = endless uses), healing, its speed and the view effect, a soft tint at
+the edges of the screen (0 = off). The waits and the fade are under *Advanced*. It heals in the 1v1 Duel, the only place where the player
+has health. The ring around the crosshair is the time left, then the recharge; the touch button and the Pilot HUD say the same in seconds.
+Death, reset, teleport and a change of mode end it and make it ready again. The sounds and the tint are ours.
+
+Best times: the Apex Course keeps a separate best for runs in which Stim worked at any moment (*PB with Stim*). Parkour never uses Stim,
+so its bests are not touched. The other courses have no clock.

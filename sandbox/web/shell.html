@@ -1390,6 +1390,10 @@
       const linkWeapon = (new URLSearchParams(window.location.search).get('weapon') || '').toLowerCase();
       if (!linkMode && /^[a-z0-9]+$/.test(linkWeapon)) window.Module.arguments.push('--teleport', 'aim', '--weapon', linkWeapon);
 
+      // &skill=stim (or grapple) picks the Titanfall 2 skill
+      const linkSkill = (new URLSearchParams(window.location.search).get('skill') || '').toLowerCase();
+      if (!linkMode && /^[a-z_]+$/.test(linkSkill)) window.Module.arguments.push('--skill', linkSkill);
+
       // ?place=pilot (or pilot_yard, apex, apex_course, aim) starts there with the movement that belongs to it
       const linkPlace = (new URLSearchParams(window.location.search).get('place') || '').toLowerCase();
       if (!linkMode && !linkWeapon && /^(pilot|pilot_yard|apex|apex_course|aim)$/.test(linkPlace)) window.Module.arguments.push('--teleport', linkPlace);
