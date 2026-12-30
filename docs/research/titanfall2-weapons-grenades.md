@@ -169,7 +169,7 @@ The recharge works as with grenades: full after `ammo_per_shot / regen_ammo_refi
 
 | Tactical | What it does | Recharge, s |
 | :-- | :-- | --: |
-| Stim | 3 s of speed: 0.4 as strength of the boost, plus fast healing [script] | 25 |
+| Stim | 3.5 s at 1.8 times the speed [script, program] and 3 s of healing at 120 health/s [script]. Details: [Titanfall 2 pilot movement](../../mods/quake-movement/TITANFALL_INTEGRATION.md) | 25, after the 3 s |
 | Cloak | 15 s nearly invisible to people, fully to Titans [game's own description] | 20 |
 | Phase Shift | 2 s in another space: you can't be hit and can't shoot | 15 |
 | Grapple | rope up to 1100 units. Uses "power", at least 50 needed, so a long pull leaves less for the next | – |

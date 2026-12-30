@@ -22,7 +22,7 @@ void check(bool ok, const char* what) {
 constexpr int kRate = 48000;
 const char* const kNames[] = {"Jump", "DoubleJump", "SlideJump", "WallJump", "WallRunStart", "WallStep", "ClimbStep", "SlideStart",
                               "Land", "GrappleFire", "GrappleAttach", "GrappleMiss", "GrappleRelease", "Mantle", "Boost", "Dash",
-                              "TapStrafe", "PogoBounce", "Dive", "Swing"};
+                              "TapStrafe", "PogoBounce", "Dive", "Swing", "StimStart", "StimEnd", "StimReady", "StimDenied"};
 
 std::vector<float> render(MovementAudio& a, float sec) {
     std::vector<float> pcm(static_cast<size_t>(sec * kRate) * 2, 0.0f);

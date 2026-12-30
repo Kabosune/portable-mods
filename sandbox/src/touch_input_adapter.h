@@ -220,6 +220,7 @@ public:
     void set_gyro_pill(bool visible, bool active, const char* label); // Syncs optional Gyro button pill
     void set_dash_available(bool available);    // Contextual Dash: shown only when enabled & ready (or Edit Mode)
     void set_grapple_available(bool available); // Contextual Grapple: same rules as Dash
+    void set_grapple_label(const char* text);    // What the Grapple button does now: the pilot skill and its time
     void set_reload_available(bool available);  // Contextual Reload: same rules as Dash
     void set_grenades(bool usable, const char* label, bool set_off); // Contextual Throw and Set off: same rules as Dash
     void set_release_to_fire_weapon(bool weapon_uses_release); // True for Shotgun / Sniper
@@ -356,6 +357,7 @@ private:
     char gyro_pill_label_[TC_LABEL_LEN] = "Gyro";
     bool dash_available_         = false;
     bool grapple_available_      = false;
+    char grapple_label_[TC_LABEL_LEN] = "Grapple";
     bool reload_available_ = false;
     bool throw_available_ = false, set_off_available_ = false;
     char throw_label_[TC_LABEL_LEN] = "Throw";

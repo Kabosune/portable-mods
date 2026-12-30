@@ -151,6 +151,8 @@ int SandboxApp::blast(Vec3 at, const prj_blast& b, const BlastSource& src) {
             push_player(push);
             DuelPlayerDamageEvent e{};
             if (!blasts.self_damage || shot_mode() != 2 || !duel.hurt_player(range_sim_time, h.damage, e)) continue;
+            qm_stim_damaged(&stim); // stops its healing, like a shot of the bot
+            if (e.killed) qm_stim_stop(&stim);
             weapon_audio.trigger_player_damaged(false);
             duel_damage_flash = std::max(duel_damage_flash, 0.55f);
             duel_damage_indicators.push_back({at, 0.90f, 0.90f, h.damage, false});

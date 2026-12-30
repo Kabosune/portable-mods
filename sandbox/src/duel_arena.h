@@ -190,6 +190,9 @@ public:
     int       player_rounds() const { return player_rounds_; }
     int       bot_rounds() const { return bot_rounds_; }
     float     player_hp() const { return player_hp_; }
+    // Health the player can get back right now: 0 unless alive in a running round
+    float     player_missing_hp() const { return fighting() && player_hp_ > 0.0f ? cfg_.player_max_hp - player_hp_ : 0.0f; }
+    void      heal_player(float hp) { if (hp > 0.0f) player_hp_ += hp < player_missing_hp() ? hp : player_missing_hp(); }
     float     bot_hp() const { return bot_hp_; }
     float     phase_timer() const { return phase_timer_; }
     bool      last_round_player_won() const { return last_round_player_won_; }

@@ -35,6 +35,25 @@ constexpr GrappleTune kGrapple[kGrappleTunes] = {
     {{"release_loss", "Speed Lost on Release", "%.1f m/s", "Letting go costs this much speed.", 0.0f, 20.0f, TuneInfo::Float, 0, true}, &gr_params_t::reel_release_loss},
 };
 
+struct StimTune { TuneInfo info; float StimSettings::*field; };
+constexpr StimTune kStim[kStimTunes] = {
+    {{"speed", "Speed", "%.2fx", "Top speed while Stim works: running, sprinting, crouching, wall runs and steering in the air. 1 = no faster.", 1.0f, 3.0f}, &StimSettings::speed_factor},
+    {{"duration", "Duration", "%.1f s", "The extra speed fades out just after this.", 0.5f, 30.0f}, &StimSettings::duration_sec},
+    {{"recharge", "Recharge Time", "%.0f s", "Starts when the duration is over. 0 = endless uses.", 0.0f, 60.0f}, &StimSettings::recharge_sec},
+    {{"heal", "Healing", "%.0f health", "The most one use gives back. A pilot has 100 health. 0 = none. Works in the 1v1 Duel, the only place where you have health.", 0.0f, 200.0f}, &StimSettings::heal_amount},
+    {{"heal_speed", "Healing Speed", "%.0f per s", "Health per second.", 10.0f, 400.0f}, &StimSettings::heal_per_sec},
+    {{"view", "View Effect", "%.2fx", "Soft color at the edges of the screen. 0 = off.", 0.0f, 1.0f}, &StimSettings::view_strength},
+    {{"heal_delay", "Healing Waits After a Hit", "%.1f s", "No healing until this long after the last damage.", 0.0f, 10.0f, TuneInfo::Float, 0, true}, &StimSettings::heal_delay_sec},
+    {{"speed_extra", "Speed Lasts Longer By", "%.2f s", "The speed goes on this long after the rest has ended.", 0.0f, 3.0f, TuneInfo::Float, 0, true}, &StimSettings::speed_extra_sec},
+    {{"speed_fade", "Speed Fade Out", "%.2f s", "The last part of the extra speed eases out.", 0.0f, 2.0f, TuneInfo::Float, 0, true}, &StimSettings::speed_fade_sec},
+};
+
+StimSettings game_stim() {
+    StimSettings s;
+    qm_stim_defaults(&s);
+    return s;
+}
+
 constexpr TuneInfo kMantle[kMantleTunes] = {
     {"enabled", "Auto Mantle", "%.0f", "Climb onto a ledge by moving into the wall.", 0.0f, 1.0f, TuneInfo::Switch},
     {"angle", "Mantle Facing Angle", "%.0f deg", "How squarely you must face the wall. Not used with Near a Wall Top set to Like the game.", 10.0f, 80.0f, TuneInfo::Float, 0, true},
@@ -92,6 +111,7 @@ std::string prefix(TunePage p) {
     case TunePart::Movement:    return std::string("tune_move_") + qm_preset_key(static_cast<qm_preset_id_t>(p.index)) + "_";
     case TunePart::Grenade:     return std::string("tune_grenade_") + gn_get(p.index)->key + "_";
     case TunePart::Grapple:     return "tune_pilot_grapple_";
+    case TunePart::Stim:        return "tune_pilot_stim_";
     default:                    return p.index ? "tune_mantle_original_" : "tune_mantle_game_";
     }
 }
@@ -106,6 +126,7 @@ template <class F> void each_page(F&& f) {
     f(TunePage{TunePart::Mantle, 0});
     f(TunePage{TunePart::Mantle, 1});
     for (int g = 0; g < GN_COUNT; ++g) f(TunePage{TunePart::Grenade, g});
+    f(TunePage{TunePart::Stim, 0});
 }
 
 } // namespace
@@ -120,6 +141,7 @@ int Tuning::count(TunePart part) {
     case TunePart::Grapple:     return kGrappleTunes;
     case TunePart::Mantle:      return kMantleTunes;
     case TunePart::Grenade:     return GNT_COUNT;
+    case TunePart::Stim:        return kStimTunes;
     default:                    return 0;
     }
 }
@@ -149,6 +171,7 @@ TuneInfo Tuning::info(TunePart part, int id) {
     }
     case TunePart::AllGuns: return kAll[id];
     case TunePart::Grapple: return kGrapple[id].info;
+    case TunePart::Stim:    return kStim[id].info;
     default:                return kMantle[id];
     }
 }
@@ -184,6 +207,7 @@ float Tuning::standard(TunePage page, int id) const {
     case TunePart::AimAssist:   { const asst_cfg c = game_assist(); return asst_get(&c, id); }
     case TunePart::Movement:    { const qm_params_t p = movement_base(page.index); return qmt_get(&p, id); }
     case TunePart::Grapple:     return game_grapple().*kGrapple[id].field;
+    case TunePart::Stim:        return game_stim().*kStim[id].field;
     default:                    return game_mantle(page.index == 1, id);
     }
 }
@@ -199,6 +223,7 @@ float Tuning::value(TunePage page, int id) const {
     case TunePart::AimAssist:   return assist_[n];
     case TunePart::Movement:    return move_[at].set[n] ? move_[at].v[n] : standard(page, id);
     case TunePart::Grapple:     return grapple_[n];
+    case TunePart::Stim:        return stim_[n];
     default:                    return mantle_[at][n];
     }
 }
@@ -237,6 +262,7 @@ bool Tuning::set(TunePage page, int id, float v) {
         break;
     }
     case TunePart::Grapple:     grapple_[n] = v; break;
+    case TunePart::Stim:        stim_[n] = v; break;
     default:                    mantle_[at][n] = v; break;
     }
     return true;
@@ -294,6 +320,10 @@ void Tuning::apply_mantle(ApexTraversalConfig& c, bool original) const {
     c.max_push_angle_deg = v[1];
     c.qt.max_rise        = v[2];
     c.qt.climb_speed     = v[3];
+}
+
+void Tuning::apply_stim(StimSettings& s) const {
+    for (int i = 0; i < kStimTunes; ++i) s.*kStim[i].field = stim_[static_cast<size_t>(i)];
 }
 
 void Tuning::write(std::ostream& out) const {

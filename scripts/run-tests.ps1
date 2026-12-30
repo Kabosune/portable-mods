@@ -375,6 +375,15 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\touch-controls\core')
     },
     @{
+        Name    = 'test_qm_stim'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_stim.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\test_qm_stim.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
+    },
+    @{
         Name    = 'test_trackpad_aim'
         Sources = @(
             (Join-Path $RepoRoot 'mods\trackpad-aim\core\trackpad_aim.c'),

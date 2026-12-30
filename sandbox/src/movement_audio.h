@@ -17,6 +17,7 @@ enum class MoveSound : uint8_t {
     Jump, DoubleJump, SlideJump, WallJump, WallRunStart, WallStep, ClimbStep, SlideStart, Land,
     GrappleFire, GrappleAttach, GrappleMiss, GrappleRelease, Mantle, Boost, Dash, TapStrafe,
     PogoBounce, Dive, Swing,
+    StimStart, StimEnd, StimReady, StimDenied,
     Count
 };
 enum class MoveLoop : uint8_t { WallRun, Slide, Reel, Count };
@@ -93,6 +94,7 @@ struct MoveSoundInput {
     bool  grapple_fired = false, grapple_attached = false, grapple_released = false;
     bool  grapple_shooting = false, grapple_pulling = false;
     float rope_length = 0.0f;
+    bool  stim_started = false, stim_ended = false, stim_ready = false, stim_denied = false;
 };
 
 class MovementSounds {

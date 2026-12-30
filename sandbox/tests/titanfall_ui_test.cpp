@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -104,6 +105,41 @@ int main() {
         check(std::isfinite(app.cam_yaw_rad) && std::isfinite(app.player_char.feet_pos.x) && std::isfinite(app.pilot.out.spread_deg), "still sane", round);
     }
     check(most > 30, "the clicks reached the settings", most);
+
+    // What the menu changes is saved by itself, and a new start reads it from the file
+    for (const bool close_menu : {true, false}) {
+        app.reset_all_defaults();
+        app.set_qm_preset(QM_PRESET_TITANFALL2);
+        app.fullscreen = app.fullscreen_persisted; // the file keeps the player's own choice of this one
+        app.settings_path = "titanfall_ui_test_settings.ini";
+        std::remove(app.settings_path.c_str());
+        app.reset_settings_autosave();
+        app.settings_autosave = app.ui_open = true;
+        app.tick_settings_autosave(false);
+        app.slide_any_direction = true;
+        app.set_unlimited_ammo(true);
+        app.set_pilot_skill(PilotSkill::Stim);
+        app.blasts.self_push = 2.0f;
+        app.select_nade(GN_SATCHEL);
+        if (close_menu) app.ui_open = false;
+        for (int i = 0; i < 25; ++i) app.tick_settings_autosave(false), SDL_Delay(close_menu ? 0 : 50);
+        SandboxApp next;
+        next.adv_persist_to_disk = false;
+        next.settings_path = app.settings_path;
+        check(next.init_headless(), "a new start", close_menu);
+        next.load_settings(false);
+        check(next.slide_any_direction, "Slide In Any Direction survives a new start", close_menu);
+        check(next.unlimited_ammo && next.stim_chosen() && next.blasts.self_push == 2.0f && next.nades.kind == GN_SATCHEL, "and so do the ammo, skill, push and grenade", close_menu);
+        const std::string was = saved(app), now = saved(next);
+        std::istringstream one(was), two(now);
+        for (std::string x, y; std::getline(one, x) && std::getline(two, y);)
+            if (x != y) std::printf("       %s -> %s\n", x.c_str(), y.c_str());
+        check(was == now, "and everything else", close_menu);
+        next.shutdown();
+        app.settings_autosave = app.ui_open = false;
+        std::remove(app.settings_path.c_str());
+    }
+    app.reset_all_defaults();
 
     // The tab's reset covers all it shows
     app.reset_titanfall();

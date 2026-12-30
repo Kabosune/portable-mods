@@ -453,12 +453,14 @@ void test_duel(SandboxApp& a) {
         for (int i = 0; i < 600 && !a.duel.fighting(); ++i) run(a, 1.0f / 60.0f, 60.0f);
         CHECK_F(a.nades_usable(), "%s", "grenades in the duel");
         const float hp = a.duel.player_hp();
+        a.stim.since_damage = 60.0f;
         a.set_unlimited_ammo(true);
         a.select_nade(GN_FRAG);
         a.cam_pitch_rad = -1.5f;
         prj_blast b{40.0f, 0.0f, 3.0f, 3.0f, 5.0f};
         a.explode(a.player_char.feet_pos + Vec3{0.3f, 0.0f, 0.1f}, b, BlastSource{-1, 0, "Test"}, {1, 1, 1});
         CHECK_F(own ? a.duel.player_hp() < hp - 20.0f : a.duel.player_hp() == hp, "own blast: %.0f to %.0f health", hp, a.duel.player_hp());
+        CHECK_F((a.stim.since_damage == 0.0f) == own, "own blast stops the healing of Stim: %.1f s", a.stim.since_damage);
         a.blasts.push = {};
         const float bot = a.duel.bot_hp();
         a.explode(a.duel.bot_feet_pos() + Vec3{0.4f, 0.0f, 0.3f}, b, BlastSource{-1, 0, "Test"}, {1, 1, 1});

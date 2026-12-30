@@ -228,3 +228,27 @@ qmt_set(&p, QMT_WALL_TIME, 3.0f);                        /* clamps; ignores NaN 
 
 - **`fireball-mods` (`mods/quake_movement/native/`):** Original C11 implementation in a right-handed Z-up meters engine with native HUD overlay, config persistence, and wall-bounce support.
 - **`rac1-mods` (`mods/quake-movement/`):** Second-engine port demonstrating coordinate/unit adaptation, controller analog stick wishdir feeding, and platformer-specific safety guards (grind rails, swingshots, hoverboots, swimming, wrench attacks).
+
+---
+
+## 10. Stim (`qm_stim`, optional)
+
+`core/qm_stim.h` / `.c` is a pilot skill on top of the solver: higher speed limits and healing for a few seconds, then a recharge. It works with
+every preset and needs only `qm_physics.h`. Leave it out and nothing changes. Test: `core/test_qm_stim.c`.
+
+```c
+qm_stim_params_t sp; qm_stim_defaults(&sp);          /* once; the player's settings go here */
+qm_stim_state_t  st; qm_stim_init(&st);              /* spawn, respawn, teleport, reset */
+
+float heal = qm_stim_step(&sp, &st, dt, skill_pressed, max_health - health); /* every tick, before the movement */
+[GAME] add heal to the player's health
+qm_params_t now = params;                            /* never change your own params */
+qm_stim_apply(&sp, &st, &now);
+qm_step(&now, &in, &state, &state);
+```
+
+- `skill_pressed` is the edge of the button, one tick long. Call `qm_stim_step` with 0 on all other ticks, or the time stops.
+- `qm_stim_damaged(&st)` whenever the player is hurt, `qm_stim_stop(&st)` on death.
+- No access to health: pass 0 as the last value. The speed works without it.
+- If **[ENGINE]** moves the player itself, multiply its own walk, sprint and crouch limits by `qm_stim_speed(&sp, &st)` instead.
+- Numbers and their sources: [TITANFALL_INTEGRATION.md](TITANFALL_INTEGRATION.md), section *Stim*.

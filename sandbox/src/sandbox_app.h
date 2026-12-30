@@ -179,6 +179,9 @@ struct SandboxApp {
     gr_params_t         gr_params{};                                // Pathfinder grapple
     gr_params_t         pilot_gr_params = pilot_grapple_defaults(); // used instead of gr_params by the Titanfall 2 preset
     gr_state_t          gr_state{};
+    PilotSkill          pilot_skill = PilotSkill::Grapple;          // Titanfall 2 movement only; see set_pilot_skill()
+    StimSettings        stim_cfg{};
+    qm_stim_state_t     stim{};
     bool                apex_original_values = false; // Apex option: first port's estimated values instead of game data
     bool                apex_easy_bounce     = false; // Apex option: wall bounce off any wall in reach, without a climb first
     bool                apex_game_climb = true;       // Apex option: the game's climb, mantle and superglide rules
@@ -492,7 +495,12 @@ struct SandboxApp {
     bool movement_touch_card() const { return touch_controls_enabled && (pilot_preset_active() || apex_preset_active()); }
     // Movements with a grapple of their own: the pilot's in Titanfall 2, Pathfinder's in both Apex presets
     bool grapple_in_preset() const { return pilot_preset_active() || apex_preset_active(); }
-    bool grapple_active() const { return grapple_enabled && (grapple_in_preset() || grapple_extra); }
+    bool grapple_active() const { return grapple_enabled && !stim_chosen() && (grapple_in_preset() || grapple_extra); }
+    // Stim is a skill of the pilot. Parkour always has its own grapple rules, whatever is chosen
+    bool stim_chosen() const { return pilot_skill == PilotSkill::Stim && pilot_preset_active() && !parkour.active; }
+    bool skill_button_active() const { return grapple_active() || stim_chosen(); } // the grapple button does something
+    const char* skill_button_name() const { return pilot_skill_name(stim_chosen() ? PilotSkill::Stim : PilotSkill::Grapple); }
+    void set_pilot_skill(PilotSkill skill); // puts the other skill away, whatever it is doing
     const gr_params_t& active_gr_params() const { return pilot_preset_active() ? pilot_gr_params : gr_params; }
     // The game's values, except that every grapple in the sandbox starts without a cooldown (scale 1 = the game's)
     static gr_params_t grapple_defaults(gr_preset_id_t preset) {
@@ -612,6 +620,7 @@ private:
     void step_parkour(InputFrame in, float dt, bool window_focused, bool gameplay_active, float touch_look_dx, float touch_look_dy);
     void render_parkour(Vec3& eye, Mat4& view, Mat4& proj, float aspect, unsigned framebuffer, int fb_w, int fb_h);
     void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
+    void step_stim(bool pressed, float dt_sec);
     bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
     void step_aim_assist(const InputFrame& in, float dt, float look, const asst_pointer pointers[ASST_DEVICE_COUNT], float flick_deg, bool blocked, bool aiming, float stick_deg[2]);
