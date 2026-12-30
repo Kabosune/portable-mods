@@ -65,6 +65,8 @@ static void draw_grapple_visuals_switch(SandboxApp& app) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ring, range and look-angle arc around the reticle. The rope and hook always show.");
 }
 
+static constexpr const char* kEstimateHelp = "Made from public knowledge and tuned by feel, not checked against the game's own code.";
+
 // The Grapple switch, shared by every settings page that shows it
 static void draw_grapple_switch(SandboxApp& app) {
     if (app.grapple_in_preset()) {
@@ -72,10 +74,11 @@ static void draw_grapple_switch(SandboxApp& app) {
         return;
     }
     bool on = app.grapple_active();
-    if (ImGui::Checkbox("Pathfinder Grapple", &on)) {
+    if (ImGui::Checkbox("Pathfinder Grapple (estimate)", &on)) {
         app.grapple_extra = on;
         if (on) app.grapple_enabled = true;
     }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kEstimateHelp);
 }
 
 static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, float rx, float ry) {
@@ -1740,7 +1743,7 @@ static void draw_wall_ride_tab(SandboxApp& app) {
     }
     if (ImGui::Button("Reset to defaults##wallride")) ride.reset_settings();
     ImGui::SameLine();
-    draw_help_marker("The defaults aim for Lucio in Overwatch. Which values are published and which are estimates is in mods/wall-ride/PORTING.md.");
+    draw_help_marker("The defaults aim for Lucio in Overwatch (estimate): made from published numbers and tuned by feel, not checked against the game's own code. Which values are published and which are estimates is in mods/wall-ride/PORTING.md.");
 
     char label[96], fmt[32];
     int n = 0;
@@ -1948,7 +1951,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             char status_line[192];
             if (!app.fpv_mode) {
                 std::snprintf(status_line, sizeof(status_line), "%s | %s | %s | %.0f FPS",
-                              qm_preset_name(app.qm_preset),
+                              qm_preset_label(app.qm_preset),
                               app.fa_force_original_aim ? "Original" : fa_preset_name(app.fa_bank.cfg.preset),
                               weapon_short_name(app.current_weapon),
                               app.fps_smoothed);
@@ -2014,7 +2017,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         char line1[192];
         if (!app.fpv_mode) {
             std::snprintf(line1, sizeof(line1), "MODE: FPS  |  Move: %s  |  Aim: %s  |  [%d] %s %s %.0f RPM  |  %.0f FPS",
-                          qm_preset_name(app.qm_preset),
+                          qm_preset_label(app.qm_preset),
                           app.fa_force_original_aim ? "Off (original)" : fa_preset_name(app.fa_bank.cfg.preset),
                           static_cast<int>(app.current_weapon) + 1,
                           weapon_name(app.current_weapon),
@@ -4395,12 +4398,15 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             };
             const qm_preset_id_t shown = app.apex_preset_active() ? QM_PRESET_APEX_LEGENDS
                 : app.pilot_preset_active() ? QM_PRESET_TITANFALL2 : app.qm_preset;
-            if (ImGui::BeginCombo("Preset", qm_preset_name(shown))) {
+            const bool preset_open = ImGui::BeginCombo("Preset", qm_preset_label(shown));
+            if (!preset_open && qm_preset_is_estimate(shown) && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kEstimateHelp);
+            if (preset_open) {
                 for (const qm_preset_id_t id : kPresetOrder) {
                     const bool sel = (shown == id);
-                    if (ImGui::Selectable(qm_preset_name(id), sel)) {
+                    if (ImGui::Selectable(qm_preset_label(id), sel)) {
                         app.set_qm_preset(id == QM_PRESET_APEX_LEGENDS ? app.apex_preset() : id == QM_PRESET_TITANFALL2 ? app.pilot_preset() : id);
                     }
+                    if (qm_preset_is_estimate(id) && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kEstimateHelp);
                     if (sel) ImGui::SetItemDefaultFocus();
                 }
                 ImGui::EndCombo();
@@ -5307,7 +5313,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
 
             // --- Pathfinder Grapple ---
-            if (ImGui::CollapsingHeader("Pathfinder Grapple", ImGuiTreeNodeFlags_DefaultOpen)) {
+            const bool grapple_open = ImGui::CollapsingHeader("Pathfinder Grapple (estimate)###Pathfinder Grapple", ImGuiTreeNodeFlags_DefaultOpen);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kEstimateHelp);
+            if (grapple_open) {
                 if (app.pilot_preset_active()) {
                     ImGui::TextWrapped("Titanfall 2 has its own grapple. The values below are for Apex and the other movements.");
                     draw_titanfall_link(app, "Titanfall 2 Grapple", TitanfallPage::Movement);

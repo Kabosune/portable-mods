@@ -436,7 +436,7 @@ void draw_movement(SandboxApp& app) {
     const qm_preset_id_t preset = app.pilot_preset();
     if (!app.pilot_preset_active()) {
         char text[160];
-        std::snprintf(text, sizeof(text), "You are moving with %s right now. The values here wait for Titanfall 2's movement.", qm_preset_name(app.qm_preset));
+        std::snprintf(text, sizeof(text), "You are moving with %s right now. The values here wait for Titanfall 2's movement.", qm_preset_label(app.qm_preset));
         note(text);
         if (ImGui::Button("Use Titanfall 2 Movement")) app.set_qm_preset(preset);
         ImGui::Spacing();

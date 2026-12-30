@@ -361,6 +361,10 @@ typedef struct qm_state {
 
 /* Preset metadata & helpers */
 const char* qm_preset_name(qm_preset_id_t preset);
+/* The name to show players: "(estimate)" follows it when qm_preset_is_estimate() */
+const char* qm_preset_label(qm_preset_id_t preset);
+/* 1 = made from public knowledge and tuned by feel, not checked against the game's own code */
+int         qm_preset_is_estimate(qm_preset_id_t preset);
 const char* qm_preset_key(qm_preset_id_t preset);
 const char* qm_mode_name(qm_move_mode_t mode);
 int         qm_preset_from_name(const char* name, qm_preset_id_t* out_preset);

@@ -58,6 +58,20 @@ const char* qm_preset_name(qm_preset_id_t preset) {
     }
 }
 
+int qm_preset_is_estimate(qm_preset_id_t preset) {
+    return preset == QM_PRESET_QUAKE_VQ3 || preset == QM_PRESET_QUAKE_CPMA || preset == QM_PRESET_HALF_LIFE || preset == QM_PRESET_DEADLOCK;
+}
+
+const char* qm_preset_label(qm_preset_id_t preset) {
+    switch (preset) {
+    case QM_PRESET_QUAKE_VQ3:  return "Quake VQ3 (estimate)";
+    case QM_PRESET_QUAKE_CPMA: return "Quake CPMA (estimate)";
+    case QM_PRESET_HALF_LIFE:  return "Half-Life (estimate)";
+    case QM_PRESET_DEADLOCK:   return "Deadlock (estimate)";
+    default:                   return qm_preset_name(preset);
+    }
+}
+
 const char* qm_preset_key(qm_preset_id_t preset) {
     switch (preset) {
     case QM_PRESET_QUAKE_VQ3:    return "quake_vq3";
