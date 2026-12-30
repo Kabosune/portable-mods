@@ -102,7 +102,7 @@ private:
     KeyPulseTimer    kb_turtle_pulse_{};
     fpv_drone*       drone_                   = nullptr;
     fpv_frame        frame_{};
-    Vec3             spawn_pos_{38.0f, -6.0f, 0.14f};
+    Vec3             spawn_pos_ = kFpvPad;
     double           prop_angles_[4]          = {0, 0, 0, 0};
     SDL_AudioStream* audio_stream_            = nullptr;
     std::set<int>    held_fpv_keys_;
@@ -171,7 +171,7 @@ public:
     std::string        last_cli_status;
 
 private:
-    Vec3                     spawn_pos_{38.0f, -6.0f, 0.14f};
+    Vec3                     spawn_pos_ = kFpvPad;
     std::vector<std::string> preset_names_;
 };
 

@@ -598,18 +598,21 @@ void SandboxApp::recover_fallen_player() {
     if (fpv_mode || player_char.feet_pos.z > kFallResetZ || (pogo.active && pogo.tower.active)) return;
     const Vec3 p = last_ground_pos;
 
-    constexpr float kNorthY = 100.0f; // Apex Playground and Pilot Course lie north of this line
+    // Allow for wall thickness and the character overhanging an outer edge.
+    const auto& ap = gym.apex_playground;
+    const auto& pilot = gym.pilot_course;
     if (pogo.active || web.active) {
         reset_player();
-    } else if (p.y < kNorthY) {
-        const bool on_main_floor = GymMap::get_teleport(last_teleport).position.y < kNorthY;
-        teleport(on_main_floor ? last_teleport : TeleportId::HubSpawn);
-    } else if (p.x > gym.apex_playground.max_x) {
+    } else if (p.x >= ap.min_x && p.y >= ap.min_y - 1.0f && p.y <= ap.max_y + 1.0f) {
+        if (apex_course.active) perform_apex_quick_reset();
+        else teleport(TeleportId::ApexPlayground);
+    } else if (p.y >= 100.0f && p.x >= pilot.min_x - 0.5f) {
         teleport(last_teleport == TeleportId::PilotCourse ? TeleportId::PilotCourse : TeleportId::PilotYard);
-    } else if (apex_course.active) {
-        perform_apex_quick_reset();
+    } else if (p.y >= 100.0f) {
+        teleport(TeleportId::FpvYard);
     } else {
-        teleport(TeleportId::ApexPlayground);
+        const Vec3 start = GymMap::get_teleport(last_teleport).position;
+        teleport(start.y < 100.0f && !ap.contains(start) ? last_teleport : TeleportId::HubSpawn);
     }
     push_technique_toast("BACK ON THE MAP", "fell off the edge", 0xFF42DCFFu);
 }

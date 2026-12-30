@@ -120,26 +120,71 @@ static void add_gate(MeshData& m, Vec3 base_center, float inner_w, float inner_h
     m.add_box(offset(0.0f, 0.0f, 0.12f), {half_w + post_t, post_t, 0.12f}, color * 0.7f, 0.0f, yaw_rad);
 }
 
+// Rendering, player collision and drone collision all consume this mesh.
+static void place_wing(MeshData& mesh, size_t first, Vec3 offset) {
+    for (size_t i = first; i < mesh.vertices.size(); ++i) {
+        mesh.vertices[i].pos[0] += offset.x;
+        mesh.vertices[i].pos[1] += offset.y;
+    }
+}
+
+static void place_playground(ApexPlaygroundLayout& ap) {
+    ap.min_x += kApexOffset.x;
+    ap.max_x += kApexOffset.x;
+    ap.min_y += kApexOffset.y;
+    ap.max_y += kApexOffset.y;
+    ap.range_wall_max_line_y += kApexOffset.y;
+    auto move_point = [](Vec3& p) { p = p + kApexOffset; };
+    for (auto* spawn : {&ap.main_spawn, &ap.zone1_climb_spawn, &ap.zone2_superglide_spawn,
+                        &ap.zone2_mantle_jump_spawn, &ap.zone3_slide_strafe_spawn, &ap.zone4a_grapple_jump_spawn,
+                        &ap.zone4b_slingshot_spawn, &ap.zone4c_pendulum_spawn, &ap.zone4d_tower_spawn,
+                        &ap.zone5_course_spawn}) move_point(spawn->position);
+    for (auto* walls : {&ap.climb_walls, &ap.tall_climb_walls}) {
+        for (auto& wall : *walls) {
+            move_point(wall.approach_pos);
+            move_point(wall.lip_center);
+            move_point(wall.top_center);
+        }
+    }
+    for (auto& lane : ap.superglide_lanes) {
+        move_point(lane.approach_pos);
+        move_point(lane.lip_center);
+        move_point(lane.launch_edge);
+        move_point(lane.landing_front);
+        move_point(lane.landing_center);
+    }
+    for (auto* points : {&ap.bhop_pad_centers, &ap.slingshot_pillars, &ap.pendulum_beams,
+                         &ap.ascent_tower_decks, &ap.grapple_anchor_markers})
+        for (auto& p : *points) move_point(p);
+    for (auto& gate : ap.course_checkpoints) move_point(gate.center);
+    for (auto* p : {&ap.mantle_shaft_ledge_lip, &ap.mantle_shaft_overhang_bottom, &ap.mantle_shaft_high_landing,
+                    &ap.ramp22_sample_xy, &ap.ramp28_sample_xy, &ap.tap_strafe_90_pillar, &ap.tap_strafe_180_divider,
+                    &ap.wall_bounce_panel_center, &ap.grapple_strip_curb_16m, &ap.grapple_strip_curb_20m,
+                    &ap.grapple_strip_hurdle_top, &ap.corner_slingshot_anchor, &ap.corner_slingshot_gate,
+                    &ap.range_wall_face, &ap.course_stage3_ledge_lip, &ap.course_stage3_landing, &ap.course_grapple_curb,
+                    &ap.course_grapple_pillar, &ap.course_wall_bounce_panel, &ap.course_chasm_beam,
+                    &ap.course_stage7_ledge_lip}) move_point(*p);
+}
+
 GymMap GymMap::build() {
     GymMap gym{};
     MeshData& m = gym.static_mesh;
 
     // -----------------------------------------------------------------------
-    // 1. Unified Main Ground Floor (Z = 0, covers all wings cleanly)
-    //    X: [-90, +120], Y: [-110, +100]
-    // -----------------------------------------------------------------------
+    // Main floor ends at X=40, clear of the armoured target and its blast radius.
     const Vec3 floor_col{0.46f, 0.49f, 0.53f};
-    m.add_box({15.0f, -5.0f, -0.5f}, {105.0f, 105.0f, 0.5f}, floor_col, 1.0f);
+    m.add_box({-25.0f, -5.0f, -0.5f}, {65.0f, 105.0f, 0.5f}, floor_col, 1.0f);
 
     // Subtle perimeter low curb walls so player/drone have clear arena boundaries
-    // North perimeter splits cleanly around X in [-60, -36] to open a 24m portal into the Apex Movement Playground.
+    // North perimeter splits cleanly around X in [-60, -36] to open a 24m portal into the FPV Yard.
     const Vec3 wall_col{0.34f, 0.37f, 0.42f};
     m.add_box({-75.0f,  100.0f, 4.0f}, { 15.0f, 0.5f, 4.0f}, wall_col, 0.5f);
-    m.add_box({ 42.0f,  100.0f, 4.0f}, { 78.0f, 0.5f, 4.0f}, wall_col, 0.5f);
+    m.add_box({ 37.0f,  100.0f, 4.0f}, { 73.0f, 0.5f, 4.0f}, wall_col, 0.5f);
     m.add_box({-48.0f,  100.0f, 7.6f}, { 12.5f, 0.5f, 0.4f}, {0.14f, 0.84f, 0.94f}, 0.0f);
-    m.add_box({ 15.0f, -110.0f, 4.0f}, {105.0f, 0.5f, 4.0f}, wall_col, 0.5f);
+    m.add_box({-25.0f, -110.0f, 4.0f}, { 65.0f, 0.5f, 4.0f}, wall_col, 0.5f);
     m.add_box({-90.0f,   -5.0f, 4.0f}, {  0.5f, 105.0f, 4.0f}, wall_col, 0.5f);
-    m.add_box({120.0f,   -5.0f, 4.0f}, {  0.5f, 105.0f, 4.0f}, wall_col, 0.5f);
+    m.add_box({40.0f, -95.0f, 4.0f}, {0.5f, 15.0f, 4.0f}, wall_col, 0.5f);
+    m.add_box({40.0f,  85.0f, 4.0f}, {0.5f, 15.0f, 4.0f}, wall_col, 0.5f);
 
     // Hub Spawn Plaza landmark pad at (0, -6, 0)
     m.add_box({0.0f, -6.0f, 0.02f}, {4.5f, 4.5f, 0.02f}, {0.26f, 0.58f, 0.78f}, 1.0f);
@@ -147,7 +192,7 @@ GymMap GymMap::build() {
     // Color-coded floor signposts leading to the wings
     m.add_box({-10.0f, -6.0f, 0.015f}, {3.0f, 1.5f, 0.015f}, {0.92f, 0.56f, 0.16f}, 1.0f); // Movement Wing (-X)
     m.add_box({  0.0f,  6.0f, 0.015f}, {2.0f, 3.5f, 0.015f}, {0.82f, 0.25f, 0.25f}, 1.0f); // Aiming Range (+Y)
-    m.add_box({ 14.0f, -6.0f, 0.015f}, {3.5f, 1.5f, 0.015f}, {0.20f, 0.76f, 0.42f}, 1.0f); // FPV Yard (+X)
+    m.add_box({ 14.0f, -6.0f, 0.015f}, {3.5f, 1.5f, 0.015f}, {0.14f, 0.84f, 0.94f}, 1.0f); // Apex Playground (+X)
     m.add_box({  0.0f, -14.5f, 0.015f}, {2.5f, 2.5f, 0.015f}, {0.52f, 0.34f, 0.92f}, 1.0f); // Advanced Trainer (-Y)
 
     // -----------------------------------------------------------------------
@@ -285,11 +330,18 @@ GymMap GymMap::build() {
                true, {0.8f, 0.0f, 0.45f}, 6.0f, 1.2f, 0.8f);
 
     // -----------------------------------------------------------------------
-    // 4. FPV Yard (X: +20 .. +105, Y: -42 .. +48)
+    // 4. FPV Yard uses the existing north floor and perimeter, reached via X=-48.
     // -----------------------------------------------------------------------
+    const Vec3 yard_wall{0.20f, 0.23f, 0.29f};
+    m.add_box({-10.0f, 175.0f, -0.5f}, {120.0f, 75.0f, 0.5f}, {0.24f, 0.27f, 0.33f}, 1.0f);
+    m.add_box({-10.0f, 250.0f, 4.0f}, {120.5f, 0.5f, 4.0f}, yard_wall, 0.5f);
+    for (float x : {-130.0f, 110.0f})
+        m.add_box({x, 175.0f, 4.0f}, {0.5f, 75.0f, 4.0f}, yard_wall, 0.5f);
+    m.add_box({-110.0f, 100.0f, 4.0f}, {20.0f, 0.5f, 4.0f}, wall_col, 0.5f);
+
+    const size_t fpv_first = m.vertices.size(); // Below in yard-local coordinates
     // Drone Launch Pad at (38, -6, 0)
     m.add_box({38.0f, -6.0f, 0.06f}, {1.6f, 1.6f, 0.06f}, {0.95f, 0.82f, 0.16f}, 0.5f);
-    gym.drone_spawn = {38.0f, -6.0f, 0.14f};
 
     // 5 Brightly Colored Slalom Gates forming an open racing loop
     add_gate(m, {50.0f,  6.0f, 0.0f}, 3.6f, 3.2f,  0.35f, {1.00f, 0.36f, 0.10f});
@@ -325,6 +377,7 @@ GymMap GymMap::build() {
     m.add_box({46.5f, 21.5f, 2.3f}, {0.4f, 0.4f, 2.3f}, {0.45f, 0.48f, 0.52f}, 0.5f);
     m.add_box({37.5f, 26.5f, 2.3f}, {0.4f, 0.4f, 2.3f}, {0.45f, 0.48f, 0.52f}, 0.5f);
     m.add_box({46.5f, 26.5f, 2.3f}, {0.4f, 0.4f, 2.3f}, {0.45f, 0.48f, 0.52f}, 0.5f);
+    place_wing(m, fpv_first, kFpvOffset);
 
     // -----------------------------------------------------------------------
     // 5. Advanced Aim Trainer Wing (X: -20 .. +20, Y: -56 .. -18)
@@ -457,17 +510,14 @@ GymMap GymMap::build() {
     }
 
     // -----------------------------------------------------------------------
-    // 7. Dedicated Apex Movement Playground (X: -130 .. +110, Y: +100 .. +250)
-    //    Strictly disjoint north of all existing wings (Aiming Range ends at Y=76.5).
+    // 7. Apex Movement Playground (world X: 40..280, Y: -80..70)
+    //    Build mesh and gameplay points together in course-local coordinates.
     //    6 interactive zones calibrated to C11 Apex physics:
     //      max_rise = 3.0m, superglide = 13 m/s + 4 m/s Z, grapple max_length = 21.6m
     // -----------------------------------------------------------------------
     {
         ApexPlaygroundLayout& ap = gym.apex_playground;
-        ap.min_x = -130.0f;
-        ap.max_x =  110.0f;
-        ap.min_y =  100.0f;
-        ap.max_y =  250.0f;
+        const size_t first = m.vertices.size();
 
         // Aesthetic palette: dark slate procedural grid decks + crisp color-coded accents
         const Vec3 slate_deck{0.24f, 0.27f, 0.33f};
@@ -493,14 +543,14 @@ GymMap GymMap::build() {
             m.add_box({cx, cy, z0 + bh + ct * 0.5f}, {hx, hy, ct * 0.5f}, cap_col, 1.0f);
         };
 
-        // Contiguous North Expansion Floor (top at exact Z = 0.0, X: [-130, +110], Y: [+100, +250])
         m.add_box({-10.0f, 175.0f, -0.5f}, {120.0f, 75.0f, 0.5f}, slate_deck, 1.0f);
-
-        // Playground Perimeter Walls (8 m tall, above the highest Apex climb; plus SW connector matching main wall at Y=100)
-        m.add_box({ -10.0f, 250.0f, 4.0f}, {120.5f,  0.5f, 4.0f}, slate_wall, 0.5f);
-        m.add_box({-130.0f, 175.0f, 4.0f}, {  0.5f, 75.0f, 4.0f}, slate_wall, 0.5f);
-        m.add_box({ 110.0f, 175.0f, 4.0f}, {  0.5f, 75.0f, 4.0f}, slate_wall, 0.5f);
-        m.add_box({-110.0f, 100.0f, 4.0f}, { 20.0f,  0.5f, 4.0f}, wall_col,   0.5f);
+        // West entrance faces the hub at world Y=-6. Leave 24 m open into the slingshot alley.
+        m.add_box({-130.0f, 131.0f, 4.0f}, {0.5f, 31.0f, 4.0f}, slate_wall, 0.5f);
+        m.add_box({-130.0f, 218.0f, 4.0f}, {0.5f, 32.0f, 4.0f}, slate_wall, 0.5f);
+        m.add_box({-130.0f, 174.0f, 7.6f}, {0.5f, 12.0f, 0.4f}, cyan_grapple);
+        m.add_box({110.0f, 175.0f, 4.0f}, {0.5f, 75.0f, 4.0f}, slate_wall, 0.5f);
+        for (float y : {100.0f, 250.0f})
+            m.add_box({-10.0f, y, 4.0f}, {119.5f, 0.5f, 4.0f}, slate_wall, 0.5f);
 
         // Central Spawn Plaza at (-48, 110, 0) & color-coded floor guide strips to every zone
         m.add_box({-48.0f, 110.0f, 0.012f}, {4.5f, 4.0f, 0.012f}, lime_pad * 0.72f, 1.0f);
@@ -896,6 +946,8 @@ GymMap GymMap::build() {
             {"Stage 6: Chasm Swing",    {48.5f, 215.0f, 1.6f}, 0.0f,          4.8f, 4.5f, 7.8f, 4.6f},
             {"Finish: Ledge Boost",     {48.5f, 234.0f, 1.0f}, 0.0f,          5.0f, 4.5f, 8.6f, 5.0f},
         };
+        place_wing(m, first, kApexOffset);
+        place_playground(ap);
     }
 
     // -----------------------------------------------------------------------
@@ -1020,16 +1072,16 @@ TeleportPoint GymMap::get_teleport(TeleportId id) {
     case TeleportId::AimingRange:
         return {"Aiming Range", {0.0f, 14.0f, 0.05f}, 0.0f, -0.02f};
     case TeleportId::FpvYard:
-        return {"FPV Yard", {30.0f, -10.0f, 0.05f}, -0.95f, -0.04f};
+        return {"FPV Yard", Vec3{30.0f, -10.0f, 0.05f} + kFpvOffset, -0.95f, -0.04f};
     case TeleportId::AdvancedTrainer:
         return {"Advanced Trainer", {0.0f, -22.0f, 0.05f}, kPi, 0.0f};
     case TeleportId::DuelArena:
         return {"1v1 Duel Arena", {0.0f, -64.5f, 0.05f}, kPi, -0.02f};
     case TeleportId::ApexPlayground:
-        return {"Apex Playground", {-48.0f, 110.0f, 0.05f}, 0.0f, -0.02f};
+        return {"Apex Playground", Vec3{-48.0f, 110.0f, 0.05f} + kApexOffset, 0.0f, -0.02f};
     case TeleportId::ApexCourseStart: {
         const float c1_h = 14.0f * std::tan(22.0f * kDegToRad);
-        return {"Apex Course Start", {61.0f, 111.0f, c1_h + 0.05f}, 0.0f, -0.06f};
+        return {"Apex Course Start", Vec3{61.0f, 111.0f, c1_h + 0.05f} + kApexOffset, 0.0f, -0.06f};
     }
     case TeleportId::PilotCourse:
         return PilotCourseLayout{}.course_spawn;

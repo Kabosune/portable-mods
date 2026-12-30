@@ -203,6 +203,10 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
 
 ```text
                       +Y (North)
+                 FPV YARD (Y 100..250)      PILOT COURSE & YARD
+                 Five gates, twin arches,
+                 dive tower and canopy
+                 Entrance at X = -48
                  ┌──────────────────┐
                  │   AIMING RANGE   │  Y: +12 .. +76m, X: -18 .. +18m
                  │ Near / Mid / Far │  Dummy rows (10/25/50 m), clay
@@ -210,14 +214,14 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
                  └────────┬─────────┘
                           │
 ┌────────────────────┐    │    ┌──────────────────────────────┐
-│   MOVEMENT WING    │    │    │          FPV YARD            │
-│  X: -62 .. -12m    ├────┼────┤     X: +18 .. +98m           │
-│  Y: -28 .. +42m    │HUB │    │     Y: -40 .. +45m           │
-│ • Strafe runway    │0,0 │    │ • Open flight yard           │
-│ • Bhop platforms   │    │    │ • 5 colorful slalom gates    │
-│ • 20/25/30/35°     │    │    │ • Twin fly-through arches    │
-│   surf ramps       │    │    │ • 18m dive tower w/ openings │
-│ • Wall-bounce lane │    │    │ • Launch pad + low ceiling   │
+│   MOVEMENT WING    │    │    │       APEX PLAYGROUND        │
+│  X: -62 .. -12m    ├────┼────┤     X: +40 .. +280m          │
+│  Y: -28 .. +42m    │HUB │    │     Y: -80 .. +70m           │
+│ • Strafe runway    │0,0 │    │ • Wall climbs                │
+│ • Bhop platforms   │    │    │ • Superglide terrace         │
+│ • 20/25/30/35°     │    │    │ • Slide and tap-strafe       │
+│   surf ramps       │    │    │ • Grapple training           │
+│ • Wall-bounce lane │    │    │ • Seven-stage course         │
 │ • Crouch tunnel    │    │    └──────────────────────────────┘
 │ • Dash-jump gaps   │    │
 └────────────────────┘    │
@@ -235,12 +239,14 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
 ```
 
 ### Teleport Presets
-1. **Hub Spawn:** `(0, -6, 0.05)`, facing `+Y` (Aiming Range ahead, Movement Wing left, FPV Yard right, Advanced Trainer behind)
+1. **Hub Spawn:** `(0, -6, 0.05)`, facing `+Y` (Aiming Range ahead, Movement Wing left, Apex Playground right, Advanced Trainer behind)
 2. **Movement Wing:** `(-18, -20, 0.05)`, facing `+Y` down the strafe runway & ramps
 3. **Aiming Range:** `(0, 14, 0.05)`, facing `+Y` down the target lane
-4. **FPV Yard:** `(30, -10, 0.05)`, facing `+X/+Y` toward the slalom gates and dive tower
+4. **FPV Yard:** `(-48, 160, 0.05)`, facing `+X/+Y` toward the slalom gates and dive tower. The drone launches at `(-40, 164, 0.14)`
 5. **Advanced Trainer:** `(0, -22, 0.05)`, facing `-Y` into the South Studio Wing
 6. **1v1 Duel Arena:** `(0, -64.5, 0.05)`, facing `-Y` from the North spawn pad toward the South bot spawn `(0, -99.5, 0.05)`
+7. **Apex Playground:** `(122, -70, 0.05)`, facing `+Y`. Walk east from the hub through the opening at X = 40.
+8. **Apex Course:** `(231, -69)` on the raised starting deck, facing `+Y`.
 
 ---
 

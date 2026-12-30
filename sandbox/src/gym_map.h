@@ -113,8 +113,13 @@ struct ApexSuperglideLaneSpec {
     Vec3  landing_center{};           // Center of landing deck surface
 };
 
+// Course authoring coordinates -> shared gym. Keep all relative distances and headings.
+inline constexpr Vec3 kApexOffset{170.0f, -180.0f, 0.0f};
+inline constexpr Vec3 kFpvOffset{-78.0f, 170.0f, 0.0f};
+inline const Vec3 kFpvPad = Vec3{38.0f, -6.0f, 0.14f} + kFpvOffset;
+
 struct ApexPlaygroundLayout {
-    // Dedicated North Expansion bounds (strictly disjoint from all other GymMap wings)
+    // Local coordinates until GymMap::build places the playground in the east wing
     float min_x = -130.0f;
     float max_x =  110.0f;
     float min_y =  100.0f;
@@ -181,7 +186,7 @@ struct ApexPlaygroundLayout {
     }
 };
 
-// Titanfall 2 wall-run course and practice yard, on its own floor east of the Apex Playground.
+// Titanfall 2 wall-run course and practice yard, on its own floor east of the FPV Yard.
 struct PilotCourseLayout {
     float min_x = 111.0f;
     float max_x = 173.0f;
@@ -211,7 +216,7 @@ struct GymMap {
     size_t                     gear_town_index = SIZE_MAX; // First index of the gear town, which is a physics body of its own
     size_t                     gear_course_index = SIZE_MAX; // And of its obstacle course, another one
     std::vector<RangeTarget>   targets;
-    Vec3                       drone_spawn{38.0f, -6.0f, 0.15f};
+    Vec3                       drone_spawn = kFpvPad;
     Vec3                       ramp30_sample_xy{-24.0f, 14.0f, 0.0f}; // Known 30-deg surf ramp test point
     Vec3                       wall_lane_center{-50.0f, 8.0f, 1.5f};  // Known wall-bounce corridor test point
     DuelArenaLayout            duel_arena{};

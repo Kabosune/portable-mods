@@ -65,8 +65,8 @@ private:
 
     std::vector<ApexCourseCheckpoint> checkpoints_;
     std::vector<Vec3>                 grapple_anchors_;
-    TeleportPoint                     playground_spawn_{"Apex Playground", {-48.0f, 110.0f, 0.05f}, 0.0f, -0.02f};
-    TeleportPoint                     course_spawn_{"Zone 5: Apex Course Start", {61.0f, 111.0f, 5.70f}, 0.0f, -0.06f};
+    TeleportPoint                     playground_spawn_ = GymMap::get_teleport(TeleportId::ApexPlayground);
+    TeleportPoint                     course_spawn_ = GymMap::get_teleport(TeleportId::ApexCourseStart);
 
     bool  has_bookmark_   = false;
     Vec3  bookmark_pos_{};

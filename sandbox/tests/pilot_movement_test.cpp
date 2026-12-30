@@ -1426,9 +1426,10 @@ void test_map_edges(SandboxApp& a) {
         {"pilot east",      {173.0f, 176.0f, 8.1f},  east,  TeleportId::PilotYard,      TeleportId::PilotYard},
         {"pilot north",     {142.0f, 251.0f, 8.1f},  0.0f,  TeleportId::PilotCourse,    TeleportId::PilotCourse},
         {"pilot south",     {150.0f, 101.0f, 8.1f},  south, TeleportId::PilotYard,      TeleportId::PilotYard},
-        {"playground north",{-10.0f, 250.0f, 8.1f},  0.0f,  TeleportId::ApexPlayground, TeleportId::ApexPlayground},
-        {"playground west", {-130.0f, 175.0f, 8.1f}, west,  TeleportId::PilotYard,      TeleportId::ApexPlayground},
-        {"range east",      {120.0f, -5.0f, 8.1f},   east,  TeleportId::AimingRange,    TeleportId::AimingRange},
+        {"playground north",{210.0f, 70.0f, 8.1f},  0.0f,  TeleportId::ApexPlayground, TeleportId::ApexPlayground},
+        {"playground east", {280.0f, 25.0f, 8.1f},  east,  TeleportId::PilotYard,      TeleportId::ApexPlayground},
+        {"FPV west",        {-130.0f, 175.0f, 8.1f}, west,  TeleportId::ApexPlayground, TeleportId::FpvYard},
+        {"range east",      {40.0f, 85.0f, 8.1f},    east,  TeleportId::AimingRange,    TeleportId::AimingRange},
         {"arena south",     {30.0f, -110.0f, 8.1f},  south, TeleportId::ApexPlayground, TeleportId::HubSpawn},
     };
     a.reset_all_defaults();
@@ -1481,7 +1482,7 @@ void test_map_edges(SandboxApp& a) {
                 prev_z = f.z;
                 low = std::min(low, f.z);
                 high = std::max(high, f.z);
-                stray = std::max({stray, -131.0f - f.x, f.x - 174.0f, -111.0f - f.y, f.y - 252.0f});
+                stray = std::max({stray, -131.0f - f.x, f.x - 281.0f, -111.0f - f.y, f.y - 252.0f});
             }
             CHECK_F(low > -10.0f && high > 3.0f && stray < 60.0f, "%s from %s, 2 min of random grappling: %d falls recovered, z %.1f..%.1f, %.0f m out",
                     qm_preset_name(p), GymMap::get_teleport(id).name, resets, low, high, stray);
