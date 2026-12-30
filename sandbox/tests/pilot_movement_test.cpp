@@ -460,6 +460,26 @@ void test_preset_and_settings(SandboxApp& a) {
     }
 }
 
+void test_kick_feedback(SandboxApp& a) {
+    a.enter_pilot_course(true);
+    a.movement_feedback = true;
+    const float dt = 1.0f / 120.0f;
+    for (bool jump_first : {false, true}) {
+        place(a, {a.gym.pilot_course.yard_x + 1.65f, 120.0f, 2.0f}, 0.0f, {1.5f, 6.6f, 2.0f});
+        for (int i = 0; i < 45 && !a.qm_state.wall_running; ++i) a.step_frame(drive(1.0f), dt);
+        InputFrame in = drive(1.0f, 0.0f, true, true);
+        in.crouch_pressed = true;
+        in.jump_before_crouch_this_frame = jump_first;
+        a.step_frame(in, dt);
+        CHECK(a.qm_state.wall_jumped && a.qm_state.crouch_kicked == !jump_first, "jump-first edges stay separate");
+        CHECK(a.move_result.remaining > 0 && std::strstr(a.move_result.text, jump_first ? "Wall kick" : "Crouch kick") &&
+              std::strstr(a.move_result.text, "Tick 2"), "the HUD reports the actual second-tick jump");
+    }
+    a.reset_player();
+    CHECK(a.move_result.remaining == 0, "respawn clears the result");
+    a.movement_feedback = false;
+}
+
 void test_wall_run_in_world(SandboxApp& a) {
     a.enter_pilot_course(true);
     const float face = a.gym.pilot_course.yard_x + 2.2f;
@@ -1781,6 +1801,7 @@ int main(int argc, char** argv) {
     app.fa_force_original_aim = true;
     if (part("--moves")) {
     test_preset_and_settings(app);
+    test_kick_feedback(app);
     test_wall_run_in_world(app);
     test_wall_grace_cleared(app);
     test_slides_in_world(app);

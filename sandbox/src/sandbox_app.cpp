@@ -182,6 +182,7 @@ void SandboxApp::set_movement_muted(bool muted) {
 }
 
 void SandboxApp::reset_apex_subsystems() {
+    move_result = {};
     movement.reset();
     apex_traversal.reset();
     last_traversal_result = {};
@@ -343,6 +344,7 @@ int SandboxApp::titanfall_changes() const {
     n += assist.game_stick != def.game_stick_speeds;
     n += assist.stick.level != def.game_stick_level;
     n += pilot_camera_tilt != def.pilot_camera_tilt;
+    n += movement_feedback != def.movement_feedback;
     n += pilot_slide_tilt != def.pilot_slide_tilt;
     n += !pilot_original_values && slide_any_direction != def.slide_any_direction; // not shown for the port, which has slides of its own
     n += slide_boost_classic != def.slide_boost_classic;
@@ -377,6 +379,8 @@ void SandboxApp::reset_titanfall() {
     assist.game_stick  = def.game_stick_speeds;
     assist.stick.level = def.game_stick_level;
     pilot_camera_tilt  = def.pilot_camera_tilt;
+    movement_feedback = def.movement_feedback;
+    move_result = {};
     pilot_slide_tilt   = def.pilot_slide_tilt;
     slide_any_direction = def.slide_any_direction;
     slide_boost_classic = def.slide_boost_classic;
@@ -1619,6 +1623,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     }
 
     s.pilot_camera_tilt         = pilot_camera_tilt;
+    s.movement_feedback         = movement_feedback;
     s.pilot_slide_tilt          = pilot_slide_tilt;
     s.pilot_original_values     = pilot_original_values;
     s.pilot_mantle_exact        = pilot_mantle_exact;
@@ -1944,6 +1949,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
 
     // Restore Apex traversal, Pathfinder grapple, HUD/Practice & Bindings after set_qm_preset()
     pilot_camera_tilt                         = std::clamp(s.pilot_camera_tilt, 0.0f, 1.0f);
+    movement_feedback                         = s.movement_feedback;
+    move_result = {};
     pilot_slide_tilt                          = std::clamp(s.pilot_slide_tilt, 0.0f, 1.0f);
     show_apex_hud                             = s.apex_hud_enabled;
     apex_practice_mode                        = s.apex_practice_mode;
@@ -2949,7 +2956,11 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         reel_params.ground_free_decel *= 0.1f;
         blasts.slide_sec = std::max(0.0f, blasts.slide_sec - dt_sec);
     }
+    const bool feedback = movement_feedback_active();
+    const float before_move = feedback ? qm_horiz_speed(qm_state.vel) : 0.0f;
     qm_step(reeling || sliding_feet ? &reel_params : &move_params, &qin, &qm_state, &qm_state);
+    const bool reported = feedback && move_result.record(qm_state, qin.on_ground && in.crouch_held,
+                                                         before_move, sc, move_params.land_hop_sec);
     if (qm_state.crouch_kicked) crouch_release = true; // first contact can precede the toggle's wall context
     qm_stepped_ = true;
     bool lifted = false;
@@ -3006,14 +3017,14 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     if (qm_state.slide_jumped) {
         char det[48];
         std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
-        push_technique_toast("SLIDE JUMP", det, 0xFF5CE698u);
+        if (!reported) push_technique_toast("SLIDE JUMP", det, 0xFF5CE698u);
         was_airborne_for_bhop = false;
         time_since_jump_press_air = -1.0f;
     } else if (qm_state.jumped && was_airborne_for_bhop && was_on_ground && air_since_land_sec <= 0.14f) {
         if (qm_state.horiz_speed > qm_params.max_speed * 0.98f) {
             char det[48];
             std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
-            push_technique_toast("BHOP", det, 0xFF70E8FFu);
+            if (!reported) push_technique_toast("BHOP", det, 0xFF70E8FFu);
         }
         float bhop_delta_ms = air_since_land_sec * 1000.0f;
         TimingGradeKind gk = TimingGradeKind::Perfect;
@@ -3027,7 +3038,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         } else {
             gk = TimingGradeKind::Late;
         }
-        if (show_apex_hud || apex_practice_mode) {
+        if (!reported && (show_apex_hud || apex_practice_mode)) {
             char msg[64];
             std::snprintf(msg, sizeof(msg), "BHOP (%+.0f ms)", bhop_delta_ms);
             push_timing_feedback(msg, bhop_delta_ms, gk);
@@ -3040,12 +3051,12 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
         push_technique_toast("TAP STRAFE", det, 0xFF56D8FFu);
     }
-    if (qm_state.wall_run_started) {
+    if (qm_state.wall_run_started && !reported) {
         char det[48] = "";
         if (qm_state.wall_run_count > 1) std::snprintf(det, sizeof(det), "x%d", qm_state.wall_run_count);
         push_technique_toast("WALL RUN", det, 0xFF5CB8FFu);
     }
-    if (qm_state.wall_jumped) {
+    if (qm_state.wall_jumped && !reported) {
         char det[48];
         std::snprintf(det, sizeof(det), "%.1f m/s", qm_state.horiz_speed * sc);
         push_technique_toast("WALL JUMP", det, 0xFFFFB454u);
@@ -3694,6 +3705,7 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                     nades.refill();
                 }
                 if (dev.respawn_player) {
+                    move_result = {};
                     physics.teleport_player(dev.respawn_pos);
                     pilot.refill_spare();
                     qm_stim_init(&stim);
@@ -4147,6 +4159,7 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     // Another mode or exercise: nothing that burns, flies or pushes comes along
     const int mode_now = shot_mode() + 4 * (fpv_mode ? 1 : pogo.active ? 2 : rope.active ? 3 : web.active ? 4 : gear.active ? 5 : wallride.active ? 6 : parkour.active ? 7 : 0);
     if (mode_now != blast_mode_seen) {
+        move_result = {};
         clear_blasts();
         nades.refill();
         blast_mode_seen = mode_now;
@@ -4491,6 +4504,8 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     std::erase_if(shot_beams, [](const FadingBeam& b) { return b.left_sec <= 0.0f; });
 
     // Decay Apex technique pills & timing feedback toast on real frame dt (so slow-mo keeps HUD snappy)
+    if (movement_feedback_active()) move_result.advance(dt);
+    else move_result = {};
     for (auto& tt : technique_toasts) tt.time_left -= dt;
     technique_toasts.erase(
         std::remove_if(technique_toasts.begin(), technique_toasts.end(),

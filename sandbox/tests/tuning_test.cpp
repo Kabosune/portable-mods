@@ -181,6 +181,15 @@ void test_old_and_bad_files(SandboxApp& a) {
 // ---- Movement values belong to their preset ----
 void test_presets(SandboxApp& a) {
     a.set_qm_preset(QM_PRESET_TITANFALL2);
+    CHECK_F(a.qm_params.crouch_kick && !a.movement_feedback, "%s", "crouch kicks on, movement feedback off");
+    a.set_tune(kMove, QMT_CROUCH_KICK, 0.0f);
+    a.movement_feedback = true;
+    SandboxSettings saved{};
+    CHECK_F(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), saved) &&
+            saved.movement_feedback && saved.tuning.value(kMove, QMT_CROUCH_KICK) == 0.0f,
+            "%s", "feedback and crouch kick choices survive a settings round trip");
+    a.reset_titanfall();
+    CHECK_F(a.qm_params.crouch_kick && !a.movement_feedback, "%s", "both switches reset");
     a.set_tune(kMove, QMT_GRAVITY, 9.0f);
     a.set_tune({TunePart::Movement, QM_PRESET_QUAKE_VQ3}, QMT_GRAVITY, 30.0f);
     CHECK_F(a.qm_params.gravity == 9.0f, "at once in the preset in use (%f)", a.qm_params.gravity);

@@ -87,6 +87,8 @@ Inspect **[GAME]** / **[ENGINE]** first and report these 6 bindings before writi
    - `on_ground` (floor contact boolean or grounded locomotion state)
    - `slope_normal` (optional floor normal `vec3` for Apex/Deadlock downhill sliding; fall back to `(0, 0, 1)` if unavailable)
    - `sprint_held` and `wall_probe` for the `titanfall2` and `apex_legends` presets (host notes in `TITANFALL_INTEGRATION.md`; the same crouch-button rule applies to Apex slides)
+   - For Pilot crouch kicks, send `jump_pressed` and `crouch_pressed` once per press, together on the same step.
+     Use `wall_jumped`, `crouch_kicked`, `wall_boost` and `wall_contact_tick` for feedback. Rebuild hosts against the updated state and parameter structs.
    - Optional raycast/sweep wrapper for `qm_input_t.wall_probe` (may start as `NULL`).
 6. **Player Inputs (R, passive observation):**
    - Move stick X/Y or WASD -> `wish_right`, `wish_forward`

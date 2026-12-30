@@ -364,6 +364,7 @@ typedef struct qm_state {
     int   slide_last_flat;    /* ...and that tick was on level ground */
     int   crouch_kicked;      /* This tick's wall jump also got the wall exit shove */
     qm_wall_boost_t wall_boost; /* Exit shove carried through grace or taken on this jump */
+    int   wall_contact_tick;  /* One-based, including the step that starts the run */
 } qm_state_t;
 
 /* Preset metadata & helpers */

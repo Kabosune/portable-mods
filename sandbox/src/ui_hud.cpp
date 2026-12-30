@@ -2535,6 +2535,26 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             }
         }
 
+        // Reserve a single line above the speedometer, below the other toasts.
+        if (!scoped && app.movement_feedback_active() && app.move_result.remaining > 0.0f) {
+            const auto& result = app.move_result;
+            const float width = std::min(w - safe_l - safe_r - 24.0f * s,
+                                         app.touch_controls_enabled ? std::max(210.0f, w * 0.275f) : w * 0.48f);
+            const float fs = fit_font_size(result.text, base_fs, std::max(60.0f, width - 20.0f * s));
+            const ImVec2 size = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, result.text);
+            const float top = speedo_top_y - size.y - 14.0f * s;
+            if (top > h * 0.5f + 40.0f * s && size.x + 20.0f * s <= width) {
+                const float fade = std::min(1.0f, result.remaining / 0.2f);
+                const int alpha = static_cast<int>(255 * fade);
+                const float x = (w - size.x) * 0.5f;
+                dl->AddRectFilled(ImVec2(x - 10.0f * s, top), ImVec2(x + size.x + 10.0f * s, speedo_top_y - 6.0f * s),
+                                  IM_COL32(12, 19, 27, static_cast<int>(222 * fade)), 6.0f * s);
+                dl->AddText(font, fs, ImVec2(x, top + 4.0f * s),
+                            result.first ? IM_COL32(255, 218, 100, alpha) : IM_COL32(152, 240, 230, alpha), result.text);
+                speedo_top_y = top;
+            }
+        }
+
         // 5. Last shot / DISC BREAK telemetry toast (stacked strictly ABOVE speedometer, auto-fades, clear of Dash & stick)
         if (!app.last_hit_text.empty() && app.last_hit_timer > 0.0f) {
             const float fade = std::clamp(app.last_hit_timer / 0.6f, 0.0f, 1.0f);
@@ -2555,6 +2575,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             dl->AddRectFilled(tp, ImVec2(tp.x + tw, tp.y + th), IM_COL32(16, 20, 26, bg_a), 5.0f);
             dl->AddRect(tp, ImVec2(tp.x + tw, tp.y + th), IM_COL32(255, 210, 95, brd_a), 5.0f);
             dl->AddText(font, tfs, ImVec2(tp.x + (tw - ts.x) * 0.5f, tp.y + pad_ty), IM_COL32(255, 224, 120, txt_a), app.last_hit_text.c_str());
+            if (app.movement_feedback_active() && app.move_result.remaining > 0.0f) speedo_top_y = tp.y;
         }
 
         // 6. Optional Real-Time Apex Movement HUD, Course HUD & Practice Mode Overlays

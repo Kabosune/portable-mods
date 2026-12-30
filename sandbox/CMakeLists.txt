@@ -460,6 +460,13 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     target_link_options(movement_audio_test PRIVATE -static-libgcc -static-libstdc++ -static)
   endif()
   add_test(NAME movement_audio_test COMMAND movement_audio_test)
+  add_executable(movement_feedback_test tests/movement_feedback_test.cpp)
+  target_include_directories(movement_feedback_test PRIVATE src)
+  target_link_libraries(movement_feedback_test PRIVATE portable_mod_cores)
+  if(MINGW)
+    target_link_options(movement_feedback_test PRIVATE -static-libgcc -static-libstdc++ -static)
+  endif()
+  add_test(NAME movement_feedback_test COMMAND movement_feedback_test)
   add_executable(sandbox_smoke_tests
     tests/smoke_tests.cpp
   )

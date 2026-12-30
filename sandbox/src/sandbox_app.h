@@ -30,6 +30,7 @@
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
 #include "movement_audio.h"
+#include "movement_feedback.h"
 #include "weapon_audio.h"
 #include "weapons.h"
 #include "pilot_gun_rig.h"
@@ -200,6 +201,8 @@ struct SandboxApp {
 
     // Apex Movement HUD, Practice Mode, Slow-Mo & Rebinding state
     bool  show_apex_hud              = false;
+    bool  movement_feedback          = false;
+    MovementFeedback move_result{};
     bool  apex_practice_mode         = false;
     bool  slowmo_active              = false;
     float slowmo_scale               = 0.5f; // 0.25f, 0.5f, 0.75f, 1.0f
@@ -488,6 +491,11 @@ struct SandboxApp {
     bool is_in_apex_context() const;
     void enter_pilot_course(bool yard = false);
     bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2 || qm_preset == QM_PRESET_TITANFALL2_CLASSIC; }
+    bool movement_feedback_active() const {
+        return movement_feedback && qm_preset == QM_PRESET_TITANFALL2 && show_hud &&
+               !parkour.active && !pogo.active && !swinging() && !gear.active && !wallride.active && !fpv_mode &&
+               !ui_open && !adv_report_open && !adv_trends_open && !duel_summary_open && !weapon_list_open && !touch_editor.active;
+    }
     // The Titanfall 2 preset with the chosen movement values
     qm_preset_id_t pilot_preset() const { return pilot_original_values ? QM_PRESET_TITANFALL2_CLASSIC : QM_PRESET_TITANFALL2; }
     bool apex_preset_active() const { return qm_preset == QM_PRESET_APEX_LEGENDS || qm_preset == QM_PRESET_APEX_CLASSIC; }

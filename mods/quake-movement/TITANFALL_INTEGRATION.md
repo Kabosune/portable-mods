@@ -142,6 +142,13 @@ an edge exit or a timed/steered exit. Sharp turns without a shove count as neith
 **Kick timing.** The jump impulse is the same on later ticks. Above wall speed each tick of friction
 reduces the speed carried into the kick. A slower approach can gain speed by running a little longer.
 
+**Movement Feedback.** The optional switch at the top of Titanfall 2 → Movement starts off.
+The sandbox reads `wall_contact_tick` (1 on attachment), highlights the first tick in gold and calls
+the first five default ticks wall kicks. The label window is an estimate and does not change the impulse.
+For a slidehop it checks for a crouched ground jump in the landing hop window. The signed m/s value is
+the horizontal speed change across the jump step, scaled like the speedometer, before blasts and collision.
+An earlier exit shove is already in the starting speed for a late jump.
+
 **Late wall jump.** For 0.2 s after a run ends without a jump, jump still performs a wall jump and keeps the double jump.
 Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
 

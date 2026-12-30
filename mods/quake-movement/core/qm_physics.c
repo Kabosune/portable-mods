@@ -1191,6 +1191,8 @@ void qm_step(
         }
     }
 
+    if (st.wall_running) st.wall_contact_tick = st.wall_run_started ? 1 : st.wall_contact_tick + 1;
+    else if (st.wall_coyote_timer <= 0.0f) st.wall_contact_tick = 0;
     if (st.wall_coyote_timer <= 0.0f) st.wall_boost = QM_WALL_BOOST_NONE;
 
     /* A hard landing keeps the feet slow for a while */

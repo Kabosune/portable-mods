@@ -546,6 +546,9 @@ void draw_movement(SandboxApp& app) {
         if (ImGui::Button("Use Titanfall 2 Movement")) app.set_qm_preset(preset);
         ImGui::Spacing();
     }
+    if (preset == QM_PRESET_TITANFALL2)
+        row_check("movement_feedback", "Movement Feedback", app.movement_feedback, def.movement_feedback,
+                  "Show wall kicks, boosts and slidehops above the speedometer. Tick 1 is first contact. Speed change covers the jump step.");
     draw_movement_tunes(app, preset);
 
     // Mantle
