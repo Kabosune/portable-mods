@@ -3621,8 +3621,8 @@ static void draw_controller_section(SandboxApp& app) {
         ImGui::TextDisabled("Steam Controller / Deck stick turning the camera? Steam Input is on the Desktop "
                             "layout: switch this browser to a Gamepad layout in Steam.");
     }
-    ImGui::PopTextWrapPos();
     ImGui::TextDisabled("Crouch / slide is on two buttons unless changed here: hold B / Circle, or press R3 to crouch and again (or jump) to stand up. Maneuver Gear always uses R3 for it, and B / Circle for gas.");
+    ImGui::PopTextWrapPos();
     draw_pad_bindings(app.input.bindings);
     if (ImGui::Button("Reset Controller Buttons")) {
         const ControlBindings def{};
