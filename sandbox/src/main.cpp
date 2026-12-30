@@ -1475,11 +1475,11 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 65: return st.app.slowmo_active ? st.app.slowmo_scale : 1.0f;
     case 66: return static_cast<float>(st.app.qm_preset);
     case 67: return st.app.grapple_active() ? 1.0f : 0.0f;
-    case 210: return static_cast<float>(st.app.pilot_skill);
-    case 211: return qm_stim_speed(&st.app.stim_cfg, &st.app.stim);
-    case 212: return st.app.stim.speed_left;
-    case 213: return st.app.stim.recharge_left;
-    case 214: return st.app.qm_state.wall_running ? 1.0f : 0.0f;
+    case 290: return static_cast<float>(st.app.pilot_skill);
+    case 291: return qm_stim_speed(&st.app.stim_cfg, &st.app.stim);
+    case 292: return st.app.stim.speed_left;
+    case 293: return st.app.stim.recharge_left;
+    case 294: return st.app.qm_state.wall_running ? 1.0f : 0.0f;
     case 70: return st.app.rope.active ? 1.0f : 0.0f;
     case 71: return static_cast<float>(st.app.rope.state.phase);
     case 72: return st.app.rope.state.speed;
