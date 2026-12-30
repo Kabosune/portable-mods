@@ -127,7 +127,7 @@ int main() {
         next.adv_persist_to_disk = false;
         next.settings_path = app.settings_path;
         check(next.init_headless(), "a new start", close_menu);
-        next.load_settings(false);
+        next.load_settings();
         check(next.slide_any_direction, "Slide In Any Direction survives a new start", close_menu);
         check(next.unlimited_ammo && next.stim_chosen() && next.blasts.self_push == 2.0f && next.nades.kind == GN_SATCHEL, "and so do the ammo, skill, push and grenade", close_menu);
         const std::string was = saved(app), now = saved(next);
