@@ -1,5 +1,15 @@
 # Apex Legends Movement & Pathfinder Grapple Integration
 
+### Catching targets
+
+The R5Reloaded program strings reference a `grapple_slow` status effect.
+That gives no force, timing or target classification. The sandbox uses the
+same [estimated target response](../grapple/PORTING.md) as the pilot grapple.
+The duel bot and range dummies move toward you. The armoured target and
+moving boxes carry the hook while continuing their routes. Pathfinder keeps
+its own flight, swing, release and cooldown rules. *Grapple Scenery Only*
+is saved and shared with Titanfall 2. Drill and trainer targets are excluded.
+
 This document describes the architecture, controls, mechanics, R5 evidence vs approximations, framerate-independence verification, and local build/run workflow for the Apex Legends movement and Pathfinder grapple integration in `portable-mods` (native desktop + Emscripten WebAssembly browser sandbox).
 
 ---

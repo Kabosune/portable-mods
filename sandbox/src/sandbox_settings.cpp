@@ -393,6 +393,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "[grapple]\n";
     oss << "grapple_switch=" << (s.grapple_enabled ? 1 : 0) << "\n";
     oss << "grapple_visuals=" << (s.grapple_visuals ? 1 : 0) << "\n";
+    oss << "grapple_scenery_only=" << (s.grapple_scenery_only ? 1 : 0) << "\n";
     oss << "grapple_extra=" << (s.grapple_extra ? 1 : 0) << "\n";
     oss << "pilot_skill=" << pilot_skill_key(static_cast<PilotSkill>(s.pilot_skill)) << "\n";
     oss << "pilot_grapple_recharge=" << s.pilot_grapple_recharge << "\n";
@@ -897,6 +898,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "grapple_switch")            { s.grapple_enabled = parse_bool(val, s.grapple_enabled); saw_grapple_switch = true; parsed_keys++; }
         else if (key == "grapple_enabled")           { old_grapple_enabled = parse_bool(val, false) ? 1 : 0; parsed_keys++; }
         else if (key == "grapple_visuals")           { s.grapple_visuals = parse_bool(val, s.grapple_visuals); parsed_keys++; }
+        else if (key == "grapple_scenery_only")      { s.grapple_scenery_only = parse_bool(val, s.grapple_scenery_only); parsed_keys++; }
         else if (key == "grapple_extra")             { s.grapple_extra = parse_bool(val, s.grapple_extra); parsed_keys++; }
         else if (key == "pilot_grapple_recharge")    { s.pilot_grapple_recharge = parse_float(val, s.pilot_grapple_recharge, 0.0f, 2.0f); parsed_keys++; }
         else if (key == "pilot_grapple_hold")        { s.pilot_grapple_hold = parse_bool(val, s.pilot_grapple_hold); parsed_keys++; }

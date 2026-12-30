@@ -198,6 +198,19 @@ Speeds on flat ground, the same backwards, sideways and diagonally: 173 u/s befo
 The pilot grapple is a mode of `mods/grapple` (`GR_PRESET_TITANFALL2`, `GR_SOLVER_REEL`). It only changes the velocity, so
 wall runs, double jumps, slides and mantles keep working while attached.
 
+The extracted `mp_ability_grapple.nut` script hands the shot direction to the game.
+It does not specify how the two bodies move. Titanfall 2 program settings describe
+`grapple_decelMeleeStrength` (1) as bringing a melee target toward the player,
+`grapple_autoMeleeConvergeTime` (1 s) as a relative velocity adjustment and
+`grapple_initialImpulseOffGround_human_npc` (150 u/s) as a separate launch setting.
+These clues do not establish the exact forces or which enemies get them.
+
+In the sandbox the duel bot stands for a pilot and the dummies for light infantry.
+Both come toward the player as the player reels in. The walking armoured target
+stands for a Titan and the practice boxes for moving fixtures. They keep their
+paths and pull the player. This mapping, the braking and the target response
+are estimates shared with Apex. See [the host interface](../grapple/PORTING.md).
+
 | Setting | Value | Source |
 | --- | --- | --- |
 | Range, extra length before it lets go, closest hook | 1100, 50, 33 u | G |
@@ -271,7 +284,7 @@ healing without Stim is left out too.
 - Walls are found with rays instead of boxes, so a run ends up to 16 u earlier at a wall's end.
 - The 30 u/s towards a touched wall are added to ground and late jumps only; the game adds them to double jumps as well.
 - The slide boost has no cooldown, the grapple is unlimited and sprint is automatic by default in the sandbox. These are choices.
-- The grapple rope does not wrap around corners, and grappling other players, titans and pickups is left out.
+- The rope does not wrap around corners. The sandbox has no pickup grappling, automatic melee on release or grapple damage. It tracks body yaw and translation without following animated limbs.
 - Hanging on a wall while aiming, phase shift and titans are left out.
 - `Wall Run Enabled` can be switched on in other presets from the tuning panel; it is off by default.
 

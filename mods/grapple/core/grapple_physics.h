@@ -59,7 +59,8 @@ typedef enum gr_detach_reason {
     GR_DETACH_LOS       = 7,
     GR_DETACH_TIMEOUT   = 8,
     GR_DETACH_SAFETY    = 9,
-    GR_DETACH_PASSED    = 10 /* Reel: flew past the hook, or looked away from it and lost lift */
+    GR_DETACH_PASSED    = 10, /* Reel: flew past the hook, or looked away from it and lost lift */
+    GR_DETACH_TARGET_LOST = 11
 } gr_detach_reason_t;
 
 typedef enum gr_jump_grade {
@@ -75,7 +76,13 @@ typedef struct gr_raycast_hit {
     float point[3];
     float normal[3];
     float distance_m;
+    int target_id; /* Zero for scenery, otherwise unique for this life */
 } gr_raycast_hit_t;
+
+typedef struct gr_target {
+    float pos[3], yaw_rad, vel[3];
+    int light, on_ground;
+} gr_target_t;
 
 typedef int (*gr_raycast_fn_t)(
     const float       origin[3],
@@ -218,6 +225,9 @@ typedef struct gr_input {
     void*           raycast_ctx;
 
     int   wall_running;       /* Reel solver only */
+    /* Return zero for an expired or disabled target. Output starts zeroed. */
+    int (*target)(int id, gr_target_t* out, void* user);
+    void* target_ctx;
 } gr_input_t;
 
 typedef struct gr_state {
@@ -286,7 +296,13 @@ typedef struct gr_state {
     float since_pull_sec;     /* Time since the last pull started, for the recharge delay */
     float gravity_frac;       /* Gravity multiplier for the host while gr_is_reeling() */
     float check_vel[3];       /* Velocity at the previous release check */
+    int preview_target_id, target_id;
+    float local_point[3], local_normal[3], target_origin[3];
+    int target_moved; /* Apply target_vel to target_id this step only */
+    float target_vel[3];
 } gr_state_t;
+
+void gr_target_point(const gr_state_t* state, const gr_target_t* target, float out[3]);
 
 /* Metadata & naming helpers */
 const char* gr_preset_name(gr_preset_id_t preset);

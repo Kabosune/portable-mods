@@ -302,6 +302,7 @@ struct SandboxSettings {
     bool  apex_easy_bounce           = false; // wall bounce without a climb first
 
     bool  grapple_enabled            = true;  // ini key grapple_switch; the older key grapple_enabled is only read
+    bool  grapple_scenery_only       = false; // on: the hook passes enemies and targets
     bool  grapple_extra              = false; // Pathfinder grapple on movements that have none of their own
     int   pilot_skill                = 0;     // Titanfall 2 skill, a PilotSkill; ini key pilot_skill holds its name
     float pilot_grapple_recharge     = 0.0f;  // Titanfall 2 grapple recharge time scale: 0 = unlimited uses, 1 = as in the game

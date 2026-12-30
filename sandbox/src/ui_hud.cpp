@@ -57,7 +57,16 @@ static ImU32 timing_grade_color(SandboxApp::TimingGradeKind g, float alpha = 1.0
 static void draw_grapple_visuals_switch(SandboxApp& app) {
     ImGui::SameLine();
     ImGui::Checkbox("Grapple Aim Visuals", &app.show_grapple_visuals);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ring, range and look-angle arc around the reticle. The rope and hook always show.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pink means a target is in reach. Green means scenery. The rope and hook always show.");
+}
+
+static void draw_scenery_only_switch(SandboxApp& app) {
+    ImGui::Checkbox("Grapple Scenery Only", &app.grapple_scenery_only);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kSceneryOnlyHelp);
+    if (app.grapple_scenery_only != SandboxSettings{}.grapple_scenery_only) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "changed");
+    }
 }
 
 static constexpr const char* kEstimateHelp = "Made from public knowledge and tuned by feel, not checked against the game's own code.";
@@ -79,6 +88,9 @@ static void draw_grapple_switch(SandboxApp& app) {
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kEstimateHelp);
 }
+
+// The hook would catch an enemy or a target, not the scenery
+static constexpr ImU32 kTargetRing = IM_COL32(255, 110, 205, 245);
 
 static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, float rx, float ry) {
     if (!app.grapple_active() || !app.show_grapple_visuals) return;
@@ -115,9 +127,9 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
         ring_r   = 15.5f;
         ring_th  = 2.0f;
     } else if (gs.preview_in_range) {
-        ring_col = IM_COL32(76, 248, 142, 232);
+        ring_col = gs.preview_target_id ? kTargetRing : IM_COL32(76, 248, 142, 232);
         ring_r   = 15.5f;
-        ring_th  = 2.2f;
+        ring_th  = gs.preview_target_id ? 3.0f : 2.2f;
     }
 
     dl->AddCircle(c, ring_r + 0.8f, IM_COL32(0, 0, 0, 110), 40, ring_th + 1.4f);
@@ -126,9 +138,9 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
     // Distance preview when idle & in range
     if (gs.phase == GR_IDLE && !on_cd && gs.preview_in_range) {
         char dist_txt[24];
-        std::snprintf(dist_txt, sizeof(dist_txt), "%.1fm", gs.preview_dist_m);
+        std::snprintf(dist_txt, sizeof(dist_txt), gs.preview_target_id ? "%.1fm target" : "%.1fm", gs.preview_dist_m);
         dl->AddText(ImVec2(rx + ring_r + 7.0f, ry - 7.0f), IM_COL32(0, 0, 0, 190), dist_txt);
-        dl->AddText(ImVec2(rx + ring_r + 6.0f, ry - 8.0f), IM_COL32(95, 255, 155, 240), dist_txt);
+        dl->AddText(ImVec2(rx + ring_r + 6.0f, ry - 8.0f), gs.preview_target_id ? kTargetRing : IM_COL32(95, 255, 155, 240), dist_txt);
     } else if (on_cd) {
         char cd_txt[24];
         std::snprintf(cd_txt, sizeof(cd_txt), "CD %.1fs", gs.cooldown_remaining_sec);
@@ -5484,6 +5496,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     draw_grapple_switch(app);
                     draw_grapple_visuals_switch(app);
                 }
+                draw_scenery_only_switch(app);
                 if (ImGui::BeginCombo("Grapple Preset", gr_preset_name(app.gr_preset))) {
                     for (int i = 0; i <= GR_PRESET_CUSTOM; ++i) {
                         const auto pid = static_cast<gr_preset_id_t>(i);
@@ -5536,6 +5549,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 if (ImGui::Button("Reset Grapple Defaults")) {
                     const gr_preset_id_t base = (app.gr_preset == GR_PRESET_CUSTOM) ? GR_PRESET_APEX_PLAYGROUND : app.gr_preset;
                     app.set_gr_preset(base);
+                    app.grapple_scenery_only = SandboxSettings{}.grapple_scenery_only;
                 }
                 ImGui::TextDisabled("Phase: %s | Rope: %.1fm | Angle: %.0f deg | 2D: %.1fm | Real game CD: %.1fs",
                                     gr_phase_name(app.gr_state.phase), app.gr_state.live_rope_len_m,

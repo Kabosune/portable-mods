@@ -21,6 +21,11 @@ void draw_port_attempt_notice(SandboxApp& app, bool apex);
 // All weapons by group, one tap each. Opened by the weapon button on touch screens and by a button in the tab
 void draw_weapon_list(SandboxApp& app, int win_w, int win_h);
 
+// The grapple's Scenery Only switch, in this tab and in Apex & Grapple
+inline constexpr const char* kSceneryOnlyHelp =
+    "Off: the hook also catches range dummies, the duel bot, the armoured target and the moving boxes. Light ones come to you, you go to "
+    "heavy ones. On: it flies past them. Drills, the trainer and Parkour are always scenery only. Shared with Apex.";
+
 // A button elsewhere in the menu that opens the tab at one of its pages. Changes no setting
 void draw_titanfall_link(SandboxApp& app, const char* label, TitanfallPage page);
 

@@ -175,6 +175,7 @@ struct SandboxApp {
 
     // 1b. Grapple, Apex Traversal & Apex Course state
     bool                grapple_enabled = true;                     // the player's Grapple switch; see grapple_active()
+    bool                grapple_scenery_only = false;               // on: the hook passes enemies and targets
     bool                grapple_extra   = false;                    // Pathfinder grapple on movements that have none of their own
     gr_preset_id_t      gr_preset       = GR_PRESET_APEX_PLAYGROUND;
     gr_params_t         gr_params{};                                // Pathfinder grapple
@@ -505,6 +506,8 @@ struct SandboxApp {
     bool movement_touch_card() const { return touch_controls_enabled && (pilot_preset_active() || apex_preset_active()); }
     // Movements with a grapple of their own: the pilot's in Titanfall 2, Pathfinder's in both Apex presets
     bool grapple_in_preset() const { return pilot_preset_active() || apex_preset_active(); }
+    // Drills and the trainer keep their targets to themselves, and so do the parkour courses: a hook there would change results
+    bool grapple_takes_targets() const { return !grapple_scenery_only && !parkour.active && (shot_mode() == 0 || shot_mode() == 2); }
     bool grapple_active() const { return grapple_enabled && !stim_chosen() && (grapple_in_preset() || grapple_extra); }
     // Stim is a skill of the pilot. Parkour always has its own grapple rules, whatever is chosen
     bool stim_chosen() const { return pilot_skill == PilotSkill::Stim && pilot_preset_active() && !parkour.active; }
@@ -639,6 +642,10 @@ private:
     int  step_pilot_gun(float dt, const InputFrame& in, bool active);
     void show_shot(const WeaponStats& w, bool pilot_shot); // recoil of the drawn gun, muzzle flash and sound
     Vec3 muzzle_position() const;
+    // sandbox_grapple.cpp
+    static int grapple_ray(const float from[3], const float dir[3], float max_dist, gr_raycast_hit_t* out, void* user);
+    static int grapple_target_pose(int id, gr_target_t* out, void* user);
+    void pull_grapple_target();
     // sandbox_blasts.cpp
     bool clear_line(Vec3 a, Vec3 b) const;
     void push_player(Vec3 dv);

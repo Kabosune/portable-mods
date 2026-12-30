@@ -156,6 +156,7 @@ const char* gr_detach_reason_name(gr_detach_reason_t reason) {
     case GR_DETACH_TIMEOUT:   return "Timeout";
     case GR_DETACH_SAFETY:    return "Safety";
     case GR_DETACH_PASSED:    return "Passed";
+    case GR_DETACH_TARGET_LOST: return "Target lost";
     default:                  return "None";
     }
 }
@@ -517,6 +518,7 @@ static void gr_update_preview(
     float              out_hit_normal[3])
 {
     st->preview_in_range = 0;
+    st->preview_target_id = 0;
     st->preview_dist_m = 0.0f;
     st->preview_point[0] = eye_pos[0];
     st->preview_point[1] = eye_pos[1];
@@ -549,6 +551,7 @@ static void gr_update_preview(
     }
 
     st->preview_in_range = 1;
+    st->preview_target_id = hit.target_id;
     st->preview_dist_m = dist_3d;
     gr_copy3(st->preview_point, hit.point);
     if (out_hit_normal && gr_isfinite3(hit.normal)) {
@@ -581,6 +584,7 @@ static void gr_reel_recharge(const gr_params_t* params, float dt, gr_state_t* st
 }
 
 static void gr_reel_release(const gr_params_t* params, gr_detach_reason_t reason, int slow_down, gr_state_t* st) {
+    st->target_id = 0;
     st->last_detach_reason = reason;
     st->just_detached = 1;
     st->vel_modified = 1;
@@ -768,6 +772,7 @@ static void gr_reel_attached_step(const gr_params_t* params, const gr_input_t* i
         gr_raycast_hit_t hit;
         memset(&hit, 0, sizeof(hit));
         const int blocked = input->raycast(eye, dir, rope, &hit, input->raycast_ctx) && hit.hit &&
+                            (!st->target_id || hit.target_id != st->target_id) &&
                             gr_isfinite3(hit.point) && gr_dist3(hit.point, eye) < rope - 0.5f;
         st->los_blocked_timer = blocked ? st->los_blocked_timer + dt : 0.0f;
         if (st->los_blocked_timer > params->los_grace_sec) {
@@ -909,6 +914,7 @@ static void gr_apply_detach(
     gr_detach_reason_t reason,
     gr_state_t*        st)
 {
+    st->target_id = 0;
     if (params->solver == GR_SOLVER_REEL) {
         gr_reel_release(params, reason, 0, st);
         return;
@@ -966,6 +972,9 @@ static void gr_apply_detach(
 }
 
 void gr_cancel(const gr_params_t* params, gr_state_t* state) {
+    if (state && params) {
+        state->target_id = state->target_moved = state->preview_target_id = 0;
+    }
     if (!params || !state || state->phase == GR_IDLE || state->phase == GR_RETRACTING) {
         return;
     }
@@ -1178,6 +1187,61 @@ static void gr_integrate_active_substep(
     st->total_track_elapsed_sec += sub_dt;
 }
 
+static void gr_rotate(const float v[3], float yaw, float out[3]) {
+    float c = cosf(yaw), s = sinf(yaw);
+    out[0] = c * v[0] - s * v[1];
+    out[1] = s * v[0] + c * v[1];
+    out[2] = v[2];
+}
+
+void gr_target_point(const gr_state_t* st, const gr_target_t* t, float out[3]) {
+    gr_rotate(st->local_point, t->yaw_rad, out);
+    for (int i = 0; i < 3; ++i) out[i] += t->pos[i];
+}
+
+static int gr_track_target(const gr_params_t* p, const gr_input_t* in, gr_state_t* st, gr_target_t* t) {
+    if (!in->target || !in->target(st->target_id, t, in->target_ctx) ||
+        !gr_isfinite3(t->pos) || !gr_isfinite3(t->vel) || !isfinite(t->yaw_rad)) return 0;
+    if (st->just_attached) {
+        float offset[3];
+        for (int i = 0; i < 3; ++i) offset[i] = st->anchor_pos[i] - t->pos[i];
+        gr_rotate(offset, -t->yaw_rad, st->local_point);
+        gr_rotate(st->anchor_normal, -t->yaw_rad, st->local_normal);
+    } else {
+        if (p->safety_max_step_m > 0 && gr_dist3(st->target_origin, t->pos) > p->safety_max_step_m) return 0;
+        gr_target_point(st, t, st->anchor_pos);
+        gr_rotate(st->local_normal, t->yaw_rad, st->anchor_normal);
+    }
+    gr_copy3(st->target_origin, t->pos);
+    gr_copy3(st->hook_pos, st->anchor_pos);
+    gr_copy3(st->pull_target, st->anchor_pos);
+    st->pull_target[2] += p->lift_m;
+    return 1;
+}
+
+/* Sandbox tuning for a movable opponent. Ease off before contact so it
+ * doesn't slide through the player when normal movement resumes. */
+static void gr_pull_light(const gr_target_t* t, const float feet[3], float gravity, float dt, gr_state_t* st) {
+    if (!st->target_id || !t->light || !st->delay_completed || dt <= 0) return;
+    float dir[3];
+    for (int i = 0; i < 3; ++i) dir[i] = feet[i] - t->pos[i];
+    float dist = gr_len3(dir);
+    float speed = gr_clampf((dist - 1.5f) * 2.5f, 0, 10);
+    float blend = 1 - expf(-8 * dt);
+    for (int i = 0; i < 3; ++i)
+        st->target_vel[i] = gr_lerpf(t->vel[i], dir[i] * speed / fmaxf(dist, GR_MIN_EPS), blend);
+    /* Limit residual closing speed as the player rushes the last few metres. */
+    if (dist > GR_MIN_EPS) {
+        float excess = gr_dot3(st->target_vel, dir) / dist - fmaxf(0, (dist - 1.5f) * 4);
+        if (excess > 0) {
+            for (int i = 0; i < 3; ++i) st->target_vel[i] -= dir[i] * excess / dist;
+        }
+    }
+    st->target_vel[2] -= gravity * dt;
+    if (t->on_ground) st->target_vel[2] = fmaxf(0, st->target_vel[2]);
+    st->target_moved = 1;
+}
+
 void gr_step(
     const gr_params_t* params,
     const gr_input_t*  input,
@@ -1192,6 +1256,7 @@ void gr_step(
 
     /* Clear per-step event pulses */
     st.just_fired = 0;
+    st.target_moved = 0;
     st.just_attached = 0;
     st.just_detached = 0;
     st.grapple_jumped = 0;
@@ -1399,6 +1464,7 @@ void gr_step(
 
                 if (params->instant_attach || params->shoot_vel_mps <= 0.0f) {
                     gr_apply_attach(params, input, chest_pos, st.preview_point, preview_normal, 0.0f, &st);
+                    st.target_id = st.preview_target_id;
                     just_attached_this_tick = 1;
                     attach_rem_dt = dt;
                 } else {
@@ -1436,6 +1502,7 @@ void gr_step(
                         st.shoot_elapsed_sec += t_hit;
                         attach_rem_dt = fmaxf(0.0f, dt - t_hit);
                         gr_apply_attach(params, input, chest_pos, hit.point, hit.normal, t_hit, &st);
+                        st.target_id = hit.target_id;
                         just_attached_this_tick = 1;
                         attached_now = 1;
                     } else {
@@ -1488,10 +1555,24 @@ void gr_step(
      * ------------------------------------------------------------------ */
     if (gr_is_attached(&st)) {
         float step_dt = just_attached_this_tick ? attach_rem_dt : dt;
+        gr_target_t target = {0};
+        const int tracking = st.target_id != 0;
+        if (tracking && !gr_track_target(params, input, &st, &target)) {
+            gr_apply_detach(params, GR_DETACH_TARGET_LOST, &st);
+            *out_state = st;
+            return;
+        }
+        float pull_dt = st.delay_completed ? step_dt :
+            gr_clampf(st.attach_age_sec + step_dt - params->pull_delay_sec, 0, step_dt);
 
         if (reel) {
+            if (tracking) for (int i = 0; i < 3; ++i) st.vel[i] -= target.vel[i];
             gr_reel_attached_step(params, input, eye_pos, pos, cam_fwd_3d, wishdir, wf, step_dt,
                                   just_attached_this_tick, &st);
+            if (tracking) {
+                for (int i = 0; i < 3; ++i) st.vel[i] += target.vel[i];
+                gr_pull_light(&target, pos, qm_gravity, pull_dt, &st);
+            }
             gr_copy3(st.prev_pos, pos);
             st.has_prev_pos = 1;
             *out_state = st;
@@ -1571,7 +1652,7 @@ void gr_step(
             memset(&los_hit, 0, sizeof(los_hit));
             int occluded = 0;
             if (input->raycast(chest_pos, a_dir, st.live_rope_len_m, &los_hit, input->raycast_ctx) &&
-                los_hit.hit && gr_isfinite3(los_hit.point)) {
+                los_hit.hit && (!tracking || los_hit.target_id != st.target_id) && gr_isfinite3(los_hit.point)) {
                 float hd = gr_dist3(los_hit.point, chest_pos);
                 if (hd < st.live_rope_len_m - params->los_clearance_m) {
                     occluded = 1;
@@ -1629,6 +1710,7 @@ void gr_step(
 
         /* Sub-stepped integration for tick-rate independence (30..240 Hz) */
         float sim_pos[3] = { pos[0], pos[1], pos[2] };
+        if (tracking) for (int i = 0; i < 3; ++i) st.vel[i] -= target.vel[i];
         float rem = step_dt;
 
         /* Portion remaining in GR_ATTACHED_DELAY */
@@ -1665,6 +1747,13 @@ void gr_step(
             }
         }
 
+        if (tracking) {
+            for (int i = 0; i < 3; ++i) {
+                st.vel[i] += target.vel[i];
+                sim_pos[i] += target.vel[i] * step_dt;
+            }
+            gr_pull_light(&target, pos, qm_gravity, pull_dt, &st);
+        }
         gr_copy3(st.pos, sim_pos);
         st.vel_modified = 1;
         st.slingshot_active = (st.phase == GR_SWINGING) ? 1 : 0;

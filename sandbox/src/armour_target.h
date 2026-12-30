@@ -30,6 +30,7 @@ public:
     Vec3  middle() const { return feet_ + Vec3{0.0f, 0.0f, 0.55f * kHeight}; }
     Vec3  eyes() const { return feet_ + Vec3{0.0f, 0.0f, 0.86f * kHeight}; }
     void  set_slow(float share) { slow_ = share; }
+    int   life() const { return life_; } // another number after every reset and respawn
 
     // Distance along the ray, or -1. grow: every box is this much larger on each side
     float raycast(Vec3 from, Vec3 dir_unit, float max_dist, float grow = 0.0f) const;
@@ -51,6 +52,7 @@ private:
     float back_  = 0.0f; // until it stands again
     float flash_ = 0.0f;
     float slow_  = 0.0f;
+    int   life_  = next_target_life();
 };
 
 } // namespace sb

@@ -275,6 +275,8 @@ void DuelArena::begin_round(double sim_time_sec, DuelStepEvents& out_events) {
     bot_render_yaw_ = kPi; // local -Y rotated by pi faces +Y (North toward player)
     bot_crouch_ = 0.0f;
     bot_crouch_target_ = 0.0f;
+    bot_reeled_sec_ = 0.0f;
+    bot_life_ = next_target_life();
 
     // Reset bot tactical & aim state
     bot_tactic_ = BotTactic::StrafeEngage;
@@ -523,10 +525,20 @@ void DuelArena::step_bot_movement(float dt, const PhysicsWorld* physics, Vec3 pl
     bot_qm_.pos[0] = bot_feet_.x;
     bot_qm_.pos[1] = bot_feet_.y;
     bot_qm_.pos[2] = bot_feet_.z;
-    qm_step(&bot_qm_params_, &qin, &bot_qm_, &bot_qm_);
+    const bool reeled = bot_reeled_sec_ > 0.0f;
+    bot_reeled_sec_ = std::max(0.0f, bot_reeled_sec_ - dt);
+    if (reeled) { // on the rope only that moves it
+        qin.wish_right = qin.wish_forward = 0.0f;
+        qin.jump_held = qin.jump_pressed = 0;
+        const float drop[3] = {bot_qm_.vel[0], bot_qm_.vel[1], bot_qm_.vel[2]};
+        qm_step(&bot_qm_params_, &qin, &bot_qm_, &bot_qm_);
+        std::copy_n(drop, 3, bot_qm_.vel);
+    } else {
+        qm_step(&bot_qm_params_, &qin, &bot_qm_, &bot_qm_);
+    }
 
     // Crouch speed dampening & visual crouch blend
-    const float crouch_speed_mult = 1.0f - 0.35f * bot_crouch_;
+    const float crouch_speed_mult = reeled ? 1.0f : 1.0f - 0.35f * bot_crouch_;
     Vec3 vel{bot_qm_.vel[0] * crouch_speed_mult, bot_qm_.vel[1] * crouch_speed_mult, bot_qm_.vel[2]};
     bot_crouch_ += std::clamp(bot_crouch_target_ - bot_crouch_, -7.5f * dt, 7.5f * dt);
 
@@ -1106,6 +1118,12 @@ bool DuelArena::hurt_player(double sim_time_sec, float damage, DuelPlayerDamageE
 void DuelArena::push_bot(Vec3 dv) {
     if (!bot_alive()) return;
     set_bot_velocity(bot_velocity() + dv);
+}
+
+void DuelArena::reel_bot(Vec3 v) {
+    if (!bot_alive()) return;
+    bot_reeled_sec_ = 0.1f;
+    set_bot_velocity(v);
 }
 
 void DuelArena::set_bot_velocity(Vec3 v) {

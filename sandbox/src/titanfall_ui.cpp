@@ -588,7 +588,8 @@ void draw_movement(SandboxApp& app) {
     const TunePage grapple{TunePart::Grapple, 0};
     gr_params_t& gp = app.pilot_gr_params;
     const int own = (gp.cooldown_scale != def.pilot_grapple_recharge) + ((gp.hold_to_grapple != 0) != def.pilot_grapple_hold) +
-                    (app.grapple_enabled != def.grapple_enabled) + (app.show_grapple_visuals != def.grapple_visuals);
+                    (app.grapple_enabled != def.grapple_enabled) + (app.show_grapple_visuals != def.grapple_visuals) +
+                    (app.grapple_scenery_only != def.grapple_scenery_only);
     const int grapple_changes = app.tuning.changed_count(grapple) + own;
     if (group_header("Grapple", grapple_changes, false)) {
         if (app.pilot_skill != PilotSkill::Grapple && !g_look.only_changed) note("Choose Grapple as the Skill at the top to use it. Apex always has its own.");
@@ -597,7 +598,8 @@ void draw_movement(SandboxApp& app) {
                    "0 = endless uses. 1 = the game's wait.");
         bool hold = gp.hold_to_grapple != 0;
         if (row_check("hold", "Hold to Grapple", hold, def.pilot_grapple_hold, "On: let go of the button to let go of the rope. Off: press again or crouch.")) gp.hold_to_grapple = hold ? 1 : 0;
-        row_check("visuals", "Grapple Aim Ring", app.show_grapple_visuals, def.grapple_visuals, "Ring, range and look angle around the crosshair. Shared with Apex. The rope always shows.");
+        row_check("scenery", "Scenery Only", app.grapple_scenery_only, def.grapple_scenery_only, kSceneryOnlyHelp);
+        row_check("visuals", "Grapple Aim Ring", app.show_grapple_visuals, def.grapple_visuals, "Pink means a target is in reach. Green means scenery. Shared with Apex. The rope always shows.");
         tune_rows(app, grapple, -1);
         if (reset_button("Grapple", grapple_changes)) {
             app.reset_tune(grapple);
@@ -605,6 +607,7 @@ void draw_movement(SandboxApp& app) {
             gp.hold_to_grapple       = def.pilot_grapple_hold ? 1 : 0;
             app.grapple_enabled      = def.grapple_enabled;
             app.show_grapple_visuals = def.grapple_visuals;
+            app.grapple_scenery_only = def.grapple_scenery_only;
         }
     }
 
