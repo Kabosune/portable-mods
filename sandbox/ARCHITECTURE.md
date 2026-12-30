@@ -12,8 +12,13 @@ A standalone C/C++20 + CMake testing harness for all `portable-mods` modules (`q
    - `mods/free-aim/core/free_aim.c`
    - `mods/touch-controls/core/touch_controls.c`
    - `mods/zoom-sens/core/zoom_sens.h` (header-only pure C11)
+   - `mods/pilot-guns/core/pilot_guns.c`, `pilot_guns_data.c`, `smart_lock.c`, `pg_tune.c`
+   - `mods/projectiles/core/projectile.c`, `thrown.c`, `blast.c` (`BoltRig` in `bolt_rig.h`, flown by `sandbox_bolts.cpp` before each gun step; launcher shells and all explosions in `sandbox_blasts.cpp` with `BlastRig`)
+   - `mods/grenades/core/grenades.c`, `gn_tune.c` (`NadeRig` in `nade_rig.h`, stepped by `sandbox_nades.cpp`). Own blasts and pulls reach the player in the fixed movement steps
+   - `mods/aim-assist/core/aim_assist.c` (after the stick curve and zoom scale, before free-aim; its own turn goes straight to the camera)
    - `mods/aim-analytics/core/aim_analytics.c`
    - `mods/pogo-action/core/pogo_action.c`
+   - `mods/wall-ride/core/wall_ride.c`
    - `mods/rope-swing/core/rope_line.c`, `rope_swing.c`, `rope_motion.c` and `mods/rope-swing/anim/rope_anim.c`
    - `mods/maneuver-gear/core/maneuver_gear.c`, `mods/maneuver-gear/core/gear_moves.c`, `mods/maneuver-gear/anim/gear_anim.c` and `gear_tricks.c`
    - `mods/swing-poses/core/swing_poses.c`, `sp_clips_data.c` and `mods/swing-poses/courier/courier.c`
@@ -47,9 +52,9 @@ sandbox/
 │   ├── main.cpp                  # App entry, CLI flags (--smoke-frames, --screenshot, --adv-*, --duel-*), ImGui gamepad nav sync
 │   ├── math_types.h              # Vec2/Vec3/Mat4/Quat helpers + Z-up camera basis + boundary transforms
 │   ├── control_helpers.h         # WeaponFireController, MenuInputRouter, ControllerUiFocusRouter, AimStats, InputEdgeLatch, FPV RC mapper
-│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun), HostAds, focal-length zoom sens
+│   ├── weapons.h / .cpp          # 4 weapons (Auto Rifle, 2x Battle Rifle, 5x Sniper, 8-pellet Pump Shotgun) + the 31 guns of mods/pilot-guns, sorted into groups, HostAds, focal-length zoom sens
 │   ├── weapon_audio.h / .cpp     # Pure C++20 48kHz stereo procedural gunshot, shotgun blast+rack, hit/headshot confirm & player-damaged synth
-│   ├── movement_audio.h / .cpp   # Synthesized movement sounds (jump, wall run, slide, landing, grapple, pogo...) & the rules that trigger them
+│   ├── movement_audio.h / .cpp   # Synthesized movement sounds (jump, wall run, slide, landing, grapple, Stim, pogo...) & the rules that trigger them
 │   ├── sandbox_settings.h / .cpp # Plain-text INI serializer/deserializer for local sandbox_settings.ini
 │   ├── touch_input_adapter.h/.cpp# Multi-touch bridge to mods/touch-controls (FPS Two-Thumb/Claw & FPV Mode-2 presets)
 │   ├── range_common.h            # Seeded deterministic RNG, yaw-oriented box raycast, renderer-agnostic RenderBox
@@ -62,10 +67,11 @@ sandbox/
 │   ├── gym_map.h / .cpp          # Unified procedural Testing Gym (Hub, Movement, Range, FPV Yard, Advanced Trainer Studio, 1v1 Duel Arena)
 │   ├── physics_world.h / .cpp    # Jolt Physics world, static gym MeshShape, capsule collide-and-slide, raycasts
 │   ├── input_manager.h / .cpp    # SDL3 raw mouse, keyboard, un-deadzoned gamepad sticks, Start/Select buttons & gyro/accel sensors
-│   ├── renderer.h / .cpp         # OpenGL 3.3 / GLES3 3D world, dynamic boxes, 4 weapon viewmodels, player/enemy tracers, FBO, ASCII post-process, PNG writer
+│   ├── renderer.h / .cpp         # OpenGL 3.3 / GLES3 3D world, dynamic boxes, weapon viewmodels (4 own, 7 shapes shared by the pilot guns), player/enemy tracers, FBO, ASCII post-process, PNG writer
 │   ├── ascii_glyphs.h / .c       # Pure-C11 8x8 glyph atlas + glyph picks for the "ASCII mode :3" easter egg (unit-tested)
 │   ├── fpv_bridge.h / .cpp       # libfpv lifecycle, launch pad resets, static surfaces, camera/OSD/overlay GL3/GLES3, SDL3 audio stream
 │   ├── sandbox_app.h / .cpp      # Fixed-timestep FPS+FPV+Trainer+Duel simulation wiring all mod cores + weapon audio together
+│   ├── bolt_rig.h, sandbox_bolts.cpp # Flying bolts, patterns and the cone blast: sweep, damage, one count per trigger pull
 │   ├── ui_hud.h / .cpp           # Dear ImGui HUD (speedometer, aiming stats, reticle, ellipse, touch overlay) + Tuning Panel
 │   └── trainer_ui.h / .cpp       # Trainer tab (8 scenarios + 1v1 Duel Arena), live overlays, directional damage HUD, Post-Run Report, Trends & Duel Summary
 └── tests/
@@ -91,8 +97,12 @@ sandbox/
        ├──► ../mods/free-aim/core/free_aim.c              (C11, direct)
        ├──► ../mods/touch-controls/core/touch_controls.c  (C11, direct)
        ├──► ../mods/zoom-sens/core/zoom_sens.h            (C11 header-only)
+       ├──► ../mods/pilot-guns/core/pilot_guns*.c, smart_lock.c (C11, direct)
+       ├──► ../mods/projectiles/core/projectile.c         (C11, direct)
+       ├──► ../mods/aim-assist/core/aim_assist.c          (C11, direct)
        ├──► ../mods/aim-analytics/core/aim_analytics.c    (C11, direct)
        ├──► ../mods/pogo-action/core/pogo_action.c        (C11, direct)
+       ├──► ../mods/wall-ride/core/wall_ride.c            (C11, direct)
        ├──► ../mods/rope-swing/core/rope_*.c, anim/       (C11, direct)
        ├──► ../mods/maneuver-gear/core/, anim/            (C11, direct)
        ├──► ../mods/swing-poses/core/, courier/           (C11, direct)
@@ -135,7 +145,7 @@ Matches `qm_physics.h` 1:1:
 
 | Boundary | Target Space | Exact Map | Handedness / Winding |
 | :--- | :--- | :--- | :--- |
-| **`qm_physics`**, **`rope_swing`**, **`maneuver_gear`** | Z-up RH meters | Identity `(x, y, z)` | Preserved |
+| **`qm_physics`**, **`rope_swing`**, **`maneuver_gear`**, **`wall_ride`** | Z-up RH meters | Identity `(x, y, z)` | Preserved |
 | **`pogo_action`** | Y-up RH meters (camera yaw/pitch in degrees) | `to_core(x, y, z) = (x, z, -y)`<br>`from_core(x, y, z) = (x, -z, y)`; core camera yaw equals the sandbox yaw | `det = +1` |
 | **`libfpv`** | Configurable `fpv_coord_system` | `{ right = POS_X, up = POS_Z, forward = POS_Y, units_per_meter = 1.0f }` | Preserved internally by `libfpv` |
 | **Jolt Physics** | Y-up RH meters | `to_jolt(x, y, z) = (x, z, -y)`<br>`from_jolt(x, y, z) = (x, -z, y)` | `det = +1` (strictly right-handed; preserves triangle winding, normals, and lengths) |
@@ -193,6 +203,10 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
 
 ```text
                       +Y (North)
+                 FPV YARD (Y 100..250)      PILOT COURSE & YARD
+                 Five gates, twin arches,
+                 dive tower and canopy
+                 Entrance at X = -48
                  ┌──────────────────┐
                  │   AIMING RANGE   │  Y: +12 .. +76m, X: -18 .. +18m
                  │ Near / Mid / Far │  Dummy rows (10/25/50 m), clay
@@ -200,14 +214,14 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
                  └────────┬─────────┘
                           │
 ┌────────────────────┐    │    ┌──────────────────────────────┐
-│   MOVEMENT WING    │    │    │          FPV YARD            │
-│  X: -62 .. -12m    ├────┼────┤     X: +18 .. +98m           │
-│  Y: -28 .. +42m    │HUB │    │     Y: -40 .. +45m           │
-│ • Strafe runway    │0,0 │    │ • Open flight yard           │
-│ • Bhop platforms   │    │    │ • 5 colorful slalom gates    │
-│ • 20/25/30/35°     │    │    │ • Twin fly-through arches    │
-│   surf ramps       │    │    │ • 18m dive tower w/ openings │
-│ • Wall-bounce lane │    │    │ • Launch pad + low ceiling   │
+│   MOVEMENT WING    │    │    │       APEX PLAYGROUND        │
+│  X: -62 .. -12m    ├────┼────┤     X: +40 .. +190m          │
+│  Y: -28 .. +42m    │HUB │    │     Y: -164 .. +76m          │
+│ • Strafe runway    │0,0 │    │ • Wall climbs                │
+│ • Bhop platforms   │    │    │ • Superglide terrace         │
+│ • 20/25/30/35°     │    │    │ • Slide and tap-strafe       │
+│   surf ramps       │    │    │ • Grapple training           │
+│ • Wall-bounce lane │    │    │ • Seven-stage course         │
 │ • Crouch tunnel    │    │    └──────────────────────────────┘
 │ • Dash-jump gaps   │    │
 └────────────────────┘    │
@@ -225,12 +239,14 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
 ```
 
 ### Teleport Presets
-1. **Hub Spawn:** `(0, -6, 0.05)`, facing `+Y` (Aiming Range ahead, Movement Wing left, FPV Yard right, Advanced Trainer behind)
+1. **Hub Spawn:** `(0, -6, 0.05)`, facing `+Y` (Aiming Range ahead, Movement Wing left, Apex Playground right, Advanced Trainer behind)
 2. **Movement Wing:** `(-18, -20, 0.05)`, facing `+Y` down the strafe runway & ramps
 3. **Aiming Range:** `(0, 14, 0.05)`, facing `+Y` down the target lane
-4. **FPV Yard:** `(30, -10, 0.05)`, facing `+X/+Y` toward the slalom gates and dive tower
+4. **FPV Yard:** `(-48, 160, 0.05)`, facing `+X/+Y` toward the slalom gates and dive tower. The drone launches at `(-40, 164, 0.14)`
 5. **Advanced Trainer:** `(0, -22, 0.05)`, facing `-Y` into the South Studio Wing
 6. **1v1 Duel Arena:** `(0, -64.5, 0.05)`, facing `-Y` from the North spawn pad toward the South bot spawn `(0, -99.5, 0.05)`
+7. **Apex Playground:** `(50, -6, 0.05)`, facing `+X`. Walk east from the hub through the opening at (40, -6) to the same plaza.
+8. **Apex Course:** `(51, -115)` on the raised starting deck, facing `+X`.
 
 ---
 
@@ -262,7 +278,8 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
   - Top-left compact **Mode & Control Hint Bar** (`FPS` / `FPV`, active presets, fire mode/RPM, controller bypass badge) and top-right **Aiming Range Stats** badge (shots, hits, accuracy %, current/best hit streak).
 - **Tuning Panel (collapsible tabbed ImGui window when unlocked):**
   - **`Sandbox`:** Dedicated Sandbox Options tab grouping **Weapon** (Full-Auto/Semi-Auto, Fire Rate RPM, Gun Audio Volume/Mute, Hit-Confirm Sound), **Reticle Settings** (high-contrast neon-green outlined default, Crosshair+Dot/Crosshair/Dot/Circle+Dot styles, arm/gap/thickness/dot/outline/color/opacity + quick presets & split light/dark preview), **Display** (Fullscreen, World/Viewmodel FOV, Mouse Sens, HUD/ADS toggles), **Controls** (Controller Bypasses Menu default ON, gamepad/sensor status, `Start` toggle hint), and **Gym & Reset** (Quick Teleports, Reset Player/Drone, Aiming Stats + Reset, and Save/Load/Reset `sandbox_settings.ini`).
-  - **`Quake Move`:** All 7 presets (Titanfall 2 is the default, `kSandboxDefaultQmPreset`), tick-rate selector (`60/120/240 Hz`), `speed_scale`, and live sliders for core ground/air, slide, tap-strafe, dash, and wall-bounce parameters.
+  - **`Titanfall 2`** (`titanfall_ui.h/.cpp`): built from the lists in `tuning.h` (guns, Smart Pistol, aim assist, movement, grapple, mantle), so a new entry in a module's list shows up, saves and resets by itself.
+  - **`Quake Move`:** All 7 presets (Titanfall 2 is the default, `kSandboxDefaultQmPreset`), tick-rate selector (`60/120/240 Hz`), `speed_scale`, and, for every preset but Titanfall 2, its numbers in groups from the same lists, saved per preset.
   - **`Weighty Aim`:** Curve selector (`Classic`, `Linear`, `Balanced`, `Steady`, `Glide Precise` / `Glide` / `Glide Balanced` / `Glide Responsive`, `Custom 1`..`3`), sandbox right-stick deadzone defaults (`0.03` inner / `0.98` outer saturation) plus an Anti-Deadzone slider (default `0`), interactive **live Bezier response curve plot** (`wa_build_curve_graph()`, including the anti-deadzone step) with a plain slope readout ("Gentle start (0.40x) -> quick edge (1.83x)") and dead-start / steep-edge warnings side-by-side with a **live 2D circular stick & deadzone visualizer** (unit circle, `0.98` outer ring, `0.03` inner deadzone, raw stick & post-`weighty-aim` output vectors), deadzone/sensitivity/turn-boost sliders, Force Original Aim toggle, full gyro settings (mode, natural-unit sensitivity + Vertical % (default 75%), acceleration preset, auto-calibrate, pause-on-stick, Local/Player/World space, gyro button mode + binding, Invert X/Y, Calibrate Now, first-play calibration prompt, and a collapsed Advanced section for smoothing/tightening/raw accel/Player relax/source-axis inverts), a **Flick Stick** section below the gyro settings (on/off with live Idle/Flicking/Turning state; Flick Threshold, Flick Time, Turn Smoothing, Flick Snap and Reset Flick Tuning appear only while it is ticked). The gyro section's main area is Gyro Mode, Sensitivity, Vertical %, Acceleration preset, Gyro Space (description as a `(?)` tooltip; a one-line no-accelerometer note only for World/Player), Gyro Button Mode (+ binding unless Always On), Invert X/Y and Calibrate Now, plus a one-line status only when no gyro is found or while calibrating. The collapsed **Advanced** node holds Auto-Calibrate, Pause While Using Look Stick, smoothing/tightening, raw acceleration, Player relax, source-axis inverts, a collapsed **Diagnostics** node (status, live gyro/accel/sensor readout) and Reset Gyro Tuning at the bottom. The `Sandbox` tab shows the same gyro section.
   - **`Free-Aim`:** Preset picker (`Classic`..`Custom 3`), Force Original Aim toggle, zone/share/lead/catch-up/spring/sway/ADS/edge-auto-turn sliders, reticle profile controls, debug ellipse toggle, scripted look pattern toggle, and CSV telemetry logger (`fa_format_telemetry_csv_header/row`) with file export.
   - **`FPV Drone`:** FPS/FPV mode toggle, prominent **Reset Drone Position (`R`)**, quick **Launch Pads** (FPV Yard, Hub Plaza, Movement Wing, Aiming Range, plus "Set Drone Spawn Here"), camera view (`FPV`/`Chase`/`LOS`), Arm/Disarm switch, camera tilt / rate adjustment, motor/beep volume & mute, OSD toggle, `libfpv` F8 overlay trigger, and live telemetry (RPM, battery voltage, altitude, speed km/h, armed/arming flags).

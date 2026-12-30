@@ -169,6 +169,55 @@ inline const char* keyboard_layout_name(KeyboardLayout layout) {
     return layout == KeyboardLayout::Esdf ? "ESDF (Z = Ctrl)" : "WASD";
 }
 
+// The four crouch buttons, each held or toggled. Touch has the same rules in mods/touch-controls (TC_BEHAVIOR_TOGGLE).
+struct CrouchButtons {
+    enum Slot { Key = 0, KeyAlt, Pad, PadAlt, Count };
+    struct In {
+        bool down[Count]    = {}; // really pressed right now, also while the player may not use it
+        bool tapped[Count]  = {}; // went down since the last step, even if it is up again
+        bool toggle[Count]  = {};
+        bool allowed[Count] = {};
+        bool latching       = true;  // false in modes that use the buttons their own way: every button is held
+        bool tap_only       = false; // on a wall, ledge or rope: every press is a new crouch, never standing up
+    };
+    struct Out { bool held = false, pressed = false; bool toggled_on = false; };
+
+    bool latched = false;
+    int  owner   = 0;           // the button that latched it
+    bool was_down[Count] = {};
+
+    void release() { latched = false; }
+    // Focus lost or input reset: a button that is still down counts again only after it was let go
+    void reset() {
+        latched = false;
+        for (bool& w : was_down) w = true;
+    }
+
+    Out step(const In& in) {
+        Out out;
+        if (latched && (!in.latching || !in.toggle[owner] || !in.allowed[owner])) latched = false;
+        for (int i = 0; i < Count; ++i) {
+            const bool press = !was_down[i] && (in.down[i] || in.tapped[i]);
+            was_down[i] = in.down[i];
+            if (!in.allowed[i]) continue;
+            if (!in.latching || !in.toggle[i]) {
+                out.held = out.held || in.down[i];
+                if (press) {
+                    out.pressed = true;
+                    latched = false; // a held button takes over: letting it go stands up
+                }
+            } else if (press) {
+                latched = in.tap_only || !latched;
+                owner = i;
+                out.toggled_on = latched;
+                out.pressed = out.pressed || latched;
+            }
+        }
+        out.held = out.held || latched;
+        return out;
+    }
+};
+
 // Configurable keyboard (SDL_Scancode int values), mouse wheel/side-button, and controller
 // (SDL_GamepadButton int values) bindings. Header-only & SDL-free for settings + smoke tests.
 struct ControlBindings {
@@ -184,11 +233,11 @@ struct ControlBindings {
     int crouch_alt    = 6;   // SDL_SCANCODE_C
     int sprint        = 225; // SDL_SCANCODE_LSHIFT
     int grapple       = 20;  // SDL_SCANCODE_Q (ESDF: W = 26)
-    int grapple_alt   = 9;   // SDL_SCANCODE_F (ESDF: G = 10)
+    int grapple_alt   = 9;   // SDL_SCANCODE_F (ESDF: B = 5)
     int ledge_boost   = 25;  // SDL_SCANCODE_V
     int quick_reset   = 21;  // SDL_SCANCODE_R (ESDF: T = 23)
     int slowmo_toggle = 23;  // SDL_SCANCODE_T (ESDF: Y = 28)
-    int bookmark_save = 10;  // SDL_SCANCODE_G (ESDF: B = 5)
+    int bookmark_save = 13;  // SDL_SCANCODE_J in both layouts: aim drills and practice bookmarks
 
     // Mouse wheel & side button bindings
     WheelAction wheel_up       = WheelAction::ForwardTapStrafe;
@@ -204,6 +253,12 @@ struct ControlBindings {
     int pad_ledge_boost = 10; // SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER (RB / R1)
     int pad_quick_reset = 11; // SDL_GAMEPAD_BUTTON_DPAD_UP
     int pad_slowmo      = 12; // SDL_GAMEPAD_BUTTON_DPAD_DOWN
+
+    // Crouch per button: true = press to crouch or slide, press again or jump to stand up; false = while held
+    bool crouch_toggle         = false;
+    bool crouch_alt_toggle     = false;
+    bool pad_crouch_toggle     = false;
+    bool pad_crouch_alt_toggle = true;
 
     // Auto-sprint in Apex movement when moving forward (provides sprint=1 for superglides)
     bool auto_sprint_apex = true;
@@ -223,11 +278,11 @@ struct ControlBindings {
             crouch_alt    = 6;   // SDL_SCANCODE_C
             sprint        = 225; // SDL_SCANCODE_LSHIFT
             grapple       = 26;  // SDL_SCANCODE_W
-            grapple_alt   = 10;  // SDL_SCANCODE_G
+            grapple_alt   = 5;   // SDL_SCANCODE_B
             ledge_boost   = 25;  // SDL_SCANCODE_V
             quick_reset   = 23;  // SDL_SCANCODE_T
             slowmo_toggle = 28;  // SDL_SCANCODE_Y
-            bookmark_save = 5;   // SDL_SCANCODE_B
+            bookmark_save = 13;  // SDL_SCANCODE_J
         } else {
             move_forward  = 26;  // SDL_SCANCODE_W
             move_back     = 22;  // SDL_SCANCODE_S
@@ -242,8 +297,48 @@ struct ControlBindings {
             ledge_boost   = 25;  // SDL_SCANCODE_V
             quick_reset   = 21;  // SDL_SCANCODE_R
             slowmo_toggle = 23;  // SDL_SCANCODE_T
-            bookmark_save = 10;  // SDL_SCANCODE_G
+            bookmark_save = 13;  // SDL_SCANCODE_J
         }
+    }
+
+    // The action on this key as the menu calls it, or null
+    const char* action_on(int scancode) const {
+        const struct { int key; const char* name; } all[] = {
+            {move_forward, "Forward"}, {move_back, "Back"}, {move_left, "Left"}, {move_right, "Right"}, {jump, "Jump"},
+            {crouch, "Crouch"}, {crouch_alt, "Crouch Alt"}, {sprint, "Sprint"}, {grapple, "Grapple / Stim"},
+            {grapple_alt, "Grapple / Stim Alt"}, {ledge_boost, "Ledge Boost"}, {quick_reset, "Quick Reset"},
+            {slowmo_toggle, "Slow-Mo"}, {bookmark_save, "Drill / Save Bookmark"},
+        };
+        for (const auto& a : all) {
+            if (a.key == scancode) return a.name;
+        }
+        return nullptr;
+    }
+    bool uses_key(int scancode) const { return action_on(scancode) != nullptr; }
+
+    // Grenades: G throws in both layouts, wherever grenades can be thrown. An action the player put on G as well works
+    // everywhere else (see SandboxApp::nade_key and InputManager::reserve_key).
+    static constexpr int kThrowKey = 10;
+    // The next grenade: next to the walking hand. 0: the player uses that key for something else, which wins
+    int next_grenade_key() const {
+        const int k = is_esdf() ? 4 : 29;
+        return uses_key(k) ? 0 : k;
+    }
+
+    // Saves from before G threw grenades: the old default keys of drills and bookmarks (G, ESDF B) and of the second
+    // grapple key (ESDF G) become today's. Every other key is the player's own and stays, and so does an old default
+    // whose new key the player already uses. True: something changed.
+    bool move_old_default_keys() {
+        bool changed = false;
+        if (bookmark_save == (is_esdf() ? 5 : 10) && !uses_key(13)) {
+            bookmark_save = 13;
+            changed = true;
+        }
+        if (is_esdf() && grapple_alt == 10 && !uses_key(5)) {
+            grapple_alt = 5;
+            changed = true;
+        }
+        return changed;
     }
 
     static ControlBindings for_layout(KeyboardLayout layout) {

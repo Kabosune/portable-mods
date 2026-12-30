@@ -1,0 +1,15 @@
+Web Swing
+Copyright (c) 2026 Web Swing contributors
+
+Web Swing is an original, game-independent swinging system. The MIT License
+in LICENSE covers the original Luau script (source/web_swing.luau) and the
+Portable Mods port, including the host adapter, bindings and Web Swing
+integration in the sandbox.
+
+Luau and Lua retain their independent licenses. The shared courier, swing
+poses and other sandbox modules retain their existing notices. This license
+does not cover third-party assets, game data, tools or trademarks.
+
+A separate Switch port credits dreddsy. That port and the separate GPL
+project are outside this grant. VISE, OpenRage, installers, model patches,
+external animation clips and sound recordings are excluded.

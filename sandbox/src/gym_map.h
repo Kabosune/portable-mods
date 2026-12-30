@@ -49,6 +49,8 @@ struct TeleportPoint {
     float       pitch_rad;
 };
 
+constexpr float kRangeRightWallY = 30.4f; // the right side wall of the Aiming Range starts here, the left one at 12
+
 struct RangeTarget {
     int         id = 0;
     std::string label;
@@ -95,7 +97,7 @@ struct ApexCourseCheckpoint {
 
 struct ApexClimbWallSpec {
     float height_m = 0.0f;            // Exact climb height above approach floor (m)
-    Vec3  approach_pos{};             // Recommended approach feet position facing +Y
+    Vec3  approach_pos{};             // Recommended approach feet position facing +X
     Vec3  lip_center{};               // Front-top lip center (climb target)
     Vec3  top_center{};               // Walkable flat top center
     bool  within_climb_limit = true;  // True if the original port values reach it (<= 3.0m)
@@ -104,15 +106,25 @@ struct ApexClimbWallSpec {
 struct ApexSuperglideLaneSpec {
     float climb_height_m = 0.0f;      // Ledge climb height above launch terrace (m)
     float gap_m          = 0.0f;      // Horizontal chasm distance (m)
-    Vec3  approach_pos{};             // Approach feet position on terrace facing +Y
+    Vec3  approach_pos{};             // Approach feet position on terrace facing +X
     Vec3  lip_center{};               // Climb front-top lip center
     Vec3  launch_edge{};              // Far-top departure edge center
     Vec3  landing_front{};            // Front-top edge of landing deck
     Vec3  landing_center{};           // Center of landing deck surface
 };
 
+// Course authoring coordinates -> shared gym. Keep all relative distances and headings.
+// Turn local +Y east. Anchor the old south opening (-48,100) to the hub path (40,-6).
+inline constexpr float kApexYaw = -0.5f * kPi;
+inline constexpr Vec3 apex_direction(Vec3 d) { return {d.y, -d.x, d.z}; }
+inline constexpr Vec3 apex_world(Vec3 p) { return {40.0f + (p.y - 100.0f), -6.0f - (p.x + 48.0f), p.z}; }
+inline constexpr Vec3 apex_local(Vec3 p) { return {-48.0f - (p.y + 6.0f), 100.0f + (p.x - 40.0f), p.z}; }
+
+inline constexpr Vec3 kFpvOffset{-78.0f, 170.0f, 0.0f};
+inline const Vec3 kFpvPad = Vec3{38.0f, -6.0f, 0.14f} + kFpvOffset;
+
 struct ApexPlaygroundLayout {
-    // Dedicated North Expansion bounds (strictly disjoint from all other GymMap wings)
+    // Local coordinates until GymMap::build places the playground in the east wing
     float min_x = -130.0f;
     float max_x =  110.0f;
     float min_y =  100.0f;
@@ -158,7 +170,7 @@ struct ApexPlaygroundLayout {
     std::vector<Vec3> pendulum_beams;        // 4 overhead crossbeam centers (Z=11,12,13,12)
     std::vector<Vec3> ascent_tower_decks;    // 4 stepped overhang deck centers (Z=5,11,17,23)
     Vec3 range_wall_face{-80.0f, 138.0f, 1.62f};
-    float range_wall_max_line_y = 116.4f;    // Exact 21.6m (850 hu) south of range_wall_face.y
+    Vec3 range_wall_max_line{-80.0f, 116.4f, 0.0f}; // 21.6 m from range_wall_face
 
     // Highlighted grapple anchor points (rendered as bright cyan accent markers by ApexCourse)
     std::vector<Vec3> grapple_anchor_markers;
@@ -179,7 +191,7 @@ struct ApexPlaygroundLayout {
     }
 };
 
-// Titanfall 2 wall-run course and practice yard, on its own floor east of the Apex Playground.
+// Titanfall 2 wall-run course and practice yard, on its own floor east of the FPV Yard.
 struct PilotCourseLayout {
     float min_x = 111.0f;
     float max_x = 173.0f;
@@ -209,7 +221,7 @@ struct GymMap {
     size_t                     gear_town_index = SIZE_MAX; // First index of the gear town, which is a physics body of its own
     size_t                     gear_course_index = SIZE_MAX; // And of its obstacle course, another one
     std::vector<RangeTarget>   targets;
-    Vec3                       drone_spawn{38.0f, -6.0f, 0.15f};
+    Vec3                       drone_spawn = kFpvPad;
     Vec3                       ramp30_sample_xy{-24.0f, 14.0f, 0.0f}; // Known 30-deg surf ramp test point
     Vec3                       wall_lane_center{-50.0f, 8.0f, 1.5f};  // Known wall-bounce corridor test point
     DuelArenaLayout            duel_arena{};

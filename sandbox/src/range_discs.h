@@ -221,7 +221,7 @@ public:
     void step(float dt);
 
     // Nearest disc along the ray within max_dist (ray vs disc-radius sphere: the disc faces the shooter).
-    DiscHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const;
+    DiscHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist, float grow = 0.0f) const;
     // Apply one trigger pull's damage to a disc (sum of its pellets). Non-lethal: chip spark, tint flash,
     // HP bar. Lethal (HP reaches 0, or any hit when max_hp <= 0): shatter via break_disc().
     // Removing a disc shifts later indices: apply several in descending index order.

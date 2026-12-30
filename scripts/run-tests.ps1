@@ -82,6 +82,22 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
     },
     @{
+        Name    = 'test_qm_pilot_game'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\test_qm_pilot_game.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
+    },
+    @{
+        Name    = 'test_qm_any_slide'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\test_qm_any_slide.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
+    },
+    @{
         Name    = 'test_qm_apex'
         Sources = @(
             (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
@@ -233,6 +249,116 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\weighty-aim\core')
     },
     @{
+        Name    = 'test_pilot_guns'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns_data.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_pilot_guns.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_pg_tune'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pg_tune.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns_data.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_pg_tune.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_heavy_guns'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns_data.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_heavy_guns.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_projectile'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\projectiles\core\projectile.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\test_projectile.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\projectiles\core')
+    },
+    @{
+        Name    = 'test_blast'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\projectiles\core\projectile.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\blast.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\test_blast.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\projectiles\core')
+    },
+    @{
+        Name    = 'test_thrown'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\projectiles\core\thrown.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\projectile.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\test_thrown.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\projectiles\core')
+    },
+    @{
+        Name    = 'test_launchers'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pilot_guns_data.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\pg_tune.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\smart_lock.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_launchers.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_grenades'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\grenades\core\grenades.c'),
+            (Join-Path $RepoRoot 'mods\grenades\core\gn_tune.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\blast.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\thrown.c'),
+            (Join-Path $RepoRoot 'mods\projectiles\core\projectile.c'),
+            (Join-Path $RepoRoot 'mods\grenades\core\test_grenades.c')
+        )
+        Include = @((Join-Path $RepoRoot 'mods\grenades\core'), (Join-Path $RepoRoot 'mods\projectiles\core'))
+    },
+    @{
+        Name    = 'test_look_stick'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\aim-assist\core\look_stick.c'),
+            (Join-Path $RepoRoot 'mods\aim-assist\core\test_look_stick.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\aim-assist\core')
+    },
+    @{
+        Name    = 'test_qm_tune'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_tune.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\test_qm_tune.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
+    },
+    @{
+        Name    = 'test_smart_lock'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\smart_lock.c'),
+            (Join-Path $RepoRoot 'mods\pilot-guns\core\test_smart_lock.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\pilot-guns\core')
+    },
+    @{
+        Name    = 'test_aim_assist'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\aim-assist\core\aim_assist.c'),
+            (Join-Path $RepoRoot 'mods\aim-assist\core\test_aim_assist.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\aim-assist\core')
+    },
+    @{
         Name    = 'test_free_aim'
         Sources = @(
             (Join-Path $RepoRoot 'mods\free-aim\core\free_aim.c'),
@@ -248,6 +374,15 @@ $tests = @(
             (Join-Path $RepoRoot 'mods\touch-controls\core\test_touch_controls.c')
         )
         Include = (Join-Path $RepoRoot 'mods\touch-controls\core')
+    },
+    @{
+        Name    = 'test_qm_stim'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_stim.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\test_qm_stim.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\quake-movement\core')
     },
     @{
         Name    = 'test_trackpad_aim'
@@ -277,12 +412,35 @@ $tests = @(
         Include = (Join-Path $RepoRoot 'mods\aim-analytics\core')
     },
     @{
+        Name    = 'test_wall_ride'
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\wall-ride\core\wall_ride.c'),
+            (Join-Path $RepoRoot 'mods\wall-ride\core\test_wall_ride.c')
+        )
+        Include = (Join-Path $RepoRoot 'mods\wall-ride\core')
+    },
+    @{
         Name    = 'test_pogo_action'
         Sources = @(
             (Join-Path $RepoRoot 'mods\pogo-action\core\pogo_action.c'),
             (Join-Path $RepoRoot 'mods\pogo-action\core\test_pogo_action.c')
         )
         Include = (Join-Path $RepoRoot 'mods\pogo-action\core')
+    },
+    @{
+        Name    = 'test_parkour_gen' # a bot plays the courses: two to three minutes, with the slow parts side by side
+        Parts   = @('--no-bot', 'rebase', 'beatable without', 'beatable with the', 'forgive', 'differ without', 'differ with the', 'walls without', 'walls with the', 'walls: tiers without', 'walls: tiers with the', 'climb without', 'climb with the', 'climb: tiers without', 'climb: tiers with the')
+        Sources = @(
+            (Join-Path $RepoRoot 'mods\parkour-gen\core\parkour_gen.c'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core\qm_physics.c'),
+            (Join-Path $RepoRoot 'mods\grapple\core\grapple_physics.c'),
+            (Join-Path $RepoRoot 'mods\parkour-gen\core\test_parkour_gen.c')
+        )
+        Include = @(
+            (Join-Path $RepoRoot 'mods\parkour-gen\core'),
+            (Join-Path $RepoRoot 'mods\quake-movement\core'),
+            (Join-Path $RepoRoot 'mods\grapple\core')
+        )
     },
     @{
         Name    = 'test_brush_stroke'
@@ -319,6 +477,7 @@ $tests = @(
 )
 
 $exitCode = 0
+$failures = @() # a failing suite does not stop the ones after it
 try {
     foreach ($t in $tests) {
         $exePath = Join-Path $TempDir ($t.Name + '.exe')
@@ -340,17 +499,40 @@ try {
         }
 
         if ($LASTEXITCODE -ne 0) {
-            throw "Compilation failed for $($t.Name) (exit code $LASTEXITCODE)"
+            $failures += "$($t.Name): does not compile (exit code $LASTEXITCODE)"
+            continue
         }
 
         Write-Host "=== Running $($t.Name) ==="
+        if ($t.Parts) {
+            $runs = @(foreach ($part in $t.Parts) {
+                $log = Join-Path $TempDir ($t.Name + '-' + ($part -replace '\W', '_') + '.txt')
+                $p = Start-Process -FilePath $exePath -ArgumentList "`"$part`"" -NoNewWindow -PassThru -RedirectStandardOutput $log
+                $null = $p.Handle # keeps the exit code readable afterwards
+                @{ Process = $p; Log = $log; Part = $part }
+            })
+            $failed = @()
+            foreach ($r in $runs) {
+                $r.Process.WaitForExit()
+                Get-Content $r.Log | Write-Host
+                if ($r.Process.ExitCode -ne 0) { $failed += $r.Part }
+            }
+            if ($failed) { $failures += "$($t.Name): $($failed -join ', ')" }
+            continue
+        }
         & $exePath
         if ($LASTEXITCODE -ne 0) {
-            throw "Test failed for $($t.Name) (exit code $LASTEXITCODE)"
+            $failures += "$($t.Name) (exit code $LASTEXITCODE)"
         }
     }
 
-    Write-Host "`nAll pure-C11 core test suites passed!"
+    if ($failures) {
+        Write-Host "`n$($failures.Count) of $($tests.Count) core test suites failed:" -ForegroundColor Red
+        $failures | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+        $exitCode = 1
+    } else {
+        Write-Host "`nAll pure-C11 core test suites passed!"
+    }
 } catch {
     Write-Error $_
     $exitCode = 1

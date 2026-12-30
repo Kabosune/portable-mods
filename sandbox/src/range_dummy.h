@@ -83,7 +83,25 @@ struct DummyShotResult {
     float     ttk_s  = 0.0f; // first damage -> kill (valid when killed)
 };
 
-constexpr int kDummyMaxWeapons = 4;
+// One trigger pull whose bolts fly on their own. Damage lands bolt by bolt; the statistics count the pull once, when it is over
+struct BoltPull {
+    uint32_t  id           = 0;
+    int       weapon       = 0;
+    int       mode         = 0;    // what was being played at the shot
+    Vec3      aim{};
+    float     player_speed = 0.0f;
+    int       fired = 0, in_air = 0, hits = 0, heads = 0;
+    float     damage       = 0.0f;
+    float     first_dist   = 0.0f;
+    DummyZone best_zone    = DummyZone::LowerLimbs;
+    int       target_id    = -1;   // of the advanced trainer
+    bool      killed       = false;
+    bool      counted      = false;
+    bool  at_armour = false;      // meant for the armoured target: a miss is no practice either
+    float armour_damage = 0.0f; // of the armoured target, which is not in the statistics
+};
+
+constexpr int kDummyMaxWeapons = 48; // every sb::WeaponId
 
 struct DummyStats {
     int   zone_hits[static_cast<int>(DummyZone::Count)] = {0, 0, 0};
@@ -132,11 +150,26 @@ public:
     // World-space center of a zone's primary part (head / chest / pelvis) — handy for scripted aim.
     Vec3 zone_aim_point(DummyZone z) const;
 
-    // Ray test against the per-zone hitboxes (only when active).
-    DummyHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const;
+    // Ray test against the per-zone hitboxes (only when active). grow: every box is this much larger on each side
+    DummyHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist, float grow = 0.0f) const;
     // Apply damage/stats/flash for a confirmed hit. base_damage < 0 uses cfg.base_damage;
     // weapon = shooter's weapon index for per-weapon stats.
     DummyShotResult apply_hit(const DummyHit& hit, float base_damage = -1.0f, int weapon = 0);
+
+    // Damage of a blast, fire or smoke: no zone, no bullet hit in the statistics. weapon < 0: not from a gun
+    DummyShotResult apply_blast(float damage, int weapon = -1);
+    // Velocity from a blast. The dummy flies and slides with it, but stays in its lane
+    void shove(Vec3 dv);
+    // A pull towards a point: call it every step while it lasts. vel is changed the way the pull wants it
+    Vec3 drift() const { return {vel_.x + shove_.x, vel_.y + shove_.y, jump_vz_}; }
+    void set_drift(Vec3 v);
+    // On a rope: call it every step while it lasts. The dummy leaves its lane with that velocity, stays on the range floor and
+    // walks back afterwards
+    void reel(Vec3 v);
+    bool strayed() const { return strayed_; }
+    bool on_floor() const;
+    int  life() const { return life_; } // another number after every reset and respawn
+    void set_slow(float share) { slow_ = share; } // 0 = none, 1 = stands still. Holds until it is set again
 
     void append_render_boxes(std::vector<RenderBox>& out) const;
 
@@ -146,9 +179,13 @@ public:
     // Place the dummy directly (tests / scripted captures).
     void debug_set_state(Vec3 feet, float yaw_rad) { feet_ = feet; yaw_ = yaw_rad; }
 
+    float zone_mult(DummyZone z) const;
+
 private:
     void choose_next_leg(bool force_flip);
-    float zone_mult(DummyZone z) const;
+    void take_damage(DummyShotResult& r, int weapon);
+    void step_strayed(float dt);
+    void face(Vec3 viewer_pos);
 
     RangeRng rng_{1234u};
     Vec3     feet_{0.0f, 24.0f, 0.0f};
@@ -162,6 +199,11 @@ private:
     float    crouch_target_ = 0.0f;
     float    jump_z_       = 0.0f;
     float    jump_vz_      = 0.0f;
+    Vec3     shove_{};         // from blasts and pulls, on top of its own walking
+    float    slow_         = 0.0f;
+    bool     strayed_      = false; // a rope took it out of its lane, or it is on its way back
+    float    reeled_sec_   = 0.0f;  // the rope still holds it this long without another reel()
+    int      life_         = next_target_life();
     float    hp_           = 100.0f;
     float    respawn_timer_ = 0.0f;
     float    first_dmg_time_ = -1.0f;
@@ -196,7 +238,7 @@ public:
     void reset_stats();
     void step(float dt, Vec3 viewer);
     // Nearest dummy hit along the ray (out_index = dummy index or -1).
-    DummyHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist, int* out_index) const;
+    DummyHit raycast(Vec3 origin, Vec3 dir_unit, float max_dist, int* out_index, float grow = 0.0f) const;
     DummyStats aggregate_stats() const;
     void append_render_boxes(std::vector<RenderBox>& out) const;
     // Farthest enabled row Y (for Clear Lane); < 0 when no rows are enabled.

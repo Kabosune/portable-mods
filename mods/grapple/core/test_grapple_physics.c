@@ -1258,7 +1258,88 @@ static void test_reel_titanfall2(void) {
     }
 }
 
+typedef struct {
+    gr_target_t body;
+    int life, ray_id;
+    float distance;
+} target_scene_t;
+
+static int target_pose(int id, gr_target_t* out, void* user) {
+    target_scene_t* scene = user;
+    *out = scene->body;
+    return id == scene->life;
+}
+
+static int target_ray(const float o[3], const float d[3], float max_dist, gr_raycast_hit_t* hit, void* user) {
+    target_scene_t* scene = user;
+    if (scene->distance > max_dist) return 0;
+    hit->hit = 1;
+    hit->target_id = scene->ray_id;
+    hit->distance_m = scene->distance;
+    for (int i = 0; i < 3; ++i) hit->point[i] = o[i] + d[i] * scene->distance;
+    hit->normal[1] = -1;
+    return 1;
+}
+
+static void test_targets(void) {
+    for (int pilot = 0; pilot <= 1; ++pilot) {
+        for (int hz = 30; hz <= 240; hz *= 8) {
+            gr_params_t p;
+            gr_params_defaults(pilot ? GR_PRESET_TITANFALL2 : GR_PRESET_APEX_AUTHENTIC, &p);
+            p.instant_attach = 1;
+            p.pull_delay_sec = 0;
+            gr_state_t st;
+            gr_state_init(&st, &p);
+            target_scene_t scene = {0};
+            scene.life = scene.ray_id = 7;
+            scene.body.pos[1] = 11;
+            scene.distance = 10;
+            gr_input_t in = {0};
+            in.dt_sec = 1.0f / hz;
+            in.raycast = target_ray;
+            in.target = target_pose;
+            in.raycast_ctx = in.target_ctx = &scene;
+            in.grapple_pressed = in.grapple_held = 1;
+            gr_step(&p, &in, &st, &st);
+            CHECK(st.preview_target_id == 7 && st.target_id == 7 && st.just_attached, "Preview and hit identify the body");
+            CHECK(!st.target_moved && st.vel[1] > 0, "Heavy target only pulls player");
+            in.grapple_pressed = 0;
+            scene.distance = 4;
+            scene.body.pos[0] = 1;
+            scene.body.yaw_rad = GR_TEST_PI / 2;
+            scene.body.light = scene.body.on_ground = 1;
+            p.los_grace_sec = 0;
+            gr_step(&p, &in, &st, &st);
+            CHECK(fabsf(st.anchor_pos[0] - 2) < 1e-4f && fabsf(st.hook_pos[1] - 11) < 1e-4f &&
+                  fabsf(st.anchor_normal[0] - 1) < 1e-4f, "Hook and normal follow translation and yaw");
+            CHECK(st.target_moved && st.target_vel[1] < 0 && st.target_vel[2] == 0, "Light body reels in without self-occlusion");
+            const gr_state_t held = st;
+            in.crouch_pressed = 1;
+            gr_step(&p, &in, &held, &st);
+            CHECK(!st.target_id && !st.target_moved && st.last_detach_reason == GR_DETACH_CROUCH, "Crouching releases target");
+            in.crouch_pressed = 0;
+            scene.ray_id = 8;
+            gr_step(&p, &in, &held, &st);
+            CHECK(!st.target_id && st.last_detach_reason == GR_DETACH_LOS, "Another body can block the rope");
+            scene.ray_id = 0;
+            gr_step(&p, &in, &held, &st);
+            CHECK(!st.target_id && !st.target_moved && st.last_detach_reason == GR_DETACH_LOS, "Intervening wall releases");
+            scene.life++;
+            gr_step(&p, &in, &held, &st);
+            CHECK(!st.target_id && st.last_detach_reason == GR_DETACH_TARGET_LOST, "Replacement cannot inherit hook");
+            scene.life--;
+            scene.body.pos[0] += p.safety_max_step_m + 1;
+            gr_step(&p, &in, &held, &st);
+            CHECK(!st.target_id && st.last_detach_reason == GR_DETACH_TARGET_LOST, "Body teleport releases");
+            st = held;
+            gr_cancel(&p, &st);
+            CHECK(!st.target_id && !st.target_moved && !gr_is_attached(&st), "Cancel clears target output");
+        }
+    }
+}
+
 int main(void) {
+    test_targets();
     printf("Running grapple_physics tests...\n");
     test_presets_names_and_safety();
     test_range_preview_and_miss_zero_cooldown();
@@ -1275,6 +1356,6 @@ int main(void) {
         fprintf(stderr, "grapple_physics tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("grapple_physics tests: ALL PASSED (10 suites)\n");
+    printf("grapple_physics tests: ALL PASSED (11 suites)\n");
     return 0;
 }

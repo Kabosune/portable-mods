@@ -33,6 +33,7 @@ struct LedgeProbeResult {
     Vec3  top{};
     Vec3  wall_normal{};
     float rise_m = 0.0f;
+    float gap_m  = 0.0f; // from the player's side straight to the wall
 };
 
 // Player proportions, feet to top of head. The defaults are the sandbox's original body, still used by
@@ -92,14 +93,25 @@ public:
     // Returns false if obstructed by overhead ceiling or obstacle (`out_actual_feet_pos` holds last safe pose).
     bool step_traversal_move(Vec3 target_feet_pos, bool want_crouch, Vec3& out_actual_feet_pos);
 
+    // Static boxes streamed in and out by a mode (parkour course). Ids are never 0. Call commit_boxes() after a batch.
+    uint32_t add_box(Vec3 center, Vec3 half, Vec3 right, Vec3 forward, Vec3 up);
+    void     remove_box(uint32_t id);
+    void     commit_boxes();
+    void     set_gym_solid(bool solid);          // take the gym out of the world while a mode has its own
+    void     shift_player(Vec3 delta);           // move without touching stance
+
     // Static world raycast (Z-up meters)
     RaycastHit raycast_world(Vec3 origin, Vec3 dir_unit, float max_dist) const;
+
+    // A ball moving along a line: the first surface it moves towards. point = where it touches, distance = how far its middle gets
+    RaycastHit sweep_ball(Vec3 origin, Vec3 dir_unit, float max_dist, float radius) const;
 
     // Combined hitscan raycast against static gym + dynamic aiming targets
     RaycastHit raycast_hitscan(Vec3 origin, Vec3 dir_unit, float max_dist, const std::vector<RangeTarget>& targets) const;
 
     // Wall-bounce probe matching qm_wall_probe_fn_t signature
-    bool probe_wall(Vec3 player_feet_pos, Vec3 probe_dir, float max_dist, qm_wall_probe_result_t* out_hit) const;
+    // max_lean: largest upward tilt (normal z) that still counts as a wall
+    bool probe_wall(Vec3 player_feet_pos, Vec3 probe_dir, float max_dist, qm_wall_probe_result_t* out_hit, float max_lean = 0.35f) const;
     static int qm_wall_probe_callback(
         const float pos[3],
         const float probe_dir[3],

@@ -20,6 +20,8 @@ public:
     int   total_checkpoints   = 0;     // Number of stages after Start Gate (checkpoints_.size() - 1)
     float run_time_sec        = 0.0f;
     float best_time_sec       = 0.0f;  // 0.0f until first completed run
+    float best_stim_sec       = 0.0f;  // the same for runs with Stim, which never count as best_time_sec
+    bool  stim_run            = false; // Stim was working at some point of this run
     float peak_run_speed_mps  = 0.0f;
     float air_time_sec        = 0.0f;
     float ground_time_sec     = 0.0f;
@@ -37,7 +39,7 @@ public:
     void reset_run();
 
     // Advance course timer and check checkpoint / start / finish gate crossings.
-    void start_or_update(float dt, Vec3 player_feet_pos, float horiz_speed_mps, bool grounded);
+    void start_or_update(float dt, Vec3 player_feet_pos, float horiz_speed_mps, bool grounded, bool stim = false);
 
     // Practice Quick-Reset & Custom Bookmark
     void set_bookmark(Vec3 pos, float yaw_rad, float pitch_rad);
@@ -63,8 +65,8 @@ private:
 
     std::vector<ApexCourseCheckpoint> checkpoints_;
     std::vector<Vec3>                 grapple_anchors_;
-    TeleportPoint                     playground_spawn_{"Apex Playground", {-48.0f, 110.0f, 0.05f}, 0.0f, -0.02f};
-    TeleportPoint                     course_spawn_{"Zone 5: Apex Course Start", {61.0f, 111.0f, 5.70f}, 0.0f, -0.06f};
+    TeleportPoint                     playground_spawn_ = GymMap::get_teleport(TeleportId::ApexPlayground);
+    TeleportPoint                     course_spawn_ = GymMap::get_teleport(TeleportId::ApexCourseStart);
 
     bool  has_bookmark_   = false;
     Vec3  bookmark_pos_{};

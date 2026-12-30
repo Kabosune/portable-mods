@@ -19,6 +19,7 @@ struct InputFrame {
     bool jump_pressed   = false;
     bool crouch_held    = false;
     bool crouch_pressed = false;
+    bool crouch_toggled_on = false; // a toggle button was pressed to crouch, just now
     bool key_crouch_held = false; // crouch_held on the keyboard: Maneuver Gear has its own controller buttons
     bool dash_pressed   = false;
     bool fire_held      = false;
@@ -55,6 +56,12 @@ struct InputFrame {
     bool gp_lb    = false;
     bool gp_rb    = false;
     bool gp_start = false;
+
+    // Grenades
+    bool nade_held    = false;
+    bool nade_pressed = false;
+    bool nade_set_off = false;
+    int  nade_step    = 0; // to the next (+1) or the last (-1) grenade
 
     // Apex traversal, grapple, practice actions, scroll-wheel & digital-vs-analog lurch metadata
     bool     sprint_held                   = false;
@@ -104,6 +111,11 @@ public:
 
     // Configurable KB+Mouse / Wheel / Controller bindings
     ControlBindings bindings{};
+    // Before sample(): may crouch latch here (not in modes with their own use of the buttons), and is a crouch only a tap now
+    void set_crouch_context(bool latching, bool tap_only) { crouch_latching_ = latching; crouch_tap_only_ = tap_only; }
+    void release_crouch() { crouch_buttons_.release(); } // Stand up again (jump, mantle, reset, mode change)
+    bool crouch_latched() const { return crouch_buttons_.latched; }
+
     void reset_bindings() { bindings.reset_defaults(); }
 
     // Recent discrete input history ring buffer (last 32 events) for Practice Mode HUD
@@ -131,6 +143,8 @@ public:
 
     // Build current input snapshot with independent KB+Mouse and Gamepad gating.
     InputFrame sample(bool allow_kbm, bool allow_gamepad);
+    // This key does something else right now (a grenade): a player's binding on it stays silent until it is let go. 0 = none
+    void reserve_key(int scancode) { reserved_key_ = scancode; }
     // Reset mouse delta accumulator after consuming in simulation step
     void consume_mouse_delta();
     // Clear held buttons, deltas, and edge trackers (call on app background / focus loss)
@@ -242,7 +256,6 @@ private:
     int      digital_move_press_accum_      = 0;
     bool     key_jump_pressed_accum_        = false;
     bool     wheel_jump_pressed_accum_      = false;
-    bool     key_crouch_pressed_accum_      = false;
     bool     key_grapple_pressed_accum_     = false;
     bool     wheel_grapple_pressed_accum_   = false;
     bool     mouse4_grapple_pressed_accum_  = false;
@@ -250,12 +263,17 @@ private:
     bool     key_reset_pressed_accum_       = false;
     bool     key_slowmo_pressed_accum_      = false;
     bool     key_bookmark_pressed_accum_    = false;
+    int      reserved_key_ = 0, withheld_key_ = 0;
     uint64_t jump_event_ns_accum_           = 0;
     uint64_t crouch_event_ns_accum_         = 0;
     uint32_t prev_webhid_buttons_           = 0;
 
     bool prev_jump_        = false;
     bool prev_crouch_      = false;
+    CrouchButtons crouch_buttons_{};
+    bool          crouch_tapped_[CrouchButtons::Count] = {};
+    bool          crouch_latching_ = true, crouch_tap_only_ = false;
+    int64_t       crouch_pad_      = 0; // the controller the crouch buttons were last read from: 0 none, -1 WebHID
     bool prev_dash_        = false;
     bool prev_fire_        = false;
     bool prev_kbm_ads_     = false;

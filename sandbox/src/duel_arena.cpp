@@ -275,6 +275,8 @@ void DuelArena::begin_round(double sim_time_sec, DuelStepEvents& out_events) {
     bot_render_yaw_ = kPi; // local -Y rotated by pi faces +Y (North toward player)
     bot_crouch_ = 0.0f;
     bot_crouch_target_ = 0.0f;
+    bot_reeled_sec_ = 0.0f;
+    bot_life_ = next_target_life();
 
     // Reset bot tactical & aim state
     bot_tactic_ = BotTactic::StrafeEngage;
@@ -370,13 +372,16 @@ void DuelArena::finish_match(double sim_time_sec) {
 }
 
 bool DuelArena::check_los(const PhysicsWorld* physics, Vec3 from, Vec3 to) const {
-    if (!physics) return true;
+    if (!physics && smoke.empty()) return true;
     const Vec3 delta = to - from;
     const float dist = length(delta);
     if (dist < 0.08f) return true;
     const Vec3 dir = delta / dist;
-    const RaycastHit rh = physics->raycast_world(from, dir, dist - 0.08f);
-    return !rh.hit;
+    for (const Smoke& s : smoke) {
+        const float along = std::clamp(dot(s.center - from, dir), 0.0f, dist);
+        if (length(from + dir * along - s.center) < s.radius) return false;
+    }
+    return !physics || !physics->raycast_world(from, dir, dist - 0.08f).hit;
 }
 
 bool DuelArena::check_bot_sees_player(const PhysicsWorld* physics, Vec3 bot_eye,
@@ -425,7 +430,7 @@ void DuelArena::step_bot_movement(float dt, const PhysicsWorld* physics, Vec3 pl
     else if (cfg_.bot_weapon == WeaponId::BattleRifle) pref_dist = 19.0f;
     (void)bw;
 
-    bot_qm_params_.max_speed = 4.6f + 2.2f * aggr; // Easy ~5.1 m/s -> Pro ~6.6 m/s
+    bot_qm_params_.max_speed = (4.6f + 2.2f * aggr) * (1.0f - bot_slow); // Easy ~5.1 m/s -> Pro ~6.6 m/s
 
     tactic_timer_     -= dt;
     strafe_leg_timer_ -= dt;
@@ -520,10 +525,20 @@ void DuelArena::step_bot_movement(float dt, const PhysicsWorld* physics, Vec3 pl
     bot_qm_.pos[0] = bot_feet_.x;
     bot_qm_.pos[1] = bot_feet_.y;
     bot_qm_.pos[2] = bot_feet_.z;
-    qm_step(&bot_qm_params_, &qin, &bot_qm_, &bot_qm_);
+    const bool reeled = bot_reeled_sec_ > 0.0f;
+    bot_reeled_sec_ = std::max(0.0f, bot_reeled_sec_ - dt);
+    if (reeled) { // on the rope only that moves it
+        qin.wish_right = qin.wish_forward = 0.0f;
+        qin.jump_held = qin.jump_pressed = 0;
+        const float drop[3] = {bot_qm_.vel[0], bot_qm_.vel[1], bot_qm_.vel[2]};
+        qm_step(&bot_qm_params_, &qin, &bot_qm_, &bot_qm_);
+        std::copy_n(drop, 3, bot_qm_.vel);
+    } else {
+        qm_step(&bot_qm_params_, &qin, &bot_qm_, &bot_qm_);
+    }
 
     // Crouch speed dampening & visual crouch blend
-    const float crouch_speed_mult = 1.0f - 0.35f * bot_crouch_;
+    const float crouch_speed_mult = reeled ? 1.0f : 1.0f - 0.35f * bot_crouch_;
     Vec3 vel{bot_qm_.vel[0] * crouch_speed_mult, bot_qm_.vel[1] * crouch_speed_mult, bot_qm_.vel[2]};
     bot_crouch_ += std::clamp(bot_crouch_target_ - bot_crouch_, -7.5f * dt, 7.5f * dt);
 
@@ -755,7 +770,7 @@ void DuelArena::step_bot_aim_and_fire(float dt,
     // Larger error (>5 deg) uses a slightly under-damped ballistic flick; small error micro-corrects
     const float omega = 9.0f + 15.0f * ts; // natural freq rad/s
     const float zeta  = (err_mag > 5.0f) ? (0.68f + 0.18f * ts) : (0.86f + 0.12f * ts);
-    const float max_slew = 150.0f + 380.0f * ts; // deg/s cap
+    const float max_slew = (150.0f + 380.0f * ts) * (1.0f - bot_slow); // deg/s cap
 
     const float acc_y = omega * omega * err_y - 2.0f * zeta * omega * bot_aim_vel_yaw_;
     const float acc_p = omega * omega * err_p - 2.0f * zeta * omega * bot_aim_vel_pitch_;
@@ -998,7 +1013,7 @@ void DuelArena::step(float dt,
     }
 }
 
-DummyHit DuelArena::raycast_bot(Vec3 origin, Vec3 dir_unit, float max_dist) const {
+DummyHit DuelArena::raycast_bot(Vec3 origin, Vec3 dir_unit, float max_dist, float grow) const {
     DummyHit best{};
     if (!bot_alive()) return best;
     float best_t = max_dist;
@@ -1006,6 +1021,7 @@ DummyHit DuelArena::raycast_bot(Vec3 origin, Vec3 dir_unit, float max_dist) cons
     for (int i = 0; i < n; ++i) {
         Vec3 c{}, h{};
         bot_part_world_box(i, c, h);
+        h = h + Vec3{grow, grow, grow};
         float t = 0.0f;
         if (ray_yaw_box_intersect(origin, dir_unit, best_t, c, h, bot_render_yaw_, t)) {
             best_t = t;
@@ -1045,22 +1061,106 @@ DuelPlayerShotFeedback DuelArena::on_player_shot_pellets(double sim_time_sec,
             if (fb.pellets_hit == 1) fb.first_dist = h.distance;
             if (h.zone == DummyZone::Head) fb.head_pellets++;
             if (static_cast<int>(h.zone) < static_cast<int>(fb.best_zone)) fb.best_zone = h.zone;
-            const float dmg = weapon_damage_at_distance(weapon_stats, h.distance) * zone_mult(h.zone);
+            const float dmg = weapon_damage_at_distance(weapon_stats, h.distance) *
+                              weapon_zone_mult(weapon_stats, h.zone == DummyZone::Head, h.distance, zone_mult(h.zone));
             fb.damage += dmg;
         }
     }
 
-    if (fb.hit) {
-        bot_hp_ = std::max(0.0f, bot_hp_ - fb.damage);
-        round_dmg_dealt_ += fb.damage;
-        bot_hit_flash_ = 0.24f;
-        bot_hit_zone_ = fb.best_zone;
-        bot_hit_kill_ = (bot_hp_ <= 0.0f);
-        fb.killed = bot_hit_kill_;
-    }
+    hurt_bot(fb);
+    record_player_shot(sim_time_sec, dirs[0], weapon_id, pellets, player_speed_mps, fb);
+    return fb;
+}
 
+DuelPlayerShotFeedback DuelArena::on_bolt_hit(const DummyHit& hit, float dist_m, const WeaponStats& weapon_stats) {
+    DuelPlayerShotFeedback fb{};
+    if (phase_ != DuelPhase::Fighting || !bot_alive() || !hit.hit) return fb;
+    fb.hit = true;
+    fb.pellets_hit = 1;
+    fb.head_pellets = hit.zone == DummyZone::Head ? 1 : 0;
+    fb.first_dist = dist_m;
+    fb.best_zone = hit.zone;
+    fb.damage = weapon_damage_at_distance(weapon_stats, dist_m) *
+                weapon_zone_mult(weapon_stats, hit.zone == DummyZone::Head, dist_m, zone_mult(hit.zone));
+    hurt_bot(fb);
+    return fb;
+}
+
+DuelPlayerShotFeedback DuelArena::on_blast(double sim_time_sec, float damage, bool from_grenade) {
+    DuelPlayerShotFeedback fb{};
+    if (phase_ != DuelPhase::Fighting || !bot_alive() || damage <= 0.0f) return fb;
+    fb.hit = true;
+    fb.pellets_hit = 1;
+    fb.best_zone = DummyZone::UpperBody;
+    fb.damage = damage;
+    hurt_bot(fb);
+    if (fb.killed && from_grenade) {
+        DuelStepEvents ev{};
+        end_round(sim_time_sec, true, ev);
+    }
+    return fb;
+}
+
+bool DuelArena::hurt_player(double sim_time_sec, float damage, DuelPlayerDamageEvent& e) {
+    if (phase_ != DuelPhase::Fighting || damage <= 0.0f || player_hp_ <= 0.0f) return false;
+    player_hp_ = std::max(0.0f, player_hp_ - damage);
+    round_dmg_taken_ += damage;
+    aa_on_player_damaged(&live_run_, sim_time_sec, damage, to_aa_zone(DummyZone::UpperBody));
+    e.damage = damage;
+    e.killed = player_hp_ <= 0.0f;
+    if (e.killed) {
+        DuelStepEvents ev{};
+        end_round(sim_time_sec, false, ev);
+    }
+    return true;
+}
+
+void DuelArena::push_bot(Vec3 dv) {
+    if (!bot_alive()) return;
+    set_bot_velocity(bot_velocity() + dv);
+}
+
+void DuelArena::reel_bot(Vec3 v) {
+    if (!bot_alive()) return;
+    bot_reeled_sec_ = 0.1f;
+    set_bot_velocity(v);
+}
+
+void DuelArena::set_bot_velocity(Vec3 v) {
+    if (!bot_alive()) return;
+    if (bot_on_ground_ && v.z <= 0.25f) v.z = 0.0f;
+    else if (v.z > 0.25f) bot_on_ground_ = false;
+    bot_qm_.vel[0] = v.x;
+    bot_qm_.vel[1] = v.y;
+    bot_qm_.vel[2] = v.z;
+    bot_qm_.horiz_speed = qm_horiz_speed(bot_qm_.vel);
+}
+
+void DuelArena::on_bolts_over(double sim_time_sec, const BoltPull& pull) {
+    if (phase_ != DuelPhase::Fighting) return;
+    DuelPlayerShotFeedback fb{};
+    fb.hit = pull.hits > 0;
+    fb.killed = pull.killed;
+    fb.pellets_hit = pull.hits;
+    fb.damage = pull.damage;
+    fb.best_zone = pull.best_zone;
+    record_player_shot(sim_time_sec, pull.aim, pull.weapon, pull.fired, pull.player_speed, fb);
+}
+
+void DuelArena::hurt_bot(DuelPlayerShotFeedback& fb) {
+    if (!fb.hit) return;
+    bot_hp_ = std::max(0.0f, bot_hp_ - fb.damage);
+    round_dmg_dealt_ += fb.damage;
+    bot_hit_flash_ = 0.24f;
+    bot_hit_zone_ = fb.best_zone;
+    bot_hit_kill_ = (bot_hp_ <= 0.0f);
+    fb.killed = bot_hit_kill_;
+}
+
+void DuelArena::record_player_shot(double sim_time_sec, Vec3 aim, int weapon_id, int pellets, float player_speed_mps,
+                                   const DuelPlayerShotFeedback& fb) {
     float aim_yaw = 0.0f, aim_pit = 0.0f;
-    vec_to_aa_angles(dirs[0], aim_yaw, aim_pit);
+    vec_to_aa_angles(aim, aim_yaw, aim_pit);
     aa_shot_event_t sev{};
     sev.time_sec         = sim_time_sec;
     sev.aim_yaw_deg      = aim_yaw;
@@ -1081,7 +1181,6 @@ DuelPlayerShotFeedback DuelArena::on_player_shot_pellets(double sim_time_sec,
         DuelStepEvents dummy_ev{};
         end_round(sim_time_sec, true, dummy_ev);
     }
-    return fb;
 }
 
 void DuelArena::append_render_boxes(std::vector<RenderBox>& out) const {

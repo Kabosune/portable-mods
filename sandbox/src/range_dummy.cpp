@@ -65,6 +65,11 @@ void StrafeDummy::reset() {
     leg_timer_ = 0.0f;
     crouch_ = crouch_target_ = 0.0f;
     jump_z_ = jump_vz_ = 0.0f;
+    shove_ = {};
+    slow_ = 0.0f;
+    strayed_ = false;
+    reeled_sec_ = 0.0f;
+    life_ = next_target_life();
     hp_ = cfg.max_hp;
     respawn_timer_ = 0.0f;
     first_dmg_time_ = -1.0f;
@@ -148,6 +153,7 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
     flash_timer_ = std::max(0.0f, flash_timer_ - dt);
     if (!cfg.enabled) return;
 
+    if (length_sq(lane_center() - lane_center_) > 0.01f) strayed_ = false; // another lane: it starts there
     lane_center_ = lane_center();
     const float hw = std::max(0.3f, cfg.lane_half_width);
 
@@ -163,10 +169,20 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
             wish_ = {};
             leg_timer_ = 0.0f;
             jump_z_ = jump_vz_ = 0.0f;
+            shove_ = {};
+            strayed_ = false;
+            reeled_sec_ = 0.0f;
+            life_ = next_target_life();
         }
         return;
     }
     if (!cfg.hp_enabled && hp_ <= 0.0f) hp_ = cfg.max_hp;
+
+    if (strayed_) {
+        step_strayed(dt);
+        face(viewer_pos);
+        return;
+    }
 
     // Snap into the lane when the row / lane slot changes
     if (std::fabs(feet_.y - lane_center_.y) > 3.5f || std::fabs(feet_.x - lane_center_.x) > hw + 1.0f) {
@@ -174,11 +190,14 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
         vel_ = {};
     }
 
+    const bool shoved = length_sq(shove_) > 1e-4f;
     if (cfg.pattern == DummyPattern::Static) {
         wish_ = {};
         vel_ = {};
-        feet_.x += (lane_center_.x - feet_.x) * std::min(1.0f, dt * 8.0f);
-        feet_.y += (lane_center_.y - feet_.y) * std::min(1.0f, dt * 8.0f);
+        if (!shoved) {
+            feet_.x += (lane_center_.x - feet_.x) * std::min(1.0f, dt * 8.0f);
+            feet_.y += (lane_center_.y - feet_.y) * std::min(1.0f, dt * 8.0f);
+        }
         crouch_target_ = 0.0f;
     } else {
         leg_timer_ -= dt;
@@ -198,14 +217,14 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
                 choose_next_leg(true);
             }
         }
-        if (cfg.pattern == DummyPattern::StrafeADAD) {
+        if (cfg.pattern == DummyPattern::StrafeADAD && !shoved) {
             // Drift back onto the lane line if a previous random walk left us off it
             feet_.y += (lane_center_.y - feet_.y) * std::min(1.0f, dt * 2.0f);
         }
     }
 
     // Player-like acceleration toward wish velocity (deceleration uses the same rate => counter-strafe)
-    const float speed = std::max(0.0f, cfg.max_speed_mps) * (1.0f - 0.45f * crouch_);
+    const float speed = std::max(0.0f, cfg.max_speed_mps) * (1.0f - 0.45f * crouch_) * (1.0f - slow_);
     const Vec3 target_v = wish_ * speed;
     const Vec3 dv = target_v - vel_;
     const float dv_len = length(dv);
@@ -214,6 +233,14 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
     else vel_ = vel_ + dv * (max_dv / dv_len);
     vel_.z = 0.0f;
     feet_ = feet_ + vel_ * dt;
+    if (shoved) {
+        feet_ = feet_ + shove_ * dt;
+        const float off_x = feet_.x - lane_center_.x, off_y = feet_.y - lane_center_.y;
+        if (std::fabs(off_x) > hw && off_x * shove_.x > 0.0f) shove_.x = 0.0f;
+        if (std::fabs(off_y) > 3.0f && off_y * shove_.y > 0.0f) shove_.y = 0.0f;
+        const float speed_now = length(shove_), loss = (jump_z_ > 0.0f ? 1.5f : 16.0f) * dt; // it brakes with its feet
+        shove_ = speed_now > loss ? shove_ * (1.0f - loss / speed_now) : Vec3{};
+    }
     feet_.x = std::clamp(feet_.x, lane_center_.x - hw, lane_center_.x + hw);
     feet_.y = std::clamp(feet_.y, lane_center_.y - 3.0f, lane_center_.y + 3.0f);
 
@@ -230,9 +257,82 @@ void StrafeDummy::step(float dt, Vec3 viewer_pos) {
     }
     feet_.z = lane_center_.z + jump_z_;
 
-    // Face the shooter (local -Y -> direction to viewer)
+    face(viewer_pos);
+}
+
+// Local -Y -> direction to viewer
+void StrafeDummy::face(Vec3 viewer_pos) {
     const Vec3 d = viewer_pos - feet_;
     if (d.x * d.x + d.y * d.y > 1e-4f) yaw_ = std::atan2(d.x, -d.y);
+}
+
+namespace {
+// The part of the range a dummy on a rope can be taken to, and the low counter in it (gym_map.cpp): it goes over that
+constexpr float kFloorX = 13.2f, kFloorY0 = 12.4f, kFloorY1 = 75.0f;
+constexpr float kCounterX = 8.4f, kCounterY = 16.5f, kCounterHalf = 0.75f, kCounterTop = 0.92f, kCounterRise = 0.7f;
+
+float range_floor(Vec3 p) {
+    const float out = std::max(std::fabs(p.x) - kCounterX, std::fabs(p.y - kCounterY) - kCounterHalf);
+    const float t = std::clamp(1.0f - out / kCounterRise, 0.0f, 1.0f);
+    return kCounterTop * t * t * (3.0f - 2.0f * t);
+}
+} // namespace
+
+bool StrafeDummy::on_floor() const { return jump_z_ <= (strayed_ ? range_floor(feet_) : 0.0f) + 0.01f; }
+
+void StrafeDummy::reel(Vec3 v) {
+    if (!active()) return;
+    strayed_ = true;
+    reeled_sec_ = 0.1f;
+    vel_ = wish_ = {};
+    shove_ = {v.x, v.y, 0.0f};
+    if (v.z > 0.0f || jump_z_ > 0.0f) jump_vz_ = v.z;
+}
+
+// Dragged, sliding to a stop, or walking back. It takes no part in the strafing meanwhile
+void StrafeDummy::step_strayed(float dt) {
+    const bool held = reeled_sec_ > 0.0f;
+    reeled_sec_ = std::max(0.0f, reeled_sec_ - dt);
+
+    const float hw = cfg.pattern == DummyPattern::Static ? 0.0f : 0.8f * std::max(0.3f, cfg.lane_half_width);
+    const Vec3  goal{std::clamp(feet_.x, lane_center_.x - hw, lane_center_.x + hw), lane_center_.y, feet_.z};
+    const Vec3  way = goal - feet_;
+    const float left = length(way);
+    const bool  sliding = length_sq(shove_) > 0.01f;
+    Vec3 want{};
+    if (!held && !sliding && jump_z_ <= range_floor(feet_) + 0.01f) {
+        if (left < 0.15f) {
+            strayed_ = false;
+            leg_timer_ = 0.0f;
+        } else {
+            const float accel = std::max(0.1f, cfg.accel_mps2);
+            const float speed = std::max(2.5f, cfg.max_speed_mps) * (1.0f - slow_);
+            want = way * (std::min(speed, std::sqrt(2.0f * accel * left)) / left);
+        }
+    }
+    const Vec3  dv = want - vel_;
+    const float dv_len = length(dv), max_dv = std::max(0.1f, cfg.accel_mps2) * dt;
+    vel_ = dv_len <= max_dv ? want : vel_ + dv * (max_dv / dv_len);
+    feet_ = feet_ + (vel_ + shove_) * dt;
+    if (std::fabs(feet_.x) > kFloorX && feet_.x * shove_.x > 0.0f) shove_.x = 0.0f;
+    if ((feet_.y < kFloorY0 && shove_.y < 0.0f) || (feet_.y > kFloorY1 && shove_.y > 0.0f)) shove_.y = 0.0f;
+    feet_.x = std::clamp(feet_.x, -kFloorX, kFloorX);
+    feet_.y = std::clamp(feet_.y, kFloorY0, kFloorY1);
+
+    const float ground = range_floor(feet_);
+    jump_z_ += jump_vz_ * dt;
+    if (jump_z_ <= ground) {
+        jump_z_ = ground;
+        jump_vz_ = std::max(0.0f, jump_vz_);
+        if (!held) {
+            const float speed = length(shove_), loss = 16.0f * dt;
+            shove_ = speed > loss ? shove_ * (1.0f - loss / speed) : Vec3{};
+        }
+    } else if (!held) {
+        jump_vz_ -= 9.81f * dt;
+    }
+    feet_.z = lane_center_.z + jump_z_;
+    crouch_ = std::max(0.0f, crouch_ - 7.0f * dt);
 }
 
 void StrafeDummy::part_world_box(int idx, Vec3& center, Vec3& half) const {
@@ -257,7 +357,7 @@ Vec3 StrafeDummy::zone_aim_point(DummyZone z) const {
     return c;
 }
 
-DummyHit StrafeDummy::raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const {
+DummyHit StrafeDummy::raycast(Vec3 origin, Vec3 dir_unit, float max_dist, float grow) const {
     DummyHit best{};
     if (!active()) return best;
     float best_t = max_dist;
@@ -265,6 +365,7 @@ DummyHit StrafeDummy::raycast(Vec3 origin, Vec3 dir_unit, float max_dist) const 
     for (int i = 0; i < n; ++i) {
         Vec3 c{}, h{};
         part_world_box(i, c, h);
+        h = h + Vec3{grow, grow, grow};
         float t = 0.0f;
         if (ray_yaw_box_intersect(origin, dir_unit, best_t, c, h, yaw_, t)) {
             best_t = t;
@@ -292,6 +393,37 @@ DummyShotResult StrafeDummy::apply_hit(const DummyHit& hit, float base_damage, i
     flash_zone_ = hit.zone;
     flash_kill_ = false;
 
+    take_damage(r, wi);
+    return r;
+}
+
+DummyShotResult StrafeDummy::apply_blast(float damage, int weapon) {
+    DummyShotResult r{};
+    if (damage <= 0.0f || !active()) return r;
+    r.hit = true;
+    r.damage = damage;
+    stats.damage += damage;
+    flash_timer_ = 0.25f;
+    flash_zone_ = DummyZone::UpperBody;
+    flash_kill_ = false;
+    take_damage(r, weapon);
+    return r;
+}
+
+void StrafeDummy::shove(Vec3 dv) {
+    if (!active()) return;
+    shove_.x += dv.x;
+    shove_.y += dv.y;
+    if (dv.z > 0.0f || jump_z_ > 0.0f) jump_vz_ += dv.z;
+}
+
+void StrafeDummy::set_drift(Vec3 v) {
+    if (!active()) return;
+    shove_ = {v.x - vel_.x, v.y - vel_.y, 0.0f};
+    if (v.z > 0.0f || jump_z_ > 0.0f) jump_vz_ = v.z;
+}
+
+void StrafeDummy::take_damage(DummyShotResult& r, int wi) {
     if (cfg.hp_enabled) {
         if (first_dmg_time_ < 0.0f) first_dmg_time_ = sim_time_;
         hp_ -= r.damage;
@@ -300,7 +432,7 @@ DummyShotResult StrafeDummy::apply_hit(const DummyHit& hit, float base_damage, i
             r.killed = true;
             r.ttk_s = sim_time_ - first_dmg_time_;
             stats.kills++;
-            stats.weapon_kills[wi]++;
+            if (wi >= 0) stats.weapon_kills[std::min(wi, kDummyMaxWeapons - 1)]++;
             stats.last_ttk_s = r.ttk_s;
             if (stats.kills == 1 || r.ttk_s < stats.best_ttk_s) stats.best_ttk_s = r.ttk_s;
             respawn_timer_ = std::max(0.0f, cfg.respawn_s);
@@ -308,7 +440,6 @@ DummyShotResult StrafeDummy::apply_hit(const DummyHit& hit, float base_damage, i
             flash_kill_ = true;
         }
     }
-    return r;
 }
 
 void StrafeDummy::append_render_boxes(std::vector<RenderBox>& out) const {
@@ -424,12 +555,12 @@ void DummySquad::step(float dt, Vec3 viewer) {
     for (auto& d : dummies) d.step(dt, viewer);
 }
 
-DummyHit DummySquad::raycast(Vec3 origin, Vec3 dir_unit, float max_dist, int* out_index) const {
+DummyHit DummySquad::raycast(Vec3 origin, Vec3 dir_unit, float max_dist, int* out_index, float grow) const {
     DummyHit best{};
     float best_d = max_dist;
     int best_i = -1;
     for (int i = 0; i < static_cast<int>(dummies.size()); ++i) {
-        const DummyHit h = dummies[static_cast<size_t>(i)].raycast(origin, dir_unit, best_d);
+        const DummyHit h = dummies[static_cast<size_t>(i)].raycast(origin, dir_unit, best_d, grow);
         if (h.hit) {
             best = h;
             best_d = h.distance;

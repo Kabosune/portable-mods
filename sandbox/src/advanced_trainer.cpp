@@ -564,7 +564,7 @@ void AdvancedTrainer::step(float dt, double sim_time_sec, Vec3 eye, Vec3 aim_dir
     }
 }
 
-float AdvancedTrainer::raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_index) const {
+float AdvancedTrainer::raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out_index, float grow) const {
     float best = max_dist;
     int best_i = -1;
     for (int i = 0; i < static_cast<int>(targets_.size()); ++i) {
@@ -573,6 +573,7 @@ float AdvancedTrainer::raycast(Vec3 eye, Vec3 dir_unit, float max_dist, int* out
         Vec3 c{}, h{};
         float yaw = 0.0f;
         target_world_box(t, c, h, yaw);
+        h = h + Vec3{grow, grow, grow};
         float hit_t = 0.0f;
         if (ray_yaw_box_intersect(eye, dir_unit, best, c, h, yaw, hit_t)) {
             if (cfg_.scenario == AdvScenarioId::BrushStroke) {
@@ -663,6 +664,57 @@ AdvShotFeedback AdvancedTrainer::on_shot_pellets(double sim_time_sec, Vec3 eye,
         respawn_target(slot, sim_time_sec);
     }
     return fb;
+}
+
+AdvShotFeedback AdvancedTrainer::on_bolt_hit(int index, float damage) {
+    AdvShotFeedback fb{};
+    if (phase_ != AdvPhase::Running || index < 0 || index >= static_cast<int>(targets_.size())) return fb;
+    AdvTarget& t = targets_[static_cast<size_t>(index)];
+    if (!t.alive) return fb;
+    fb.hit = true;
+    fb.target_id = t.id;
+    fb.damage = t.is_tracking ? 0.0f : (t.max_hp <= 1.5f ? 1.0f : damage);
+    t.flash = 0.20f;
+    t.hp -= fb.damage;
+    if (!t.is_tracking && t.hp <= 0.0f) {
+        t.alive = false;
+        fb.killed = true;
+        bolt_kills_.push_back(index);
+    }
+    return fb;
+}
+
+void AdvancedTrainer::on_bolts_over(double sim_time_sec, const BoltPull& pull) {
+    if (phase_ != AdvPhase::Running) return;
+    adapt_shots_++;
+    if (pull.hits > 0) adapt_hits_++;
+    float aim[2] = {0.0f, 0.0f};
+    aim_angles(pull.aim, aim);
+    aa_shot_event_t se{};
+    se.time_sec = sim_time_sec;
+    se.aim_yaw_deg = aim[0];
+    se.aim_pitch_deg = aim[1];
+    se.weapon_id = pull.weapon;
+    se.pellets_fired = pull.fired;
+    se.pellets_hit = pull.hits;
+    se.hit = pull.hits > 0 ? 1 : 0;
+    se.killed = pull.killed ? 1 : 0;
+    se.target_id = pull.target_id;
+    se.zone = pull.hits > 0 ? AA_ZONE_UPPER : AA_ZONE_NONE;
+    se.damage = pull.damage;
+    se.player_speed_mps = pull.player_speed;
+    aa_on_shot(&live_run_, &se);
+}
+
+void AdvancedTrainer::clear_killed(double sim_time_sec) {
+    if (phase_ == AdvPhase::Running) {
+        for (int slot : bolt_kills_) {
+            last_cell_ = targets_[static_cast<size_t>(slot)].cell;
+            aa_on_target_despawn(&live_run_, targets_[static_cast<size_t>(slot)].id, sim_time_sec, 1);
+            respawn_target(slot, sim_time_sec);
+        }
+    }
+    bolt_kills_.clear();
 }
 
 int AdvancedTrainer::live_score() const {

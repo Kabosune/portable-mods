@@ -13,6 +13,12 @@
 
 namespace sb {
 
+// A new number for every life of a target, never used twice: a hook that holds one can tell it from the next in its place
+inline int next_target_life() {
+    static int last = 0;
+    return ++last;
+}
+
 // splitmix64-seeded xorshift64* — deterministic across platforms/compilers.
 struct RangeRng {
     uint64_t state = 0x9E3779B97F4A7C15ull;

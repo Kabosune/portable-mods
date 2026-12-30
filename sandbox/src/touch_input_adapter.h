@@ -16,6 +16,7 @@ namespace sb {
 // policy on top:
 //   - FPS preset (Two-Thumb or Claw, user-selectable) vs automatic FPV Mode-2.
 //   - Contextual Dash button (enabled only when Dash is enabled & ready, or in Edit Mode).
+//   - Contextual Reload button (only while a gun with a magazine is out).
 //   - Contextual Grapple button (enabled only while the movement has a grapple and it is switched on).
 //   - Rope Swing: a layout of its own (build_rope_layout), with its own slots for Swing, Jump and View.
 //   - Maneuver Gear: a layout of its own (build_gear_layout) with a hook beside each thumb;
@@ -61,7 +62,7 @@ enum class TouchControlSlot : int {
     Reset,         // Reset pill
     Hud,           // HUD +/- pill
     Mode,          // Mode (FPS/FPV) pill
-    Reload,        // Reload (extensible)
+    Reload,        // Contextual Reload
     Grapple,       // Contextual Grapple
     Swing,         // Rope Swing: hold to swing
     SwingJump,     // Rope Swing: jump beside Swing
@@ -74,6 +75,11 @@ enum class TouchControlSlot : int {
     HookBoth,      // Maneuver Gear: both hooks with one thumb
     GearAuto,      // Maneuver Gear: automatic hooks on / off pill
     GearSlash,     // Maneuver Gear: slash, with the training dummies
+    WallJump,      // Wall Ride: hold to jump and ride
+    WallDrop,      // Wall Ride: let go without a jump
+    WallHop,       // Wall Ride: wall jump for the steering thumb
+    Throw,         // Contextual: grenades
+    SetOff,        // Contextual: satchels that lie out there
     Count
 };
 constexpr int kTouchControlSlotCount = static_cast<int>(TouchControlSlot::Count);
@@ -132,6 +138,7 @@ struct TouchFrameOutput {
     float look_dx_deg = 0.0f;
     float look_dy_deg = 0.0f;
     bool  look_active = false;
+    int   look_edge   = 0;     // edge turning this frame: -1 left, +1 right
     float look_gain   = 1.0f;  // Acceleration multiplier applied this frame (1 = none)
     float look_speed  = 0.0f;  // Filtered finger speed, screen-heights/s
 
@@ -153,6 +160,7 @@ struct TouchFrameOutput {
     bool gyro_held   = false;
     bool grapple_held = false;
     bool hooks_both_held = false; // Maneuver Gear
+    bool throw_held      = false; // Grenades
     bool slash_held      = false; // Maneuver Gear, with the training dummies
 
     // One-frame rising edges
@@ -165,6 +173,9 @@ struct TouchFrameOutput {
     bool fire_pressed        = false;
     bool ads_pressed         = false;
     bool gyro_pressed        = false;
+    bool reload_pressed      = false;
+    bool throw_pressed       = false;
+    bool set_off_pressed     = false;
     bool weapon_next_pressed = false;
     bool weapon_prev_pressed = false;
     bool fpv_arm_pressed     = false;
@@ -196,7 +207,9 @@ public:
 
     // Mode / UI / contextual gating
     void set_pogo_mode(bool active, bool fpv_available, bool crown=false);
+    void set_parkour_mode(bool active, bool result); // No weapons: Fire is the grapple; two big buttons on the result
     void set_fpv_mode(bool fpv_mode);
+    void set_wall_ride_mode(bool active);       // Wall Ride: the Rope Swing places with Jump, Drop and Hop
     void set_rope_mode(bool active);            // Rope Swing layout; a change releases every finger
     void set_gear_mode(bool active, bool left_on, bool right_on, bool automatic = false, bool training = false, bool kick = false); // Maneuver Gear layout; on: that hook is out; training: a slash button; kick: Jump would kick off a wall now
     void set_ui_open(bool ui_open);             // Tuning Panel open -> pills only
@@ -207,6 +220,9 @@ public:
     void set_gyro_pill(bool visible, bool active, const char* label); // Syncs optional Gyro button pill
     void set_dash_available(bool available);    // Contextual Dash: shown only when enabled & ready (or Edit Mode)
     void set_grapple_available(bool available); // Contextual Grapple: same rules as Dash
+    void set_grapple_label(const char* text);    // What the Grapple button does now: the pilot skill and its time
+    void set_reload_available(bool available);  // Contextual Reload: same rules as Dash
+    void set_grenades(bool usable, const char* label, bool set_off); // Contextual Throw and Set off: same rules as Dash
     void set_release_to_fire_weapon(bool weapon_uses_release); // True for Shotgun / Sniper
     void cancel_armed_fire();                   // Cancels armed release-to-fire shot cleanly without firing
 
@@ -246,7 +262,7 @@ public:
     bool  left_fire_button() const { return left_fire_button_; }
     void  set_release_to_fire(bool enable);     // Release-to-Fire for Shotgun / Sniper (default true)
     bool  release_to_fire() const { return release_to_fire_; }
-    bool  release_to_fire_active() const { return release_to_fire_ && release_to_fire_weapon_ && !fpv_mode_ && !pogo_mode_ && !rope_mode_ && !gear_mode_; }
+    bool  release_to_fire_active() const { return release_to_fire_ && release_to_fire_weapon_ && !fpv_mode_ && !pogo_mode_ && !rope_mode_ && !gear_mode_ && !wall_mode_; }
     void  set_floating_stick(bool floating);    // Floating (dynamic) vs Fixed left move stick (default true)
     bool  floating_stick() const { return floating_stick_; }
     void  set_look_accel(const TouchLookAccel& accel); // Clamped to the UI ranges
@@ -320,7 +336,10 @@ private:
 
     bool crown_=false;
     bool pogo_mode_ = false;
+    bool parkour_mode_ = false;
+    bool parkour_result_ = false;
     bool rope_mode_ = false;
+    bool wall_mode_ = false;
     bool gear_mode_ = false;
     bool hook_on_[2] = {false, false};
     bool gear_auto_ = false;
@@ -338,6 +357,10 @@ private:
     char gyro_pill_label_[TC_LABEL_LEN] = "Gyro";
     bool dash_available_         = false;
     bool grapple_available_      = false;
+    char grapple_label_[TC_LABEL_LEN] = "Grapple";
+    bool reload_available_ = false;
+    bool throw_available_ = false, set_off_available_ = false;
+    char throw_label_[TC_LABEL_LEN] = "Throw";
     bool release_to_fire_weapon_ = false;
 
     TouchFpsPreset fps_preset_   = TouchFpsPreset::TwoThumb;

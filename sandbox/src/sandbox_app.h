@@ -2,6 +2,7 @@
 
 #include "advanced_trainer.h"
 #include "aim_drills.h"
+#include "bolt_rig.h"
 #include "apex_course.h"
 #include "apex_traversal.h"
 #include "control_helpers.h"
@@ -12,6 +13,8 @@
 #include "gym_map.h"
 #include "input_manager.h"
 #include "math_types.h"
+#include "parkour_mode.h"
+#include "parkour_view.h"
 #include "physics_world.h"
 #include "pogo_mode.h"
 #include "qm_physics.h"
@@ -22,15 +25,22 @@
 #include "gear_hints.h"
 #include "gear_mode.h"
 #include "rope_mode.h"
+#include "web_mode.h"
+#include "wall_ride_mode.h"
 #include "sandbox_settings.h"
 #include "touch_input_adapter.h"
 #include "movement_audio.h"
+#include "movement_feedback.h"
 #include "weapon_audio.h"
 #include "weapons.h"
+#include "pilot_gun_rig.h"
+#include "aim_assist_rig.h"
+#include "nade_rig.h"
 #include "weighty_aim.h"
 
 #include <SDL3/SDL.h>
 #include <cstdio>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -74,7 +84,12 @@ struct SandboxApp {
     float      ui_layout_scale          = 1.0f;
     TeleportId last_teleport            = TeleportId::HubSpawn;
     int        active_ui_tab            = 0;     // Currently selected Tuning Panel tab
-    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Maneuver Gear
+    int        requested_ui_tab         = -1; // -1 = none, 0=Sandbox, 1=Quake Move, 2=Weighty Aim, 3=Free-Aim, 4=FPV, 5=Trainer, 6=Pogo Action, 7=Apex & Grapple, 8=Rope Swing, 9=Parkour, 10=Maneuver Gear, 11=Web Swing, 12=Wall Ride, 20=Titanfall 2
+    int        linked_ui_tab            = -1; // tab a button in the menu asked for; opens on the next frame
+    int        titanfall_page           = 0;  // page of the Titanfall 2 tab (TitanfallPage), the gun it shows, and its switches. Not saved
+    int        titanfall_gun            = PG_R201;
+    bool       titanfall_only_changed   = false;
+    bool       titanfall_ask_reset      = false;
     bool       touch_ui_active() const { return mobile_ui_mode || touch_controls_enabled || imgui_touch_detected; }
     std::string ui_scroll_to;                 // CLI --ui-scroll-to: "gyro" / "flick" keeps that section on screen
     bool       ui_gyro_advanced_open    = false; // CLI --ui-gyro-advanced: force gyro Advanced + Diagnostics open
@@ -106,12 +121,19 @@ struct SandboxApp {
     void                 sync_player_body(); // Applies it as soon as there is headroom
     WeaponFireController weapon_fire{};
     // Weapons: per-weapon stats (editable), selection, host-owned ADS, camera recoil & spread
-    WeaponStats          weapons[kWeaponCount] = {weapon_defaults(WeaponId::AutoRifle),
-                                                  weapon_defaults(WeaponId::BattleRifle),
-                                                  weapon_defaults(WeaponId::Sniper),
-                                                  weapon_defaults(WeaponId::Shotgun)};
+    struct WeaponTable {
+        WeaponStats w[kWeaponCount];
+        WeaponTable() { for (int i = 0; i < kWeaponCount; ++i) w[i] = weapon_defaults(static_cast<WeaponId>(i)); }
+        WeaponStats&       operator[](int i)       { return w[i]; }
+        const WeaponStats& operator[](int i) const { return w[i]; }
+    }                    weapons;
+    PilotGunRig          pilot;                      // live state of the mods/pilot-guns weapons
+    AimAssistRig         assist;                     // aim assist: settings and live state
+    SmartLockRig         smart;                      // the Smart Pistol's locks
+    Tuning               tuning;                     // every number the player changed; use set_tune, not this, to change one
     WeaponId             current_weapon     = WeaponId::AutoRifle;
     bool                 hip_fire_spread    = false; // OFF by default: single-shot weapons fire dead-center from hip
+    float                pilot_gun_roll        = 0.5f; // share of the mods/pilot-guns recoil roll shown on the view: 1 = as in the game, 0 = level
     bool                 weapon_recoil_enabled = true; // ON by default: suppresses firing recoil kickback for all guns when OFF
     HostAds              host_ads{};
     bool                 force_ads_hold     = false; // CLI --ads-hold (scripted ADS captures)
@@ -149,31 +171,44 @@ struct SandboxApp {
     qm_stick_press_t move_stick_press{};
     bool           slide_boost_classic = false; // Each game's own cooldown; off = every fresh slide boosts
     qm_state_t     qm_state{};
-    float          qm_speed_scale = 1.0f;
+    float          qm_speed_scale = 1.0f; // saved
 
     // 1b. Grapple, Apex Traversal & Apex Course state
     bool                grapple_enabled = true;                     // the player's Grapple switch; see grapple_active()
+    bool                grapple_scenery_only = false;               // on: the hook passes enemies and targets
     bool                grapple_extra   = false;                    // Pathfinder grapple on movements that have none of their own
     gr_preset_id_t      gr_preset       = GR_PRESET_APEX_PLAYGROUND;
     gr_params_t         gr_params{};                                // Pathfinder grapple
     gr_params_t         pilot_gr_params = pilot_grapple_defaults(); // used instead of gr_params by the Titanfall 2 preset
     gr_state_t          gr_state{};
+    PilotSkill          pilot_skill = PilotSkill::Grapple;          // Titanfall 2 movement only; see set_pilot_skill()
+    StimSettings        stim_cfg{};
+    qm_stim_state_t     stim{};
     bool                apex_original_values = false; // Apex option: first port's estimated values instead of game data
+    bool                apex_easy_bounce     = false; // Apex option: wall bounce off any wall in reach, without a climb first
+    bool                apex_game_climb = true;       // Apex option: the game's climb, mantle and superglide rules
     ApexTraversalConfig apex_traversal_cfg{};
     ApexTraversal       apex_traversal{};
     ApexTraversalConfig pilot_mantle_cfg = pilot_mantle_defaults(); // used instead of apex_traversal_cfg by the Titanfall 2 preset
     float               pilot_camera_tilt = 1.0f;                   // 0 = level camera, 1 = full lean
     float               pilot_slide_tilt  = 1.0f;                   // slide share of the lean, on top of pilot_camera_tilt
+    bool                pilot_original_values = false;              // Titanfall 2 option: our first port's movement instead of the game's
+    bool                pilot_mantle_exact = false;                 // Near a wall top: the game's rule (off = wall run unless facing the wall)
+    float               wall_run_look_back_speed = 1.0f;            // With it: share of the speed while looking straight back, 0.1 .. 1
+    bool                slide_any_direction = false;                // Titanfall 2 and Apex: crouch while running slides backwards and sideways too
+    bool                wall_run_free_look = false;                 // Look anywhere during a wall run without slowing down
     TraversalStepResult last_traversal_result{};
     ApexCourse          apex_course{};
 
     // Apex Movement HUD, Practice Mode, Slow-Mo & Rebinding state
     bool  show_apex_hud              = false;
+    bool  movement_feedback          = false;
+    MovementFeedback move_result{};
     bool  apex_practice_mode         = false;
     bool  slowmo_active              = false;
     float slowmo_scale               = 0.5f; // 0.25f, 0.5f, 0.75f, 1.0f
     bool  show_grapple_visuals       = true;  // aiming ring, range and look-angle arc; the rope always shows
-    bool  touch_crouch_release       = false; // stand up after the next physics step (see step_frame_impl)
+    bool  crouch_release             = false; // stand up after the next physics step (see step_frame_impl)
     bool  show_grapple_debug_vectors = false;
     int   rebind_action_id           = -1;   // -1 = idle; >=0 = waiting for next keydown in Bindings UI
 
@@ -221,8 +256,39 @@ struct SandboxApp {
     // Pogo Action: third-person pogo-bounce platformer mode (mods/pogo-action)
     PogoMode pogo;
 
+    // Parkour: Titanfall 2 movement on generated courses (mods/parkour-gen, parkour_app.cpp)
+    ParkourMode parkour;
+    ParkourView parkour_view;
+    struct PlayerMovement {
+        qm_preset_id_t      preset = kSandboxDefaultQmPreset;
+        qm_params_t         params{};
+        float               speed_scale     = 1.0f;
+        bool                grapple_enabled = true;
+        bool                grapple_extra   = false;
+        gr_params_t         pilot_grapple{};
+        ApexTraversalConfig pilot_mantle{};
+        ApexTraversalConfig apex_traversal{};
+        bool                practice     = false;
+        bool                slowmo       = false;
+        bool                original_aim = true;
+    };
+    PlayerMovement parkour_saved;                  // the player's own movement while parkour runs
+    Vec3  parkour_return_feet{};
+    float parkour_return_look[2] = {0.0f, 0.0f};
+    bool  parkour_wait_release   = false;          // ignore jump until it is let go
+    bool  parkour_menu_was_open  = false;
+    bool  parkour_pad_back = false, parkour_pad_retry = false, parkour_pad_new = false;
+
+    // Wall Ride: first-person wall riding on its own practice walls (mods/wall-ride)
+    WallRideMode wallride;
+    bool         wallride_hop_held = false;
+
     // Rope Swing: third-person line swinging mode (mods/rope-swing)
     RopeMode rope;
+    WebMode web;
+    bool swinging() const { return rope.active || web.active; }
+    void toggle_web_mode();
+    void sync_swing_player();
     MeshData rope_character_; // Rebuilt per frame; kept for its memory
 
     // Maneuver Gear: third-person two-hook flying mode (mods/maneuver-gear). and Maneuver Gear Classic
@@ -271,6 +337,35 @@ struct SandboxApp {
 
     // Hitscan tracers
     std::vector<TracerBeam> tracers;
+    BoltRig                 bolts; // shots of mods/pilot-guns still in the air
+    BlastRig                blasts;                      // explosions and what they do (sandbox_blasts.cpp)
+    NadeRig                 nades;                       // grenades (sandbox_nades.cpp)
+    SmartLockRig            archer;                      // the Archer's lock on the armoured target
+    bool                    nade_key_pressed = false;    // latched by the throw key until the next frame
+    int                     nade_key_step    = 0;        // the same for the key that changes the grenade
+    bool                    prev_pad_throw   = false;
+    int                     blast_mode_seen  = -1;       // what was being played last frame
+    std::vector<RenderPuff> blast_puffs;
+    float nade_drop_shown = 0.0f;                        // the gun moves out of the way of the throwing arm
+    bool  sniper_assist = false;                         // stick aim assist with the weapons that have none in the game
+    bool  weapon_assist_off() const { return !sniper_assist && weapon_no_stick_assist(weapon()); }
+    std::vector<Victim> victims() const;                 // everyone a blast can reach
+    void  explode(Vec3 at, const prj_blast& b, const BlastSource& src, Vec3 color);
+    void  add_bolt_beams(std::vector<OrientedBeam>& out) const;
+    void  add_blast_visuals(Vec3 eye, std::vector<RenderBox>& boxes, std::vector<OrientedBeam>& beams, std::vector<RenderPuff>& puffs) const;
+    void  throw_nade(float fuse_left, float fly_sec);
+    int   shot_mode() const;                             // 0 range, 1 drill, 2 duel, 3 trainer
+    bool  unlimited_ammo = false;                        // the player's switch: set_unlimited_ammo changes it
+    bool  ammo_unlimited() const { return unlimited_ammo && shot_mode() == 0; } // drills, trainer and duel keep their limits, or their best scores would be worth nothing
+    void  set_unlimited_ammo(bool on);
+    bool  nades_usable() const;                          // a grenade can be thrown here and now
+    bool  nade_key(int scancode, bool back);             // a key went down: true if it threw or changed the grenade
+    bool  drill_key(int scancode);                       // the same for the key that starts or restarts a drill
+    void  select_nade(int kind);
+    int   set_off_satchels();                            // returns how many there are
+    void  clear_blasts();                                // everything that burns, flies or pushes is gone
+    struct FadingBeam { OrientedBeam beam; float left_sec, total_sec; };
+    std::vector<FadingBeam> shot_beams;
 
     // Aiming Range: human-proportioned strafe dummy + timed drill mode (both stepped on a fixed sim clock)
     enum class RangeBot : int { Off = 0, DummyHead, DummyBody, Drill, Discs };
@@ -319,6 +414,9 @@ struct SandboxApp {
     DuelArena                    duel;
     DuelConfig                   duel_cfg{};
     bool                         duel_summary_open      = false;
+    bool                         weapon_list_open       = false; // all weapons by group, to pick with one tap
+    float                        weapon_strip_timer     = 0.0f;  // the group of the weapon just picked stays on screen this long
+    float                        dpad_hold_sec          = 0.0f;  // D-pad left or right held: goes through the groups
     bool                         duel_finish_handled    = false;
     bool                         duel_player_bot        = false; // CLI --duel-player-bot for automated captures
     float                        duel_damage_flash      = 0.0f;  // 0..1 screen crimson flash intensity
@@ -337,6 +435,15 @@ struct SandboxApp {
     void reset_aim_stats();
     void reset_dummy();
     void select_weapon(WeaponId id);
+    void pick_weapon(WeaponId id); // the same, and shows its group for a moment
+    // mods/pilot-guns: true while one of its guns is out in the normal first-person mode
+    bool pilot_gun_out() const { return weapon().gun >= 0 && !fpv_mode && !pogo.active && !swinging() && !gear.active && !wallride.active && !parkour.active; }
+    const pg_state& pilot_state() const { return pilot.st[std::max(0, weapon().gun)]; }
+    // The free-aim reticle plus the part of the recoil that turns the gun: {yaw right, pitch up} degrees
+    std::array<float, 2> aim_reticle_deg() const;
+    bool smart_pistol_out() const { return pilot_gun_out() && weapon().gun == PG_SMART_PISTOL; }
+    std::vector<AimTarget> aim_targets() const; // everyone who can be aimed at now: the dummies, or the duel bot
+    float weapon_world_fovy(float amount) const; // vertical FOV with the weapon in hand, 0 = hip .. 1 = aimed
     const WeaponStats& weapon() const { return weapons[static_cast<int>(current_weapon)]; }
     // Effective ADS zoom / time for the current weapon (auto rifle follows the free-aim profile)
     float weapon_ads_zoom() const;
@@ -370,11 +477,28 @@ struct SandboxApp {
     void set_fpv_launch_pad(int pad_index);
     void set_drone_spawn_at_player();
     void set_qm_preset(qm_preset_id_t preset);
+    // The player's numbers (tuning.h). Safe at any moment; a movement value only reaches the player while its preset is in use
+    void set_tune(TunePage page, int id, float v);
+    void reset_tune(TunePage page, int id);
+    void reset_tune(TunePage page);
+    void apply_tuned_movement(TunePage page);
+    void apply_tuning(); // all of them except movement, which set_qm_preset applies
+    int  titanfall_changes() const; // how many values of the Titanfall 2 tab differ from their defaults
+    void set_pilot_original_values(bool original);
+    void reset_titanfall(); // everything on the Titanfall 2 tab
     void set_gr_preset(gr_preset_id_t preset);
     void enter_apex_playground(bool start_course = false);
+    void enter_apex_zone(const TeleportPoint& tp); // Tuning Panel zone buttons
     bool is_in_apex_context() const;
     void enter_pilot_course(bool yard = false);
-    bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2; }
+    bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2 || qm_preset == QM_PRESET_TITANFALL2_CLASSIC; }
+    bool movement_feedback_active() const {
+        return movement_feedback && qm_preset == QM_PRESET_TITANFALL2 && show_hud &&
+               !parkour.active && !pogo.active && !swinging() && !gear.active && !wallride.active && !fpv_mode &&
+               !ui_open && !adv_report_open && !adv_trends_open && !duel_summary_open && !weapon_list_open && !touch_editor.active;
+    }
+    // The Titanfall 2 preset with the chosen movement values
+    qm_preset_id_t pilot_preset() const { return pilot_original_values ? QM_PRESET_TITANFALL2_CLASSIC : QM_PRESET_TITANFALL2; }
     bool apex_preset_active() const { return qm_preset == QM_PRESET_APEX_LEGENDS || qm_preset == QM_PRESET_APEX_CLASSIC; }
     // The Apex preset with the chosen movement values
     qm_preset_id_t apex_preset() const { return apex_original_values ? QM_PRESET_APEX_CLASSIC : QM_PRESET_APEX_LEGENDS; }
@@ -382,7 +506,14 @@ struct SandboxApp {
     bool movement_touch_card() const { return touch_controls_enabled && (pilot_preset_active() || apex_preset_active()); }
     // Movements with a grapple of their own: the pilot's in Titanfall 2, Pathfinder's in both Apex presets
     bool grapple_in_preset() const { return pilot_preset_active() || apex_preset_active(); }
-    bool grapple_active() const { return grapple_enabled && (grapple_in_preset() || grapple_extra); }
+    // Drills and the trainer keep their targets to themselves, and so do the parkour courses: a hook there would change results
+    bool grapple_takes_targets() const { return !grapple_scenery_only && !parkour.active && (shot_mode() == 0 || shot_mode() == 2); }
+    bool grapple_active() const { return grapple_enabled && !stim_chosen() && (grapple_in_preset() || grapple_extra); }
+    // Stim is a skill of the pilot. Parkour always has its own grapple rules, whatever is chosen
+    bool stim_chosen() const { return pilot_skill == PilotSkill::Stim && pilot_preset_active() && !parkour.active; }
+    bool skill_button_active() const { return grapple_active() || stim_chosen(); } // the grapple button does something
+    const char* skill_button_name() const { return pilot_skill_name(stim_chosen() ? PilotSkill::Stim : PilotSkill::Grapple); }
+    void set_pilot_skill(PilotSkill skill); // puts the other skill away, whatever it is doing
     const gr_params_t& active_gr_params() const { return pilot_preset_active() ? pilot_gr_params : gr_params; }
     // The game's values, except that every grapple in the sandbox starts without a cooldown (scale 1 = the game's)
     static gr_params_t grapple_defaults(gr_preset_id_t preset) {
@@ -406,7 +537,18 @@ struct SandboxApp {
     void push_timing_feedback(const char* text, float delta_ms, TimingGradeKind grade);
     void toggle_fpv_mode();
     void toggle_pogo_mode();
+    void enter_parkour();
+    void leave_parkour();
+    void parkour_restart(bool new_seed);
+    void parkour_play();
+    void stash_player_movement();
+    void restore_player_movement();
+    void keep_player_movement(SandboxSettings& s) const;
+    void force_parkour_movement();
+    void place_player(Vec3 feet, float yaw, float pitch);
     void toggle_rope_mode();
+    void toggle_wall_ride_mode();
+    void wall_ride_go_to(int section);
     void toggle_gear_mode(bool classic = false); // Leaves it, or enters Maneuver Gear or the archived Classic
     void train_gear(bool start, bool classic = false, bool carts = false, bool walkers = false, bool chase = false); // The training dummies, the moving carts, the tall walkers or the chase by car in the town, or free flight again
     void open_gear(bool course, bool classic = false); // Into the mode, in the town or at the start of its obstacle course
@@ -458,6 +600,8 @@ struct SandboxApp {
     void            mark_player_prefs_persisted();     // current gyro mode / flick count as already saved
     bool            load_settings(bool apply_fullscreen = true);
     void            migrate_default_movement(); // once per player, before loading: existing saves move to Titanfall 2
+    void            migrate_drill_key();        // once per player, before loading: drills and bookmarks move to J, ESDF grapple alt to B
+    void            migrate_pilot_gun_roll();   // once per player, before loading: the old default recoil roll (1) becomes 0.5
     void            migrate_grapple_cooldown(); // once per player, before loading: the old default cooldown (1) becomes none
     void            reset_all_defaults();
     void            set_keyboard_layout(KeyboardLayout layout, bool notify_web = true);
@@ -487,10 +631,54 @@ private:
     void step_frame_impl(float real_dt_sec, bool window_focused, const InputFrame* scripted_in);
     void step_fps_aim(const InputFrame& in, float dt_sec, bool active_gameplay, float touch_look_dx_deg = 0.0f, float touch_look_dy_deg = 0.0f);
     void step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec);
+    void step_parkour(InputFrame in, float dt, bool window_focused, bool gameplay_active, float touch_look_dx, float touch_look_dy);
+    void render_parkour(Vec3& eye, Mat4& view, Mat4& proj, float aspect, unsigned framebuffer, int fb_w, int fb_h);
     void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
+    void step_stim(bool pressed, float dt_sec);
     bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh
     void build_grapple_visuals(Vec3 eye, const CameraBasis& basis, std::vector<RenderBox>& extra_boxes, std::vector<OrientedBeam>& out_beams) const;
-    void fire_hitscan();
+    void step_aim_assist(const InputFrame& in, float dt, float look, const asst_pointer pointers[ASST_DEVICE_COUNT], float flick_deg, bool blocked, bool aiming, float stick_deg[2]);
+    void fire_hitscan(const pg_shot* pilot_shot = nullptr, const Vec3* at = nullptr); // at: a locked shot goes to this point
+    int  step_pilot_gun(float dt, const InputFrame& in, bool active);
+    void show_shot(const WeaponStats& w, bool pilot_shot); // recoil of the drawn gun, muzzle flash and sound
+    Vec3 muzzle_position() const;
+    // sandbox_grapple.cpp
+    static int grapple_ray(const float from[3], const float dir[3], float max_dist, gr_raycast_hit_t* out, void* user);
+    static int grapple_target_pose(int id, gr_target_t* out, void* user);
+    void pull_grapple_target();
+    // sandbox_blasts.cpp
+    bool clear_line(Vec3 a, Vec3 b) const;
+    void push_player(Vec3 dv);
+    int  blast(Vec3 at, const prj_blast& b, const BlastSource& src);
+    void shock_near(Vec3 at, const gn_type& g);
+    void step_blasts(float dt);
+    bool holder(int kind, int index, Vec3& feet, float& yaw) const;
+    Holding hold_on(const ShotTarget& t, Vec3 at) const;
+    bool carry(const Holding& h, float pos[3]) const;
+    bool touch_things(const prj_sweep& s, ShotTarget& t, float& at, Vec3& normal) const;
+    void land_launcher(FlyingBolt& b, Vec3 at);
+    void zap_near(const FlyingBolt& b, const pg_gun& g);
+    void fly_launcher(FlyingBolt& b, float dt);
+    // sandbox_nades.cpp
+    void step_nades(float dt, const InputFrame& in, bool active);
+    void fly_nade(LiveNade& l, float dt);
+    void show_nade_hit(const char* name, const DummyShotResult& r);
+    void step_archer_lock(float dt, bool searching);
+    // sandbox_bolts.cpp
+    ShotTarget find_shot_target(Vec3 from, Vec3 dir, float max_dist, float grow) const; // grow: targets are this much larger, walls are not
+    void find_body(Vec3 from, Vec3 dir, float max_dist, float grow, ShotTarget& t) const;
+    ShotTarget find_bolt_target(const prj_sweep& s) const;
+    void book_kill(BoltPull& pull, bool in_duel);
+    bool aimed_at_armour(Vec3 dir) const;
+    void hit_armour(float damage, const WeaponStats& w, float flown);
+    std::vector<Vec3> blast_dirs(Vec3 eye, Vec3 dir, const pg_gun& g, float spread_deg, std::vector<bool>& squarely) const;
+    void fire_bolts(const pg_shot& shot, float fly_sec); // fly_sec: what is left of the frame after the shot
+    void step_bolts(float dt);
+    void fly_bolt(FlyingBolt& b, float dt);
+    void land_bolt(const FlyingBolt& b, const ShotTarget& t);
+    void count_pull(BoltPull& p);
+    void sweep_up_bolts();
+    Vec3 shot_dir_at(float yaw_right_deg, float pitch_up_deg) const;
     void step_range_sim(float dt, const InputFrame& in, float touch_look_dx, float touch_look_dy, bool gameplay_active);
     void rebuild_range_render_items(bool drill_was_active);
     void apply_range_bot(float dt, InputFrame& in);

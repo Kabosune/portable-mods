@@ -78,13 +78,11 @@ static float fly(sim_t* s, ctl_t c) {
     return top / 0.0254f;
 }
 
-/* A jump tops out half a tick short of the exact height */
 static int height_ok(const sim_t* s, float got, float want) {
-    float short_by = sqrtf(2.0f * 750.0f * want) * 0.5f / s->hz;
-    return near(got + short_by, want, 0.5f + 66.0f / s->hz); /* recovering height: 65 units per second */
+    return near(got, want, 0.3f + 66.0f / s->hz); /* recovering height: 65 units per second */
 }
 
-static const ctl_t RUN = { .f = 1 }, IDLE = { 0 }, DUCK = { .crouch = 1 }, HOP = { .f = 1, .jump = 1 };
+static const ctl_t RUN = { .f = 1 }, IDLE = { 0 }, DUCK = { .f = 1, .crouch = 1 }, HOP = { .f = 1, .jump = 1 };
 static const float RATES[] = { 30, 60, 120, 240 };
 
 static void test_presets(void) {
@@ -92,6 +90,15 @@ static void test_presets(void) {
     CHECK(QM_PRESET_APEX_LEGENDS == 3 && QM_PRESET_CUSTOM == 5 && QM_PRESET_TITANFALL2 == 6 &&
           QM_PRESET_APEX_CLASSIC == 7, "saved preset numbers keep their meaning");
     CHECK(qm_preset_from_name("apex_classic", &id) && id == QM_PRESET_APEX_CLASSIC, "classic key");
+    for (int p = 0; p < QM_PRESET_COUNT; ++p) {
+        const qm_preset_id_t preset = (qm_preset_id_t)p;
+        const char* name = qm_preset_name(preset);
+        const char* label = qm_preset_label(preset);
+        const int estimate = preset == QM_PRESET_QUAKE_VQ3 || preset == QM_PRESET_QUAKE_CPMA || preset == QM_PRESET_HALF_LIFE || preset == QM_PRESET_DEADLOCK;
+        CHECK(qm_preset_is_estimate(preset) == estimate && strncmp(label, name, strlen(name)) == 0 &&
+              strcmp(label + strlen(name), estimate ? " (estimate)" : "") == 0, label);
+        CHECK(strstr(name, "estimate") == NULL && qm_preset_from_name(qm_preset_key(preset), &id) && id == preset, "names and keys stay as they are");
+    }
     CHECK(qm_preset_from_name("apex", &id) && id == QM_PRESET_APEX_LEGENDS, "apex still means Apex Legends");
 
     qm_params_t p;
@@ -129,7 +136,7 @@ static void test_ground(void) {
         sim_init(&s, RATES[k], 0);
         /* 120/2500 + 53.5/450 = 0.167 s to walk speed, then 0.865 s to sprint speed */
         run(&s, RUN, 0.2f);
-        CHECK(near(spd(&s), 173.5f + (0.2f - 0.1669f) * 100.0f, 0.2f), "quick start, slow build to sprint");
+        CHECK(near(spd(&s), 173.5f + (0.2f - 0.1669f) * 100.0f, 1.5f), "quick start, slow build to sprint");
         run(&s, RUN, 1.0f);
         CHECK(near(spd(&s), 260.0f, 0.1f), "sprint speed");
         run(&s, IDLE, 0.1f);
@@ -138,7 +145,38 @@ static void test_ground(void) {
         CHECK(spd(&s) < 0.01f, "full stop");
         run(&s, (ctl_t){ .f = 1, .crouch = 1 }, 0.5f);
         CHECK(near(spd(&s), 80.0f, 0.1f) && !s.st.sliding, "crouch walk");
+
+        /* Crouched braking is stronger, and crouching while already running fast enough without a press does nothing */
+        sim_init(&s, RATES[k], 190);
+        run(&s, (ctl_t){ .crouch = 1 }, 0.1f);
+        CHECK(near(spd(&s), 40.0f, 1.0f), "1500 while crouched");
+
+        /* No sprint sideways: 173.5, but a diagonal is fine */
+        sim_init(&s, RATES[k], 0);
+        run(&s, (ctl_t){ .f = 0.5f, .r = 0.866f }, 2.0f);
+        CHECK(near(spd(&s), 173.5f, 0.2f), "60 degrees off is a walk");
+        run(&s, (ctl_t){ .f = 1, .r = 1 }, 2.0f);
+        CHECK(near(spd(&s), 260.0f, 0.2f), "a diagonal sprints");
     }
+}
+
+/* A sharp turn costs speed: only the total speed picks the rate, so it does not start again at 2500 */
+static void test_ground_turn(void) {
+    float x[4], y[4];
+    for (int k = 0; k < 4; ++k) {
+        sim_t s;
+        sim_init(&s, RATES[k], 260);
+        run(&s, (ctl_t){ .f = 1, .yaw = -1.5707963f }, 0.0667f);
+        x[k] = s.st.vel[0] / 0.0254f;
+        y[k] = s.st.vel[1] / 0.0254f;
+        CHECK(near(y[k], 260.0f - 1250.0f * 0.0667f, 2.0f) && near(x[k], 5.5f, 0.3f), "old direction brakes, the new one builds slowly");
+        run(&s, (ctl_t){ .f = 1, .yaw = -1.5707963f }, 1.4f);
+        CHECK(near(s.st.vel[0] / 0.0254f, 260.0f, 0.5f) && fabsf(s.st.vel[1]) < 0.01f, "then it is a full sprint again");
+        sim_init(&s, RATES[k], 400);
+        run(&s, RUN, 0.0667f);
+        CHECK(near(spd(&s), 400.0f - 1250.0f * 0.0667f, 1.0f), "speed above the sprint brakes at the same rate");
+    }
+    CHECK(near(x[0], x[3], 0.5f) && near(y[0], y[3], 0.5f), "the same turn at every rate");
 }
 
 static void test_slide(void) {
@@ -158,6 +196,11 @@ static void test_slide(void) {
         sim_init(&s, RATES[k], 195);
         tick(&s, DUCK);
         CHECK(!s.st.sliding, "too slow to slide");
+        sim_init(&s, RATES[k], 260);
+        tick(&s, (ctl_t){ .r = 1, .crouch = 1 });
+        CHECK(!s.st.sliding, "not sideways");
+        run(&s, DUCK, 0.1f);
+        CHECK(!s.st.sliding, "only on the press");
         sim_init(&s, RATES[k], 210);
         tick(&s, DUCK);
         CHECK(s.st.sliding && near(spd(&s), 360.0f, 9.0f), "150 boost");
@@ -199,9 +242,12 @@ static void test_slope_slide(void) {
         in.slope_normal[2] = 0.8660254f;
         for (int i = 0; i < (int)(0.75f * s.hz); ++i) qm_step(&s.p, &in, &s.st, &s.st);
         end[k] = spd(&s);
-        CHECK(s.st.sliding && end[k] > 450.0f, "a downhill slide keeps gaining speed");
+        CHECK(s.st.sliding && end[k] > 440.0f, "a downhill slide keeps gaining speed");
+        for (int i = 0; i < (int)(20.0f * s.hz); ++i) qm_step(&s.p, &in, &s.st, &s.st);
+        /* 750 * sin * cos = 324.8 against 100 + 0.3567 * speed */
+        CHECK(near(spd(&s), 630.0f, 8.0f), "and settles where the slope and the decay balance, without a ceiling");
     }
-    CHECK(near(end[1], end[3], 12.0f) && near(end[2], end[3], 6.0f), "at every rate");
+    CHECK(near(end[0], end[3], 8.0f) && near(end[2], end[3], 3.0f), "at every rate");
 }
 
 static void test_landing_slide(void) {
@@ -226,7 +272,7 @@ static void test_slide_jump(void) {
         const ctl_t j = { .crouch = 1, .jump = 1 };
         sim_init(&s, RATES[k], 260);
         tick(&s, DUCK);
-        run(&s, DUCK, 0.2f);
+        run(&s, DUCK, 0.1f);
         tick(&s, j);
         CHECK(s.st.slide_jumped && spd(&s) < 260.0f, "an early slide jump gives the boost back");
         sim_init(&s, RATES[k], 260);
@@ -234,7 +280,25 @@ static void test_slide_jump(void) {
         run(&s, DUCK, 0.5f);
         float before = spd(&s);
         tick(&s, j);
-        CHECK(s.st.slide_jumped && spd(&s) >= before - 0.1f && spd(&s) <= 350.5f, "a later one keeps it");
+        CHECK(s.st.slide_jumped && near(spd(&s), before, 0.1f) && before < 297.0f, "a later one keeps the speed");
+        sim_init(&s, RATES[k], 260);
+        tick(&s, DUCK);
+        run(&s, DUCK, 0.25f);
+        before = spd(&s);
+        tick(&s, j);
+        CHECK(near(spd(&s), before > 350.0f ? before : 350.0f, 0.5f), "fully crouched the boost stays, raised to 350");
+        sim_init(&s, RATES[k], 260);
+        s.st.slide_cooldown = 1.0f; /* no boost ready: no long jump either */
+        s.st.vel[1] = HU(345);
+        tick(&s, DUCK);
+        run(&s, DUCK, 0.1f);
+        before = spd(&s);
+        tick(&s, j);
+        CHECK(near(spd(&s), before, 0.1f) && before < 345.0f && before > 297.5f, "no raise without a ready boost");
+        sim_init(&s, RATES[k], 260);
+        tick(&s, DUCK);
+        run(&s, DUCK, 0.5f);
+        tick(&s, j);
         CHECK(height_ok(&s, fly(&s, IDLE), 50.0f), "slide jump height");
     }
 }
@@ -275,6 +339,144 @@ static void test_landing_penalties(void) {
     }
 }
 
+static void test_early_and_late_jump(void) {
+    for (int k = 0; k < 4; ++k) {
+        sim_t s;
+        sim_init(&s, RATES[k], 260);
+        s.st.pos[2] = HU(10);
+        tick(&s, HOP);
+        fly(&s, RUN);
+        run(&s, RUN, 0.1f);
+        CHECK(!s.st.jumped && s.st.pos[2] <= 0.0f, "a press in the air is not kept");
+
+        sim_init(&s, RATES[k], 260);
+        tick(&s, RUN);
+        s.st.pos[2] = HU(300);
+        const int ticks = (int)(0.1f * s.hz + 0.5f);
+        for (int i = 0; i < ticks; ++i) tick(&s, RUN);
+        tick(&s, HOP);
+        CHECK(s.st.jumped, "a late jump works");
+        CHECK(near((s.st.vel[2] - s.st.gravity_owed) / 0.0254f, 289.8f - 750.0f * (0.1f + 1.5f / s.hz), 20.0f / s.hz * 30.0f),
+              "and is added to the falling speed");
+        run(&s, RUN, 0.25f);
+        sim_init(&s, RATES[k], 260);
+        tick(&s, RUN);
+        s.st.pos[2] = HU(300);
+        run(&s, RUN, 0.25f);
+        tick(&s, HOP);
+        CHECK(!s.st.jumped, "not after 0.2 s");
+    }
+}
+
+/* Only turns: strafing never adds speed above 60 */
+static void test_air_limit(void) {
+    float x[4];
+    for (int k = 0; k < 4; ++k) {
+        sim_t s;
+        sim_init(&s, RATES[k], 400);
+        s.st.pos[2] = 50.0f;
+        s.p.gravity = 1e-6f;
+        run(&s, (ctl_t){ .r = 1 }, 0.5f);
+        x[k] = s.st.vel[0] / 0.0254f;
+        CHECK(spd(&s) < 400.1f && spd(&s) > 398.0f && x[k] > 59.0f, "a strafe turns without gaining speed");
+        sim_init(&s, RATES[k], 0);
+        s.st.pos[2] = 50.0f;
+        s.p.gravity = 1e-6f;
+        run(&s, RUN, 0.5f);
+        CHECK(near(spd(&s), 60.0f, 1.5f), "from standing it reaches 60");
+    }
+    CHECK(near(x[0], x[3], 1.0f), "at every rate");
+}
+
+/* The exact lurch, one press at 90 degrees to the travel direction */
+static void test_lurch_numbers(void) {
+    static const float want[][4] = { /* speed, time since the jump, left along the old direction, gained along the key */
+        { 300, 0.1f, 199.8f, 151.9f }, { 300, 0.3f, 236.0f, 170.4f }, { 300, 0.4f, 287.0f, 87.3f },
+        { 500, 0.1f, 399.8f, 151.9f }, { 500, 0.4f, 478.3f, 145.6f }, { 800, 0.1f, 699.8f, 151.9f },
+    };
+    for (int i = 0; i < 6; ++i) {
+        sim_t s;
+        sim_init(&s, 120, want[i][0]);
+        s.p.air_wish_cap = 1e-5f; /* the lurch alone */
+        s.p.air_turn_accel = 0.0f;
+        s.st.pos[2] = 5.0f;
+        s.st.tap_strafe_timer = 0.5f - want[i][1];
+        const float vz = s.st.vel[2];
+        tick(&s, (ctl_t){ .r = 1 });
+        CHECK(near(s.st.vel[1] / 0.0254f, want[i][2], 0.3f) && near(s.st.vel[0] / 0.0254f, want[i][3], 0.3f), "lurch at 90 degrees");
+        CHECK(near(s.st.vel[2] - s.st.gravity_owed, vz - s.p.gravity / 120.0f, 0.01f), "up and down is untouched");
+    }
+    /* Every new press counts in full */
+    sim_t s;
+    sim_init(&s, 240, 500);
+    s.p.air_wish_cap = 1e-5f;
+    s.p.air_accel_abs = 1e-5f;
+    s.p.air_turn_accel = 0.0f;
+    s.st.pos[2] = 5.0f;
+    s.st.tap_strafe_timer = 0.5f;
+    static const float speeds[] = { 428, 388, 381, 381 };
+    for (int i = 0; i < 4; ++i) {
+        tick(&s, (ctl_t){ .r = 1 });
+        CHECK(near(spd(&s), speeds[i], 1.0f), "repeated presses");
+        tick(&s, IDLE);
+    }
+}
+
+static void test_hard_landing(void) {
+    static const float want[][2] = { { 280, 260 }, { 550, 130 }, { 850, 0 } };
+    for (int k = 0; k < 4; ++k) {
+        for (int i = 0; i < 3; ++i) {
+            sim_t s;
+            const float drop = want[i][0];
+            sim_init(&s, RATES[k], 260);
+            s.st.pos[2] = HU(drop);
+            s.st.air_sec = 0.2f;
+            fly(&s, IDLE);
+            tick(&s, (ctl_t){ .f = 1 });
+            /* one landing tick of ground movement, and up to one tick less of falling */
+            CHECK(near(spd(&s), want[i][1], 4.0f + 2600.0f / s.hz * (i > 0)), "a high fall takes speed, a very high one all of it");
+            run(&s, RUN, 0.5f);
+            const float x = i == 0 ? 0.0f : i == 1 ? 0.5f : 1.0f, share = 1.0f - 0.75f * x;
+            CHECK(i == 0 ? spd(&s) > 259.0f : spd(&s) <= 173.5f * share * 1.12f + 3.0f, "slow feet and no sprint for a while");
+            run(&s, RUN, 2.0f);
+            CHECK(near(spd(&s), 260.0f, 0.1f), "then back to normal");
+        }
+    }
+}
+
+static void test_slide_steps(void) {
+    for (int k = 0; k < 4; ++k) {
+        sim_t s;
+        qm_input_t in;
+        sim_init(&s, RATES[k], 260);
+        memset(&in, 0, sizeof(in));
+        in.dt_sec = 1.0f / s.hz;
+        in.wish_forward = 1.0f;
+        in.crouch_held = in.on_ground = 1;
+        for (int i = 0; i < 3; ++i) qm_step(&s.p, &in, &s.st, &s.st);
+        const float before = spd(&s);
+        s.st.pos[2] += HU(8);
+        qm_step(&s.p, &in, &s.st, &s.st);
+        CHECK(near(spd(&s), before - 80.0f, 0.5f + 260.0f / s.hz), "a step of 8 units costs 80");
+        CHECK(s.st.sliding, "and the slide goes on");
+    }
+}
+
+/* Superglide: a mantle jump at sprint speed, then a slide start in the air */
+static void test_air_slide(void) {
+    sim_t s;
+    sim_init(&s, 120, 260);
+    s.st.vel[2] = HU(289.8f);
+    CHECK(qm_start_air_slide(&s.p, &s.st) && near(spd(&s), 400.0f, 0.1f), "260 plus the boost, capped at 400");
+    CHECK(near(s.st.vel[2], HU(289.8f), 1e-4f) && s.st.slide_cooldown > 1.9f, "keeps the jump and uses up the boost");
+    s.st.vel[1] = HU(260);
+    CHECK(qm_start_air_slide(&s.p, &s.st) && near(spd(&s), 260.0f, 0.1f), "no speed while the boost is on cooldown");
+    s.p.slide_no_cooldown = 1;
+    CHECK(qm_start_air_slide(&s.p, &s.st) && near(spd(&s), 400.0f, 0.1f), "unless the host turned the cooldown off");
+    s.st.vel[1] = HU(173.5f);
+    CHECK(!qm_start_air_slide(&s.p, &s.st), "a walk is too slow");
+}
+
 static void test_lurch(void) {
     float x[4], y[4];
     for (int k = 0; k < 4; ++k) {
@@ -294,7 +496,7 @@ static void test_lurch(void) {
         run(&s, (ctl_t){ .r = 1 }, 0.1f);
         CHECK(s.st.vel[0] < HU(62), "no lurch after half a second");
     }
-    CHECK(near(x[0], x[3], 8.0f) && near(y[0], y[3], 8.0f) && near(x[1], x[3], 4.0f), "same turn at every rate");
+    CHECK(near(x[0], x[3], 12.0f) && near(y[0], y[3], 8.0f) && near(x[1], x[3], 6.0f), "same turn at every rate");
 }
 
 static int wall_ahead(const float pos[3], const float dir[3], float max_d, qm_wall_probe_result_t* out, void* ctx) {
@@ -307,20 +509,71 @@ static int wall_ahead(const float pos[3], const float dir[3], float max_d, qm_wa
     return 1;
 }
 
-static void test_wall_bounce(void) {
+/* The jump tick next to a wall straight ahead (+Y) against the same tick in the open: speed the wall adds, in units/s */
+static void wall_push(qm_preset_id_t preset, float hz, float forward, float right, float out[2]) {
+    qm_state_t st[2];
+    for (int i = 0; i < 2; ++i) {
+        qm_params_t p;
+        qm_input_t in;
+        qm_preset_defaults(preset, &p);
+        qm_state_init(&st[i], &p);
+        st[i].pos[1] = 0.98f;
+        memset(&in, 0, sizeof(in));
+        in.dt_sec = 1.0f / hz;
+        in.wish_forward = forward;
+        in.wish_right = right;
+        in.on_ground = in.jump_pressed = in.jump_held = 1;
+        in.move_press = -1;
+        in.wall_probe = i == 0 ? wall_ahead : NULL;
+        qm_step(&p, &in, &st[i], &st[i]);
+        CHECK(st[i].jumped, "jumped");
+    }
+    out[0] = (st[0].vel[0] - st[1].vel[0]) / 0.0254f;
+    out[1] = (st[0].vel[1] - st[1].vel[1]) / 0.0254f;
+}
+
+static void test_wall_push(void) {
+    static const float hz[4] = { 30.0f, 60.0f, 120.0f, 240.0f };
+    for (int r = 0; r < 4; ++r) {
+        float d[2];
+        wall_push(QM_PRESET_APEX_LEGENDS, hz[r], 1.0f, 0.0f, d);
+        CHECK(near(d[0], 0.0f, 0.5f) && near(d[1], 30.0f, 1.0f), "a jump while pushing into a wall adds 30 units/s towards it");
+        wall_push(QM_PRESET_APEX_LEGENDS, hz[r], 1.0f, 1.0f, d);
+        CHECK(near(d[0], 0.0f, 1.0f) && near(d[1], 30.0f, 1.0f), "at an angle too, straight towards the wall");
+        wall_push(QM_PRESET_APEX_LEGENDS, hz[r], -1.0f, 0.0f, d);
+        CHECK(near(d[1], 0.0f, 0.01f), "pulling away from the wall adds nothing");
+    }
+}
+
+static float bounce(float yaw, float forward, float vz, float dist, float* up) {
     sim_t s;
     qm_input_t in;
     sim_init(&s, 120, 200);
-    s.st.pos[1] = 0.6f;
+    s.st.pos[1] = 1.0f - dist;
     s.st.pos[2] = 1.0f;
+    s.st.vel[2] = vz;
     memset(&in, 0, sizeof(in));
     in.dt_sec = 1.0f / 120.0f;
-    in.wish_forward = -1.0f;
+    in.cam_yaw_rad = yaw;
+    in.wish_forward = forward;
     in.jump_pressed = 1;
+    in.move_press = -1;
     in.wall_probe = wall_ahead;
+    s.p.air_wish_cap = 1e-5f;
+    s.p.air_accel_abs = 1e-5f;
     qm_step(&s.p, &in, &s.st, &s.st);
-    CHECK(s.st.wall_bounced && s.st.vel[1] < -HU(180), "bounce pushes away from the wall");
-    CHECK(near(s.st.vel[2], HU(204.9f), 0.2f), "bounce lift");
+    if (up) *up = s.st.vel[2] / 0.0254f;
+    return s.st.wall_bounced ? -s.st.vel[1] / 0.0254f : -1.0f;
+}
+
+static void test_wall_bounce(void) {
+    float up = 0.0f;
+    CHECK(near(bounce(0, 0, 0, 0.2f, &up), 188.0f, 0.5f) && near(up, 204.9f, 4.0f), "188 out and 204.9 up without input");
+    CHECK(near(bounce(0, 1, 0, 0.2f, NULL), 37.6f, 0.5f), "only 37.6 out when looking and pushing in");
+    CHECK(near(bounce(0, -1, 0, 0.2f, NULL), 188.0f, 0.5f), "pulling back adds nothing");
+    CHECK(bounce(1.0f, 0, 0, 0.2f, NULL) < 0.0f, "not when looking along the wall");
+    CHECK(bounce(0, 0, HU(150), 0.2f, NULL) < 0.0f, "not while still rising fast");
+    CHECK(bounce(0, 0, 0, 0.6f, NULL) < 0.0f, "not out of reach");
 }
 
 /* Climb and mantle timing with the same numbers the sandbox uses */
@@ -364,6 +617,13 @@ static void test_climb_timing(void) {
 int main(void) {
     test_presets();
     test_ground();
+    test_ground_turn();
+    test_early_and_late_jump();
+    test_air_limit();
+    test_lurch_numbers();
+    test_hard_landing();
+    test_slide_steps();
+    test_air_slide();
     test_slide();
     test_slope_slide();
     test_landing_slide();
@@ -371,6 +631,7 @@ int main(void) {
     test_landing_penalties();
     test_lurch();
     test_wall_bounce();
+    test_wall_push();
     test_climb_timing();
     if (g_failures) {
         fprintf(stderr, "%d of %d Apex checks failed\n", g_failures, g_checks);

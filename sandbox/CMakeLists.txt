@@ -180,6 +180,8 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(portable_mod_cores STATIC
   "${MODS_DIR}/quake-movement/core/qm_physics.c"
+  "${MODS_DIR}/quake-movement/core/qm_tune.c"
+  "${MODS_DIR}/quake-movement/core/qm_stim.c"
   "${MODS_DIR}/grapple/core/grapple_physics.c"
   "${MODS_DIR}/weighty-aim/core/weighty_aim.c"
   "${MODS_DIR}/free-aim/core/free_aim.c"
@@ -188,6 +190,19 @@ add_library(portable_mod_cores STATIC
   "${MODS_DIR}/trackpad-aim/core/trackpad_aim.c"
   "${MODS_DIR}/aim-analytics/core/aim_analytics.c"
   "${MODS_DIR}/pogo-action/core/pogo_action.c"
+  "${MODS_DIR}/parkour-gen/core/parkour_gen.c"
+  "${MODS_DIR}/wall-ride/core/wall_ride.c"
+  "${MODS_DIR}/pilot-guns/core/pilot_guns.c"
+  "${MODS_DIR}/pilot-guns/core/pilot_guns_data.c"
+  "${MODS_DIR}/pilot-guns/core/pg_tune.c"
+  "${MODS_DIR}/pilot-guns/core/smart_lock.c"
+  "${MODS_DIR}/projectiles/core/projectile.c"
+  "${MODS_DIR}/projectiles/core/blast.c"
+  "${MODS_DIR}/projectiles/core/thrown.c"
+  "${MODS_DIR}/grenades/core/grenades.c"
+  "${MODS_DIR}/grenades/core/gn_tune.c"
+  "${MODS_DIR}/aim-assist/core/aim_assist.c"
+  "${MODS_DIR}/aim-assist/core/look_stick.c"
   "${MODS_DIR}/rope-swing/core/rope_line.c"
   "${MODS_DIR}/rope-swing/core/rope_swing.c"
   "${MODS_DIR}/rope-swing/core/rope_motion.c"
@@ -215,6 +230,12 @@ target_include_directories(portable_mod_cores PUBLIC
   "${MODS_DIR}/zoom-sens/core"
   "${MODS_DIR}/aim-analytics/core"
   "${MODS_DIR}/pogo-action/core"
+  "${MODS_DIR}/parkour-gen/core"
+  "${MODS_DIR}/wall-ride/core"
+  "${MODS_DIR}/pilot-guns/core"
+  "${MODS_DIR}/projectiles/core"
+  "${MODS_DIR}/grenades/core"
+  "${MODS_DIR}/aim-assist/core"
   "${MODS_DIR}/rope-swing/core"
   "${MODS_DIR}/rope-swing/anim"
   "${MODS_DIR}/maneuver-gear/core"
@@ -237,10 +258,44 @@ add_custom_command(
           -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake"
   DEPENDS "${_sb_hornet_glb}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake"
   VERBATIM)
+# Web Swing runs the supplied script. Pin the compiler and VM to the same Luau revision.
+set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(luau
+  URL https://codeload.github.com/luau-lang/luau/tar.gz/e190754565fd9aae95d81007902fe184193b0689
+  URL_HASH SHA256=f21288333abf5e82993b252508bbd1efe9be305482995c54115644976f3463c1
+  SOURCE_SUBDIR skip_automatic_add)
+FetchContent_MakeAvailable(luau)
+add_subdirectory("${luau_SOURCE_DIR}" "${luau_BINARY_DIR}" EXCLUDE_FROM_ALL)
+target_compile_definitions(Luau.VM PUBLIC LUA_USE_LONGJMP=1)
+if(EMSCRIPTEN)
+  target_compile_options(Luau.Compiler PRIVATE -fexceptions -include stdlib.h)
+  target_compile_options(Luau.Ast PRIVATE -fexceptions -include stdlib.h)
+  target_link_options(Luau.Compiler INTERFACE -fexceptions)
+endif()
+set(WEB_MOD "${MODS_DIR}/web-swing-inbox")
+set(WEB_SCRIPT "")
+foreach(part host web_swing connect)
+  set(path "${WEB_MOD}/source/${part}.luau")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+  file(READ "${path}" contents)
+  string(APPEND WEB_SCRIPT "${contents}\n")
+endforeach()
+string(HEX "${WEB_SCRIPT}" WEB_HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," WEB_BYTES "${WEB_HEX}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WEB_MOD}/NOTICE.txt" "${WEB_MOD}/LICENSE")
+file(READ "${WEB_MOD}/NOTICE.txt" WEB_NOTICE)
+file(READ "${WEB_MOD}/LICENSE" WEB_LICENSE)
+file(READ "${luau_SOURCE_DIR}/LICENSE.txt" LUAU_NOTICE)
+file(READ "${luau_SOURCE_DIR}/lua_LICENSE.txt" LUA_NOTICE)
+configure_file("${WEB_MOD}/source/web_script.inc.in" generated/web_script.inc @ONLY)
 add_library(sandbox_sim STATIC
+  src/web_mode.cpp
+  src/web_character.cpp
   src/gym_map.cpp
   src/movement_audio.cpp
   src/range_dummy.cpp
+  src/armour_target.cpp
   src/range_discs.cpp
   src/aim_drills.cpp
   src/advanced_trainer.cpp
@@ -250,15 +305,18 @@ add_library(sandbox_sim STATIC
   src/apex_traversal.cpp
   src/apex_course.cpp
   src/pogo_mode.cpp
+  src/parkour_mode.cpp
   src/rope_body.cpp
   src/rope_fx.cpp
   src/rope_mode.cpp
+  src/wall_ride_mode.cpp
   src/gear_mode.cpp
   src/gear_fx.cpp
   src/gear_dummies.cpp
   src/gear_traffic.cpp
   src/weapon_audio.cpp
   src/sandbox_settings.cpp
+  src/tuning.cpp
   src/touch_input_adapter.cpp
   src/brush_stroke.c
   src/web_pad_layout.c
@@ -271,7 +329,9 @@ target_include_directories(sandbox_sim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(sandbox_sim PUBLIC
   SB_WITH_FPV=$<IF:$<BOOL:${SANDBOX_WITH_FPV}>,1,0>
 )
+target_include_directories(sandbox_sim PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(sandbox_sim PUBLIC
+  Luau.VM Luau.Compiler
   portable_mod_cores
   Jolt
 )
@@ -288,7 +348,15 @@ set(SANDBOX_APP_SOURCES
   src/input_manager.cpp
   src/renderer.cpp
   src/sandbox_app.cpp
+  src/parkour_app.cpp
+  src/parkour_view.cpp
+  src/parkour_ui.cpp
+  src/sandbox_bolts.cpp
+  src/sandbox_blasts.cpp
+  src/sandbox_grapple.cpp
+  src/sandbox_nades.cpp
   src/ui_hud.cpp
+  src/titanfall_ui.cpp
   src/trainer_ui.cpp
 )
 if(SANDBOX_WITH_FPV)
@@ -381,12 +449,25 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     target_link_options(pogo_tower_test PRIVATE -static-libgcc -static-libstdc++ -static)
   endif()
   add_test(NAME pogo_tower COMMAND pogo_tower_test)
+  add_executable(web_swing_test tests/web_swing_test.cpp)
+  target_link_libraries(web_swing_test PRIVATE sandbox_sim)
+  if(MINGW)
+    target_link_options(web_swing_test PRIVATE -static-libgcc -static-libstdc++ -static)
+  endif()
+  add_test(NAME web_swing_test COMMAND web_swing_test)
   add_executable(movement_audio_test tests/movement_audio_test.cpp)
   target_link_libraries(movement_audio_test PRIVATE sandbox_sim)
   if(MINGW)
     target_link_options(movement_audio_test PRIVATE -static-libgcc -static-libstdc++ -static)
   endif()
   add_test(NAME movement_audio_test COMMAND movement_audio_test)
+  add_executable(movement_feedback_test tests/movement_feedback_test.cpp)
+  target_include_directories(movement_feedback_test PRIVATE src)
+  target_link_libraries(movement_feedback_test PRIVATE portable_mod_cores)
+  if(MINGW)
+    target_link_options(movement_feedback_test PRIVATE -static-libgcc -static-libstdc++ -static)
+  endif()
+  add_test(NAME movement_feedback_test COMMAND movement_feedback_test)
   add_executable(sandbox_smoke_tests
     tests/smoke_tests.cpp
   )
@@ -417,18 +498,30 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
 
   add_test(NAME sandbox_smoke_tests COMMAND sandbox_smoke_tests)
 
-  # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Rope Swing, Maneuver Gear and Maneuver Gear Classic movement)
-  foreach(MOVE_TEST apex_movement_test pilot_movement_test rope_mode_test gear_mode_test gear_classic_mode_test)
+  # Headless SandboxApp integration suites (Apex Legends, Titanfall 2, Wall Ride, Rope Swing, Maneuver Gear and Maneuver Gear Classic, Parkour, Pilot Guns, Aim Assist, settings)
+  foreach(MOVE_TEST grapple_target_test apex_movement_test pilot_movement_test crouch_toggle_test wall_ride_mode_test rope_mode_test gear_mode_test gear_classic_mode_test parkour_mode_test parkour_play_test web_mode_test pilot_guns_test heavy_guns_test explosives_test aim_assist_test tuning_test titanfall_ui_test stim_test)
     set(MOVE_TEST_SOURCES
       tests/${MOVE_TEST}.cpp
       src/sandbox_app.cpp
+      src/sandbox_bolts.cpp
+      src/sandbox_blasts.cpp
+      src/sandbox_grapple.cpp
+      src/sandbox_nades.cpp
+      src/parkour_app.cpp
+      src/parkour_view.cpp
       src/input_manager.cpp
       src/renderer.cpp
     )
     if(SANDBOX_WITH_FPV)
       list(APPEND MOVE_TEST_SOURCES src/fpv_bridge.cpp)
     endif()
+    if(MOVE_TEST STREQUAL "titanfall_ui_test")
+      list(APPEND MOVE_TEST_SOURCES src/titanfall_ui.cpp src/imgui_touch.cpp)
+    endif()
     add_executable(${MOVE_TEST} ${MOVE_TEST_SOURCES})
+    if(MOVE_TEST STREQUAL "titanfall_ui_test")
+      target_link_libraries(${MOVE_TEST} PRIVATE sandbox_imgui)
+    endif()
     target_include_directories(${MOVE_TEST} PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/src"
       "${MODS_DIR}/touch-controls/core"
@@ -462,9 +555,28 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
       foreach(GEAR_PART moves carts chase walkers)
         add_test(NAME ${MOVE_TEST}_${GEAR_PART} COMMAND ${MOVE_TEST} ${GEAR_PART})
       endforeach()
+    elseif(MOVE_TEST STREQUAL "pilot_movement_test")
+      foreach(PILOT_PART moves classic course edges slides)
+        add_test(NAME ${MOVE_TEST}_${PILOT_PART} COMMAND ${MOVE_TEST} --${PILOT_PART})
+      endforeach()
+    elseif(MOVE_TEST STREQUAL "heavy_guns_test")
+      foreach(HEAVY_PART flight walls rest)
+        add_test(NAME ${MOVE_TEST}_${HEAVY_PART} COMMAND ${MOVE_TEST} ${HEAVY_PART})
+      endforeach()
+    elseif(MOVE_TEST STREQUAL "explosives_test")
+      foreach(BLAST_PART launchers grenades walls unlimited keys target rest)
+        add_test(NAME ${MOVE_TEST}_${BLAST_PART} COMMAND ${MOVE_TEST} ${BLAST_PART})
+      endforeach()
+    elseif(MOVE_TEST STREQUAL "tuning_test")
+      foreach(TUNING_PART ends rest)
+        add_test(NAME ${MOVE_TEST}_${TUNING_PART} COMMAND ${MOVE_TEST} ${TUNING_PART})
+      endforeach()
     else()
       add_test(NAME ${MOVE_TEST} COMMAND ${MOVE_TEST})
     endif()
   endforeach()
   add_test(NAME apex_movement_test_game COMMAND apex_movement_test game)
+  # The controller test walks the real menu
+  target_sources(parkour_mode_test PRIVATE src/parkour_ui.cpp)
+  target_link_libraries(parkour_mode_test PRIVATE sandbox_imgui)
 endif()

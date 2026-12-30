@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aim_assist_rig.h"
 #include "control_helpers.h"
 #include "free_aim.h"
 #include "grapple_physics.h"
@@ -7,7 +8,10 @@
 #include "qm_traversal.h"
 #include "gear_setup.h"
 #include "rope_swing.h"
+#include "../../mods/web-swing-inbox/core/web_swing.h"
+#include "wall_ride_mode.h"
 #include "touch_input_adapter.h"
+#include "tuning.h"
 #include "trackpad_aim.h"
 #include "weapons.h"
 #include "weighty_aim.h"
@@ -32,11 +36,33 @@ constexpr float kAdsVmOffsetMaxZ     =  0.15f;
 // Movement a player starts with, until they pick (and save) another preset.
 constexpr qm_preset_id_t kSandboxDefaultQmPreset = QM_PRESET_TITANFALL2;
 
+// What the grapple button does with Titanfall 2 movement. A new skill gets its entry before Count and a key and a name below.
+enum class PilotSkill : int { Grapple = 0, Stim, Count };
+const char* pilot_skill_key(PilotSkill skill);  // settings file, --skill and ?skill=
+const char* pilot_skill_name(PilotSkill skill); // on screen
+bool pilot_skill_from_key(const char* key, PilotSkill& out);
+
 struct SandboxSettings {
     // Weapon & Audio
     bool  auto_fire            = true;   // legacy keys = Auto Rifle fire mode / RPM (kept for old ini files)
     float fire_rpm             = 600.0f;
     bool  hip_fire_spread      = false;  // OFF by default: single-shot weapons fire dead-center from hip (shotgun keeps pellet cone)
+    float pilot_gun_roll        = 0.5f;  // share of the mods/pilot-guns recoil roll shown on the view: 1 = as in the game, 0 = level
+    bool  aim_assist            = true;  // every device (mods/aim-assist)
+    float aim_assist_strength   = 1.0f;  // 0 .. ASST_MAX_STRENGTH, 1 = normal
+    AssistDevices aim_assist_devices;    // stick and touch on, the others off
+    bool  aim_assist_overlay    = false; // draws the assist area and the current target
+    bool  game_stick_speeds     = false; // look stick at Titanfall 2's turn speeds
+    int   game_stick_level      = LS_DEFAULT_LEVEL; // 0 .. LS_LEVELS - 1
+    bool  aim_assist_snipers    = false; // the stick's assist also with the weapons that have none in the game
+    float blast_self_push       = 1.5f;  // push of the player's own blasts: 0 .. 3
+    bool  blast_self_damage     = true;  // in the duel; nothing else uses the player's health
+    float blast_effects         = 1.0f;  // flashes and screen shake: 0 .. 1
+    bool  armoured_target       = false; // in the Aiming Range
+    bool  grenades              = true;
+    bool  unlimited_ammo        = false; // guns, launchers and grenades: nothing runs out or reloads
+    int   grenade_selected      = 0;     // gn_kind
+    Tuning tuning;                       // changed numbers of guns, locks, assist, movement, grapple and mantle (tune_ keys)
     bool  weapon_recoil_enabled = true;  // ON by default: suppresses firing recoil kickback for all guns when OFF
     float gun_audio_volume     = 0.70f;
     bool  gun_audio_muted      = false;
@@ -142,10 +168,18 @@ struct SandboxSettings {
     // Active presets & physics rate
     int   qm_preset       = static_cast<int>(kSandboxDefaultQmPreset);
     float pilot_camera_tilt = 1.0f; // Titanfall 2 wall-run / slide camera lean, 0..1
+    bool  movement_feedback = false;
     float pilot_slide_tilt  = 1.0f; // slide share of that lean, 0..1
+    bool  pilot_original_values = false; // Titanfall 2: our first port's movement instead of the game's
+    bool  pilot_mantle_exact = false;    // Titanfall 2 near a wall top: the game's rule; off = wall run first
+    float wall_run_look_back_speed = 1.0f; // with it: share of the run's speed while looking straight back; ours, not the game's
+    bool  slide_any_direction = false;   // Titanfall 2 and Apex: slides start in any direction; off = like the games
+    bool  wall_run_free_look = false;    // look anywhere during a wall run; off = like the game
     float tower_best = 0;
     int   pogo_preset     = 0;   // mods/pogo-action preset (0 = Prototype, 1 = Fixed)
     int   pogo_quirks     = 255; // quirk toggles as bits (Prototype = all on)
+    webs::Settings web;
+    bool web_vehicle=true, web_camera=true, web_female=false;
     int   rope_preset     = 0;   // mods/rope-swing preset (rs_preset_id_t)
     rs_params_t rope_params = [] { rs_params_t p; rs_params_defaults(RS_PRESET_RELAXED, &p); return p; }();
     float rope_fx_camera = 0.5f;
@@ -155,6 +189,8 @@ struct SandboxSettings {
     bool  rope_fx_line   = true;
     bool  rope_fx_dust   = true;
     bool  rope_fx_marker = true;
+    WRConfig     wallride_config = wr_defaults(); // mods/wall-ride
+    WallRideHost wallride_host;                   // Walking and flying in Wall Ride mode
     // gear_*: Maneuver Gear Classic. Files from when it was the only one hold its values, so they stay with it
     int   gear_preset     = 0;   // mods/maneuver-gear preset (mg_preset_id_t)
     mg_params_t gear_params = [] { mg_params_t p; mg_params_defaults(MG_PRESET_FLOW, &p); return p; }();
@@ -236,13 +272,13 @@ struct SandboxSettings {
     int   drill_grid_alive     = 3;
     float drill_duration_s     = 30.0f;
 
-    // Weapons (index = sb::WeaponId: 0 Auto Rifle, 1 Battle Rifle, 2 Sniper, 3 Shotgun)
+    // Weapons (index = sb::WeaponId: 0 Auto Rifle, 1 Battle Rifle, 2 Sniper, 3 Shotgun, then mods/pilot-guns, whose numbers are fixed)
     int   weapon_selected      = 0;
-    float weapon_damage[kWeaponCount]   = {18.0f, 36.0f, 75.0f, 15.12f};
-    bool  weapon_auto[kWeaponCount]     = {true, false, false, false};
-    float weapon_rpm[kWeaponCount]      = {600.0f, 650.0f, 60.0f, 84.0f};
-    float weapon_ads_zoom[kWeaponCount] = {1.3f, 2.0f, 5.0f, 1.25f};
-    float weapon_ads_time[kWeaponCount] = {0.18f, 0.22f, 0.30f, 0.22f};
+    float weapon_damage[kEditableWeaponCount]   = {18.0f, 36.0f, 75.0f, 15.12f};
+    bool  weapon_auto[kEditableWeaponCount]     = {true, false, false, false};
+    float weapon_rpm[kEditableWeaponCount]      = {600.0f, 650.0f, 60.0f, 84.0f};
+    float weapon_ads_zoom[kEditableWeaponCount] = {1.3f, 2.0f, 5.0f, 1.25f};
+    float weapon_ads_time[kEditableWeaponCount] = {0.18f, 0.22f, 0.30f, 0.22f};
 
     // Apex Legends traversal, Pathfinder grapple, HUD / Practice Mode & Bindings
     bool  apex_hud_enabled           = true;  // movement HUD: on with the default Titanfall 2 preset
@@ -260,10 +296,15 @@ struct SandboxSettings {
     float apex_mantle_jump_horiz     = 11.5f;
     float apex_mantle_jump_up        = 9.2f;
     bool  apex_auto_mantle           = true;
+    bool  apex_game_climb            = true;
+    float qm_speed_scale             = 1.0f;
     bool  apex_original_values       = false; // first port's estimated values instead of game data
+    bool  apex_easy_bounce           = false; // wall bounce without a climb first
 
     bool  grapple_enabled            = true;  // ini key grapple_switch; the older key grapple_enabled is only read
+    bool  grapple_scenery_only       = false; // on: the hook passes enemies and targets
     bool  grapple_extra              = false; // Pathfinder grapple on movements that have none of their own
+    int   pilot_skill                = 0;     // Titanfall 2 skill, a PilotSkill; ini key pilot_skill holds its name
     float pilot_grapple_recharge     = 0.0f;  // Titanfall 2 grapple recharge time scale: 0 = unlimited uses, 1 = as in the game
     bool  pilot_grapple_hold         = false;
     int   grapple_preset             = static_cast<int>(GR_PRESET_APEX_PLAYGROUND);
@@ -278,8 +319,11 @@ struct SandboxSettings {
     float grapple_steer_accel        = 20.0f;
     float grapple_break_angle_deg    = 90.0f;
     float grapple_jump_assist_ms     = 0.0f;
+    float grapple_pull_delay         = -1.0f; // below 0: the grapple preset's own
+    float grapple_swing_pull         = -1.0f;
 
     float apex_course_best_sec       = 0.0f;
+    float apex_course_best_stim_sec  = 0.0f;  // runs in which Stim was used
 
     ControlBindings bindings{};
 };

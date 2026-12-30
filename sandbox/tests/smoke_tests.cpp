@@ -296,9 +296,23 @@ static void test_quake_movement_integration(const sb::GymMap& gym, sb::PhysicsWo
     wb_in.on_ground      = 0;
     wb_in.wall_probe     = &sb::PhysicsWorld::qm_wall_probe_callback;
     wb_in.wall_probe_ctx = &physics;
-    qm_step(&apex, &wb_in, &wb, &wb);
+    const qm_state_t wb_start = wb;
+    qm_params_t port{};
+    qm_preset_defaults(QM_PRESET_APEX_CLASSIC, &port);
+    qm_step(&port, &wb_in, &wb, &wb);
     CHECK(wb.wall_bounced != 0 && wb.vel[0] < -2.0f && wb.vel[2] > 3.0f,
           "qm_physics wall-bounce triggers off Jolt corridor wall and pushes player outward + upward");
+
+    // The game's rule needs a look at the wall as well
+    wb = wb_start;
+    qm_step(&apex, &wb_in, &wb, &wb);
+    const bool looking_away = wb.wall_bounced != 0;
+    wb = wb_start;
+    wb.pos[0] = -47.4f;
+    wb_in.cam_yaw_rad = -0.5f * sb::kPi;
+    qm_step(&apex, &wb_in, &wb, &wb);
+    CHECK(!looking_away && wb.wall_bounced != 0 && wb.vel[0] < -2.0f && wb.vel[2] > 3.0f,
+          "Apex wall-bounce triggers off the same wall only when looking at it");
 }
 
 static void test_weighty_aim_and_free_aim_composition() {
@@ -4017,9 +4031,9 @@ static void test_pogo_action_integration(const sb::GymMap& gym, sb::PhysicsWorld
     for (int i = 0; i < 120; ++i) pogo.step(physics, idle, dt);
     CHECK(pogo.on_floor, "Pogo Action lands again");
 
-    // Airborne attack next to a lantern pogos (damageable hit fires twice in Prototype)
+    // An airborne attack strikes downwards: over a lantern one press gives one bounce
     const sb::PogoPost lantern = pogo.posts[7];
-    physics.teleport_player(lantern.center - sb::Vec3{0.0f, 0.0f, 1.0f}); // hitbox top is 1.5 m above the feet
+    physics.teleport_player(lantern.center + sb::Vec3{0.0f, 0.0f, 1.2f});
     pogo.feet     = physics.query_character_state().feet_pos;
     pogo.on_floor = false;
     pogo.state.vel[1] = -6.0f;
@@ -4027,7 +4041,7 @@ static void test_pogo_action_integration(const sb::GymMap& gym, sb::PhysicsWorld
     attack.held = PA_BTN_ATTACK;
     const int before = pogo.pogo_total;
     for (int i = 0; i < 4; ++i) pogo.step(physics, attack, dt);
-    CHECK(pogo.pogo_total - before >= 2 && pogo.state.vel[1] > 15.0f, "Pogo Action airborne attack on a lantern pogos upward");
+    CHECK(pogo.pogo_total - before == 1 && pogo.state.vel[1] > 15.0f, "Pogo Action airborne attack on a lantern pogos upward");
 
     // Camera stays finite and behind the character
     sb::Vec3 eye{}, r{}, u{}, f{};
@@ -4296,7 +4310,7 @@ static void test_keyboard_layout_esdf_bindings_and_settings() {
     CHECK(!b.is_esdf() && b.keyboard_layout == sb::KeyboardLayout::Wasd &&
           b.move_forward == 26 && b.move_left == 4 && b.move_back == 22 && b.move_right == 7 &&
           b.crouch == 224 && b.crouch_alt == 6 && b.grapple == 20 && b.grapple_alt == 9 &&
-          b.quick_reset == 21 && b.slowmo_toggle == 23 && b.bookmark_save == 10,
+          b.quick_reset == 21 && b.slowmo_toggle == 23 && b.bookmark_save == 13 && b.kThrowKey == 10,
           "ControlBindings defaults preserve WASD + Left Ctrl/C crouch");
 
     // Custom controller / wheel preferences survive switching keyboard layouts
@@ -4309,18 +4323,18 @@ static void test_keyboard_layout_esdf_bindings_and_settings() {
           b.move_forward == 8 && b.move_left == 22 && b.move_back == 7 && b.move_right == 9 &&
           b.jump == 44 && b.sprint == 225 &&
           b.crouch == 29 && b.crouch_alt == 6 &&
-          b.grapple == 26 && b.grapple_alt == 10 &&
-          b.ledge_boost == 25 && b.quick_reset == 23 && b.slowmo_toggle == 28 && b.bookmark_save == 5,
+          b.grapple == 26 && b.grapple_alt == 5 &&
+          b.ledge_boost == 25 && b.quick_reset == 23 && b.slowmo_toggle == 28 && b.bookmark_save == 13 && b.kThrowKey == 10,
           "ESDF layout sets E/S/D/F move, Z as Ctrl crouch, C crouch alt, and right-shifted non-colliding actions");
     CHECK(b.pad_jump == 3 && b.wheel_up == sb::WheelAction::Grapple && !b.mouse4_grapple,
           "Switching to ESDF preserves gamepad, wheel, and side-button bindings");
 
-    // Verify all 14 ESDF keyboard scancodes are strictly distinct (zero double-bound actions)
+    // Verify all 14 ESDF keyboard scancodes and the throw key are strictly distinct (zero double-bound actions)
     const int esdf_keys[] = {
         b.move_forward, b.move_back, b.move_left, b.move_right,
         b.jump, b.crouch, b.crouch_alt, b.sprint,
         b.grapple, b.grapple_alt, b.ledge_boost,
-        b.quick_reset, b.slowmo_toggle, b.bookmark_save,
+        b.quick_reset, b.slowmo_toggle, b.bookmark_save, b.kThrowKey,
     };
     bool unique = true;
     for (size_t i = 0; i < sizeof(esdf_keys) / sizeof(esdf_keys[0]); ++i) {
@@ -4343,9 +4357,9 @@ static void test_keyboard_layout_esdf_bindings_and_settings() {
           loaded.bindings.move_forward == 8 && loaded.bindings.move_left == 22 &&
           loaded.bindings.move_back == 7 && loaded.bindings.move_right == 9 &&
           loaded.bindings.crouch == 29 && loaded.bindings.crouch_alt == 6 &&
-          loaded.bindings.grapple == 26 && loaded.bindings.grapple_alt == 10 &&
+          loaded.bindings.grapple == 26 && loaded.bindings.grapple_alt == 5 &&
           loaded.bindings.quick_reset == 23 && loaded.bindings.slowmo_toggle == 28 &&
-          loaded.bindings.bookmark_save == 5,
+          loaded.bindings.bookmark_save == 13,
           "SandboxSettings INI round-trips ESDF keyboard layout and bindings");
 
     // Switching back to WASD restores WASD keys while preserving pad/wheel

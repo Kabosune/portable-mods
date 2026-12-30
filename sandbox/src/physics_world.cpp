@@ -12,10 +12,13 @@
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
@@ -247,7 +250,7 @@ void PhysicsWorld::shutdown() {
         for (JPH::BodyID* id : {&impl_->gym_body_id, &impl_->second_body_id, &impl_->third_body_id}) {
             if (!impl_->physics_system || id->IsInvalid()) continue;
             JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
-            body_if.RemoveBody(*id);
+            if (body_if.IsAdded(*id)) body_if.RemoveBody(*id);
             body_if.DestroyBody(*id);
             *id = JPH::BodyID();
         }
@@ -600,6 +603,7 @@ bool PhysicsWorld::probe_ledge(Vec3 feet_pos, Vec3 wish_dir_xy, float max_rise_m
     out.top.z       = out.lip.z; // Guarantee exact lip.z == top.z per qm_traversal.h
     out.wall_normal = wall_n;
     out.rise_m      = rise;
+    out.gap_m       = std::max(0.0f, dist_from_wall - body_.radius);
     return true;
 }
 
@@ -668,6 +672,51 @@ bool PhysicsWorld::step_traversal_move(Vec3 target_feet_pos, bool want_crouch, V
     return true;
 }
 
+uint32_t PhysicsWorld::add_box(Vec3 center, Vec3 half, Vec3 right, Vec3 forward, Vec3 up) {
+    if (!impl_->initialized) return 0;
+    // Box axes in Jolt space: x = right, y = up, z = -forward (world_to_jolt, det = +1)
+    const JPH::Mat44 rot(JPH::Vec4(to_jph(right), 0.0f), JPH::Vec4(to_jph(up), 0.0f), JPH::Vec4(-to_jph(forward), 0.0f),
+                         JPH::Vec4(0.0f, 0.0f, 0.0f, 1.0f));
+    // No convex radius: edges stay as sharp as the gym's triangles
+    const JPH::BodyCreationSettings body(new JPH::BoxShape(JPH::Vec3(half.x, half.z, half.y), 0.0f), to_jph_r(center),
+                                         rot.GetQuaternion().Normalized(), JPH::EMotionType::Static, Layers::NON_MOVING);
+    const JPH::BodyID id = impl_->physics_system->GetBodyInterface().CreateAndAddBody(body, JPH::EActivation::DontActivate);
+    return id.IsInvalid() ? 0u : id.GetIndexAndSequenceNumber() + 1u;
+}
+
+void PhysicsWorld::remove_box(uint32_t id) {
+    if (!impl_->initialized || id == 0u) return;
+    JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
+    body_if.RemoveBody(JPH::BodyID(id - 1u));
+    body_if.DestroyBody(JPH::BodyID(id - 1u));
+}
+
+void PhysicsWorld::commit_boxes() {
+    // The world is never stepped with Update(), so this is also what frees the broad phase's old nodes
+    if (impl_->initialized) impl_->physics_system->OptimizeBroadPhase();
+}
+
+void PhysicsWorld::set_gym_solid(bool solid) {
+    if (!impl_->initialized) return;
+    JPH::BodyInterface& body_if = impl_->physics_system->GetBodyInterface();
+    bool changed = false;
+    for (const JPH::BodyID& id : {impl_->gym_body_id, impl_->second_body_id, impl_->third_body_id}) {
+        if (id.IsInvalid() || body_if.IsAdded(id) == solid) continue;
+        if (solid) body_if.AddBody(id, JPH::EActivation::DontActivate);
+        else       body_if.RemoveBody(id);
+        changed = true;
+    }
+    if (changed) commit_boxes();
+}
+
+void PhysicsWorld::shift_player(Vec3 delta) {
+    if (!impl_->initialized) return;
+    impl_->character->SetPosition(impl_->character->GetPosition() + to_jph(delta));
+    JPH::DefaultBroadPhaseLayerFilter bp_filter(impl_->obj_vs_bp_filter, Layers::MOVING);
+    JPH::DefaultObjectLayerFilter     obj_filter(impl_->obj_pair_filter, Layers::MOVING);
+    impl_->character->RefreshContacts(bp_filter, obj_filter, {}, {}, *impl_->temp_alloc);
+}
+
 RaycastHit PhysicsWorld::raycast_world(Vec3 origin, Vec3 dir_unit, float max_dist) const {
     RaycastHit out{};
     if (!impl_->initialized || max_dist <= 0.0f) return out;
@@ -688,6 +737,39 @@ RaycastHit PhysicsWorld::raycast_world(Vec3 origin, Vec3 dir_unit, float max_dis
             out.normal = normalize(from_jph(n));
         }
     }
+    return out;
+}
+
+RaycastHit PhysicsWorld::sweep_ball(Vec3 origin, Vec3 dir_unit, float max_dist, float radius) const {
+    RaycastHit out{};
+    if (!impl_->initialized || max_dist <= 0.0f) return out;
+    if (radius < 1e-3f) return raycast_world(origin, dir_unit, max_dist);
+
+    struct Nearest : JPH::CastShapeCollector {
+        Vec3  dir{};
+        float frac = 2.0f;
+        Vec3  normal{}, point{};
+        void AddHit(const JPH::ShapeCastResult& r) override {
+            const Vec3 n = normalize(from_jph(-r.mPenetrationAxis));
+            const float f = std::max(0.0f, r.mFraction);
+            if (f >= frac || dot(n, dir) > -1e-4f) return; // it slides along or leaves that surface
+            frac = f;
+            normal = n;
+            point = from_jph(r.mContactPointOn2);
+        }
+    } nearest;
+    nearest.dir = dir_unit;
+    JPH::SphereShape ball(radius);
+    ball.SetEmbedded();
+    JPH::ShapeCastSettings settings;
+    const JPH::RShapeCast cast(&ball, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sTranslation(to_jph_r(origin)), to_jph(dir_unit * max_dist));
+    impl_->physics_system->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), nearest);
+    if (nearest.frac > 1.0f) return out;
+    out.hit = true;
+    out.distance = nearest.frac * max_dist;
+    out.point = nearest.point;
+    out.normal = nearest.normal;
+    out.target_id = -1;
     return out;
 }
 
@@ -751,7 +833,7 @@ RaycastHit PhysicsWorld::raycast_hitscan(Vec3 origin, Vec3 dir_unit, float max_d
     return best;
 }
 
-bool PhysicsWorld::probe_wall(Vec3 player_feet_pos, Vec3 probe_dir, float max_dist, qm_wall_probe_result_t* out_hit) const {
+bool PhysicsWorld::probe_wall(Vec3 player_feet_pos, Vec3 probe_dir, float max_dist, qm_wall_probe_result_t* out_hit, float max_lean) const {
     if (!impl_->initialized || !out_hit) return false;
     out_hit->hit = 0;
 
@@ -765,7 +847,7 @@ bool PhysicsWorld::probe_wall(Vec3 player_feet_pos, Vec3 probe_dir, float max_di
     if (!rh.hit) return false;
 
     // Reject floors and ceilings; require a mostly vertical wall surface
-    if (std::fabs(rh.normal.z) > 0.35f) return false;
+    if (rh.normal.z < -0.35f || rh.normal.z > max_lean) return false;
 
     out_hit->hit = 1;
     out_hit->normal[0] = rh.normal.x;
@@ -787,7 +869,8 @@ int PhysicsWorld::qm_wall_probe_callback(
         {pos[0], pos[1], pos[2]},
         {probe_dir[0], probe_dir[1], probe_dir[2]},
         max_dist_m,
-        out_hit) ? 1 : 0;
+        out_hit,
+        0.72f) ? 1 : 0; // the solver has its own, stricter limit where it needs one
 }
 
 } // namespace sb

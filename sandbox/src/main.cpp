@@ -4,6 +4,7 @@
 #include "imgui_touch.h"
 #include "sandbox_app.h"
 #include "shader_preamble.h"
+#include "titanfall_ui.h"
 #include "ui_hud.h"
 
 #include <SDL3/SDL.h>
@@ -52,9 +53,13 @@ struct CliOptions {
     bool        gear_bot      = false;      // --gear-bot PRESET: Maneuver Gear that flies by itself
     std::string gear_preset;
     std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
+    float       parkour_at = -1.0f;         // --parkour-at <m>: stand this far along the first stretch (captures)
+    std::string parkour_seed;               // --parkour-seed <text>: with --mode parkour, run this seed at once
+    std::string parkour_style;              // --parkour-style mixed|walls|climb: with --mode parkour, choose this course style
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
     std::string fpv_data_dir;
     bool        ui_open       = false;
+    bool        assist_overlay = false;
     bool        debug_ellipse = false;
     int         ascii_mode    = 0;     // --ascii-mode [edges]: 1 = ASCII mode, 2 = + edge strokes
     bool        fullscreen    = false;      // --fullscreen: force fullscreen for this run
@@ -66,6 +71,7 @@ struct CliOptions {
     bool        touch_ui      = false;
     bool        demo_stick    = false;
     bool        flick_stick   = false;      // --flick-stick: enable Flick Stick for this run
+    std::vector<std::string> tune;          // --tune tune_gun_r201_clip=40: a line of the settings file, for this run
     std::string ui_scroll_to;               // --ui-scroll-to gyro|flick|mouse|range|drills: scroll panel to that section
     float       demo_stick_x  = 0.0f;
     float       demo_stick_y  = 0.0f;
@@ -75,7 +81,9 @@ struct CliOptions {
     int         dummy_dist    = 0;          // 10 | 25 | 50 (single row)
     std::string dummy_rows;                 // e.g. "10,25,50"
     int         dummy_per_row = 0;          // 1..3
+    std::string grenade;                    // frag | arc | firestar | ...: gn_type.key
     std::string weapon;                     // auto | battle | sniper
+    std::string skill;                      // --skill grapple|stim
     bool        ads_hold      = false;      // hold ADS (scripted captures)
     int         force_original_aim = -1;    // free-aim Force Original Aim: -1 keep (default ON), 0 / 1 force
     int         dummy_seed    = -1;
@@ -104,12 +112,21 @@ struct CliOptions {
     bool        duel_start        = false;
     std::string duel_difficulty;            // easy | medium | hard | pro
     int         duel_rounds       = 0;
+    bool        armour_target = false;      // the armoured target of the Aiming Range is on
     std::string duel_bot_weapon;            // auto | battle | sniper | shotgun
     float       duel_countdown    = -1.0f;
     int         duel_seed         = -1;
     bool        duel_player_bot   = false;
     bool        duel_show_summary = false;
 };
+
+// --skill and ?skill=stim: the skill, with the movement it belongs to. A place with a movement of its own comes after this and wins
+static void apply_link_skill(sb::SandboxApp& app, const CliOptions& cli) {
+    sb::PilotSkill skill{};
+    if (!sb::pilot_skill_from_key(cli.skill.c_str(), skill)) return;
+    app.set_pilot_skill(skill);
+    if (!app.pilot_preset_active()) app.set_qm_preset(app.pilot_preset());
+}
 
 static CliOptions parse_cli(int argc, char** argv) {
     CliOptions o{};
@@ -128,9 +145,13 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--teleport")      o.teleport = next();
         else if (a == "--preset")        o.preset = next();
         else if (a == "--ui-tab")        o.ui_tab = next();
+        else if (a == "--parkour-seed")  o.parkour_seed = next();
+        else if (a == "--parkour-style") o.parkour_style = next();
+        else if (a == "--parkour-at")    o.parkour_at = static_cast<float>(std::atof(next().c_str()));
         else if (a == "--fpv-data-dir")  o.fpv_data_dir = next();
         else if (a == "--ui-open")       o.ui_open = true;
         else if (a == "--debug-ellipse") o.debug_ellipse = true;
+        else if (a == "--assist-overlay") o.assist_overlay = true;
         else if (a == "--ascii-mode") {
             o.ascii_mode = 1;
             if (i + 1 < argc && std::string(argv[i + 1]) == "edges") { o.ascii_mode = 2; ++i; }
@@ -145,6 +166,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--player-set-flick") o.player_flick = (next() == "1") ? 1 : 0;
         else if (a == "--touch-ui")      o.touch_ui = true;
         else if (a == "--flick-stick")   o.flick_stick = true;
+        else if (a == "--tune")          o.tune.push_back(next());
         else if (a == "--ui-scroll-to")  o.ui_scroll_to = next();
         else if (a == "--dummy")         o.dummy = next();
         else if (a == "--dummy-pattern") o.dummy_pattern = next();
@@ -153,6 +175,9 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--dummy-rows")    o.dummy_rows = next();
         else if (a == "--dummy-per-row") o.dummy_per_row = std::atoi(next().c_str());
         else if (a == "--weapon")        o.weapon = next();
+        else if (a == "--grenade")       o.grenade = next();
+        else if (a == "--armour-target") o.armour_target = true;
+        else if (a == "--skill")         o.skill = next();
         else if (a == "--ads-hold")      o.ads_hold = true;
         else if (a == "--force-original-aim") o.force_original_aim = 1;
         else if (a == "--no-force-original-aim") o.force_original_aim = 0; // free-aim live (default is ON)
@@ -214,8 +239,12 @@ static int parse_ui_tab_index(const std::string& name) {
     if (name == "trainer" || name == "adv" || name == "advanced") return 5;
     if (name == "pogo" || name == "pogo-action") return 6;
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
+    if (name == "parkour") return 9;
+    if (name == "web" || name == "web-swing") return 11;
     if (name == "rope" || name == "rope-swing") return 8;
-    if (name == "gear" || name == "maneuver-gear") return 9;
+    if (name == "gear" || name == "maneuver-gear") return 10;
+    if (name == "wallride" || name == "wall-ride") return 12;
+    if (name.rfind("titanfall", 0) == 0) return sb::kTitanfallTab; // titanfall, or titanfall-<page>
     return -1;
 }
 
@@ -434,7 +463,7 @@ struct MainLoopState {
 
     bool is_any_ui_open() const {
         return app.ui_open || app.adv_report_open || app.adv_trends_open ||
-               app.duel_summary_open || app.touch_editor.active;
+               app.duel_summary_open || app.weapon_list_open || app.touch_editor.active;
     }
 
     bool is_relative_mouse_active() const {
@@ -533,10 +562,11 @@ struct MainLoopState {
             app.exit_touch_layout_editor(false);
         } else if (app.fpv.overlay_is_open()) {
             app.fpv.set_overlay_open(false);
-        } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open || app.duel_summary_open)) {
+        } else if (!app.ui_open && (app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open)) {
             app.adv_report_open = false;
             app.adv_trends_open = false;
             app.duel_summary_open = false;
+            app.weapon_list_open = false;
         } else {
             app.ui_open = !app.ui_open;
             if (app.ui_open) app.fpv.release_all_keys();
@@ -551,7 +581,7 @@ struct MainLoopState {
 
     void sync_imgui_gamepad() {
         ImGuiIO& io = ImGui::GetIO();
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open || app.touch_editor.active;
         if (!any_ui && app.controller_ui_focus) {
             app.controller_ui_focus = false;
         }
@@ -653,7 +683,7 @@ struct MainLoopState {
     }
 
     void notify_web_ui_state() {
-        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.touch_editor.active;
+        const bool any_ui = app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open || app.touch_editor.active;
         if (any_ui != web_last_ui_open || app.touch_controls_enabled != web_last_touch_enabled) {
             web_last_ui_open       = any_ui;
             web_last_touch_enabled = app.touch_controls_enabled;
@@ -705,7 +735,7 @@ struct MainLoopState {
             std::lock_guard<std::mutex> lock(lifecycle_mtx);
             app.touch.set_viewport(static_cast<float>(cur_win_w), static_cast<float>(cur_win_h));
             app.touch.set_display_scale(std::max(1.0f, cur_ui_scale));
-            app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open);
+            app.touch.set_ui_open(app.ui_open || app.adv_report_open || app.adv_trends_open || app.duel_summary_open || app.weapon_list_open);
             app.touch.set_layout_edit_mode(app.touch_editor.active);
             app.touch.set_overlay_open(app.fpv.overlay_is_open());
 #if defined(__EMSCRIPTEN__)
@@ -996,6 +1026,11 @@ struct MainLoopState {
                     continue;
                 }
 
+                if (app.web.active && !e.key.repeat && (key == SDLK_F8 || key == SDLK_F9)) {
+                    if (key == SDLK_F8) app.web.switchEquip = true;
+                    else app.web.switchCamera = true;
+                    continue;
+                }
 #if SB_WITH_FPV
                 // F8 toggles libfpv's built-in overlay; close Tuning Panel so overlay input is never trapped
                 if (key == SDLK_F8) {
@@ -1016,7 +1051,7 @@ struct MainLoopState {
                     continue;
                 }
 
-                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.touch_editor.active && !app.fpv.overlay_wants_input()) {
+                if (!app.ui_open && !app.adv_report_open && !app.adv_trends_open && !app.duel_summary_open && !app.weapon_list_open && !app.touch_editor.active && !app.fpv.overlay_wants_input()) {
                     const int sc = static_cast<int>(e.key.scancode);
                     const auto& kb = app.input.bindings;
                     const sb::GearKeys gear_key = sb::gear_keys(kb.keyboard_layout);
@@ -1024,6 +1059,8 @@ struct MainLoopState {
                         app.show_hud = !app.show_hud;
                         continue;
                     }
+                    // Grenades first: where they work, G throws, whatever else the player put on it; Z (ESDF A) changes them
+                    if (app.nade_key(sc, (e.key.mod & SDL_KMOD_SHIFT) != 0)) continue;
                     if (key == SDLK_H) {
                         app.hud_expanded = !app.hud_expanded;
                         continue;
@@ -1031,10 +1068,10 @@ struct MainLoopState {
 #if SB_WITH_FPV
                     const bool f_is_move = (sc == kb.move_forward || sc == kb.move_back ||
                                             sc == kb.move_left || sc == kb.move_right);
-                    const bool f_is_grapple = !app.fpv_mode && app.grapple_active() &&
+                    const bool f_is_grapple = !app.fpv_mode && app.skill_button_active() &&
                         (sc == kb.grapple || sc == kb.grapple_alt);
-                    // In Maneuver Gear F fires both hooks
-                    const bool fpv_key = kb.is_esdf() ? (key == SDLK_U) : (key == SDLK_F && !f_is_grapple && !f_is_move && !app.gear.active);
+                    const bool fpv_key = kb.is_esdf() ? (key == SDLK_U)
+                                                      : (key == SDLK_F && !f_is_grapple && !f_is_move && !app.gear.active);
                     if (fpv_key) {
                         app.toggle_fpv_mode();
                         sync_mouse_capture();
@@ -1046,9 +1083,41 @@ struct MainLoopState {
                         sync_mouse_capture();
                         continue;
                     }
+                    if (!app.pogo.active && key == SDLK_K) {
+                        if (app.parkour.active) app.leave_parkour();
+                        else app.enter_parkour();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.parkour.active && !e.key.repeat && key == SDLK_N) {
+                        app.parkour_restart(true);
+                        continue;
+                    }
+                    if (app.pogo.active && (key==SDLK_N || key==SDLK_M)) {
+                        app.pogo.start_spar(key==SDLK_N ? 1 : 3);
+                        continue;
+                    }
+                    if (key == SDLK_I) {
+                        app.toggle_web_mode();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.web.active && key == SDLK_V) {
+                        app.web.switchCamera = true;
+                        continue;
+                    }
                     if (key == SDLK_O) {
                         app.toggle_rope_mode();
                         sync_mouse_capture();
+                        continue;
+                    }
+                    if (key == SDLK_L) {
+                        app.toggle_wall_ride_mode();
+                        sync_mouse_capture();
+                        continue;
+                    }
+                    if (app.wallride.active && key >= SDLK_1 && key < SDLK_1 + sb::kWallRideStations) {
+                        app.wall_ride_go_to(static_cast<int>(key - SDLK_1));
                         continue;
                     }
                     if (key == SDLK_M) {
@@ -1082,12 +1151,21 @@ struct MainLoopState {
                         continue;
                     }
                     if (sc == kb.quick_reset && app.pogo.tower.active) {
-                        if (app.pogo.spar.active) app.pogo.start_spar();
+                        if (app.pogo.spar.active) app.pogo.start_spar(app.pogo.spar.room);
                         else if (app.pogo.tower.finished()) app.pogo.start_tower(app.pogo.tower.timed,app.pogo.tower.hard);
                         else app.pogo.retry();
                         continue;
                     }
-                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.rope.active || app.gear.active || !app.is_in_apex_context())) {
+                    // mods/pilot-guns: R reloads (X does too, also where R restarts a course); Backspace resets the player instead
+                    if (app.pilot_gun_out() && (key == SDLK_X || (sc == kb.quick_reset && !app.is_in_apex_context()))) {
+                        app.pilot.reload_asked = true;
+                        continue;
+                    }
+                    if (app.pilot_gun_out() && key == SDLK_BACKSPACE) {
+                        app.reset_player();
+                        continue;
+                    }
+                    if (sc == kb.quick_reset && (app.fpv_mode || app.pogo.active || app.swinging() || app.gear.active || app.wallride.active || !app.is_in_apex_context())) {
 #if SB_WITH_FPV
                         if (app.fpv_mode) app.fpv.reset_drone();
                         else app.reset_player();
@@ -1096,14 +1174,20 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active) {
-                        app.select_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
+                        app.pick_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (sc == kb.bookmark_save && !app.fpv_mode && !app.pogo.active && !app.rope.active && !app.gear.active && !app.is_in_apex_context()) {
-                        app.start_drill(); // Start / restart the selected Aiming Range drill
+                    if (((key >= SDLK_5 && key <= SDLK_9) || key == SDLK_0) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
+                        const int gun_class = key == SDLK_0 ? PG_CLASS_SNIPER : static_cast<int>(key - SDLK_5);
+                        app.pick_weapon(sb::next_pilot_weapon(app.current_weapon, gun_class)); // 5 SMGs, 6 pistols, 7 rifles, 8 machine guns, 9 shotguns, 0 snipers
                         continue;
                     }
+                    if (key == SDLK_MINUS && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
+                        app.pick_weapon(sb::next_pilot_weapon(app.current_weapon, PG_CLASS_LAUNCHER));
+                        continue;
+                    }
+                    if (app.drill_key(sc)) continue; // starts / restarts the selected Aiming Range drill
 #if SB_WITH_FPV
                     if (key == SDLK_V && app.fpv_mode) {
                         const int next_v = (static_cast<int>(app.fpv_cam_view) + 1) % 3;
@@ -1375,6 +1459,15 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 49: return st.app.pogo.motion.hits;
     case 50: return st.app.pogo.motion.misses;
     case 51: return st.app.pogo.motion.time;
+    case 52: return st.app.pogo.spar.room;
+    case 53: return st.app.pogo.swings;
+    case 54: return st.app.pogo.feet.y;
+    case 55: return st.app.pogo.spar.phase;
+    case 56: return st.app.pogo.spar.charge;
+    case 57: return st.app.pogo.state.cam_yaw_deg;
+    case 58: return st.app.pogo.state.cam_pitch_deg;
+    case 59: return st.app.pogo.feet.x;
+    case 68: return st.app.pogo.on_floor;
     case 21: return ImGui::GetIO().MouseDown[0] ? 1.0f : 0.0f;
     case 22: return static_cast<float>(st.app.active_ui_tab);
     case 23: return st.app.input.bindings.is_esdf() ? 1.0f : 0.0f;
@@ -1389,6 +1482,11 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 65: return st.app.slowmo_active ? st.app.slowmo_scale : 1.0f;
     case 66: return static_cast<float>(st.app.qm_preset);
     case 67: return st.app.grapple_active() ? 1.0f : 0.0f;
+    case 290: return static_cast<float>(st.app.pilot_skill);
+    case 291: return qm_stim_speed(&st.app.stim_cfg, &st.app.stim);
+    case 292: return st.app.stim.speed_left;
+    case 293: return st.app.stim.recharge_left;
+    case 294: return st.app.qm_state.wall_running ? 1.0f : 0.0f;
     case 70: return st.app.rope.active ? 1.0f : 0.0f;
     case 71: return static_cast<float>(st.app.rope.state.phase);
     case 72: return st.app.rope.state.speed;
@@ -1397,6 +1495,17 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 75: return st.app.rope.first_person ? 1.0f : 0.0f;
     case 76: return static_cast<float>(st.app.touch.active_finger_count());
     case 77: return st.app.rope.state.vel[2];
+    case 80: return st.app.parkour.active ? 1.0f + static_cast<float>(st.app.parkour.phase) : 0.0f;
+    case 81: return st.app.parkour.distance;
+    case 82: return st.app.parkour.time_sec;
+    case 83: return static_cast<float>(st.app.parkour.pieces.size());
+    case 200: return st.app.wallride.active ? 1.0f : 0.0f;
+    case 201: return st.app.wallride.riding() ? 1.0f : 0.0f;
+    case 202: return st.app.wallride.speed();
+    case 203: return static_cast<float>(st.app.wallride.attaches);
+    case 204: return static_cast<float>(st.app.wallride.jumps);
+    case 205: return static_cast<float>(st.app.wallride.turns);
+    case 206: return static_cast<float>(st.app.wallride.station);
     case 90: return st.app.gear.active ? 1.0f : 0.0f;
     case 91: return static_cast<float>(st.app.gear.state.phase);
     case 92: return st.app.gear.state.speed;
@@ -1455,6 +1564,14 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
         return field == 145 ? w.x : field == 146 ? w.y : w.z;
     }
     case 148: return st.app.gear.timed_age;
+    case 150: return st.app.web.active ? 1.f : 0.f;
+    case 151: return st.app.web.target.hit ? 1.f : 0.f;
+    case 152: return st.app.web.flight.attached ? 1.f : 0.f;
+    case 153: return length(st.app.web.flight.velocity);
+    case 154: return st.app.web.flight.remaining;
+    case 155: return st.app.web.fov;
+    case 156: return st.app.web.actor.state.ready;
+    case 157: return st.app.web.tow;
     case 160: return st.app.gear.classic ? 1.0f : 0.0f;
     case 161: return static_cast<float>(st.app.gear.rush.chain);
     case 162: return static_cast<float>(st.app.gear.best_chain);
@@ -1506,6 +1623,67 @@ EMSCRIPTEN_KEEPALIVE float sb_web_debug_state(int field) {
     case 178: return st.app.gear.flow.left;
     case 179: return st.app.gear.flow.age < 99.0f ? static_cast<float>(st.app.gear.flow.move) : -1.0f;
     case 180: return static_cast<float>(st.app.gear.flow_record());
+    // mods/pilot-guns weapon in hand: weapon index, rounds, shots fired, cone, zoom, reload 0..1 or -1, seconds until ready, range damage dealt
+    case 210: return static_cast<float>(st.app.current_weapon);
+    case 211: return static_cast<float>(st.app.pilot_state().ammo);
+    case 212: return static_cast<float>(st.app.pilot_state().total_shots);
+    case 213: return st.app.pilot.out.spread_deg;
+    case 214: return st.app.pilot_state().zoom;
+    case 215: return st.app.pilot.out.reload_frac;
+    case 216: return st.app.pilot_state().swap_sec;
+    case 218: { const sb::CameraBasis b = st.app.view_basis(); return std::atan2(b.right.z, b.up.z) * sb::kRadToDeg; } // the whole view's roll
+    case 217: return st.app.dummies.aggregate_stats().damage;
+    case 219: return static_cast<float>(st.app.titanfall_changes());
+    case 220: return static_cast<float>(st.app.pilot.data[PG_R201].clip_size);
+    case 221: return static_cast<float>(sl_shots(&st.app.smart.cfg, &st.app.smart.st));
+    case 250: return st.app.qm_state.sliding ? 1.0f : 0.0f;
+    case 251: return st.app.slide_any_direction ? 1.0f : 0.0f;
+    case 252: return st.app.pilot_original_values ? 1.0f : 0.0f;
+    case 222: return st.app.qm_state.wall_running ? 1.0f : 0.0f;
+    case 223: return st.app.qm_params.wall_run_time_limit;
+    case 224: return static_cast<float>(st.app.assist.out.device);
+    case 225: return static_cast<float>(st.app.assist.out.target);
+    case 226: return st.app.assist.out.slow;
+    case 227: { int on = 0; for (int d = 0; d < ASST_DEVICE_COUNT; ++d) on |= st.app.assist.devices.on[d] << d; return static_cast<float>(on); }
+    // charge, speed-up, heat, bolts in the air, dummy hits, spare rounds, weapon list open, shots counted
+    case 228: return st.app.pilot.out.charge_frac;
+    case 229: return st.app.pilot.out.speedup_frac;
+    case 230: return st.app.pilot.out.heat_frac;
+    case 231: return static_cast<float>(st.app.bolts.flying.size());
+    case 232: return static_cast<float>(st.app.dummies.aggregate_stats().total_hits());
+    case 233: return static_cast<float>(st.app.pilot_state().spare);
+    case 234: return st.app.weapon_list_open ? 1.0f : 0.0f;
+    case 235: return static_cast<float>(st.app.aim_stats.shots_fired);
+    // Grenades and explosions: kind, in hand, thrown, in the world, blasts dealt; armoured target: health, degrees right and up
+    // from the crosshair; Archer lock 0..1; pushing speed upwards; phase of the hand; satchels out
+    case 238: return static_cast<float>(st.app.nades.kind);
+    case 239: return st.app.nades.hand.have[st.app.nades.kind];
+    case 240: return static_cast<float>(st.app.nades.thrown);
+    case 241: return static_cast<float>(st.app.nades.live.size());
+    case 242: return static_cast<float>(st.app.blasts.blasts_dealt);
+    case 243: return st.app.blasts.armour.on ? st.app.blasts.armour.hp() : -1.0f;
+    case 244: case 245: {
+        const sb::Vec3 d = st.app.blasts.armour.middle() - st.app.eye_position();
+        const sb::CameraBasis b = st.app.view_basis();
+        const float x = sb::dot(d, b.right), y = sb::dot(d, b.up), z = sb::dot(d, b.forward);
+        return std::atan2(field == 244 ? x : y, z) * sb::kRadToDeg;
+    }
+    case 246: return st.app.archer.st.count > 0 ? st.app.archer.st.lock[0].progress / static_cast<float>(std::max(1, st.app.archer.st.lock[0].need)) : 0.0f;
+    case 247: return st.app.qm_state.vel[2];
+    case 248: return static_cast<float>(st.app.nades.hand.phase);
+    case 249: return static_cast<float>(st.app.nades.satchels());
+    case 236: case 237: { // degrees to the right and up from the crosshair to the nearest dummy's chest
+        const sb::Vec3 eye = st.app.eye_position();
+        float near = 1e9f, out = 0.0f;
+        for (const auto& d : st.app.dummies.dummies) {
+            const sb::Vec3 to = d.zone_aim_point(sb::DummyZone::UpperBody) - eye;
+            if (!d.active() || sb::length(to) >= near) continue;
+            near = sb::length(to);
+            const float right = sb::wrap_deg((st.app.cam_yaw_rad - sb::dir_yaw_rad(to)) * sb::kRadToDeg);
+            out = field == 236 ? right : (std::asin(to.z / near) - st.app.cam_pitch_rad) * sb::kRadToDeg;
+        }
+        return out;
+    }
     default: return 0.0f;
     }
 }
@@ -1557,6 +1735,8 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
     if (g_web_state->cli.smoke_frames == 0) {
         g_web_state->app.migrate_default_movement();
         g_web_state->app.migrate_grapple_cooldown();
+        g_web_state->app.migrate_pilot_gun_roll();
+        g_web_state->app.migrate_drill_key();
     }
     const bool loaded = g_web_state->app.reload_persistent_data();
     if (loaded) {
@@ -1565,6 +1745,15 @@ EMSCRIPTEN_KEEPALIVE void sb_web_on_storage_ready(void) {
         g_web_state->app.phone_gyro_enabled = true;
         g_web_state->app.mark_player_prefs_persisted();
     }
+    apply_link_skill(g_web_state->app, g_web_state->cli);
+    // A link to a place (?place=pilot, apex, ...) keeps the movement that belongs there, whatever was saved
+    const std::string& place = g_web_state->cli.teleport;
+    if (place.rfind("pilot", 0) == 0) g_web_state->app.set_qm_preset(g_web_state->app.pilot_preset());
+    if (place.rfind("apex", 0) == 0)  g_web_state->app.set_qm_preset(g_web_state->app.apex_preset());
+    // and a link to a weapon (?weapon=kraber) keeps that weapon
+    if (sb::WeaponId picked{}; sb::weapon_from_key(g_web_state->cli.weapon.c_str(), picked)) g_web_state->app.select_weapon(picked);
+    if (const int kind = gn_from_key(g_web_state->cli.grenade.c_str()); kind >= 0) g_web_state->app.nades.on = true, g_web_state->app.select_nade(kind);
+    if (g_web_state->cli.armour_target) g_web_state->app.blasts.armour.on = true;
     g_web_state->app.fullscreen = g_web_state->applied_fullscreen;
     // Values as loaded (or defaults on a fresh install) count as saved; changes from here on auto-save.
     g_web_state->app.reset_settings_autosave();
@@ -1821,6 +2010,7 @@ int main(int argc, char** argv) {
     // Interactive desktop launches default to borderless fullscreen (fresh install / missing key);
     // a saved fullscreen=0 keeps players who chose windowed in a window. Smoke runs & web stay windowed.
     if (cli.smoke_frames == 0) {
+        app.parkour.load(app.data_dir + "parkour.txt");
 #if defined(__EMSCRIPTEN__)
         app.fullscreen = false;
         app.load_settings(false);
@@ -1829,11 +2019,21 @@ int main(int argc, char** argv) {
         if (cli.screenshot_path.empty()) {
             app.migrate_default_movement();
             app.migrate_grapple_cooldown();
+            app.migrate_pilot_gun_roll();
+            app.migrate_drill_key();
         }
         app.load_settings(true);
 #endif
     }
     app.fullscreen_persisted = app.fullscreen;
+    for (const std::string& line : cli.tune) {
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos || !app.tuning.read(line.substr(0, eq), line.substr(eq + 1))) SDL_Log("[sandbox] --tune: unknown value %s", line.c_str());
+    }
+    if (!cli.tune.empty()) {
+        app.apply_tuning();
+        app.tuning.apply_movement(app.qm_preset, app.qm_params);
+    }
 
     // Apply CLI launch configuration (overrides loaded settings cleanly)
     if (!cli.preset.empty()) {
@@ -1844,6 +2044,7 @@ int main(int argc, char** argv) {
             app.set_qm_preset(pid);
         }
     }
+    apply_link_skill(app, cli);
     if (cli.teleport == "movement")      app.teleport(sb::TeleportId::MovementWing);
     else if (cli.teleport == "aim")      app.teleport(sb::TeleportId::AimingRange);
 #if SB_WITH_FPV
@@ -1878,6 +2079,8 @@ int main(int argc, char** argv) {
     if (cli.mode == "crown") app.pogo.start_tower(false,true);
     if (cli.mode == "prism") app.pogo.start_spar();
     if (cli.mode == "tower") app.pogo.start_tower(false);
+    if (cli.mode == "web" || cli.mode == "web-swing") app.toggle_web_mode();
+    if (cli.mode == "wallride") app.toggle_wall_ride_mode();
     if (cli.mode == "rope") {
         app.toggle_rope_mode();
         app.rope.autopilot = cli.rope_bot;
@@ -1897,12 +2100,36 @@ int main(int argc, char** argv) {
         if (place == "-walkers" && !classic) app.train_gear(true, false, false, true);
     }
     app.ui_open          = cli.ui_open;
+    if (cli.mode == "parkour") {
+        for (int i = 0; i < PKG_STYLE_COUNT; ++i) {
+            std::string name = pkg_style_name(static_cast<PkgCourseStyle>(i));
+            for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (name == cli.parkour_style) app.parkour.options.style = i;
+        }
+        app.enter_parkour();
+        if (!cli.parkour_seed.empty()) {
+            app.parkour.seed_text = cli.parkour_seed;
+            app.parkour_restart(false);
+            app.parkour_play();
+            for (const auto& item : app.parkour.pieces) {
+                const PkgPiece& p = item.piece;
+                if (cli.parkour_at < 0.0f || p.distance < cli.parkour_at || p.kind == PKG_WALL || p.kind == PKG_ANCHOR) continue;
+                app.place_player({p.entry[0], p.entry[1], p.entry[2] + 0.05f}, p.yaw, 0.0f);
+                break;
+            }
+        }
+    }
     app.fa_debug_ellipse = cli.debug_ellipse;
     if (cli.ascii_mode > 0) {
         app.ascii_mode  = true;
         app.ascii_edges = cli.ascii_mode > 1;
     }
     app.requested_ui_tab = parse_ui_tab_index(cli.ui_tab);
+    if (app.requested_ui_tab == sb::kTitanfallTab) {
+        static const char* const pages[] = {"titanfall-guns", "titanfall-lock", "titanfall-assist", "titanfall-move", "titanfall-courses"};
+        for (int i = 0; i < 5; ++i) if (cli.ui_tab == pages[i]) app.titanfall_page = i;
+        app.titanfall_only_changed = cli.ui_tab == "titanfall-changed";
+    }
     if (cli.fullscreen) {
         app.fullscreen = true;
     }
@@ -1939,11 +2166,11 @@ int main(int argc, char** argv) {
     }
     if (cli.dummy_per_row > 0) app.dummies.per_row = std::clamp(cli.dummy_per_row, 1, sb::kDummyMaxPerRow);
     if (cli.dummy_seed >= 0) app.dummies.cfg.seed = static_cast<uint32_t>(cli.dummy_seed);
-    if (cli.weapon == "battle")       app.select_weapon(sb::WeaponId::BattleRifle);
-    else if (cli.weapon == "sniper")  app.select_weapon(sb::WeaponId::Sniper);
-    else if (cli.weapon == "shotgun") app.select_weapon(sb::WeaponId::Shotgun);
-    else if (cli.weapon == "auto")    app.select_weapon(sb::WeaponId::AutoRifle);
+    if (sb::WeaponId picked{}; sb::weapon_from_key(cli.weapon.c_str(), picked)) app.select_weapon(picked);
+    if (const int kind = gn_from_key(cli.grenade.c_str()); kind >= 0) app.nades.on = true, app.select_nade(kind);
+    if (cli.armour_target) app.blasts.armour.on = true;
     app.force_ads_hold = cli.ads_hold;
+    if (cli.assist_overlay) app.assist.overlay = true;
     if (cli.force_original_aim >= 0) app.fa_force_original_aim = cli.force_original_aim != 0;
     if (!cli.dummy.empty() || !cli.dummy_pattern.empty() || cli.dummy_dist > 0 || cli.dummy_seed >= 0 ||
         !cli.dummy_rows.empty() || cli.dummy_per_row > 0) {

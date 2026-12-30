@@ -160,7 +160,25 @@ public:
                                                   std::vector<bool>* out_hit_flags = nullptr);
 
     // Oriented hitbox raycast against the bot (only when alive during Countdown/Fighting).
-    DummyHit raycast_bot(Vec3 origin, Vec3 dir_unit, float max_dist) const;
+    DummyHit raycast_bot(Vec3 origin, Vec3 dir_unit, float max_dist, float grow = 0.0f) const;
+
+    // A shot whose bolts are still on their way: every bolt that reaches the bot (dist_m = how far it flew), then the whole
+    // pull once. The round goes on until on_bolts_over gets a pull that killed.
+    DuelPlayerShotFeedback on_bolt_hit(const DummyHit& hit, float dist_m, const WeaponStats& weapon_stats);
+    void on_bolts_over(double sim_time_sec, const BoltPull& pull);
+
+    // Blasts, fire and smoke. Launchers: the pull is recorded by on_bolts_over later, which also ends the round. from_grenade:
+    // the round ends here
+    DuelPlayerShotFeedback on_blast(double sim_time_sec, float damage, bool from_grenade);
+    // Your own blast. Returns false when no round is being fought. The round is lost at 0 health
+    bool hurt_player(double sim_time_sec, float damage, DuelPlayerDamageEvent& out_event);
+    void push_bot(Vec3 dv);
+    void set_bot_velocity(Vec3 v); // for a pull that lasts
+    void reel_bot(Vec3 v);         // on a rope: call it every step while it lasts. The feet do not brake meanwhile
+    int  bot_life() const { return bot_life_; } // another number in every round
+    struct Smoke { Vec3 center{}; float radius = 0.0f; };
+    std::vector<Smoke> smoke;      // the bot does not see through these. The host sets them every step
+    float bot_slow = 0.0f;         // share of its walking and turning a shock takes away, set every step
 
     // Render bot mannequin, held weapon, muzzle flash, and floating HP bar.
     void append_render_boxes(std::vector<RenderBox>& out) const;
@@ -174,6 +192,9 @@ public:
     int       player_rounds() const { return player_rounds_; }
     int       bot_rounds() const { return bot_rounds_; }
     float     player_hp() const { return player_hp_; }
+    // Health the player can get back right now: 0 unless alive in a running round
+    float     player_missing_hp() const { return fighting() && player_hp_ > 0.0f ? cfg_.player_max_hp - player_hp_ : 0.0f; }
+    void      heal_player(float hp) { if (hp > 0.0f) player_hp_ += hp < player_missing_hp() ? hp : player_missing_hp(); }
     float     bot_hp() const { return bot_hp_; }
     float     phase_timer() const { return phase_timer_; }
     bool      last_round_player_won() const { return last_round_player_won_; }
@@ -183,6 +204,7 @@ public:
     Vec3      bot_eye_pos() const;
     Vec3      bot_muzzle_pos() const;
     Vec3      bot_velocity() const { return {bot_qm_.vel[0], bot_qm_.vel[1], bot_qm_.vel[2]}; }
+    bool      bot_on_ground() const { return bot_on_ground_; }
     float     bot_yaw_rad() const { return bot_render_yaw_; }
     float     bot_crouch_amount() const { return bot_crouch_; }
     bool      bot_has_los() const { return bot_has_los_; }
@@ -205,6 +227,9 @@ public:
     void seed_demo_summary(const DuelConfig& cfg, const aa_settings_snapshot_t& settings_snap);
 
 private:
+    void hurt_bot(DuelPlayerShotFeedback& fb); // takes fb.damage off the bot and fills in fb.killed
+    void record_player_shot(double sim_time_sec, Vec3 aim, int weapon_id, int pellets, float player_speed_mps, const DuelPlayerShotFeedback& fb);
+
     enum class BotTactic : int {
         StrafeEngage = 0,
         PeekCover,
@@ -263,6 +288,8 @@ private:
     float            bot_render_yaw_       = kPi; // dummy_parts() yaw (local -Y = forward)
     float            bot_crouch_           = 0.0f;
     float            bot_crouch_target_    = 0.0f;
+    float            bot_reeled_sec_       = 0.0f; // the rope still holds it this long without another reel_bot()
+    int              bot_life_             = next_target_life();
 
     // Bot tactical movement state
     BotTactic        bot_tactic_           = BotTactic::StrafeEngage;

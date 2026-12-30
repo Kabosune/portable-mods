@@ -15,6 +15,7 @@ void ApexCourse::init(const ApexPlaygroundLayout& layout) {
                             ? static_cast<int>(checkpoints_.size()) - 1
                             : 0;
     best_time_sec     = 0.0f;
+    best_stim_sec     = 0.0f;
     best_split_times_sec.clear();
     clear_bookmark();
     anim_time_sec_    = 0.0f;
@@ -31,6 +32,7 @@ void ApexCourse::reset_run() {
     ground_time_sec     = 0.0f;
     just_hit_checkpoint = false;
     just_finished       = false;
+    stim_run            = false;
     split_times_sec.assign(static_cast<size_t>(std::max(0, total_checkpoints)), 0.0f);
 }
 
@@ -46,7 +48,7 @@ bool ApexCourse::is_inside_checkpoint(const ApexCourseCheckpoint& cp, Vec3 feet)
     return feet.z >= min_z && feet.z <= max_z;
 }
 
-void ApexCourse::start_or_update(float dt, Vec3 player_feet_pos, float horiz_speed_mps, bool grounded) {
+void ApexCourse::start_or_update(float dt, Vec3 player_feet_pos, float horiz_speed_mps, bool grounded, bool stim) {
     just_hit_checkpoint = false;
     just_finished       = false;
 
@@ -66,12 +68,14 @@ void ApexCourse::start_or_update(float dt, Vec3 player_feet_pos, float horiz_spe
             current_checkpoint  = 1;
             peak_run_speed_mps  = safe_spd;
             just_hit_checkpoint = true;
+            stim_run            = stim;
         }
         return;
     }
 
     // Active run timing & telemetry
     run_time_sec += safe_dt;
+    stim_run |= stim;
     if (safe_spd > peak_run_speed_mps) {
         peak_run_speed_mps = safe_spd;
     }
@@ -95,7 +99,9 @@ void ApexCourse::start_or_update(float dt, Vec3 player_feet_pos, float horiz_spe
                 active        = false;
                 finished      = true;
                 just_finished = true;
-                if (best_time_sec <= 0.0f || run_time_sec < best_time_sec) {
+                if (stim_run) {
+                    if (best_stim_sec <= 0.0f || run_time_sec < best_stim_sec) best_stim_sec = run_time_sec;
+                } else if (best_time_sec <= 0.0f || run_time_sec < best_time_sec) {
                     best_time_sec        = run_time_sec;
                     best_split_times_sec = split_times_sec;
                 }
