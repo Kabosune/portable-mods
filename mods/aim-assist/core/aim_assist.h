@@ -27,6 +27,7 @@
 extern "C" {
 #endif
 
+#define ASST_MAX_STRENGTH 10.0f
 #define ASST_MAX_DT 0.25f /* longer frames are cut to this */
 
 /* How far from the chest the aim-down-sights pull reaches, chosen by the weapon */
@@ -36,7 +37,7 @@ typedef enum asst_pull_class { ASST_PULL_NONE = 0, ASST_PULL_PRECISE, ASST_PULL_
 typedef enum asst_device { ASST_STICK = 0, ASST_TOUCH, ASST_MOUSE, ASST_TRACKPAD, ASST_GYRO, ASST_DEVICE_COUNT } asst_device;
 
 typedef struct asst_cfg {
-    float strength;             /* all devices: 0 = off .. 1 = as in the game */
+    float strength;             /* all devices: 0 = off, 1 = normal, up to ASST_MAX_STRENGTH */
     float device_strength[ASST_DEVICE_COUNT]; /* times strength, 0..1. 0 = no assist for this device */
     float flick_speed;          /* pointers, in screen heights per second: no assist from here on */
     float unit;                 /* one inch in the host's length unit: 0.0254 for meters */

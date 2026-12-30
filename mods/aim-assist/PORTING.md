@@ -74,7 +74,7 @@ camera_pitch += out.turn_deg[1];               /* + up */
 
 **Added here, not in the game:**
 
-- The strength between 0 and 1.
+- The overall strength between 0 and 10 (1 by default).
 - Frames are walked in pieces of at most 1/240 s, so 30 and 240 fps agree. The game works once per frame.
 - The mouse test counts over a 60th of a second, for the same reason.
 
@@ -130,7 +130,7 @@ It replaces other stick curves and turn boosts, so do not run it together with `
 
 ## 7. Player settings
 
-`asst_info`, `asst_get` and `asst_set` are a list for a settings page, straight on an `asst_cfg`. The three part strengths multiply with the overall `strength` and with `device_strength[device]` (0 to 1), which are not in the list. All ranges are safe at 30 to 240 fps and while a target is held. The other fields of `asst_cfg` have no tested range.
+`asst_info`, `asst_get` and `asst_set` are a list for a settings page, straight on an `asst_cfg`. The three part strengths multiply with the overall `strength` (0 to 10) and with `device_strength[device]` (0 to 1), which are not in the list. All ranges are safe at 30 to 240 fps and while a target is held. The other fields of `asst_cfg` have no tested range.
 
 | Key | Setting | Range |
 | :--- | :--- | :--- |

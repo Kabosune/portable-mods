@@ -300,7 +300,7 @@ int asst_step(const asst_cfg *cfg, asst_state *st, const asst_input *input, cons
     if (!isfinite(in.dt_sec) || in.dt_sec <= 0.0f) return 0;
     const float dt = fminf(in.dt_sec, ASST_MAX_DT);
     asst_cfg c = *cfg;
-    c.strength = share(c.strength);
+    c.strength = isfinite(c.strength) ? clampf(c.strength, 0.0f, ASST_MAX_STRENGTH) : 0.0f;
     for (int d = 0; d < ASST_DEVICE_COUNT; ++d) c.device_strength[d] = c.strength > 0.0f ? share(c.device_strength[d]) : 0.0f;
     c.flick_speed = isfinite(c.flick_speed) ? clampf(c.flick_speed, 0.5f, 100.0f) : 3.0f;
     float *const own[3] = {&c.slow_strength, &c.follow_strength, &c.pull_strength};

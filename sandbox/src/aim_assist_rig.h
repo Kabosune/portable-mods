@@ -46,7 +46,7 @@ inline const char* assist_device_key(int d) { // in the settings file: aim_assis
 
 struct AimAssistRig {
     bool  enabled  = true; // every device
-    float strength = 1.0f; // 0 .. 1 = as in the game, every device
+    float strength = 1.0f; // 0 .. ASST_MAX_STRENGTH, 1 = normal, every device
     AssistDevices devices;
     int   last_used = -1;  // asst_device the player looked around with last, with or without assist
     bool  touch_held = false, touch_edge = false; // this frame: a finger looks around or moves the player; edge turning

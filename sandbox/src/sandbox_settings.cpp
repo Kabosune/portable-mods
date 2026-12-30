@@ -532,7 +532,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "fire_rpm")                  { s.fire_rpm = parse_float(val, s.fire_rpm, 60.0f, 1500.0f); s.weapon_rpm[0] = s.fire_rpm; parsed_keys++; }
         else if (key == "hip_fire_spread")           { s.hip_fire_spread = parse_bool(val, s.hip_fire_spread); parsed_keys++; }
         else if (key == "aim_assist")                { s.aim_assist = parse_bool(val, s.aim_assist); parsed_keys++; }
-        else if (key == "aim_assist_strength")       { s.aim_assist_strength = parse_float(val, s.aim_assist_strength, 0.0f, 1.0f); parsed_keys++; }
+        else if (key == "aim_assist_strength")       { s.aim_assist_strength = parse_float(val, s.aim_assist_strength, 0.0f, ASST_MAX_STRENGTH); parsed_keys++; }
         else if (parse_assist_device(key, val, s.aim_assist_devices)) { parsed_keys++; }
         else if (key == "aim_assist_overlay")        { s.aim_assist_overlay = parse_bool(val, s.aim_assist_overlay); parsed_keys++; }
         else if (key == "aim_assist_snipers")        { s.aim_assist_snipers = parse_bool(val, s.aim_assist_snipers); parsed_keys++; }

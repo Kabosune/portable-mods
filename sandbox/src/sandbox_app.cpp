@@ -1689,7 +1689,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     weapon_recoil_enabled = s.weapon_recoil_enabled;
     pilot_gun_roll        = std::clamp(s.pilot_gun_roll, 0.0f, 1.0f);
     assist.enabled        = s.aim_assist;
-    assist.strength       = std::clamp(s.aim_assist_strength, 0.0f, 1.0f);
+    assist.strength       = std::clamp(s.aim_assist_strength, 0.0f, ASST_MAX_STRENGTH);
     assist.devices        = s.aim_assist_devices;
     for (float& v : assist.devices.strength) v = std::clamp(v, 0.0f, 1.0f);
     assist.overlay        = s.aim_assist_overlay;

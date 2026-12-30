@@ -414,8 +414,17 @@ void test_settings(SandboxApp& a) {
     SandboxSettings back{};
     const bool ok = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), back);
     CHECK_F(ok && !back.aim_assist && std::fabs(back.aim_assist_strength - 0.4f) < 1e-4f && back.aim_assist_overlay, "settings are saved (%.2f)", back.aim_assist_strength);
+    for (float strength : {0.99f, 1.01f, 6.25f, 10.0f}) {
+        a.assist.strength = strength;
+        SandboxSettings loaded{};
+        const bool parsed = deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), loaded);
+        a.apply_settings(loaded, false);
+        CHECK_F(parsed && !a.assist.enabled && a.assist.strength == strength, "disabled assist retains %.2fx", strength);
+    }
+    CHECK_F(deserialize_sandbox_settings_ini("[weapon]\naim_assist_strength=20\n", back) && back.aim_assist_strength == 10.0f,
+            "strength capped at %.2fx", back.aim_assist_strength);
     const SandboxSettings def{};
-    CHECK_F(def.aim_assist && def.aim_assist_strength == 1.0f && !def.aim_assist_overlay, "on at full strength by default, overlay off (%d)", def.aim_assist_overlay);
+    CHECK_F(def.aim_assist && def.aim_assist_strength == 1.0f && !def.aim_assist_overlay, "on at normal strength by default, overlay off (%d)", def.aim_assist_overlay);
     a.apply_settings(def, false);
 
     // The devices: stick and touch on, the rest off. An old file that had the assist off turns every device off

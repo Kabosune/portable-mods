@@ -36,7 +36,7 @@ The device used last counts. Changing it keeps the target and never moves the vi
 
 ## Strength
 
-For the stick, strength 1 is the game. 0 is off. In between every part gets weaker together. Slowdown, follow and pull also have a strength of their own, and range, area size and timing can be changed ([PORTING.md](PORTING.md#7-player-settings)).
+For the stick, strength 1 is the game. 0 is off. In between every part gets weaker together. Up to 10x is available for extra help. Slowdown leaves at least 10% of input, follow covers at most the target movement, and zoom pull closes a larger fraction of the remaining gap. Slowdown, follow and pull also have a strength of their own, and range, area size and timing can be changed ([PORTING.md](PORTING.md#7-player-settings)).
 
 ## Files
 

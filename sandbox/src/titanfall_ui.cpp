@@ -127,12 +127,12 @@ bool row_check(const char* key, const char* label, bool& value, bool standard, c
     return value != before;
 }
 
-bool row_slider(const char* key, const char* label, float& value, float standard, float lo, float hi, const char* format, const char* help) {
+bool row_slider(const char* key, const char* label, float& value, float standard, float lo, float hi, const char* format, const char* help, bool snap = true) {
     const float before = value;
     char text[48];
     std::snprintf(text, sizeof(text), format, static_cast<double>(standard));
     if (row(key, label, value != standard, help, text, false, [&] {
-            if (ImGui::SliderFloat("##v", &value, lo, hi, format, ImGuiSliderFlags_AlwaysClamp) && std::fabs(value - standard) < 0.0051f * (hi - lo)) value = standard;
+            if (ImGui::SliderFloat("##v", &value, lo, hi, format, ImGuiSliderFlags_AlwaysClamp) && snap && std::fabs(value - standard) < 0.0051f * (hi - lo)) value = standard;
         })) value = standard;
     return value != before;
 }
@@ -669,7 +669,8 @@ void draw_top(SandboxApp& app) {
         if (Tuning::info(TunePart::AllGuns, i).group == 0) row_tune(app, {TunePart::AllGuns, 0}, i); // the others lead the Explosions page
     row_check("assist", "Aim Assist", app.assist.enabled, def.aim_assist, "With every gun, on the dummies and the duel bot. For a controller's stick as in Titanfall 2, and for touch in our own way. The Aim Assist page has a switch for each device; mouse, trackpad and gyro start off.");
     ImGui::BeginDisabled(!app.assist.enabled);
-    row_slider("strength", "Aim Assist Strength", app.assist.strength, def.aim_assist_strength, 0.0f, 1.0f, "%.2fx", "All parts and all devices together. 1 = as in the game, 0 = off.");
+    row_slider("strength", "Aim Assist Strength", app.assist.strength, def.aim_assist_strength, 0.0f, ASST_MAX_STRENGTH, "%.2fx",
+               "All enabled devices. 0 = off, 1 = normal, 10 = maximum. Ctrl-click to enter a precise value.", false);
     ImGui::EndDisabled();
     ImGui::BeginDisabled(app.parkour.active); // it always moves by its own numbers
     row_check("free_look", "Look Around While Wall Running", app.wall_run_free_look, def.wall_run_free_look,

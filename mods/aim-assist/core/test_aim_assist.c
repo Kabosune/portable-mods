@@ -177,6 +177,14 @@ static void test_slowdown(void) {
         run(&w, kFps[f], 0.1f);
         CHECK(NEAR(w.pushed[0], 1.0f, 0.01f), "then the stick is free: %f", w.pushed[0]);
     }
+    cfg.strength = 10.0f;
+    world boosted = start();
+    boosted.t[0] = pilot(1, 500.0f, 0, 0);
+    boosted.n = 1;
+    boosted.stick[1] = 10.0f;
+    boosted.in.look = 0.3f;
+    run(&boosted, 60.0f, 0.1f);
+    CHECK(NEAR(boosted.pushed[1], 0.1f, 1e-3f), "10x still allows movement: %f", boosted.pushed[1]);
     /* Half strength is half the slowdown */
     cfg.strength = 0.5f;
     world w = start();
@@ -197,6 +205,18 @@ static void test_follow(void) {
         run(&w, kFps[f], 0.1f);
         CHECK(NEAR(w.yaw, 0.6f * atan2f(25.0f, 500.0f) / DEG, 0.01f), "60%% of the target's motion at %.0f fps: %f", kFps[f], w.yaw);
     }
+    /* A weak device distinguishes 10x from both 1x and an unbounded multiplier. */
+    for (int i = 0; i < 3; ++i) {
+        cfg.strength = i == 2 ? 20.0f : 10.0f;
+        cfg.device_strength[ASST_STICK] = i ? 0.05f : 1.0f;
+        world boosted = start();
+        boosted.t[0] = pilot(1, 500.0f, 0, 250.0f);
+        boosted.n = 1;
+        boosted.in.move = 1.0f;
+        run(&boosted, 60.0f, 0.1f);
+        CHECK(NEAR(boosted.yaw, (i ? 0.3f : 1.0f) * atan2f(25.0f, 500.0f) / DEG, 0.01f), "bounded follow: %f", boosted.yaw);
+    }
+    asst_defaults(&cfg, 1.0f);
     /* The player's own strafe counts the same way */
     world w = start();
     w.t[0] = pilot(1, 500.0f, 0, 0);
@@ -302,6 +322,9 @@ static void test_pull(void) {
     }
     cfg.strength = 0.5f;
     CHECK(NEAR(zoom_in(3.0f, 60, ASST_PULL_PRECISE).yaw, 1.5f, 0.01f), "strength 0.5 is half as many halvings");
+    cfg.strength = 10.0f;
+    w = zoom_in(3.0f, 60, ASST_PULL_PRECISE);
+    CHECK(w.yaw >= -0.001f && w.yaw < 0.01f, "10x closes the gap without crossing: %f", w.yaw);
     asst_defaults(&cfg, 1.0f);
 }
 
