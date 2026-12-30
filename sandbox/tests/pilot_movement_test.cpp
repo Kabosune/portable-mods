@@ -448,7 +448,7 @@ void test_preset_and_settings(SandboxApp& a) {
     // Climbing a wall with no ledge in reach belongs to the game-data preset only
     for (qm_preset_id_t id : {QM_PRESET_APEX_LEGENDS, QM_PRESET_APEX_CLASSIC, QM_PRESET_TITANFALL2, QM_PRESET_QUAKE_CPMA}) {
         a.set_qm_preset(id);
-        place(a, a.gym.apex_playground.tall_climb_walls[1].approach_pos + Vec3{0.0f, 1.0f, 0.0f}, 0.0f, {0.0f, 4.0f, 0.0f});
+        place(a, a.gym.apex_playground.tall_climb_walls[1].approach_pos + Vec3{1.0f, 0.0f, 0.0f}, kApexYaw, {4.0f, 0.0f, 0.0f});
         bool climbed = false;
         for (int i = 0; i < 240; ++i) {
             InputFrame in = drive(1.0f);
@@ -1446,8 +1446,9 @@ void test_map_edges(SandboxApp& a) {
         {"pilot east",      {173.0f, 176.0f, 8.1f},  east,  TeleportId::PilotYard,      TeleportId::PilotYard},
         {"pilot north",     {142.0f, 251.0f, 8.1f},  0.0f,  TeleportId::PilotCourse,    TeleportId::PilotCourse},
         {"pilot south",     {150.0f, 101.0f, 8.1f},  south, TeleportId::PilotYard,      TeleportId::PilotYard},
-        {"playground north",{210.0f, 70.0f, 8.1f},  0.0f,  TeleportId::ApexPlayground, TeleportId::ApexPlayground},
-        {"playground east", {280.0f, 25.0f, 8.1f},  east,  TeleportId::PilotYard,      TeleportId::ApexPlayground},
+        {"playground north",{150.0f, 76.0f, 8.1f},  0.0f,  TeleportId::ApexPlayground, TeleportId::ApexPlayground},
+        {"playground east", {190.0f, 25.0f, 8.1f},  east,  TeleportId::PilotYard,      TeleportId::ApexPlayground},
+        {"playground south",{100.0f, -164.0f, 8.1f}, south, TeleportId::AimingRange,  TeleportId::ApexPlayground},
         {"FPV west",        {-130.0f, 175.0f, 8.1f}, west,  TeleportId::ApexPlayground, TeleportId::FpvYard},
         {"range east",      {40.0f, 85.0f, 8.1f},    east,  TeleportId::AimingRange,    TeleportId::AimingRange},
         {"arena south",     {30.0f, -110.0f, 8.1f},  south, TeleportId::ApexPlayground, TeleportId::HubSpawn},
@@ -1502,7 +1503,7 @@ void test_map_edges(SandboxApp& a) {
                 prev_z = f.z;
                 low = std::min(low, f.z);
                 high = std::max(high, f.z);
-                stray = std::max({stray, -131.0f - f.x, f.x - 281.0f, -111.0f - f.y, f.y - 252.0f});
+                stray = std::max({stray, -131.0f - f.x, f.x - 191.0f, -165.0f - f.y, f.y - 252.0f});
             }
             CHECK_F(low > -10.0f && high > 3.0f && stray < 60.0f, "%s from %s, 2 min of random grappling: %d falls recovered, z %.1f..%.1f, %.0f m out",
                     qm_preset_name(p), GymMap::get_teleport(id).name, resets, low, high, stray);

@@ -128,17 +128,31 @@ static void place_wing(MeshData& mesh, size_t first, Vec3 offset) {
     }
 }
 
-static void place_playground(ApexPlaygroundLayout& ap) {
-    ap.min_x += kApexOffset.x;
-    ap.max_x += kApexOffset.x;
-    ap.min_y += kApexOffset.y;
-    ap.max_y += kApexOffset.y;
-    ap.range_wall_max_line_y += kApexOffset.y;
-    auto move_point = [](Vec3& p) { p = p + kApexOffset; };
+static void place_playground(MeshData& mesh, size_t first, ApexPlaygroundLayout& ap) {
+    for (size_t i = first; i < mesh.vertices.size(); ++i) {
+        auto& v = mesh.vertices[i];
+        const Vec3 p = apex_world({v.pos[0], v.pos[1], v.pos[2]});
+        const Vec3 n = apex_direction({v.normal[0], v.normal[1], v.normal[2]});
+        v.pos[0] = p.x;
+        v.pos[1] = p.y;
+        v.normal[0] = n.x;
+        v.normal[1] = n.y;
+    }
+    const Vec3 sw = apex_world({ap.max_x, ap.min_y, 0});
+    const Vec3 ne = apex_world({ap.min_x, ap.max_y, 0});
+    ap.min_x = sw.x;
+    ap.min_y = sw.y;
+    ap.max_x = ne.x;
+    ap.max_y = ne.y;
+    auto move_point = [](Vec3& p) { p = apex_world(p); };
+    move_point(ap.range_wall_max_line);
     for (auto* spawn : {&ap.main_spawn, &ap.zone1_climb_spawn, &ap.zone2_superglide_spawn,
                         &ap.zone2_mantle_jump_spawn, &ap.zone3_slide_strafe_spawn, &ap.zone4a_grapple_jump_spawn,
                         &ap.zone4b_slingshot_spawn, &ap.zone4c_pendulum_spawn, &ap.zone4d_tower_spawn,
-                        &ap.zone5_course_spawn}) move_point(spawn->position);
+                        &ap.zone5_course_spawn}) {
+        move_point(spawn->position);
+        spawn->yaw_rad += kApexYaw;
+    }
     for (auto* walls : {&ap.climb_walls, &ap.tall_climb_walls}) {
         for (auto& wall : *walls) {
             move_point(wall.approach_pos);
@@ -156,7 +170,10 @@ static void place_playground(ApexPlaygroundLayout& ap) {
     for (auto* points : {&ap.bhop_pad_centers, &ap.slingshot_pillars, &ap.pendulum_beams,
                          &ap.ascent_tower_decks, &ap.grapple_anchor_markers})
         for (auto& p : *points) move_point(p);
-    for (auto& gate : ap.course_checkpoints) move_point(gate.center);
+    for (auto& gate : ap.course_checkpoints) {
+        move_point(gate.center);
+        gate.yaw_rad += kApexYaw;
+    }
     for (auto* p : {&ap.mantle_shaft_ledge_lip, &ap.mantle_shaft_overhang_bottom, &ap.mantle_shaft_high_landing,
                     &ap.ramp22_sample_xy, &ap.ramp28_sample_xy, &ap.tap_strafe_90_pillar, &ap.tap_strafe_180_divider,
                     &ap.wall_bounce_panel_center, &ap.grapple_strip_curb_16m, &ap.grapple_strip_curb_20m,
@@ -183,8 +200,7 @@ GymMap GymMap::build() {
     m.add_box({-48.0f,  100.0f, 7.6f}, { 12.5f, 0.5f, 0.4f}, {0.14f, 0.84f, 0.94f}, 0.0f);
     m.add_box({-25.0f, -110.0f, 4.0f}, { 65.0f, 0.5f, 4.0f}, wall_col, 0.5f);
     m.add_box({-90.0f,   -5.0f, 4.0f}, {  0.5f, 105.0f, 4.0f}, wall_col, 0.5f);
-    m.add_box({40.0f, -95.0f, 4.0f}, {0.5f, 15.0f, 4.0f}, wall_col, 0.5f);
-    m.add_box({40.0f,  85.0f, 4.0f}, {0.5f, 15.0f, 4.0f}, wall_col, 0.5f);
+    m.add_box({40.0f,  88.0f, 4.0f}, {0.5f, 12.0f, 4.0f}, wall_col, 0.5f);
 
     // Hub Spawn Plaza landmark pad at (0, -6, 0)
     m.add_box({0.0f, -6.0f, 0.02f}, {4.5f, 4.5f, 0.02f}, {0.26f, 0.58f, 0.78f}, 1.0f);
@@ -510,7 +526,7 @@ GymMap GymMap::build() {
     }
 
     // -----------------------------------------------------------------------
-    // 7. Apex Movement Playground (world X: 40..280, Y: -80..70)
+    // 7. Apex Movement Playground (world X: 40..190, Y: -164..76)
     //    Build mesh and gameplay points together in course-local coordinates.
     //    6 interactive zones calibrated to C11 Apex physics:
     //      max_rise = 3.0m, superglide = 13 m/s + 4 m/s Z, grapple max_length = 21.6m
@@ -544,13 +560,13 @@ GymMap GymMap::build() {
         };
 
         m.add_box({-10.0f, 175.0f, -0.5f}, {120.0f, 75.0f, 0.5f}, slate_deck, 1.0f);
-        // West entrance faces the hub at world Y=-6. Leave 24 m open into the slingshot alley.
-        m.add_box({-130.0f, 131.0f, 4.0f}, {0.5f, 31.0f, 4.0f}, slate_wall, 0.5f);
-        m.add_box({-130.0f, 218.0f, 4.0f}, {0.5f, 32.0f, 4.0f}, slate_wall, 0.5f);
-        m.add_box({-130.0f, 174.0f, 7.6f}, {0.5f, 12.0f, 0.4f}, cyan_grapple);
-        m.add_box({110.0f, 175.0f, 4.0f}, {0.5f, 75.0f, 4.0f}, slate_wall, 0.5f);
-        for (float y : {100.0f, 250.0f})
-            m.add_box({-10.0f, y, 4.0f}, {119.5f, 0.5f, 4.0f}, slate_wall, 0.5f);
+        // Local south becomes world west. The 24 m opening is centred on the plaza and entry strip.
+        for (float x : {-130.0f, 110.0f})
+            m.add_box({x, 175.0f, 4.0f}, {0.5f, 75.0f, 4.0f}, slate_wall, 0.5f);
+        m.add_box({-10.0f, 250.0f, 4.0f}, {119.5f, 0.5f, 4.0f}, slate_wall, 0.5f);
+        m.add_box({-94.75f, 100.0f, 4.0f}, {34.75f, 0.5f, 4.0f}, slate_wall, 0.5f);
+        m.add_box({36.75f, 100.0f, 4.0f}, {72.75f, 0.5f, 4.0f}, slate_wall, 0.5f);
+        m.add_box({-48.0f, 100.0f, 7.6f}, {12.0f, 0.5f, 0.4f}, cyan_grapple);
 
         // Central Spawn Plaza at (-48, 110, 0) & color-coded floor guide strips to every zone
         m.add_box({-48.0f, 110.0f, 0.012f}, {4.5f, 4.0f, 0.012f}, lime_pad * 0.72f, 1.0f);
@@ -819,7 +835,7 @@ GymMap GymMap::build() {
         m.add_box({-80.0f, 137.97f, 4.50f}, {7.8f, 0.04f, 0.14f}, amber_ledge, 0.0f);
         m.add_box({-80.0f, 137.97f, 8.50f}, {7.8f, 0.04f, 0.14f}, gold_mark, 0.0f);
         ap.range_wall_face = {-80.0f, 138.0f, 1.62f};
-        ap.range_wall_max_line_y = 138.0f - 21.6f; // 116.4m (exact R5 850 hu max)
+        ap.range_wall_max_line = {-80.0f, 138.0f - 21.6f, 0.0f}; // 116.4m (exact R5 850 hu max)
         // Floor calibration ticks at 15m, 18m, 20m, 21.6m (max), 25m from Y=138.0
         const float cal_dists[5] = {15.0f, 18.0f, 20.0f, 21.6f, 25.0f};
         const Vec3  cal_cols[5]  = {lime_pad, cyan_grapple, amber_ledge, coral_wall, {0.55f, 0.24f, 0.26f}};
@@ -946,8 +962,7 @@ GymMap GymMap::build() {
             {"Stage 6: Chasm Swing",    {48.5f, 215.0f, 1.6f}, 0.0f,          4.8f, 4.5f, 7.8f, 4.6f},
             {"Finish: Ledge Boost",     {48.5f, 234.0f, 1.0f}, 0.0f,          5.0f, 4.5f, 8.6f, 5.0f},
         };
-        place_wing(m, first, kApexOffset);
-        place_playground(ap);
+        place_playground(m, first, ap);
     }
 
     // -----------------------------------------------------------------------
@@ -1078,10 +1093,10 @@ TeleportPoint GymMap::get_teleport(TeleportId id) {
     case TeleportId::DuelArena:
         return {"1v1 Duel Arena", {0.0f, -64.5f, 0.05f}, kPi, -0.02f};
     case TeleportId::ApexPlayground:
-        return {"Apex Playground", Vec3{-48.0f, 110.0f, 0.05f} + kApexOffset, 0.0f, -0.02f};
+        return {"Apex Playground", apex_world({-48.0f, 110.0f, 0.05f}), kApexYaw, -0.02f};
     case TeleportId::ApexCourseStart: {
         const float c1_h = 14.0f * std::tan(22.0f * kDegToRad);
-        return {"Apex Course Start", Vec3{61.0f, 111.0f, c1_h + 0.05f} + kApexOffset, 0.0f, -0.06f};
+        return {"Apex Course Start", apex_world({61.0f, 111.0f, c1_h + 0.05f}), kApexYaw, -0.06f};
     }
     case TeleportId::PilotCourse:
         return PilotCourseLayout{}.course_spawn;

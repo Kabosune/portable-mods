@@ -215,8 +215,8 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
                           │
 ┌────────────────────┐    │    ┌──────────────────────────────┐
 │   MOVEMENT WING    │    │    │       APEX PLAYGROUND        │
-│  X: -62 .. -12m    ├────┼────┤     X: +40 .. +280m          │
-│  Y: -28 .. +42m    │HUB │    │     Y: -80 .. +70m           │
+│  X: -62 .. -12m    ├────┼────┤     X: +40 .. +190m          │
+│  Y: -28 .. +42m    │HUB │    │     Y: -164 .. +76m          │
 │ • Strafe runway    │0,0 │    │ • Wall climbs                │
 │ • Bhop platforms   │    │    │ • Superglide terrace         │
 │ • 20/25/30/35°     │    │    │ • Slide and tap-strafe       │
@@ -245,8 +245,8 @@ Centered around a hub plaza at `(0, 0, 0)` with clear sightlines and color-coded
 4. **FPV Yard:** `(-48, 160, 0.05)`, facing `+X/+Y` toward the slalom gates and dive tower. The drone launches at `(-40, 164, 0.14)`
 5. **Advanced Trainer:** `(0, -22, 0.05)`, facing `-Y` into the South Studio Wing
 6. **1v1 Duel Arena:** `(0, -64.5, 0.05)`, facing `-Y` from the North spawn pad toward the South bot spawn `(0, -99.5, 0.05)`
-7. **Apex Playground:** `(122, -70, 0.05)`, facing `+Y`. Walk east from the hub through the opening at X = 40.
-8. **Apex Course:** `(231, -69)` on the raised starting deck, facing `+Y`.
+7. **Apex Playground:** `(50, -6, 0.05)`, facing `+X`. Walk east from the hub through the opening at (40, -6) to the same plaza.
+8. **Apex Course:** `(51, -115)` on the raised starting deck, facing `+X`.
 
 ---
 

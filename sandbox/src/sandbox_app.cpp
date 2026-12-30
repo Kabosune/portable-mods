@@ -607,7 +607,8 @@ void SandboxApp::recover_fallen_player() {
     const auto& pilot = gym.pilot_course;
     if (pogo.active || web.active) {
         reset_player();
-    } else if (p.x >= ap.min_x && p.y >= ap.min_y - 1.0f && p.y <= ap.max_y + 1.0f) {
+    } else if (p.x >= ap.min_x - 1.0f && p.x <= ap.max_x + 1.0f &&
+               p.y >= ap.min_y - 1.0f && p.y <= ap.max_y + 1.0f) {
         if (apex_course.active) perform_apex_quick_reset();
         else teleport(TeleportId::ApexPlayground);
     } else if (p.y >= 100.0f && p.x >= pilot.min_x - 0.5f) {

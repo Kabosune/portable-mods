@@ -97,7 +97,7 @@ struct ApexCourseCheckpoint {
 
 struct ApexClimbWallSpec {
     float height_m = 0.0f;            // Exact climb height above approach floor (m)
-    Vec3  approach_pos{};             // Recommended approach feet position facing +Y
+    Vec3  approach_pos{};             // Recommended approach feet position facing +X
     Vec3  lip_center{};               // Front-top lip center (climb target)
     Vec3  top_center{};               // Walkable flat top center
     bool  within_climb_limit = true;  // True if the original port values reach it (<= 3.0m)
@@ -106,7 +106,7 @@ struct ApexClimbWallSpec {
 struct ApexSuperglideLaneSpec {
     float climb_height_m = 0.0f;      // Ledge climb height above launch terrace (m)
     float gap_m          = 0.0f;      // Horizontal chasm distance (m)
-    Vec3  approach_pos{};             // Approach feet position on terrace facing +Y
+    Vec3  approach_pos{};             // Approach feet position on terrace facing +X
     Vec3  lip_center{};               // Climb front-top lip center
     Vec3  launch_edge{};              // Far-top departure edge center
     Vec3  landing_front{};            // Front-top edge of landing deck
@@ -114,7 +114,12 @@ struct ApexSuperglideLaneSpec {
 };
 
 // Course authoring coordinates -> shared gym. Keep all relative distances and headings.
-inline constexpr Vec3 kApexOffset{170.0f, -180.0f, 0.0f};
+// Turn local +Y east. Anchor the old south opening (-48,100) to the hub path (40,-6).
+inline constexpr float kApexYaw = -0.5f * kPi;
+inline constexpr Vec3 apex_direction(Vec3 d) { return {d.y, -d.x, d.z}; }
+inline constexpr Vec3 apex_world(Vec3 p) { return {40.0f + (p.y - 100.0f), -6.0f - (p.x + 48.0f), p.z}; }
+inline constexpr Vec3 apex_local(Vec3 p) { return {-48.0f - (p.y + 6.0f), 100.0f + (p.x - 40.0f), p.z}; }
+
 inline constexpr Vec3 kFpvOffset{-78.0f, 170.0f, 0.0f};
 inline const Vec3 kFpvPad = Vec3{38.0f, -6.0f, 0.14f} + kFpvOffset;
 
@@ -165,7 +170,7 @@ struct ApexPlaygroundLayout {
     std::vector<Vec3> pendulum_beams;        // 4 overhead crossbeam centers (Z=11,12,13,12)
     std::vector<Vec3> ascent_tower_decks;    // 4 stepped overhang deck centers (Z=5,11,17,23)
     Vec3 range_wall_face{-80.0f, 138.0f, 1.62f};
-    float range_wall_max_line_y = 116.4f;    // Exact 21.6m (850 hu) south of range_wall_face.y
+    Vec3 range_wall_max_line{-80.0f, 116.4f, 0.0f}; // 21.6 m from range_wall_face
 
     // Highlighted grapple anchor points (rendered as bright cyan accent markers by ApexCourse)
     std::vector<Vec3> grapple_anchor_markers;
