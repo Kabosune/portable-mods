@@ -15,6 +15,7 @@ would have copied all of it and hosts would have had to hand velocity back and f
 - `QM_PRESET_TITANFALL2_CLASSIC` (`titanfall2_classic`) is our first port, bit for bit: mostly the same numbers under formulas of
   our own. It is there to compare with, and is not an older version of the game.
 - `core/test_qm_pilot_game.c`: unit tests for the game's rules and for looking around, at 30/60/120/240 Hz.
+- `core/test_qm_any_slide.c`: slides in any direction, for Titanfall 2 and Apex.
 - `core/test_qm_pilot.c`: the same for our first port. Both use the small world in `core/test_pilot_world.h`.
 - `sandbox/tests/pilot_movement_test.cpp`: the real sandbox and collision world, including a scripted run of the course.
 
@@ -133,7 +134,7 @@ Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
 facing another way is free, which is what makes chaining work.
 
 **Speed.** Each wall jump adds 80 u/s toward the input. Short contacts keep more of it: jumping between walls 3.6 m apart
-after 0.2 s settles at about 10.8 m/s along the wall, against 8.9 m/s for one run with a level view (the original port: 12.1
+after 0.2 s settles at about 10.8 m/s along the wall, against 8.9 m/s for one run with a level view (the original port attempt: 12.1
 and 9.5 m/s).
 
 **Wall run or mantle.** The mantle is tried first every tick. By the game's rules it wins whenever view and input are within 50° of
@@ -150,6 +151,25 @@ side the player looks. It follows the slide's direction and speed, not the stick
 
 **Slides.** A sprint slide gets the boost. Walking is too slow to slide. Landing with crouch held slides at landing speed in any
 direction. Holding forward does not make a slide longer; slopes steeper than about 9° do. Slide jumps keep their speed.
+
+**Slide in any direction (`slide_any_direction`, our own addition, not the game's; 0 = off by default).** At 1:
+
+- A crouch press slides whichever way the player moves, with the normal boost, boost cap and cooldown. 90% of `max_speed` is enough
+  (156 u/s), so running backwards or sideways (173 u/s) starts one. That goes for forward too: a full walk without sprint can slide.
+- Standing, creeping, crouch-walking and pulling against the way you move just crouch.
+- In every slide, a held key keeps the direction it had when the slide began, so turning the view neither steers nor brakes. A key
+  pressed anew goes by the view of that moment: against the slide it brakes, to the side it steers. A half pushed stick axis counts
+  from a tenth of the way.
+- After a slide jump a held key keeps its direction too, until the view is back within 45°, the key is let go, or the player lands
+  without sliding on. On foot and on a wall the keys follow the view as always.
+- Landings, slopes, slide jumps, letting go of crouch and the camera lean are unchanged. The lean is level when looking straight
+  back along the slide too.
+
+It needs `slide_game_rules`, so only the Titanfall 2 and Apex presets read it. Deadlock, Custom and our two first ports already
+slide in any direction (the first Titanfall 2 port without a boost below 200 u/s); Quake and Half-Life have no slide.
+
+Speeds on flat ground, the same backwards, sideways and diagonally: 173 u/s before, 322 after the boost, 247 after half a second.
+1.5 s down a 20° slope from 220 u/s: 383 u/s, forwards or backwards.
 
 ### Grapple
 
@@ -220,14 +240,14 @@ too (see [APEX_INTEGRATION.md](APEX_INTEGRATION.md)). They are separate switches
 
 This is the sandbox's default movement: a fresh start and **Reset All Defaults** both lead here, while a saved preset is
 kept. To come back from another preset, choose **Titanfall 2** under **Tab > Quake Move > Preset**, or press **Pilot Course** / **Pilot Yard** under **Titanfall 2 > Courses**.
-Everything of Titanfall 2 is in the **Titanfall 2** tab. **Movement Values** at its top switches between *Like the game* (default) and *Original port*. It is saved.
+Everything of Titanfall 2 is in the **Titanfall 2** tab. **Movement Values** under **Movement > Advanced** switches between *Like the game* (default) and *Original port attempt*, our first try, made before we studied how the game works. It is saved. While the attempt is chosen, a line at the top of the tab says so, with a button back.
 From the command line: `--teleport pilot`, `--teleport pilot_yard`, `--preset titanfall2`, `--preset titanfall2_classic`.
 
 | Action | Keyboard / mouse | Gamepad | Touch |
 | --- | --- | --- | --- |
 | Move; hold toward or along a wall to run it | W A S D | Left stick | Left thumb |
 | Jump, double jump, wall jump | Space | A / Cross | Jump |
-| Slide, drop off a wall | Ctrl or C | B / Circle or R3 | Crouch (tap on, tap off; can be set to Hold) |
+| Slide, drop off a wall | Ctrl or C (hold) | B / Circle (hold) or R3 (toggle); Toggle or Hold can be chosen per button | Crouch (tap on, tap off; can be set to Hold) |
 | Sprint (automatic by default) | Shift | L3 | automatic |
 | Mantle | look at the ledge and hold forward in the air | same | same |
 | Grapple; press again or crouch to let go | Q, F or Mouse 4 | LB / L1 | Grapple |

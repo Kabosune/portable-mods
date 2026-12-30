@@ -229,6 +229,7 @@ void SandboxApp::step_parkour(InputFrame in, float dt, bool window_focused, bool
     if (!in_control) {
         InputFrame idle{};
         in = idle;
+        input.release_crouch();
     }
 
     edge_latch.accumulate_extended(in.jump_pressed, in.crouch_pressed, in.dash_pressed, in.grapple_pressed, in.boost_pressed,
@@ -257,9 +258,10 @@ void SandboxApp::step_parkour(InputFrame in, float dt, bool window_focused, bool
             }
         }
     }
-    if (stepped && (touch_crouch_release || apex_traversal.is_active())) {
+    if (stepped && (crouch_release || apex_traversal.is_active())) {
         touch.clear_crouch_toggle();
-        touch_crouch_release = false;
+        if (!qm_state.sliding) input.release_crouch();
+        crouch_release = false;
     }
 
     // Positions held by a climb or a rope are not worth shifting: wait until the player is free

@@ -541,7 +541,7 @@ void draw_movement(SandboxApp& app) {
     const qm_preset_id_t preset = app.pilot_preset();
     if (!app.pilot_preset_active()) {
         char text[160];
-        std::snprintf(text, sizeof(text), "You are moving with %s right now. The values here wait for Titanfall 2's movement.", qm_preset_name(app.qm_preset));
+        std::snprintf(text, sizeof(text), "You are moving with %s right now. The values here wait for Titanfall 2's movement.", qm_preset_label(app.qm_preset));
         note(text);
         if (ImGui::Button("Use Titanfall 2 Movement")) app.set_qm_preset(preset);
         ImGui::Spacing();
@@ -602,6 +602,13 @@ void draw_movement(SandboxApp& app) {
             app.pilot_slide_tilt  = def.pilot_slide_tilt;
         }
     }
+
+    if (group_header("Advanced", app.pilot_original_values != def.pilot_original_values, false)) {
+        static const char* const values[] = {"Like the game", "Original port attempt"};
+        int pick = app.pilot_original_values ? 1 : 0;
+        if (row_combo("values", "Movement Values", pick, def.pilot_original_values ? 1 : 0, values, 2, kPortAttemptHelp))
+            app.set_pilot_original_values(pick == 1);
+    }
     if (g_look.only_changed) return;
     ImGui::Spacing();
     note("Shared by all movements: slide boost cooldown, player height, tick rate and speed scale.");
@@ -642,11 +649,6 @@ void draw_top(SandboxApp& app) {
     row_slider("strength", "Aim Assist Strength", app.assist.strength, def.aim_assist_strength, 0.0f, 1.0f, "%.2fx", "All parts and all devices together. 1 = as in the game, 0 = off.");
     ImGui::EndDisabled();
     ImGui::BeginDisabled(app.parkour.active); // it always moves by its own numbers
-    static const char* const values[] = {"Like the game", "Original port"};
-    int pick = app.pilot_original_values ? 1 : 0;
-    if (row_combo("values", "Movement Values", pick, def.pilot_original_values ? 1 : 0, values, 2,
-                  "Original port: our first Titanfall 2 movement, to compare. Not an older version of the game. Each keeps its own changes."))
-        app.set_pilot_original_values(pick == 1);
     row_check("free_look", "Look Around While Wall Running", app.wall_run_free_look, def.wall_run_free_look,
               "On: hold your move key and look anywhere, even straight back. Off, like the game: looking away from the run slows you down.");
     if (app.wall_run_free_look) {
@@ -684,6 +686,22 @@ void draw_tab_reset(SandboxApp& app) {
 
 } // namespace
 
+void draw_port_attempt_notice(SandboxApp& app, bool apex) {
+    if (app.parkour.active || !(apex ? app.apex_original_values : app.pilot_original_values)) return;
+    ImGui::PushID("port_attempt");
+    note("The original port attempt is on, so this feels different from the game.");
+    if (ImGui::Button("Back to \"Like the game\"")) {
+        if (apex) {
+            app.apex_original_values = false;
+            if (app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
+        } else {
+            app.set_pilot_original_values(false);
+        }
+    }
+    ImGui::Spacing();
+    ImGui::PopID();
+}
+
 void draw_titanfall_link(SandboxApp& app, const char* label, TitanfallPage page) {
     if (ImGui::Button(label)) {
         app.linked_ui_tab  = kTitanfallTab;
@@ -699,15 +717,26 @@ void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
         {QMT_G_GROUND, QMT_G_JUMP, QMT_G_AIR, QMT_G_LURCH, QMT_G_SLIDE, QMT_G_DASH, QMT_G_BOUNCE, QMT_G_WALL},
         {QMT_G_WALL, QMT_G_GROUND, QMT_G_JUMP, QMT_G_SLIDE, QMT_G_AIR, QMT_G_LURCH, QMT_G_DASH, QMT_G_BOUNCE},
     };
+    const bool any_way_def = SandboxSettings{}.slide_any_direction;
     ImGui::PushID(static_cast<int>(preset));
     for (int n = 0; n < QMT_GROUP_COUNT; ++n) {
         const int group = kOrder[titanfall][n];
         const Tally t = tally(app, page, group);
         const int gate = qmt_group_switch(group);
-        if (t.shown == 0 || !group_header(qmt_group_name(group), t.changed, n < 2)) continue;
+        // One switch for Titanfall 2 and Apex; the other movements with slides start them in any direction already
+        const bool any_way = group == QMT_G_SLIDE && (preset == QM_PRESET_TITANFALL2 || preset == QM_PRESET_APEX_LEGENDS);
+        const int changes = t.changed + (any_way && app.slide_any_direction != any_way_def);
+        if (t.shown == 0 || !group_header(qmt_group_name(group), changes, n < 2)) continue;
+        if (any_way)
+            row_check("any_way", "Slide In Any Direction", app.slide_any_direction, any_way_def,
+                      "Our own addition, not in the games. On: run backwards or sideways and press crouch to slide that way, with the normal boost. Keep holding your move key and look anywhere. "
+                      "Off, like the games: only forward, or when you land. Shared by Titanfall 2 and Apex.");
         if (gate >= 0 && Tuning::has(page, gate) && app.tuning.value(page, gate) < 0.5f && !g_look.only_changed) row_tune(app, page, gate); // the rest does nothing while it is off
         else tune_rows(app, page, group);
-        if (reset_button(qmt_group_name(group), t.changed)) reset_group(app, page, group);
+        if (reset_button(qmt_group_name(group), changes)) {
+            reset_group(app, page, group);
+            if (any_way) app.slide_any_direction = any_way_def;
+        }
     }
     ImGui::PopID();
 }
@@ -721,6 +750,7 @@ void draw_titanfall_tab(SandboxApp& app) {
     };
     ImGui::PushID("titanfall");
     begin_look(app.titanfall_only_changed);
+    draw_port_attempt_notice(app, false);
     draw_top(app);
     draw_tab_reset(app);
     ImGui::Spacing();
@@ -746,7 +776,7 @@ void draw_titanfall_tab(SandboxApp& app) {
         draw_movement(app);
         const qm_preset_id_t other = app.pilot_original_values ? QM_PRESET_TITANFALL2 : QM_PRESET_TITANFALL2_CLASSIC;
         if (app.tuning.changed_count({TunePart::Movement, other}) + app.tuning.changed_count({TunePart::Mantle, app.pilot_original_values ? 0 : 1}) > 0)
-            note("The other Movement Values have changes of their own. Switch to them to see those.");
+            note("The other Movement Values have changes of their own. Switch to them under Movement, Advanced to see those.");
         if (app.titanfall_changes() == 0) note("Nothing is changed. Everything is at its default.");
         ImGui::PopID();
         return;

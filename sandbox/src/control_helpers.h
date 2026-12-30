@@ -169,6 +169,55 @@ inline const char* keyboard_layout_name(KeyboardLayout layout) {
     return layout == KeyboardLayout::Esdf ? "ESDF (Z = Ctrl)" : "WASD";
 }
 
+// The four crouch buttons, each held or toggled. Touch has the same rules in mods/touch-controls (TC_BEHAVIOR_TOGGLE).
+struct CrouchButtons {
+    enum Slot { Key = 0, KeyAlt, Pad, PadAlt, Count };
+    struct In {
+        bool down[Count]    = {}; // really pressed right now, also while the player may not use it
+        bool tapped[Count]  = {}; // went down since the last step, even if it is up again
+        bool toggle[Count]  = {};
+        bool allowed[Count] = {};
+        bool latching       = true;  // false in modes that use the buttons their own way: every button is held
+        bool tap_only       = false; // on a wall, ledge or rope: every press is a new crouch, never standing up
+    };
+    struct Out { bool held = false, pressed = false; bool toggled_on = false; };
+
+    bool latched = false;
+    int  owner   = 0;           // the button that latched it
+    bool was_down[Count] = {};
+
+    void release() { latched = false; }
+    // Focus lost or input reset: a button that is still down counts again only after it was let go
+    void reset() {
+        latched = false;
+        for (bool& w : was_down) w = true;
+    }
+
+    Out step(const In& in) {
+        Out out;
+        if (latched && (!in.latching || !in.toggle[owner] || !in.allowed[owner])) latched = false;
+        for (int i = 0; i < Count; ++i) {
+            const bool press = !was_down[i] && (in.down[i] || in.tapped[i]);
+            was_down[i] = in.down[i];
+            if (!in.allowed[i]) continue;
+            if (!in.latching || !in.toggle[i]) {
+                out.held = out.held || in.down[i];
+                if (press) {
+                    out.pressed = true;
+                    latched = false; // a held button takes over: letting it go stands up
+                }
+            } else if (press) {
+                latched = in.tap_only || !latched;
+                owner = i;
+                out.toggled_on = latched;
+                out.pressed = out.pressed || latched;
+            }
+        }
+        out.held = out.held || latched;
+        return out;
+    }
+};
+
 // Configurable keyboard (SDL_Scancode int values), mouse wheel/side-button, and controller
 // (SDL_GamepadButton int values) bindings. Header-only & SDL-free for settings + smoke tests.
 struct ControlBindings {
@@ -204,6 +253,12 @@ struct ControlBindings {
     int pad_ledge_boost = 10; // SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER (RB / R1)
     int pad_quick_reset = 11; // SDL_GAMEPAD_BUTTON_DPAD_UP
     int pad_slowmo      = 12; // SDL_GAMEPAD_BUTTON_DPAD_DOWN
+
+    // Crouch per button: true = press to crouch or slide, press again or jump to stand up; false = while held
+    bool crouch_toggle         = false;
+    bool crouch_alt_toggle     = false;
+    bool pad_crouch_toggle     = false;
+    bool pad_crouch_alt_toggle = true;
 
     // Auto-sprint in Apex movement when moving forward (provides sprint=1 for superglides)
     bool auto_sprint_apex = true;

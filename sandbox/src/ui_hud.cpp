@@ -65,6 +65,8 @@ static void draw_grapple_visuals_switch(SandboxApp& app) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ring, range and look-angle arc around the reticle. The rope and hook always show.");
 }
 
+static constexpr const char* kEstimateHelp = "Made from public knowledge and tuned by feel, not checked against the game's own code.";
+
 // The Grapple switch, shared by every settings page that shows it
 static void draw_grapple_switch(SandboxApp& app) {
     if (app.grapple_in_preset()) {
@@ -72,10 +74,11 @@ static void draw_grapple_switch(SandboxApp& app) {
         return;
     }
     bool on = app.grapple_active();
-    if (ImGui::Checkbox("Pathfinder Grapple", &on)) {
+    if (ImGui::Checkbox("Pathfinder Grapple (estimate)", &on)) {
         app.grapple_extra = on;
         if (on) app.grapple_enabled = true;
     }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kEstimateHelp);
 }
 
 static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, float rx, float ry) {
@@ -1825,7 +1828,7 @@ static void draw_wall_ride_tab(SandboxApp& app) {
     }
     if (ImGui::Button("Reset to defaults##wallride")) ride.reset_settings();
     ImGui::SameLine();
-    draw_help_marker("The defaults aim for Lucio in Overwatch. Which values are published and which are estimates is in mods/wall-ride/PORTING.md.");
+    draw_help_marker("The defaults aim for Lucio in Overwatch (estimate): made from published numbers and tuned by feel, not checked against the game's own code. Which values are published and which are estimates is in mods/wall-ride/PORTING.md.");
 
     char label[96], fmt[32];
     int n = 0;
@@ -2033,7 +2036,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
             char status_line[192];
             if (!app.fpv_mode) {
                 std::snprintf(status_line, sizeof(status_line), "%s | %s | %s | %.0f FPS",
-                              qm_preset_name(app.qm_preset),
+                              qm_preset_label(app.qm_preset),
                               app.fa_force_original_aim ? "Original" : fa_preset_name(app.fa_bank.cfg.preset),
                               weapon_short_name(app.current_weapon),
                               app.fps_smoothed);
@@ -2099,7 +2102,7 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
         char line1[192];
         if (!app.fpv_mode) {
             std::snprintf(line1, sizeof(line1), "MODE: FPS  |  Move: %s  |  Aim: %s  |  [%d] %s %s %.0f RPM  |  %.0f FPS",
-                          qm_preset_name(app.qm_preset),
+                          qm_preset_label(app.qm_preset),
                           app.fa_force_original_aim ? "Off (original)" : fa_preset_name(app.fa_bank.cfg.preset),
                           static_cast<int>(app.current_weapon) + 1,
                           weapon_name(app.current_weapon),
@@ -3652,6 +3655,17 @@ static void draw_mouse_section(SandboxApp& app) {
     ImGui::Checkbox("Invert Y (mouse)", &app.mouse_invert_y);
 }
 
+// Toggle or Hold, for one crouch button
+static void crouch_choice(const char* id, bool& toggle, bool own_line) {
+    ImGui::PushID(id);
+    const ImGuiStyle& style = ImGui::GetStyle();
+    ImGui::SetNextItemWidth(ImGui::CalcTextSize("Toggle").x + 2.0f * style.FramePadding.x + ImGui::GetFrameHeight() + 4.0f);
+    int pick = toggle ? 0 : 1;
+    if (ImGui::Combo(own_line ? "to crouch, with this button" : "##choice", &pick, "Toggle\0Hold\0")) toggle = pick == 0;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle: press to crouch or slide, press again or jump to stand up.\nHold: crouched while the button is down.");
+    ImGui::PopID();
+}
+
 // Shown in Sandbox > Controller and in Apex & Grapple > Bindings
 static void draw_pad_bindings(ControlBindings& b) {
     static const struct { int btn; const char* name; } kPadBtns[] = {
@@ -3682,7 +3696,9 @@ static void draw_pad_bindings(ControlBindings& b) {
     };
     pad_combo("Pad Jump",        b.pad_jump);
     pad_combo("Pad Crouch",      b.pad_crouch);
+    crouch_choice("pad_crouch", b.pad_crouch_toggle, true);
     pad_combo("Pad Crouch (2nd button)", b.pad_crouch_alt); // R3 by default
+    crouch_choice("pad_crouch_alt", b.pad_crouch_alt_toggle, true);
     pad_combo("Pad Sprint",      b.pad_sprint);
     pad_combo("Pad Grapple",     b.pad_grapple);
     pad_combo("Pad Ledge Boost", b.pad_ledge_boost);
@@ -3703,8 +3719,8 @@ static void draw_controller_section(SandboxApp& app) {
         ImGui::TextDisabled("Steam Controller / Deck stick turning the camera? Steam Input is on the Desktop "
                             "layout: switch this browser to a Gamepad layout in Steam.");
     }
+    ImGui::TextDisabled("Crouch / slide is on two buttons unless changed here: hold B / Circle, or press R3 to crouch and again (or jump) to stand up. Maneuver Gear always uses R3 for it, and B / Circle for gas.");
     ImGui::PopTextWrapPos();
-    ImGui::TextDisabled("Crouch / slide is on two buttons: B / Circle and R3 unless changed here. Maneuver Gear always uses R3 for it, and B / Circle for gas.");
     draw_pad_bindings(app.input.bindings);
     if (ImGui::Button("Reset Controller Buttons")) {
         const ControlBindings def{};
@@ -3712,6 +3728,8 @@ static void draw_controller_section(SandboxApp& app) {
         b.pad_jump        = def.pad_jump;
         b.pad_crouch      = def.pad_crouch;
         b.pad_crouch_alt  = def.pad_crouch_alt;
+        b.pad_crouch_toggle     = def.pad_crouch_toggle;
+        b.pad_crouch_alt_toggle = def.pad_crouch_alt_toggle;
         b.pad_sprint      = def.pad_sprint;
         b.pad_grapple     = def.pad_grapple;
         b.pad_ledge_boost = def.pad_ledge_boost;
@@ -4470,19 +4488,23 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // TAB 2: quake-movement
         // ===================================================================
         if (app.active_ui_tab == 1) {
-            // The original port's values are an option of Apex Legends (Apex & Grapple tab), not a preset of their own
+            if (app.apex_preset_active() || app.pilot_preset_active()) draw_port_attempt_notice(app, app.apex_preset_active());
+            // The original port attempts are an option of their game, not presets of their own
             static constexpr qm_preset_id_t kPresetOrder[] = {
                 QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS, QM_PRESET_QUAKE_VQ3, QM_PRESET_QUAKE_CPMA,
                 QM_PRESET_HALF_LIFE,  QM_PRESET_DEADLOCK,     QM_PRESET_CUSTOM,
             };
             const qm_preset_id_t shown = app.apex_preset_active() ? QM_PRESET_APEX_LEGENDS
                 : app.pilot_preset_active() ? QM_PRESET_TITANFALL2 : app.qm_preset;
-            if (ImGui::BeginCombo("Preset", qm_preset_name(shown))) {
+            const bool preset_open = ImGui::BeginCombo("Preset", qm_preset_label(shown));
+            if (!preset_open && qm_preset_is_estimate(shown) && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kEstimateHelp);
+            if (preset_open) {
                 for (const qm_preset_id_t id : kPresetOrder) {
                     const bool sel = (shown == id);
-                    if (ImGui::Selectable(qm_preset_name(id), sel)) {
+                    if (ImGui::Selectable(qm_preset_label(id), sel)) {
                         app.set_qm_preset(id == QM_PRESET_APEX_LEGENDS ? app.apex_preset() : id == QM_PRESET_TITANFALL2 ? app.pilot_preset() : id);
                     }
+                    if (qm_preset_is_estimate(id) && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kEstimateHelp);
                     if (sel) ImGui::SetItemDefaultFocus();
                 }
                 ImGui::EndCombo();
@@ -4527,10 +4549,15 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::TextDisabled("Every preset keeps its own changes. They are saved.");
                 draw_movement_tunes(app, app.qm_preset);
                 ImGui::Spacing();
+                const bool any_way_def = SandboxSettings{}.slide_any_direction;
+                const int  changes = app.tuning.changed_count(page) + (app.qm_preset == QM_PRESET_APEX_LEGENDS && app.slide_any_direction != any_way_def);
                 char reset[64];
-                std::snprintf(reset, sizeof(reset), "Reset This Preset (%d changed)###qm_reset", app.tuning.changed_count(page));
-                ImGui::BeginDisabled(app.tuning.changed_count(page) == 0);
-                if (ImGui::Button(reset)) app.reset_tune(page);
+                std::snprintf(reset, sizeof(reset), "Reset This Preset (%d changed)###qm_reset", changes);
+                ImGui::BeginDisabled(changes == 0);
+                if (ImGui::Button(reset)) {
+                    app.reset_tune(page);
+                    if (app.qm_preset == QM_PRESET_APEX_LEGENDS) app.slide_any_direction = any_way_def;
+                }
                 ImGui::EndDisabled();
                 if (app.qm_params.wall_run_enabled) draw_titanfall_link(app, "Wall Run Camera & Look Around", TitanfallPage::Movement);
             }
@@ -5298,6 +5325,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         // TAB 8: Apex & Grapple (Traversal, Pathfinder Grapple, Practice & Bindings)
         // ===================================================================
         if (app.active_ui_tab == 7) {
+            draw_port_attempt_notice(app, true);
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.50f, 0.64f, 0.94f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.60f, 0.76f, 1.00f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.11f, 0.42f, 0.54f, 1.00f));
@@ -5383,7 +5411,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             }
 
             // --- Pathfinder Grapple ---
-            if (ImGui::CollapsingHeader("Pathfinder Grapple", ImGuiTreeNodeFlags_DefaultOpen)) {
+            const bool grapple_open = ImGui::CollapsingHeader("Pathfinder Grapple (estimate)###Pathfinder Grapple", ImGuiTreeNodeFlags_DefaultOpen);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kEstimateHelp);
+            if (grapple_open) {
                 if (app.pilot_preset_active()) {
                     ImGui::TextWrapped("Titanfall 2 has its own grapple. The values below are for Apex and the other movements.");
                     draw_titanfall_link(app, "Titanfall 2 Grapple", TitanfallPage::Movement);
@@ -5456,14 +5486,6 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 ImGui::SameLine();
                 ImGui::Checkbox("Auto-Mantle on Forward", &tc.auto_mantle_on_forward);
                 if (app.ui_scroll_to == "traversal") ImGui::SetScrollHereY(0.0f);
-                int values = app.apex_original_values ? 1 : 0;
-                if (ImGui::Combo("Movement Values", &values, "Like the game (default)\0Original port (estimated)\0")) {
-                    app.apex_original_values = (values == 1);
-                    if (app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
-                }
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Original port: our first Apex numbers, estimated and tuned by feel. Not an older version of Apex.");
-                }
                 if (app.qm_preset == QM_PRESET_APEX_LEGENDS) {
                     int bounce = app.apex_easy_bounce ? 1 : 0;
                     if (ImGui::Combo("Wall Bounce", &bounce, "Like the game (default)\0Easy\0")) app.apex_easy_bounce = bounce == 1;
@@ -5489,6 +5511,20 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     tc.enabled = en;
                     app.apex_game_climb = true;
                     tc.game_climb = (app.qm_preset == QM_PRESET_APEX_LEGENDS);
+                }
+                if (ImGui::TreeNodeEx("Advanced###apex_advanced", ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+                    int values = app.apex_original_values ? 1 : 0;
+                    if (ImGui::Combo("Movement Values", &values, "Like the game (default)\0Original port attempt\0")) {
+                        app.apex_original_values = (values == 1);
+                        if (app.apex_preset_active()) app.set_qm_preset(app.apex_preset());
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::BeginTooltip();
+                        ImGui::PushTextWrapPos(24.0f * ImGui::GetFontSize());
+                        ImGui::TextUnformatted(kPortAttemptHelp);
+                        ImGui::PopTextWrapPos();
+                        ImGui::EndTooltip();
+                    }
                 }
             }
 
@@ -5528,6 +5564,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     if (listening) ImGui::PopStyleColor();
                     ImGui::SameLine();
                     ImGui::TextUnformatted(r.label);
+                    if (r.id == 1 || r.id == 2) {
+                        ImGui::SameLine();
+                        crouch_choice(r.label, r.id == 1 ? b.crouch_toggle : b.crouch_alt_toggle, false);
+                    }
                 }
 
                 ImGui::SeparatorText("Mouse Wheel & Side Buttons");

@@ -446,7 +446,7 @@
         <div class="help"><b>No controller?</b> Press a button on it after the page loads. Firefox / Waterfox: <code>privacy.resistFingerprinting</code> must be <code>false</code> in about:config. Steam Controller / Deck: set Steam Input for the browser to a <b>Gamepad</b> layout (the Desktop layout sends mouse + arrow keys instead, so a stick bound to the mouse turns the camera). Sticks the wrong way round? Tab &rarr; Sandbox &rarr; <b>Controller</b>: <b>Swap sticks</b>, and <b>Controller diagnostics</b> &rarr; Copy report shows exactly what the browser sends.</div>
         <div class="help" id="mouse-input-status"><b>Mouse:</b> Raw input: on</div>
         <div class="help"><b>Firefox + display scaling / zoom:</b> mouse sensitivity is corrected to match Chrome at any zoom, but Firefox rounds movement to whole CSS pixels, so very slow fine aim needs zoom = 100 &divide; scale % (200% scaling &rarr; 50% zoom, 150% &rarr; 67%).</div>
-        <div class="help" id="crouch-help-line"><b>Crouch:</b> <b>C</b> or <b>Left Ctrl</b>; on a controller <b>B / Circle</b> or <b>R3</b> (remap: Tab &rarr; Sandbox &rarr; <b>Controller &amp; Button Mapping</b>). Holding Ctrl while pressing W triggers the browser's <b>Ctrl+W</b> close-tab shortcut: in fullscreen Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt. Switch to <b>ESDF</b> below or crouch with <b>C</b> to avoid it.</div>
+        <div class="help" id="crouch-help-line"><b>Crouch:</b> <b>C</b> or <b>Left Ctrl</b>; on a controller hold <b>B / Circle</b>, or press <b>R3</b> and press it again to stand up (remap, or change Toggle / Hold: Tab &rarr; Sandbox &rarr; <b>Controller &amp; Button Mapping</b>). Holding Ctrl while pressing W triggers the browser's <b>Ctrl+W</b> close-tab shortcut: in fullscreen Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt. Switch to <b>ESDF</b> below or crouch with <b>C</b> to avoid it.</div>
       </div>
 
       <div class="layout-box" id="keyboard-layout-box">
@@ -541,7 +541,7 @@
         if (crouchHelpLine) {
           crouchHelpLine.innerHTML = esdf
             ? '<b>ESDF layout:</b> Move with <b>E/S/D/F</b>, crouch/slide with <b>Z</b> (acts as Ctrl), <b>C</b>, or Left Ctrl &bull; <b>W/G</b> Grapple &bull; <b>T</b> Reset &bull; <b>Y</b> Slow-Mo / Lock &bull; <b>B</b> Drill / Bookmark / Gear Auto &bull; Pogo <b>W</b> Dive / <b>R</b> Dash &bull; Gear <b>W/R/G</b> Hooks. Change anytime in Tab &rarr; Sandbox.'
-            : '<b>Crouch:</b> <b>C</b> or <b>Left Ctrl</b>; on a controller <b>B / Circle</b> or <b>R3</b> (remap: Tab &rarr; Sandbox &rarr; <b>Controller &amp; Button Mapping</b>). Holding Ctrl while pressing W triggers the browser&rsquo;s <b>Ctrl+W</b> close-tab shortcut: in fullscreen Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt. Switch to <b>ESDF</b> below or crouch with <b>C</b> to avoid it.';
+            : '<b>Crouch:</b> <b>C</b> or <b>Left Ctrl</b>; on a controller hold <b>B / Circle</b>, or press <b>R3</b> and press it again to stand up (remap, or change Toggle / Hold: Tab &rarr; Sandbox &rarr; <b>Controller &amp; Button Mapping</b>). Holding Ctrl while pressing W triggers the browser&rsquo;s <b>Ctrl+W</b> close-tab shortcut: in fullscreen Chrome / Edge capture it; elsewhere you get a &ldquo;Leave page?&rdquo; prompt. Switch to <b>ESDF</b> below or crouch with <b>C</b> to avoid it.';
         }
       }
 

@@ -11,6 +11,13 @@ enum class TitanfallPage : int { Guns = 0, SmartPistol, Explosions, Grenades, Ai
 // The "Titanfall 2" tab: pilot guns, Smart Pistol, aim assist, movement, grapple and the courses
 void draw_titanfall_tab(SandboxApp& app);
 
+// "Movement Values" of Titanfall 2 and of Apex
+inline constexpr const char* kPortAttemptHelp =
+    "Original port attempt: our first try, made before we studied how the game works. Kept to compare. Each choice keeps its own changes.";
+
+// While the original port attempt is chosen: one line that says so, and a button back to the game's movement. Else nothing
+void draw_port_attempt_notice(SandboxApp& app, bool apex);
+
 // All weapons by group, one tap each. Opened by the weapon button on touch screens and by a button in the tab
 void draw_weapon_list(SandboxApp& app, int win_w, int win_h);
 

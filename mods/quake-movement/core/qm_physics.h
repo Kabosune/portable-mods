@@ -194,6 +194,9 @@ typedef struct qm_params {
     float ground_free_decel;       /* Replaces friction: brakes only the speed the input does not ask for (m/s^2) */
     int   slide_game_rules;        /* 1 = slides start on the crouch press or a landing, forward input does not push,
                                     * slope pull uses the real incline and has no ceiling when slide_max_speed is 0 */
+    int   slide_any_direction;     /* Host option, our own addition for slide_game_rules: a crouch press while running starts
+                                    * the slide whichever way the player moves, and a key held in a slide keeps its
+                                    * direction while the view turns */
     int   coyote_keep_fall;        /* 1 = a late jump is added to the falling speed */
     int   tap_strafe_after_accel;  /* 1 = lurch comes after air acceleration */
     int   gravity_half_steps;      /* 1 = half of gravity before the move, half after: height does not depend on dt */
@@ -343,6 +346,11 @@ typedef struct qm_state {
     float wall_look_slow;     /* wall_run_look_back_speed: part of the run's speed taken away now, 0 = none */
     float move_yaw;           /* Yaw the movement used this step: the camera's, or the one a held key refers to */
 
+    /* slide_any_direction: which way each key (forward, side) is held, and the camera yaw it refers to */
+    int   slide_key_held[2];
+    float slide_key_yaw[2];
+    int   slide_key_air;      /* ...still so after a slide jump, until the view is back, the keys are let go or the player lands */
+
     /* Apex Legends game rules */
     int   wall_climbing;      /* Set by the host for the step in which a jump leaves its wall climb; cleared by the step */
     int   slide_long_jump;    /* This slide began with the boost ready */
@@ -353,6 +361,10 @@ typedef struct qm_state {
 
 /* Preset metadata & helpers */
 const char* qm_preset_name(qm_preset_id_t preset);
+/* The name to show players: "(estimate)" follows it when qm_preset_is_estimate() */
+const char* qm_preset_label(qm_preset_id_t preset);
+/* 1 = made from public knowledge and tuned by feel, not checked against the game's own code */
+int         qm_preset_is_estimate(qm_preset_id_t preset);
 const char* qm_preset_key(qm_preset_id_t preset);
 const char* qm_mode_name(qm_move_mode_t mode);
 int         qm_preset_from_name(const char* name, qm_preset_id_t* out_preset);

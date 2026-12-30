@@ -188,7 +188,8 @@ void SandboxApp::reset_apex_subsystems() {
     gr_state_init(&gr_state, &active_gr_params());
     edge_latch.clear();
     touch.clear_crouch_toggle();
-    touch_crouch_release      = false;
+    input.release_crouch();
+    crouch_release            = false;
     prev_tr_climbing          = false;
     prev_tr_mantling          = false;
     horiz_accel_mps2          = 0.0f;
@@ -340,6 +341,7 @@ int SandboxApp::titanfall_changes() const {
     n += assist.stick.level != def.game_stick_level;
     n += pilot_camera_tilt != def.pilot_camera_tilt;
     n += pilot_slide_tilt != def.pilot_slide_tilt;
+    n += !pilot_original_values && slide_any_direction != def.slide_any_direction; // not shown for the port, which has slides of its own
     n += wall_run_free_look != def.wall_run_free_look;
     n += wall_run_free_look && wall_run_look_back_speed != def.wall_run_look_back_speed; // hidden, and without effect, while that is off
     n += pilot_mantle_exact != def.pilot_mantle_exact;
@@ -371,6 +373,7 @@ void SandboxApp::reset_titanfall() {
     assist.stick.level = def.game_stick_level;
     pilot_camera_tilt  = def.pilot_camera_tilt;
     pilot_slide_tilt   = def.pilot_slide_tilt;
+    slide_any_direction = def.slide_any_direction;
     wall_run_free_look = def.wall_run_free_look;
     wall_run_look_back_speed = def.wall_run_look_back_speed;
     pilot_mantle_exact = def.pilot_mantle_exact;
@@ -1596,6 +1599,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.pilot_slide_tilt          = pilot_slide_tilt;
     s.pilot_original_values     = pilot_original_values;
     s.pilot_mantle_exact        = pilot_mantle_exact;
+    s.slide_any_direction       = slide_any_direction;
     s.wall_run_free_look        = wall_run_free_look;
     s.wall_run_look_back_speed  = wall_run_look_back_speed;
     s.apex_hud_enabled          = show_apex_hud;
@@ -1801,6 +1805,7 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
         tuning.apply_mantle(pilot_mantle_cfg, pilot_original_values);
     }
     pilot_mantle_exact = s.pilot_mantle_exact;
+    slide_any_direction = s.slide_any_direction;
     wall_run_free_look = s.wall_run_free_look;
     wall_run_look_back_speed = std::clamp(s.wall_run_look_back_speed, 0.1f, 1.0f);
     set_qm_preset(static_cast<qm_preset_id_t>(std::clamp(s.qm_preset, 0, QM_PRESET_COUNT - 1)));
@@ -2436,6 +2441,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         qm_params.wall_bounce_probe_dist  = apex_easy_bounce ? 0.90f : 0.4318f; // 17 u
         qm_params.wall_bounce_cooldown    = apex_easy_bounce ? 0.35f : 0.0f;
     }
+    qm_params.slide_any_direction = slide_any_direction && !parkour.active ? 1 : 0;
     qm_params.wall_run_free_look = wall_run_free_look && !parkour.active ? 1 : 0;
     qm_params.wall_run_look_back_speed = wall_run_look_back_speed;
     pilot_mantle_cfg.wall_run_first = pilot_mantle_cfg.pilot_rules && !pilot_mantle_exact;
@@ -3628,6 +3634,7 @@ void SandboxApp::step_range_sim(float dt, const InputFrame& in, float touch_look
                     pilot.refill_spare();
                     movement.reset();
                     touch.clear_crouch_toggle();
+                    input.release_crouch();
                     player_char = physics.query_character_state();
                     qm_state_init(&qm_state, &qm_params);
                     qm_state.pos[0] = player_char.feet_pos.x;
@@ -4253,7 +4260,13 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
     if (scripted_in) {
         in = *scripted_in;
     } else {
+        const bool own_crouch = pogo.active || swinging() || gear.active || wallride.active || fpv_mode; // these use the buttons their own way
+        const bool tap_only   = qm_state.wall_running || apex_traversal.is_active() || gr_is_attached(&gr_state);
+        input.set_crouch_context(!own_crouch, tap_only);
         in = input.sample(routing.allow_kbm, routing.allow_gamepad);
+        // A toggled crouch ends with a jump, as on touch. One that lets go of a wall, ledge or rope is only a tap.
+        if (in.crouch_toggled_on) crouch_release = tap_only;
+        else if (input.crouch_latched() && in.jump_pressed) crouch_release = true;
         gear_left_crouch = gear_left_crouch && in.crouch_held && !in.key_crouch_held;
         if (gear_left_crouch) in.crouch_held = in.crouch_pressed = false; // Still the gas or the cable of Maneuver Gear
         input.consume_mouse_delta();
@@ -4329,9 +4342,9 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             in.crouch_pressed = in.crouch_pressed || touch_out.crouch_pressed;
             // Latched touch crouch ends with a jump. A tap that lets go of a wall, ledge or rope is only a tap.
             if (touch_out.crouch_pressed) {
-                touch_crouch_release = qm_state.wall_running || apex_traversal.is_active() || gr_is_attached(&gr_state);
+                crouch_release = qm_state.wall_running || apex_traversal.is_active() || gr_is_attached(&gr_state);
             } else if (in.jump_pressed) {
-                touch_crouch_release = true;
+                crouch_release = true;
             }
             in.dash_pressed   = in.dash_pressed   || touch_out.dash_pressed;
             in.grapple_held    = in.grapple_held    || touch_out.grapple_held;
@@ -4749,9 +4762,10 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
                 step_movement_sounds(fixed_dt, active_fps && window_focused);
                 sim_accumulator = std::max(0.0, sim_accumulator - fixed_dt_d);
             }
-            if (stepped && (touch_crouch_release || apex_traversal.is_active())) {
+            if (stepped && (crouch_release || apex_traversal.is_active())) {
                 touch.clear_crouch_toggle();
-                touch_crouch_release = false;
+                if (!qm_state.sliding) input.release_crouch(); // the slide of a superglide goes on
+                crouch_release = false;
             }
         }
         recover_fallen_player();

@@ -90,6 +90,15 @@ static void test_presets(void) {
     CHECK(QM_PRESET_APEX_LEGENDS == 3 && QM_PRESET_CUSTOM == 5 && QM_PRESET_TITANFALL2 == 6 &&
           QM_PRESET_APEX_CLASSIC == 7, "saved preset numbers keep their meaning");
     CHECK(qm_preset_from_name("apex_classic", &id) && id == QM_PRESET_APEX_CLASSIC, "classic key");
+    for (int p = 0; p < QM_PRESET_COUNT; ++p) {
+        const qm_preset_id_t preset = (qm_preset_id_t)p;
+        const char* name = qm_preset_name(preset);
+        const char* label = qm_preset_label(preset);
+        const int estimate = preset == QM_PRESET_QUAKE_VQ3 || preset == QM_PRESET_QUAKE_CPMA || preset == QM_PRESET_HALF_LIFE || preset == QM_PRESET_DEADLOCK;
+        CHECK(qm_preset_is_estimate(preset) == estimate && strncmp(label, name, strlen(name)) == 0 &&
+              strcmp(label + strlen(name), estimate ? " (estimate)" : "") == 0, label);
+        CHECK(strstr(name, "estimate") == NULL && qm_preset_from_name(qm_preset_key(preset), &id) && id == preset, "names and keys stay as they are");
+    }
     CHECK(qm_preset_from_name("apex", &id) && id == QM_PRESET_APEX_LEGENDS, "apex still means Apex Legends");
 
     qm_params_t p;

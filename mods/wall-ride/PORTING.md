@@ -13,7 +13,7 @@ Standalone C11 velocity controller. Compile core/wall_ride.c with your host and 
 
 ## Tuning and evidence
 
-The defaults (`wr_defaults` in core/wall_ride.c) aim at Lucio's wall ride. Nothing was measured in the live game, and no game code or data was used.
+The defaults (`wr_defaults` in core/wall_ride.c) aim at Lucio's wall ride (estimate). Nothing was measured in the live game, and no game code or data was used.
 
 | Setting | Default | Basis |
 | :--- | :--- | :--- |

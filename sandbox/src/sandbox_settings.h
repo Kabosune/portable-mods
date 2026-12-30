@@ -166,6 +166,7 @@ struct SandboxSettings {
     bool  pilot_original_values = false; // Titanfall 2: our first port's movement instead of the game's
     bool  pilot_mantle_exact = false;    // Titanfall 2 near a wall top: the game's rule; off = wall run first
     float wall_run_look_back_speed = 1.0f; // with it: share of the run's speed while looking straight back; ours, not the game's
+    bool  slide_any_direction = false;   // Titanfall 2 and Apex: slides start in any direction; off = like the games
     bool  wall_run_free_look = false;    // look anywhere during a wall run; off = like the game
     float tower_best = 0;
     int   pogo_preset     = 0;   // mods/pogo-action preset (0 = Prototype, 1 = Fixed)

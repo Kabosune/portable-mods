@@ -45,19 +45,21 @@ Keep the mod strictly split into two layers:
 
 ## 3. Presets & Solver Execution Order
 
-The solver ships with 8 live-switchable presets:
+The solver ships with 9 live-switchable presets. **(estimate)** means made from public knowledge and tuned by feel, not
+checked against the game's own code. `qm_preset_label()` gives the name with that mark for menus, `qm_preset_is_estimate()`
+tells which presets have it, and names, keys and saved values stay without it:
 
 | Preset | Key (`qm_preset_key`) | Key Mechanics |
 | :--- | :--- | :--- |
-| **Quake VQ3** | `quake_vq3` | Classic Q3A `PM_Friction` + `PM_Accelerate` + uncapped `PM_AirAccelerate` strafe-jumping, auto-bhop (`max_speed=9.5`, `ground_accel=10`, `air_accel=1`, `air_wish_cap=9.5`, `friction=6`, `gravity=20`, `jump_speed=7.0`). |
-| **Quake CPMA** | `quake_cpma` | VQ3 strafe-jumping + snappy ground (`ground_accel=15`, `friction=8`) + `CPM_AirControl` (`air_control=6.0`) turning on pure W/S or A/D + pure A/D `cpm_strafe_accel=70` (`cap=1.05`) + `air_stop_accel=2.5` braking. |
-| **Half-Life** | `half_life` | GoldSrc/Source low air-wishspeed cap (`0.95 m/s`), high `air_accel=120`, low `friction=4.0`, auto-bhop, and crouch-jump boost (`+0.55 m/s`). |
+| **Quake VQ3 (estimate)** | `quake_vq3` | Classic Q3A `PM_Friction` + `PM_Accelerate` + uncapped `PM_AirAccelerate` strafe-jumping, auto-bhop (`max_speed=9.5`, `ground_accel=10`, `air_accel=1`, `air_wish_cap=9.5`, `friction=6`, `gravity=20`, `jump_speed=7.0`). |
+| **Quake CPMA (estimate)** | `quake_cpma` | VQ3 strafe-jumping + snappy ground (`ground_accel=15`, `friction=8`) + `CPM_AirControl` (`air_control=6.0`) turning on pure W/S or A/D + pure A/D `cpm_strafe_accel=70` (`cap=1.05`) + `air_stop_accel=2.5` braking. |
+| **Half-Life (estimate)** | `half_life` | GoldSrc/Source low air-wishspeed cap (`0.95 m/s`), high `air_accel=120`, low `friction=4.0`, auto-bhop, and crouch-jump boost (`+0.55 m/s`). |
 | **Apex Legends** | `apex_legends` | Stock legend values from the game's data: walk/sprint/crouch speeds, boosted slide with cap, cooldown and fixed plus percentage decay, slide jumps, [tap strafing and optional traversal](AIR_MOVEMENT.md), wall bounce, landing jump penalties. See `APEX_INTEGRATION.md` |
-| **Deadlock** | `deadlock` | Directional ground/air dash (`13.5 m/s`, 3 stamina pips, `5s` recharge, reduced air gravity during dash), timed dash-jump momentum burst (`+4.2 m/s` horizontal, `+1.0 m/s` vertical in `0.06â€“0.36s` window), crouch-slide, and wall-bounce. |
+| **Deadlock (estimate)** | `deadlock` | Directional ground/air dash (`13.5 m/s`, 3 stamina pips, `5s` recharge, reduced air gravity during dash), timed dash-jump momentum burst (`+4.2 m/s` horizontal, `+1.0 m/s` vertical in `0.06â€“0.36s` window), crouch-slide, and wall-bounce. |
 | **Custom** | `custom` | Hybrid sandbox exposing all mechanics for live tuning via sliders or config file. |
 | **Titanfall 2** | `titanfall2` | Pilot kit: sprint, double jump, wall running and wall jumps, boosted sprint slide with fixed plus percentage decay, slide hops, camera lean output. See `TITANFALL_INTEGRATION.md` |
-| **Titanfall 2 (original port)** | `titanfall2_classic` | Our first Titanfall 2 port: mostly the same numbers under rules of our own. In the sandbox it is an option of Titanfall 2. |
-| **Apex Legends (original port)** | `apex_classic` | Our first Apex port: estimated and community values, not an older Apex. In the sandbox it is an option of Apex Legends. Sprint-to-crouch flat slide boost (`+3.8 m/s`, cooldown `1.2s`), low-friction downhill slope surfing via `slope_normal`, slide-jump boost (`+1.8 m/s`), [fresh-press tap strafing and optional traversal](AIR_MOVEMENT.md) (`0.40s` lurch window), and wall-bounce hook. |
+| **Titanfall 2 (original port attempt)** | `titanfall2_classic` | Our first Titanfall 2 port: mostly the same numbers under rules of our own. In the sandbox it is an option of Titanfall 2. |
+| **Apex Legends (original port attempt)** | `apex_classic` | Our first Apex port: estimated and community values, not an older Apex. In the sandbox it is an option of Apex Legends. Sprint-to-crouch flat slide boost (`+3.8 m/s`, cooldown `1.2s`), low-friction downhill slope surfing via `slope_normal`, slide-jump boost (`+1.8 m/s`), [fresh-press tap strafing and optional traversal](AIR_MOVEMENT.md) (`0.40s` lurch window), and wall-bounce hook. |
 
 ### Solver Execution Order per Tick (`qm_step`)
 1. Guard against non-finite inputs/state; return early without mutating velocity if `dt <= 0` or `dt` is NaN; clamp `dt` to `(0, 0.1]` s; normalize `slope_normal` (default `(0, 0, 1)`).
@@ -144,6 +146,7 @@ qmt_set(&p, QMT_WALL_TIME, 3.0f);                        /* clamps; ignores NaN 
 - `qmt_base(preset, 1, &p)` gives a preset without wall runs Titanfall 2's wall values, switched off.
 - Parameters may change at any time, also during a slide or wall run. Save per preset, only what differs, under `key`.
 - `wall_run_free_look` (0 or 1) and `wall_run_look_back_speed` (0.1 to 1, neutral 1) are choices of the player for every preset with wall runs, so they are not in the list. Both are ours, not the game's.
+- `slide_any_direction` (0 or 1, neutral 0) is such a choice too: slides backwards and sideways for the Titanfall 2 and Apex presets, see [TITANFALL_INTEGRATION.md](TITANFALL_INTEGRATION.md). It is ours, not the games'.
 - The ranges below are tested at both ends for every preset at 30 and 240 fps. Other fields of `qm_params_t` are rules of a preset, not settings.
 
 | Key | Setting | Field | Range |

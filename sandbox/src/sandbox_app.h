@@ -190,6 +190,7 @@ struct SandboxApp {
     bool                pilot_original_values = false;              // Titanfall 2 option: our first port's movement instead of the game's
     bool                pilot_mantle_exact = false;                 // Near a wall top: the game's rule (off = wall run unless facing the wall)
     float               wall_run_look_back_speed = 1.0f;            // With it: share of the speed while looking straight back, 0.1 .. 1
+    bool                slide_any_direction = false;                // Titanfall 2 and Apex: crouch while running slides backwards and sideways too
     bool                wall_run_free_look = false;                 // Look anywhere during a wall run without slowing down
     TraversalStepResult last_traversal_result{};
     ApexCourse          apex_course{};
@@ -200,7 +201,7 @@ struct SandboxApp {
     bool  slowmo_active              = false;
     float slowmo_scale               = 0.5f; // 0.25f, 0.5f, 0.75f, 1.0f
     bool  show_grapple_visuals       = true;  // aiming ring, range and look-angle arc; the rope always shows
-    bool  touch_crouch_release       = false; // stand up after the next physics step (see step_frame_impl)
+    bool  crouch_release             = false; // stand up after the next physics step (see step_frame_impl)
     bool  show_grapple_debug_vectors = false;
     int   rebind_action_id           = -1;   // -1 = idle; >=0 = waiting for next keydown in Bindings UI
 

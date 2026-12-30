@@ -52,9 +52,23 @@ const char* qm_preset_name(qm_preset_id_t preset) {
     case QM_PRESET_DEADLOCK:     return "Deadlock";
     case QM_PRESET_CUSTOM:       return "Custom";
     case QM_PRESET_TITANFALL2:   return "Titanfall 2";
-    case QM_PRESET_APEX_CLASSIC: return "Apex Legends (original port)";
-    case QM_PRESET_TITANFALL2_CLASSIC: return "Titanfall 2 (original port)";
+    case QM_PRESET_APEX_CLASSIC: return "Apex Legends (original port attempt)";
+    case QM_PRESET_TITANFALL2_CLASSIC: return "Titanfall 2 (original port attempt)";
     default:                     return "Unknown";
+    }
+}
+
+int qm_preset_is_estimate(qm_preset_id_t preset) {
+    return preset == QM_PRESET_QUAKE_VQ3 || preset == QM_PRESET_QUAKE_CPMA || preset == QM_PRESET_HALF_LIFE || preset == QM_PRESET_DEADLOCK;
+}
+
+const char* qm_preset_label(qm_preset_id_t preset) {
+    switch (preset) {
+    case QM_PRESET_QUAKE_VQ3:  return "Quake VQ3 (estimate)";
+    case QM_PRESET_QUAKE_CPMA: return "Quake CPMA (estimate)";
+    case QM_PRESET_HALF_LIFE:  return "Half-Life (estimate)";
+    case QM_PRESET_DEADLOCK:   return "Deadlock (estimate)";
+    default:                   return qm_preset_name(preset);
     }
 }
 
@@ -892,6 +906,53 @@ static void qm_apply_lurch(const qm_params_t* p, const float wishdir[2], qm_stat
     }
 }
 
+/* slide_any_direction: running at this share of the normal speed is enough to start a slide */
+#define QM_ANY_SLIDE_RUN 0.9f
+
+/* slide_any_direction: in a slide a held key means the way it pointed when the slide began or the key was pressed, so the
+ * view can turn freely. Rewrites wf and wr to say the same in the frame of the camera. */
+static void qm_slide_keep_keys(const qm_params_t* p, float yaw, float* wf, float* wr, qm_state_t* st) {
+    if (!p->slide_any_direction || !p->slide_game_rules) {
+        return;
+    }
+    if (st->wall_running || st->look_active) {
+        st->slide_key_air = 0;
+    }
+    const int   in_slide = (st->sliding || st->slide_carried || st->slide_key_air) && !st->wall_running && !st->look_active;
+    const float keys[2] = { *wf, *wr };
+    for (int i = 0; i < 2; ++i) {
+        const int sign = keys[i] > QM_LOOK_KEY_ON ? 1 : keys[i] < -QM_LOOK_KEY_ON ? -1 : 0;
+        if (!in_slide || sign == 0 || sign != st->slide_key_held[i]) {
+            st->slide_key_yaw[i] = yaw;
+        }
+        st->slide_key_held[i] = sign;
+    }
+    /* The small rest of a stick pushed along one axis belongs to that push */
+    if (st->slide_key_held[0] == 0 && st->slide_key_held[1] != 0) st->slide_key_yaw[0] = st->slide_key_yaw[1];
+    if (st->slide_key_held[1] == 0 && st->slide_key_held[0] != 0) st->slide_key_yaw[1] = st->slide_key_yaw[0];
+    if (st->slide_key_air) {
+        int away = 0;
+        for (int i = 0; i < 2; ++i) away |= st->slide_key_held[i] != 0 && qm_pilot_angle_between(yaw, st->slide_key_yaw[i]) > QM_LOOK_BACK_ANGLE;
+        if (!away) {
+            st->slide_key_air = 0;
+            return;
+        }
+    }
+    if (!in_slide || (st->slide_key_yaw[0] == yaw && st->slide_key_yaw[1] == yaw)) {
+        return;
+    }
+    const float a = st->slide_key_yaw[0] - yaw, b = st->slide_key_yaw[1] - yaw; /* counter-clockwise */
+    *wf = keys[0] * cosf(a) + keys[1] * sinf(b);
+    *wr = keys[1] * cosf(b) - keys[0] * sinf(a);
+}
+
+/* slide_any_direction: running, and not pushing against the way the player moves */
+static int qm_any_slide_ready(const qm_params_t* p, const qm_state_t* st, const float wishdir[2], int has_wish, float hspd) {
+    return p->slide_any_direction && p->slide_game_rules && has_wish && hspd > QM_MIN_EPS &&
+           hspd >= fminf(p->slide_min_speed, QM_ANY_SLIDE_RUN * p->max_speed) &&
+           st->vel[0] * wishdir[0] + st->vel[1] * wishdir[1] >= -0.01f * hspd;
+}
+
 /* Slide start with its boost. A slide that is not full carries the current speed and leaves the boost ready. */
 static void qm_begin_slide(const qm_params_t* p, int full, int boost_ready, qm_state_t* st) {
     const float hspd = hypotf(st->vel[0], st->vel[1]);
@@ -1006,6 +1067,7 @@ void qm_step(
     /* Everything below moves in the frame of move_yaw; only the camera lean uses the real view */
     st.move_yaw = qm_pilot_free_look(params, input->on_ground, cam_yaw, &wf, &wr, &steer_pitch, &st);
     qm_yaw_basis(st.move_yaw, fwd, right);
+    qm_slide_keep_keys(params, st.move_yaw, &wf, &wr, &st);
     float wx = fwd[0] * wf + right[0] * wr;
     float wy = fwd[1] * wf + right[1] * wr;
     float wlen = hypotf(wx, wy);
@@ -1223,6 +1285,7 @@ void qm_step(
             }
             st.sliding = 0;
             st.slide_jumped = 1;
+            st.slide_key_air = params->slide_any_direction && params->slide_game_rules;
         }
 
         /* Apex: hopping straight after a landing jumps lower and costs speed */
@@ -1312,6 +1375,7 @@ void qm_step(
 
     /* Ground vs. Air locomotion */
     if (on_ground) {
+        st.slide_key_air = 0; /* a slide that starts here goes on with the same keys */
         if (st.vel[2] < 0.0f) {
             st.vel[2] = 0.0f;
         }
@@ -1331,10 +1395,12 @@ void qm_step(
         const int resumed = params->slide_game_rules && st.slide_carried && !landed;
         st.slide_carried = 0;
         /* The game starts a slide on the crouch press, with the stick roughly forward, or on landing crouched */
-        const int may_start = !params->slide_game_rules || landed || resumed ||
-                              (st.duck_sec <= dt * 1.5f && has_wish && wf >= 0.6f * hypotf(wf, wr));
+        const int crouch_press = st.duck_sec <= dt * 1.5f;
+        const int any_way = (crouch_press || landed) && qm_any_slide_ready(params, &st, wishdir, has_wish, hspd);
+        const int may_start = !params->slide_game_rules || landed || resumed || any_way ||
+                              (crouch_press && has_wish && wf >= 0.6f * hypotf(wf, wr));
         const int boost_ready = params->slide_no_cooldown ? !st.slide_spent : st.slide_cooldown <= 0.0f;
-        const int full_slide = hspd >= params->slide_min_speed || land_slide;
+        const int full_slide = hspd >= params->slide_min_speed || land_slide || any_way;
         const int walk_slide = params->slide_walk_min_speed > 0.0f && hspd >= params->slide_walk_min_speed;
         const int brake_slide = st.sliding && params->slide_release_speed > 0.0f && hspd > params->slide_release_speed;
         if (params->slide_enabled && (input->crouch_held || brake_slide) && st.dash_timer <= 0.0f) {
