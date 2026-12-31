@@ -2023,16 +2023,18 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     gr_params = gr_preset == GR_PRESET_CUSTOM ? grapple_defaults(GR_PRESET_APEX_PLAYGROUND)
                                                : movement_grapple_defaults(gr_preset);
     if (gr_preset == GR_PRESET_CUSTOM && s.grapple_custom_r5) gr_params_r5(&gr_params);
-    gr_params.max_length_m                = std::clamp(s.grapple_max_length_m, 6.0f, 60.0f);
     gr_params.instant_attach              = s.grapple_instant_attach ? 1 : 0;
     gr_params.hold_to_grapple             = s.grapple_hold_to_grapple ? 1 : 0;
     gr_params.grapple_detach_grants_lurch = s.grapple_detach_lurch ? 1 : 0;
     gr_params.cooldown_scale              = std::clamp(s.grapple_cooldown_scale, 0.0f, 2.0f);
-    gr_params.pull_accel                  = std::clamp(s.grapple_pull_accel, 5.0f, 80.0f);
-    gr_params.steer_accel                 = std::clamp(s.grapple_steer_accel, 0.0f, 60.0f);
-    gr_params.break_angle_deg             = std::clamp(s.grapple_break_angle_deg, 45.0f, 180.0f);
-    if (s.grapple_pull_delay >= 0.0f) gr_params.pull_delay_sec   = std::clamp(s.grapple_pull_delay, 0.0f, 0.5f);
-    if (s.grapple_swing_pull >= 0.0f) gr_params.swing_pull_scale = std::clamp(s.grapple_swing_pull, 0.1f, 1.5f);
+    if (gr_preset == GR_PRESET_CUSTOM || gr_params.solver != GR_SOLVER_R5) { // older files hold the pull of the rope that Apex had before
+        gr_params.max_length_m    = std::clamp(s.grapple_max_length_m, 6.0f, 60.0f);
+        gr_params.pull_accel      = std::clamp(s.grapple_pull_accel, 5.0f, 80.0f);
+        gr_params.steer_accel     = std::clamp(s.grapple_steer_accel, 0.0f, 60.0f);
+        gr_params.break_angle_deg = std::clamp(s.grapple_break_angle_deg, 45.0f, 180.0f);
+        if (s.grapple_pull_delay >= 0.0f) gr_params.pull_delay_sec   = std::clamp(s.grapple_pull_delay, 0.0f, 0.5f);
+        if (s.grapple_swing_pull >= 0.0f) gr_params.swing_pull_scale = std::clamp(s.grapple_swing_pull, 0.1f, 1.5f);
+    }
     gr_params.grapple_jump_assist_sec     = std::clamp(s.grapple_jump_assist_ms, 0.0f, 120.0f) * 0.001f;
     show_grapple_debug_vectors            = s.grapple_debug_vectors;
     gr_state_init(&gr_state, &active_gr_params());

@@ -190,6 +190,32 @@ int main() {
     saved.grapple_custom_r5 = false;
     app.apply_settings(saved, false);
     check(app.gr_params.solver == GR_SOLVER_ROPE, "existing custom profile keeps rope");
+    // A file from before the current Apex grapple holds the old rope's numbers beside the built-in preset
+    app.grapple_enabled = true;
+    app.set_gr_preset(GR_PRESET_APEX_PLAYGROUND);
+    const gr_params_t fresh = app.gr_params;
+    gr_params_t rope{};
+    gr_params_defaults(GR_PRESET_APEX_PLAYGROUND, &rope);
+    saved = app.capture_settings();
+    saved.grapple_max_length_m    = rope.max_length_m;
+    saved.grapple_pull_accel      = rope.pull_accel;
+    saved.grapple_steer_accel     = rope.steer_accel;
+    saved.grapple_break_angle_deg = rope.break_angle_deg;
+    saved.grapple_pull_delay      = rope.pull_delay_sec;
+    saved.grapple_swing_pull      = rope.swing_pull_scale;
+    saved.grapple_hold_to_grapple = true;
+    app.apply_settings(saved, false);
+    check(app.gr_params.solver == GR_SOLVER_R5 && app.gr_params.max_length_m == fresh.max_length_m &&
+          app.gr_params.pull_accel == fresh.pull_accel && app.gr_params.steer_accel == fresh.steer_accel &&
+          app.gr_params.pull_delay_sec == fresh.pull_delay_sec && app.gr_params.hold_to_grapple,
+          "an older save gets the whole current grapple and keeps the player's controls");
+    // The Grapple Slingshot lesson plays on the pilot's grapple and gives the Apex one back
+    app.enter_lesson(movement_lesson_index("slingshot"));
+    check(app.active_gr_params().solver == GR_SOLVER_REEL && !app.lesson.results.empty() && app.lesson.results[0].good(),
+          "the slingshot lesson keeps the pilot's grapple");
+    app.leave_lesson();
+    check(app.qm_preset == QM_PRESET_APEX_LEGENDS && app.grapple_active() && app.active_gr_params().solver == GR_SOLVER_R5 &&
+          app.active_gr_params().pull_accel == fresh.pull_accel, "the Apex grapple is back after the lesson");
     for (int fps : {30, 240}) for (bool pilot : {true, false}) exercise(app, fps, pilot);
     std::printf("grapple_target_test: %d failures\n", failures);
     return failures ? 1 : 0;
