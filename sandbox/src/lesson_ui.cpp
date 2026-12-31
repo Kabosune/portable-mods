@@ -102,10 +102,13 @@ void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, 
     char text[64];
     std::snprintf(text, sizeof(text), "%.0f ms", l.window_ms);
     p.text(at(l.window_ms) + p.unit * 0.25f, mid - p.unit * 1.0f, IM_COL32(150, 240, 185, 255), text, 0.8f);
-    const float name_w = p.size(l.origin_name, 0.9f).x;
-    p.text(std::max(x, at(0.0f) - name_w - p.unit * 0.3f), mid - p.unit * 1.05f, kInk, l.origin_name, 0.9f);
-
-    if (zero < 0) return;
+    const auto name = [&] { // over the marks: an early press can be right there
+        const ImVec2 size = p.size(l.origin_name, 0.9f);
+        const ImVec2 a(std::max(x, at(0.0f) - size.x - p.unit * 0.3f), mid - p.unit * 1.05f);
+        p.dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), IM_COL32(16, 24, 38, 235));
+        p.text(a.x, a.y, kInk, l.origin_name, 0.9f);
+    };
+    if (zero < 0) return name();
     const int now = std::min(run.last(), static_cast<int>(now_sec * static_cast<float>(run.hz)));
     const KeySet keys(l);
     for (int n = 0; n < keys.n; ++n) {
@@ -130,6 +133,7 @@ void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, 
         const float tx = px + r * 1.6f + tw > x + w ? px - r * 1.6f - tw : px + r * 1.6f;
         p.text(tx, row - p.unit * 0.45f, kInk, text, 0.9f);
     }
+    name();
     const float t = 1000.0f * now_sec - run.ms(zero);
     if (t > from && t < l.line_ms[1]) p.dl->AddLine(ImVec2(at(t), mid - p.unit * 0.5f), ImVec2(at(t), mid + p.unit * 0.5f), IM_COL32(255, 255, 255, 150), 1.5f);
 }
@@ -149,7 +153,7 @@ void draw_aids(const SandboxApp& app, const Pen& p, const LessonRun& run, int ze
 }
 
 void speed_line(const MovementLesson& l, const LessonVerdict& v) {
-    ImGui::Text("Speed: %.1f m/s %s, %.1f after (%+.1f)", v.before, l.before_name, v.after, v.after - v.before);
+    ImGui::Text("Speed: %.1f m/s %s, %.1f %s (%+.1f)", v.before, l.before_name, v.after, l.after_name, v.after - v.before);
 }
 
 void ghost_name(const SandboxApp& app, const Pen& p, const LessonTick& t, const char* name, ImU32 col, float w, float h, float up) {
@@ -209,7 +213,7 @@ void draw_demo_page(SandboxApp& app, const Pen& p) {
             const auto i = static_cast<size_t>(c);
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c == 0 ? kGood : kBad), "%s", l.clips[c].title);
             char leaves[48];
-            std::snprintf(leaves, sizeof(leaves), "%.1f m/s after", m.results[i].after);
+            std::snprintf(leaves, sizeof(leaves), "%.1f m/s %s", m.results[i].after, l.after_name);
             if (ImGui::CalcTextSize(l.clips[c].title).x + ImGui::CalcTextSize(leaves).x < w - 12.0f) ImGui::SameLine();
             ImGui::TextUnformatted(leaves);
             const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -312,7 +316,7 @@ void draw_lesson_hud(const SandboxApp& app, int win_w, int win_h) {
     if (m.result.done) {
         const float gain = m.result.after - m.result.before;
         std::snprintf(head, sizeof(head), "%s %s", m.result.good() ? "Good!" : "Not yet.", m.result.text.c_str());
-        std::snprintf(under, sizeof(under), "%s%s%.1f m/s after it (%+.1f).", m.result.tip.c_str(), m.result.tip.empty() ? "" : " ", m.result.after, gain);
+        std::snprintf(under, sizeof(under), "%s%s%.1f m/s %s (%+.1f).", m.result.tip.c_str(), m.result.tip.empty() ? "" : " ", m.result.after, m.lesson().after_name, gain);
         col = m.result.good() ? kGood : kBad;
     } else {
         std::snprintf(head, sizeof(head), "%s", m.lesson().how);

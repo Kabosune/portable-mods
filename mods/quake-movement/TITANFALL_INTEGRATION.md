@@ -143,6 +143,11 @@ active run first loses wall support. This uses the normal wall probe at the curr
 during grace already keeps the shove and cannot get another. On a wall jump, `wall_boost` identifies
 an edge exit or a timed/steered exit. Sharp turns without a shove count as neither.
 
+Lesson `edge-boost`, speed away from the wall: 7.0 m/s with a jump inside the 0.2 s after the edge, crouch or not, 5.2 with a jump
+before it. A jump later than that, or a crouch before the jump, is a double jump. The speed over the ground hardly differs (11.9
+and 12.1 m/s at 120 Hz), because the player's round body catches on the wall's last corner and loses about 1 m/s along the wall
+(1.8 at 60 Hz, 0.3 at 240 Hz). That is our collision, not a rule of the game.
+
 **Kick timing.** The jump impulse is the same on later ticks. Above wall speed each tick of friction
 reduces the speed carried into the kick. A slower approach can gain speed by running a little longer.
 

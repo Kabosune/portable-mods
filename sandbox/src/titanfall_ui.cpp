@@ -848,6 +848,7 @@ void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
         if (group == QMT_G_WALL && preset == QM_PRESET_TITANFALL2 && !g_look.only_changed && !app.course_active()) {
             lesson_button(app, "crouch-kick");
             lesson_button(app, "wall-chain");
+            lesson_button(app, "edge-boost");
         }
         if (group == QMT_G_SLIDE && preset == QM_PRESET_TITANFALL2 && !g_look.only_changed && !app.course_active()) lesson_button(app, "slide-hop");
         if (reset_button(qmt_group_name(group), changes)) {

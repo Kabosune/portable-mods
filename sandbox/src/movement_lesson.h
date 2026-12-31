@@ -103,6 +103,7 @@ struct MovementLesson {
     unsigned          keys;         // which buttons it shows, bits by LessonKey
     const char*       origin_name;  // of the zero of the timeline
     const char*       before_name;  // where the first speed is measured
+    const char*       after_name;   // and the second
     float             window_ms;    // from there
     float             line_ms[2];   // how much of the time around it the timeline shows
     const char*       window_note;  // where the number comes from
@@ -112,7 +113,7 @@ int                   movement_lesson_count();
 const MovementLesson& movement_lesson(int index);
 int                   movement_lesson_index(const std::string& key); // -1 = none
 
-extern const MovementLesson kCrouchKickLesson, kWallChainLesson, kSlideHopLesson; // lesson_titanfall.cpp
+extern const MovementLesson kCrouchKickLesson, kWallChainLesson, kSlideHopLesson, kEdgeBoostLesson; // lesson_titanfall.cpp
 
 inline constexpr float kLessonSpeeds[3] = {0.25f, 0.5f, 1.0f};
 inline constexpr int   kLessonGoodTries = 3; // this many finish a lesson

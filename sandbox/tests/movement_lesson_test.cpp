@@ -151,6 +151,9 @@ void test_by_hand(SandboxApp& a) {
         {"wall-chain", [](const LessonRun& run, LessonInput& in) { if (run.since(LE_WALL) > 0.1f) in.right = -1.0f, in.forward = 0.0f; }, LessonMistake::NoJump, "steering off the wall"},
         {"slide-hop", [](const LessonRun& run, LessonInput& in) { const float t = run.length_sec(); in.jump = t > 0.6f && t < 0.7f; }, LessonMistake::TooEarly, "jump in the air"},
         {"slide-hop", [](const LessonRun& run, LessonInput& in) { in.crouch = run.length_sec() > 0.5f; }, LessonMistake::NoJump, "no jump"},
+        {"edge-boost", [](const LessonRun& run, LessonInput& in) { const float s = run.since(LE_WALL_LOST); in.jump = s > 0.1f && s < 0.2f; }, LessonMistake::None, "jump alone does it"},
+        {"edge-boost", [](const LessonRun&, LessonInput&) {}, LessonMistake::NoJump, "no jump at all"},
+        {"edge-boost", [](const LessonRun& run, LessonInput& in) { in.crouch = run.since(LE_WALL) > 0.2f; }, LessonMistake::CrouchFirst, "crouch far too early"},
     };
     a.input.bindings.crouch_toggle = false;
     for (int i = 0; i < movement_lesson_count(); ++i) {
@@ -161,10 +164,12 @@ void test_by_hand(SandboxApp& a) {
             a.lesson_go_to(a.lesson.pages() - 1);
             Player p{a};
             p.dt = 1.0f / fps;
+            int good = 1;
+            for (const auto& m : kMore) good += std::strcmp(m.key, l.key) == 0 && m.want == LessonMistake::None;
             for (int c = 0; c < l.clip_count; ++c) check(p.play(l.clips[c].play) == l.clips[c].expect, l.clips[c].title, a.lesson.result.text.c_str(), static_cast<int>(fps));
             for (const auto& m : kMore)
                 if (std::strcmp(m.key, l.key) == 0) check(p.play(m.play) == m.want, m.name, a.lesson.result.text.c_str(), static_cast<int>(fps));
-            check(a.lesson.good_tries == 1, "one of them was right", l.key, a.lesson.good_tries);
+            check(a.lesson.good_tries == good, "counted", l.key, a.lesson.good_tries);
             a.leave_lesson();
         }
     }
@@ -463,7 +468,7 @@ void test_button(SandboxApp& a) {
         a.leave_lesson();
         a.ui_open = true;
     }
-    for (const char* key : {"crouch-kick", "wall-chain", "slide-hop"}) check(opened.find(key) != std::string::npos, "a button opens the lesson", key);
+    for (const char* key : {"crouch-kick", "wall-chain", "slide-hop", "edge-boost"}) check(opened.find(key) != std::string::npos, "a button opens the lesson", key);
     a.reset_all_defaults();
 }
 

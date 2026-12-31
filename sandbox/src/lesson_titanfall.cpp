@@ -300,6 +300,93 @@ const LessonClip kSlideHopClips[] = {
     {"Incorrect: landing without crouch", "Standing feet brake hard above running speed. Even a quick jump loses a lot.", hop_standing, LessonMistake::NoCrouch},
 };
 
+// ---------------------------------------------------------------- Edge Boost
+
+constexpr float kEdgeWindowMs = 200.0f; // wall_coyote_sec, a number from the game
+constexpr float kWallEndY     = 172.0f; // of the Pilot Yard's walls
+
+void edge_right(const LessonRun& run, LessonInput& in) {
+    const float s = run.since(LE_WALL_LOST);
+    in.jump = in.crouch = s > 0.05f && s < 0.18f;
+}
+void edge_early(const LessonRun& run, LessonInput& in) {
+    in.jump = in.crouch = run.since(LE_WALL) > 0.05f && run.ticks.back().feet.y > kWallEndY - 1.4f && !(run.since(LE_WALL_JUMP) > 0.12f);
+}
+void edge_late(const LessonRun& run, LessonInput& in) {
+    const float s = run.since(LE_WALL_LOST);
+    in.jump = in.crouch = s > 0.28f && s < 0.4f;
+}
+void edge_crouch_first(const LessonRun& run, LessonInput& in) {
+    const float lost = run.since(LE_WALL_LOST);
+    in.crouch = run.since(LE_WALL) > 0.05f && run.ticks.back().feet.y > kWallEndY - 0.4f && lost < 0.2f;
+    in.jump   = lost > 0.05f && lost < 0.2f;
+}
+
+LessonVerdict judge_edge_boost(const LessonRun& run) {
+    LessonVerdict v;
+    const int wall = run.find(LE_WALL);
+    const auto out = [&](int tick) { // away from the wall: along it the end of the wall takes some speed, so the sum says little
+        const LessonTick& t = run.ticks[static_cast<size_t>(tick)];
+        const float* n = run.ticks[static_cast<size_t>(wall)].wall_normal;
+        return t.vel.x * n[0] + t.vel.y * n[1];
+    };
+    const int land = run.find(LE_LAND, 1);
+    if (wall < 0) {
+        v.done = land >= 0 || run.length_sec() > 2.5f;
+        if (!v.done) return v;
+        v.mistake = LessonMistake::NoWall;
+        v.text    = "You did not reach the wall.";
+        v.tip     = "Keep looking along the wall and hold forward. You drift into it.";
+                return v;
+    }
+    const int off = run.find(LE_WALL_JUMP | LE_WALL_LOST, wall);
+    if (off < 0) return v;
+    const LessonTick& at = run.ticks[static_cast<size_t>(off)];
+    if (at.events & LE_WALL_JUMP) { // where the end would have been, at this speed
+        const float early = (kWallEndY - at.feet.y) / std::max(1.0f, at.vel.y);
+        v.done     = true;
+        v.key_tick = off + static_cast<int>(early * static_cast<float>(run.hz));
+        v.after    = out(off);
+        v.mistake  = LessonMistake::TooEarly;
+        v.text     = words("You jumped %.0f ms before the end of the wall: a normal wall jump.", 1000.0f * early);
+        v.tip      = "Let the wall run out, then jump.";
+        return v;
+    }
+    v.key_tick     = off;
+    const int jump = run.find(LE_WALL_JUMP | LE_AIR_JUMP, off);
+    if (jump < 0 && land < 0 && run.since(LE_WALL_LOST, wall) < 1.0f) return v;
+    v.done        = true;
+    v.after       = out(jump >= 0 ? jump : run.last());
+    const float s = run.ms(jump - off);
+    if (at.feet.y < kWallEndY - 0.6f) {
+        v.mistake = at.down[1] ? LessonMistake::CrouchFirst : LessonMistake::NoWall;
+        v.text    = "You let go of the wall before its end.";
+        v.tip     = at.down[1] ? "Keep off crouch while you run." : "Look along the wall and hold only forward.";
+    } else if (jump < 0) {
+        v.mistake = LessonMistake::NoJump;
+        v.text    = "No jump after the end of the wall.";
+        v.tip     = "Jump as soon as the wall runs out.";
+    } else if (run.ticks[static_cast<size_t>(jump)].events & LE_WALL_JUMP) {
+        v.text = words("%.0f ms after the end of the wall. You kept the shove.", s);
+    } else if (at.down[1]) {
+        v.mistake = LessonMistake::CrouchFirst;
+        v.text    = "Crouch was down at the end of the wall. That jump was your double jump.";
+        v.tip     = "Never crouch before the jump. Together is fine.";
+    } else {
+        v.mistake = LessonMistake::TooLate;
+        v.text    = words("%.0f ms after the end of the wall. That jump was your double jump.", s);
+        v.tip     = "Jump sooner after the wall runs out.";
+    }
+    return v;
+}
+
+const LessonClip kEdgeBoostClips[] = {
+    {"Correct", "At its end the wall shoves you off, and a jump right after adds a whole wall jump to it. Jump alone does the same.", edge_right, LessonMistake::None},
+    {"Incorrect: too early", "The wall is still beside you, so this is a normal wall jump. You never get the shove.", edge_early, LessonMistake::TooEarly},
+    {"Incorrect: too late", "After 200 ms the wall no longer counts. The jump spends your double jump.", edge_late, LessonMistake::TooLate},
+    {"Incorrect: crouch before jump", "With crouch down you let go of the wall for good, so the jump spends your double jump.", edge_crouch_first, LessonMistake::CrouchFirst},
+};
+
 } // namespace
 
 const MovementLesson kCrouchKickLesson = {
@@ -310,7 +397,7 @@ const MovementLesson kCrouchKickLesson = {
     {119.85f, 120.0f, 0.0f}, {2.5f, 12.0f, 0.0f}, 0.0f, // beside the first wall of the Pilot Yard, outside
     {-3.9f, -3.0f, 1.2f}, false,
     kCrouchKickClips, 5, judge_crouch_kick,
-    0b11, "Wall", "at the wall", 25.0f, {-60.0f, 140.0f},
+    0b11, "Wall", "at the wall", "after", 25.0f, {-60.0f, 140.0f},
     "The 25 ms window is our estimate, not a number from the game.",
 };
 
@@ -322,7 +409,7 @@ const MovementLesson kWallChainLesson = {
     {123.8f, 114.0f, 0.0f}, {3.0f, 9.0f, 0.0f}, 0.0f, // between the two long walls of the Pilot Yard
     {0.0f, -6.5f, 2.2f}, true,
     kWallChainClips, 3, judge_wall_chain,
-    0b01, "Wall", "at the first wall", 1000.0f * kChainStay, {-300.0f, 1000.0f},
+    0b01, "Wall", "at the first wall", "after", 1000.0f * kChainStay, {-300.0f, 1000.0f},
     "Under 500 ms on each wall is our advice, not a rule of the game.",
 };
 
@@ -334,8 +421,20 @@ const MovementLesson kSlideHopLesson = {
     {117.5f, 113.0f, 0.0f}, {0.0f, 12.0f, 0.0f}, 0.0f, // the open strip beside the walls of the Pilot Yard
     {-3.6f, -3.6f, 1.2f}, false,
     kSlideHopClips, 3, judge_slide_hop,
-    0b11, "Ground", "before landing", kHopWindowMs, {-450.0f, 700.0f},
+    0b11, "Ground", "before landing", "after", kHopWindowMs, {-450.0f, 700.0f},
     "The 100 ms window is the game's. Such a quick jump is a little lower.",
+};
+
+const MovementLesson kEdgeBoostLesson = {
+    "edge-boost", "Edge Boost",
+    "Get off the end of a wall harder than with a normal wall jump, to reach something far to the side.",
+    "Run off the end of the wall, then press jump and crouch together.",
+    QM_PRESET_TITANFALL2, false,
+    {119.85f, 158.0f, 0.0f}, {2.5f, 12.0f, 0.0f}, 0.0f, // outside the first wall of the Pilot Yard, near its end
+    {-3.9f, -3.0f, 1.2f}, false,
+    kEdgeBoostClips, 4, judge_edge_boost,
+    0b11, "Wall ends", "on the wall", "away from the wall", kEdgeWindowMs, {-250.0f, 450.0f},
+    "The 200 ms window is the game's.",
 };
 
 } // namespace sb
