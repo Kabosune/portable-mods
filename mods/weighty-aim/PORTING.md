@@ -33,7 +33,7 @@ If **[ENGINE]** supports C/C++ or C FFI, compile `core/weighty_aim.c` directly; 
   | :--- | :--- | :--- | :--- |
   | Glide Precise | `WA_CURVE_GLIDE_PRECISE` (7) | `(0.40, 0.16, 0.70, 0.40)` | `0.40×` → `2.00×` |
   | Glide | `WA_CURVE_GLIDE` (8) | `(0.30, 0.12, 0.70, 0.45)` | `0.40×` → `1.83×` |
-  | Glide Balanced | `WA_CURVE_GLIDE_BALANCED` (9) | `(0.22, 0.08, 0.812, 0.602)` | `0.36×` → `2.12×` |
+  | Glide Balanced | `WA_CURVE_GLIDE_BALANCED` (9) | `(0.22, 0.08, 0.81, 0.60)` | `0.36×` → `2.11×` |
   | Glide Responsive | `WA_CURVE_GLIDE_RESPONSIVE` (10) | `(0.25, 0.15, 0.70, 0.60)` | `0.60×` → `1.33×` |
 
   Reference values (normalized curve, after the deadzone rescale): Glide `0.10/0.25/0.50/0.75/0.90 → 0.046/0.136/0.339/0.616/0.830`; Glide Balanced `0.10/0.30/0.50/0.70/0.90 → 0.051/0.194/0.369/0.575/0.828`. The Glide presets were designed alongside the DSZ Bezier curve work ([MaximumFreak/dsz#79](https://github.com/MaximumFreak/dsz/pull/79)).

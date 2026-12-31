@@ -90,7 +90,7 @@ static void test_curves_and_bezier(void) {
         }
         static const float pts[4][4] = {
             { 0.40f, 0.16f, 0.70f, 0.40f }, { 0.30f, 0.12f, 0.70f, 0.45f },
-            { 0.22f, 0.08f, 0.812f, 0.602f }, { 0.25f, 0.15f, 0.70f, 0.60f },
+            { 0.22f, 0.08f, 0.81f, 0.60f }, { 0.25f, 0.15f, 0.70f, 0.60f },
         };
         for (int c = 0; c < 4; ++c) {
             g.curve = (wa_curve_t)(WA_CURVE_GLIDE_PRECISE + c);
@@ -1425,7 +1425,7 @@ static void test_curve_slopes(void) {
           "Balanced: start 0, infinite end, both warnings, finite sampled peak");
 
     /* Glide presets: start = y1/x1, end = (1-y2)/(1-x2), no warnings */
-    static const float expect[4][2] = { { 0.40f, 2.0f }, { 0.40f, 1.8333f }, { 0.3636f, 2.1170f }, { 0.60f, 1.3333f } };
+    static const float expect[4][2] = { { 0.40f, 2.0f }, { 0.40f, 1.8333f }, { 0.3636f, 2.1053f }, { 0.60f, 1.3333f } };
     for (int c = 0; c < 4; ++c) {
         cfg.curve = (wa_curve_t)(WA_CURVE_GLIDE_PRECISE + c);
         wa_build_curve_graph(&cfg, 0.0f, 65, &g);
@@ -1494,7 +1494,7 @@ static void test_bezier_newton_matches_bisection(void) {
     static const float presets[][4] = {
         { 0.16f, 0.00f, 1.00f, 0.84f }, /* Balanced */
         { 0.40f, 0.16f, 0.70f, 0.40f }, { 0.30f, 0.12f, 0.70f, 0.45f },
-        { 0.22f, 0.08f, 0.812f, 0.602f }, { 0.25f, 0.15f, 0.70f, 0.60f }, /* Glide */
+        { 0.22f, 0.08f, 0.81f, 0.60f }, { 0.25f, 0.15f, 0.70f, 0.60f }, /* Glide */
         { 0.40f, 0.00f, 0.75f, 1.00f }, /* old custom seed */
         { 0.25f, 0.25f, 0.75f, 0.75f }, /* straight line */
     };
