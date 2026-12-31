@@ -805,6 +805,14 @@ void draw_slide_boost(SandboxApp& app) {
     else                              ImGui::TextDisabled("Every new slide from a sprint gets the speed boost.");
 }
 
+// Opens a movement lesson, next to the settings it is about
+void lesson_button(SandboxApp& app, const char* key) {
+    const int  i = movement_lesson_index(key);
+    const std::string label = std::string(movement_lesson(i).name) + " Lesson";
+    if (ImGui::Button(label.c_str())) app.enter_lesson(i);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Watch the move, see it done right and wrong, then try it.\nYour settings come back when you leave.");
+}
+
 void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
     const TunePage page{TunePart::Movement, preset};
     const bool titanfall = preset == QM_PRESET_TITANFALL2 || preset == QM_PRESET_TITANFALL2_CLASSIC;
@@ -838,8 +846,8 @@ void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
         if (gate >= 0 && Tuning::has(page, gate) && app.tuning.value(page, gate) < 0.5f && !g_look.only_changed) row_tune(app, page, gate); // the rest does nothing while it is off
         else tune_rows(app, page, group);
         if (group == QMT_G_WALL && preset == QM_PRESET_TITANFALL2 && !g_look.only_changed && !app.course_active()) {
-            if (ImGui::Button("Crouch Kick Lesson")) app.enter_lesson(movement_lesson_index("crouch-kick"));
-            note("Watch the move, see it done right and wrong, then try it. Your settings come back when you leave.");
+            lesson_button(app, "crouch-kick");
+            lesson_button(app, "wall-chain");
         }
         if (reset_button(qmt_group_name(group), changes)) {
             reset_group(app, page, group);

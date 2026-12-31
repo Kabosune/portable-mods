@@ -16,22 +16,26 @@ namespace sb {
 
 struct MeshData;
 
+// The buttons a lesson can ask for, in the order they are drawn
+enum class LessonKey : int { Jump = 0, Crouch, Count };
+inline constexpr int kLessonKeys = static_cast<int>(LessonKey::Count);
+
 enum LessonEvent : uint32_t {
-    LE_JUMP_KEY    = 1u << 0, // presses
+    LE_JUMP_KEY    = 1u << 0, // presses, bit = LessonKey
     LE_CROUCH_KEY  = 1u << 1,
-    LE_JUMP        = 1u << 2, // what the movement made of them
-    LE_AIR_JUMP    = 1u << 3,
-    LE_WALL        = 1u << 4, // first contact of a wall run
-    LE_WALL_JUMP   = 1u << 5,
-    LE_CROUCH_KICK = 1u << 6, // comes with LE_WALL_JUMP
-    LE_WALL_LOST   = 1u << 7, // the run ended without a jump
-    LE_LAND        = 1u << 8,
+    LE_JUMP        = 1u << 8, // what the movement made of them
+    LE_AIR_JUMP    = 1u << 9,
+    LE_WALL        = 1u << 10, // first contact of a wall run
+    LE_WALL_JUMP   = 1u << 11,
+    LE_CROUCH_KICK = 1u << 12, // comes with LE_WALL_JUMP
+    LE_WALL_LOST   = 1u << 13, // the run ended without a jump
+    LE_LAND        = 1u << 14,
 };
 
 struct LessonTick {
     Vec3     feet{}, vel{};
     float    eye_h = 0.0f, yaw = 0.0f, pitch = 0.0f, roll = 0.0f; // the view, radians
-    bool     jump = false, crouch = false;                        // held
+    bool     down[kLessonKeys] = {};                              // held, by LessonKey
     bool     on_ground = false, wall = false, low = false;        // low: sliding or crouched
     float    wall_normal[2] = {0.0f, 0.0f};
     uint32_t events = 0;
@@ -60,6 +64,7 @@ using LessonScript = void (*)(const LessonRun& run, LessonInput& in);
 
 enum class LessonMistake : int {
     None = 0, JumpFirst, JumpOnly, CrouchFirst, CrouchHeld, TooLate, TooEarly, NoJump, NoWall,
+    TooLong, SameWall,
 };
 
 struct LessonVerdict {
@@ -67,8 +72,8 @@ struct LessonVerdict {
     LessonMistake mistake = LessonMistake::None;
     std::string   text;         // what the player did, with numbers
     std::string   tip;          // what to do instead, empty if it was right
-    int           key_tick = 0; // the moment that counts
-    float         before = 0.0f, after = 0.0f; // m/s along the ground, just before it and just after leaving
+    int           key_tick = -1; // the moment that counts, zero of the timeline; -1 = it has not come
+    float         before = 0.0f, after = 0.0f; // m/s along the ground, as the move starts and as it ends
     bool          good() const { return done && mistake == LessonMistake::None; }
 };
 using LessonJudge = LessonVerdict (*)(const LessonRun& run);
@@ -90,11 +95,13 @@ struct MovementLesson {
     Vec3              feet, vel; // every run starts here, moving like this, with a jump
     float             yaw;
     Vec3              camera;    // of the outside view, from the ghost
+    bool              camera_in_line; // it does not follow to the side: between two walls
     const LessonClip* clips;     // the first is the right one
     int               clip_count;
     LessonJudge       judge;
-    uint32_t          origin;       // zero of the timeline
-    const char*       origin_name;
+    unsigned          keys;         // which buttons it shows, bits by LessonKey
+    const char*       origin_name;  // of the zero of the timeline
+    const char*       before_name;  // where the first speed is measured
     float             window_ms;    // from there
     float             line_ms[2];   // how much of the time around it the timeline shows
     const char*       window_note;  // where the number comes from
@@ -104,7 +111,7 @@ int                   movement_lesson_count();
 const MovementLesson& movement_lesson(int index);
 int                   movement_lesson_index(const std::string& key); // -1 = none
 
-extern const MovementLesson kCrouchKickLesson; // lesson_titanfall.cpp
+extern const MovementLesson kCrouchKickLesson, kWallChainLesson; // lesson_titanfall.cpp
 
 inline constexpr float kLessonSpeeds[3] = {0.25f, 0.5f, 1.0f};
 inline constexpr int   kLessonGoodTries = 3; // this many finish a lesson
@@ -129,7 +136,7 @@ struct LessonMode {
     int           tries = 0, good_tries = 0;
     bool          finished   = false; // the panel says so
     int           device     = 0;     // whose button names to show: 0 keyboard, 1 controller, 2 touch
-    bool          keys_down[2] = {false, false}; // jump, crouch, while waiting
+    bool          keys_down[kLessonKeys] = {}; // while waiting
 
     // Saved
     float clip_speed = 1.0f, practice_speed = kLessonSpeeds[0];

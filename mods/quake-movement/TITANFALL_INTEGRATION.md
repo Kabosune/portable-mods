@@ -159,6 +159,11 @@ Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
 **Re-attach.** A wall facing the same way as the last one is only accepted from below the height where that run started. A wall
 facing another way is free, which is what makes chaining work.
 
+Lesson `wall-chain`, from 9.5 m/s at 120 Hz: two walls with short runs 12.0 m/s, one wall until the time limit 9.0, steering back
+to the same wall 4.5. A wall brings any level run to about 8.9 m/s within 0.1 s, and a jump adds the same on top at any time
+before the limit. So a long run costs the time spent at that pace, not a little more with every moment. The lesson's 0.5 s per
+wall is our advice.
+
 **Speed.** Each wall jump adds 80 u/s toward the input. Short contacts keep more of it: jumping between walls 3.6 m apart
 after 0.2 s settles at about 10.8 m/s along the wall, against 8.9 m/s for one run with a level view (the original port attempt: 12.1
 and 9.5 m/s).

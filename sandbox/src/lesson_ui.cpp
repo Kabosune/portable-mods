@@ -17,10 +17,17 @@ constexpr ImU32 kInk  = IM_COL32(248, 251, 255, 255);
 constexpr ImU32 kSoft = IM_COL32(205, 217, 232, 235);
 constexpr ImU32 kGood = IM_COL32(120, 226, 255, 255);
 constexpr ImU32 kBad  = IM_COL32(255, 160, 74, 255);
-constexpr ImU32 kKey[static_cast<int>(LessonKey::Count)] = {IM_COL32(255, 214, 92, 255), IM_COL32(150, 236, 140, 255)};
-constexpr uint32_t kPress[static_cast<int>(LessonKey::Count)] = {LE_JUMP_KEY, LE_CROUCH_KEY};
-constexpr const char* kAction[static_cast<int>(LessonKey::Count)] = {"Jump", "Crouch"};
-constexpr int kKeys = static_cast<int>(LessonKey::Count);
+constexpr ImU32 kKey[kLessonKeys] = {IM_COL32(255, 214, 92, 255), IM_COL32(150, 236, 140, 255)};
+constexpr const char* kAction[kLessonKeys] = {"Jump", "Crouch"};
+
+// The buttons of a lesson
+struct KeySet {
+    int n = 0, id[kLessonKeys] = {};
+    explicit KeySet(const MovementLesson& l) {
+        for (int i = 0; i < kLessonKeys; ++i)
+            if (l.keys & (1u << i)) id[n++] = i;
+    }
+};
 
 struct Pen {
     ImDrawList* dl;
@@ -59,22 +66,25 @@ bool crouch_toggles(const SandboxApp& app, int device) {
 
 float prompts_height(const Pen& p) { return p.unit * 2.9f; }
 
-void draw_prompts(const SandboxApp& app, const Pen& p, float x, float y, float w, const bool down[kKeys]) {
-    const float gap = p.unit * 0.5f, bw = (w - gap * (kKeys - 1)) / kKeys, bh = prompts_height(p) - p.unit * 0.2f;
-    for (int i = 0; i < kKeys; ++i) {
-        const ImVec2 a(x + (bw + gap) * static_cast<float>(i), y), b(a.x + bw, y + bh);
+void draw_prompts(const SandboxApp& app, const Pen& p, float x, float y, float w, const bool held[kLessonKeys]) {
+    const KeySet keys(app.lesson.lesson());
+    const float gap = p.unit * 0.5f, bw = std::min(p.unit * 16.0f, (w - gap * static_cast<float>(keys.n - 1)) / static_cast<float>(keys.n)), bh = prompts_height(p) - p.unit * 0.2f;
+    for (int n = 0; n < keys.n; ++n) {
+        const int  i = keys.id[n];
+        const bool down = held[i];
+        const ImVec2 a(x + (bw + gap) * static_cast<float>(n), y), b(a.x + bw, y + bh);
         const float round = p.unit * 0.35f;
-        p.dl->AddRectFilled(a, b, down[i] ? kKey[i] : IM_COL32(16, 24, 38, 215), round);
-        p.dl->AddRect(a, b, down[i] ? kInk : kKey[i], round, 0, down[i] ? 3.0f : 1.5f);
+        p.dl->AddRectFilled(a, b, down ? kKey[i] : IM_COL32(16, 24, 38, 215), round);
+        p.dl->AddRect(a, b, down ? kInk : kKey[i], round, 0, down ? 3.0f : 1.5f);
         const std::string key = lesson_key_label(app, static_cast<LessonKey>(i), app.lesson.device);
         float k = 1.45f;
         k *= std::min(1.0f, (bw - p.unit * 0.6f) / std::max(1.0f, p.size(key.c_str(), k).x));
-        const ImU32 ink = down[i] ? IM_COL32(12, 16, 24, 255) : kInk;
+        const ImU32 ink = down ? IM_COL32(12, 16, 24, 255) : kInk;
         const float cx = (a.x + b.x) * 0.5f;
         p.centered(cx, y + p.unit * 0.18f, ink, key.c_str(), k);
         char under[48];
-        std::snprintf(under, sizeof(under), "%s%s", app.lesson.device == 2 ? "touch button" : kAction[i], down[i] ? ": pressed" : "");
-        p.centered(cx, y + p.unit * 1.65f, down[i] ? ink : kSoft, under, 0.9f);
+        std::snprintf(under, sizeof(under), "%s%s", app.lesson.device == 2 ? "touch button" : kAction[i], down ? ": pressed" : "");
+        p.centered(cx, y + p.unit * 1.65f, down ? ink : kSoft, under, 0.9f);
     }
 }
 
@@ -82,7 +92,7 @@ void draw_prompts(const SandboxApp& app, const Pen& p, float x, float y, float w
 
 float timeline_height(const Pen& p) { return p.unit * 4.0f; }
 
-void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, float now_sec, bool known, float x, float y, float w) {
+void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, int zero, float now_sec, float x, float y, float w) {
     const float mid = y + p.unit * 1.95f, r = p.unit * 0.32f;
     const float from = l.line_ms[0], span = l.line_ms[1] - from;
     const auto at = [&](float ms) { return x + r + (w - 2.0f * r) * std::clamp((ms - from) / span, 0.0f, 1.0f); };
@@ -95,22 +105,25 @@ void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, 
     const float name_w = p.size(l.origin_name, 0.9f).x;
     p.text(std::max(x, at(0.0f) - name_w - p.unit * 0.3f), mid - p.unit * 1.05f, kInk, l.origin_name, 0.9f);
 
-    const int zero = run.find(l.origin);
     if (zero < 0) return;
     const int now = std::min(run.last(), static_cast<int>(now_sec * static_cast<float>(run.hz)));
-    if (!known && zero > now) return;
-    for (int i = 0; i < kKeys; ++i) {
+    const KeySet keys(l);
+    for (int n = 0; n < keys.n; ++n) {
+        const int  i = keys.id[n];
+        const bool above = n == 0;
+        const uint32_t key = 1u << i;
         // The first press on the line, or the last one before it. The take-off at the start is no part of it
         int press = -1;
-        for (int t = run.find(kPress[i], run.hz / 10); t >= 0 && t <= now; t = run.find(kPress[i], t + 1)) {
+        for (int t = run.find(key, run.hz / 10); t >= 0 && t <= now; t = run.find(key, t + 1)) {
+            if (run.ms(zero - t) > 500.0f) continue; // it was for something else
             press = t;
             if (run.ms(t - zero) >= from) break;
         }
         if (press < 0) continue;
         const float ms = run.ms(press - zero), px = at(ms);
-        const float row = i == 0 ? y + p.unit * 0.42f : mid + p.unit * 1.25f; // jump above, crouch below
-        p.dl->AddLine(ImVec2(px, i == 0 ? row + r : row - r), ImVec2(px, mid), kKey[i], 2.0f);
-        if (i == 0) p.dl->AddCircleFilled(ImVec2(px, row), r, kKey[i], 20);
+        const float row = above ? y + p.unit * 0.42f : mid + p.unit * 1.25f;
+        p.dl->AddLine(ImVec2(px, above ? row + r : row - r), ImVec2(px, mid), kKey[i], 2.0f);
+        if (above) p.dl->AddCircleFilled(ImVec2(px, row), r, kKey[i], 20);
         else        p.dl->AddRectFilled(ImVec2(px - r, row - r), ImVec2(px + r, row + r), kKey[i]);
         std::snprintf(text, sizeof(text), "%s %+.0f ms", kAction[i], ms);
         const float tw = p.size(text, 0.9f).x;
@@ -124,19 +137,19 @@ void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, 
 // Both next to each other, or one above the other where it is narrow
 float aids_height(const Pen& p, float w) { return w > p.unit * 28.0f ? timeline_height(p) : prompts_height(p) + timeline_height(p); }
 
-void draw_aids(const SandboxApp& app, const Pen& p, const LessonRun& run, float now_sec, bool known, const bool down[kKeys], float x, float y, float w) {
+void draw_aids(const SandboxApp& app, const Pen& p, const LessonRun& run, int zero, float now_sec, const bool down[kLessonKeys], float x, float y, float w) {
     if (w > p.unit * 28.0f) {
         const float left = w * 0.42f;
         draw_prompts(app, p, x, y + p.unit * 0.5f, left, down);
-        draw_timeline(p, app.lesson.lesson(), run, now_sec, known, x + left + p.unit, y, w - left - p.unit);
+        draw_timeline(p, app.lesson.lesson(), run, zero, now_sec, x + left + p.unit, y, w - left - p.unit);
     } else {
         draw_prompts(app, p, x, y, w, down);
-        draw_timeline(p, app.lesson.lesson(), run, now_sec, known, x, y + prompts_height(p), w);
+        draw_timeline(p, app.lesson.lesson(), run, zero, now_sec, x, y + prompts_height(p), w);
     }
 }
 
-void speed_line(const LessonVerdict& v) {
-    ImGui::Text("Speed: %.1f m/s at the wall, %.1f leaving (%+.1f)", v.before, v.after, v.after - v.before);
+void speed_line(const MovementLesson& l, const LessonVerdict& v) {
+    ImGui::Text("Speed: %.1f m/s %s, %.1f after (%+.1f)", v.before, l.before_name, v.after, v.after - v.before);
 }
 
 void ghost_name(const SandboxApp& app, const Pen& p, const LessonTick& t, const char* name, ImU32 col, float w, float h, float up) {
@@ -188,7 +201,7 @@ void draw_demo_page(SandboxApp& app, const Pen& p) {
     } else if (const int c = m.clip(); c >= 0) {
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c == 0 ? kGood : kBad), "%s", l.clips[c].title);
         ImGui::TextUnformatted(l.clips[c].why);
-        speed_line(m.results[static_cast<size_t>(c)]);
+        speed_line(l, m.results[static_cast<size_t>(c)]);
     }
     ImGui::PopTextWrapPos();
     if (m.comparing()) {
@@ -196,20 +209,19 @@ void draw_demo_page(SandboxApp& app, const Pen& p) {
             const auto i = static_cast<size_t>(c);
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c == 0 ? kGood : kBad), "%s", l.clips[c].title);
             char leaves[48];
-            std::snprintf(leaves, sizeof(leaves), "leaves at %.1f m/s", m.results[i].after);
+            std::snprintf(leaves, sizeof(leaves), "%.1f m/s after", m.results[i].after);
             if (ImGui::CalcTextSize(l.clips[c].title).x + ImGui::CalcTextSize(leaves).x < w - 12.0f) ImGui::SameLine();
             ImGui::TextUnformatted(leaves);
             const ImVec2 at = ImGui::GetCursorScreenPos();
-            draw_timeline(p, l, m.demos[i], m.clip_sec, true, at.x, at.y, w);
+            draw_timeline(p, l, m.demos[i], m.results[i].key_tick, m.clip_sec, at.x, at.y, w);
             ImGui::Dummy(ImVec2(w, timeline_height(p)));
         }
         return;
     }
-    const LessonRun& run = m.demos[static_cast<size_t>(std::max(0, m.clip()))];
-    const LessonTick t = run.at(m.clip_sec);
-    const bool down[kKeys] = {t.jump, t.crouch};
+    const size_t shown = static_cast<size_t>(std::max(0, m.clip()));
+    const LessonTick t = m.demos[shown].at(m.clip_sec);
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    draw_aids(app, p, run, m.clip_sec, true, down, at.x, at.y + p.unit * 0.3f, w);
+    draw_aids(app, p, m.demos[shown], m.results[shown].key_tick, m.clip_sec, t.down, at.x, at.y + p.unit * 0.3f, w);
     ImGui::Dummy(ImVec2(w, aids_height(p, w) + p.unit * 0.2f));
 }
 
@@ -263,7 +275,7 @@ void draw_lesson_hud(const SandboxApp& app, int win_w, int win_h) {
     if (m.result.done) {
         const float gain = m.result.after - m.result.before;
         std::snprintf(head, sizeof(head), "%s %s", m.result.good() ? "Good!" : "Not yet.", m.result.text.c_str());
-        std::snprintf(under, sizeof(under), "%s%sLeft at %.1f m/s (%+.1f).", m.result.tip.c_str(), m.result.tip.empty() ? "" : " ", m.result.after, gain);
+        std::snprintf(under, sizeof(under), "%s%s%.1f m/s after it (%+.1f).", m.result.tip.c_str(), m.result.tip.empty() ? "" : " ", m.result.after, gain);
         col = m.result.good() ? kGood : kBad;
     } else {
         std::snprintf(head, sizeof(head), "%s", m.lesson().how);
@@ -288,8 +300,7 @@ void draw_lesson_hud(const SandboxApp& app, int win_w, int win_h) {
     p.text(x + pad, y, kSoft, state, 0.9f, inner);
     y += h3 + p.unit * 0.4f;
     const bool running = m.running && !m.attempt.ticks.empty();
-    const bool down[kKeys] = {running ? m.attempt.ticks.back().jump : m.keys_down[0], running ? m.attempt.ticks.back().crouch : m.keys_down[1]};
-    draw_aids(app, p, m.attempt, m.attempt.length_sec(), false, down, x + pad, y, inner);
+    draw_aids(app, p, m.attempt, m.result.key_tick, m.attempt.length_sec(), running ? m.attempt.ticks.back().down : m.keys_down, x + pad, y, inner);
 }
 
 void draw_lesson_panel(SandboxApp& app, int win_w, int win_h) {

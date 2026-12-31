@@ -8,7 +8,7 @@
 
 namespace sb {
 
-static const MovementLesson* const kLessons[] = {&kCrouchKickLesson}; // done_bits counts on this order: only add at the end
+static const MovementLesson* const kLessons[] = {&kCrouchKickLesson, &kWallChainLesson}; // done_bits counts on this order: only add at the end
 
 int movement_lesson_count() { return static_cast<int>(sizeof(kLessons) / sizeof(kLessons[0])); }
 const MovementLesson& movement_lesson(int index) { return *kLessons[std::clamp(index, 0, movement_lesson_count() - 1)]; }
@@ -55,7 +55,7 @@ float LessonMode::clip_length() const {
 
 float LessonMode::play_rate() const {
     const size_t i   = static_cast<size_t>(comparing() ? 0 : std::max(0, clip()));
-    const float  key = static_cast<float>(results[i].key_tick) / static_cast<float>(demos[i].hz);
+    const float  key = static_cast<float>(std::max(0, results[i].key_tick)) / static_cast<float>(demos[i].hz);
     const float  off = clip_sec < key ? key - clip_sec - 0.10f : clip_sec - key - 0.22f;
     return clip_speed * (0.12f + 0.88f * std::clamp(off / 0.15f, 0.0f, 1.0f));
 }

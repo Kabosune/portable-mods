@@ -130,8 +130,8 @@ void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& su
     t.vel    = {qm_state.vel[0], qm_state.vel[1], qm_state.vel[2]};
     t.eye_h  = smoothed_eye_h;
     t.roll   = qm_state.view_roll_deg * pilot_camera_tilt * kDegToRad;
-    t.jump   = in.jump_held;
-    t.crouch = in.crouch_held;
+    t.down[0] = in.jump_held;
+    t.down[1] = in.crouch_held;
     t.on_ground = player_char.on_ground;
     t.wall   = qm_state.wall_running != 0;
     t.low    = qm_state.sliding != 0 || player_char.crouching;
@@ -331,6 +331,10 @@ void SandboxApp::render_lesson(Vec3& eye, Mat4& view, Mat4& proj, float aspect, 
         Vec3 at = ghost(m.demos[0], m.clip_sec, {}, kGood);
         if (m.comparing()) at = (at + ghost(m.demos[static_cast<size_t>(m.rival)], m.clip_sec, {}, kBad)) * 0.5f;
         eye = at + l.camera * (m.comparing() ? 1.35f : 1.0f);
+        if (l.camera_in_line) {
+            const Vec3 side{std::cos(l.yaw), std::sin(l.yaw), 0.0f};
+            eye = eye - side * dot(at - l.feet, side);
+        }
         const Vec3 look = normalize(at + Vec3{0.0f, 0.0f, 0.35f} - eye); // a little low: the panel covers the lower part
         basis = camera_basis_from_yaw_pitch(std::atan2(-look.x, look.y), std::asin(look.z));
     }

@@ -34,8 +34,6 @@ void test_demos(SandboxApp& a) {
         for (const int hz : {60, 120, 240}) {
             a.physics_tick_hz = hz;
             a.enter_lesson(i);
-            // LESSON_DUMP=1 prints every run, to plan a new lesson
-            if (std::getenv("LESSON_DUMP")) for (const LessonRun& r : a.lesson.demos) { std::printf("--\n"); for (int t = 0; t <= r.last(); t += 1) { const LessonTick& k = r.ticks[static_cast<size_t>(t)]; if (t % (hz / 20) == 0 || k.events) std::printf("%3d  %7.2f %7.2f %5.2f  v %5.2f %5.2f %5.2f  g%d w%d ev %x\n", t, k.feet.x, k.feet.y, k.feet.z, k.vel.x, k.vel.y, k.vel.z, k.on_ground, k.wall, k.events); } }
             for (int c = 0; c < l.clip_count; ++c) {
                 const LessonVerdict& v = a.lesson.results[static_cast<size_t>(c)];
                 const LessonRun& run = a.lesson.demos[static_cast<size_t>(c)];
@@ -48,6 +46,25 @@ void test_demos(SandboxApp& a) {
         }
     }
     a.physics_tick_hz = 120;
+}
+
+// LESSON_DUMP=<lesson> prints its runs and stops there, to plan a new one
+int dump(SandboxApp& a, const char* key) {
+    if (const char* hz = std::getenv("LESSON_HZ")) a.physics_tick_hz = std::atoi(hz);
+    a.enter_lesson(movement_lesson_index(key));
+    const char* every = std::getenv("LESSON_EVERY");
+    for (size_t c = 0; c < a.lesson.demos.size(); ++c) {
+        const LessonRun& r = a.lesson.demos[c];
+        const LessonVerdict& v = a.lesson.results[c];
+        std::printf("-- %s: %s %.1f -> %.1f, key tick %d\n", a.lesson.lesson().clips[c].title, v.text.c_str(), v.before, v.after, v.key_tick);
+        for (int t = 0; t <= r.last(); ++t) {
+            const LessonTick& k = r.ticks[static_cast<size_t>(t)];
+            if (t % (every ? std::atoi(every) : r.hz / 10) != 0 && !k.events) continue;
+            std::printf("%3d  %7.2f %7.2f %5.2f  v %6.2f %6.2f %6.2f = %5.2f  yaw %5.2f  %s%s%s ev %x\n", t, k.feet.x, k.feet.y, k.feet.z, k.vel.x, k.vel.y, k.vel.z,
+                        k.speed(), k.yaw, k.on_ground ? "ground " : "", k.wall ? "wall " : "", k.low ? "low " : "", k.events);
+        }
+    }
+    return 0;
 }
 
 // ---- Tries, with real key events
@@ -90,16 +107,66 @@ struct Player {
             key(jump, j);
             frames(1);
         }
+        return ended();
+    }
+    LessonMistake play(LessonScript script) {
+        LessonMode& m = a.lesson;
+        const ControlBindings& b = a.input.bindings;
+        frames(4);
+        const int before = m.tries;
+        for (int i = 0; i < 20000 && m.tries == before; ++i) {
+            LessonInput in;
+            script(m.attempt, in);
+            if (m.attempt.length_sec() < 0.08f) in.jump = true;
+            a.cam_yaw_rad   = m.lesson().yaw + in.yaw;
+            a.cam_pitch_rad = in.pitch;
+            key(b.move_forward, in.forward > 0.5f);
+            key(b.move_back, in.forward < -0.5f);
+            key(b.move_right, in.right > 0.5f);
+            key(b.move_left, in.right < -0.5f);
+            key(b.crouch, in.crouch);
+            key(b.jump, in.jump);
+            frames(1);
+        }
+        for (const int k : {b.move_forward, b.move_back, b.move_right, b.move_left}) key(k, false);
+        return ended();
+    }
+    LessonMistake ended() {
+        LessonMode& m = a.lesson;
         const LessonMistake got = m.result.mistake;
         check(m.result.done && !m.result.text.empty() && (m.result.good() || !m.result.tip.empty()), "says what happened", m.result.text.c_str());
-        key(crouch, false);
-        key(jump, false);
+        key(a.input.bindings.crouch, false);
+        key(a.input.bindings.jump, false);
         for (int i = 0; i < 4000 && m.running; ++i) frames(1);
         frames(2);
         check(!m.running, "ready for the next try");
         return got;
     }
 };
+
+// Every clip again as a player would do it, on the try page, with real key events: the same reasons come out. Plus the
+// reasons no clip shows
+void test_by_hand(SandboxApp& a) {
+    const struct { const char* key; LessonScript play; LessonMistake want; const char* name; } kMore[] = {
+        {"wall-chain", [](const LessonRun& run, LessonInput& in) { if (run.since(LE_WALL) > 0.1f) in.right = -1.0f, in.forward = 0.0f; }, LessonMistake::NoJump, "steering off the wall"},
+    };
+    a.input.bindings.crouch_toggle = false;
+    for (int i = 0; i < movement_lesson_count(); ++i) {
+        const MovementLesson& l = movement_lesson(i);
+        for (const float fps : {60.0f, 120.0f, 240.0f}) {
+            a.enter_lesson(i);
+            a.lesson.practice_speed = fps == 120.0f ? 0.25f : 1.0f;
+            a.lesson_go_to(a.lesson.pages() - 1);
+            Player p{a};
+            p.dt = 1.0f / fps;
+            for (int c = 0; c < l.clip_count; ++c) check(p.play(l.clips[c].play) == l.clips[c].expect, l.clips[c].title, a.lesson.result.text.c_str(), static_cast<int>(fps));
+            for (const auto& m : kMore)
+                if (std::strcmp(m.key, l.key) == 0) check(p.play(m.play) == m.want, m.name, a.lesson.result.text.c_str(), static_cast<int>(fps));
+            check(a.lesson.good_tries == 1, "one of them was right", l.key, a.lesson.good_tries);
+            a.leave_lesson();
+        }
+    }
+}
 
 void test_tries(SandboxApp& a) {
     const int crouch_kick = movement_lesson_index("crouch-kick");
@@ -280,8 +347,9 @@ void test_screen(SandboxApp& a) {
     check(lesson_key_label(a, LessonKey::Jump, 2) == "Jump", "touch");
     a.input.reset_bindings();
     const ImVec2 away(-100.0f, -100.0f);
-    for (const ImVec2 size : {ImVec2(640, 360), ImVec2(360, 640), ImVec2(1280, 720), ImVec2(1920, 1080)}) {
-        a.enter_lesson(0);
+    for (int n = 0; n < 4 * movement_lesson_count(); ++n) {
+        const ImVec2 size = std::initializer_list<ImVec2>{ImVec2(640, 360), ImVec2(360, 640), ImVec2(1280, 720), ImVec2(1920, 1080)}.begin()[n % 4];
+        a.enter_lesson(n / 4);
         for (int page = 0; page < a.lesson.pages(); ++page) {
             a.lesson_go_to(page);
             a.ui_open = true;
@@ -318,7 +386,7 @@ void test_screen(SandboxApp& a) {
     a.leave_lesson();
 }
 
-// The button next to Crouch Kick: Titanfall 2 > Movement > Wall Running
+// The buttons next to the settings: Titanfall 2 > Movement
 void test_button(SandboxApp& a) {
     const auto draw = [&](ImVec2 mouse, bool down) {
         ImGuiIO& io = ImGui::GetIO();
@@ -338,14 +406,18 @@ void test_button(SandboxApp& a) {
     a.titanfall_page = static_cast<int>(TitanfallPage::Movement);
     for (int i = 0; i < 3; ++i) draw(ImVec2(-9.0f, -9.0f), false);
     // From the bottom up, so nothing above it has been clicked yet
-    for (float y = 2390.0f; y > 0.0f && !a.lesson.active; y -= 8.0f) {
+    std::string opened;
+    for (float y = 2390.0f; y > 0.0f; y -= 8.0f) {
         const ImVec2 at(80.0f, y);
         draw(at, false);
         draw(at, true);
         draw(at, false);
+        if (!a.lesson.active) continue;
+        opened += std::string(" ") + a.lesson.lesson().key;
+        a.leave_lesson();
+        a.ui_open = true;
     }
-    check(a.lesson.active && std::strcmp(a.lesson.lesson().key, "crouch-kick") == 0, "the button opens the lesson");
-    a.leave_lesson();
+    for (const char* key : {"crouch-kick", "wall-chain"}) check(opened.find(key) != std::string::npos, "a button opens the lesson", key);
     a.reset_all_defaults();
 }
 
@@ -362,7 +434,9 @@ int main() {
     int w = 0, h = 0;
     ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
     app.set_qm_preset(QM_PRESET_TITANFALL2);
+    if (const char* key = std::getenv("LESSON_DUMP")) return dump(app, key);
     test_demos(app);
+    test_by_hand(app);
     test_tries(app);
     test_leaving(app);
     test_settings(app);

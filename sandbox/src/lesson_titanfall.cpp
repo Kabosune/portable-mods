@@ -55,8 +55,7 @@ LessonVerdict judge_crouch_kick(const LessonRun& run) {
         v.mistake  = LessonMistake::NoWall;
         v.text     = "You did not reach the wall.";
         v.tip      = "Keep looking along the wall and hold forward. You drift into it.";
-        v.key_tick = land >= 0 ? land : run.last();
-        v.before   = v.after = speed_at(run, v.key_tick - 1);
+        v.before   = v.after = speed_at(run, (land >= 0 ? land : run.last()) - 1);
         return v;
     }
     v.key_tick     = wall;
@@ -92,7 +91,7 @@ LessonVerdict judge_crouch_kick(const LessonRun& run) {
     v.done           = true;
     const int jump   = run.find(LE_JUMP_KEY, wall);
     const int crouch = run.find(LE_CROUCH_KEY, wall);
-    if (run.ticks[static_cast<size_t>(wall)].crouch && crouch != wall) {
+    if (run.ticks[static_cast<size_t>(wall)].down[1] && crouch != wall) {
         v.mistake = LessonMistake::CrouchHeld;
         v.text    = "Crouch was already down at the wall, so you fell off it.";
         v.tip     = "Let go of crouch in the air, then press it fresh.";
@@ -128,6 +127,116 @@ const LessonClip kCrouchKickClips[] = {
     {"Incorrect: crouch already held", "A held crouch is not a fresh press. You fall off the wall, and the jump spends your double jump.", kick_held, LessonMistake::CrouchHeld},
 };
 
+// ---------------------------------------------------------------- Wall Run Chain
+
+// Our advice. A wall takes all but about 9 m/s within 0.1 s, whatever came in. A jump then adds the same 2 m/s,
+// early or late, so what a long run costs is the time spent at the wall's own pace, and at 1.75 s the push off
+constexpr float kChainStay = 0.5f; // s on one wall
+
+int last_event(const LessonRun& run, uint32_t events) {
+    for (int i = run.last(); i >= 0; --i)
+        if (run.ticks[static_cast<size_t>(i)].events & events) return i;
+    return -1;
+}
+
+// Jumps off every wall this long after touching it
+void chain(const LessonRun& run, LessonInput& in, float stay) {
+    const int wall = last_event(run, LE_WALL);
+    const float s = wall < 0 ? -1.0f : run.since(LE_WALL, wall);
+    in.jump = s > stay && s < stay + 0.12f;
+}
+void chain_right(const LessonRun& run, LessonInput& in) { chain(run, in, 0.12f); }
+void chain_long(const LessonRun& run, LessonInput& in) { chain(run, in, 9.0f); }
+void chain_same(const LessonRun& run, LessonInput& in) {
+    chain(run, in, 0.12f);
+    const float s = run.since(LE_WALL_JUMP);
+    if (s > 0.12f) in.right = 1.0f, in.forward = 0.0f; // steering back at it
+    if (s > 0.4f && s < 0.52f) in.jump = true;
+}
+
+LessonVerdict judge_wall_chain(const LessonRun& run) {
+    LessonVerdict v;
+    const int first = run.find(LE_WALL);
+    const int land  = run.find(LE_LAND, 1);
+    const int end   = land >= 0 ? land : run.last();
+    if (first < 0) {
+        v.done = land >= 0 || run.length_sec() > 2.5f;
+        if (!v.done) return v;
+        v.mistake = LessonMistake::NoWall;
+        v.text    = "You did not reach the first wall.";
+        v.tip     = "Hold forward. You drift into it.";
+        v.before  = v.after = speed_at(run, end - 1);
+        return v;
+    }
+    v.key_tick = first;
+    v.before   = speed_at(run, first - 1);
+    v.after    = speed_at(run, end);
+    int wall = first;
+    for (int link = 1;; ++link) {
+        const int off = run.find(LE_WALL_JUMP | LE_WALL_LOST | LE_LAND, wall + 1);
+        const float stay = 0.001f * run.ms((off >= 0 ? off : run.last()) - wall);
+        if (off < 0 && stay < 1.9f) return v;
+        if (stay > kChainStay) {
+            v.done    = true;
+            v.mistake = LessonMistake::TooLong;
+            v.text    = words("You stayed %.1f s on one wall.", stay);
+            v.tip     = "In the air you are faster than on a wall. Jump sooner.";
+            v.after   = speed_at(run, off >= 0 ? off : run.last());
+            return v;
+        }
+        if (off < 0 || !(run.ticks[static_cast<size_t>(off)].events & LE_WALL_JUMP)) {
+            v.done    = true;
+            v.mistake = LessonMistake::NoJump;
+            v.text    = words("You came off the wall after %.1f s without a jump.", stay);
+            v.tip     = "Jump to the other wall soon after you touch.";
+            v.after   = speed_at(run, off >= 0 ? off : run.last());
+            return v;
+        }
+        if (link == 2) {
+            v.done  = true;
+            v.after = speed_at(run, off);
+            v.text  = words("Two walls, two short runs. %.0f ms on the second.", 1000.0f * stay);
+            return v;
+        }
+        // On the way to the other wall. Coming back to the same one counts from the moment the body is there again
+        const LessonTick& from = run.ticks[static_cast<size_t>(off)];
+        const float* n = from.wall_normal;
+        for (int i = off + 1; i <= run.last(); ++i) {
+            const LessonTick& t = run.ticks[static_cast<size_t>(i)];
+            const float gap = (t.feet.x - from.feet.x) * n[0] + (t.feet.y - from.feet.y) * n[1];
+            const bool grabbed = (t.events & LE_WALL) != 0;
+            if (grabbed && t.wall_normal[0] * n[0] + t.wall_normal[1] * n[1] < 0.8f) {
+                wall = v.key_tick = i;
+                break;
+            }
+            if (grabbed || (run.ms(i - off) > 120.0f && gap < 0.06f)) {
+                const int seen = i + run.hz * 3 / 10;
+                v.done    = run.last() >= seen; // the speed is gone a moment later
+                v.mistake = LessonMistake::SameWall;
+                v.text    = grabbed ? "Back on the same wall, lower than before." : "The same wall did not take you again.";
+                v.tip     = "Go to the other wall. That one always takes you.";
+                v.after   = speed_at(run, seen);
+                return v;
+            }
+            if (t.events & LE_LAND) {
+                v.done    = true;
+                v.mistake = LessonMistake::NoWall;
+                v.text    = "You landed before the other wall.";
+                v.tip     = "Hold forward and keep looking along the walls.";
+                v.after   = speed_at(run, i - 1);
+                return v;
+            }
+        }
+        if (wall == first) return v; // still in the air
+    }
+}
+
+const LessonClip kWallChainClips[] = {
+    {"Correct", "Short runs. Every wall jump adds speed, and the other wall takes you at once.", chain_right, LessonMistake::None},
+    {"Incorrect: staying too long", "On a wall you run at about 9 m/s, slower than in the air. After 1.75 s it drops you, and you get no speed from it.", chain_long, LessonMistake::TooLong},
+    {"Incorrect: the same wall again", "A wall you just left takes you back only lower than where you first touched it. You drop along it, and the speed is gone.", chain_same, LessonMistake::SameWall},
+};
+
 } // namespace
 
 const MovementLesson kCrouchKickLesson = {
@@ -136,10 +245,22 @@ const MovementLesson kCrouchKickLesson = {
     "Press crouch and jump together as you touch the wall.",
     QM_PRESET_TITANFALL2, false,
     {119.85f, 120.0f, 0.0f}, {2.5f, 12.0f, 0.0f}, 0.0f, // beside the first wall of the Pilot Yard, outside
-    {-3.9f, -3.0f, 1.2f},
+    {-3.9f, -3.0f, 1.2f}, false,
     kCrouchKickClips, 5, judge_crouch_kick,
-    LE_WALL, "Wall", 25.0f, {-60.0f, 140.0f},
+    0b11, "Wall", "at the wall", 25.0f, {-60.0f, 140.0f},
     "The 25 ms window is our estimate, not a number from the game.",
+};
+
+const MovementLesson kWallChainLesson = {
+    "wall-chain", "Wall Run Chain",
+    "Go from wall to wall and keep your speed without touching the ground.",
+    "Touch a wall, jump off it soon, and touch the other wall.",
+    QM_PRESET_TITANFALL2, false,
+    {123.8f, 114.0f, 0.0f}, {3.0f, 9.0f, 0.0f}, 0.0f, // between the two long walls of the Pilot Yard
+    {0.0f, -6.5f, 2.2f}, true,
+    kWallChainClips, 3, judge_wall_chain,
+    0b01, "Wall", "at the first wall", 1000.0f * kChainStay, {-300.0f, 1000.0f},
+    "Under 500 ms on each wall is our advice, not a rule of the game.",
 };
 
 } // namespace sb
