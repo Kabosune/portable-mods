@@ -51,7 +51,7 @@ bool SandboxApp::init(const std::string& fpv_data_dir) {
     update_range_lane_visibility();
 
     // Initialize quake-movement, Pathfinder grapple, Apex traversal & Apex course
-    gr_params = grapple_defaults(gr_preset);
+    gr_params = movement_grapple_defaults(gr_preset);
     gr_state_init(&gr_state, &gr_params);
     apex_traversal_cfg = ApexTraversalConfig{};
     apex_traversal_cfg.enabled = false;
@@ -115,7 +115,7 @@ bool SandboxApp::init_headless() {
     update_range_lane_visibility();
 
     // Initialize quake-movement, Pathfinder grapple, Apex traversal & Apex course
-    gr_params = grapple_defaults(gr_preset);
+    gr_params = movement_grapple_defaults(gr_preset);
     gr_state_init(&gr_state, &gr_params);
     apex_traversal_cfg = ApexTraversalConfig{};
     apex_traversal_cfg.enabled = false;
@@ -256,7 +256,7 @@ void SandboxApp::set_qm_preset(qm_preset_id_t preset) {
         show_apex_hud              = true;
         if (gr_preset != GR_PRESET_CUSTOM) {
             const float cooldown = gr_params.cooldown_scale; // the player's choice, not the movement's
-            gr_params = grapple_defaults(gr_preset);
+            gr_params = movement_grapple_defaults(gr_preset);
             gr_params.cooldown_scale = cooldown;
         }
     } else {
@@ -426,7 +426,7 @@ void SandboxApp::set_pilot_original_values(bool original) {
 void SandboxApp::set_gr_preset(gr_preset_id_t preset) {
     gr_preset = preset;
     if (preset != GR_PRESET_CUSTOM) {
-        gr_params = grapple_defaults(preset);
+        gr_params = movement_grapple_defaults(preset);
     }
     gr_state_init(&gr_state, &active_gr_params());
 }
@@ -1669,6 +1669,7 @@ SandboxSettings SandboxApp::capture_settings() const {
     s.pilot_skill               = static_cast<int>(pilot_skill);
     s.pilot_grapple_recharge    = pilot_gr_params.cooldown_scale;
     s.pilot_grapple_hold        = pilot_gr_params.hold_to_grapple != 0;
+    s.grapple_custom_r5         = gr_preset == GR_PRESET_CUSTOM && gr_params.solver == GR_SOLVER_R5;
     s.grapple_preset            = static_cast<int>(gr_preset);
     s.grapple_max_length_m      = gr_params.max_length_m;
     s.grapple_instant_attach    = gr_params.instant_attach != 0;
@@ -1999,7 +2000,9 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
     tuning.apply_stim(stim_cfg);
     qm_stim_init(&stim);
     gr_preset = static_cast<gr_preset_id_t>(std::clamp(s.grapple_preset, 0, static_cast<int>(GR_PRESET_CUSTOM)));
-    gr_params = grapple_defaults(gr_preset == GR_PRESET_CUSTOM ? GR_PRESET_APEX_PLAYGROUND : gr_preset);
+    gr_params = gr_preset == GR_PRESET_CUSTOM ? grapple_defaults(GR_PRESET_APEX_PLAYGROUND)
+                                               : movement_grapple_defaults(gr_preset);
+    if (gr_preset == GR_PRESET_CUSTOM && s.grapple_custom_r5) gr_params_r5(&gr_params);
     gr_params.max_length_m                = std::clamp(s.grapple_max_length_m, 6.0f, 60.0f);
     gr_params.instant_attach              = s.grapple_instant_attach ? 1 : 0;
     gr_params.hold_to_grapple             = s.grapple_hold_to_grapple ? 1 : 0;
@@ -2616,10 +2619,29 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     };
 
     // -----------------------------------------------------------------------
-    // Step A: Grapple. Pathfinder's moves the player itself while attached; the Titanfall 2 pilot's only
-    // changes the velocity, so the normal movement below keeps running (wall runs, double jumps, slides).
+    // Step A: Classic rope moves the player itself. Current Pathfinder and Pilot only
+    // change velocity, so normal movement below keeps running.
     // -----------------------------------------------------------------------
-    const gr_params_t& gp = active_gr_params();
+    gr_params_t gp = active_gr_params();
+    if (qm_preset != QM_PRESET_APEX_LEGENDS && gp.solver == GR_SOLVER_R5) {
+        // Extra grapple and Classic keep the old rope, including its own
+        // launch, damping and speed limits. Carry only player controls.
+        gp = grapple_defaults(gr_preset);
+        gp.cooldown_scale = gr_params.cooldown_scale;
+        gp.grapple_jump_assist_sec = gr_params.grapple_jump_assist_sec;
+        gp.instant_attach = gr_params.instant_attach;
+        gp.hold_to_grapple = gr_params.hold_to_grapple;
+        gp.grapple_detach_grants_lurch = gr_params.grapple_detach_grants_lurch;
+        if (gr_preset == GR_PRESET_CUSTOM) {
+            gp.max_length_m = gr_params.max_length_m;
+            gp.pull_delay_sec = gr_params.pull_delay_sec;
+            gp.pull_accel = gr_params.pull_accel;
+            gp.steer_accel = gr_params.steer_accel;
+            gp.break_angle_deg = gr_params.break_angle_deg;
+            gp.swing_pull_scale = gr_params.swing_pull_scale;
+        }
+    }
+    const bool pathfinder = grapple_active() && gp.solver == GR_SOLVER_R5;
     const bool reel = grapple_active() && gp.solver == GR_SOLVER_REEL;
     if (grapple_active()) {
         gr_input_t gr_in{};
@@ -2646,6 +2668,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             gr_in.wall_running = qm_state.wall_running;
         }
         gr_in.grapple_held    = in.grapple_held ? 1 : 0;
+        gr_in.jump_grace      = pathfinder && qm_state.coyote_timer > dt_sec;
         gr_in.jump_pressed    = sub.jump_pressed ? 1 : 0;
         gr_in.crouch_pressed  = sub.crouch_pressed ? 1 : 0;
         gr_in.crouch_held     = in.crouch_held ? 1 : 0;
@@ -2685,9 +2708,9 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
         }
         if (gr_state.just_detached) {
             const float launch_spd = qm_horiz_speed(gr_state.vel) * sc;
-            if (launch_spd >= 12.0f || gr_state.peak_launch_speed_mps >= 13.0f) {
+            if (launch_spd >= 12.0f || gr_state.peak_launch_speed_mps >= (pathfinder ? 12.0f : 13.0f)) {
                 char det[48];
-                std::snprintf(det, sizeof(det), "%.1f m/s", std::max(launch_spd, gr_state.peak_launch_speed_mps));
+                std::snprintf(det, sizeof(det), "%.1f m/s", pathfinder ? launch_spd : std::max(launch_spd, gr_state.peak_launch_speed_mps));
                 push_technique_toast(reel ? "GRAPPLE" : "SLINGSHOT", det, 0xFF42DCFFu);
             }
             if (gr_state.vel_modified && !reel) {
@@ -2700,7 +2723,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             }
         }
 
-        if (reel) {
+        if (reel || pathfinder) {
             if (gr_state.vel_modified) std::copy_n(gr_state.vel, 3, qm_state.vel);
         } else if (gr_is_attached(&gr_state)) {
             apex_traversal.reset();
@@ -2743,7 +2766,7 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     // Step B: Apex Traversal (Wall Climb, Mantle, Ledge Boost, Mantle Jump, Superglide)
     // -----------------------------------------------------------------------
     const ApexTraversalConfig& traversal_cfg = active_traversal_cfg();
-    if (traversal_cfg.enabled || apex_traversal.is_active()) {
+    if (!(pathfinder && gr_is_attached(&gr_state)) && (traversal_cfg.enabled || apex_traversal.is_active())) {
         TraversalInput tr_in{};
         tr_in.wish_forward     = in.move_forward;
         tr_in.wish_right       = in.move_right;
@@ -2932,12 +2955,13 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     qin.move_press      = move_press;
 
     qm_params_t reel_params;
-    const bool reeling = reel && gr_is_reeling(&gp, &gr_state);
+    const bool pulling = pathfinder && gr_is_attached(&gr_state) && gr_state.delay_completed;
+    const bool reeling = pulling || (reel && gr_is_reeling(&gp, &gr_state));
     if (reeling) {
         reel_params = qm_params;
         reel_params.gravity *= gr_state.gravity_frac;
         reel_params.air_wish_cap  = gp.reel_air_speed;
-        reel_params.air_accel_abs = gp.reel_air_accel;
+        reel_params.air_accel_abs = pulling ? gp.steer_accel : gp.reel_air_accel;
         // A hook along the same wall keeps the run going; one out in the open pulls the player off it
         const Vec3 pull = normalize(Vec3{gr_state.pull_target[0], gr_state.pull_target[1], gr_state.pull_target[2]} - eye_position());
         if (qm_state.wall_running &&
@@ -2945,7 +2969,10 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
             qin.leave_wall = 1;
         }
     }
-    if (reel && gr_state.release_ground) qin.on_ground = 0;
+    if (pathfinder && gr_state.just_attached && gr_state.release_ground) {
+        qm_state.coyote_timer = move_params.coyote_time_sec + gp.grapple_jump_assist_sec + dt_sec;
+    }
+    if ((reel || pathfinder) && gr_state.release_ground) qin.on_ground = 0;
     if (reel && gr_state.just_detached && gr_state.last_detach_reason == GR_DETACH_ARRIVAL) {
         qin.leave_wall = 1; // or the wall run would eat the hop that carries the player over the edge
     }
@@ -2961,7 +2988,15 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     }
     const bool feedback = movement_feedback_active();
     const float before_move = feedback ? qm_horiz_speed(qm_state.vel) : 0.0f;
-    qm_step(reeling || sliding_feet ? &reel_params : &move_params, &qin, &qm_state, &qm_state);
+    // R5 adds the jump to the upward speed left from hook contact. Ordinary
+    // Apex jumps already carry falling velocity through the grace window.
+    const bool hook_jump = pathfinder && gr_state.grapple_jumped;
+    if (hook_jump) {
+        if (!reeling && !sliding_feet) reel_params = move_params;
+        reel_params.jump_speed = gp.grapple_jump_frac * move_params.jump_speed +
+            std::max(0.0f, qm_state.vel[2] - qm_state.gravity_owed - 0.5f * dt_sec * reel_params.gravity);
+    }
+    qm_step(reeling || sliding_feet || hook_jump ? &reel_params : &move_params, &qin, &qm_state, &qm_state);
     const bool reported = feedback && move_result.record(qm_state, qin.on_ground && in.crouch_held,
                                                          before_move, sc, move_params.land_hop_sec);
     if (qm_state.crouch_kicked) crouch_release = true; // first contact can precede the toggle's wall context

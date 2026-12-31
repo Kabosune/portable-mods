@@ -1019,7 +1019,7 @@ void test_pathfinder_grapple(SandboxApp& app) {
             early_max_x  = std::max(early_max_x, app.player_char.feet_pos.x);
         }
 
-        // Perfect grapple-jump (+40ms post-attach -> look slightly up to swing over 4.0m hurdle cleanly!)
+        // Jump about 40 ms after contact. Only Classic adds the hurdle boost.
         reset_for_apex_test(app, ap.zone4a_grapple_jump_spawn.position, 0.0f, 0.0f);
         aim_at(app, ap.grapple_strip_curb_20m);
         float perf_peak_z = 0.0f;
@@ -1037,7 +1037,7 @@ void test_pathfinder_grapple(SandboxApp& app) {
                     in.jump_held    = true;
                     in.jump_pressed = true;
                 }
-                // After grapple-jump launch, look upward (~32 deg) so Pathfinder swings up & clears 4.0m hurdle
+                // Look up about 32 degrees after the jump in both profiles.
                 if (ticks_attached >= 6) {
                     app.cam_pitch_rad = 32.0f * kDegToRad;
                 }
@@ -1050,12 +1050,16 @@ void test_pathfinder_grapple(SandboxApp& app) {
         CHECK_F(early_grade == GR_JUMP_EARLY && early_peak_z < 3.9f && early_max_x < ap.grapple_strip_hurdle_top.x + 0.5f,
                 "Zone 4a Early grapple-jump gets EARLY grade & fails 4.0m hurdle (peak_z=%.2fm, max_x=%.2fm)",
                 early_peak_z, early_max_x);
-        CHECK_F(perf_grade == GR_JUMP_PERFECT && perf_peak_z > 4.2f && perf_max_x > ap.grapple_strip_hurdle_top.x + 2.0f && has_toast(app, "GRAPPLE JUMP"),
+        if (real_values()) {
+            CHECK_F(perf_grade == GR_JUMP_PERFECT && perf_peak_z > early_peak_z + 0.5f &&
+                        perf_peak_z < 4.0f && has_toast(app, "GRAPPLE JUMP"),
+                    "Timed R5 jump beats early jump without the classic hurdle boost (%.2fm vs %.2fm)", perf_peak_z, early_peak_z);
+        } else CHECK_F(perf_grade == GR_JUMP_PERFECT && perf_peak_z > 4.2f && perf_max_x > ap.grapple_strip_hurdle_top.x + 2.0f && has_toast(app, "GRAPPLE JUMP"),
                 "Zone 4a Perfect grapple-jump (+40ms) fires GR_JUMP_PERFECT & clears 4.0m hurdle (peak_z=%.2fm, max_x=%.2fm)",
                 perf_peak_z, perf_max_x);
     }
 
-    // (d) Slingshot steering around Zone 4b pillar (> 18 m/s) + >90 deg angle detach (100% velocity preserved)
+    // (d) Zone 4b pillar steering and speed retained through an angle break
     //     + (e) Grapple-to-slide high-speed landing (> 20 m/s preserved, no clamp to 17 m/s!)
     {
         reset_for_apex_test(app, ap.zone4b_slingshot_spawn.position, ap.zone4b_slingshot_spawn.yaw_rad - kApexYaw, 0.0f);
@@ -1067,6 +1071,7 @@ void test_pathfinder_grapple(SandboxApp& app) {
         bool saw_swing       = false;
         bool detached_angle  = false;
         float peak_tan_spd   = 0.0f;
+        float expected_ratio = 1.0f;
         float vel_before_det = 0.0f;
         float vel_after_det  = 0.0f;
         int ticks_attached   = -1;
@@ -1091,7 +1096,10 @@ void test_pathfinder_grapple(SandboxApp& app) {
                 } else {
                     // Release strafe & flick past break_angle_deg (> 110 deg) to trigger clean GR_DETACH_ANGLE!
                     in.move_right     = 0.0f;
-                    vel_before_det    = horiz_speed(app);
+                    vel_before_det = horiz_speed(app);
+                    float speed = std::hypot(vel_before_det, app.qm_state.vel[2]);
+                    if (real_values() && speed > 460 * 0.0254f)
+                        expected_ratio = std::max(460 * 0.0254f, speed - 300 * 0.0254f) / speed;
                     app.cam_yaw_rad   = anchor_yaw - 125.0f * kDegToRad;
                     app.cam_pitch_rad = 0.0f;
                 }
@@ -1108,9 +1116,9 @@ void test_pathfinder_grapple(SandboxApp& app) {
             }
         }
         const float preserve_ratio = (vel_before_det > 1.0f) ? (vel_after_det / vel_before_det) : 0.0f;
-        CHECK_F(saw_swing && peak_tan_spd > 18.0f && detached_angle &&
-                    preserve_ratio >= 0.98f && preserve_ratio <= 1.02f && has_toast(app, "SLINGSHOT"),
-                "Zone 4b slingshot builds >18 m/s (peak=%.2f) & angle-detaches preserving 100%% horiz speed (%.2f -> %.2f m/s, %.1f%%)",
+        CHECK_F(saw_swing && (real_values() ? peak_tan_spd > 12 && peak_tan_spd < 13 : peak_tan_spd > 18.0f) && detached_angle &&
+                    std::fabs(preserve_ratio - expected_ratio) <= 0.02f && has_toast(app, "SLINGSHOT"),
+                "Zone 4b slingshot (peak=%.2f) & angle-detaches with expected retention (%.2f -> %.2f m/s, %.1f%%)",
                 peak_tan_spd, vel_before_det, vel_after_det, preserve_ratio * 100.0f);
 
         // (e) Continue flight from slingshot -> hold crouch through landing (>20 m/s preserved, no 17 m/s clamp!)
@@ -1151,6 +1159,8 @@ void test_pathfinder_grapple(SandboxApp& app) {
 
         for (int i = 0; i < 180; ++i) {
             InputFrame in{};
+            // A release before the delayed pull needs running momentum to redirect.
+            if (real_values() && !did_cancel) in.move_forward = 1.0f;
             if (i == 0) in.grapple_pressed = true;
             if (gr_is_attached(&app.gr_state)) {
                 ticks_attached++;
@@ -1531,7 +1541,9 @@ void test_continuous_multi_mechanic_chain(SandboxApp& app) {
         }
         case ChainPhase::FlyAndGrapple: {
             // Fly over Stage 3 chasm and grapple Stage 4 pillar (83.0, 181.0, 6.0) as soon as in range!
-            aim_at(app, ap.course_grapple_pillar);
+            Vec3 hook = ap.course_grapple_pillar;
+            if (real_values()) hook.z = 9.6f; // use the top of the post for the higher deck
+            aim_at(app, hook);
             in.move_forward = 1.0f;
             if (app.gr_state.preview_in_range && app.gr_state.phase == GR_IDLE && pos.y > 162.0f) {
                 in.grapple_pressed = true;
@@ -2134,7 +2146,7 @@ void test_framerate_independence(SandboxApp& app) {
         gr_max_det  = std::max(gr_max_det,  std::fabs(gr[i].detach_speed - gr[2].detach_speed));
         gr_max_land = std::max(gr_max_land, std::hypot(gr[i].land_x - gr[2].land_x, gr[i].land_y - gr[2].land_y));
     }
-    CHECK_F(gr[2].peak_speed > 18.0f && gr_max_att < 0.02f && gr_max_peak < 0.85f &&
+    CHECK_F((real_values() ? gr[2].peak_speed > 11 && gr[2].peak_speed < 13 : gr[2].peak_speed > 18.0f) && gr_max_att < 0.02f && gr_max_peak < 0.85f &&
                 gr_max_det < 0.90f && gr_max_land < 1.25f,
             "FPS Independence (d) Grapple-Jump + Slingshot tight across 30-240 FPS (dAtt=%.4fs, dPeak=%.3f, dDet=%.3f, dLand=%.3fm)",
             gr_max_att, gr_max_peak, gr_max_det, gr_max_land);

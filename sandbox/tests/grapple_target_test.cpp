@@ -173,6 +173,23 @@ int main() {
     app.settings_path = "grapple_target_test.ini";
     app.settings_autosave = app.adv_persist_to_disk = false;
     if (!app.init_headless()) return 1;
+    app.set_qm_preset(QM_PRESET_APEX_LEGENDS);
+    app.set_gr_preset(GR_PRESET_APEX_PLAYGROUND);
+    check(app.active_gr_params().solver == GR_SOLVER_R5, "Apex uses current grapple");
+    app.gr_preset = GR_PRESET_CUSTOM;
+    app.gr_params.pull_delay_sec = 0.31f;
+    app.gr_params.hold_to_grapple = 1;
+    app.grapple_enabled = false;
+    sb::SandboxSettings saved{};
+    check(sb::deserialize_sandbox_settings_ini(sb::serialize_sandbox_settings_ini(app.capture_settings()), saved),
+          "custom profile round trip");
+    app.apply_settings(saved, false);
+    check(!app.grapple_enabled && app.gr_params.hold_to_grapple && app.gr_params.solver == GR_SOLVER_R5 &&
+          std::fabs(app.gr_params.pull_delay_sec - 0.31f) < 1e-5f && !app.gr_params.cooldown_scale,
+          "R5 custom options and opt-out survive reload");
+    saved.grapple_custom_r5 = false;
+    app.apply_settings(saved, false);
+    check(app.gr_params.solver == GR_SOLVER_ROPE, "existing custom profile keeps rope");
     for (int fps : {30, 240}) for (bool pilot : {true, false}) exercise(app, fps, pilot);
     std::printf("grapple_target_test: %d failures\n", failures);
     return failures ? 1 : 0;

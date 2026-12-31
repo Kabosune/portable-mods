@@ -412,13 +412,14 @@ void test_preset_and_settings(SandboxApp& a) {
     a.pilot_camera_tilt = 1.0f;
     a.pilot_slide_tilt = 1.0f;
     a.set_qm_preset(QM_PRESET_APEX_LEGENDS);
-    CHECK(a.grapple_active() && a.active_gr_params().solver == GR_SOLVER_ROPE && a.apex_traversal_cfg.enabled &&
+    CHECK(a.grapple_active() && a.active_gr_params().solver == GR_SOLVER_R5 && a.apex_traversal_cfg.enabled &&
               a.apex_traversal_cfg.qt.max_rise == apex_rise &&
               !a.active_traversal_cfg().airborne_only,
           "Apex preset comes back unchanged");
     CHECK(a.apex_traversal_cfg.game_climb && a.detailed_slide_active(), "Apex uses the game's climb and slide handling");
     a.set_qm_preset(QM_PRESET_APEX_CLASSIC);
-    CHECK(a.grapple_active() && a.apex_traversal_cfg.enabled && a.show_apex_hud && !a.apex_traversal_cfg.game_climb &&
+    CHECK(a.grapple_active() && a.active_gr_params().solver == GR_SOLVER_ROPE &&
+              a.apex_traversal_cfg.enabled && a.show_apex_hud && !a.apex_traversal_cfg.game_climb &&
               !a.detailed_slide_active() && a.apex_traversal_cfg.qt.max_rise == apex_rise,
           "the original port values keep grapple, HUD and their own climb");
     CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), out) &&

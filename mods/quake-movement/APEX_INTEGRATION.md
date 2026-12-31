@@ -24,7 +24,7 @@ All physics run inside zero-dependency pure-C11 cores compiled directly into bot
 | --- | --- | --- |
 | **Air / Ground Movement Core (C11)** | `mods/quake-movement/core/qm_physics.c`, `qm_physics.h` | Fixed-step movement solver (`QM_PRESET_APEX_LEGENDS`), directional air-lurch/tap-strafe (`tap_strafe_window_sec = 0.40s`, `tap_strafe_full_sec = 0.20s`, `strength = 0.55`, `retention = 0.97`), crouch-slide with over-cap momentum preservation, bhop, coyote/jump buffer, wall-bounce. Numbers here are the original port attempt's; section 2 has the default ones. |
 | **Climb / Mantle / Superglide Core (C11)** | `mods/quake-movement/core/qm_traversal.h` | Header-only 2-segment climb/mantle state machine (`qt_begin`, `qt_step`) supporting strict 1-tick Jump->Crouch Superglide (`13.0 m/s` H, `4.0 m/s` Z), Ledge Boost (`10.0 m/s`), and Mantle Cancel (original port attempt; section 2 has the default rules). |
-| **Pathfinder Grapple Core (C11)** | `mods/grapple/core/grapple_physics.c`, `grapple_physics.h` | Decoupled projectile-flight grapple state machine (`GR_IDLE` -> `GR_SHOOTING` -> `GR_ATTACHED_DELAY` -> `GR_PULLING` / `GR_SWINGING` -> `GR_RETRACTING`), timed Grapple Jump, dual-mode Pull/Swing slingshot, tangent steering, look-angle/crouch/arrival/LOS detach, and R5 distance-scaled cooldown model. |
+| **Pathfinder Grapple Core (C11)** | `mods/grapple/core/grapple_physics.c`, `grapple_physics.h` | The current preset uses R5 contact lift, delayed pull and host movement. Classic uses the original rope. Both have swept flight, moving anchors and optional distance-based recharge. |
 | **Traversal Host Adapter (C++)** | `sandbox/src/apex_traversal.h`, `apex_traversal.cpp` | Bridges `qm_traversal.h` with `PhysicsWorld`, adding optional Superglide timing assist (`0 ms` default = strict 1-tick), post-cancel Mantle Jump grace window, and Early/Late timing diagnostics. |
 | **Physics World Extensions (C++)** | `sandbox/src/physics_world.h`, `physics_world.cpp` | Adds `probe_ledge()` (wall/lip/headroom sweep), `step_traversal_move()` (swept climb/mantle translation), `disable_stick_to_floor` (prevents Jolt stair-stick from swallowing upward grapple/superglide launches), and thin-pole 4-ray grapple assist. |
 | **Input & Framerate-Independent Latching (C++)** | `sandbox/src/control_helpers.h`, `input_manager.h/.cpp` | `ControlBindings` (KB/Mouse/Wheel/Controller), `InputHistoryBuffer` (32-event ring buffer), and `InputEdgeLatch` (latches discrete jump/crouch/grapple/boost/tap-strafe edges, `jump_before_crouch_this_frame` ordering, and `(latched_wish_fwd, latched_wish_rgt)` across render-to-physics substeps). |
@@ -209,8 +209,7 @@ Left out:
 - After walking off an edge the game waits 0.5 s before a climb.
 - A lurch key pressed in the very tick of the jump does not lurch here.
 - A knock-back that switches braking off for a moment, moving walls, and wall ends.
-- The Pathfinder grapple was not changed, and is marked "(estimate)" in the menu: it was tuned by feel, not checked against the game's own code. A short look says its separate swing mode is switched off in the game and that the
-  swing comes from sideways speed that fades slowly, so our swing is still our own.
+- Pathfinder on the current Apex preset now uses the R5 contact lift, delayed pull, steering and release model. See [grapple evidence and tests](../grapple/PORTING.md). The original rope and its hurdle boost remain on Classic.
 
 Not certain:
 
@@ -269,8 +268,8 @@ Numbers and inputs here are for the original port attempt; section 2 has the def
 | **Superglide** | During final `0.15s` of mantle (with Sprint/Auto-Sprint), press **Jump** then **Crouch** on the very next physics tick (`0 ms` default; optional `0..80 ms` Practice Assist) | Horizontal launch at `13.0 m/s` + `4.0 m/s` Z (`QT_SUPERGLIDE`) and arms full lurch grace for instant tap-strafe chaining! |
 | **Mantle Jump** | Cancel mantle with `S`/crouch -> Jump within post-cancel grace window | High upward + forward redirect (`11.5 m/s` H, `9.2 m/s` Z) with lurch grace. |
 | **Wall Bounce** | Airborne toward wall -> Jump on contact | Pushes cleanly off wall normal (`wall_bounce_push` / `wall_bounce_up`) and opens lurch grace. |
-| **Pathfinder Grapple Jump** | Fire `Q`/`Mouse4` at range (`<= 21.6 m`) -> press `Space` right as hook connects (`0..0.18s` window) | Converts initial pull into high upward arc (`GR_JUMP_PERFECT` / `GOOD` / `EARLY` / `LATE` timing feedback). |
-| **Pathfinder Slingshot & Steering** | Look `45..80 deg` away from anchor + strafe `A`/`D` -> look past `95 deg` (or press `C`/`Q`) to release | Switches `GR_PULLING` -> `GR_SWINGING` (centripetal tension + tangent steering); angle/crouch detach preserves **100%** launch velocity (`20+ m/s`) into slide-hop / tap-strafe chains. |
+| **Pathfinder Grapple Jump** | Fire the bound grapple at a point within 21.59 m and jump just after ground contact with the hook | First contact lifts you. Jump during ground grace to add to the lift before the pull begins 0.2 s after contact. A jump during flight uses ordinary movement. |
+| **Pathfinder Slingshot & Steering** | Turn sideways, strafe around the anchor and turn past the configured break angle or cancel | Aim along the velocity you want to keep. During the pull a normal release can cost 7.62 m/s down to 11.684 m/s. Slower players keep their speed. Classic keeps the original release. |
 
 ### Apex Movement Playground (5 Zones) & 7-Stage Course
 
@@ -290,14 +289,14 @@ Access via **Tab -> Sandbox -> Apex Playground / Apex Course** or **Tab -> Apex 
 
 ## 5. Verified R5 Behavior vs Approximations & Remaining Accuracy Limitations
 
-Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__2025_11_04_12_17_PM`) scripts and `r5apex.exe` (v0.7.0.8) ConVar / symbol inspection (see also `mods/quake-movement/AIR_MOVEMENT.md`). The first three rows describe the original port attempt. The default movement has since moved to the game's own rules, which answer the open points in those rows: see section 2.
+Read-only reference evidence was inspected from local R5Reloaded (`R5pc__N1094__2025_11_04_12_17_PM`) scripts and `r5apex.exe` (v0.7.0.8) ConVar / symbol inspection (see also `mods/quake-movement/AIR_MOVEMENT.md`). The movement and grapple estimates below describe the original port attempt. The default movement has since moved to the game's own rules, which answer the open points in those rows: see section 2.
 
 | Feature / Parameter | Verified R5 Evidence | Community-Informed / Original Approximation | Remaining Accuracy Limitations |
 | --- | --- | --- | --- |
 | **Air Accel & Lurch Existence** | `cl_movement_gym.nut` references `Player_extraairaccelleration` and `jump_keyboardgrace_strength`; `r5apex.exe` exposes `sv_airaccelerate`, `jump_keyboardgraceperiod`, `jump_keyboardgrace_max`. | `air_accel = 45`, `air_wish_cap = 1.10 m/s`, `0.40 s` window with `0.20 s` plateau, `strength = 0.55`, `retention = 0.97`, event-driven signed-axis delta model. | Exact Respawn internal lurch kernel equation & per-tick decay curve are not decompiled; angular response & speed retention are tuned approximations. |
 | **Climb / Mantle / Superglide** | `r5apex.exe` exposes `m_traversalProgress`, `automantle_forwarddist`, `automantle_jumpoff_anim_maxfrac`; `pintelemetry.gnut` tracks mantle+jump+slide heuristics. | Linear 2-segment climb/mantle (`3.0 m` max rise, `4.0 m/s` lift, `0.30 s` pull, `0.15 s` final window), `13.0 m/s` Superglide, `10.0 m/s` Ledge Boost, `4.0 m/s` Z. | Simplified linear 2-segment path instead of animated capsule vault; strict 1-tick window is tied to fixed `physics_tick_hz` (`120 Hz` default) rather than retail Apex's render-framerate coupling. |
 | **Mantle Jump** | `custom_maps/_custom_mantlejumpmap.nut` identifies mantle-jump training. | Generalized post-mantle-cancel grace window (`11.5 m/s` H, `9.2 m/s` Z) usable on any ledge without requiring a zipline entity. | No dedicated Apex zipline entity physics or interact+double-jump zipline superjump state machine. |
-| **Pathfinder Grapple (estimate)** | `sh_onboarding.gnut` names grapple detach settings; R5 distance-scaled cooldown model (`10..30 s` scaling over 2D travel distance with early-cancel grace refund) and `~21.6 m` (`850 hu`) reach. | Dual-mode `GR_PULLING` / `GR_SWINGING` solver, `0.18 s` pull delay, `95 deg` look-angle break (`45..80 deg` sweet spot), `0.0` detach speed loss, `GR_PRESET_APEX_PLAYGROUND` instant cooldown (`cooldown_scale = 0`). The sandbox starts every grapple preset, with either set of movement values, without a cooldown; *Cooldown Scale* 1 is the real game's. | Compressed `.rpak` legend `.set` swing parameter overrides were not extracted; thin-pole targeting uses a 4-ray center+offset assist rather than Respawn's exact capsule trace. |
+| **Original Pathfinder grapple (Classic)** | `sh_onboarding.gnut` names grapple detach settings; R5 distance-scaled cooldown model (`10..30 s` scaling over 2D travel distance with early-cancel grace refund) and `~21.6 m` (`850 hu`) reach. | Dual-mode `GR_PULLING` / `GR_SWINGING` solver, `0.18 s` pull delay, `95 deg` look-angle break (`45..80 deg` sweet spot), `0.0` detach speed loss, `GR_PRESET_APEX_PLAYGROUND` instant cooldown (`cooldown_scale = 0`). The sandbox starts every grapple preset, with either set of movement values, without a cooldown; *Cooldown Scale* 1 is the real game's. | Compressed `.rpak` legend `.set` swing parameter overrides were not extracted; thin-pole targeting uses a 4-ray center+offset assist rather than Respawn's exact capsule trace. |
 | **Edge-Case Engine Quirks** | — | Standard Jolt capsule sweep with `disable_stick_to_floor` during launches. | No Respawn Source-engine collision hull quirks (e.g., melee punch-boosting, Horizon passive air-control, zipline bounce caps, or geometry-seam boop glitches). |
 
 ---
@@ -342,7 +341,9 @@ Verified via headless `SandboxApp` production loop (`apex_movement_test.exe`, `p
 
 *Max launch speed spread*: `0.0000 m/s` (exact `13.0000 m/s` across all 5 FPS).
 
-### (d) Pathfinder Grapple-Jump + Slingshot Arc (Zone 4b Pillar)
+### (d) Original Pathfinder Grapple-Jump + Slingshot Arc (Zone 4b Pillar)
+
+This table records the earlier rope. See the [current preset comparison](../grapple/PORTING.md#reproducible-simulation) for R5 motion.
 
 | FPS | Attach (s) | Peak (m/s) | Detach (m/s) | Land X (m) | Land Y (m) |
 | ---: | ---: | ---: | ---: | ---: | ---: |

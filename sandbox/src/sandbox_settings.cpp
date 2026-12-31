@@ -402,6 +402,7 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "pilot_grapple_hold=" << (s.pilot_grapple_hold ? 1 : 0) << "\n";
     oss << "grapple_preset=" << s.grapple_preset << "\n";
     oss << "grapple_max_length_m=" << s.grapple_max_length_m << "\n";
+    oss << "grapple_custom_r5=" << (s.grapple_custom_r5 ? 1 : 0) << "\n";
     oss << "grapple_instant_attach=" << (s.grapple_instant_attach ? 1 : 0) << "\n";
     oss << "grapple_hold_to_grapple=" << (s.grapple_hold_to_grapple ? 1 : 0) << "\n";
     oss << "grapple_detach_lurch=" << (s.grapple_detach_lurch ? 1 : 0) << "\n";
@@ -908,6 +909,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "pilot_grapple_hold")        { s.pilot_grapple_hold = parse_bool(val, s.pilot_grapple_hold); parsed_keys++; }
         else if (key == "grapple_preset")            { s.grapple_preset = parse_int(val, s.grapple_preset, 0, GR_PRESET_CUSTOM); parsed_keys++; }
         else if (key == "grapple_max_length_m")      { s.grapple_max_length_m = parse_float(val, s.grapple_max_length_m, 6.0f, 60.0f); parsed_keys++; }
+        else if (key == "grapple_custom_r5")         { s.grapple_custom_r5 = parse_bool(val, s.grapple_custom_r5); parsed_keys++; }
         else if (key == "grapple_instant_attach")    { s.grapple_instant_attach = parse_bool(val, s.grapple_instant_attach); parsed_keys++; }
         else if (key == "grapple_hold_to_grapple")   { s.grapple_hold_to_grapple = parse_bool(val, s.grapple_hold_to_grapple); parsed_keys++; }
         else if (key == "grapple_detach_lurch")      { s.grapple_detach_lurch = parse_bool(val, s.grapple_detach_lurch); parsed_keys++; }
