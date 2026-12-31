@@ -166,6 +166,7 @@ struct TouchFrameOutput {
     // One-frame rising edges
     bool jump_pressed        = false;
     bool crouch_pressed      = false;
+    bool crouch_tapped_off   = false; // the tap that switched a toggled crouch off
     bool dash_pressed        = false;
     bool grapple_pressed     = false;
     bool view_pressed        = false; // Rope Swing, Maneuver Gear: first / third person
@@ -370,6 +371,7 @@ private:
     bool  left_handed_           = false;
     bool  ads_toggle_            = true;
     bool  crouch_toggle_         = true;
+    bool  crouch_cleared_        = false; // the game ended the toggled crouch, not a tap
     bool  fire_drag_aim_         = true;
     bool  one_tap_ads_fire_      = false;
     bool  left_fire_button_      = false;

@@ -89,6 +89,9 @@ Inspect **[GAME]** / **[ENGINE]** first and report these 6 bindings before writi
    - `sprint_held` and `wall_probe` for the `titanfall2` and `apex_legends` presets (host notes in `TITANFALL_INTEGRATION.md`; the same crouch-button rule applies to Apex slides)
    - For Pilot crouch kicks, send `jump_pressed` and `crouch_pressed` once per press, together on the same step.
      Use `wall_jumped`, `crouch_kicked`, `wall_boost` and `wall_contact_tick` for feedback. Rebuild hosts against the updated state and parameter structs.
+   - Optional `wall_run_crouch_hold` (0 = off, the game's rule): crouch held since before the contact keeps a wall run, a new press lets go.
+     It needs a true `crouch_held` in the air. Send every press as `crouch_pressed`, also one made with a second crouch button and the tap that
+     switches a toggled crouch off, or that press cannot let go. Keep the crouched hull and camera during the run, anchored at the feet. See `TITANFALL_INTEGRATION.md`.
    - Optional raycast/sweep wrapper for `qm_input_t.wall_probe` (may start as `NULL`).
 6. **Player Inputs (R, passive observation):**
    - Move stick X/Y or WASD -> `wish_right`, `wish_forward`

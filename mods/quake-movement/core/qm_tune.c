@@ -66,6 +66,7 @@ static const entry kList[QMT_COUNT] = {
 
     B(QMT_WALL, wall_run_enabled, "wall_run", "Wall Run", "Jump along a wall to run on it.", QMT_G_WALL, 0),
     B(QMT_CROUCH_KICK, crouch_kick, "crouch_kick", "Crouch Kick", "Press crouch and jump together in the first 25 ms of wall contact or as you run off the edge for an extra push away. Holding crouch in advance gives no extra push.", QMT_G_WALL, 0),
+    B(QMT_WALL_CROUCH, wall_run_crouch_hold, "wall_crouch", "Wall Run While Crouching", "Our own addition, not in the game. On: crouch held before you touch the wall no longer pushes you off, so you can wall run and land in a slide. Press crouch again on the wall to let go. Off: any crouch lets go.", QMT_G_WALL, 0),
     F(QMT_WALL_TIME, wall_run_time_limit, "wall_time", "Wall Run Time", "%.2f s", "The longest run on one wall.", 0.25f, 30, QMT_G_WALL, 0),
     F(QMT_WALL_SPEED, wall_run_max_speed, "wall_speed", "Wall Run Speed", MS, "The speed a run builds up to.", 2, 30, QMT_G_WALL, 0),
     F(QMT_WALL_JUMP_OUT, wall_jump_out, "wall_jump_out", "Wall Jump Away", MS, "Speed away from the wall.", 0, 20, QMT_G_WALL, 0),

@@ -481,6 +481,99 @@ void test_kick_feedback(SandboxApp& a) {
     a.movement_feedback = false;
 }
 
+// Wall Run While Crouching: off is the game's rule, on keeps the run with the low body and still kicks and lets go
+void test_wall_crouch(SandboxApp& a) {
+    a.enter_pilot_course(true);
+    const TunePage page{TunePart::Movement, a.qm_preset};
+    const float dt = 1.0f / 120.0f, face = a.gym.pilot_course.yard_x + 2.2f;
+    const auto approach = [&](bool crouch, float gap = 0.70f) { // ticks to the contact
+        place(a, {face - gap, 112.0f, 2.5f}, 0.0f, {1.5f, 6.6f, 2.0f});
+        for (int i = 0; i < 60; ++i) {
+            InputFrame in = drive(1.0f, 0.0f, false, crouch);
+            in.crouch_pressed = crouch && i == 0;
+            a.step_frame(in, dt);
+            if (a.qm_state.wall_run_started) return i;
+        }
+        return -1;
+    };
+    CHECK(a.tuning.value(page, QMT_WALL_CROUCH) == 0.0f && !a.qm_params.wall_run_crouch_hold, "wall run while crouching starts off");
+    float kick[2][6][3]{};
+    for (int on = 0; on < 2; ++on) {
+        a.set_tune(page, QMT_WALL_CROUCH, static_cast<float>(on));
+        const char* name = on ? "on" : "off";
+        const int touched = approach(true);
+        run(a, drive(1.0f, 0.0f, false, true), 0.5f);
+        CHECK_F(touched > 0 && (a.qm_state.wall_running != 0) == (on != 0), "%s: held crouch %s the wall", name, on ? "runs on" : "falls off");
+        if (on) {
+            const float eye = a.smoothed_eye_h, feet = a.player_char.feet_pos.z;
+            CHECK_F(a.player_char.crouching && std::fabs(eye - a.physics.player_body().crouch_eye) < 0.02f && hspeed(a) > 8.5f,
+                    "the body and the camera stay low on the wall (eyes %.2f m), %.1f m/s", eye, hspeed(a));
+            a.step_frame(drive(1.0f), dt);
+            CHECK_F(std::fabs(a.player_char.feet_pos.z - feet) < 0.1f, "standing up on the wall keeps the feet in place (%.3f m)", a.player_char.feet_pos.z - feet);
+            run(a, drive(1.0f), 0.3f);
+            CHECK(a.qm_state.wall_running && !a.player_char.crouching, "and the run goes on standing");
+        } else {
+            approach(false);
+            run(a, drive(1.0f), 0.3f);
+        }
+        InputFrame press = drive(1.0f, 0.0f, false, true);
+        press.crouch_pressed = true;
+        const bool ran = a.qm_state.wall_running != 0;
+        a.step_frame(press, dt);
+        CHECK_F(ran && !a.qm_state.wall_running, "%s: a new crouch press lets go", name);
+        bool slid = false;
+        for (int i = 0; i < 400 && !slid; ++i) {
+            a.step_frame(drive(1.0f, 0.0f, false, true), dt);
+            slid = a.qm_state.sliding != 0;
+        }
+        CHECK_F(slid, "%s: and holding on lands in a slide (%.1f m/s)", name, hspeed(a));
+
+        for (int late = 0; late < 6; ++late)
+            for (int kind = 0; kind < 3; ++kind) { // jump, crouch and jump together, jump with crouch held before the wall
+                approach(kind == 2);
+                for (int i = 0; i < late; ++i) a.step_frame(drive(1.0f, 0.0f, false, kind == 2), dt);
+                InputFrame in = drive(1.0f, 0.0f, true, kind != 0);
+                in.crouch_pressed = kind == 1;
+                a.step_frame(in, dt);
+                kick[on][late][kind] = hspeed(a);
+                if (kind < 2) CHECK_F(a.qm_state.wall_jumped && a.qm_state.crouch_kicked == (kind == 1 && late < 2),
+                        "%s: %s on tick %d", name, kind ? "crouch and jump" : "jump", late + 2);
+                else CHECK_F((a.qm_state.wall_jumped != 0) == (on != 0) && !a.qm_state.crouch_kicked, "%s: held crouch and jump on tick %d", name, late + 2);
+            }
+    }
+    for (int late = 0; late < 6; ++late) {
+        std::printf("  tick %d: wall kick %.2f off, %.2f on; crouch kick %.2f off, %.2f on; crouch held before %.2f off, %.2f on\n", late + 2,
+                    kick[0][late][0], kick[1][late][0], kick[0][late][1], kick[1][late][1], kick[0][late][2], kick[1][late][2]);
+        CHECK_F(kick[0][late][0] == kick[1][late][0] && kick[0][late][1] == kick[1][late][1], "tick %d: kicks are the same on and off", late + 2);
+    }
+
+    // Held all the way: the run times out and lands in a slide
+    approach(true);
+    bool slid = false;
+    for (int i = 0; i < 600 && !slid; ++i) {
+        a.step_frame(drive(1.0f, 0.0f, false, true), dt);
+        slid = a.qm_state.sliding != 0;
+    }
+    CHECK_F(slid && a.player_char.crouching, "crouch held through a whole run lands in a slide (%.1f m/s)", hspeed(a));
+    SandboxSettings back{};
+    CHECK(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), back) && back.tuning.value(page, QMT_WALL_CROUCH) == 1.0f,
+          "the choice is saved");
+    a.reset_tune(page);
+    CHECK(!a.qm_params.wall_run_crouch_hold, "reset turns it off");
+
+    TouchInputAdapter t; // the tap that ends a toggled crouch is reported, the game ending it is not
+    t.set_viewport(1280.0f, 720.0f);
+    float x = 0.0f, y = 0.0f;
+    const bool shown = t.slot_screen_center(TouchControlSlot::Crouch, x, y);
+    const auto tap = [&] { t.on_finger_down(1, x, y); const TouchFrameOutput o = t.sample_and_consume(); t.on_finger_up(1); t.sample_and_consume(); return o; };
+    const TouchFrameOutput first = tap(), second = tap();
+    tap();
+    t.clear_crouch_toggle();
+    const TouchFrameOutput cleared = t.sample_and_consume();
+    CHECK(shown && first.crouch_pressed && !first.crouch_tapped_off && second.crouch_tapped_off && !second.crouch_held && !cleared.crouch_tapped_off && !cleared.crouch_held,
+          "touch reports the tap that ends a toggled crouch");
+}
+
 void test_wall_run_in_world(SandboxApp& a) {
     a.enter_pilot_course(true);
     const float face = a.gym.pilot_course.yard_x + 2.2f;
@@ -1804,6 +1897,7 @@ int main(int argc, char** argv) {
     if (part("--moves")) {
     test_preset_and_settings(app);
     test_kick_feedback(app);
+    test_wall_crouch(app);
     test_wall_run_in_world(app);
     test_wall_grace_cleared(app);
     test_slides_in_world(app);

@@ -98,7 +98,20 @@ static int qm_pilot_wall_blocked(const qm_params_t* p, const qm_state_t* st, con
     if (facing <= p->wall_run_same_wall_dot) {
         return 0;
     }
-    return st->wall_repel_timer > 0.0f || st->pos[2] >= st->last_wall_z;
+    return st->wall_repel_timer > 0.0f || st->pos[2] >= st->last_wall_z ||
+           (p->wall_run_crouch_hold && st->wall_crouch == QM_WALL_CROUCH_SPENT);
+}
+
+/* 1 = crouch ends the run on this tick. With wall_run_crouch_hold only a press made on the wall does. */
+static int qm_pilot_crouch_lets_go(const qm_params_t* p, const qm_input_t* in, qm_state_t* st) {
+    if (!p->wall_run_crouch_hold) {
+        return in->crouch_held != 0;
+    }
+    const int kept = st->wall_crouch == QM_WALL_CROUCH_KEPT;
+    /* A toggle button may report the press that switches crouch off */
+    const int go = in->crouch_held ? in->crouch_pressed || !kept : in->crouch_pressed && kept;
+    st->wall_crouch = !in->crouch_held ? QM_WALL_CROUCH_NONE : go ? QM_WALL_CROUCH_SPENT : QM_WALL_CROUCH_KEPT;
+    return go;
 }
 
 static void qm_pilot_leave_wall(const qm_params_t* p, qm_state_t* st) {
@@ -298,9 +311,10 @@ static void qm_pilot_wall_move_game(const qm_params_t* p, const qm_input_t* in, 
     st->wall_run_sec += dt;
     const float away = (w->dir[0] * ox + w->dir[1] * oy) * w->scale * (2.0f - w->scale);
     st->wall_away_timer = away > p->wall_run_away_dot ? st->wall_away_timer + dt : 0.0f;
-    if (!found || in->crouch_held || st->wall_run_sec > p->wall_run_time_limit ||
+    const int crouched_off = qm_pilot_crouch_lets_go(p, in, st);
+    if (!found || crouched_off || st->wall_run_sec > p->wall_run_time_limit ||
         st->wall_away_timer > p->wall_run_away_sec) {
-        if (!in->crouch_held) {
+        if (!crouched_off) {
             qm_pilot_start_coyote(p, st);
             st->wall_boost = found ? QM_WALL_BOOST_END : QM_WALL_BOOST_EDGE;
         }
@@ -373,7 +387,8 @@ static int qm_pilot_try_attach(const qm_params_t* p, const qm_input_t* in,
     if (p->wall_run_game_rules) {
         return qm_pilot_try_contact(p, in, w, st);
     }
-    if (!p->wall_run_enabled || !in->wall_probe || in->crouch_held || st->wall_running || in->leave_wall ||
+    if (!p->wall_run_enabled || !in->wall_probe || st->wall_running || in->leave_wall ||
+        (in->crouch_held && !(p->wall_run_crouch_hold && st->wall_crouch != QM_WALL_CROUCH_NONE)) ||
         st->air_sec < p->wall_run_min_air_sec) {
         return 0;
     }
@@ -535,7 +550,7 @@ static void qm_pilot_wall_move_full(const qm_params_t* p, const qm_input_t* in,
     st->wall_run_sec += dt;
     float wn = w->dir[0] * n[0] + w->dir[1] * n[1];
     st->wall_away_timer = wn > p->wall_run_away_dot ? st->wall_away_timer + dt : 0.0f;
-    if (in->crouch_held || st->wall_run_sec > p->wall_run_time_limit ||
+    if (qm_pilot_crouch_lets_go(p, in, st) || st->wall_run_sec > p->wall_run_time_limit ||
         st->wall_away_timer > p->wall_run_away_sec) {
         qm_pilot_start_coyote(p, st);
         qm_pilot_fall_off(p, st);

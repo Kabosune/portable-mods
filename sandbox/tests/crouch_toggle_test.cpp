@@ -202,6 +202,23 @@ void test_moves(Player& p, bool toggle) {
     p.run(0.05f);
     CHECK_F(ran && !a.qm_state.wall_running && !a.input.crouch_latched(), "%s: crouch lets go of a wall", who);
     p.let_go();
+    // Wall Run While Crouching: crouched before the wall it runs on, the next press on the wall lets go
+    a.set_tune({TunePart::Movement, QM_PRESET_TITANFALL2}, QMT_WALL_CROUCH, 1.0f);
+    p.place({a.gym.pilot_course.yard_x + 1.40f, 112.0f, 3.0f}, 0.0f, {1.5f, 9.0f, 2.0f});
+    p.fwd = 1.0f;
+    p.crouch_on(toggle);
+    const bool before = !a.qm_state.wall_running;
+    p.run(0.5f);
+    CHECK_F(before && a.qm_state.wall_running && a.player_char.crouching, "%s: crouched before the wall it runs on", who);
+    if (!toggle) {
+        p.crouch_off(false);
+        CHECK_F(a.qm_state.wall_running, "%s: letting go of crouch keeps the run", who);
+    }
+    p.crouch_on(toggle);
+    p.run(0.05f);
+    CHECK_F(!a.qm_state.wall_running && !a.input.crouch_latched(), "%s: the next press lets go of the wall", who);
+    p.let_go();
+    a.reset_tune({TunePart::Movement, QM_PRESET_TITANFALL2});
 }
 
 void test_endings(Player& p) {

@@ -223,6 +223,8 @@ typedef struct qm_params {
                                     * wall_bounce_probe_dist, pushed off less (by up to this share) when looking and pushing in */
     float wall_bounce_max_rise;    /* ...and not while rising faster than this, unless wall_climbing is set (m/s) */
     int   crouch_kick;             /* Pilot: fresh crouch + jump together on early wall contact */
+    int   wall_run_crouch_hold;    /* Host option, our own addition: crouch already held before the contact keeps the wall
+                                    * run. A new crouch press on the wall still lets go (needs crouch_pressed) */
 } qm_params_t;
 
 typedef struct qm_wall_probe_result {
@@ -264,6 +266,13 @@ typedef struct qm_input {
 typedef enum qm_wall_boost {
     QM_WALL_BOOST_NONE, QM_WALL_BOOST_EDGE, QM_WALL_BOOST_END
 } qm_wall_boost_t;
+
+/* wall_run_crouch_hold: what the crouch button held now means for walls */
+typedef enum qm_wall_crouch {
+    QM_WALL_CROUCH_NONE,  /* not held, or pressed on this step */
+    QM_WALL_CROUCH_KEPT,  /* held since before the contact: runs go on */
+    QM_WALL_CROUCH_SPENT  /* this press let go of a wall: it does not catch the same wall again */
+} qm_wall_crouch_t;
 
 typedef struct qm_state {
     float pos[3];
@@ -365,6 +374,7 @@ typedef struct qm_state {
     int   crouch_kicked;      /* This tick's wall jump also got the wall exit shove */
     qm_wall_boost_t wall_boost; /* Exit shove carried through grace or taken on this jump */
     int   wall_contact_tick;  /* One-based, including the step that starts the run */
+    qm_wall_crouch_t wall_crouch; /* Only used with wall_run_crouch_hold */
 } qm_state_t;
 
 /* Preset metadata & helpers */

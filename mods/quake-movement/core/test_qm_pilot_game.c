@@ -765,6 +765,149 @@ static void test_crouch_kick(void) {
     }
 }
 
+/* In the air beside the wall, crouch pressed `early` ticks before the contact (0 = with it) and held; stops on the contact tick */
+static void crouch_into_wall(sim_t* s, float hz, int hold, int early) {
+    on_wall(s, hz, 1, 6.6f);
+    s->p.wall_run_crouch_hold = hold;
+    s->st.pos[0] = 0.60f;
+    sim_t probe_run = *s;
+    int contact = 0;
+    while (!probe_run.st.wall_run_started && contact < 1000) {
+        tick(&probe_run, k_fwd);
+        ++contact;
+    }
+    ctl_t duck = k_fwd;
+    duck.crouch = 1;
+    for (int i = 1; i <= contact; ++i) tick_edges(s, i >= contact - early ? duck : k_fwd, i == contact - early);
+}
+
+static void test_wall_crouch(void) {
+    ctl_t duck = k_fwd, both = k_jump;
+    duck.crouch = both.crouch = 1;
+    {
+        qm_params_t p;
+        for (int i = 0; i < QM_PRESET_COUNT; ++i) {
+            qm_preset_defaults((qm_preset_id_t)i, &p);
+            CHECK(!p.wall_run_crouch_hold, "off in every preset");
+        }
+    }
+    for (int r = 0; r < 4; ++r) {
+        const float hz = k_rates[r];
+        sim_t s, plain;
+
+        /* Crouch held before the contact */
+        crouch_into_wall(&s, hz, 0, 3);
+        CHECK(!s.st.wall_running && s.st.wall_run_ended && near(s.st.vel[0], -HU(70), 0.001f), "off: touched and pushed off at once");
+        crouch_into_wall(&s, hz, 1, 3);
+        crouch_into_wall(&plain, hz, 1, -1);
+        CHECK(s.st.wall_running && s.st.wall_run_started, "on: held crouch catches the wall");
+        for (int i = 0; i < (int)hz; ++i) {
+            tick(&s, duck);
+            tick(&plain, k_fwd);
+        }
+        CHECK(s.st.wall_running && plain.st.wall_running && spd(&s) == spd(&plain) && s.st.pos[2] == plain.st.pos[2],
+              "the run is the same as a standing one");
+
+        /* Letting go of crouch changes nothing, a new press lets go */
+        sim_t up = s;
+        run(&up, k_fwd, 0.1f);
+        CHECK(up.st.wall_running, "releasing crouch keeps the run");
+        tick_edges(&up, duck, 1);
+        CHECK(!up.st.wall_running && up.st.wall_run_ended && up.st.wall_boost == QM_WALL_BOOST_NONE && up.st.wall_coyote_timer <= 0.0f,
+              "the next press lets go, without a late wall jump");
+        /* The same without the edge flag, and a second button pressed while the first is held */
+        up = s;
+        tick(&up, k_fwd);
+        tick(&up, duck);
+        CHECK(!up.st.wall_running, "a new hold counts as a press");
+        up = s;
+        tick_edges(&up, duck, 1);
+        CHECK(!up.st.wall_running, "an edge while held counts too");
+        up = s;
+        tick_edges(&up, k_fwd, 1);
+        CHECK(!up.st.wall_running, "so does the press that switches a toggle off");
+
+        /* That press does not catch the wall again further down, a new one may */
+        up = s;
+        tick_edges(&up, duck, 1);
+        up.w.floor = 0;
+        ctl_t back = duck;
+        back.f = 0.0f;
+        back.r = 1.0f;
+        sim_t again = up;
+        int caught = 0;
+        for (int i = 0; i < (int)(1.5f * hz); ++i) {
+            tick(&up, back);
+            caught |= up.st.wall_run_started;
+        }
+        CHECK(!caught && up.st.pos[2] < up.st.last_wall_z - 1.0f && up.st.pos[0] > 0.95f, "slides down past the wall it let go of");
+        tick_edges(&again, back, 1);
+        for (int i = 0; i < (int)(1.5f * hz) && !caught; ++i) {
+            tick(&again, back);
+            caught |= again.st.wall_run_started && again.st.wall_running;
+        }
+        CHECK(caught, "a press made after letting go is a held one again");
+
+        /* Pressed on the contact tick itself: a new press, on or off */
+        for (int hold = 0; hold < 2; ++hold) {
+            crouch_into_wall(&s, hz, hold, 0);
+            CHECK(!s.st.wall_running && s.st.wall_run_ended, "crouch pressed with the contact lets go");
+        }
+        crouch_into_wall(&s, hz, 1, 1);
+        CHECK(s.st.wall_running, "one tick earlier holds");
+
+        /* Kicks: the same with the option on and off, a held crouch gives the normal one, and only one shove */
+        for (int i = 0; i <= 7; ++i) {
+            sim_t k[2][2];
+            for (int hold = 0; hold < 2; ++hold) {
+                crouch_into_wall(&s, hz, hold, -1);
+                for (int j = 0; j < i; ++j) tick(&s, k_fwd);
+                k[hold][0] = k[hold][1] = s;
+                tick(&k[hold][0], k_jump);
+                tick_edges(&k[hold][1], both, 1);
+            }
+            CHECK(k[0][0].st.wall_jumped && spd(&k[0][0]) == spd(&k[1][0]), "same wall kick");
+            CHECK(k[0][1].st.crouch_kicked == ((i + 1) * 40 < (int)hz) && k[1][1].st.crouch_kicked == k[0][1].st.crouch_kicked &&
+                  spd(&k[0][1]) == spd(&k[1][1]) && k[0][1].st.vel[2] == k[1][1].st.vel[2], "same crouch kick");
+            crouch_into_wall(&s, hz, 1, 3);
+            for (int j = 0; j < i; ++j) tick(&s, duck);
+            sim_t held = s;
+            tick(&held, both);
+            CHECK(held.st.wall_jumped && !held.st.crouch_kicked && near(spd(&held), spd(&k[1][0]), 0.002f), "held crouch and jump: a normal wall kick");
+            tick(&s, k_fwd);
+            sim_t fresh = s;
+            tick_edges(&fresh, both, 1);
+            CHECK(fresh.st.wall_jumped && fresh.st.crouch_kicked == ((i + 2) * 40 < (int)hz), "crouch pressed anew with the jump: a crouch kick");
+            tick(&fresh, duck);
+            tick(&fresh, both);
+            CHECK(!fresh.st.crouch_kicked && !fresh.st.wall_jumped, "once");
+        }
+
+        /* Runs that end by themselves with crouch held end like standing ones and land in a slide */
+        crouch_into_wall(&s, hz, 1, 3);
+        s.st.pos[2] = 3.0f;
+        int ended = 0, slid = 0;
+        for (int i = 0; i < (int)(5.0f * hz) && !slid; ++i) {
+            tick(&s, duck);
+            if (s.st.wall_run_ended && !ended) {
+                ended = 1;
+                CHECK(s.st.wall_boost == QM_WALL_BOOST_END && s.st.wall_coyote_timer > 0.0f, "timed out with a late wall jump left");
+            }
+            slid = s.st.sliding;
+        }
+        CHECK(ended && slid && s.st.mode == QM_MODE_SLIDE, "held crouch lands in a slide");
+
+        /* A chain with crouch held all the way: the opposite wall is caught as well */
+        crouch_into_wall(&s, hz, 1, 3);
+        add_wall(&s, 1.0f, 0.0f, -2.0f, -1000.0f, 1000.0f);
+        run(&s, duck, 0.2f);
+        tick(&s, both);
+        CHECK(s.st.wall_jumped, "jumps across");
+        for (int i = 0; i < (int)(2.0f * hz) && !s.st.wall_run_started; ++i) tick(&s, duck);
+        CHECK(s.st.wall_running && s.st.wall_normal[0] > 0.5f && s.st.wall_run_count == 2, "and catches the other wall");
+    }
+}
+
 static void test_wall_kick_timing(void) {
     for (int r = 1; r < 4; ++r) {
         const float hz = k_rates[r];
@@ -814,6 +957,7 @@ static void test_wall_kick_timing(void) {
 int main(void) {
     test_wall_kick_timing();
     test_crouch_kick();
+    test_wall_crouch();
     test_ground();
     test_jumps();
     test_wall_push();

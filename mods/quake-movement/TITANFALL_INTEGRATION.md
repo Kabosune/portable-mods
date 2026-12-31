@@ -95,7 +95,7 @@ included in this repo; the behaviour is reimplemented from a plain-language desc
 
 **Attach.** In the air, touch a wall while moving into it. That is all it takes: a wall next to the player is not grabbed, a
 brushed one is, with or without input. Speed into the wall is lost, upward speed is lifted, and the double jump comes back.
-Someone who walks off an edge without jumping gets no lift. Holding crouch attaches and drops off a tick later.
+Someone who walks off an edge without jumping gets no lift. Holding crouch touches it and drops off at once, unless `wall_run_crouch_hold` is set.
 
 **Run.** Forward goes where the player looks, up or down the wall too. A level view rises first and then sinks as gravity fades
 in; about 30° down runs flat and fastest; looking further up costs speed. Facing the wall climbs straight up.
@@ -137,6 +137,21 @@ the combination. We model it as the existing 70 u/s outward shove followed by a 
 The sandbox teaches it in a lesson (`sandbox/src/lesson_titanfall.cpp`, `--lesson crouch-kick`). Its demos are scripted
 inputs on this same core. At 120 Hz, from 12.3 m/s at the wall: together 15.3, jump first 14.6, crouch first 11.7,
 too late (83 ms) 11.9, crouch already held 12.1 m/s.
+
+**Wall Run While Crouching (`wall_run_crouch_hold`, our own addition, not the game's; 0 = off by default).** Off, any crouch on a
+wall lets go, as above. At 1:
+
+- Crouch held since before the contact, by at least one step, catches the wall and runs on it. Speed, height, time limit, gravity and
+  the late wall jump are those of a standing run. Letting go of crouch keeps the run.
+- A new press on the wall, or on the step of the contact, still lets go with the usual shove and no late wall jump. While that press
+  stays held it does not catch the same wall again, but another wall counts.
+- Crouch and jump pressed together give the same crouch kick, once. Jump with crouch already held is a normal wall jump.
+- The host keeps the crouched body and camera on the wall, so the feet do not move and nothing changes at the landing: crouch
+  held to the ground lands in a slide.
+
+A toggled crouch counts as held; the next press lets go and stands up, and a wall jump ends it like any jump. It is in the Wall Running
+list of every preset, since they share the wall run. Parkour courses and the lessons use
+their own fixed movement and leave it off.
 
 **Crouched edge boost.** With Crouch Kick on, the same fresh pair also works on the step when an
 active run first loses wall support. This uses the normal wall probe at the current position. A jump

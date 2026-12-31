@@ -659,6 +659,33 @@ static void test_tick_rates(void) {
     }
 }
 
+/* wall_run_crouch_hold with our first port's wall rules */
+static void test_wall_crouch_hold(void) {
+    ctl_t fwd = { 0 }, duck;
+    fwd.f = 1.0f;
+    fwd.sprint = 1;
+    duck = fwd;
+    duck.crouch = 1;
+    for (int hold = 0; hold < 2; ++hold) {
+        sim_t s;
+        sim_beside_wall(&s, 120.0f, 7.0f);
+        s.p.wall_run_crouch_hold = hold;
+        s.st.duck_sec = 0.2f; /* crouch has been held for a while */
+        run(&s, duck, 0.3f);
+        CHECK(s.st.wall_running == hold, "held crouch catches the wall only with the option");
+        sim_beside_wall(&s, 120.0f, 7.0f);
+        s.p.wall_run_crouch_hold = hold;
+        run(&s, fwd, 0.3f);
+        CHECK(s.st.wall_running, "standing run");
+        tick_edges(&s, duck, 1);
+        CHECK(!s.st.wall_running, "a new press lets go");
+        sim_beside_wall(&s, 120.0f, 7.0f);
+        s.p.wall_run_crouch_hold = hold;
+        tick_edges(&s, duck, 1);
+        CHECK(!s.st.wall_running, "a press with the contact does not catch it");
+    }
+}
+
 int main(void) {
     test_preset();
     test_ground_speeds();
@@ -676,6 +703,7 @@ int main(void) {
     test_wall_fall_off();
     test_wall_jump();
     test_wall_coyote();
+    test_wall_crouch_hold();
     test_wall_chain();
     test_tick_rates();
     if (g_failures) {

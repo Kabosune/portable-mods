@@ -893,6 +893,7 @@ void TouchInputAdapter::set_crouch_toggle(bool toggle) {
 }
 
 void TouchInputAdapter::clear_crouch_toggle() {
+    crouch_cleared_ = true;
     tc_action_set_toggle(&ctx_, TC_ACTION_CROUCH, 0);
 }
 
@@ -1176,6 +1177,8 @@ TouchFrameOutput TouchInputAdapter::sample_and_consume(float dt_sec) {
 
         out.jump_pressed        = o->just_pressed[TC_ACTION_JUMP] != 0;
         out.crouch_pressed      = o->just_pressed[TC_ACTION_CROUCH] != 0;
+        out.crouch_tapped_off   = crouch_toggle_ && !crouch_cleared_ && o->just_released[TC_ACTION_CROUCH] != 0;
+        crouch_cleared_         = false;
         out.dash_pressed        = o->just_pressed[kTouchActionDash] != 0;
         out.grapple_held        = o->held[kTouchActionGrapple] != 0;
         out.grapple_pressed     = o->just_pressed[kTouchActionGrapple] != 0;

@@ -4514,6 +4514,8 @@ void SandboxApp::step_frame_impl(float real_dt_sec, bool window_focused, const I
             in.jump_pressed   = in.jump_pressed   || touch_out.jump_pressed;
             in.crouch_held    = in.crouch_held    || touch_out.crouch_held;
             in.crouch_pressed = in.crouch_pressed || touch_out.crouch_pressed;
+            // Crouched on a wall: the tap that stands up is a new press, and lets go
+            if (touch_out.crouch_tapped_off && qm_state.wall_running && qm_params.wall_run_crouch_hold) in.crouch_pressed = true;
             // Latched touch crouch ends with a jump. A tap that lets go of a wall, ledge or rope is only a tap.
             if (touch_out.crouch_pressed) {
                 crouch_release = qm_state.wall_running || apex_traversal.is_active() || gr_is_attached(&gr_state);

@@ -1142,6 +1142,13 @@ void qm_step(
 
     /* Pilot kit bookkeeping: touching the ground hands back the double jump and forgets walls */
     st.wall_repel_timer = fmaxf(0.0f, st.wall_repel_timer - dt);
+    if (params->wall_run_crouch_hold && !st.wall_running) {
+        if (!input->crouch_held || input->crouch_pressed || st.duck_sec <= 0.0f) {
+            st.wall_crouch = QM_WALL_CROUCH_NONE;
+        } else if (st.wall_crouch != QM_WALL_CROUCH_SPENT || on_ground) {
+            st.wall_crouch = QM_WALL_CROUCH_KEPT;
+        }
+    }
     st.duck_sec = input->crouch_held ? fminf(st.duck_sec + dt, 10.0f) : 0.0f;
     int landed = 0;
     float landing_fall_speed = 0.0f;
