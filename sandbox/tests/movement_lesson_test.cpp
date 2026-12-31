@@ -386,6 +386,46 @@ void test_screen(SandboxApp& a) {
     a.leave_lesson();
 }
 
+// The Lessons tab: a button for every lesson, and the mark on the finished ones
+void test_list(SandboxApp& a) {
+    const auto draw = [&](float w, ImVec2 mouse, bool down) {
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(w, 1400.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+        io.AddMousePosEvent(mouse.x, mouse.y);
+        io.AddMouseButtonEvent(0, down);
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+        ImGui::SetNextWindowSize(ImVec2(w, 1400.0f));
+        ImGui::Begin("list", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+        if (!a.lesson.active) draw_lesson_list(a);
+        const int vertices = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+        ImGui::End();
+        ImGui::Render();
+        return vertices;
+    };
+    for (const float w : {300.0f, 492.0f}) {
+        int opened = 0;
+        for (int i = 0; i < 3; ++i) draw(w, ImVec2(-9.0f, -9.0f), false);
+        for (float y = 4.0f; y < 1390.0f; y += 6.0f) {
+            const ImVec2 at(60.0f, y);
+            draw(w, at, false);
+            draw(w, at, true);
+            draw(w, at, false);
+            if (!a.lesson.active) continue;
+            opened |= 1 << a.lesson.index;
+            a.leave_lesson();
+        }
+        check(opened == (1 << movement_lesson_count()) - 1, "every lesson is in the list", "", opened);
+    }
+    for (int i = 0; i < 3; ++i) draw(492.0f, ImVec2(-9.0f, -9.0f), false);
+    const int plain = draw(492.0f, ImVec2(-9.0f, -9.0f), false);
+    a.lesson.done_bits = 1;
+    check(draw(492.0f, ImVec2(-9.0f, -9.0f), false) > plain + 30, "a finished lesson has its mark");
+    a.reset_all_defaults();
+    check(a.lesson.done_bits == 0, "Reset Everything clears it");
+}
+
 // The buttons next to the settings: Titanfall 2 > Movement
 void test_button(SandboxApp& a) {
     const auto draw = [&](ImVec2 mouse, bool down) {
@@ -441,6 +481,7 @@ int main() {
     test_leaving(app);
     test_settings(app);
     test_screen(app);
+    test_list(app);
     test_button(app);
     app.shutdown();
     std::printf("movement_lesson_test: %d passed, %d failed\n", g_pass, g_fail);

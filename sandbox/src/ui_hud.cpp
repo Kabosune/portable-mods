@@ -4207,6 +4207,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         ImGui::Separator();
     }
 
+    static bool show_lessons = false; // the list is a long way below its button on a phone
     if (app.parkour.active) {
         if (ImGui::Button("Back to the Parkour menu", ImVec2(-1.0f, 0.0f))) app.parkour.tuning = false;
         ImGui::TextWrapped("Parkour always uses Titanfall 2 movement and its own grapple setting. Your movement settings come back unchanged when you leave.");
@@ -4222,6 +4223,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         }
         // The mode tabs are a long scroll away on a phone
         if (ImGui::Button("Play Parkour", ImVec2(-1.0f, 0.0f))) app.enter_parkour();
+        if (ImGui::Button("Movement Lessons", ImVec2(-1.0f, 0.0f))) {
+            app.active_ui_tab = kLessonTab;
+            show_lessons = true;
+        }
         if (ImGui::Button(app.rope.active ? "Leave Rope Swing" : "Play Rope Swing", ImVec2(-1.0f, 0.0f))) {
             app.toggle_rope_mode();
             app.ui_open = false;
@@ -4242,6 +4247,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     static constexpr UiTabItem kSandboxTabs[] = {
         {0,  "Sandbox"},
         {kTitanfallTab, "Titanfall 2"},
+        {kLessonTab, "Lessons"},
         {1,  "Quake Move"},
         {2,  "Weighty Aim"},
         {3,  "Free-Aim"},
@@ -4589,6 +4595,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         }
 
         if (app.active_ui_tab == kTitanfallTab) draw_titanfall_tab(app);
+        if (app.active_ui_tab == kLessonTab) {
+            if (std::exchange(show_lessons, false)) ImGui::SetScrollHereY(0.0f);
+            draw_lesson_list(app);
+        }
 
         // ===================================================================
         // TAB 2: quake-movement

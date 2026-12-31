@@ -255,6 +255,43 @@ std::string lesson_key_label(const SandboxApp& app, LessonKey key, int device) {
     return key_short_label(jump ? b.jump : b.crouch);
 }
 
+void draw_lesson_list(SandboxApp& app) {
+    ImGui::TextWrapped("Each lesson shows a move, then the right way and the usual mistakes from your own view, then you try it, slowly at first. "
+                       "It uses its own game's movement. Yours comes back when you leave.");
+    const Pen p{ImGui::GetWindowDrawList()};
+    int open = -1;
+    for (const qm_preset_id_t game : {QM_PRESET_TITANFALL2, QM_PRESET_APEX_LEGENDS}) {
+        int count = 0, done = 0;
+        for (int i = 0; i < movement_lesson_count(); ++i) {
+            if (movement_lesson(i).preset != game) continue;
+            ++count;
+            done += app.lesson.done_bits >> i & 1;
+        }
+        if (count == 0) continue;
+        char head[64];
+        std::snprintf(head, sizeof(head), "%s: %d of %d finished", game == QM_PRESET_APEX_LEGENDS ? "Apex Legends" : "Titanfall 2", done, count);
+        ImGui::SeparatorText(head);
+        for (int i = 0; i < movement_lesson_count(); ++i) {
+            const MovementLesson& l = movement_lesson(i);
+            if (l.preset != game) continue;
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            const float  w = ImGui::GetContentRegionAvail().x, h = ImGui::GetFrameHeight();
+            ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+            if (ImGui::Button(l.name, ImVec2(w, 0.0f))) open = i;
+            ImGui::PopStyleVar();
+            if (app.lesson.done_bits >> i & 1) { // a tick and the word
+                const float x = at.x + w - p.size("Finished").x - p.unit * 0.5f, y = at.y + h * 0.5f, u = p.unit;
+                p.text(x, at.y + (h - u) * 0.5f, kGood, "Finished");
+                const ImVec2 tick[3] = {ImVec2(x - u * 1.05f, y), ImVec2(x - u * 0.75f, y + u * 0.28f), ImVec2(x - u * 0.3f, y - u * 0.32f)};
+                p.dl->AddPolyline(tick, 3, kGood, 0, std::max(2.0f, u * 0.14f));
+            }
+            ImGui::TextWrapped("%s", l.intro);
+            ImGui::Spacing();
+        }
+    }
+    if (open >= 0) app.enter_lesson(open);
+}
+
 void draw_lesson_hud(const SandboxApp& app, int win_w, int win_h) {
     const LessonMode& m = app.lesson;
     const float w = static_cast<float>(win_w), h = static_cast<float>(win_h);

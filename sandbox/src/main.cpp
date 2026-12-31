@@ -4,6 +4,7 @@
 #include "imgui_touch.h"
 #include "sandbox_app.h"
 #include "shader_preamble.h"
+#include "lesson_ui.h"
 #include "titanfall_ui.h"
 #include "ui_hud.h"
 
@@ -55,6 +56,7 @@ struct CliOptions {
     std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
     float       parkour_at = -1.0f;         // --parkour-at <m>: stand this far along the first stretch (captures)
     std::string lesson;                     // --lesson <name>: open that movement lesson
+    bool        lesson_list = false;        // --lesson without a name: open the list
     int         lesson_page = 1;            // --lesson-page <N>: at its Nth page (captures)
     std::string parkour_seed;               // --parkour-seed <text>: with --mode parkour, run this seed at once
     std::string parkour_style;              // --parkour-style mixed|walls|climb: with --mode parkour, choose this course style
@@ -147,7 +149,7 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--teleport")      o.teleport = next();
         else if (a == "--preset")        o.preset = next();
         else if (a == "--ui-tab")        o.ui_tab = next();
-        else if (a == "--lesson")        o.lesson = next();
+        else if (a == "--lesson")        { o.lesson_list = true; if (i + 1 < argc && argv[i + 1][0] != '-') o.lesson = next(); }
         else if (a == "--lesson-page")   o.lesson_page = std::atoi(next().c_str());
         else if (a == "--parkour-seed")  o.parkour_seed = next();
         else if (a == "--parkour-style") o.parkour_style = next();
@@ -246,6 +248,7 @@ static int parse_ui_tab_index(const std::string& name) {
 #endif
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     if (name == "parkour") return 9;
+    if (name == "lessons") return sb::kLessonTab;
     if (name == "web" || name == "web-swing") return 11;
     if (name == "rope" || name == "rope-swing") return 8;
     if (name == "gear" || name == "maneuver-gear") return 10;
@@ -2249,6 +2252,9 @@ int main(int argc, char** argv) {
     if (const int lesson = sb::movement_lesson_index(cli.lesson); lesson >= 0) {
         app.enter_lesson(lesson);
         app.lesson_go_to(cli.lesson_page - 1);
+    } else if (cli.lesson_list) {
+        app.ui_open = true;
+        app.requested_ui_tab = sb::kLessonTab;
     }
     if (cli.duel_seed >= 0)                   app.duel_cfg.seed = static_cast<uint32_t>(cli.duel_seed);
     if (cli.duel_bot_weapon == "battle")      app.duel_cfg.bot_weapon = sb::WeaponId::BattleRifle;
@@ -2273,7 +2279,7 @@ int main(int argc, char** argv) {
         bool player_launch = cli.smoke_frames == 0 && !cli.free_mouse && cli.screenshot_path.empty();
         for (int i = 1; i < argc && player_launch; ++i) {
             const std::string a = argv[i];
-            if (a == "--lesson") ++i; // finished lessons are saved
+            if (a == "--lesson") { if (i + 1 < argc && argv[i + 1][0] != '-') ++i; } // finished lessons are saved
             else if (a != "--fullscreen" && a != "--windowed") player_launch = false;
         }
         app.reset_settings_autosave();
