@@ -392,9 +392,16 @@ std::string serialize_sandbox_settings_ini(const SandboxSettings& s) {
     oss << "apex_course_best_sec=" << s.apex_course_best_sec << "\n";
     oss << "apex_course_best_stim_sec=" << s.apex_course_best_stim_sec << "\n\n";
 
+    oss << "[lessons]\n";
+    oss << "lesson_clip_speed=" << s.lesson_clip_speed << "\n";
+    oss << "lesson_practice_speed=" << s.lesson_practice_speed << "\n";
+    oss << "lesson_ghost=" << s.lesson_ghost << "\n";
+    oss << "lessons_done=" << s.lessons_done << "\n";
     oss << "[grapple]\n";
     oss << "grapple_switch=" << (s.grapple_enabled ? 1 : 0) << "\n";
     oss << "grapple_visuals=" << (s.grapple_visuals ? 1 : 0) << "\n";
+    oss << "grapple_ring_thickness=" << s.grapple_ring_thickness << "\n";
+    oss << "grapple_ring_size=" << s.grapple_ring_size << "\n";
     oss << "grapple_scenery_only=" << (s.grapple_scenery_only ? 1 : 0) << "\n";
     oss << "grapple_extra=" << (s.grapple_extra ? 1 : 0) << "\n";
     oss << "pilot_skill=" << pilot_skill_key(static_cast<PilotSkill>(s.pilot_skill)) << "\n";
@@ -902,6 +909,12 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         else if (key == "grapple_switch")            { s.grapple_enabled = parse_bool(val, s.grapple_enabled); saw_grapple_switch = true; parsed_keys++; }
         else if (key == "grapple_enabled")           { old_grapple_enabled = parse_bool(val, false) ? 1 : 0; parsed_keys++; }
         else if (key == "grapple_visuals")           { s.grapple_visuals = parse_bool(val, s.grapple_visuals); parsed_keys++; }
+        else if (key == "grapple_ring_thickness")    { s.grapple_ring_thickness = parse_float(val, s.grapple_ring_thickness, kGrappleRingMin, kGrappleRingMaxThickness); parsed_keys++; }
+        else if (key == "lesson_clip_speed")         { s.lesson_clip_speed = parse_float(val, s.lesson_clip_speed, 0.25f, 1.0f); parsed_keys++; }
+        else if (key == "lesson_practice_speed")     { s.lesson_practice_speed = parse_float(val, s.lesson_practice_speed, 0.25f, 1.0f); parsed_keys++; }
+        else if (key == "lesson_ghost")              { s.lesson_ghost = parse_int(val, s.lesson_ghost, 0, 2); parsed_keys++; }
+        else if (key == "lessons_done")              { s.lessons_done = parse_int(val, s.lessons_done, 0, 0x7fffffff); parsed_keys++; }
+        else if (key == "grapple_ring_size")         { s.grapple_ring_size = parse_float(val, s.grapple_ring_size, kGrappleRingMin, kGrappleRingMaxSize); parsed_keys++; }
         else if (key == "grapple_scenery_only")      { s.grapple_scenery_only = parse_bool(val, s.grapple_scenery_only); parsed_keys++; }
         else if (key == "grapple_extra")             { s.grapple_extra = parse_bool(val, s.grapple_extra); parsed_keys++; }
         else if (key == "pilot_grapple_recharge")    { s.pilot_grapple_recharge = parse_float(val, s.pilot_grapple_recharge, 0.0f, 2.0f); parsed_keys++; }
@@ -1007,6 +1020,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         if (std::fabs(s.reticle_dot_size - 2.5f) < 1e-3f) s.reticle_dot_size = 1.6f;
         if (!s.range_clear_lane) s.range_clear_lane = true;
     }
+    if (settings_rev < 15) s.movement_feedback = true; // was off by default
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a
     // non-Off mode keeps phone gyro on. (An ini that saved Off keeps everything off.)

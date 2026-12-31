@@ -134,26 +134,45 @@ pair over two steps. A held or latched crouch alone still gives the wall bump. A
 the combination. We model it as the existing 70 u/s outward shove followed by a wall jump. The first
 25 ms (ticks 1–3 at 120 Hz) are a tuning estimate, not a verified game constant.
 
+The sandbox teaches it in a lesson (`sandbox/src/lesson_titanfall.cpp`, `--lesson crouch-kick`). Its demos are scripted
+inputs on this same core. At 120 Hz, from 12.3 m/s at the wall: together 15.3, jump first 14.6, crouch first 11.7,
+too late (83 ms) 11.9, crouch already held 12.1 m/s.
+
 **Crouched edge boost.** With Crouch Kick on, the same fresh pair also works on the step when an
 active run first loses wall support. This uses the normal wall probe at the current position. A jump
 during grace already keeps the shove and cannot get another. On a wall jump, `wall_boost` identifies
 an edge exit or a timed/steered exit. Sharp turns without a shove count as neither.
 
+Lesson `edge-boost`, speed away from the wall: 7.0 m/s with a jump inside the 0.2 s after the edge, crouch or not, 5.2 with a jump
+before it. A jump later than that, or a crouch before the jump, is a double jump. The speed over the ground hardly differs (11.9
+and 12.1 m/s at 120 Hz), because the player's round body catches on the wall's last corner and loses about 1 m/s along the wall
+(1.8 at 60 Hz, 0.3 at 240 Hz). That is our collision, not a rule of the game.
+
 **Kick timing.** The jump impulse is the same on later ticks. Above wall speed each tick of friction
 reduces the speed carried into the kick. A slower approach can gain speed by running a little longer.
 
-**Movement Feedback.** The optional switch at the top of Titanfall 2 → Movement starts off.
+**Movement Feedback.** The switch at the top of Titanfall 2 → Movement starts on. A saved "off" from
+before that became the default is switched on once. It is hidden during a lesson,
+which has its own words for the same things.
 The sandbox reads `wall_contact_tick` (1 on attachment), highlights the first tick in gold and calls
 the first five default ticks wall kicks. The label window is an estimate and does not change the impulse.
 For a slidehop it checks for a crouched ground jump in the landing hop window. The signed m/s value is
 the horizontal speed change across the jump step, scaled like the speedometer, before blasts and collision.
 An earlier exit shove is already in the starting speed for a late jump.
 
+Lesson `slide-hop`, landing at 12.0 m/s, speed on the jump at 120 Hz: crouched and 42 ms after landing 11.5, crouched and 608 ms
+after 9.0, standing and 67 ms after 9.8 m/s.
+
 **Late wall jump.** For 0.2 s after a run ends without a jump, jump still performs a wall jump and keeps the double jump.
 Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
 
 **Re-attach.** A wall facing the same way as the last one is only accepted from below the height where that run started. A wall
 facing another way is free, which is what makes chaining work.
+
+Lesson `wall-chain`, from 9.5 m/s at 120 Hz: two walls with short runs 12.0 m/s, one wall until the time limit 9.0, steering back
+to the same wall 4.5. A wall brings any level run to about 8.9 m/s within 0.1 s, and a jump adds the same on top at any time
+before the limit. So a long run costs the time spent at that pace, not a little more with every moment. The lesson's 0.5 s per
+wall is our advice.
 
 **Speed.** Each wall jump adds 80 u/s toward the input. Short contacts keep more of it: jumping between walls 3.6 m apart
 after 0.2 s settles at about 10.8 m/s along the wall, against 8.9 m/s for one run with a level view (the original port attempt: 12.1
@@ -238,6 +257,10 @@ are estimates shared with Apex. See [the host interface](../grapple/PORTING.md).
 Fire at a surface in range. The pull builds up speed, and looking past the hook swings that way. Press again or crouch to
 let go. Jumping on the rope is a normal double jump and does not let go. A hook further along the same wall keeps the wall
 run; one in the open pulls the player off it. Reaching a ledge hops up, and holding forward mantles it. A miss costs nothing.
+
+Lesson `slingshot`, a 24 m approach at 6.6 m/s to a bar 12 m up, at 120 Hz: looking level ahead and letting go under the bar leaves
+at 14.1 m/s (20.5 on the rope), 258 ms later at 11.6, and looking at the hook ends at the bar with 9.2 m/s. Letting go takes 300 u/s but
+never below 460, so short swings all leave at 11.7 m/s. The lesson's 150 ms either side of the bar are our estimate.
 
 ### Stim
 

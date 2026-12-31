@@ -4,6 +4,7 @@
 #include "imgui_touch.h"
 #include "sandbox_app.h"
 #include "shader_preamble.h"
+#include "lesson_ui.h"
 #include "titanfall_ui.h"
 #include "ui_hud.h"
 
@@ -54,6 +55,9 @@ struct CliOptions {
     std::string gear_preset;
     std::string preset;                     // vq3 | cpma | hl | apex | deadlock | custom
     float       parkour_at = -1.0f;         // --parkour-at <m>: stand this far along the first stretch (captures)
+    std::string lesson;                     // --lesson <name>: open that movement lesson
+    bool        lesson_list = false;        // --lesson without a name: open the list
+    int         lesson_page = 1;            // --lesson-page <N>: at its Nth page (captures)
     std::string parkour_seed;               // --parkour-seed <text>: with --mode parkour, run this seed at once
     std::string parkour_style;              // --parkour-style mixed|walls|climb: with --mode parkour, choose this course style
     std::string ui_tab;                     // sandbox | move | weighty | freeaim | fpv | trainer | pogo | apex
@@ -145,6 +149,8 @@ static CliOptions parse_cli(int argc, char** argv) {
         else if (a == "--teleport")      o.teleport = next();
         else if (a == "--preset")        o.preset = next();
         else if (a == "--ui-tab")        o.ui_tab = next();
+        else if (a == "--lesson")        { o.lesson_list = true; if (i + 1 < argc && argv[i + 1][0] != '-') o.lesson = next(); }
+        else if (a == "--lesson-page")   o.lesson_page = std::atoi(next().c_str());
         else if (a == "--parkour-seed")  o.parkour_seed = next();
         else if (a == "--parkour-style") o.parkour_style = next();
         else if (a == "--parkour-at")    o.parkour_at = static_cast<float>(std::atof(next().c_str()));
@@ -242,6 +248,7 @@ static int parse_ui_tab_index(const std::string& name) {
 #endif
     if (name == "apex" || name == "grapple" || name == "apex-grapple") return 7;
     if (name == "parkour") return 9;
+    if (name == "lessons") return sb::kLessonTab;
     if (name == "web" || name == "web-swing") return 11;
     if (name == "rope" || name == "rope-swing") return 8;
     if (name == "gear" || name == "maneuver-gear") return 10;
@@ -1182,16 +1189,16 @@ struct MainLoopState {
 #endif
                         continue;
                     }
-                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
+                    if ((key == SDLK_1 || key == SDLK_2 || key == SDLK_3 || key == SDLK_4) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.course_active() && !app.gear.active && !app.wallride.active) {
                         app.pick_weapon(static_cast<sb::WeaponId>(key - SDLK_1)); // 1-4 = Auto / Battle / Sniper / Shotgun
                         continue;
                     }
-                    if (((key >= SDLK_5 && key <= SDLK_9) || key == SDLK_0) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
+                    if (((key >= SDLK_5 && key <= SDLK_9) || key == SDLK_0) && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.course_active() && !app.gear.active && !app.wallride.active) {
                         const int gun_class = key == SDLK_0 ? PG_CLASS_SNIPER : static_cast<int>(key - SDLK_5);
                         app.pick_weapon(sb::next_pilot_weapon(app.current_weapon, gun_class)); // 5 SMGs, 6 pistols, 7 rifles, 8 machine guns, 9 shotguns, 0 snipers
                         continue;
                     }
-                    if (key == SDLK_MINUS && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.parkour.active && !app.gear.active && !app.wallride.active) {
+                    if (key == SDLK_MINUS && !app.fpv_mode && !app.pogo.active && !app.swinging() && !app.course_active() && !app.gear.active && !app.wallride.active) {
                         app.pick_weapon(sb::next_pilot_weapon(app.current_weapon, PG_CLASS_LAUNCHER));
                         continue;
                     }
@@ -2242,6 +2249,13 @@ int main(int argc, char** argv) {
     else if (cli.duel_difficulty == "pro")    app.duel_cfg.apply_difficulty_preset(sb::DuelDifficulty::Pro);
     if (cli.duel_rounds > 0)                  app.duel_cfg.first_to_rounds = std::clamp(cli.duel_rounds, 1, 15);
     if (cli.duel_countdown >= 0.0f)           app.duel_cfg.round_countdown_s = std::clamp(cli.duel_countdown, 0.0f, 5.0f);
+    if (const int lesson = sb::movement_lesson_index(cli.lesson); lesson >= 0) {
+        app.enter_lesson(lesson);
+        app.lesson_go_to(cli.lesson_page - 1);
+    } else if (cli.lesson_list) {
+        app.ui_open = true;
+        app.requested_ui_tab = sb::kLessonTab;
+    }
     if (cli.duel_seed >= 0)                   app.duel_cfg.seed = static_cast<uint32_t>(cli.duel_seed);
     if (cli.duel_bot_weapon == "battle")      app.duel_cfg.bot_weapon = sb::WeaponId::BattleRifle;
     else if (cli.duel_bot_weapon == "sniper") app.duel_cfg.bot_weapon = sb::WeaponId::Sniper;
@@ -2265,7 +2279,8 @@ int main(int argc, char** argv) {
         bool player_launch = cli.smoke_frames == 0 && !cli.free_mouse && cli.screenshot_path.empty();
         for (int i = 1; i < argc && player_launch; ++i) {
             const std::string a = argv[i];
-            if (a != "--fullscreen" && a != "--windowed") player_launch = false;
+            if (a == "--lesson") { if (i + 1 < argc && argv[i + 1][0] != '-') ++i; } // finished lessons are saved
+            else if (a != "--fullscreen" && a != "--windowed") player_launch = false;
         }
         app.reset_settings_autosave();
 #if defined(__EMSCRIPTEN__)

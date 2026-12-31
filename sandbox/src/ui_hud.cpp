@@ -5,6 +5,7 @@
 #include "imgui.h"
 #include "imgui_touch.h"
 #include "parkour_ui.h"
+#include "lesson_ui.h"
 #include "trainer_ui.h"
 
 #include <algorithm>
@@ -61,6 +62,11 @@ static void draw_grapple_visuals_switch(SandboxApp& app) {
     ImGui::SameLine();
     ImGui::Checkbox("Grapple Aim Visuals", &app.show_grapple_visuals);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The ring turns green when something is in range. The rope and hook always show.");
+    if (!app.show_grapple_visuals) return;
+    ImGui::SliderFloat("Grapple Ring Thickness", &app.grapple_ring_thickness, kGrappleRingMin, kGrappleRingMaxThickness, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kRingThicknessHelp);
+    ImGui::SliderFloat("Grapple Ring Size", &app.grapple_ring_size, kGrappleRingMin, kGrappleRingMaxSize, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kRingSizeHelp);
 }
 
 static void draw_scenery_only_switch(SandboxApp& app) {
@@ -132,8 +138,14 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
         ring_th  = 2.2f;
     }
 
-    dl->AddCircle(c, ring_r + 0.8f, IM_COL32(0, 0, 0, 55), 40, ring_th + 1.4f);
-    dl->AddCircle(c, ring_r, ring_col, 40, ring_th);
+    // 1 = half as thick as the ring once was. A line cannot be drawn thinner than a pixel: below the default it fades instead
+    const float thick = 0.5f * app.grapple_ring_thickness, fade = std::min(1.0f, app.grapple_ring_thickness);
+    const auto  faded = [&](ImU32 col) {
+        return (col & ~IM_COL32_A_MASK) | (static_cast<ImU32>(static_cast<float>(col >> IM_COL32_A_SHIFT) * fade + 0.5f) << IM_COL32_A_SHIFT);
+    };
+    ring_r *= app.grapple_ring_size;
+    dl->AddCircle(c, ring_r + 0.8f * thick, faded(IM_COL32(0, 0, 0, 55)), 40, (ring_th + 1.4f) * thick);
+    dl->AddCircle(c, ring_r, faded(ring_col), 40, ring_th * thick);
 
     // Distance preview when idle & in range
     if (gs.phase == GR_IDLE && !on_cd && gs.preview_in_range) {
@@ -1994,6 +2006,12 @@ static void draw_rope_settings(RopeMode& rope, rs_setting_group_t group) {
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
     if (app.parkour.active && !app.fpv_mode) {
         draw_parkour_hud(app, win_w, win_h);
+        return;
+    }
+    if (app.lesson.active && !app.fpv_mode) {
+        draw_lesson_hud(app, win_w, win_h);
+        if (app.lesson.trying() && app.lesson.lesson().grapple && !app.ui_open)
+            draw_grapple_reticle_hud(app, ImGui::GetBackgroundDrawList(), static_cast<float>(win_w) * 0.5f, static_cast<float>(win_h) * 0.5f);
         return;
     }
     if (!app.show_hud) return;
@@ -4144,6 +4162,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         app.ask_reset_everything = false;
         return;
     }
+    if (app.lesson.active) {
+        draw_lesson_panel(app, win_w, win_h);
+        return;
+    }
     if (app.parkour.active && !app.parkour.tuning) {
         draw_parkour_menu(app, win_w, win_h);
         return;
@@ -4187,6 +4209,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         ImGui::Separator();
     }
 
+    static bool show_lessons = false; // the list is a long way below its button on a phone
     if (app.parkour.active) {
         if (ImGui::Button("Back to the Parkour menu", ImVec2(-1.0f, 0.0f))) app.parkour.tuning = false;
         ImGui::TextWrapped("Parkour always uses Titanfall 2 movement and its own grapple setting. Your movement settings come back unchanged when you leave.");
@@ -4202,6 +4225,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         }
         // The mode tabs are a long scroll away on a phone
         if (ImGui::Button("Play Parkour", ImVec2(-1.0f, 0.0f))) app.enter_parkour();
+        if (ImGui::Button("Movement Lessons", ImVec2(-1.0f, 0.0f))) {
+            app.active_ui_tab = kLessonTab;
+            show_lessons = true;
+        }
         if (ImGui::Button(app.rope.active ? "Leave Rope Swing" : "Play Rope Swing", ImVec2(-1.0f, 0.0f))) {
             app.toggle_rope_mode();
             app.ui_open = false;
@@ -4222,6 +4249,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
     static constexpr UiTabItem kSandboxTabs[] = {
         {0,  "Sandbox"},
         {kTitanfallTab, "Titanfall 2"},
+        {kLessonTab, "Lessons"},
         {1,  "Quake Move"},
         {2,  "Weighty Aim"},
         {3,  "Free-Aim"},
@@ -4569,6 +4597,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
         }
 
         if (app.active_ui_tab == kTitanfallTab) draw_titanfall_tab(app);
+        if (app.active_ui_tab == kLessonTab) {
+            if (std::exchange(show_lessons, false)) ImGui::SetScrollHereY(0.0f);
+            draw_lesson_list(app);
+        }
 
         // ===================================================================
         // TAB 2: quake-movement
@@ -4632,6 +4664,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::TextDisabled(app.qm_params.tap_strafe_enabled ? "Flick or snap the move stick just after a jump to lurch, like a fresh key press."
                                                                  : "This preset has no lurch.");
             ImGui::PopTextWrapPos();
+            if (app.apex_preset_active()) lesson_button(app, "tap-strafe");
             if (!app.pilot_preset_active()) {
                 const TunePage page{TunePart::Movement, app.qm_preset};
                 ImGui::TextDisabled("Every preset keeps its own changes. They are saved.");
@@ -5470,6 +5503,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
                 ImGui::SliderFloat("Superglide Timing Assist", &app.apex_traversal_cfg.superglide_assist_ms,
                                    0.0f, 80.0f, "%.0f ms (0 = Authentic 1-Tick)");
+                lesson_button(app, "superglide");
                 float gj_ms = app.gr_params.grapple_jump_assist_sec * 1000.0f;
                 if (ImGui::SliderFloat("Grapple Jump Assist", &gj_ms, 0.0f, 120.0f, "%.0f ms")) {
                     app.gr_params.grapple_jump_assist_sec = gj_ms * 0.001f;
@@ -5590,6 +5624,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     if (ImGui::Combo("Wall Bounce", &bounce, "Like the game (default)\0Easy\0")) app.apex_easy_bounce = bounce == 1;
                     ImGui::TextDisabled(app.apex_easy_bounce ? "Jump next to any wall. It always pushes you off fully."
                                                              : "Jump while climbing a wall. Let go of forward for the full push.");
+                    lesson_button(app, "wall-bounce");
                     if (ImGui::Checkbox("Game Climb, Mantle & Superglide", &app.apex_game_climb)) tc.game_climb = app.apex_game_climb;
                 }
                 ImGui::BeginDisabled(tc.game_climb);

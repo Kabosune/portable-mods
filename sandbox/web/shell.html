@@ -1402,6 +1402,10 @@
       const linkSkill = (new URLSearchParams(window.location.search).get('skill') || '').toLowerCase();
       if (!linkMode && /^[a-z_]+$/.test(linkSkill)) window.Module.arguments.push('--skill', linkSkill);
 
+      // ?lesson=crouch-kick (or any name of --lesson) opens that movement lesson, ?lesson alone the list
+      const linkLesson = new URLSearchParams(window.location.search).get('lesson');
+      if (!linkMode && linkLesson !== null) window.Module.arguments.push('--lesson', ...(linkLesson.toLowerCase().match(/^[a-z][a-z-]*$/) || []));
+
       // ?place=pilot (or pilot_yard, apex, apex_course, aim) starts there with the movement that belongs to it
       const linkPlace = (new URLSearchParams(window.location.search).get('place') || '').toLowerCase();
       if (!linkMode && !linkWeapon && /^(pilot|pilot_yard|apex|apex_course|aim)$/.test(linkPlace)) window.Module.arguments.push('--teleport', linkPlace);

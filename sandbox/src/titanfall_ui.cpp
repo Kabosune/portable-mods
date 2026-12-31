@@ -546,6 +546,17 @@ void draw_look_rows(SandboxApp& app) {
     row_slider("slide_tilt", "Slide Camera Tilt", app.pilot_slide_tilt, def.pilot_slide_tilt, 0.0f, 1.0f, "%.2fx", "How far the view leans in a slide. 0 = level.");
 }
 
+} // namespace
+
+void lesson_button(SandboxApp& app, const char* key) {
+    const int  i = movement_lesson_index(key);
+    const std::string label = std::string(movement_lesson(i).name) + " Lesson";
+    if (ImGui::Button(label.c_str())) app.enter_lesson(i);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Watch the move, see it done right and wrong, then try it.\nYour settings come back when you leave.");
+}
+
+namespace {
+
 void draw_movement(SandboxApp& app) {
     if (app.parkour.active) {
         note("Parkour always moves by its own numbers. Leave it to change these.");
@@ -603,6 +614,7 @@ void draw_movement(SandboxApp& app) {
     gr_params_t& gp = app.pilot_gr_params;
     const int own = (gp.cooldown_scale != def.pilot_grapple_recharge) + ((gp.hold_to_grapple != 0) != def.pilot_grapple_hold) +
                     (app.grapple_enabled != def.grapple_enabled) + (app.show_grapple_visuals != def.grapple_visuals) +
+                    (app.grapple_ring_thickness != def.grapple_ring_thickness) + (app.grapple_ring_size != def.grapple_ring_size) +
                     (app.grapple_scenery_only != def.grapple_scenery_only);
     const int grapple_changes = app.tuning.changed_count(grapple) + own;
     if (group_header("Grapple", grapple_changes, false)) {
@@ -614,13 +626,21 @@ void draw_movement(SandboxApp& app) {
         if (row_check("hold", "Hold to Grapple", hold, def.pilot_grapple_hold, "On: let go of the button to let go of the rope. Off: press again or crouch.")) gp.hold_to_grapple = hold ? 1 : 0;
         row_check("scenery", "Scenery Only", app.grapple_scenery_only, def.grapple_scenery_only, kSceneryOnlyHelp);
         row_check("visuals", "Grapple Aim Ring", app.show_grapple_visuals, def.grapple_visuals, "The ring turns green when something is in range. Shared with Apex. The rope always shows.");
+        if (app.show_grapple_visuals || g_look.only_changed) {
+            row_slider("ring_thickness", "Grapple Ring Thickness", app.grapple_ring_thickness, def.grapple_ring_thickness, kGrappleRingMin, kGrappleRingMaxThickness, "%.2fx",
+                       kRingThicknessHelp);
+            row_slider("ring_size", "Grapple Ring Size", app.grapple_ring_size, def.grapple_ring_size, kGrappleRingMin, kGrappleRingMaxSize, "%.2fx", kRingSizeHelp);
+        }
         tune_rows(app, grapple, -1);
+        if (!g_look.only_changed && !app.course_active()) lesson_button(app, "slingshot");
         if (reset_button("Grapple", grapple_changes)) {
             app.reset_tune(grapple);
             gp.cooldown_scale        = def.pilot_grapple_recharge;
             gp.hold_to_grapple       = def.pilot_grapple_hold ? 1 : 0;
             app.grapple_enabled      = def.grapple_enabled;
             app.show_grapple_visuals = def.grapple_visuals;
+            app.grapple_ring_thickness = def.grapple_ring_thickness;
+            app.grapple_ring_size      = def.grapple_ring_size;
             app.grapple_scenery_only = def.grapple_scenery_only;
         }
     }
@@ -829,6 +849,12 @@ void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
                       "Off, like the games: only forward, or when you land. Shared by Titanfall 2 and Apex.");
         if (gate >= 0 && Tuning::has(page, gate) && app.tuning.value(page, gate) < 0.5f && !g_look.only_changed) row_tune(app, page, gate); // the rest does nothing while it is off
         else tune_rows(app, page, group);
+        if (group == QMT_G_WALL && preset == QM_PRESET_TITANFALL2 && !g_look.only_changed && !app.course_active()) {
+            lesson_button(app, "crouch-kick");
+            lesson_button(app, "wall-chain");
+            lesson_button(app, "edge-boost");
+        }
+        if (group == QMT_G_SLIDE && preset == QM_PRESET_TITANFALL2 && !g_look.only_changed && !app.course_active()) lesson_button(app, "slide-hop");
         if (reset_button(qmt_group_name(group), changes)) {
             reset_group(app, page, group);
             if (any_way) app.slide_any_direction = any_way_def;

@@ -42,7 +42,16 @@ const char* pilot_skill_key(PilotSkill skill);  // settings file, --skill and ?s
 const char* pilot_skill_name(PilotSkill skill); // on screen
 bool pilot_skill_from_key(const char* key, PilotSkill& out);
 
+// How far the look of the grapple's aim ring can be changed
+inline constexpr float kGrappleRingMin = 0.25f, kGrappleRingMaxThickness = 4.0f, kGrappleRingMaxSize = 2.0f;
+
 struct SandboxSettings {
+    // Movement lessons
+    float lesson_clip_speed     = 1.0f;
+    float lesson_practice_speed = 0.25f;
+    int   lesson_ghost          = 0; // LessonGhost
+    int   lessons_done          = 0; // one bit per lesson
+
     // Weapon & Audio
     bool  auto_fire            = true;   // legacy keys = Auto Rifle fire mode / RPM (kept for old ini files)
     float fire_rpm             = 600.0f;
@@ -170,7 +179,7 @@ struct SandboxSettings {
     // Active presets & physics rate
     int   qm_preset       = static_cast<int>(kSandboxDefaultQmPreset);
     float pilot_camera_tilt = 1.0f; // Titanfall 2 wall-run / slide camera lean, 0..1
-    bool  movement_feedback = false;
+    bool  movement_feedback = true;
     float pilot_slide_tilt  = 1.0f; // slide share of that lean, 0..1
     bool  pilot_original_values = false; // Titanfall 2: our first port's movement instead of the game's
     bool  pilot_mantle_exact = false;    // Titanfall 2 near a wall top: the game's rule; off = wall run first
@@ -315,6 +324,8 @@ struct SandboxSettings {
     bool  grapple_hold_to_grapple    = false;
     bool  grapple_detach_lurch       = false;
     bool  grapple_visuals            = true;  // Aiming ring, range, look-angle arc (never the rope)
+    float grapple_ring_thickness     = 1.0f;  // 2 = as thick as the ring once was
+    float grapple_ring_size          = 1.0f;
     bool  grapple_debug_vectors      = false;
     float grapple_cooldown_scale     = 0.0f;  // 0 = no cooldown, 1 = as in the game
     float grapple_pull_accel         = 34.0f;
@@ -346,7 +357,8 @@ struct SandboxSettings {
 // Rev 12: default reticle Crosshair+Dot -> Dot; shotgun +20% RPM (70 -> 84) and -10% damage (16.8 -> 15.12/pellet).
 // Rev 13: default reticle Center Dot Size 2.5 -> 1.6 px; Firing Range Clear Lane default OFF -> ON.
 // Rev 14: Apex Legends traversal, Pathfinder grapple, practice mode, HUD toggles & ControlBindings.
-constexpr int kSandboxSettingsRevision = 14;
+// Rev 15: Movement Feedback default OFF -> ON.
+constexpr int kSandboxSettingsRevision = 15;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

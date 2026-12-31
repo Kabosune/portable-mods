@@ -79,6 +79,7 @@ uniform vec3  u_tint;
 uniform float u_emissive;
 uniform float u_fog_scale;
 uniform bool u_tower;
+uniform float u_clear; // 0 = solid (also when never set), 1 = invisible
 
 out vec4 o_color;
 
@@ -118,7 +119,7 @@ void main() {
         fog = smoothstep(8.,80.,dist);
         col += max(0.,u_emissive-.8)*u_tint*1.5;
     }
-    o_color = vec4(mix(col, sky, fog * fog), 1.0);
+    o_color = vec4(mix(col, sky, fog * fog), 1.0 - u_clear);
 }
 )";
 

@@ -145,8 +145,10 @@ void draw_result(const SandboxApp& app, const Pen& pen, float w, float h) {
     if (app.input.has_gamepad()) pen.centered("A  same course          Y  new course          Start  menu", cx, y, 1.15f, kSoft);
 }
 
-// One row of the menu: a label and a set of buttons, one of them chosen. Works the same for mouse, touch and controller.
-bool choice_row(const char* label, float label_w, const char* const* names, int count, int& value, float keep_free = 0.0f) {
+} // namespace
+
+// Works the same for mouse, touch and controller
+bool choice_row(const char* label, float label_w, const char* const* names, int count, int& value, float keep_free) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(label);
     ImGui::SameLine(label_w);
@@ -169,6 +171,8 @@ bool choice_row(const char* label, float label_w, const char* const* names, int 
     ImGui::PopID();
     return changed;
 }
+
+namespace {
 
 // Six digits that step up with a tap, click or controller button, for players without a keyboard.
 // Without a keyboard they fit beside the choice, which saves small screens a row.

@@ -138,6 +138,9 @@ slides on landing. 173 u/s before, 322 after the boost, 223 after half a second.
 - The playground's outer walls are 8 m and the duel arena's 7.4 m, so a climb does not lead out of them.
 - A lurch changes the velocity by at most 182 u/s (4.6 m/s), so tap strafes turn less at grapple speeds. Four taps turn a
   20.6 m/s slide jump by 59° and leave 14.9 m/s; at 11 m/s they still turn a full 90°.
+- Lesson `tap-strafe` (`sandbox/src/lesson_apex.cpp`), a corner at 11 m/s: four taps from 0.09 s on, while the view turns, take the
+  flight round by 71° and 10.0 m/s of it goes around the corner. Forward held: 1.5. No taps: 0. Taps after 0.5 s: 1.1. A controller
+  stick only taps with **Controller Lurch**; a touch stick by letting go and pushing again.
 - Superglides are slower and higher: 10.2 m/s forward instead of 13, 7.4 m/s up instead of 4. Lane 1 (10.5 m) needs the jump late
   in the window. Lane 2 (13.5 m) is out of reach by calculation (about 12 to 13 m); the original port attempt still clears it.
 - The ledge boost is ours, not the game's. It still launches at 10 m/s from the second half of the way forward.
@@ -164,6 +167,8 @@ mantle as one move, as before, and that also starts from a run.
   after 1 s (G). With no direction held the player slips down at 0.7 of gravity (value G, use inferred).
 - **Jump** during a climb is the wall bounce: 188 u/s out and 204.9 u/s up, less out the straighter you look and push in, down
   to 37.6 u/s (G). Let go of forward just before the jump for the full push.
+- Lesson `wall-bounce` (`sandbox/src/lesson_apex.cpp`), at a wall 30° off straight: 4.8 m/s away from it with forward let go, 1.9 with
+  it held, and nothing for a jump 0.1 s before the wall or a look along it. It always uses the game's bounce, never *Easy*.
 - **Wall Bounce** under *Apex Traversal* set to *Easy* bounces off any wall within 0.90 m without a climb, always with
   the full push. *Like the game* is the default. The choice is saved.
 - Closing the last gap to the wall at 2.5 m/s is T. The game also treats wall ends, moving walls and the first half second after
@@ -180,6 +185,8 @@ Like the game only. These are one mechanism (G):
 - One tick is one frame in the game, so it gets harder at high frame rates there. Here it is one physics tick (8.3 ms by default)
   at every frame rate. **Superglide Timing Assist** widens it, as before.
 - Letting go of forward before 40 % of the way (30 % on the highest ledges), or pulling back, drops the player.
+- Lesson `superglide` (`sandbox/src/lesson_apex.cpp`), off a 2 m ledge at a run of 6.6 m/s: crouch one tick after jump 10.2 m/s, 50 ms
+  after 6.6, before or with the jump 4.4, because the crouch ends auto-sprint first. Only the first clears the 10.5 m gap.
 - *Game Climb, Mantle & Superglide* off brings back the sliders with the original port attempt's launches and cancel-then-jump.
 
 ### Tests
