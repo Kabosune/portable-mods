@@ -162,6 +162,81 @@ const LessonClip kTapStrafeClips[] = {
     {"Incorrect: too late", "Taps count for half a second after the jump. These came after that.", corner_late, LessonMistake::TooLate},
 };
 
+// ---------------------------------------------------------------- Wall Bounce
+
+constexpr float kFullBounce = 4.0f; // m/s away from the wall: the full push is 4.8, and 1 to 2 with forward held
+
+void bounce(const LessonRun& run, LessonInput& in, bool let_go) {
+    const float s = run.since(LE_WALL);
+    in.jump = s > 0.12f && s < 0.25f;
+    if (let_go && s > 0.07f) in.forward = 0.0f;
+}
+void bounce_right(const LessonRun& run, LessonInput& in) { bounce(run, in, true); }
+void bounce_push(const LessonRun& run, LessonInput& in) { bounce(run, in, false); }
+void bounce_early(const LessonRun& run, LessonInput& in) {
+    const float t = run.length_sec();
+    in.jump = t > 0.19f && t < 0.3f;
+    if (t > 0.15f) in.forward = 0.0f;
+}
+void bounce_along(const LessonRun& run, LessonInput& in) {
+    const float t = run.length_sec();
+    in.yaw  = 0.9f * std::clamp(t / 0.2f, 0.0f, 1.0f);
+    in.jump = t > 0.45f && t < 0.6f;
+}
+
+LessonVerdict judge_wall_bounce(const LessonRun& run) {
+    LessonVerdict v;
+    v.before = speed_at(run, 0);
+    const int start = run.hz / 10; // the take-off is over
+    const int wall = run.find(LE_WALL), jump = run.find(LE_WALL_JUMP), land = run.find(LE_LAND, start);
+    const int press = run.find(LE_JUMP_KEY, start);
+    const auto at = [&](int tick) { return run.ticks[static_cast<size_t>(tick)]; };
+    const auto change = [&](int tick) { // of the speed along the ground in one step
+        const Vec3 d = at(tick).vel - at(tick - 1).vel;
+        return Vec3{d.x, d.y, 0.0f};
+    };
+    int touch = wall; // without a climb: where the wall took the speed into it
+    for (int i = start; touch < 0 && i <= run.last() && !at(i).on_ground; ++i)
+        if (length(change(i)) > 1.5f) touch = i;
+    v.key_tick = touch;
+    if (jump > 0) {
+        v.done  = true;
+        v.after = dot(at(jump).vel, normalize(change(jump)));
+        v.text  = words("You jumped %.0f ms after you touched the wall.", run.ms(jump - touch));
+        if (v.after >= kFullBounce) return v;
+        v.mistake = LessonMistake::PushedIn;
+        v.text    = "You were still pushing into the wall, so you got only a small push.";
+        v.tip     = "Let go of forward just before you jump.";
+        return v;
+    }
+    if (land < 0 && (press < 0 || run.since(LE_JUMP_KEY, start) < 0.5f)) return v;
+    const float yaw = touch >= 0 ? at(touch).yaw : 0.0f;
+    if (press >= 0 && (touch < 0 || press < touch)) {
+        v.mistake = LessonMistake::TooEarly;
+        v.text    = touch >= 0 ? words("Your jump came %.0f ms before the wall. Nothing happened.", run.ms(touch - press)) : "You jumped far from the wall. Nothing happened.";
+        v.tip     = "Hold forward until you climb, then jump.";
+    } else if (wall >= 0) {
+        if (land < 0) return v;
+        v.mistake = LessonMistake::NoJump;
+        v.text    = "You climbed, but did not jump off.";
+        v.tip     = "Let go of forward and jump while you are on the wall.";
+    } else {
+        v.mistake = LessonMistake::NoWall;
+        v.text    = "You did not get onto the wall.";
+        if (touch >= 0 && dot(Vec3{-std::sin(yaw), std::cos(yaw), 0.0f}, normalize(change(touch))) > -0.7f) v.text = "You looked along the wall, so you did not climb it.";
+        v.tip     = "Look at the wall and hold forward until you climb.";
+    }
+    v.done = true;
+    return v;
+}
+
+const LessonClip kWallBounceClips[] = {
+    {"Correct", "Touch the wall with forward held, so you start to climb. Let go of forward, then jump: the wall pushes you off with full force.", bounce_right, LessonMistake::None},
+    {"Incorrect: pushing in", "The jump works, but with forward still held most of the push is lost.", bounce_push, LessonMistake::PushedIn},
+    {"Incorrect: too early", "Before you are on the wall there is nothing to jump off, and this movement has no double jump.", bounce_early, LessonMistake::TooEarly},
+    {"Incorrect: looking along it", "You only climb a wall that you look at. Look too far to the side and you just brush past it.", bounce_along, LessonMistake::NoWall},
+};
+
 } // namespace
 
 const MovementLesson kSuperglideLesson = {
@@ -186,6 +261,19 @@ const MovementLesson kTapStrafeLesson = {
     kTapStrafeClips, 4, judge_tap_strafe,
     0b1000, "Jump", "jumping", "around the corner", {0.0f, 500.0f}, {-60.0f, 750.0f},
     "Taps count for 0.5 s after the jump, and turn you most in the first 0.2 s. Both are the game's numbers. A turn of 60 degrees is enough here, which is our choice.",
+    true,
+};
+
+const MovementLesson kWallBounceLesson = {
+    "wall-bounce", "Wall Bounce",
+    "Jump off a wall you ran at, to change direction in the air or get out of sight.",
+    "Jump at the wall with forward held. When you climb, let go of forward and jump again.",
+    QM_PRESET_APEX_LEGENDS, false,
+    {117.0f, -85.0f, 0.0f}, {3.3f, -5.7f, 0.0f}, -5.0f / 6.0f * kPi, 0.0f, // at the wall bounce panel of zone 3, 30 degrees off straight
+    {-4.5f, 5.0f, 1.8f}, false,
+    kWallBounceClips, 4, judge_wall_bounce,
+    0b1001, "On the wall", "running", "away from the wall", {0.0f, 500.0f}, {-250.0f, 700.0f},
+    "Any moment of the climb works. The 0.5 s shown are our choice, to make it quick.",
     true,
 };
 

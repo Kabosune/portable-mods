@@ -27,8 +27,8 @@ enum LessonEvent : uint32_t {
     LE_FORWARD_KEY = 1u << 3, // or another direction
     LE_JUMP        = 1u << 8, // what the movement made of them
     LE_AIR_JUMP    = 1u << 9,
-    LE_WALL        = 1u << 10, // first contact of a wall run
-    LE_WALL_JUMP   = 1u << 11,
+    LE_WALL        = 1u << 10, // first contact of a wall run or climb
+    LE_WALL_JUMP   = 1u << 11, // or a wall bounce
     LE_CROUCH_KICK = 1u << 12, // comes with LE_WALL_JUMP
     LE_WALL_LOST   = 1u << 13, // the run ended without a jump
     LE_LAND        = 1u << 14,
@@ -76,7 +76,7 @@ using LessonScript = void (*)(const LessonRun& run, LessonInput& in);
 enum class LessonMistake : int {
     None = 0, JumpFirst, JumpOnly, CrouchFirst, CrouchHeld, TooLate, TooEarly, NoJump, NoWall,
     TooLong, SameWall, NoCrouch, NoHook, StraightIn, Together, NoMantle,
-    HeldForward, NoTap, FewTaps,
+    HeldForward, NoTap, FewTaps, PushedIn,
 };
 
 struct LessonVerdict {
@@ -128,7 +128,7 @@ const MovementLesson& movement_lesson(int index);
 int                   movement_lesson_index(const std::string& key); // -1 = none
 
 extern const MovementLesson kCrouchKickLesson, kWallChainLesson, kSlideHopLesson, kEdgeBoostLesson, kSlingshotLesson; // lesson_titanfall.cpp
-extern const MovementLesson kSuperglideLesson, kTapStrafeLesson; // lesson_apex.cpp
+extern const MovementLesson kSuperglideLesson, kTapStrafeLesson, kWallBounceLesson; // lesson_apex.cpp
 
 inline constexpr float kLessonSpeeds[3] = {0.25f, 0.5f, 1.0f};
 inline constexpr int   kLessonGoodTries = 3; // this many finish a lesson

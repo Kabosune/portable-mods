@@ -166,6 +166,10 @@ void test_by_hand(SandboxApp& a) {
         {"tap-strafe", [](const LessonRun& run, LessonInput& in) { const float t = run.length_sec(); in.yaw = -0.5f * kPi; in.forward = t < 0.05f || t > 0.3f ? 1.0f : 0.0f; }, LessonMistake::FewTaps, "one tap"},
         {"tap-strafe", [](const LessonRun& run, LessonInput& in) { const float t = run.length_sec(); in.forward = t < 0.05f || (t > 0.1f && t < 0.15f) || t > 0.2f ? 1.0f : 0.0f; }, LessonMistake::FewTaps, "taps without looking"},
         {"tap-strafe", [](const LessonRun& run, LessonInput& in) { movement_lesson(movement_lesson_index("tap-strafe")).clips[0].play(run, in); in.yaw = -in.yaw; }, LessonMistake::None, "a corner to the left"},
+        {"wall-bounce", [](const LessonRun&, LessonInput&) {}, LessonMistake::NoJump, "climbs and drops"},
+        {"wall-bounce", [](const LessonRun&, LessonInput& in) { in.forward = -1.0f; in.yaw = -1.0f; }, LessonMistake::NoWall, "looks away"},
+        {"wall-bounce", [](const LessonRun& run, LessonInput& in) { const float s = run.since(LE_WALL); in.jump = s > 0.35f && s < 0.45f; if (s > 0.3f) in.forward = 0.0f; }, LessonMistake::None, "a later jump"},
+        {"wall-bounce", [](const LessonRun& run, LessonInput& in) { const float t = run.length_sec(), s = run.since(LE_WALL); in.jump = (t > 0.14f && t < 0.17f) || (s > 0.1f && s < 0.2f); if (s > 0.05f) in.forward = 0.0f; }, LessonMistake::None, "an early press first, then right"},
         {"slingshot", [](const LessonRun& run, LessonInput& in) { movement_lesson(movement_lesson_index("slingshot")).clips[0].play(run, in); const float s = run.since(LE_HOOK); in.crouch = s > 0.8f; }, LessonMistake::TooEarly, "crouch lets go early"},
     };
     a.input.bindings.crouch_toggle = false;
@@ -234,6 +238,16 @@ void test_taps(SandboxApp& a) {
         a.leave_lesson();
     }
     a.controller_lurch = false;
+}
+
+// The easy wall bounce of the settings would forgive the mistakes the lesson shows
+void test_easy_bounce(SandboxApp& a) {
+    a.apex_easy_bounce = true;
+    a.enter_lesson(movement_lesson_index("wall-bounce"));
+    check(a.lesson.results[1].mistake == LessonMistake::PushedIn && a.lesson.results[2].mistake == LessonMistake::TooEarly, "Easy is off in the lesson");
+    a.leave_lesson();
+    check(a.apex_easy_bounce, "and on again after it");
+    a.apex_easy_bounce = false;
 }
 
 void test_tries(SandboxApp& a) {
@@ -551,6 +565,7 @@ int main() {
     test_demos(app);
     test_by_hand(app);
     test_taps(app);
+    test_easy_bounce(app);
     test_tries(app);
     test_leaving(app);
     test_settings(app);

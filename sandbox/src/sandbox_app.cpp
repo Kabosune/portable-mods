@@ -2559,9 +2559,10 @@ void SandboxApp::step_fps_physics(const InputFrame& in, const LatchedSubstepEdge
     qm_params.slide_no_cooldown = slide_boost_classic || course_active() ? 0 : 1; // The player's choice, whatever preset is loaded; parkour and lessons keep the game's
     if (qm_preset == QM_PRESET_APEX_LEGENDS) {
         // Easy: the original port's reach and wait, from any wall contact instead of out of a climb
-        qm_params.wall_bounce_facing_loss = apex_easy_bounce ? 0.0f : 0.80f;
-        qm_params.wall_bounce_probe_dist  = apex_easy_bounce ? 0.90f : 0.4318f; // 17 u
-        qm_params.wall_bounce_cooldown    = apex_easy_bounce ? 0.35f : 0.0f;
+        const bool easy = apex_easy_bounce && !lesson.active;
+        qm_params.wall_bounce_facing_loss = easy ? 0.0f : 0.80f;
+        qm_params.wall_bounce_probe_dist  = easy ? 0.90f : 0.4318f; // 17 u
+        qm_params.wall_bounce_cooldown    = easy ? 0.35f : 0.0f;
     }
     qm_params.slide_any_direction = slide_any_direction && !course_active() ? 1 : 0;
     qm_params.wall_run_free_look = wall_run_free_look && !course_active() ? 1 : 0;

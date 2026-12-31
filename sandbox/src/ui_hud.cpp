@@ -5624,6 +5624,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                     if (ImGui::Combo("Wall Bounce", &bounce, "Like the game (default)\0Easy\0")) app.apex_easy_bounce = bounce == 1;
                     ImGui::TextDisabled(app.apex_easy_bounce ? "Jump next to any wall. It always pushes you off fully."
                                                              : "Jump while climbing a wall. Let go of forward for the full push.");
+                    lesson_button(app, "wall-bounce");
                     if (ImGui::Checkbox("Game Climb, Mantle & Superglide", &app.apex_game_climb)) tc.game_climb = app.apex_game_climb;
                 }
                 ImGui::BeginDisabled(tc.game_climb);

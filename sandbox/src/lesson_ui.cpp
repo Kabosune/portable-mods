@@ -91,7 +91,7 @@ void draw_prompts(const SandboxApp& app, const Pen& p, float x, float y, float w
 
 // Only a fresh press turns you, and not every device has one
 const char* tap_note(const SandboxApp& app) {
-    if (!(app.lesson.lesson().keys & LE_FORWARD_KEY) || app.lesson.device == 0) return nullptr;
+    if (app.lesson.lesson().keys != LE_FORWARD_KEY || app.lesson.device == 0) return nullptr;
     if (app.lesson.device == 2) return "On touch, let go of the move stick and push it forward again for every tap. That is hard at full speed.";
     return app.controller_lurch ? "Controller Lurch is on: flick the left stick forward for every tap."
                                 : "A controller stick can't tap. Use a keyboard, or turn on Controller Lurch (Quake Move tab) and flick the stick.";
@@ -133,9 +133,15 @@ void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, 
             press = t;
             if (run.ms(t - zero) >= from) break;
         }
+        const bool let_go = i == static_cast<int>(LessonKey::Forward) && n > 0; // beside another button: when it went up counts
+        if (let_go) {
+            press = -1;
+            for (int t = 1; t <= now; ++t)
+                if (run.ticks[static_cast<size_t>(t - 1)].down[i] && !run.ticks[static_cast<size_t>(t)].down[i]) press = t;
+        }
         if (press < 0) continue;
         int taps = 1;
-        if (i == static_cast<int>(LessonKey::Forward)) // every tap counts
+        if (!let_go && i == static_cast<int>(LessonKey::Forward)) // every tap counts
             for (int t = run.find(key, press + 1); t >= 0 && t <= now && run.ms(t - zero) < l.line_ms[1]; t = run.find(key, t + 1), ++taps) {
                 const ImVec2 dot(at(run.ms(t - zero)), y + p.unit * 0.42f);
                 p.dl->AddLine(ImVec2(dot.x, dot.y + r), ImVec2(dot.x, mid), kKey[i], 2.0f);
@@ -146,12 +152,12 @@ void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, 
         p.dl->AddLine(ImVec2(px, above ? row + r : row - r), ImVec2(px, mid), kKey[i], 2.0f);
         if (above) p.dl->AddCircleFilled(ImVec2(px, row), r, kKey[i], 20);
         else        p.dl->AddRectFilled(ImVec2(px - r, row - r), ImVec2(px + r, row + r), kKey[i]);
-        if (i == static_cast<int>(LessonKey::Forward)) {
+        if (!let_go && i == static_cast<int>(LessonKey::Forward)) {
             std::snprintf(text, sizeof(text), "%s: %d %s, first %+.0f ms", kAction[i], taps, taps == 1 ? "tap" : "taps", ms);
             p.text(at(0.0f), mid + p.unit * 0.75f, kInk, text, 0.9f);
             continue;
         }
-        std::snprintf(text, sizeof(text), "%s %+.0f ms", kAction[i], ms);
+        std::snprintf(text, sizeof(text), "%s %+.0f ms", let_go ? "Forward let go" : kAction[i], ms);
         const float tw = p.size(text, 0.9f).x;
         const float tx = px + r * 1.6f + tw > x + w ? px - r * 1.6f - tw : px + r * 1.6f;
         p.text(tx, row - p.unit * 0.45f, kInk, text, 0.9f);

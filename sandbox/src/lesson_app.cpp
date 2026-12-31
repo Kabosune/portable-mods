@@ -123,7 +123,7 @@ void SandboxApp::lesson_reset_try() {
 // One step of the real movement, and what happened in it
 void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& sub, LessonRun& run) {
     const bool ground = player_char.on_ground, wall = qm_state.wall_running != 0;
-    const bool window = apex_traversal.in_superglide_window();
+    const bool window = apex_traversal.in_superglide_window(), climb = apex_traversal.is_wall_climbing();
     LessonTick t;
     t.yaw    = cam_yaw_rad;
     t.pitch  = cam_pitch_rad;
@@ -159,6 +159,7 @@ void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& su
         mark(!window && apex_traversal.in_superglide_window(), LE_MANTLE);
         mark(did == TraversalTechnique::MantleJump, LE_MANTLE_JUMP);
         mark(did == TraversalTechnique::Superglide, LE_SUPERGLIDE);
+        mark(!climb && apex_traversal.is_wall_climbing(), LE_WALL);
         if (apex_traversal.is_climbing()) {
             t.wall           = true;
             t.wall_normal[0] = apex_traversal.wall_normal().x;
@@ -171,7 +172,7 @@ void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& su
         mark(qm_state.tap_strafed != 0, LE_LURCH);
         mark(qm_state.wall_run_started != 0, LE_WALL);
         mark(qm_state.slide_started != 0, LE_SLIDE);
-        mark(qm_state.wall_jumped != 0, LE_WALL_JUMP);
+        mark(qm_state.wall_jumped != 0 || qm_state.wall_bounced != 0, LE_WALL_JUMP);
         mark(qm_state.crouch_kicked != 0, LE_CROUCH_KICK);
         mark((wall || qm_state.wall_run_started) && !t.wall && !qm_state.wall_jumped, LE_WALL_LOST);
     }

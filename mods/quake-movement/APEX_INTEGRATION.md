@@ -167,6 +167,8 @@ mantle as one move, as before, and that also starts from a run.
   after 1 s (G). With no direction held the player slips down at 0.7 of gravity (value G, use inferred).
 - **Jump** during a climb is the wall bounce: 188 u/s out and 204.9 u/s up, less out the straighter you look and push in, down
   to 37.6 u/s (G). Let go of forward just before the jump for the full push.
+- Lesson `wall-bounce` (`sandbox/src/lesson_apex.cpp`), at a wall 30° off straight: 4.8 m/s away from it with forward let go, 1.9 with
+  it held, and nothing for a jump 0.1 s before the wall or a look along it. It always uses the game's bounce, never *Easy*.
 - **Wall Bounce** under *Apex Traversal* set to *Easy* bounces off any wall within 0.90 m without a climb, always with
   the full push. *Like the game* is the default. The choice is saved.
 - Closing the last gap to the wall at 2.5 m/s is T. The game also treats wall ends, moving walls and the first half second after
