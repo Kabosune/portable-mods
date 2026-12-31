@@ -416,7 +416,7 @@ static const float* wa_curve_bezier_points(const wa_stick_cfg_t* cfg) {
     static const float balanced_bezier[4]         = { 0.16f, 0.00f, 1.00f, 0.84f };
     static const float glide_precise_bezier[4]    = { 0.40f, 0.16f, 0.70f, 0.40f };
     static const float glide_bezier[4]            = { 0.30f, 0.12f, 0.70f, 0.45f };
-    static const float glide_balanced_bezier[4]   = { 0.20f, 0.07f, 0.84f, 0.64f };
+    static const float glide_balanced_bezier[4]   = { 0.215f, 0.0775f, 0.819f, 0.6115f };
     static const float glide_responsive_bezier[4] = { 0.25f, 0.15f, 0.70f, 0.60f };
     switch (cfg->curve) {
     case WA_CURVE_LINEAR:

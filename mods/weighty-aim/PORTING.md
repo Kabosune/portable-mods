@@ -33,10 +33,10 @@ If **[ENGINE]** supports C/C++ or C FFI, compile `core/weighty_aim.c` directly; 
   | :--- | :--- | :--- | :--- |
   | Glide Precise | `WA_CURVE_GLIDE_PRECISE` (7) | `(0.40, 0.16, 0.70, 0.40)` | `0.40×` → `2.00×` |
   | Glide | `WA_CURVE_GLIDE` (8) | `(0.30, 0.12, 0.70, 0.45)` | `0.40×` → `1.83×` |
-  | Glide Balanced | `WA_CURVE_GLIDE_BALANCED` (9) | `(0.20, 0.07, 0.84, 0.64)` | `0.35×` → `2.25×` |
+  | Glide Balanced | `WA_CURVE_GLIDE_BALANCED` (9) | `(0.215, 0.0775, 0.819, 0.6115)` | `0.36×` → `2.15×` |
   | Glide Responsive | `WA_CURVE_GLIDE_RESPONSIVE` (10) | `(0.25, 0.15, 0.70, 0.60)` | `0.60×` → `1.33×` |
 
-  Reference values (normalized curve, after the deadzone rescale): Glide `0.10/0.25/0.50/0.75/0.90 → 0.046/0.136/0.339/0.616/0.830`; Glide Balanced `0.10/0.30/0.50/0.70/0.90 → 0.052/0.200/0.377/0.581/0.828`. The Glide presets were designed alongside the DSZ Bezier curve work ([MaximumFreak/dsz#79](https://github.com/MaximumFreak/dsz/pull/79)).
+  Reference values (normalized curve, after the deadzone rescale): Glide `0.10/0.25/0.50/0.75/0.90 → 0.046/0.136/0.339/0.616/0.830`; Glide Balanced `0.10/0.30/0.50/0.70/0.90 → 0.051/0.196/0.371/0.576/0.828`. The Glide presets were designed alongside the DSZ Bezier curve work ([MaximumFreak/dsz#79](https://github.com/MaximumFreak/dsz/pull/79)).
 - **Custom 1–3** (`WA_CURVE_CUSTOM1..3`): Cubic Bezier from `(0, 0)` to `(1, 1)` with control points `(x1, y1), (x2, y2)` in `[0, 1]` (DS4Windows style). Solve `x(t) = n` for `t` and return `y(t)`: `wa_bezier_eval` uses Newton-Raphson kept inside a shrinking `[lo, hi]` bracket, falling back to a bisection step where `dx/dt` is flat or a Newton step would leave the bracket (a plain 24-step bisection gives the same result within `1e-4` if you need something simpler). New configs seed every slot with Glide `(0.30, 0.12, 0.70, 0.45)`; older versions seeded `(0.40, 0.00, 0.75, 1.00)`, which starts flat and levels off near the top. Only the default changed, so points a player already saved are kept. Each custom slot remembers its own points.
 - **Saved values:** `wa_curve_t` values are stable integers; new curves are only ever appended before `WA_CURVE_COUNT`, so a saved curve index keeps meaning the same curve. Clamp loaded values to `0..WA_CURVE_COUNT - 1`.
 
