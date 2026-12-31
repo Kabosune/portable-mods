@@ -209,6 +209,8 @@ struct SandboxApp {
     bool  slowmo_active              = false;
     float slowmo_scale               = 0.5f; // 0.25f, 0.5f, 0.75f, 1.0f
     bool  show_grapple_visuals       = true;  // aiming ring, range and look-angle arc; the rope always shows
+    float grapple_ring_thickness     = 1.0f;  // the look of that ring only, never what the hook catches
+    float grapple_ring_size          = 1.0f;
     bool  crouch_release             = false; // stand up after the next physics step (see step_frame_impl)
     bool  show_grapple_debug_vectors = false;
     int   rebind_action_id           = -1;   // -1 = idle; >=0 = waiting for next keydown in Bindings UI

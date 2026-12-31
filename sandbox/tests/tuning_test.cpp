@@ -190,6 +190,25 @@ void test_presets(SandboxApp& a) {
             "%s", "feedback and crouch kick choices survive a settings round trip");
     a.reset_titanfall();
     CHECK_F(a.qm_params.crouch_kick && !a.movement_feedback, "%s", "both switches reset");
+
+    // The look of the grapple's aim ring: half as wide and twice as thick, saved, loaded, reset with the tab and with everything
+    const SandboxSettings def{};
+    const float reach = a.active_gr_params().max_length_m;
+    for (const bool everything : {false, true}) {
+        a.grapple_ring_thickness = 2.0f;
+        a.grapple_ring_size      = 0.5f;
+        CHECK_F(a.titanfall_changes() == 2, "both ring sliders count as changed (%d)", a.titanfall_changes());
+        SandboxSettings ring{};
+        CHECK_F(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), ring) &&
+                ring.grapple_ring_thickness == 2.0f && ring.grapple_ring_size == 0.5f, "%s", "ring thickness and size are saved");
+        a.grapple_ring_thickness = a.grapple_ring_size = 1.0f;
+        a.apply_settings(ring, false);
+        CHECK_F(a.grapple_ring_thickness == 2.0f && a.grapple_ring_size == 0.5f && a.active_gr_params().max_length_m == reach, "%s",
+                "and loaded, and the hook reaches as far as before");
+        everything ? a.reset_all_defaults() : a.reset_titanfall();
+        CHECK_F(a.grapple_ring_thickness == def.grapple_ring_thickness && a.grapple_ring_size == def.grapple_ring_size, "%s", "and reset");
+    }
+    a.set_qm_preset(QM_PRESET_TITANFALL2);
     a.set_tune(kMove, QMT_GRAVITY, 9.0f);
     a.set_tune({TunePart::Movement, QM_PRESET_QUAKE_VQ3}, QMT_GRAVITY, 30.0f);
     CHECK_F(a.qm_params.gravity == 9.0f, "at once in the preset in use (%f)", a.qm_params.gravity);

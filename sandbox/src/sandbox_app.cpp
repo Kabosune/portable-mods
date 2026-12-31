@@ -360,6 +360,8 @@ int SandboxApp::titanfall_changes() const {
     n += grapple_enabled != def.grapple_enabled;
     n += static_cast<int>(pilot_skill) != def.pilot_skill;
     n += show_grapple_visuals != def.grapple_visuals;
+    n += grapple_ring_thickness != def.grapple_ring_thickness;
+    n += grapple_ring_size != def.grapple_ring_size;
     n += grapple_scenery_only != def.grapple_scenery_only;
     return n;
 }
@@ -397,6 +399,8 @@ void SandboxApp::reset_titanfall() {
     pilot_gr_params.hold_to_grapple = def.pilot_grapple_hold ? 1 : 0;
     grapple_enabled      = def.grapple_enabled;
     show_grapple_visuals = def.grapple_visuals;
+    grapple_ring_thickness = def.grapple_ring_thickness;
+    grapple_ring_size      = def.grapple_ring_size;
     grapple_scenery_only = def.grapple_scenery_only;
     set_pilot_skill(static_cast<PilotSkill>(def.pilot_skill));
     set_pilot_original_values(def.pilot_original_values);
@@ -1664,6 +1668,8 @@ SandboxSettings SandboxApp::capture_settings() const {
 
     s.grapple_enabled           = grapple_enabled;
     s.grapple_visuals           = show_grapple_visuals;
+    s.grapple_ring_thickness    = grapple_ring_thickness;
+    s.grapple_ring_size         = grapple_ring_size;
     s.grapple_scenery_only      = grapple_scenery_only;
     s.grapple_extra             = grapple_extra;
     s.pilot_skill               = static_cast<int>(pilot_skill);
@@ -1989,6 +1995,8 @@ void SandboxApp::apply_settings(const SandboxSettings& s, bool apply_fullscreen)
 
     grapple_enabled = s.grapple_enabled;
     show_grapple_visuals = s.grapple_visuals;
+    grapple_ring_thickness = std::clamp(s.grapple_ring_thickness, kGrappleRingMin, kGrappleRingMaxThickness);
+    grapple_ring_size      = std::clamp(s.grapple_ring_size, kGrappleRingMin, kGrappleRingMaxSize);
     grapple_scenery_only = s.grapple_scenery_only;
     grapple_extra   = s.grapple_extra;
     pilot_gr_params = pilot_grapple_defaults();

@@ -27,6 +27,9 @@ inline constexpr const char* kSceneryOnlyHelp =
     "Off: the hook also catches range dummies, the duel bot, the armoured targets and the moving boxes. Light ones come to you, you go to "
     "heavy ones. On: it flies past them. Drills, the trainer and Parkour are always scenery only. Shared with Apex.";
 
+inline constexpr const char* kRingThicknessHelp = "How thick the line of the aim ring is. 2 = as thick as it once was. Only the look: the hook catches the same.";
+inline constexpr const char* kRingSizeHelp = "How wide the aim ring is. 0.5 = half as wide. Only the look: the hook catches the same.";
+
 // A button elsewhere in the menu that opens the tab at one of its pages. Changes no setting
 void draw_titanfall_link(SandboxApp& app, const char* label, TitanfallPage page);
 

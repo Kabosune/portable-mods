@@ -61,6 +61,11 @@ static void draw_grapple_visuals_switch(SandboxApp& app) {
     ImGui::SameLine();
     ImGui::Checkbox("Grapple Aim Visuals", &app.show_grapple_visuals);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The ring turns green when something is in range. The rope and hook always show.");
+    if (!app.show_grapple_visuals) return;
+    ImGui::SliderFloat("Grapple Ring Thickness", &app.grapple_ring_thickness, kGrappleRingMin, kGrappleRingMaxThickness, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kRingThicknessHelp);
+    ImGui::SliderFloat("Grapple Ring Size", &app.grapple_ring_size, kGrappleRingMin, kGrappleRingMaxSize, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kRingSizeHelp);
 }
 
 static void draw_scenery_only_switch(SandboxApp& app) {
@@ -132,8 +137,14 @@ static void draw_grapple_reticle_hud(const SandboxApp& app, ImDrawList* dl, floa
         ring_th  = 2.2f;
     }
 
-    dl->AddCircle(c, ring_r + 0.8f, IM_COL32(0, 0, 0, 55), 40, ring_th + 1.4f);
-    dl->AddCircle(c, ring_r, ring_col, 40, ring_th);
+    // 1 = half as thick as the ring once was. A line cannot be drawn thinner than a pixel: below the default it fades instead
+    const float thick = 0.5f * app.grapple_ring_thickness, fade = std::min(1.0f, app.grapple_ring_thickness);
+    const auto  faded = [&](ImU32 col) {
+        return (col & ~IM_COL32_A_MASK) | (static_cast<ImU32>(static_cast<float>(col >> IM_COL32_A_SHIFT) * fade + 0.5f) << IM_COL32_A_SHIFT);
+    };
+    ring_r *= app.grapple_ring_size;
+    dl->AddCircle(c, ring_r + 0.8f * thick, faded(IM_COL32(0, 0, 0, 55)), 40, (ring_th + 1.4f) * thick);
+    dl->AddCircle(c, ring_r, faded(ring_col), 40, ring_th * thick);
 
     // Distance preview when idle & in range
     if (gs.phase == GR_IDLE && !on_cd && gs.preview_in_range) {

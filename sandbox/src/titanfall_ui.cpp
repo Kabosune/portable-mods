@@ -603,6 +603,7 @@ void draw_movement(SandboxApp& app) {
     gr_params_t& gp = app.pilot_gr_params;
     const int own = (gp.cooldown_scale != def.pilot_grapple_recharge) + ((gp.hold_to_grapple != 0) != def.pilot_grapple_hold) +
                     (app.grapple_enabled != def.grapple_enabled) + (app.show_grapple_visuals != def.grapple_visuals) +
+                    (app.grapple_ring_thickness != def.grapple_ring_thickness) + (app.grapple_ring_size != def.grapple_ring_size) +
                     (app.grapple_scenery_only != def.grapple_scenery_only);
     const int grapple_changes = app.tuning.changed_count(grapple) + own;
     if (group_header("Grapple", grapple_changes, false)) {
@@ -614,6 +615,11 @@ void draw_movement(SandboxApp& app) {
         if (row_check("hold", "Hold to Grapple", hold, def.pilot_grapple_hold, "On: let go of the button to let go of the rope. Off: press again or crouch.")) gp.hold_to_grapple = hold ? 1 : 0;
         row_check("scenery", "Scenery Only", app.grapple_scenery_only, def.grapple_scenery_only, kSceneryOnlyHelp);
         row_check("visuals", "Grapple Aim Ring", app.show_grapple_visuals, def.grapple_visuals, "The ring turns green when something is in range. Shared with Apex. The rope always shows.");
+        if (app.show_grapple_visuals || g_look.only_changed) {
+            row_slider("ring_thickness", "Grapple Ring Thickness", app.grapple_ring_thickness, def.grapple_ring_thickness, kGrappleRingMin, kGrappleRingMaxThickness, "%.2fx",
+                       kRingThicknessHelp);
+            row_slider("ring_size", "Grapple Ring Size", app.grapple_ring_size, def.grapple_ring_size, kGrappleRingMin, kGrappleRingMaxSize, "%.2fx", kRingSizeHelp);
+        }
         tune_rows(app, grapple, -1);
         if (reset_button("Grapple", grapple_changes)) {
             app.reset_tune(grapple);
@@ -621,6 +627,8 @@ void draw_movement(SandboxApp& app) {
             gp.hold_to_grapple       = def.pilot_grapple_hold ? 1 : 0;
             app.grapple_enabled      = def.grapple_enabled;
             app.show_grapple_visuals = def.grapple_visuals;
+            app.grapple_ring_thickness = def.grapple_ring_thickness;
+            app.grapple_ring_size      = def.grapple_ring_size;
             app.grapple_scenery_only = def.grapple_scenery_only;
         }
     }

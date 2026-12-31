@@ -42,6 +42,9 @@ const char* pilot_skill_key(PilotSkill skill);  // settings file, --skill and ?s
 const char* pilot_skill_name(PilotSkill skill); // on screen
 bool pilot_skill_from_key(const char* key, PilotSkill& out);
 
+// How far the look of the grapple's aim ring can be changed
+inline constexpr float kGrappleRingMin = 0.25f, kGrappleRingMaxThickness = 4.0f, kGrappleRingMaxSize = 2.0f;
+
 struct SandboxSettings {
     // Weapon & Audio
     bool  auto_fire            = true;   // legacy keys = Auto Rifle fire mode / RPM (kept for old ini files)
@@ -315,6 +318,8 @@ struct SandboxSettings {
     bool  grapple_hold_to_grapple    = false;
     bool  grapple_detach_lurch       = false;
     bool  grapple_visuals            = true;  // Aiming ring, range, look-angle arc (never the rope)
+    float grapple_ring_thickness     = 1.0f;  // 2 = as thick as the ring once was
+    float grapple_ring_size          = 1.0f;
     bool  grapple_debug_vectors      = false;
     float grapple_cooldown_scale     = 0.0f;  // 0 = no cooldown, 1 = as in the game
     float grapple_pull_accel         = 34.0f;
