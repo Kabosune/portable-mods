@@ -181,15 +181,24 @@ void test_old_and_bad_files(SandboxApp& a) {
 // ---- Movement values belong to their preset ----
 void test_presets(SandboxApp& a) {
     a.set_qm_preset(QM_PRESET_TITANFALL2);
-    CHECK_F(a.qm_params.crouch_kick && !a.movement_feedback, "%s", "crouch kicks on, movement feedback off");
+    CHECK_F(a.qm_params.crouch_kick && a.movement_feedback, "%s", "crouch kicks and movement feedback start on");
     a.set_tune(kMove, QMT_CROUCH_KICK, 0.0f);
-    a.movement_feedback = true;
+    a.movement_feedback = false;
     SandboxSettings saved{};
     CHECK_F(deserialize_sandbox_settings_ini(serialize_sandbox_settings_ini(a.capture_settings()), saved) &&
-            saved.movement_feedback && saved.tuning.value(kMove, QMT_CROUCH_KICK) == 0.0f,
+            !saved.movement_feedback && saved.tuning.value(kMove, QMT_CROUCH_KICK) == 0.0f,
             "%s", "feedback and crouch kick choices survive a settings round trip");
     a.reset_titanfall();
-    CHECK_F(a.qm_params.crouch_kick && !a.movement_feedback, "%s", "both switches reset");
+    CHECK_F(a.qm_params.crouch_kick && a.movement_feedback, "%s", "both switches reset to on");
+    a.movement_feedback = false;
+    a.apply_settings(SandboxSettings{}, false);
+    CHECK_F(a.movement_feedback, "%s", "Reset Everything turns movement feedback on");
+    a.set_qm_preset(QM_PRESET_TITANFALL2);
+    // It used to start off: an "off" saved back then is switched on once, one saved since is kept
+    SandboxSettings older{}, newer{};
+    deserialize_sandbox_settings_ini("settings_rev=14\nmovement_feedback=0\n", older);
+    deserialize_sandbox_settings_ini("settings_rev=15\nmovement_feedback=0\n", newer);
+    CHECK_F(older.movement_feedback && !newer.movement_feedback, "%s", "an old off is switched on once, a new off is kept");
 
     // The look of the grapple's aim ring: half as wide and twice as thick, saved, loaded, reset with the tab and with everything
     const SandboxSettings def{};

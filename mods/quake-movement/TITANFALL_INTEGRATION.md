@@ -151,7 +151,9 @@ and 12.1 m/s at 120 Hz), because the player's round body catches on the wall's l
 **Kick timing.** The jump impulse is the same on later ticks. Above wall speed each tick of friction
 reduces the speed carried into the kick. A slower approach can gain speed by running a little longer.
 
-**Movement Feedback.** The optional switch at the top of Titanfall 2 → Movement starts off.
+**Movement Feedback.** The switch at the top of Titanfall 2 → Movement starts on. A saved "off" from
+before that became the default is switched on once. It is hidden during a lesson,
+which has its own words for the same things.
 The sandbox reads `wall_contact_tick` (1 on attachment), highlights the first tick in gold and calls
 the first five default ticks wall kicks. The label window is an estimate and does not change the impulse.
 For a slidehop it checks for a crouched ground jump in the landing hop window. The signed m/s value is

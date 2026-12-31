@@ -283,6 +283,7 @@ void test_leaving(SandboxApp& a) {
         const float sens = a.mouse_sens_deg_per_px;
         a.enter_lesson(0);
         check(a.lesson.active && a.qm_params.crouch_kick == 1 && a.qm_speed_scale == 1.0f && !a.pilot_gun_out() && !a.stim_chosen(), "the lesson has its own movement");
+        check(a.movement_feedback && !a.movement_feedback_active(), "Movement Feedback is hidden during the lesson, but stays switched on");
         check(saved(a) == before, "a save during the lesson keeps the player's settings", "", round);
         InputFrame look{};
         look.mouse_dx = 300.0f;

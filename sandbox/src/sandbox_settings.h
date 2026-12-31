@@ -179,7 +179,7 @@ struct SandboxSettings {
     // Active presets & physics rate
     int   qm_preset       = static_cast<int>(kSandboxDefaultQmPreset);
     float pilot_camera_tilt = 1.0f; // Titanfall 2 wall-run / slide camera lean, 0..1
-    bool  movement_feedback = false;
+    bool  movement_feedback = true;
     float pilot_slide_tilt  = 1.0f; // slide share of that lean, 0..1
     bool  pilot_original_values = false; // Titanfall 2: our first port's movement instead of the game's
     bool  pilot_mantle_exact = false;    // Titanfall 2 near a wall top: the game's rule; off = wall run first
@@ -357,7 +357,8 @@ struct SandboxSettings {
 // Rev 12: default reticle Crosshair+Dot -> Dot; shotgun +20% RPM (70 -> 84) and -10% damage (16.8 -> 15.12/pellet).
 // Rev 13: default reticle Center Dot Size 2.5 -> 1.6 px; Firing Range Clear Lane default OFF -> ON.
 // Rev 14: Apex Legends traversal, Pathfinder grapple, practice mode, HUD toggles & ControlBindings.
-constexpr int kSandboxSettingsRevision = 14;
+// Rev 15: Movement Feedback default OFF -> ON.
+constexpr int kSandboxSettingsRevision = 15;
 
 // Serialize/deserialize to/from plain-text INI string or file path.
 std::string serialize_sandbox_settings_ini(const SandboxSettings& s);

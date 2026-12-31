@@ -204,7 +204,7 @@ struct SandboxApp {
 
     // Apex Movement HUD, Practice Mode, Slow-Mo & Rebinding state
     bool  show_apex_hud              = false;
-    bool  movement_feedback          = false;
+    bool  movement_feedback          = true;
     MovementFeedback move_result{};
     bool  apex_practice_mode         = false;
     bool  slowmo_active              = false;
@@ -505,7 +505,7 @@ struct SandboxApp {
     void enter_pilot_course(bool yard = false);
     bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2 || qm_preset == QM_PRESET_TITANFALL2_CLASSIC; }
     bool movement_feedback_active() const {
-        return movement_feedback && qm_preset == QM_PRESET_TITANFALL2 && show_hud &&
+        return movement_feedback && qm_preset == QM_PRESET_TITANFALL2 && show_hud && !lesson.active &&
                !course_active() && !pogo.active && !swinging() && !gear.active && !wallride.active && !fpv_mode &&
                !ui_open && !adv_report_open && !adv_trends_open && !duel_summary_open && !weapon_list_open && !touch_editor.active;
     }

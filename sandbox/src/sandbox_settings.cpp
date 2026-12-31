@@ -1020,6 +1020,7 @@ bool deserialize_sandbox_settings_ini(const std::string& text, SandboxSettings& 
         if (std::fabs(s.reticle_dot_size - 2.5f) < 1e-3f) s.reticle_dot_size = 1.6f;
         if (!s.range_clear_lane) s.range_clear_lane = true;
     }
+    if (settings_rev < 15) s.movement_feedback = true; // was off by default
 
     // Before phone_gyro existed, Gyro Mode alone switched the phone's gyro on: an older ini that saved a
     // non-Off mode keeps phone gyro on. (An ini that saved Off keeps everything off.)

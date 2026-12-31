@@ -65,6 +65,7 @@ void SandboxApp::enter_lesson(int index) {
     ads_amount      = 0.0f;
     touch.clear_ads_toggle();
     tracers.clear();
+    move_result = {};
     force_lesson_movement();
     record_lesson_demos();
     lesson_go_to(0);
