@@ -5502,6 +5502,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
                 ImGui::SliderFloat("Superglide Timing Assist", &app.apex_traversal_cfg.superglide_assist_ms,
                                    0.0f, 80.0f, "%.0f ms (0 = Authentic 1-Tick)");
+                lesson_button(app, "superglide");
                 float gj_ms = app.gr_params.grapple_jump_assist_sec * 1000.0f;
                 if (ImGui::SliderFloat("Grapple Jump Assist", &gj_ms, 0.0f, 120.0f, "%.0f ms")) {
                     app.gr_params.grapple_jump_assist_sec = gj_ms * 0.001f;

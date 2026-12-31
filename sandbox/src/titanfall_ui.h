@@ -19,6 +19,9 @@ inline constexpr const char* kPortAttemptHelp =
 // While the original port attempt is chosen: one line that says so, and a button back to the game's movement. Else nothing
 void draw_port_attempt_notice(SandboxApp& app, bool apex);
 
+// Opens a movement lesson, next to the settings it is about
+void lesson_button(SandboxApp& app, const char* key);
+
 // All weapons by group, one tap each. Opened by the weapon button on touch screens and by a button in the tab
 void draw_weapon_list(SandboxApp& app, int win_w, int win_h);
 

@@ -122,6 +122,7 @@ void SandboxApp::lesson_reset_try() {
 // One step of the real movement, and what happened in it
 void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& sub, LessonRun& run) {
     const bool ground = player_char.on_ground, wall = qm_state.wall_running != 0;
+    const bool window = apex_traversal.in_superglide_window();
     LessonTick t;
     t.yaw    = cam_yaw_rad;
     t.pitch  = cam_pitch_rad;
@@ -148,6 +149,17 @@ void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& su
         t.hook = {gr_state.hook_pos[0], gr_state.hook_pos[1], gr_state.hook_pos[2]};
         mark(gr_state.just_attached != 0, LE_HOOK);
         mark(gr_state.just_detached != 0, LE_UNHOOK);
+    }
+    if (apex_preset_active()) {
+        const TraversalTechnique did = last_traversal_result.technique;
+        mark(!window && apex_traversal.in_superglide_window(), LE_MANTLE);
+        mark(did == TraversalTechnique::MantleJump, LE_MANTLE_JUMP);
+        mark(did == TraversalTechnique::Superglide, LE_SUPERGLIDE);
+        if (apex_traversal.is_climbing()) {
+            t.wall           = true;
+            t.wall_normal[0] = apex_traversal.wall_normal().x;
+            t.wall_normal[1] = apex_traversal.wall_normal().y;
+        }
     }
     if (qm_stepped_) {
         mark(qm_state.jumped != 0, LE_JUMP);
@@ -254,7 +266,6 @@ void SandboxApp::step_lesson(InputFrame in, float dt, bool window_focused, bool 
         movement.reset();
     }
     if (std::fabs(in.move_forward) + std::fabs(in.move_right) < 0.05f) in.move_forward = 1.0f; // the keys to learn are others
-    in.sprint_held = in.move_forward > 0.1f && !in.crouch_held;
 
     edge_latch.accumulate_extended(in.jump_pressed, in.crouch_pressed, false, in.grapple_pressed, false, false, false, false,
                                    in.tap_strafe_w_pulses, in.digital_move_press_count, in.jump_before_crouch_this_frame,
@@ -264,6 +275,9 @@ void SandboxApp::step_lesson(InputFrame in, float dt, bool window_focused, bool 
     bool stepped = false;
     while (sim_accumulator + 1e-7 >= fixed_dt) {
         const LatchedSubstepEdges sub = edge_latch.consume_substep();
+        // Always sprinting, until crouch: a crouch in the same frame as the jump before it counts one step later
+        const bool ducked = sub.crouch_pressed || (!m.attempt.ticks.empty() && m.attempt.ticks.back().down[1] && in.crouch_held);
+        in.sprint_held = in.move_forward > 0.1f && !ducked;
         lesson_step(in, sub, m.attempt);
         step_movement_sounds(static_cast<float>(fixed_dt), window_focused);
         sim_accumulator = std::max(0.0, sim_accumulator - fixed_dt);

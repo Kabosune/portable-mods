@@ -180,6 +180,8 @@ Like the game only. These are one mechanism (G):
 - One tick is one frame in the game, so it gets harder at high frame rates there. Here it is one physics tick (8.3 ms by default)
   at every frame rate. **Superglide Timing Assist** widens it, as before.
 - Letting go of forward before 40 % of the way (30 % on the highest ledges), or pulling back, drops the player.
+- Lesson `superglide` (`sandbox/src/lesson_apex.cpp`), off a 2 m ledge at a run of 6.6 m/s: crouch one tick after jump 10.2 m/s, 50 ms
+  after 6.6, before or with the jump 4.4, because the crouch ends auto-sprint first. Only the first clears the 10.5 m gap.
 - *Game Climb, Mantle & Superglide* off brings back the sliders with the original port attempt's launches and cancel-then-jump.
 
 ### Tests

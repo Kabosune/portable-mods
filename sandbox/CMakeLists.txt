@@ -313,6 +313,7 @@ add_library(sandbox_sim STATIC
   src/parkour_mode.cpp
   src/movement_lesson.cpp
   src/lesson_titanfall.cpp
+  src/lesson_apex.cpp
   src/rope_body.cpp
   src/rope_fx.cpp
   src/rope_mode.cpp

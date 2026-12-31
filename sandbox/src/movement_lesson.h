@@ -34,6 +34,9 @@ enum LessonEvent : uint32_t {
     LE_SLIDE       = 1u << 15, // a slide starts
     LE_HOOK        = 1u << 16, // the hook holds
     LE_UNHOOK      = 1u << 17, // it let go, for whatever reason
+    LE_MANTLE      = 1u << 18, // the mantle goes forward: from here jump is a mantle jump
+    LE_MANTLE_JUMP = 1u << 19,
+    LE_SUPERGLIDE  = 1u << 20,
 };
 
 struct LessonTick {
@@ -70,7 +73,7 @@ using LessonScript = void (*)(const LessonRun& run, LessonInput& in);
 
 enum class LessonMistake : int {
     None = 0, JumpFirst, JumpOnly, CrouchFirst, CrouchHeld, TooLate, TooEarly, NoJump, NoWall,
-    TooLong, SameWall, NoCrouch, NoHook, StraightIn,
+    TooLong, SameWall, NoCrouch, NoHook, StraightIn, Together, NoMantle,
 };
 
 struct LessonVerdict {
@@ -82,6 +85,8 @@ struct LessonVerdict {
     float         before = 0.0f, after = 0.0f; // m/s along the ground, as the move starts and as it ends
     bool          good() const { return done && mistake == LessonMistake::None; }
 };
+std::string lesson_words(const char* fmt, float a);    // one number into a sentence
+float lesson_speed_at(const LessonRun& run, int tick); // m/s along the ground
 using LessonJudge = LessonVerdict (*)(const LessonRun& run);
 
 struct LessonClip {
@@ -109,7 +114,7 @@ struct MovementLesson {
     const char*       origin_name;  // of the zero of the timeline
     const char*       before_name;  // where the first speed is measured
     const char*       after_name;   // and the second
-    float             window_ms[2]; // from there
+    float             window_ms[2]; // from there. Both 0: exactly the next tick
     float             line_ms[2];   // how much of the time around it the timeline shows
     const char*       window_note;  // where the number comes from
 };
@@ -119,6 +124,7 @@ const MovementLesson& movement_lesson(int index);
 int                   movement_lesson_index(const std::string& key); // -1 = none
 
 extern const MovementLesson kCrouchKickLesson, kWallChainLesson, kSlideHopLesson, kEdgeBoostLesson, kSlingshotLesson; // lesson_titanfall.cpp
+extern const MovementLesson kSuperglideLesson; // lesson_apex.cpp
 
 inline constexpr float kLessonSpeeds[3] = {0.25f, 0.5f, 1.0f};
 inline constexpr int   kLessonGoodTries = 3; // this many finish a lesson

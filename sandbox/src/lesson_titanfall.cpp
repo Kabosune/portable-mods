@@ -3,21 +3,13 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 namespace sb {
 
 namespace {
 
-std::string words(const char* fmt, float a) {
-    char buf[96];
-    std::snprintf(buf, sizeof(buf), fmt, static_cast<double>(a));
-    return buf;
-}
-
-float speed_at(const LessonRun& run, int tick) {
-    return run.ticks.empty() ? 0.0f : run.ticks[static_cast<size_t>(std::clamp(tick, 0, run.last()))].speed();
-}
+constexpr auto words    = lesson_words;
+constexpr auto speed_at = lesson_speed_at;
 
 // ---------------------------------------------------------------- Crouch Kick
 

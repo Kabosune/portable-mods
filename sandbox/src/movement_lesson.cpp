@@ -5,10 +5,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace sb {
 
-static const MovementLesson* const kLessons[] = {&kCrouchKickLesson, &kWallChainLesson, &kSlideHopLesson, &kEdgeBoostLesson, &kSlingshotLesson}; // done_bits counts on this order: only add at the end
+static const MovementLesson* const kLessons[] = {&kCrouchKickLesson, &kWallChainLesson, &kSlideHopLesson, &kEdgeBoostLesson, &kSlingshotLesson, &kSuperglideLesson}; // done_bits counts on this order: only add at the end
 
 int movement_lesson_count() { return static_cast<int>(sizeof(kLessons) / sizeof(kLessons[0])); }
 const MovementLesson& movement_lesson(int index) { return *kLessons[std::clamp(index, 0, movement_lesson_count() - 1)]; }
@@ -16,6 +17,16 @@ int movement_lesson_index(const std::string& key) {
     for (int i = 0; i < movement_lesson_count(); ++i)
         if (key == kLessons[i]->key) return i;
     return -1;
+}
+
+std::string lesson_words(const char* fmt, float a) {
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), fmt, static_cast<double>(a));
+    return buf;
+}
+
+float lesson_speed_at(const LessonRun& run, int tick) {
+    return run.ticks.empty() ? 0.0f : run.ticks[static_cast<size_t>(std::clamp(tick, 0, run.last()))].speed();
 }
 
 int LessonRun::find(uint32_t events, int from) const {

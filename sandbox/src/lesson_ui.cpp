@@ -97,12 +97,14 @@ void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, 
     const float mid = y + p.unit * 1.95f, r = p.unit * 0.32f;
     const float from = l.line_ms[0], span = l.line_ms[1] - from;
     const auto at = [&](float ms) { return x + r + (w - 2.0f * r) * std::clamp((ms - from) / span, 0.0f, 1.0f); };
-    p.dl->AddRectFilled(ImVec2(at(l.window_ms[0]), mid - p.unit * 0.55f), ImVec2(at(l.window_ms[1]), mid + p.unit * 0.55f), IM_COL32(90, 220, 150, 130), 2.0f);
+    const bool  next_tick = l.window_ms[1] <= 0.0f;
+    const float tick = run.ms(1), win[2] = {next_tick ? 0.5f * tick : l.window_ms[0], next_tick ? 1.5f * tick : l.window_ms[1]};
+    p.dl->AddRectFilled(ImVec2(at(win[0]), mid - p.unit * 0.55f), ImVec2(at(win[1]), mid + p.unit * 0.55f), IM_COL32(90, 220, 150, 130), 2.0f);
     p.dl->AddLine(ImVec2(x, mid), ImVec2(x + w, mid), kSoft, 2.0f);
     p.dl->AddLine(ImVec2(at(0.0f), mid - p.unit * 0.8f), ImVec2(at(0.0f), mid + p.unit * 0.8f), kInk, 3.0f);
     char text[64];
-    std::snprintf(text, sizeof(text), l.window_ms[0] < 0.0f ? "+-%.0f ms" : "%.0f ms", l.window_ms[1]);
-    p.text(at(l.window_ms[1]) + p.unit * 0.25f, mid - p.unit * 1.0f, IM_COL32(150, 240, 185, 255), text, 0.8f);
+    std::snprintf(text, sizeof(text), next_tick ? "1 step: %.1f ms" : win[0] < 0.0f ? "+-%.0f ms" : "%.0f ms", next_tick ? tick : win[1]);
+    p.text(at(win[1]) + p.unit * 0.25f, mid - p.unit * 1.0f, IM_COL32(150, 240, 185, 255), text, 0.8f);
     const auto name = [&] { // over the marks: an early press can be right there
         const ImVec2 size = p.size(l.origin_name, 0.9f);
         const ImVec2 a(std::max(x, at(0.0f) - size.x - p.unit * 0.3f), mid - p.unit * 1.05f);

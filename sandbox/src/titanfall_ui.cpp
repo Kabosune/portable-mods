@@ -546,13 +546,16 @@ void draw_look_rows(SandboxApp& app) {
     row_slider("slide_tilt", "Slide Camera Tilt", app.pilot_slide_tilt, def.pilot_slide_tilt, 0.0f, 1.0f, "%.2fx", "How far the view leans in a slide. 0 = level.");
 }
 
-// Opens a movement lesson, next to the settings it is about
+} // namespace
+
 void lesson_button(SandboxApp& app, const char* key) {
     const int  i = movement_lesson_index(key);
     const std::string label = std::string(movement_lesson(i).name) + " Lesson";
     if (ImGui::Button(label.c_str())) app.enter_lesson(i);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Watch the move, see it done right and wrong, then try it.\nYour settings come back when you leave.");
 }
+
+namespace {
 
 void draw_movement(SandboxApp& app) {
     if (app.parkour.active) {

@@ -86,6 +86,7 @@ struct Player {
         was[sc] = down;
     }
     uint64_t stamp = 1;
+    bool     roll  = false; // jump goes down first when both do in one frame
     void frames(int n) { while (n-- > 0) a.step_frame(dt, true); }
     // Goes, waits for the wall, then presses each key this long after it (seconds of the game). < 0 = before the wall, as seen in the demo
     LessonMistake attempt(float jump_at, float crouch_at, bool toggle = false) {
@@ -124,6 +125,7 @@ struct Player {
             key(b.move_back, in.forward < -0.5f);
             key(b.move_right, in.right > 0.5f);
             key(b.move_left, in.right < -0.5f);
+            if (roll) key(b.jump, in.jump);
             key(b.crouch, in.crouch);
             key(b.grapple, in.grapple);
             key(b.jump, in.jump);
@@ -157,6 +159,9 @@ void test_by_hand(SandboxApp& a) {
         {"edge-boost", [](const LessonRun&, LessonInput&) {}, LessonMistake::NoJump, "no jump at all"},
         {"edge-boost", [](const LessonRun& run, LessonInput& in) { in.crouch = run.since(LE_WALL) > 0.2f; }, LessonMistake::CrouchFirst, "crouch far too early"},
         {"slingshot", [](const LessonRun&, LessonInput&) {}, LessonMistake::NoHook, "no hook"},
+        {"superglide", [](const LessonRun&, LessonInput&) {}, LessonMistake::NoJump, "no jump on the ledge"},
+        {"superglide", [](const LessonRun& run, LessonInput& in) { const float s = run.since(LE_MANTLE); in.jump = s > 0.05f && s < 0.2f; }, LessonMistake::JumpOnly, "jump only"},
+        {"superglide", [](const LessonRun&, LessonInput& in) { in.forward = -1.0f; }, LessonMistake::NoMantle, "away from the ledge"},
         {"slingshot", [](const LessonRun& run, LessonInput& in) { const float t = run.length_sec(); in.grapple = t > 0.3f && t < 0.4f; in.pitch = -0.3f; }, LessonMistake::NoHook, "a hook in the floor"},
         {"slingshot", [](const LessonRun& run, LessonInput& in) { movement_lesson(movement_lesson_index("slingshot")).clips[0].play(run, in); const float s = run.since(LE_HOOK); in.crouch = s > 0.8f; }, LessonMistake::TooEarly, "crouch lets go early"},
     };
@@ -165,15 +170,28 @@ void test_by_hand(SandboxApp& a) {
         const MovementLesson& l = movement_lesson(i);
         for (const float fps : {60.0f, 120.0f, 240.0f}) {
             a.enter_lesson(i);
-            a.lesson.practice_speed = fps == 120.0f ? 0.25f : 1.0f;
+            a.lesson.practice_speed = fps == 120.0f || (l.window_ms[1] <= 0.0f && fps < 120.0f) ? 0.25f : 1.0f; // one step apart needs a frame per step
             a.lesson_go_to(a.lesson.pages() - 1);
             Player p{a};
             p.dt = 1.0f / fps;
             int good = 1;
             for (const auto& m : kMore) good += std::strcmp(m.key, l.key) == 0 && m.want == LessonMistake::None;
-            for (int c = 0; c < l.clip_count; ++c) check(p.play(l.clips[c].play) == l.clips[c].expect, l.clips[c].title, a.lesson.result.text.c_str(), static_cast<int>(fps));
+            for (int c = 0; c < l.clip_count; ++c) {
+                const LessonMistake got = p.play(l.clips[c].play);
+                check(got == l.clips[c].expect, l.clips[c].title, a.lesson.result.text.c_str(), static_cast<int>(fps));
+            }
             for (const auto& m : kMore)
-                if (std::strcmp(m.key, l.key) == 0) check(p.play(m.play) == m.want, m.name, a.lesson.result.text.c_str(), static_cast<int>(fps));
+                if (std::strcmp(m.key, l.key) == 0) {
+                    const LessonMistake got = p.play(m.play);
+                    check(got == m.want, m.name, a.lesson.result.text.c_str(), static_cast<int>(fps));
+                }
+            if (l.window_ms[1] <= 0.0f) { // or two presses in one frame, jump first
+                a.lesson.practice_speed = 1.0f;
+                p.roll = true;
+                const LessonMistake got = p.play([](const LessonRun& run, LessonInput& in) { in.jump = in.crouch = run.since(LE_MANTLE) > 0.05f; });
+                check(got == LessonMistake::None, "rolled in one frame", a.lesson.result.text.c_str(), static_cast<int>(fps));
+                ++good;
+            }
             check(a.lesson.good_tries == good, "counted", l.key, a.lesson.good_tries);
             a.leave_lesson();
         }
