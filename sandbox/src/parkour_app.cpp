@@ -72,15 +72,8 @@ void SandboxApp::force_parkour_movement() {
 
 void SandboxApp::enter_parkour() {
     if (parkour.active) return;
-    if (web.active) toggle_web_mode();
-    if (rope.active) toggle_rope_mode();
-    if (wallride.active) toggle_wall_ride_mode();
-    if (gear.active) toggle_gear_mode();
-    if (pogo.active) toggle_pogo_mode();
-    if (fpv_mode) toggle_fpv_mode();
-    if (drill.active()) stop_drill();
-    if (adv_trainer.active()) stop_adv_trainer();
-    if (duel.active()) stop_duel();
+    leave_lesson();
+    leave_other_modes();
     parkour_return_feet     = player_char.feet_pos;
     parkour_return_look[0]  = cam_yaw_rad;
     parkour_return_look[1]  = cam_pitch_rad;
@@ -101,7 +94,8 @@ void SandboxApp::enter_parkour() {
     ui_open       = true;
 }
 
-void SandboxApp::leave_parkour() {
+void SandboxApp::leave_parkour() { // and a lesson: every other mode and place starts here
+    leave_lesson();
     if (!parkour.active) return;
     parkour.clear(physics);
     parkour.active = false;

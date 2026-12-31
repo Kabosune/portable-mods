@@ -5,6 +5,7 @@
 #include "imgui.h"
 #include "imgui_touch.h"
 #include "parkour_ui.h"
+#include "lesson_ui.h"
 #include "trainer_ui.h"
 
 #include <algorithm>
@@ -2005,6 +2006,10 @@ static void draw_rope_settings(RopeMode& rope, rs_setting_group_t group) {
 static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h) {
     if (app.parkour.active && !app.fpv_mode) {
         draw_parkour_hud(app, win_w, win_h);
+        return;
+    }
+    if (app.lesson.active && !app.fpv_mode) {
+        draw_lesson_hud(app, win_w, win_h);
         return;
     }
     if (!app.show_hud) return;
@@ -4153,6 +4158,10 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
     if (!app.ui_open) {
         app.ask_reset_everything = false;
+        return;
+    }
+    if (app.lesson.active) {
+        draw_lesson_panel(app, win_w, win_h);
         return;
     }
     if (app.parkour.active && !app.parkour.tuning) {

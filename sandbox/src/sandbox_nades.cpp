@@ -17,7 +17,7 @@ constexpr Vec3 kBlastColor[GN_COUNT] = {{1.00f, 0.60f, 0.24f}, {0.45f, 0.78f, 1.
 
 // Grenades belong to the free range and to the duel. Drills and the trainer measure guns
 bool SandboxApp::nades_usable() const {
-    if (!nades.on || fpv_mode || pogo.active || swinging() || gear.active || wallride.active || parkour.active) return false;
+    if (!nades.on || fpv_mode || pogo.active || swinging() || gear.active || wallride.active || course_active()) return false;
     return shot_mode() == 0 || (shot_mode() == 2 && duel.fighting());
 }
 

@@ -1,0 +1,374 @@
+// Headless test of the movement lessons: every demo does what its title says, the judge gives the right reason for real
+// key presses, and leaving a lesson puts everything back.
+
+#define SB_GL_LOADER_IMPLEMENTATION
+#include "gl_loader.h"
+#include "lesson_ui.h"
+#include "titanfall_ui.h"
+
+#include "imgui.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace {
+
+using namespace sb;
+
+int g_pass = 0, g_fail = 0;
+void check(bool ok, const char* what, const char* detail = "", int n = 0) {
+    ok ? ++g_pass : ++g_fail;
+    if (!ok) std::fprintf(stderr, "[FAIL] %s: %s (%d)\n", what, detail, n);
+}
+
+std::string saved(const SandboxApp& a) { return serialize_sandbox_settings_ini(a.capture_settings()); }
+
+// ---- Demos
+
+void test_demos(SandboxApp& a) {
+    for (int i = 0; i < movement_lesson_count(); ++i) {
+        const MovementLesson& l = movement_lesson(i);
+        check(movement_lesson_index(l.key) == i, "found by its name", l.key);
+        for (const int hz : {60, 120, 240}) {
+            a.physics_tick_hz = hz;
+            a.enter_lesson(i);
+            // LESSON_DUMP=1 prints every run, to plan a new lesson
+            if (std::getenv("LESSON_DUMP")) for (const LessonRun& r : a.lesson.demos) { std::printf("--\n"); for (int t = 0; t <= r.last(); t += 1) { const LessonTick& k = r.ticks[static_cast<size_t>(t)]; if (t % (hz / 20) == 0 || k.events) std::printf("%3d  %7.2f %7.2f %5.2f  v %5.2f %5.2f %5.2f  g%d w%d ev %x\n", t, k.feet.x, k.feet.y, k.feet.z, k.vel.x, k.vel.y, k.vel.z, k.on_ground, k.wall, k.events); } }
+            for (int c = 0; c < l.clip_count; ++c) {
+                const LessonVerdict& v = a.lesson.results[static_cast<size_t>(c)];
+                const LessonRun& run = a.lesson.demos[static_cast<size_t>(c)];
+                std::printf("  %-12s %3d Hz  %-30s %5.1f -> %5.1f m/s  %.1f s  %s\n", l.key, hz, l.clips[c].title, v.before, v.after, run.length_sec(), v.text.c_str());
+                check(v.done && v.mistake == l.clips[c].expect, "the demo does what its title says", l.clips[c].title, hz);
+                check(c == 0 || v.after < a.lesson.results[0].after - 0.3f, "the right way is faster", l.clips[c].title, hz);
+                check(run.hz == hz && run.ticks.size() > 20, "recorded at the player's tick rate", l.clips[c].title, hz);
+            }
+            a.leave_lesson();
+        }
+    }
+    a.physics_tick_hz = 120;
+}
+
+// ---- Tries, with real key events
+
+struct Player {
+    SandboxApp& a;
+    float dt = 1.0f / 120.0f;
+    bool  was[512] = {};
+    void key(int sc, bool down) {
+        const_cast<bool*>(SDL_GetKeyboardState(nullptr))[sc] = down; // no window here, so nothing else writes it
+        if (down != was[sc]) {
+            SDL_Event e{};
+            e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+            e.key.scancode = static_cast<SDL_Scancode>(sc);
+            e.key.down = down;
+            e.key.timestamp = ++stamp;
+            a.input.process_event(e, true, false);
+        }
+        was[sc] = down;
+    }
+    uint64_t stamp = 1;
+    void frames(int n) { while (n-- > 0) a.step_frame(dt, true); }
+    // Goes, waits for the wall, then presses each key this long after it (seconds of the game). < 0 = before the wall, as seen in the demo
+    LessonMistake attempt(float jump_at, float crouch_at, bool toggle = false) {
+        LessonMode& m = a.lesson;
+        const int jump = a.input.bindings.jump, crouch = a.input.bindings.crouch;
+        frames(4);
+        const float wall = m.demos[0].since(LE_JUMP) >= 0.0f ? static_cast<float>(m.demos[0].find(LE_WALL)) / static_cast<float>(m.demos[0].hz) : 0.0f;
+        key(jump, true);
+        frames(2);
+        check(m.running, "jump starts a try");
+        const int before = m.tries;
+        for (int i = 0; i < 20000 && m.tries == before; ++i) {
+            const int   hit = m.attempt.find(LE_WALL);
+            const float t   = hit >= 0 ? m.attempt.since(LE_WALL) - 1.0f / static_cast<float>(m.attempt.hz) : m.attempt.length_sec() - wall - 0.0001f;
+            const bool  can = hit >= 0;
+            const bool  j = m.attempt.length_sec() < 0.08f || (jump_at < 90.0f && t >= jump_at && (can || jump_at < 0.0f) && t < jump_at + 0.2f);
+            const bool  c = crouch_at < 90.0f && t >= crouch_at && (can || crouch_at < 0.0f) && (t < crouch_at + (toggle ? 0.02f : 0.4f));
+            key(crouch, c); // crouch first in the frame: together
+            key(jump, j);
+            frames(1);
+        }
+        const LessonMistake got = m.result.mistake;
+        check(m.result.done && !m.result.text.empty() && (m.result.good() || !m.result.tip.empty()), "says what happened", m.result.text.c_str());
+        key(crouch, false);
+        key(jump, false);
+        for (int i = 0; i < 4000 && m.running; ++i) frames(1);
+        frames(2);
+        check(!m.running, "ready for the next try");
+        return got;
+    }
+};
+
+void test_tries(SandboxApp& a) {
+    const int crouch_kick = movement_lesson_index("crouch-kick");
+    constexpr float kNever = 99.0f;
+    const struct { float jump, crouch; LessonMistake want; const char* name; } kTries[] = {
+        {0.0f, 0.0f, LessonMistake::None, "together"},
+        {0.0f, 0.06f, LessonMistake::JumpFirst, "jump first"},
+        {0.0f, kNever, LessonMistake::JumpOnly, "jump only"},
+        {0.05f, 0.0f, LessonMistake::CrouchFirst, "crouch first"},
+        {0.09f, 0.09f, LessonMistake::TooLate, "too late"},
+        {0.0f, -0.2f, LessonMistake::CrouchHeld, "crouch held"},
+        {-0.12f, kNever, LessonMistake::TooEarly, "jump too early"},
+        {kNever, kNever, LessonMistake::NoJump, "no jump"},
+    };
+    for (const float fps : {60.0f, 120.0f, 240.0f}) {
+        for (const float speed : kLessonSpeeds) {
+            if (speed == 0.5f && fps != 120.0f) continue;
+            a.enter_lesson(crouch_kick);
+            a.lesson.practice_speed = speed;
+            a.lesson_go_to(a.lesson.pages() - 1);
+            check(a.lesson.trying() && !a.ui_open, "the last page is the try");
+            Player p{a};
+            p.dt = 1.0f / fps;
+            for (const auto& t : kTries) check(p.attempt(t.jump, t.crouch) == t.want, t.name, a.lesson.result.text.c_str(), static_cast<int>(fps * 10.0f + speed * 4.0f));
+            check(a.lesson.tries == 8 && a.lesson.good_tries == 1, "counted", "", a.lesson.good_tries);
+            a.leave_lesson();
+        }
+    }
+    // A toggled crouch: one press is enough, and the next try starts standing
+    a.input.bindings.crouch_toggle = true;
+    a.lesson.practice_speed = 1.0f;
+    a.lesson.done_bits = 0;
+    a.enter_lesson(crouch_kick);
+    a.lesson_go_to(a.lesson.pages() - 1);
+    Player p{a};
+    for (int i = 0; i < kLessonGoodTries; ++i) {
+        check(!a.lesson.finished, "not finished yet", "", i);
+        check(p.attempt(0.0f, 0.0f, true) == LessonMistake::None, "toggled crouch kicks", a.lesson.result.text.c_str(), i);
+        check(!a.player_char.crouching, "stands again", "", i);
+    }
+    check(a.lesson.finished && a.ui_open && a.lesson.done_bits == 1 << crouch_kick, "finished after a few good ones");
+    // Quick reset in the middle of a run, and the menu key pauses
+    a.ui_open = false;
+    p.frames(4);
+    p.key(a.input.bindings.jump, true);
+    p.frames(20);
+    check(a.lesson.running, "running again");
+    a.reset_player();
+    check(!a.lesson.running && a.lesson.active, "quick reset retries");
+    p.key(a.input.bindings.jump, false);
+    p.frames(4);
+    p.key(a.input.bindings.jump, true);
+    p.frames(20);
+    const Vec3 at = a.player_char.feet_pos;
+    a.ui_open = true;
+    p.frames(60);
+    check(length(a.player_char.feet_pos - at) < 1e-4f && a.lesson.running, "the menu stands still");
+    p.key(a.input.bindings.jump, false);
+    a.leave_lesson();
+    a.input.bindings.crouch_toggle = false;
+    a.lesson.done_bits = 0;
+}
+
+// ---- Leaving
+
+void test_leaving(SandboxApp& a) {
+    for (int round = 0; round < 4; ++round) {
+        a.set_qm_preset(round == 0 ? QM_PRESET_APEX_LEGENDS : round == 1 ? QM_PRESET_QUAKE_VQ3 : QM_PRESET_TITANFALL2);
+        a.set_pilot_skill(round == 2 ? PilotSkill::Stim : PilotSkill::Grapple);
+        a.set_tune({TunePart::Movement, QM_PRESET_TITANFALL2}, QMT_CROUCH_KICK, 0.0f);
+        a.qm_speed_scale = 1.3f;
+        a.slowmo_active  = round == 3;
+        a.wall_run_free_look = a.slide_any_direction = true;
+        a.grapple_enabled = round != 1;
+        a.pilot_gr_params.cooldown_scale = 0.7f;
+        a.teleport(round == 0 ? TeleportId::ApexPlayground : TeleportId::AimingRange);
+        a.pick_weapon(static_cast<WeaponId>(round));
+        for (int i = 0; i < 30; ++i) a.step_frame(InputFrame{}, 1.0f / 60.0f);
+        a.cam_yaw_rad = 0.7f, a.cam_pitch_rad = -0.3f;
+        const std::string before = saved(a);
+        const qm_params_t params = a.qm_params;
+        const Vec3 feet = a.player_char.feet_pos;
+        const WeaponId gun = a.current_weapon;
+        const float sens = a.mouse_sens_deg_per_px;
+        a.enter_lesson(0);
+        check(a.lesson.active && a.qm_params.crouch_kick == 1 && a.qm_speed_scale == 1.0f && !a.pilot_gun_out() && !a.stim_chosen(), "the lesson has its own movement");
+        check(saved(a) == before, "a save during the lesson keeps the player's settings", "", round);
+        InputFrame look{};
+        look.mouse_dx = 300.0f;
+        for (int page = 0; page < a.lesson.pages() - 1; ++page) {
+            a.lesson_go_to(page);
+            const float yaw = a.cam_yaw_rad;
+            for (int i = 0; i < 40; ++i) a.step_frame(look, 1.0f / 60.0f);
+            check(a.cam_yaw_rad == yaw && a.lesson.clip_sec > 0.1f, "the mouse does not turn a demo", "", page);
+        }
+        a.set_qm_preset(QM_PRESET_QUAKE_VQ3);
+        check(a.qm_preset == QM_PRESET_TITANFALL2, "no other movement during a lesson");
+        if (round == 0) {
+            a.ui_open = false; // the menu key on a demo
+            a.step_frame(InputFrame{}, 1.0f / 60.0f);
+        } else if (round == 1) {
+            a.lesson_go_to(a.lesson.pages() - 1);
+            Player p{a};
+            p.frames(5);
+            p.key(a.input.bindings.jump, true);
+            p.frames(40); // midway
+            p.key(a.input.bindings.jump, false);
+            a.leave_lesson();
+        } else {
+            a.leave_lesson();
+        }
+        check(!a.lesson.active && !a.ui_open, "left", "", round);
+        check(saved(a) == before && std::memcmp(&params, &a.qm_params, sizeof(params)) == 0, "settings and movement are back", "", round);
+        check(length(a.player_char.feet_pos - feet) < 0.02f && a.cam_yaw_rad == 0.7f && a.cam_pitch_rad == -0.3f, "place and look are back", "", round);
+        check(a.current_weapon == gun && a.mouse_sens_deg_per_px == sens && a.slowmo_active == (round == 3), "weapon, sensitivity and time are back", "", round);
+        check(a.stim_chosen() == (round == 2) && a.grapple_active() == (round == 0 || round == 3), "grapple or Stim is back", "", round);
+    }
+    // Any other mode or place ends it
+    a.enter_lesson(0);
+    a.enter_parkour();
+    check(!a.lesson.active && a.parkour.active, "Parkour ends a lesson");
+    a.enter_lesson(0);
+    check(a.lesson.active && !a.parkour.active, "a lesson ends Parkour");
+    a.toggle_rope_mode();
+    check(!a.lesson.active && a.rope.active, "Rope Swing ends a lesson");
+    a.enter_lesson(0);
+    a.teleport(TeleportId::HubSpawn);
+    check(!a.lesson.active, "a teleport ends a lesson");
+    // Settings read late, as the browser does
+    SandboxSettings s = a.capture_settings();
+    s.mouse_sens_deg_per_px = s.mouse_sens_deg_per_px * 2.0f;
+    a.enter_lesson(0);
+    a.apply_settings(s, false);
+    check(a.lesson.active && a.lesson.kept.mouse_sens_deg_per_px == s.mouse_sens_deg_per_px, "loading during a lesson");
+    a.reset_all_defaults();
+    check(!a.lesson.active && a.qm_preset == QM_PRESET_TITANFALL2 && a.qm_params.crouch_kick == 1, "Reset Everything ends a lesson");
+}
+
+void test_settings(SandboxApp& a) {
+    a.lesson.clip_speed = 0.5f;
+    a.lesson.practice_speed = 1.0f;
+    a.lesson.ghost = 2;
+    a.lesson.done_bits = 5;
+    SandboxSettings back{};
+    check(deserialize_sandbox_settings_ini(saved(a), back), "saved");
+    a.reset_all_defaults();
+    check(a.lesson.clip_speed == 1.0f && a.lesson.practice_speed == 0.25f && a.lesson.ghost == 0 && a.lesson.done_bits == 0, "Reset Everything");
+    a.apply_settings(back, false);
+    check(a.lesson.clip_speed == 0.5f && a.lesson.practice_speed == 1.0f && a.lesson.ghost == 2 && a.lesson.done_bits == 5, "loaded");
+    a.enter_lesson(0);
+    a.lesson.practice_speed = 0.5f;
+    check(a.capture_settings().lesson_practice_speed == 0.5f, "a change in the panel is saved during the lesson");
+    a.leave_lesson();
+    a.reset_all_defaults();
+}
+
+// ---- On screen
+
+void frame(SandboxApp& a, float w, float h, ImVec2 mouse, bool down) {
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(w, h);
+    io.DeltaTime = 1.0f / 60.0f;
+    io.AddMousePosEvent(mouse.x, mouse.y);
+    io.AddMouseButtonEvent(0, down);
+    ImGui::NewFrame();
+    if (a.lesson.active) draw_lesson_hud(a, static_cast<int>(w), static_cast<int>(h));
+    if (a.lesson.active && a.ui_open) draw_lesson_panel(a, static_cast<int>(w), static_cast<int>(h));
+    ImGui::Render();
+}
+
+void test_screen(SandboxApp& a) {
+    ControlBindings& b = a.input.bindings;
+    b.jump = SDL_SCANCODE_J;
+    b.crouch = SDL_SCANCODE_LCTRL;
+    b.pad_jump = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
+    check(lesson_key_label(a, LessonKey::Jump, 0) == "J" && lesson_key_label(a, LessonKey::Crouch, 0) == "Ctrl", "keys follow the bindings");
+    check(lesson_key_label(a, LessonKey::Jump, 1) == "LB / L1" && lesson_key_label(a, LessonKey::Crouch, 1) == "B / Circle", "controller buttons too");
+    check(lesson_key_label(a, LessonKey::Jump, 2) == "Jump", "touch");
+    a.input.reset_bindings();
+    const ImVec2 away(-100.0f, -100.0f);
+    for (const ImVec2 size : {ImVec2(640, 360), ImVec2(360, 640), ImVec2(1280, 720), ImVec2(1920, 1080)}) {
+        a.enter_lesson(0);
+        for (int page = 0; page < a.lesson.pages(); ++page) {
+            a.lesson_go_to(page);
+            a.ui_open = true;
+            for (int i = 0; i < 4; ++i) frame(a, size.x, size.y, away, false);
+            const ImVec2 at = ImGui::GetMainViewport()->Size;
+            check(at.x == size.x, "drawn");
+            for (ImDrawList* dl : ImGui::GetDrawData()->CmdLists) {
+                if (std::strstr(dl->_OwnerName, "Lesson") == nullptr) continue;
+                for (const ImDrawVert& v : dl->VtxBuffer)
+                    if (v.pos.x < -1.0f || v.pos.x > size.x + 1.0f) { check(false, "inside the window", dl->_OwnerName, page); break; }
+            }
+        }
+        a.leave_lesson();
+    }
+    // The panel's own buttons walk through the whole lesson: click everywhere until something moves on
+    a.enter_lesson(0);
+    for (int page = 0; page < a.lesson.pages() - 1; ++page) {
+        check(a.lesson.page == page, "one page after the other", "", a.lesson.page);
+        for (int i = 0; i < 3; ++i) frame(a, 1280, 720, away, false);
+        bool moved = false;
+        for (float y = 712.0f; y > 640.0f && !moved; y -= 8.0f) {
+            const ImVec2 next(1280.0f * 0.5f - 60.0f, y); // Next is the third button from the left
+            const int before = a.lesson.page;
+            frame(a, 1280, 720, next, false);
+            frame(a, 1280, 720, next, true);
+            frame(a, 1280, 720, next, false);
+            moved = a.lesson.page != before;
+        }
+        check(moved, "Next goes on", "", page);
+        if (!moved) a.lesson_go_to(page + 1);
+    }
+    check(a.lesson.trying() && !a.ui_open, "and ends at the try");
+    for (int i = 0; i < 3; ++i) frame(a, 1280, 720, away, false);
+    a.leave_lesson();
+}
+
+// The button next to Crouch Kick: Titanfall 2 > Movement > Wall Running
+void test_button(SandboxApp& a) {
+    const auto draw = [&](ImVec2 mouse, bool down) {
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(492.0f, 2400.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+        io.AddMousePosEvent(mouse.x, mouse.y);
+        io.AddMouseButtonEvent(0, down);
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+        ImGui::SetNextWindowSize(ImVec2(492.0f, 2400.0f));
+        ImGui::Begin("tab", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+        if (!a.lesson.active) draw_titanfall_tab(a);
+        ImGui::End();
+        ImGui::Render();
+    };
+    a.ui_open = true;
+    a.titanfall_page = static_cast<int>(TitanfallPage::Movement);
+    for (int i = 0; i < 3; ++i) draw(ImVec2(-9.0f, -9.0f), false);
+    // From the bottom up, so nothing above it has been clicked yet
+    for (float y = 2390.0f; y > 0.0f && !a.lesson.active; y -= 8.0f) {
+        const ImVec2 at(80.0f, y);
+        draw(at, false);
+        draw(at, true);
+        draw(at, false);
+    }
+    check(a.lesson.active && std::strcmp(a.lesson.lesson().key, "crouch-kick") == 0, "the button opens the lesson");
+    a.leave_lesson();
+    a.reset_all_defaults();
+}
+
+} // namespace
+
+int main() {
+    SandboxApp app;
+    app.settings_autosave   = false;
+    app.adv_persist_to_disk = false;
+    if (!app.init_headless()) return 1;
+    ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    unsigned char* pixels = nullptr;
+    int w = 0, h = 0;
+    ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+    app.set_qm_preset(QM_PRESET_TITANFALL2);
+    test_demos(app);
+    test_tries(app);
+    test_leaving(app);
+    test_settings(app);
+    test_screen(app);
+    test_button(app);
+    app.shutdown();
+    std::printf("movement_lesson_test: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

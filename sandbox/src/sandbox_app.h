@@ -31,6 +31,7 @@
 #include "touch_input_adapter.h"
 #include "movement_audio.h"
 #include "movement_feedback.h"
+#include "movement_lesson.h"
 #include "weapon_audio.h"
 #include "weapons.h"
 #include "pilot_gun_rig.h"
@@ -282,6 +283,14 @@ struct SandboxApp {
     bool  parkour_menu_was_open  = false;
     bool  parkour_pad_back = false, parkour_pad_retry = false, parkour_pad_new = false;
 
+    // Movement lessons: ghosts and demos on the real movement, and tries at the same place (lesson_app.cpp)
+    LessonMode      lesson;
+    MeshData        lesson_ghosts;
+    gr_state_t      lesson_grapple{};             // the player's rope and Stim before the lesson
+    qm_stim_state_t lesson_stim{};
+    bool            lesson_menu_was_open = false;
+    bool course_active() const { return parkour.active || lesson.active; } // modes with a movement and rules of their own, and no weapons
+
     // Wall Ride: first-person wall riding on its own practice walls (mods/wall-ride)
     WallRideMode wallride;
     bool         wallride_hop_held = false;
@@ -440,7 +449,7 @@ struct SandboxApp {
     void select_weapon(WeaponId id);
     void pick_weapon(WeaponId id); // the same, and shows its group for a moment
     // mods/pilot-guns: true while one of its guns is out in the normal first-person mode
-    bool pilot_gun_out() const { return weapon().gun >= 0 && !fpv_mode && !pogo.active && !swinging() && !gear.active && !wallride.active && !parkour.active; }
+    bool pilot_gun_out() const { return weapon().gun >= 0 && !fpv_mode && !pogo.active && !swinging() && !gear.active && !wallride.active && !course_active(); }
     const pg_state& pilot_state() const { return pilot.st[std::max(0, weapon().gun)]; }
     // The free-aim reticle plus the part of the recoil that turns the gun: {yaw right, pitch up} degrees
     std::array<float, 2> aim_reticle_deg() const;
@@ -497,7 +506,7 @@ struct SandboxApp {
     bool pilot_preset_active() const { return qm_preset == QM_PRESET_TITANFALL2 || qm_preset == QM_PRESET_TITANFALL2_CLASSIC; }
     bool movement_feedback_active() const {
         return movement_feedback && qm_preset == QM_PRESET_TITANFALL2 && show_hud &&
-               !parkour.active && !pogo.active && !swinging() && !gear.active && !wallride.active && !fpv_mode &&
+               !course_active() && !pogo.active && !swinging() && !gear.active && !wallride.active && !fpv_mode &&
                !ui_open && !adv_report_open && !adv_trends_open && !duel_summary_open && !weapon_list_open && !touch_editor.active;
     }
     // The Titanfall 2 preset with the chosen movement values
@@ -510,10 +519,10 @@ struct SandboxApp {
     // Movements with a grapple of their own: the pilot's in Titanfall 2, Pathfinder's in both Apex presets
     bool grapple_in_preset() const { return pilot_preset_active() || apex_preset_active(); }
     // Drills and the trainer keep their targets to themselves, and so do the parkour courses: a hook there would change results
-    bool grapple_takes_targets() const { return !grapple_scenery_only && !parkour.active && (shot_mode() == 0 || shot_mode() == 2); }
+    bool grapple_takes_targets() const { return !grapple_scenery_only && !course_active() && (shot_mode() == 0 || shot_mode() == 2); }
     bool grapple_active() const { return grapple_enabled && !stim_chosen() && (grapple_in_preset() || grapple_extra); }
     // Stim is a skill of the pilot. Parkour always has its own grapple rules, whatever is chosen
-    bool stim_chosen() const { return pilot_skill == PilotSkill::Stim && pilot_preset_active() && !parkour.active; }
+    bool stim_chosen() const { return pilot_skill == PilotSkill::Stim && pilot_preset_active() && !course_active(); }
     bool skill_button_active() const { return grapple_active() || stim_chosen(); } // the grapple button does something
     const char* skill_button_name() const { return pilot_skill_name(stim_chosen() ? PilotSkill::Stim : PilotSkill::Grapple); }
     void set_pilot_skill(PilotSkill skill); // puts the other skill away, whatever it is doing
@@ -544,6 +553,10 @@ struct SandboxApp {
 #else
     void toggle_pogo_mode() {}
 #endif
+    void enter_lesson(int index);
+    void leave_lesson();
+    void lesson_go_to(int page);
+    void leave_other_modes();
     void enter_parkour();
     void leave_parkour();
     void parkour_restart(bool new_seed);
@@ -640,6 +653,14 @@ private:
     void step_fps_physics(const InputFrame& in, const LatchedSubstepEdges& sub, float dt_sec);
     void step_parkour(InputFrame in, float dt, bool window_focused, bool gameplay_active, float touch_look_dx, float touch_look_dy);
     void render_parkour(Vec3& eye, Mat4& view, Mat4& proj, float aspect, unsigned framebuffer, int fb_w, int fb_h);
+    void force_lesson_movement();
+    void lesson_place();
+    void lesson_reset_try();
+    void lesson_step(const InputFrame& in, const LatchedSubstepEdges& sub, LessonRun& run);
+    void record_lesson_demos();
+    void step_lesson(InputFrame in, float dt, bool window_focused, bool gameplay_active, float touch_look_dx, float touch_look_dy);
+    void render_lesson(Vec3& eye, Mat4& view, Mat4& proj, float aspect, unsigned framebuffer, int fb_w, int fb_h);
+    void keep_lesson_settings(SandboxSettings& s) const;
     void step_movement_sounds(float dt_sec, bool audible); // After each step_fps_physics
     void step_stim(bool pressed, float dt_sec);
     bool qm_stepped_ = false; // qm_step ran in this substep, so its event flags are fresh

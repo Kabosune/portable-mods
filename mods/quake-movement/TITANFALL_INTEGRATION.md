@@ -134,6 +134,10 @@ pair over two steps. A held or latched crouch alone still gives the wall bump. A
 the combination. We model it as the existing 70 u/s outward shove followed by a wall jump. The first
 25 ms (ticks 1–3 at 120 Hz) are a tuning estimate, not a verified game constant.
 
+The sandbox teaches it in a lesson (`sandbox/src/lesson_titanfall.cpp`, `--lesson crouch-kick`). Its demos are scripted
+inputs on this same core. At 120 Hz, from 12.3 m/s at the wall: together 15.3, jump first 14.6, crouch first 11.7,
+too late (83 ms) 11.9, crouch already held 12.1 m/s.
+
 **Crouched edge boost.** With Crouch Kick on, the same fresh pair also works on the step when an
 active run first loses wall support. This uses the normal wall probe at the current position. A jump
 during grace already keeps the shove and cannot get another. On a wall jump, `wall_boost` identifies

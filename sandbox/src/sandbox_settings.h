@@ -46,6 +46,12 @@ bool pilot_skill_from_key(const char* key, PilotSkill& out);
 inline constexpr float kGrappleRingMin = 0.25f, kGrappleRingMaxThickness = 4.0f, kGrappleRingMaxSize = 2.0f;
 
 struct SandboxSettings {
+    // Movement lessons
+    float lesson_clip_speed     = 1.0f;
+    float lesson_practice_speed = 0.25f;
+    int   lesson_ghost          = 0; // LessonGhost
+    int   lessons_done          = 0; // one bit per lesson
+
     // Weapon & Audio
     bool  auto_fire            = true;   // legacy keys = Auto Rifle fire mode / RPM (kept for old ini files)
     float fire_rpm             = 600.0f;

@@ -129,6 +129,8 @@ public:
     ActorPose actor{};
     // World-space mesh that changes every frame (Rope Swing character). Drawn when set (per frame).
     const MeshData* moving_mesh = nullptr;
+    // The same, but the world shows through it (lesson ghosts). It hides its own far side.
+    const MeshData* see_through_mesh = nullptr;
     // Meshes that stay on the GPU, and where to draw them (Maneuver Gear dummies). Drawn when set (per frame).
     const std::vector<RenderProp>* props = nullptr;
     // Soft clouds over everything else in the world. Drawn when set (per frame), sorted here.

@@ -837,6 +837,10 @@ void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {
                       "Off, like the games: only forward, or when you land. Shared by Titanfall 2 and Apex.");
         if (gate >= 0 && Tuning::has(page, gate) && app.tuning.value(page, gate) < 0.5f && !g_look.only_changed) row_tune(app, page, gate); // the rest does nothing while it is off
         else tune_rows(app, page, group);
+        if (group == QMT_G_WALL && preset == QM_PRESET_TITANFALL2 && !g_look.only_changed && !app.course_active()) {
+            if (ImGui::Button("Crouch Kick Lesson")) app.enter_lesson(movement_lesson_index("crouch-kick"));
+            note("Watch the move, see it done right and wrong, then try it. Your settings come back when you leave.");
+        }
         if (reset_button(qmt_group_name(group), changes)) {
             reset_group(app, page, group);
             if (any_way) app.slide_any_direction = any_way_def;

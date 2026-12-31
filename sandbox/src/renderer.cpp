@@ -740,6 +740,26 @@ void Renderer::render_world(
         glDisable(GL_BLEND);
     }
 
+    // 4b. See-through figures: depth first, so only their near side shows, then the colour once
+    if (see_through_mesh && !see_through_mesh->indices.empty()) {
+        glUseProgram(scene_prog_);
+        glUniformMatrix4fv(loc_model, 1, GL_FALSE, ident.m);
+        glUniform3f(loc_tint, 1.0f, 1.0f, 1.0f);
+        glUniform1f(loc_emis, 0.70f);
+        const GLint loc_clear = glGetUniformLocation(scene_prog_, "u_clear");
+        moving_gpu_.upload(*see_through_mesh, GL_STREAM_DRAW);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glUniform1f(loc_clear, 1.0f);
+        moving_gpu_.draw();
+        glDepthFunc(GL_LEQUAL);
+        glUniform1f(loc_clear, 0.30f);
+        moving_gpu_.draw();
+        glUniform1f(loc_clear, 0.0f);
+        glDepthFunc(GL_LESS);
+        glDisable(GL_BLEND);
+    }
+
     // 5. Fire, smoke and glow
     if (puffs && !puffs->empty()) draw_puffs(vp, view);
 }
