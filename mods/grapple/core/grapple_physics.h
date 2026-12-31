@@ -34,6 +34,7 @@ typedef enum gr_preset_id {
 } gr_preset_id_t;
 
 typedef enum gr_solver {
+    GR_SOLVER_R5 = 2,   /* Pathfinder with host movement and Apex cooldown */
     GR_SOLVER_ROPE = 0, /* Pathfinder: this solver owns the player's motion while attached */
     GR_SOLVER_REEL = 1  /* Titanfall 2 pilot: only adds velocity; the host keeps running its normal
                          * movement with gravity * gravity_frac and reel_air_* while gr_is_reeling() */
@@ -179,7 +180,7 @@ typedef struct gr_params {
     float post_track_max_sec;        /* Max total tracking duration from attach (s) */
     float cooldown_scale;            /* Final cooldown multiplier (0.0 = instant practice) */
 
-    /* ---- Reel solver (Titanfall 2). Everything below is unused by the rope solver. ---- */
+    /* ---- Host movement solvers. Power/charges are Pilot only. ---- */
     int   solver;                    /* gr_solver_t */
     float reel_start_impulse;        /* Closing speed added when the pull starts, up to pull_speed_ramp_min (m/s) */
     float reel_arrive_slow_m;        /* Let go this close to the hook... */
@@ -228,6 +229,7 @@ typedef struct gr_input {
     /* Return zero for an expired or disabled target. Output starts zeroed. */
     int (*target)(int id, gr_target_t* out, void* user);
     void* target_ctx;
+    int   jump_grace;         /* R5: host still accepts a late ground jump this tick */
 } gr_input_t;
 
 typedef struct gr_state {
@@ -313,6 +315,9 @@ const char* gr_detach_reason_name(gr_detach_reason_t reason);
 const char* gr_jump_grade_name(gr_jump_grade_t grade);
 
 /* Parameter defaults & state initialization */
+/* Apply R5 Pathfinder motion after selecting Apex defaults, before user overrides.
+ * The host still runs normal movement, including jumps, through the delay and pull. */
+void gr_params_r5(gr_params_t* params);
 void gr_params_defaults(gr_preset_id_t preset, gr_params_t* out_params);
 void gr_state_init(gr_state_t* state, const gr_params_t* params);
 

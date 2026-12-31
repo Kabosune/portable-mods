@@ -534,6 +534,13 @@ struct SandboxApp {
         p.cooldown_scale = 0.0f;
         return p;
     }
+    gr_params_t movement_grapple_defaults(gr_preset_id_t preset) const {
+        auto p = grapple_defaults(preset);
+        if (qm_preset == QM_PRESET_APEX_LEGENDS &&
+            (preset == GR_PRESET_APEX_AUTHENTIC || preset == GR_PRESET_APEX_PLAYGROUND))
+            gr_params_r5(&p);
+        return p;
+    }
     static gr_params_t pilot_grapple_defaults() { return grapple_defaults(GR_PRESET_TITANFALL2); }
     bool detailed_slide_active() const { return pilot_preset_active() || qm_preset == QM_PRESET_APEX_LEGENDS; }
     const ApexTraversalConfig& active_traversal_cfg() const {

@@ -318,6 +318,7 @@ struct SandboxSettings {
     int   pilot_skill                = 0;     // Titanfall 2 skill, a PilotSkill; ini key pilot_skill holds its name
     float pilot_grapple_recharge     = 0.0f;  // Titanfall 2 grapple recharge time scale: 0 = unlimited uses, 1 = as in the game
     bool  pilot_grapple_hold         = false;
+    bool  grapple_custom_r5         = false; // distinguish new custom pulls from saved rope profiles
     int   grapple_preset             = static_cast<int>(GR_PRESET_APEX_PLAYGROUND);
     float grapple_max_length_m       = 21.6f;
     bool  grapple_instant_attach     = false;

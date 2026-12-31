@@ -1338,7 +1338,171 @@ static void test_targets(void) {
     }
 }
 
+static void test_r5_motion(void) {
+    gr_params_t p;
+    gr_params_defaults(GR_PRESET_APEX_PLAYGROUND, &p);
+    gr_params_r5(&p);
+    CHECK(p.cooldown_scale == 0 && fabsf(p.max_length_m - 21.59f) < 1e-4f, "R5 range and unlimited practice");
+    mock_world_t wall = {0};
+    wall.wall_enabled = 1;
+    wall.wall_y = 18;
+    gr_input_t in = {0};
+    in.raycast = mock_raycast;
+    in.raycast_ctx = &wall;
+    in.dt_sec = 1.0f / 120;
+    in.eye_height_m = 1.6f;
+    in.on_ground = 1;
+    in.grapple_pressed = 1;
+    gr_state_t s;
+    gr_state_init(&s, &p);
+    for (int i = 0; i < 43; ++i) {
+        gr_step(&p, &in, &s, &s);
+        in.grapple_pressed = 0;
+        CHECK(s.just_attached == (i == 42), "18 m hook sweeps into wall on tick 43");
+    }
+    CHECK(s.release_ground && fabsf(s.vel[2] - 5.08f) < 1e-4f && s.vel[1] == 0, "contact lifts without pulling");
+    in.on_ground = 0;
+    /* Repress uses the fire timestamp. At 0.51 s this hook has made
+     * contact, but the pull has not started and cannot cost speed. */
+    gr_state_t before_pull = s;
+    gr_input_t release = in;
+    release.vel[0] = 20.0f;
+    release.grapple_pressed = 1;
+    gr_step(&p, &release, &before_pull, &before_pull);
+    CHECK(!before_pull.just_detached, "ignore early repress");
+    release.grapple_pressed = 0;
+    for (int i = 0; i < 18; ++i) gr_step(&p, &release, &before_pull, &before_pull);
+    release.grapple_pressed = 1;
+    gr_step(&p, &release, &before_pull, &before_pull);
+    CHECK(before_pull.just_detached && before_pull.vel[0] == 20, "debounce includes flight, no pre-pull penalty");
+    gr_state_t airborne = s;
+    in.jump_pressed = 1;
+    gr_step(&p, &in, &airborne, &airborne);
+    CHECK(!airborne.grapple_jumped && !airborne.vel_modified, "no bonus jump outside ground grace");
+
+    in.jump_grace = in.jump_pressed = 1;
+    gr_step(&p, &in, &s, &s);
+    CHECK(s.grapple_jumped && !s.vel_modified && !s.delay_completed, "jump goes through normal movement without skipping delay");
+    in.jump_pressed = in.on_ground = 0;
+    in.vel[2] = 5;
+    for (int i = 44; i < 67; ++i) {
+        gr_step(&p, &in, &s, &s);
+        CHECK(s.delay_completed == (i == 66), "pull after contact plus 200 ms");
+    }
+    CHECK(s.vel[2] > 2 && s.vel[2] < 2.2f && s.vel[1] > 1.2f && s.vel[1] < 1.7f,
+          "initial damping preserves closing speed and limits the inward kick");
+    gr_state_t outward = s;
+    in.vel[1] = -14;
+    in.vel[2] = 0;
+    gr_step(&p, &in, &outward, &outward);
+    CHECK(outward.last_detach_reason == GR_DETACH_PASSED && outward.vel[2] > 0, "fast outward exit boosts up");
+    in.vel[1] = 0;
+    in.vel[0] = 21;
+    in.vel[2] = 0;
+    in.crouch_pressed = 1;
+    gr_step(&p, &in, &s, &s);
+    CHECK(s.just_detached && fabsf(s.vel[0] - 13.38f) < 1e-4f && s.cooldown_remaining_sec == 0,
+          "crouch cancel loses 300 units/s with no practice cooldown");
+    p.cooldown_scale = 1;
+    for (int i = 0; i < 3; ++i) {
+        gr_state_init(&s, &p);
+        s.phase = GR_PULLING;
+        s.delay_completed = 1;
+        s.anchor_pos[1] = s.pull_target[1] = 18;
+        s.travel_2d_m = 7.62f + i * 53.34f;
+        in.vel[0] = 12;
+        gr_step(&p, &in, &s, &s);
+        CHECK(fabsf(s.vel[0] - 11.684f) < 1e-4f, "crouch penalty respects speed floor");
+        CHECK(fabsf(s.cooldown_remaining_sec - fminf(10 + i * 15, 30)) < 0.11f, "clip charge at low, middle and high travel");
+    }
+}
+
+/* Ground plane and a wall, same timestamped inputs for both motion models.
+ * Measure at manual release, before the next unassisted movement tick. */
+static float apex_shot(int hz, int kind, int current) {
+    gr_params_t p;
+    gr_params_defaults(GR_PRESET_APEX_PLAYGROUND, &p);
+    if (current) gr_params_r5(&p);
+    qm_params_t q;
+    qm_preset_defaults(QM_PRESET_APEX_LEGENDS, &q);
+    qm_state_t player;
+    qm_state_init(&player, &q);
+    gr_state_t s;
+    gr_state_init(&s, &p);
+    mock_world_t wall = {0};
+    wall.wall_enabled = 1;
+    wall.wall_y = 18;
+    gr_input_t in = {0};
+    in.dt_sec = 1.0f / hz;
+    in.eye_height_m = 1.60f;
+    in.qm_gravity = q.gravity;
+    in.qm_jump_speed = q.jump_speed;
+    in.raycast = mock_raycast;
+    in.raycast_ctx = &wall;
+    int end = kind == 2 ? hz * 6 / 5 : hz;
+    for (int i = 0; i <= end; ++i) {
+        in.on_ground = in.pos[2] <= 0;
+        in.jump_grace = player.coyote_timer > in.dt_sec;
+        in.grapple_pressed = i == 0 || i == end;
+        in.grapple_held = i < end;
+        in.jump_pressed = kind && i == hz * 2 / 5;
+        in.cam_pitch_rad = kind == 1 ? -0.08f : 0.28f;
+        if (kind == 2 && i >= hz * 2 / 5) {
+            in.cam_yaw_rad = -0.93f;
+            in.wish_right = 1;
+        }
+        gr_step(&p, &in, &s, &s);
+        if (s.just_detached) {
+            float speed = vec3_len(s.vel);
+            CHECK(i == end && s.last_detach_reason == GR_DETACH_REPRESS, "manual release on requested tick");
+            if (current && kind) CHECK(s.grapple_jumped_this_grapple, "timed grace jump accepted");
+            printf("%s %d Hz case %d: %.3f m/s, %.3f m horizontal\n", current ? "R5" : "rope", hz, kind,
+                   speed, hypotf(in.pos[0], in.pos[1]));
+            return speed;
+        }
+        if (s.vel_modified) memcpy(in.vel, s.vel, sizeof(in.vel));
+        if (current || !gr_is_attached(&s)) {
+            qm_input_t move = {0};
+            move.dt_sec = in.dt_sec;
+            move.on_ground = in.on_ground && !s.release_ground;
+            move.jump_pressed = in.jump_pressed;
+            move.wish_right = in.wish_right;
+            move.cam_yaw_rad = in.cam_yaw_rad;
+            qm_params_t tick = q;
+            if (current && gr_is_attached(&s) && s.delay_completed) {
+                tick.gravity *= s.gravity_frac;
+                tick.air_wish_cap = p.reel_air_speed;
+                tick.air_accel_abs = p.steer_accel;
+            }
+            if (s.just_attached && s.release_ground) player.coyote_timer = q.coyote_time_sec + in.dt_sec;
+            if (s.grapple_jumped)
+                tick.jump_speed += fmaxf(0, in.vel[2] - player.gravity_owed - 0.5f * in.dt_sec * tick.gravity);
+            memcpy(player.vel, in.vel, sizeof(player.vel));
+            memcpy(player.pos, in.pos, sizeof(player.pos));
+            qm_step(&tick, &move, &player, &player);
+            memcpy(in.vel, player.vel, sizeof(in.vel));
+        }
+        for (int j = 0; j < 3; ++j) in.pos[j] += in.vel[j] * in.dt_sec;
+        if (in.pos[2] < 0) in.pos[2] = in.vel[2] = 0;
+    }
+    CHECK(0, "hook released");
+    return 0;
+}
+
+static void test_r5_shots(void) {
+    for (int kind = 0; kind < 3; ++kind) {
+        apex_shot(120, kind, 0);
+        float reference = apex_shot(120, kind, 1);
+        const float expected[] = {9.254f, 9.960f, 11.684f};
+        CHECK(fabsf(reference - expected[kind]) < 0.02f, "R5 release speed regression");
+        for (int hz = 30; hz <= 240; hz *= 2)
+            if (hz != 120) CHECK(fabsf(apex_shot(hz, kind, 1) - reference) < 0.5f, "R5 tick rate stability");
+    }
+}
+
 int main(void) {
+    test_r5_motion();
+    test_r5_shots();
     test_targets();
     printf("Running grapple_physics tests...\n");
     test_presets_names_and_safety();
@@ -1356,6 +1520,6 @@ int main(void) {
         fprintf(stderr, "grapple_physics tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("grapple_physics tests: ALL PASSED (11 suites)\n");
+    printf("grapple_physics tests: ALL PASSED (13 suites)\n");
     return 0;
 }
