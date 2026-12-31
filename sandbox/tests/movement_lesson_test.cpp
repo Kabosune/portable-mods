@@ -163,6 +163,9 @@ void test_by_hand(SandboxApp& a) {
         {"superglide", [](const LessonRun& run, LessonInput& in) { const float s = run.since(LE_MANTLE); in.jump = s > 0.05f && s < 0.2f; }, LessonMistake::JumpOnly, "jump only"},
         {"superglide", [](const LessonRun&, LessonInput& in) { in.forward = -1.0f; }, LessonMistake::NoMantle, "away from the ledge"},
         {"slingshot", [](const LessonRun& run, LessonInput& in) { const float t = run.length_sec(); in.grapple = t > 0.3f && t < 0.4f; in.pitch = -0.3f; }, LessonMistake::NoHook, "a hook in the floor"},
+        {"tap-strafe", [](const LessonRun& run, LessonInput& in) { const float t = run.length_sec(); in.yaw = -0.5f * kPi; in.forward = t < 0.05f || t > 0.3f ? 1.0f : 0.0f; }, LessonMistake::FewTaps, "one tap"},
+        {"tap-strafe", [](const LessonRun& run, LessonInput& in) { const float t = run.length_sec(); in.forward = t < 0.05f || (t > 0.1f && t < 0.15f) || t > 0.2f ? 1.0f : 0.0f; }, LessonMistake::FewTaps, "taps without looking"},
+        {"tap-strafe", [](const LessonRun& run, LessonInput& in) { movement_lesson(movement_lesson_index("tap-strafe")).clips[0].play(run, in); in.yaw = -in.yaw; }, LessonMistake::None, "a corner to the left"},
         {"slingshot", [](const LessonRun& run, LessonInput& in) { movement_lesson(movement_lesson_index("slingshot")).clips[0].play(run, in); const float s = run.since(LE_HOOK); in.crouch = s > 0.8f; }, LessonMistake::TooEarly, "crouch lets go early"},
     };
     a.input.bindings.crouch_toggle = false;
@@ -196,6 +199,41 @@ void test_by_hand(SandboxApp& a) {
             a.leave_lesson();
         }
     }
+}
+
+// Tap Strafe without a keyboard: a controller stick only with Controller Lurch, a touch stick by pushing it again, and the wheel
+void test_taps(SandboxApp& a) {
+    enum { Stick, StickLurch, Touch, Wheel };
+    for (const int how : {Stick, StickLurch, Touch, Wheel}) {
+        a.controller_lurch = how == StickLurch;
+        a.enter_lesson(movement_lesson_index("tap-strafe"));
+        a.lesson.practice_speed = 1.0f;
+        a.lesson_go_to(a.lesson.pages() - 1);
+        const LessonScript play = a.lesson.lesson().clips[0].play;
+        bool was = true;
+        for (int i = 0; i < 400 && a.lesson.tries == 0; ++i) {
+            LessonInput want;
+            play(a.lesson.attempt, want);
+            a.cam_yaw_rad = a.lesson.lesson().yaw + want.yaw;
+            InputFrame in{};
+            in.jump_pressed = i == 3;
+            in.jump_held    = i >= 3 && i < 12;
+            const bool push = want.forward > 0.5f;
+            if (how == Wheel) {
+                in.tap_strafe_w_pulses = in.digital_move_press_count = push && !was;
+            } else {
+                in.move_forward = push ? 1.0f : 0.0f;
+                in.left_stick_y = how != Touch ? in.move_forward : 0.0f;
+                in.analog_move_active = how != Touch && push;
+            }
+            was = push;
+            a.step_frame(in, 1.0f / 120.0f);
+        }
+        const LessonMistake want = how == Stick ? LessonMistake::NoTap : LessonMistake::None;
+        check(a.lesson.tries == 1 && a.lesson.result.mistake == want, "taps by stick, flicked stick, touch and wheel", a.lesson.result.text.c_str(), how);
+        a.leave_lesson();
+    }
+    a.controller_lurch = false;
 }
 
 void test_tries(SandboxApp& a) {
@@ -512,6 +550,7 @@ int main() {
     if (const char* key = std::getenv("LESSON_DUMP")) return dump(app, key);
     test_demos(app);
     test_by_hand(app);
+    test_taps(app);
     test_tries(app);
     test_leaving(app);
     test_settings(app);

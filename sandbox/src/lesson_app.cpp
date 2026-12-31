@@ -135,6 +135,7 @@ void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& su
     t.down[0] = in.jump_held;
     t.down[1] = in.crouch_held;
     t.down[2] = in.grapple_held;
+    t.down[3] = in.move_forward > 0.1f || sub.tap_strafe_w_pulse;
     t.on_ground = player_char.on_ground;
     t.wall   = qm_state.wall_running != 0;
     t.low    = qm_state.sliding != 0 || player_char.crouching;
@@ -145,6 +146,8 @@ void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& su
     mark(sub.crouch_pressed, LE_CROUCH_KEY);
     mark(!ground && t.on_ground, LE_LAND);
     mark(sub.grapple_pressed, LE_GRAPPLE_KEY);
+    const bool pushed = !in.analog_move_active && t.down[3] && !run.ticks.empty() && !run.ticks.back().down[3]; // a touch stick
+    mark(sub.tap_strafe_w_pulse || sub.digital_move_press || pushed, LE_FORWARD_KEY);
     if (grapple_active()) {
         t.rope = gr_is_attached(&gr_state) != 0;
         t.hook = {gr_state.hook_pos[0], gr_state.hook_pos[1], gr_state.hook_pos[2]};
@@ -165,6 +168,7 @@ void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& su
     if (qm_stepped_) {
         mark(qm_state.jumped != 0, LE_JUMP);
         mark(qm_state.air_jumped != 0, LE_AIR_JUMP);
+        mark(qm_state.tap_strafed != 0, LE_LURCH);
         mark(qm_state.wall_run_started != 0, LE_WALL);
         mark(qm_state.slide_started != 0, LE_SLIDE);
         mark(qm_state.wall_jumped != 0, LE_WALL_JUMP);
@@ -202,6 +206,7 @@ void SandboxApp::record_lesson_demos() {
             sub.jump_pressed   = now.jump && !before.jump;
             sub.crouch_pressed = now.crouch && !before.crouch;
             sub.grapple_pressed = now.grapple && !before.grapple;
+            sub.digital_move_press = now.forward > 0.5f && before.forward <= 0.5f;
             before = now;
             lesson_step(in, sub, run);
             if (!v.done) {
@@ -253,6 +258,7 @@ void SandboxApp::step_lesson(InputFrame in, float dt, bool window_focused, bool 
     m.keys_down[0] = in.jump_held;
     m.keys_down[1] = in.crouch_held;
     m.keys_down[2] = in.grapple_held;
+    m.keys_down[3] = in.move_forward > 0.1f;
     if (m.wait_jump_up) { // the press that closed the menu, or one left from the last try
         if (!in.jump_held && !in.jump_pressed) m.wait_jump_up = false;
         in.jump_held = in.jump_pressed = false;
@@ -266,10 +272,13 @@ void SandboxApp::step_lesson(InputFrame in, float dt, bool window_focused, bool 
         in.crouch_pressed = false;
         movement.reset();
     }
-    if (std::fabs(in.move_forward) + std::fabs(in.move_right) < 0.05f) in.move_forward = 1.0f; // the keys to learn are others
+    if (!m.lesson().own_move && std::fabs(in.move_forward) + std::fabs(in.move_right) < 0.05f) in.move_forward = 1.0f; // the keys to learn are others
 
+    int move_presses = in.digital_move_press_count;
+    if (!controller_lurch) move_stick_press = {};
+    else if (qm_stick_press_step(&move_stick_press, in.left_stick_x, in.left_stick_y, dt) && in.analog_move_active) ++move_presses;
     edge_latch.accumulate_extended(in.jump_pressed, in.crouch_pressed, false, in.grapple_pressed, false, false, false, false,
-                                   in.tap_strafe_w_pulses, in.digital_move_press_count, in.jump_before_crouch_this_frame,
+                                   in.tap_strafe_w_pulses, move_presses, in.jump_before_crouch_this_frame,
                                    in.move_forward, in.move_right);
     const double fixed_dt = 1.0 / static_cast<double>(m.attempt.hz);
     sim_accumulator = std::min(sim_accumulator + static_cast<double>(dt * m.practice_speed), fixed_dt * 24.0);

@@ -138,6 +138,9 @@ slides on landing. 173 u/s before, 322 after the boost, 223 after half a second.
 - The playground's outer walls are 8 m and the duel arena's 7.4 m, so a climb does not lead out of them.
 - A lurch changes the velocity by at most 182 u/s (4.6 m/s), so tap strafes turn less at grapple speeds. Four taps turn a
   20.6 m/s slide jump by 59° and leave 14.9 m/s; at 11 m/s they still turn a full 90°.
+- Lesson `tap-strafe` (`sandbox/src/lesson_apex.cpp`), a corner at 11 m/s: four taps from 0.09 s on, while the view turns, take the
+  flight round by 71° and 10.0 m/s of it goes around the corner. Forward held: 1.5. No taps: 0. Taps after 0.5 s: 1.1. A controller
+  stick only taps with **Controller Lurch**; a touch stick by letting go and pushing again.
 - Superglides are slower and higher: 10.2 m/s forward instead of 13, 7.4 m/s up instead of 4. Lane 1 (10.5 m) needs the jump late
   in the window. Lane 2 (13.5 m) is out of reach by calculation (about 12 to 13 m); the original port attempt still clears it.
 - The ledge boost is ours, not the game's. It still launches at 10 m/s from the second half of the way forward.

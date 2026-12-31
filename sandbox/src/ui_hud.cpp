@@ -4664,6 +4664,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
             ImGui::TextDisabled(app.qm_params.tap_strafe_enabled ? "Flick or snap the move stick just after a jump to lurch, like a fresh key press."
                                                                  : "This preset has no lurch.");
             ImGui::PopTextWrapPos();
+            if (app.apex_preset_active()) lesson_button(app, "tap-strafe");
             if (!app.pilot_preset_active()) {
                 const TunePage page{TunePart::Movement, app.qm_preset};
                 ImGui::TextDisabled("Every preset keeps its own changes. They are saved.");

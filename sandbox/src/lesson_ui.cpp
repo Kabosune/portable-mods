@@ -18,8 +18,8 @@ constexpr ImU32 kInk  = IM_COL32(248, 251, 255, 255);
 constexpr ImU32 kSoft = IM_COL32(205, 217, 232, 235);
 constexpr ImU32 kGood = IM_COL32(120, 226, 255, 255);
 constexpr ImU32 kBad  = IM_COL32(255, 160, 74, 255);
-constexpr ImU32 kKey[kLessonKeys] = {IM_COL32(255, 214, 92, 255), IM_COL32(150, 236, 140, 255), IM_COL32(236, 160, 255, 255)};
-constexpr const char* kAction[kLessonKeys] = {"Jump", "Crouch", "Grapple"};
+constexpr ImU32 kKey[kLessonKeys] = {IM_COL32(255, 214, 92, 255), IM_COL32(150, 236, 140, 255), IM_COL32(236, 160, 255, 255), IM_COL32(130, 190, 255, 255)};
+constexpr const char* kAction[kLessonKeys] = {"Jump", "Crouch", "Grapple", "Forward"};
 
 // The buttons of a lesson
 struct KeySet {
@@ -89,6 +89,14 @@ void draw_prompts(const SandboxApp& app, const Pen& p, float x, float y, float w
     }
 }
 
+// Only a fresh press turns you, and not every device has one
+const char* tap_note(const SandboxApp& app) {
+    if (!(app.lesson.lesson().keys & LE_FORWARD_KEY) || app.lesson.device == 0) return nullptr;
+    if (app.lesson.device == 2) return "On touch, let go of the move stick and push it forward again for every tap. That is hard at full speed.";
+    return app.controller_lurch ? "Controller Lurch is on: flick the left stick forward for every tap."
+                                : "A controller stick can't tap. Use a keyboard, or turn on Controller Lurch (Quake Move tab) and flick the stick.";
+}
+
 // ---- Timeline: the touch, the window after it, and when each button went down
 
 float timeline_height(const Pen& p) { return p.unit * 4.0f; }
@@ -120,17 +128,29 @@ void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, 
         const uint32_t key = 1u << i;
         // The first press on the line, or the last one before it. The take-off at the start is no part of it
         int press = -1;
-        for (int t = run.find(key, run.hz / 10); t >= 0 && t <= now; t = run.find(key, t + 1)) {
+        for (int t = run.find(key, i == static_cast<int>(LessonKey::Forward) ? 1 : run.hz / 10); t >= 0 && t <= now; t = run.find(key, t + 1)) {
             if (run.ms(zero - t) > 500.0f) continue; // it was for something else
             press = t;
             if (run.ms(t - zero) >= from) break;
         }
         if (press < 0) continue;
+        int taps = 1;
+        if (i == static_cast<int>(LessonKey::Forward)) // every tap counts
+            for (int t = run.find(key, press + 1); t >= 0 && t <= now && run.ms(t - zero) < l.line_ms[1]; t = run.find(key, t + 1), ++taps) {
+                const ImVec2 dot(at(run.ms(t - zero)), y + p.unit * 0.42f);
+                p.dl->AddLine(ImVec2(dot.x, dot.y + r), ImVec2(dot.x, mid), kKey[i], 2.0f);
+                p.dl->AddCircleFilled(dot, r, kKey[i], 20);
+            }
         const float ms = run.ms(press - zero), px = at(ms);
         const float row = above ? y + p.unit * 0.42f : mid + p.unit * 1.25f;
         p.dl->AddLine(ImVec2(px, above ? row + r : row - r), ImVec2(px, mid), kKey[i], 2.0f);
         if (above) p.dl->AddCircleFilled(ImVec2(px, row), r, kKey[i], 20);
         else        p.dl->AddRectFilled(ImVec2(px - r, row - r), ImVec2(px + r, row + r), kKey[i]);
+        if (i == static_cast<int>(LessonKey::Forward)) {
+            std::snprintf(text, sizeof(text), "%s: %d %s, first %+.0f ms", kAction[i], taps, taps == 1 ? "tap" : "taps", ms);
+            p.text(at(0.0f), mid + p.unit * 0.75f, kInk, text, 0.9f);
+            continue;
+        }
         std::snprintf(text, sizeof(text), "%s %+.0f ms", kAction[i], ms);
         const float tw = p.size(text, 0.9f).x;
         const float tx = px + r * 1.6f + tw > x + w ? px - r * 1.6f - tw : px + r * 1.6f;
@@ -205,6 +225,7 @@ void draw_demo_page(SandboxApp& app, const Pen& p) {
         ImGui::TextUnformatted(l.intro);
         ImGui::TextUnformatted(l.how);
         ImGui::TextDisabled("%s", l.window_note);
+        if (const char* note = tap_note(app)) ImGui::TextUnformatted(note);
     } else if (const int c = m.clip(); c >= 0) {
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c == 0 ? kGood : kBad), "%s", l.clips[c].title);
         ImGui::TextUnformatted(l.clips[c].why);
@@ -257,9 +278,10 @@ void draw_try_page(SandboxApp& app, float s) {
 std::string lesson_key_label(const SandboxApp& app, LessonKey key, int device) {
     const ControlBindings& b = app.input.bindings;
     const int i = static_cast<int>(key);
+    if (key == LessonKey::Forward && device != 0) return device == 2 ? "Move stick" : "Left stick";
     if (device == 2) return kAction[i];
     if (device == 1) return pad_name(std::array{b.pad_jump, b.pad_crouch, b.pad_grapple}[static_cast<size_t>(i)]);
-    return key_short_label(std::array{b.jump, b.crouch, b.grapple}[static_cast<size_t>(i)]);
+    return key_short_label(std::array{b.jump, b.crouch, b.grapple, b.move_forward}[static_cast<size_t>(i)]);
 }
 
 void draw_lesson_list(SandboxApp& app) {
@@ -328,14 +350,15 @@ void draw_lesson_hud(const SandboxApp& app, int win_w, int win_h) {
     } else {
         std::snprintf(head, sizeof(head), "%s", m.lesson().how);
     }
-    char state[200];
+    char state[360];
     const std::string jump = lesson_key_label(app, LessonKey::Jump, m.device);
     const char* const menu = m.device == 2 ? "MENU" : m.device == 1 ? "Start" : "Esc";
     int n = 0;
     if (!m.running) n = std::snprintf(state, sizeof(state), "Press %s to go.   ", jump.c_str());
     n += std::snprintf(state + n, sizeof(state) - static_cast<size_t>(n), "Good: %d of %d   Speed: %.0f%%   %s: pause or leave", std::min(m.good_tries, kLessonGoodTries),
                        kLessonGoodTries, 100.0f * m.practice_speed, menu);
-    if (crouch_toggles(app, m.device)) std::snprintf(state + n, sizeof(state) - static_cast<size_t>(n), "   Crouch is a toggle: one press is enough.");
+    if (const char* note = tap_note(app)) std::snprintf(state + n, sizeof(state) - static_cast<size_t>(n), "   %s", note);
+    else if ((m.lesson().keys & LE_CROUCH_KEY) && crouch_toggles(app, m.device)) std::snprintf(state + n, sizeof(state) - static_cast<size_t>(n), "   Crouch is a toggle: one press is enough.");
 
     const float h1 = p.size(head, 1.15f, inner).y, h2 = under[0] ? p.size(under, 1.0f, inner).y : 0.0f, h3 = p.size(state, 0.9f, inner).y;
     const float bh = pad * 2.0f + h1 + h2 + h3 + p.unit * 0.5f + aids_height(p, inner);

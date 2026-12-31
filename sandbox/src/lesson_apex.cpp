@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace sb {
 
@@ -92,6 +93,75 @@ const LessonClip kSuperglideClips[] = {
     {"Incorrect: too late", "50 ms after the jump the chance is gone. It stays a mantle jump at running speed.", glide_late, LessonMistake::TooLate},
 };
 
+// ---------------------------------------------------------------- Tap Strafe
+
+// Looks a quarter turn to the right during the jump
+void corner(const LessonRun& run, LessonInput& in) {
+    in.yaw = -0.5f * kPi * std::clamp((run.length_sec() - 0.05f) / 0.2f, 0.0f, 1.0f);
+}
+void taps(const LessonRun& run, LessonInput& in, float first_sec) {
+    corner(run, in);
+    const float t = run.length_sec() - first_sec;
+    if (run.length_sec() > 0.04f) in.forward = t > 0.0f && (t > 3.0f * 0.09f || std::fmod(t, 0.09f) < 0.045f) ? 1.0f : 0.0f; // the fourth stays down
+}
+void corner_right(const LessonRun& run, LessonInput& in) { taps(run, in, 0.09f); }
+void corner_hold(const LessonRun& run, LessonInput& in) { corner(run, in); }
+void corner_look(const LessonRun& run, LessonInput& in) { taps(run, in, 9.0f); }
+void corner_late(const LessonRun& run, LessonInput& in) { taps(run, in, 0.53f); }
+
+LessonVerdict judge_tap_strafe(const LessonRun& run) {
+    LessonVerdict v;
+    constexpr float kWindow = 0.5f, kTurned = 60.0f;
+    v.before = speed_at(run, 0);
+    v.key_tick = run.find(LE_JUMP);
+    if (v.key_tick < 0 || run.since(LE_JUMP) < kWindow + 0.2f) return v;
+    v.done = true;
+    const Vec3 a = run.ticks.front().vel, b = run.ticks.back().vel;
+    const float turned = std::fabs(std::atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)) * 180.0f / kPi;
+    v.after = std::fabs(a.x * b.y - a.y * b.x) / std::max(0.1f, v.before); // what goes sideways now
+    int taps = 0, straight = 0, late = 0;
+    bool let_go = false;
+    for (int i = v.key_tick + 1; i <= run.last(); ++i) {
+        const LessonTick& t = run.ticks[static_cast<size_t>(i)];
+        if (t.events & LE_LURCH) ++taps;
+        else if (t.events & LE_FORWARD_KEY) ++(run.ms(i - v.key_tick) < 1000.0f * kWindow ? straight : late);
+        let_go |= !t.down[3];
+    }
+    char text[96];
+    std::snprintf(text, sizeof(text), "%d %s turned you %.0f degrees.", taps, taps == 1 ? "tap" : "taps", static_cast<double>(turned));
+    if (turned >= kTurned) {
+        v.text = text;
+    } else if (taps > 0) {
+        v.mistake = LessonMistake::FewTaps;
+        v.text    = text;
+        v.tip     = "Look around the corner first, and tap faster.";
+    } else if (straight > 0) {
+        v.mistake = LessonMistake::FewTaps;
+        v.text    = "You tapped, but looked where you were already going.";
+        v.tip     = "Look around the corner as you tap.";
+    } else if (late > 0) {
+        v.mistake = LessonMistake::TooLate;
+        v.text    = "Your taps came too late. They count for 0.5 s after the jump.";
+        v.tip     = "Start tapping as soon as you are in the air.";
+    } else if (!let_go) {
+        v.mistake = LessonMistake::HeldForward;
+        v.text    = "You held forward the whole time.";
+        v.tip     = "Let go and tap it. Only a new press turns you.";
+    } else {
+        v.mistake = LessonMistake::NoTap;
+        v.text    = "You did not tap forward.";
+        v.tip     = "Looking alone does not turn you. Tap forward while you look.";
+    }
+    return v;
+}
+
+const LessonClip kTapStrafeClips[] = {
+    {"Correct", "Every new press of forward pulls your flight toward where you look. Four quick ones take you around the corner.", corner_right, LessonMistake::None},
+    {"Incorrect: forward held", "A key that stays down is one press, and it came before the jump. You fly almost straight on.", corner_hold, LessonMistake::HeldForward},
+    {"Incorrect: only looking", "Your view turns, but your flight does not.", corner_look, LessonMistake::NoTap},
+    {"Incorrect: too late", "Taps count for half a second after the jump. These came after that.", corner_late, LessonMistake::TooLate},
+};
+
 } // namespace
 
 const MovementLesson kSuperglideLesson = {
@@ -104,6 +174,19 @@ const MovementLesson kSuperglideLesson = {
     kSuperglideClips, 4, judge_superglide,
     0b011, "Jump", "running", "after", {0.0f, 0.0f}, {-60.0f, 80.0f},
     "One step is one physics tick here and one frame in Apex. The jump counts in about the last 0.17 s of the mantle, which is our estimate.",
+};
+
+const MovementLesson kTapStrafeLesson = {
+    "tap-strafe", "Tap Strafe",
+    "Turn a corner in the air and keep most of your speed.",
+    "Jump, look around the corner, and tap forward four times right away.",
+    QM_PRESET_APEX_LEGENDS, false,
+    {135.9f, -65.4f, 0.016f}, {11.0f, 0.0f, 0.0f}, -0.5f * kPi, 0.0f, // past the 90 degree pillar of zone 3, as fast as after a slide
+    {3.0f, 6.0f, 2.5f}, false,
+    kTapStrafeClips, 4, judge_tap_strafe,
+    0b1000, "Jump", "jumping", "around the corner", {0.0f, 500.0f}, {-60.0f, 750.0f},
+    "Taps count for 0.5 s after the jump, and turn you most in the first 0.2 s. Both are the game's numbers. A turn of 60 degrees is enough here, which is our choice.",
+    true,
 };
 
 } // namespace sb
