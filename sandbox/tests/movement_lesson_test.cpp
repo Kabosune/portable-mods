@@ -149,6 +149,8 @@ struct Player {
 void test_by_hand(SandboxApp& a) {
     const struct { const char* key; LessonScript play; LessonMistake want; const char* name; } kMore[] = {
         {"wall-chain", [](const LessonRun& run, LessonInput& in) { if (run.since(LE_WALL) > 0.1f) in.right = -1.0f, in.forward = 0.0f; }, LessonMistake::NoJump, "steering off the wall"},
+        {"slide-hop", [](const LessonRun& run, LessonInput& in) { const float t = run.length_sec(); in.jump = t > 0.6f && t < 0.7f; }, LessonMistake::TooEarly, "jump in the air"},
+        {"slide-hop", [](const LessonRun& run, LessonInput& in) { in.crouch = run.length_sec() > 0.5f; }, LessonMistake::NoJump, "no jump"},
     };
     a.input.bindings.crouch_toggle = false;
     for (int i = 0; i < movement_lesson_count(); ++i) {
@@ -428,16 +430,19 @@ void test_list(SandboxApp& a) {
 
 // The buttons next to the settings: Titanfall 2 > Movement
 void test_button(SandboxApp& a) {
+    constexpr float kTall = 7000.0f;
     const auto draw = [&](ImVec2 mouse, bool down) {
         ImGuiIO& io = ImGui::GetIO();
-        io.DisplaySize = ImVec2(492.0f, 2400.0f);
+        io.DisplaySize = ImVec2(492.0f, kTall);
         io.DeltaTime = 1.0f / 60.0f;
         io.AddMousePosEvent(mouse.x, mouse.y);
         io.AddMouseButtonEvent(0, down);
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(0, 0));
-        ImGui::SetNextWindowSize(ImVec2(492.0f, 2400.0f));
+        ImGui::SetNextWindowSize(ImVec2(492.0f, kTall));
         ImGui::Begin("tab", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+        a.titanfall_page = static_cast<int>(TitanfallPage::Movement); // the clicks hit everything else too
+        ImGui::GetStateStorage()->SetAllInt(1);                       // every group open
         if (!a.lesson.active) draw_titanfall_tab(a);
         ImGui::End();
         ImGui::Render();
@@ -447,7 +452,8 @@ void test_button(SandboxApp& a) {
     for (int i = 0; i < 3; ++i) draw(ImVec2(-9.0f, -9.0f), false);
     // From the bottom up, so nothing above it has been clicked yet
     std::string opened;
-    for (float y = 2390.0f; y > 0.0f; y -= 8.0f) {
+    for (float down = 10.0f; down < 2.0f * kTall; down += 8.0f) { // twice: a group counts as known after its first click
+        const float y = kTall - std::fmod(down, kTall);
         const ImVec2 at(80.0f, y);
         draw(at, false);
         draw(at, true);
@@ -457,7 +463,7 @@ void test_button(SandboxApp& a) {
         a.leave_lesson();
         a.ui_open = true;
     }
-    for (const char* key : {"crouch-kick", "wall-chain"}) check(opened.find(key) != std::string::npos, "a button opens the lesson", key);
+    for (const char* key : {"crouch-kick", "wall-chain", "slide-hop"}) check(opened.find(key) != std::string::npos, "a button opens the lesson", key);
     a.reset_all_defaults();
 }
 

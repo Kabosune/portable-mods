@@ -145,6 +145,7 @@ void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& su
         mark(qm_state.jumped != 0, LE_JUMP);
         mark(qm_state.air_jumped != 0, LE_AIR_JUMP);
         mark(qm_state.wall_run_started != 0, LE_WALL);
+        mark(qm_state.slide_started != 0, LE_SLIDE);
         mark(qm_state.wall_jumped != 0, LE_WALL_JUMP);
         mark(qm_state.crouch_kicked != 0, LE_CROUCH_KICK);
         mark((wall || qm_state.wall_run_started) && !t.wall && !qm_state.wall_jumped, LE_WALL_LOST);

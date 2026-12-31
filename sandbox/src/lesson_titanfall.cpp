@@ -237,6 +237,69 @@ const LessonClip kWallChainClips[] = {
     {"Incorrect: the same wall again", "A wall you just left takes you back only lower than where you first touched it. You drop along it, and the speed is gone.", chain_same, LessonMistake::SameWall},
 };
 
+// ---------------------------------------------------------------- Slide Hop
+
+constexpr float kHopWindowMs = 100.0f; // land_hop_sec, a number from the game
+
+bool nearly_down(const LessonRun& run) {
+    if (run.ticks.empty()) return false;
+    const LessonTick& t = run.ticks.back();
+    return run.find(LE_LAND, 1) >= 0 || (t.vel.z < 0.0f && t.feet.z < 1.2f);
+}
+void hop(const LessonRun& run, LessonInput& in, float jump_sec, bool crouch) {
+    const float s = run.since(LE_LAND, 1);
+    in.jump   = s > jump_sec && s < jump_sec + 0.12f;
+    in.crouch = crouch && nearly_down(run) && s < jump_sec + 0.12f;
+}
+void hop_right(const LessonRun& run, LessonInput& in) { hop(run, in, 0.04f, true); }
+void hop_late(const LessonRun& run, LessonInput& in) { hop(run, in, 0.6f, true); }
+void hop_standing(const LessonRun& run, LessonInput& in) { hop(run, in, 0.06f, false); }
+
+LessonVerdict judge_slide_hop(const LessonRun& run) {
+    LessonVerdict v;
+    const int land = run.find(LE_LAND, 1), air = run.find(LE_AIR_JUMP, 1);
+    if (air >= 0 && (land < 0 || air < land)) {
+        v.done    = run.since(LE_AIR_JUMP, 1) > 0.15f;
+        v.mistake = LessonMistake::TooEarly;
+        v.text    = "Jump came before the ground and spent your double jump.";
+        v.tip     = "Wait until you touch the ground.";
+        v.before  = speed_at(run, air - 1);
+        v.after   = speed_at(run, air);
+        return v;
+    }
+    if (land < 0) return v;
+    v.key_tick = land;
+    v.before   = speed_at(run, land - 1);
+    const int   jump  = run.find(LE_JUMP, land);
+    const float after = run.ms(jump - land);
+    if (jump < 0 && run.since(LE_LAND, 1) < 1.2f) return v;
+    v.done  = true;
+    v.after = speed_at(run, jump >= 0 ? jump : run.last());
+    const int slide = run.find(LE_SLIDE, land);
+    if (slide < 0 || (jump >= 0 && slide > jump)) {
+        v.mistake = LessonMistake::NoCrouch;
+        v.text    = "You landed standing. Your feet brake hard.";
+        v.tip     = "Hold crouch before you land.";
+    } else if (jump < 0) {
+        v.mistake = LessonMistake::NoJump;
+        v.text    = "You slid, but did not jump.";
+        v.tip     = "Jump as soon as you land.";
+    } else if (after > kHopWindowMs) {
+        v.mistake = LessonMistake::TooLate;
+        v.text    = words("You jumped %.0f ms after landing. The slide used up speed.", after);
+        v.tip     = "Jump as soon as you land.";
+    } else {
+        v.text = words("You landed in a slide and jumped after %.0f ms.", after);
+    }
+    return v;
+}
+
+const LessonClip kSlideHopClips[] = {
+    {"Correct", "Crouch is down before you land, so you land in a slide. Jump right away, and nearly all your speed goes on.", hop_right, LessonMistake::None},
+    {"Incorrect: jumping too late", "A slide gets slower all the time. The longer you wait, the less is left when you jump.", hop_late, LessonMistake::TooLate},
+    {"Incorrect: landing without crouch", "Standing feet brake hard above running speed. Even a quick jump loses a lot.", hop_standing, LessonMistake::NoCrouch},
+};
+
 } // namespace
 
 const MovementLesson kCrouchKickLesson = {
@@ -261,6 +324,18 @@ const MovementLesson kWallChainLesson = {
     kWallChainClips, 3, judge_wall_chain,
     0b01, "Wall", "at the first wall", 1000.0f * kChainStay, {-300.0f, 1000.0f},
     "Under 500 ms on each wall is our advice, not a rule of the game.",
+};
+
+const MovementLesson kSlideHopLesson = {
+    "slide-hop", "Slide Hop",
+    "Touch the ground at high speed and keep going just as fast.",
+    "Hold crouch before you land, then jump as soon as you touch the ground.",
+    QM_PRESET_TITANFALL2, false,
+    {117.5f, 113.0f, 0.0f}, {0.0f, 12.0f, 0.0f}, 0.0f, // the open strip beside the walls of the Pilot Yard
+    {-3.6f, -3.6f, 1.2f}, false,
+    kSlideHopClips, 3, judge_slide_hop,
+    0b11, "Ground", "before landing", kHopWindowMs, {-450.0f, 700.0f},
+    "The 100 ms window is the game's. Such a quick jump is a little lower.",
 };
 
 } // namespace sb

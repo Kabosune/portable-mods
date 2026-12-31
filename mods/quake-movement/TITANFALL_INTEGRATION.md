@@ -153,6 +153,9 @@ For a slidehop it checks for a crouched ground jump in the landing hop window. T
 the horizontal speed change across the jump step, scaled like the speedometer, before blasts and collision.
 An earlier exit shove is already in the starting speed for a late jump.
 
+Lesson `slide-hop`, landing at 12.0 m/s, speed on the jump at 120 Hz: crouched and 42 ms after landing 11.5, crouched and 608 ms
+after 9.0, standing and 67 ms after 9.8 m/s.
+
 **Late wall jump.** For 0.2 s after a run ends without a jump, jump still performs a wall jump and keeps the double jump.
 Jumping, landing, a new wall, `leave_wall` or a mantle ends the window.
 

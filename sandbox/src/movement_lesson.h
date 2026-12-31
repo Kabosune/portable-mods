@@ -30,6 +30,7 @@ enum LessonEvent : uint32_t {
     LE_CROUCH_KICK = 1u << 12, // comes with LE_WALL_JUMP
     LE_WALL_LOST   = 1u << 13, // the run ended without a jump
     LE_LAND        = 1u << 14,
+    LE_SLIDE       = 1u << 15, // a slide starts
 };
 
 struct LessonTick {
@@ -64,7 +65,7 @@ using LessonScript = void (*)(const LessonRun& run, LessonInput& in);
 
 enum class LessonMistake : int {
     None = 0, JumpFirst, JumpOnly, CrouchFirst, CrouchHeld, TooLate, TooEarly, NoJump, NoWall,
-    TooLong, SameWall,
+    TooLong, SameWall, NoCrouch,
 };
 
 struct LessonVerdict {
@@ -111,7 +112,7 @@ int                   movement_lesson_count();
 const MovementLesson& movement_lesson(int index);
 int                   movement_lesson_index(const std::string& key); // -1 = none
 
-extern const MovementLesson kCrouchKickLesson, kWallChainLesson; // lesson_titanfall.cpp
+extern const MovementLesson kCrouchKickLesson, kWallChainLesson, kSlideHopLesson; // lesson_titanfall.cpp
 
 inline constexpr float kLessonSpeeds[3] = {0.25f, 0.5f, 1.0f};
 inline constexpr int   kLessonGoodTries = 3; // this many finish a lesson
