@@ -4685,7 +4685,7 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                                   "Steady: n^1.5 power curve.\n"
                                   "Glide Precise: slow start, quick edge (0.40, 0.16, 0.70, 0.40).\n"
                                   "Glide: gentle start, quick edge (0.30, 0.12, 0.70, 0.45).\n"
-                                  "Glide Balanced: smoother mid-range (0.215, 0.0775, 0.819, 0.6115).\n"
+                                  "Glide Balanced: smoother mid-range (0.22, 0.08, 0.812, 0.602).\n"
                                   "Glide Responsive: livelier start, mild edge (0.25, 0.15, 0.70, 0.60).\n"
                                   "Custom 1-3: user Bezier slots.");
             }

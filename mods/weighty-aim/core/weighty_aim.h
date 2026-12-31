@@ -52,7 +52,7 @@ typedef enum wa_curve {
      * Appended after Steady so saved integer values keep meaning the same curve. */
     WA_CURVE_GLIDE_PRECISE    = 7,  /* Cubic Bezier (0.40, 0.16, 0.70, 0.40): slow start, quick edge */
     WA_CURVE_GLIDE            = 8,  /* Cubic Bezier (0.30, 0.12, 0.70, 0.45): custom slot seed */
-    WA_CURVE_GLIDE_BALANCED   = 9,  /* Cubic Bezier (0.215, 0.0775, 0.819, 0.6115): smoother mid-range */
+    WA_CURVE_GLIDE_BALANCED   = 9,  /* Cubic Bezier (0.22, 0.08, 0.812, 0.602): smoother mid-range */
     WA_CURVE_GLIDE_RESPONSIVE = 10, /* Cubic Bezier (0.25, 0.15, 0.70, 0.60): livelier start, mild edge */
     WA_CURVE_COUNT            = 11
 } wa_curve_t;
