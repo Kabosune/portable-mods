@@ -125,9 +125,11 @@ struct Player {
             key(b.move_right, in.right > 0.5f);
             key(b.move_left, in.right < -0.5f);
             key(b.crouch, in.crouch);
+            key(b.grapple, in.grapple);
             key(b.jump, in.jump);
             frames(1);
         }
+        key(b.grapple, false);
         for (const int k : {b.move_forward, b.move_back, b.move_right, b.move_left}) key(k, false);
         return ended();
     }
@@ -154,6 +156,9 @@ void test_by_hand(SandboxApp& a) {
         {"edge-boost", [](const LessonRun& run, LessonInput& in) { const float s = run.since(LE_WALL_LOST); in.jump = s > 0.1f && s < 0.2f; }, LessonMistake::None, "jump alone does it"},
         {"edge-boost", [](const LessonRun&, LessonInput&) {}, LessonMistake::NoJump, "no jump at all"},
         {"edge-boost", [](const LessonRun& run, LessonInput& in) { in.crouch = run.since(LE_WALL) > 0.2f; }, LessonMistake::CrouchFirst, "crouch far too early"},
+        {"slingshot", [](const LessonRun&, LessonInput&) {}, LessonMistake::NoHook, "no hook"},
+        {"slingshot", [](const LessonRun& run, LessonInput& in) { const float t = run.length_sec(); in.grapple = t > 0.3f && t < 0.4f; in.pitch = -0.3f; }, LessonMistake::NoHook, "a hook in the floor"},
+        {"slingshot", [](const LessonRun& run, LessonInput& in) { movement_lesson(movement_lesson_index("slingshot")).clips[0].play(run, in); const float s = run.since(LE_HOOK); in.crouch = s > 0.8f; }, LessonMistake::TooEarly, "crouch lets go early"},
     };
     a.input.bindings.crouch_toggle = false;
     for (int i = 0; i < movement_lesson_count(); ++i) {
@@ -468,7 +473,7 @@ void test_button(SandboxApp& a) {
         a.leave_lesson();
         a.ui_open = true;
     }
-    for (const char* key : {"crouch-kick", "wall-chain", "slide-hop", "edge-boost"}) check(opened.find(key) != std::string::npos, "a button opens the lesson", key);
+    for (const char* key : {"crouch-kick", "wall-chain", "slide-hop", "edge-boost", "slingshot"}) check(opened.find(key) != std::string::npos, "a button opens the lesson", key);
     a.reset_all_defaults();
 }
 

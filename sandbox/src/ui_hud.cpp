@@ -2010,6 +2010,8 @@ static void draw_always_visible_hud(const SandboxApp& app, int win_w, int win_h)
     }
     if (app.lesson.active && !app.fpv_mode) {
         draw_lesson_hud(app, win_w, win_h);
+        if (app.lesson.trying() && app.lesson.lesson().grapple && !app.ui_open)
+            draw_grapple_reticle_hud(app, ImGui::GetBackgroundDrawList(), static_cast<float>(win_w) * 0.5f, static_cast<float>(win_h) * 0.5f);
         return;
     }
     if (!app.show_hud) return;

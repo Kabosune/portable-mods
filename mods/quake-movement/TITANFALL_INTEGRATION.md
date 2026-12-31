@@ -256,6 +256,10 @@ Fire at a surface in range. The pull builds up speed, and looking past the hook 
 let go. Jumping on the rope is a normal double jump and does not let go. A hook further along the same wall keeps the wall
 run; one in the open pulls the player off it. Reaching a ledge hops up, and holding forward mantles it. A miss costs nothing.
 
+Lesson `slingshot`, a 24 m approach at 6.6 m/s to a bar 12 m up, at 120 Hz: looking level ahead and letting go under the bar leaves
+at 14.1 m/s (20.5 on the rope), 258 ms later at 11.6, and looking at the hook ends at the bar with 9.2 m/s. Letting go takes 300 u/s but
+never below 460, so short swings all leave at 11.7 m/s. The lesson's 150 ms either side of the bar are our estimate.
+
 ### Stim
 
 The pilot's other skill here: `core/qm_stim.h`, a small module of its own. `qm_physics` does not know it. The host gives `qm_step` a

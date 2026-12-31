@@ -546,6 +546,14 @@ void draw_look_rows(SandboxApp& app) {
     row_slider("slide_tilt", "Slide Camera Tilt", app.pilot_slide_tilt, def.pilot_slide_tilt, 0.0f, 1.0f, "%.2fx", "How far the view leans in a slide. 0 = level.");
 }
 
+// Opens a movement lesson, next to the settings it is about
+void lesson_button(SandboxApp& app, const char* key) {
+    const int  i = movement_lesson_index(key);
+    const std::string label = std::string(movement_lesson(i).name) + " Lesson";
+    if (ImGui::Button(label.c_str())) app.enter_lesson(i);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Watch the move, see it done right and wrong, then try it.\nYour settings come back when you leave.");
+}
+
 void draw_movement(SandboxApp& app) {
     if (app.parkour.active) {
         note("Parkour always moves by its own numbers. Leave it to change these.");
@@ -621,6 +629,7 @@ void draw_movement(SandboxApp& app) {
             row_slider("ring_size", "Grapple Ring Size", app.grapple_ring_size, def.grapple_ring_size, kGrappleRingMin, kGrappleRingMaxSize, "%.2fx", kRingSizeHelp);
         }
         tune_rows(app, grapple, -1);
+        if (!g_look.only_changed && !app.course_active()) lesson_button(app, "slingshot");
         if (reset_button("Grapple", grapple_changes)) {
             app.reset_tune(grapple);
             gp.cooldown_scale        = def.pilot_grapple_recharge;
@@ -803,14 +812,6 @@ void draw_slide_boost(SandboxApp& app) {
     if (!app.qm_params.slide_enabled) ImGui::TextDisabled("This preset has no slide.");
     else if (app.slide_boost_classic) ImGui::TextDisabled("Speed boost from a sprint slide at most every %.1f s, like the game.", app.qm_params.slide_cooldown_sec);
     else                              ImGui::TextDisabled("Every new slide from a sprint gets the speed boost.");
-}
-
-// Opens a movement lesson, next to the settings it is about
-void lesson_button(SandboxApp& app, const char* key) {
-    const int  i = movement_lesson_index(key);
-    const std::string label = std::string(movement_lesson(i).name) + " Lesson";
-    if (ImGui::Button(label.c_str())) app.enter_lesson(i);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Watch the move, see it done right and wrong, then try it.\nYour settings come back when you leave.");
 }
 
 void draw_movement_tunes(SandboxApp& app, qm_preset_id_t preset) {

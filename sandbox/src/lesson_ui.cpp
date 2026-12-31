@@ -6,6 +6,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -17,8 +18,8 @@ constexpr ImU32 kInk  = IM_COL32(248, 251, 255, 255);
 constexpr ImU32 kSoft = IM_COL32(205, 217, 232, 235);
 constexpr ImU32 kGood = IM_COL32(120, 226, 255, 255);
 constexpr ImU32 kBad  = IM_COL32(255, 160, 74, 255);
-constexpr ImU32 kKey[kLessonKeys] = {IM_COL32(255, 214, 92, 255), IM_COL32(150, 236, 140, 255)};
-constexpr const char* kAction[kLessonKeys] = {"Jump", "Crouch"};
+constexpr ImU32 kKey[kLessonKeys] = {IM_COL32(255, 214, 92, 255), IM_COL32(150, 236, 140, 255), IM_COL32(236, 160, 255, 255)};
+constexpr const char* kAction[kLessonKeys] = {"Jump", "Crouch", "Grapple"};
 
 // The buttons of a lesson
 struct KeySet {
@@ -96,12 +97,12 @@ void draw_timeline(const Pen& p, const MovementLesson& l, const LessonRun& run, 
     const float mid = y + p.unit * 1.95f, r = p.unit * 0.32f;
     const float from = l.line_ms[0], span = l.line_ms[1] - from;
     const auto at = [&](float ms) { return x + r + (w - 2.0f * r) * std::clamp((ms - from) / span, 0.0f, 1.0f); };
-    p.dl->AddRectFilled(ImVec2(at(0.0f), mid - p.unit * 0.55f), ImVec2(at(l.window_ms), mid + p.unit * 0.55f), IM_COL32(90, 220, 150, 130), 2.0f);
+    p.dl->AddRectFilled(ImVec2(at(l.window_ms[0]), mid - p.unit * 0.55f), ImVec2(at(l.window_ms[1]), mid + p.unit * 0.55f), IM_COL32(90, 220, 150, 130), 2.0f);
     p.dl->AddLine(ImVec2(x, mid), ImVec2(x + w, mid), kSoft, 2.0f);
     p.dl->AddLine(ImVec2(at(0.0f), mid - p.unit * 0.8f), ImVec2(at(0.0f), mid + p.unit * 0.8f), kInk, 3.0f);
     char text[64];
-    std::snprintf(text, sizeof(text), "%.0f ms", l.window_ms);
-    p.text(at(l.window_ms) + p.unit * 0.25f, mid - p.unit * 1.0f, IM_COL32(150, 240, 185, 255), text, 0.8f);
+    std::snprintf(text, sizeof(text), l.window_ms[0] < 0.0f ? "+-%.0f ms" : "%.0f ms", l.window_ms[1]);
+    p.text(at(l.window_ms[1]) + p.unit * 0.25f, mid - p.unit * 1.0f, IM_COL32(150, 240, 185, 255), text, 0.8f);
     const auto name = [&] { // over the marks: an early press can be right there
         const ImVec2 size = p.size(l.origin_name, 0.9f);
         const ImVec2 a(std::max(x, at(0.0f) - size.x - p.unit * 0.3f), mid - p.unit * 1.05f);
@@ -253,10 +254,10 @@ void draw_try_page(SandboxApp& app, float s) {
 
 std::string lesson_key_label(const SandboxApp& app, LessonKey key, int device) {
     const ControlBindings& b = app.input.bindings;
-    const bool jump = key == LessonKey::Jump;
-    if (device == 2) return jump ? "Jump" : "Crouch";
-    if (device == 1) return pad_name(jump ? b.pad_jump : b.pad_crouch);
-    return key_short_label(jump ? b.jump : b.crouch);
+    const int i = static_cast<int>(key);
+    if (device == 2) return kAction[i];
+    if (device == 1) return pad_name(std::array{b.pad_jump, b.pad_crouch, b.pad_grapple}[static_cast<size_t>(i)]);
+    return key_short_label(std::array{b.jump, b.crouch, b.grapple}[static_cast<size_t>(i)]);
 }
 
 void draw_lesson_list(SandboxApp& app) {
@@ -305,6 +306,10 @@ void draw_lesson_hud(const SandboxApp& app, int win_w, int win_h) {
         ghost_name(app, p, good, "Correct", kGood, w, h, 1.6f);
         ghost_name(app, p, bad, "Incorrect", kBad, w, h, 0.0f);
         return;
+    }
+    if (m.clip() >= 0 || (m.trying() && !app.ui_open)) { // where you look is half of most moves
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        for (const float r : {2.5f, 1.5f}) dl->AddCircleFilled(ImVec2(w * 0.5f, h * 0.5f), r * app.ui_layout_scale, r > 2.0f ? IM_COL32(0, 0, 0, 160) : kInk);
     }
     if (!m.trying() || app.ui_open) return;
     const Pen p{ImGui::GetForegroundDrawList()};

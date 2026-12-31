@@ -106,7 +106,7 @@ void SandboxApp::lesson_go_to(int page) {
 
 void SandboxApp::lesson_place() {
     const MovementLesson& l = lesson.lesson();
-    place_player(l.feet, l.yaw, 0.0f);
+    place_player(l.feet, l.yaw, l.pitch);
     std::copy_n(&l.vel.x, 3, qm_state.vel);
     qm_state.horiz_speed = qm_horiz_speed(qm_state.vel);
 }
@@ -132,6 +132,7 @@ void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& su
     t.roll   = qm_state.view_roll_deg * pilot_camera_tilt * kDegToRad;
     t.down[0] = in.jump_held;
     t.down[1] = in.crouch_held;
+    t.down[2] = in.grapple_held;
     t.on_ground = player_char.on_ground;
     t.wall   = qm_state.wall_running != 0;
     t.low    = qm_state.sliding != 0 || player_char.crouching;
@@ -141,6 +142,13 @@ void SandboxApp::lesson_step(const InputFrame& in, const LatchedSubstepEdges& su
     mark(sub.jump_pressed, LE_JUMP_KEY);
     mark(sub.crouch_pressed, LE_CROUCH_KEY);
     mark(!ground && t.on_ground, LE_LAND);
+    mark(sub.grapple_pressed, LE_GRAPPLE_KEY);
+    if (grapple_active()) {
+        t.rope = gr_is_attached(&gr_state) != 0;
+        t.hook = {gr_state.hook_pos[0], gr_state.hook_pos[1], gr_state.hook_pos[2]};
+        mark(gr_state.just_attached != 0, LE_HOOK);
+        mark(gr_state.just_detached != 0, LE_UNHOOK);
+    }
     if (qm_stepped_) {
         mark(qm_state.jumped != 0, LE_JUMP);
         mark(qm_state.air_jumped != 0, LE_AIR_JUMP);
@@ -175,10 +183,12 @@ void SandboxApp::record_lesson_demos() {
             in.move_right   = now.right;
             in.jump_held    = now.jump;
             in.crouch_held  = now.crouch;
+            in.grapple_held = now.grapple;
             in.sprint_held  = now.forward > 0.1f && !now.crouch;
             LatchedSubstepEdges sub{};
             sub.jump_pressed   = now.jump && !before.jump;
             sub.crouch_pressed = now.crouch && !before.crouch;
+            sub.grapple_pressed = now.grapple && !before.grapple;
             before = now;
             lesson_step(in, sub, run);
             if (!v.done) {
@@ -229,6 +239,7 @@ void SandboxApp::step_lesson(InputFrame in, float dt, bool window_focused, bool 
 
     m.keys_down[0] = in.jump_held;
     m.keys_down[1] = in.crouch_held;
+    m.keys_down[2] = in.grapple_held;
     if (m.wait_jump_up) { // the press that closed the menu, or one left from the last try
         if (!in.jump_held && !in.jump_pressed) m.wait_jump_up = false;
         in.jump_held = in.jump_pressed = false;
@@ -305,9 +316,14 @@ void SandboxApp::render_lesson(Vec3& eye, Mat4& view, Mat4& proj, float aspect, 
     static constexpr Vec3 kGood{0.62f, 0.97f, 1.0f}, kBad{1.0f, 0.62f, 0.25f};
     lesson_ghosts.vertices.clear();
     lesson_ghosts.indices.clear();
+    std::vector<OrientedBeam> ropes;
+    const auto rope = [&](Vec3 from, const LessonTick& t, Vec3 color, float thick) {
+        if (t.rope) ropes.push_back({from, t.hook, thick, color, 0.92f});
+    };
     const auto ghost = [&](const LessonRun& run, float sec, Vec3 offset, Vec3 color) {
         const LessonTick t = run.at(sec);
         add_lesson_ghost(lesson_ghosts, t, length(t.feet - l.feet), offset, color);
+        rope(t.feet + offset + Vec3{0.0f, 0.0f, 0.75f * t.eye_h}, t, color, 0.024f);
         return t.feet + offset;
     };
     CameraBasis basis = view_basis();
@@ -328,6 +344,7 @@ void SandboxApp::render_lesson(Vec3& eye, Mat4& view, Mat4& proj, float aspect, 
         const LessonTick t = m.demos[static_cast<size_t>(c)].at(m.clip_sec);
         eye   = t.feet + Vec3{0.0f, 0.0f, t.eye_h};
         basis = camera_basis_rolled(camera_basis_from_yaw_pitch(t.yaw, t.pitch), t.roll);
+        rope(eye - basis.right * 0.25f - basis.up * 0.20f + basis.forward * 0.28f, t, {0.26f, 0.94f, 1.0f}, 0.012f);
     } else {
         Vec3 at = ghost(m.demos[0], m.clip_sec, {}, kGood);
         if (m.comparing()) at = (at + ghost(m.demos[static_cast<size_t>(m.rival)], m.clip_sec, {}, kBad)) * 0.5f;
@@ -345,6 +362,7 @@ void SandboxApp::render_lesson(Vec3& eye, Mat4& view, Mat4& proj, float aspect, 
     std::vector<RenderBox> boxes;
     grapple_beams.clear();
     if (m.trying()) build_grapple_visuals(eye, basis, boxes, grapple_beams);
+    grapple_beams.insert(grapple_beams.end(), ropes.begin(), ropes.end());
     renderer.see_through_mesh = &lesson_ghosts;
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     renderer.render_world(view, proj, eye, {}, {}, {}, fb_w, fb_h, &boxes, nullptr, false, &grapple_beams);

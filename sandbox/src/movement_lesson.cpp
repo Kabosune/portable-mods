@@ -8,7 +8,7 @@
 
 namespace sb {
 
-static const MovementLesson* const kLessons[] = {&kCrouchKickLesson, &kWallChainLesson, &kSlideHopLesson, &kEdgeBoostLesson}; // done_bits counts on this order: only add at the end
+static const MovementLesson* const kLessons[] = {&kCrouchKickLesson, &kWallChainLesson, &kSlideHopLesson, &kEdgeBoostLesson, &kSlingshotLesson}; // done_bits counts on this order: only add at the end
 
 int movement_lesson_count() { return static_cast<int>(sizeof(kLessons) / sizeof(kLessons[0])); }
 const MovementLesson& movement_lesson(int index) { return *kLessons[std::clamp(index, 0, movement_lesson_count() - 1)]; }

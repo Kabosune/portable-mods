@@ -2,6 +2,7 @@
 #include "movement_lesson.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace sb {
@@ -387,6 +388,83 @@ const LessonClip kEdgeBoostClips[] = {
     {"Incorrect: crouch before jump", "With crouch down you let go of the wall for good, so the jump spends your double jump.", edge_crouch_first, LessonMistake::CrouchFirst},
 };
 
+// ---------------------------------------------------------------- Grapple Slingshot
+
+constexpr float kSlingWindowMs = 150.0f; // either side of passing under the bar. Our estimate: past it the speed drops fast
+constexpr Vec3  kSlingBar{134.0f, 127.6f, 12.0f}; // the first bar of the Pilot Yard's grapple line, its near side
+
+void sling(const LessonRun& run, LessonInput& in, bool look_ahead, float let_go_y) {
+    if (run.ticks.empty()) return;
+    const LessonTick& t = run.ticks.back();
+    const Vec3  to = kSlingBar - t.feet - Vec3{0.0f, 0.0f, t.eye_h};
+    const float hooked = run.since(LE_HOOK), sec = run.length_sec();
+    in.pitch = std::atan2(to.z, std::max(0.1f, std::hypot(to.x, to.y)));
+    if (look_ahead && hooked > 0.05f) in.pitch *= std::max(0.0f, 1.0f - (hooked - 0.05f) / 0.3f);
+    if (!t.rope && hooked > 0.0f) in.pitch = look_ahead ? 0.0f : 0.4f;
+    in.grapple = (sec > 0.25f && sec < 0.35f) || (hooked > 0.0f && t.feet.y > let_go_y && t.feet.y < let_go_y + 1.2f);
+}
+void sling_right(const LessonRun& run, LessonInput& in) { sling(run, in, true, 127.6f); }
+void sling_straight(const LessonRun& run, LessonInput& in) { sling(run, in, false, 1e6f); }
+void sling_late(const LessonRun& run, LessonInput& in) { sling(run, in, true, 132.6f); }
+
+LessonVerdict judge_slingshot(const LessonRun& run) {
+    LessonVerdict v;
+    const int hook = run.find(LE_HOOK), land = run.find(LE_LAND, 1);
+    if (hook < 0 || run.ticks[static_cast<size_t>(hook)].hook.z < 8.0f) {
+        v.done = land >= 0 || hook >= 0;
+        if (!v.done) return v;
+        v.mistake = LessonMistake::NoHook;
+        v.text    = hook >= 0 ? "That hook is too low to swing on." : "You landed without a hook.";
+        v.tip     = "Aim at the bar above you and press Grapple in the air.";
+        v.before  = v.after = speed_at(run, run.last() - 1);
+        return v;
+    }
+    v.before = speed_at(run, hook);
+    // Passing under the hook: from here on the rope pulls back
+    const Vec3 at = run.ticks[static_cast<size_t>(hook)].hook;
+    const auto ahead = [&](int i) { // seconds to go, at the speed of this tick
+        const LessonTick& t = run.ticks[static_cast<size_t>(i)];
+        return ((at.x - t.feet.x) * t.vel.x + (at.y - t.feet.y) * t.vel.y) / std::max(1.0f, t.speed() * t.speed());
+    };
+    const int off  = run.find(LE_UNHOOK, hook);
+    const int last = off >= 0 ? off : run.last();
+    int under = hook;
+    while (under < last && ahead(under) > 0.0f) ++under;
+    const bool passed = ahead(under) <= 0.0f;
+    if (passed) v.key_tick = under;
+    if (off < 0) {
+        v.after = speed_at(run, last);
+        return v;
+    }
+    v.done  = true;
+    v.after = speed_at(run, off);
+    if (!passed) v.key_tick = off + static_cast<int>(ahead(off) * static_cast<float>(run.hz));
+    const float ms   = run.ms(off - v.key_tick);
+    const bool  self = (run.ticks[static_cast<size_t>(off)].events & (LE_GRAPPLE_KEY | LE_CROUCH_KEY)) == 0;
+    if (self && !passed) {
+        v.mistake = LessonMistake::StraightIn;
+        v.text    = "The rope pulled you straight up to the hook.";
+        v.tip     = "Look level ahead once it holds, so you swing under it.";
+    } else if (ms < -kSlingWindowMs) {
+        v.mistake = LessonMistake::TooEarly;
+        v.text    = words("You let go %.0f ms before the bar.", -ms);
+        v.tip     = "Stay on the rope until you pass under the bar.";
+    } else if (self || ms > kSlingWindowMs) {
+        v.mistake = LessonMistake::TooLate;
+        v.text    = self ? "The rope swung you up and let go by itself." : words("You let go %.0f ms after the bar.", ms);
+        v.tip     = "Let go as you pass under the bar. After it the rope pulls you back.";
+    } else {
+        v.text = words(ms < 0.0f ? "You let go %.0f ms before the bar." : "You let go %.0f ms after the bar.", std::fabs(ms));
+    }
+    return v;
+}
+
+const LessonClip kSlingshotClips[] = {
+    {"Correct", "Hook the bar, look level ahead so you swing under it, and let go as you pass it. That is where you are fastest.", sling_right, LessonMistake::None},
+    {"Incorrect: looking at the hook", "You swing the way you look. Looking at the hook takes you straight up to the bar, and there you stop.", sling_straight, LessonMistake::StraightIn},
+    {"Incorrect: letting go too late", "Past the bar the rope pulls back. Every moment costs speed.", sling_late, LessonMistake::TooLate},
+};
+
 } // namespace
 
 const MovementLesson kCrouchKickLesson = {
@@ -394,10 +472,10 @@ const MovementLesson kCrouchKickLesson = {
     "Leave a wall faster than any normal wall jump, the moment you touch it.",
     "Press crouch and jump together as you touch the wall.",
     QM_PRESET_TITANFALL2, false,
-    {119.85f, 120.0f, 0.0f}, {2.5f, 12.0f, 0.0f}, 0.0f, // beside the first wall of the Pilot Yard, outside
+    {119.85f, 120.0f, 0.0f}, {2.5f, 12.0f, 0.0f}, 0.0f, 0.0f, // beside the first wall of the Pilot Yard, outside
     {-3.9f, -3.0f, 1.2f}, false,
     kCrouchKickClips, 5, judge_crouch_kick,
-    0b11, "Wall", "at the wall", "after", 25.0f, {-60.0f, 140.0f},
+    0b11, "Wall", "at the wall", "after", {0.0f, 25.0f}, {-60.0f, 140.0f},
     "The 25 ms window is our estimate, not a number from the game.",
 };
 
@@ -406,10 +484,10 @@ const MovementLesson kWallChainLesson = {
     "Go from wall to wall and keep your speed without touching the ground.",
     "Touch a wall, jump off it soon, and touch the other wall.",
     QM_PRESET_TITANFALL2, false,
-    {123.8f, 114.0f, 0.0f}, {3.0f, 9.0f, 0.0f}, 0.0f, // between the two long walls of the Pilot Yard
+    {123.8f, 114.0f, 0.0f}, {3.0f, 9.0f, 0.0f}, 0.0f, 0.0f, // between the two long walls of the Pilot Yard
     {0.0f, -6.5f, 2.2f}, true,
     kWallChainClips, 3, judge_wall_chain,
-    0b01, "Wall", "at the first wall", "after", 1000.0f * kChainStay, {-300.0f, 1000.0f},
+    0b01, "Wall", "at the first wall", "after", {0.0f, 1000.0f * kChainStay}, {-300.0f, 1000.0f},
     "Under 500 ms on each wall is our advice, not a rule of the game.",
 };
 
@@ -418,10 +496,10 @@ const MovementLesson kSlideHopLesson = {
     "Touch the ground at high speed and keep going just as fast.",
     "Hold crouch before you land, then jump as soon as you touch the ground.",
     QM_PRESET_TITANFALL2, false,
-    {117.5f, 113.0f, 0.0f}, {0.0f, 12.0f, 0.0f}, 0.0f, // the open strip beside the walls of the Pilot Yard
+    {117.5f, 113.0f, 0.0f}, {0.0f, 12.0f, 0.0f}, 0.0f, 0.0f, // the open strip beside the walls of the Pilot Yard
     {-3.6f, -3.6f, 1.2f}, false,
     kSlideHopClips, 3, judge_slide_hop,
-    0b11, "Ground", "before landing", "after", kHopWindowMs, {-450.0f, 700.0f},
+    0b11, "Ground", "before landing", "after", {0.0f, kHopWindowMs}, {-450.0f, 700.0f},
     "The 100 ms window is the game's. Such a quick jump is a little lower.",
 };
 
@@ -430,11 +508,23 @@ const MovementLesson kEdgeBoostLesson = {
     "Get off the end of a wall harder than with a normal wall jump, to reach something far to the side.",
     "Run off the end of the wall, then press jump and crouch together.",
     QM_PRESET_TITANFALL2, false,
-    {119.85f, 158.0f, 0.0f}, {2.5f, 12.0f, 0.0f}, 0.0f, // outside the first wall of the Pilot Yard, near its end
+    {119.85f, 158.0f, 0.0f}, {2.5f, 12.0f, 0.0f}, 0.0f, 0.0f, // outside the first wall of the Pilot Yard, near its end
     {-3.9f, -3.0f, 1.2f}, false,
     kEdgeBoostClips, 4, judge_edge_boost,
-    0b11, "Wall ends", "on the wall", "away from the wall", kEdgeWindowMs, {-250.0f, 450.0f},
+    0b11, "Wall ends", "on the wall", "away from the wall", {0.0f, kEdgeWindowMs}, {-250.0f, 450.0f},
     "The 200 ms window is the game's.",
+};
+
+const MovementLesson kSlingshotLesson = {
+    "slingshot", "Grapple Slingshot",
+    "Turn a grapple into speed: swing under the hook and fly on.",
+    "Jump, hook the bar, look level ahead, and press Grapple again as you pass under it.",
+    QM_PRESET_TITANFALL2, true,
+    {134.0f, 104.0f, 0.0f}, {0.0f, 6.6f, 0.0f}, 0.0f, 0.36f, // before the grapple line of the Pilot Yard
+    {6.5f, -3.0f, 1.5f}, false,
+    kSlingshotClips, 3, judge_slingshot,
+    0b100, "Bar", "on hooking", "after", {-kSlingWindowMs, kSlingWindowMs}, {-450.0f, 450.0f},
+    "The 150 ms either way are our estimate. Letting go always costs some speed, so be fast first. Crouch lets go too.",
 };
 
 } // namespace sb

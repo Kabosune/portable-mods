@@ -17,12 +17,13 @@ namespace sb {
 struct MeshData;
 
 // The buttons a lesson can ask for, in the order they are drawn
-enum class LessonKey : int { Jump = 0, Crouch, Count };
+enum class LessonKey : int { Jump = 0, Crouch, Grapple, Count };
 inline constexpr int kLessonKeys = static_cast<int>(LessonKey::Count);
 
 enum LessonEvent : uint32_t {
     LE_JUMP_KEY    = 1u << 0, // presses, bit = LessonKey
     LE_CROUCH_KEY  = 1u << 1,
+    LE_GRAPPLE_KEY = 1u << 2,
     LE_JUMP        = 1u << 8, // what the movement made of them
     LE_AIR_JUMP    = 1u << 9,
     LE_WALL        = 1u << 10, // first contact of a wall run
@@ -31,6 +32,8 @@ enum LessonEvent : uint32_t {
     LE_WALL_LOST   = 1u << 13, // the run ended without a jump
     LE_LAND        = 1u << 14,
     LE_SLIDE       = 1u << 15, // a slide starts
+    LE_HOOK        = 1u << 16, // the hook holds
+    LE_UNHOOK      = 1u << 17, // it let go, for whatever reason
 };
 
 struct LessonTick {
@@ -39,6 +42,8 @@ struct LessonTick {
     bool     down[kLessonKeys] = {};                              // held, by LessonKey
     bool     on_ground = false, wall = false, low = false;        // low: sliding or crouched
     float    wall_normal[2] = {0.0f, 0.0f};
+    bool     rope = false;                                        // on the hook, at
+    Vec3     hook{};
     uint32_t events = 0;
     float    speed() const { return qm_horiz_speed(&vel.x); }
 };
@@ -58,14 +63,14 @@ struct LessonRun {
 // What the script holds down for the next step
 struct LessonInput {
     float forward = 1.0f, right = 0.0f;
-    bool  jump = false, crouch = false;
+    bool  jump = false, crouch = false, grapple = false;
     float yaw = 0.0f, pitch = 0.0f; // from the lesson's start direction, radians, + = left and up
 };
 using LessonScript = void (*)(const LessonRun& run, LessonInput& in);
 
 enum class LessonMistake : int {
     None = 0, JumpFirst, JumpOnly, CrouchFirst, CrouchHeld, TooLate, TooEarly, NoJump, NoWall,
-    TooLong, SameWall, NoCrouch,
+    TooLong, SameWall, NoCrouch, NoHook, StraightIn,
 };
 
 struct LessonVerdict {
@@ -94,7 +99,7 @@ struct MovementLesson {
     qm_preset_id_t    preset;
     bool              grapple;
     Vec3              feet, vel; // every run starts here, moving like this, with a jump
-    float             yaw;
+    float             yaw, pitch;  // the view it starts with
     Vec3              camera;    // of the outside view, from the ghost
     bool              camera_in_line; // it does not follow to the side: between two walls
     const LessonClip* clips;     // the first is the right one
@@ -104,7 +109,7 @@ struct MovementLesson {
     const char*       origin_name;  // of the zero of the timeline
     const char*       before_name;  // where the first speed is measured
     const char*       after_name;   // and the second
-    float             window_ms;    // from there
+    float             window_ms[2]; // from there
     float             line_ms[2];   // how much of the time around it the timeline shows
     const char*       window_note;  // where the number comes from
 };
@@ -113,7 +118,7 @@ int                   movement_lesson_count();
 const MovementLesson& movement_lesson(int index);
 int                   movement_lesson_index(const std::string& key); // -1 = none
 
-extern const MovementLesson kCrouchKickLesson, kWallChainLesson, kSlideHopLesson, kEdgeBoostLesson; // lesson_titanfall.cpp
+extern const MovementLesson kCrouchKickLesson, kWallChainLesson, kSlideHopLesson, kEdgeBoostLesson, kSlingshotLesson; // lesson_titanfall.cpp
 
 inline constexpr float kLessonSpeeds[3] = {0.25f, 0.5f, 1.0f};
 inline constexpr int   kLessonGoodTries = 3; // this many finish a lesson
