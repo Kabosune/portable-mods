@@ -26,7 +26,7 @@ jobs:
         include:
           - branch: main
             # Promote by updating this full SHA. commit.txt comes from this checkout.
-            ref: '4fe0e974172a0789ecb56e196e9d860097febbe9'
+            ref: 'bba81843aec8506864e3583eba4c81fbf7f05151'
             emsdk: '7.0.5'
             # Pogo Action is for the test site only
             cmake_args: -DSANDBOX_WITH_POGO=OFF
