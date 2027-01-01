@@ -16,8 +16,8 @@
 
 namespace sb {
 
-// Streets and buildings to swing through. Placed far enough south of the gym (beyond full fog) that
-// the other modes neither see nor reach it.
+// Streets and buildings to swing through. Placed so far south of the gym and the playground
+// that the other modes do not reach it. Full fog starts at 340 m, so it may show faintly from the playground's south edge.
 void add_rope_district(MeshData& mesh);
 inline constexpr Vec3 kRopeSpawn{0.0f, -1290.0f, 30.05f}; // On the start terrace, facing down the avenue
 

@@ -5,6 +5,7 @@
 #include "gl_loader.h"
 #include "sandbox_app.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -461,12 +462,18 @@ void test_touch(SandboxApp& app) {
 }
 
 void test_far_from_gym(const SandboxApp& app) {
-    // Beyond 340 m the scene is fully fogged, so the district must stay farther than that from the gym.
-    float nearest = 1e9f, south = -110.5f;
-    for (const GymVertex& v : app.gym.static_mesh.vertices) {
-        if (v.pos[1] < south - 1.0f) nearest = std::min(nearest, south - v.pos[1]);
-    }
-    CHECK(nearest > 300.0f, "district is %.0f m from the gym", nearest);
+    // The gap from the southernmost gym or playground geometry to the district's north edge. Full fog starts at 340 m, so
+    // the district may be faintly visible from the playground's south edge. That is accepted; much closer is not.
+    MeshData district;
+    add_rope_district(district);
+    const auto& all = app.gym.static_mesh.vertices;
+    const auto same = [](const GymVertex& a, const GymVertex& b) { return std::equal(a.pos, a.pos + 3, b.pos); };
+    const auto start = std::search(all.begin(), all.end(), district.vertices.begin(), district.vertices.end(), same);
+    CHECK(start != all.begin() && start != all.end(), "the district comes after the gym and the playground in the mesh");
+    float south = 1e9f, north = -1e9f;
+    for (auto v = all.begin(); v != start; ++v) south = std::min(south, v->pos[1]);
+    for (const GymVertex& v : district.vertices) north = std::max(north, v.pos[1]);
+    CHECK(south - north > 250.0f, "district is %.1f m from the gym and the playground (y %.1f to %.1f)", south - north, south, north);
     CHECK(near(GymMap::get_teleport(TeleportId::HubSpawn).position, {0.0f, -6.0f, 0.05f}, 0.01f), "hub spawn unchanged");
 }
 
