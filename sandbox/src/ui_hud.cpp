@@ -4692,8 +4692,9 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
 
             ImGui::Checkbox("Force Original Aim (1:1 Bypass)", &app.wa_force_original_aim);
             if (app.wa_player.flick_cfg.enabled && !app.wa_force_original_aim) {
-                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f),
-                                   "Flick Stick is on: the right stick flicks/turns (see Gyro Aim); curve & boost are idle.");
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.25f, 1.0f));
+                ImGui::TextWrapped("Flick Stick is on: the right stick flicks/turns (see Gyro Aim); curve & Look Acceleration are idle.");
+                ImGui::PopStyleColor();
             }
 
             static const wa_curve_t kCurveOrder[] = {
@@ -4812,20 +4813,28 @@ void draw_sandbox_ui(SandboxApp& app, int win_w, int win_h) {
                 reset_sandbox_wa_stick_response(sc);
             }
 
-            if (ImGui::CollapsingHeader("Look Acceleration (Turn Boost)")) {
-                if (ImGui::BeginCombo("Boost Mode", wa_boost_mode_name(sc.boost_mode))) {
+            if (app.ui_scroll_to == "lookaccel") {
+                ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+                ImGui::SetScrollHereY(0.0f);
+            }
+            if (ImGui::CollapsingHeader("Look Acceleration")) {
+                if (ImGui::BeginCombo("Mode##look_accel", wa_boost_mode_name(sc.boost_mode))) {
                     for (int i = 0; i < WA_BOOST_COUNT; ++i) {
                         const auto m = static_cast<wa_boost_mode_t>(i);
                         if (ImGui::Selectable(wa_boost_mode_name(m), sc.boost_mode == m)) sc.boost_mode = m;
                     }
                     ImGui::EndCombo();
                 }
-                ImGui::SliderFloat("Boost Amount",    &sc.boost_amount, 1.0f, 4.0f, "%.2fx");
-                ImGui::SliderFloat("Boost Threshold", &sc.boost_threshold, 0.3f, 1.0f, "%.2f");
-                ImGui::SliderFloat("Boost Delay (s)", &sc.boost_delay, 0.0f, 0.5f, "%.2f");
-                ImGui::SliderFloat("Boost Ramp (s)",  &sc.boost_time, 0.0f, 1.0f, "%.2f");
-                ImGui::SliderFloat("Boost Vertical",  &sc.boost_vertical, 0.0f, 1.0f, "%.2f");
-                if (ImGui::Button("Reset Turn Boost")) wa_reset_boost(&sc);
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Extra turn speed when the look stick is pushed past the Stick Threshold.\n"
+                                      "Off: disabled. Instant: full speed immediately. Ramped: waits Delay, then ramps up smoothly.");
+                }
+                ImGui::SliderFloat("Acceleration Speed",     &sc.boost_amount, 1.0f, 4.0f, "%.2fx");
+                ImGui::SliderFloat("Stick Threshold",        &sc.boost_threshold, 0.3f, 1.0f, "%.2f");
+                ImGui::SliderFloat("Acceleration Delay (s)", &sc.boost_delay, 0.0f, 0.5f, "%.2f");
+                ImGui::SliderFloat("Ramp-Up Time (s)",       &sc.boost_time, 0.0f, 1.0f, "%.2f");
+                ImGui::SliderFloat("Vertical Acceleration",  &sc.boost_vertical, 0.0f, 1.0f, "%.2f");
+                if (ImGui::Button("Reset Look Acceleration")) wa_reset_boost(&sc);
             }
 
             if (app.ui_scroll_to == "gyro") ImGui::SetScrollHereY(0.0f);

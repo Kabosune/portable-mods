@@ -173,7 +173,7 @@ static void test_radial_deadzone_and_diagonals(void) {
           "Outer deadzone is clamped to at least inner + 0.05");
 }
 
-static void test_turn_boost_ramp_decay_and_vertical(void) {
+static void test_look_accel_ramp_decay_and_vertical(void) {
     wa_stick_cfg_t cfg;
     wa_stick_state_t st;
     wa_stick_cfg_defaults(&cfg);
@@ -192,31 +192,31 @@ static void test_turn_boost_ramp_decay_and_vertical(void) {
     cfg.boost_vertical = 0.35f;
 
     float out[2];
-    /* During delay (< 0.10s), boost stays 0 */
+    /* During delay (< 0.10s), look acceleration stays 0 */
     wa_process_stick(&cfg, &st, 1.0f, 0.0f, 0.05f, 0, out);
     CHECK(approx(st.boost_level, 0.0f, 1e-4f) && approx(out[0], 1.0f, 1e-4f),
-          "Ramped boost waits through delay");
+          "Ramped look acceleration waits through delay");
 
     /* Halfway through ramp (0.05 + 0.175 = 0.225s -> t = 0.5 -> smoothstep = 0.5) */
     wa_process_stick(&cfg, &st, 1.0f, 0.0f, 0.175f, 0, out);
     CHECK(approx(st.boost_level, 0.5f, 1e-3f) && approx(out[0], 1.5f, 1e-3f),
-          "Ramped boost smoothsteps at midpoint");
+          "Ramped look acceleration smoothsteps at midpoint");
 
     /* Full ramp reached; check vertical share (0.35 of +1.0 = 1.35x) */
     wa_process_stick(&cfg, &st, 0.0f, 1.0f, 0.20f, 0, out);
-    CHECK(approx(st.boost_level, 1.0f, 1e-4f), "Ramped boost reaches 1.0");
+    CHECK(approx(st.boost_level, 1.0f, 1e-4f), "Ramped look acceleration reaches 1.0");
     CHECK(approx(out[1], 1.35f, 1e-3f), "Vertical axis gets only boost_vertical share");
 
     /* Release decays over ~0.1s rather than 1 frame */
     wa_process_stick(&cfg, &st, 0.2f, 0.0f, 0.05f, 0, out);
-    CHECK(approx(st.boost_level, 0.5f, 1e-3f), "Boost decays smoothly over ~0.1s on release");
+    CHECK(approx(st.boost_level, 0.5f, 1e-3f), "Look acceleration decays smoothly over ~0.1s on release");
 
     /* Instant mode jumps to full immediately */
     wa_stick_state_init(&st);
     cfg.boost_mode = WA_BOOST_INSTANT;
     wa_process_stick(&cfg, &st, 1.0f, 0.0f, 0.016f, 0, out);
     CHECK(approx(st.boost_level, 1.0f, 1e-4f) && approx(out[0], 2.0f, 1e-3f),
-          "Instant boost reaches full amount immediately");
+          "Instant look acceleration reaches full amount immediately");
 }
 
 static void test_curve_graph_helper(void) {
@@ -465,7 +465,7 @@ static void test_resets_force_original_and_safety(void) {
     wa_player_t p;
     wa_player_init(&p);
 
-    /* Modify stick, boost, custom profile, and gyro */
+    /* Modify stick, look acceleration, custom profile, and gyro */
     wa_select_curve(&p.stick_cfg, WA_CURVE_CUSTOM1);
     p.stick_cfg.bezier[0] = 0.15f;
     wa_curve_points_changed(&p.stick_cfg);
@@ -482,12 +482,12 @@ static void test_resets_force_original_and_safety(void) {
     CHECK(p.stick_cfg.curve == WA_CURVE_CLASSIC && approx(p.stick_cfg.sensitivity, 1.0f, 1e-5f),
           "wa_reset_stick_response restores stick response defaults");
     CHECK(approx(p.stick_cfg.boost_amount, 3.5f, 1e-5f),
-          "wa_reset_stick_response does not reset boost");
+          "wa_reset_stick_response does not reset look acceleration");
     CHECK(approx(p.stick_cfg.bezier_profiles[0][0], 0.15f, 1e-5f),
           "wa_reset_stick_response preserves custom curve profiles");
 
     wa_reset_boost(&p.stick_cfg);
-    CHECK(approx(p.stick_cfg.boost_amount, 2.0f, 1e-5f), "wa_reset_boost restores boost defaults");
+    CHECK(approx(p.stick_cfg.boost_amount, 2.0f, 1e-5f), "wa_reset_boost restores look acceleration defaults");
 
     wa_reset_gyro(&p.gyro_cfg);
     CHECK(p.gyro_cfg.mode == WA_GYRO_ALWAYS && approx(p.gyro_cfg.sensitivity, 2.5f, 1e-5f),
@@ -1562,7 +1562,7 @@ static void test_bezier_newton_matches_bisection(void) {
 int main(void) {
     test_curves_and_bezier();
     test_radial_deadzone_and_diagonals();
-    test_turn_boost_ramp_decay_and_vertical();
+    test_look_accel_ramp_decay_and_vertical();
     test_curve_graph_helper();
     test_gyro_pipeline_and_calibration();
     test_resets_force_original_and_safety();

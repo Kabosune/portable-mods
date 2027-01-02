@@ -1,5 +1,5 @@
 /*
- * weighty_aim.c - Pure-C11 stick response, turn boost, curve graph data, and GyroWiki gyro aim.
+ * weighty_aim.c - Pure-C11 stick response, look acceleration, curve graph data, and GyroWiki gyro aim.
  */
 
 #include "weighty_aim.h"
@@ -283,7 +283,7 @@ void wa_reset_stick_response(wa_stick_cfg_t* cfg) {
     wa_stick_cfg_t defaults;
     wa_stick_cfg_defaults(&defaults);
 
-    /* Reset curve, deadzones, and sensitivity; preserve boost and custom profiles */
+    /* Reset curve, deadzones, and sensitivity; preserve look acceleration and custom profiles */
     cfg->curve = defaults.curve;
     cfg->inner_deadzone = defaults.inner_deadzone;
     cfg->outer_deadzone = defaults.outer_deadzone;

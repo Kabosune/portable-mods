@@ -6,7 +6,7 @@ Reference implementation (public, MIT):
 - `https://github.com/Kabosune/perfect_dark_weighty_aim` (branch `weighty-aim`) — see `WEIGHTY_AIM_DESIGN.md` sections 3–4 and `port/src/weightyaim.c`.
 - Portable pure-C11 core in this repository: [`core/free_aim.h`](core/free_aim.h) and [`core/free_aim.c`](core/free_aim.c) (port the behavior, not N64-specific plumbing).
 
-> **Standalone or Composable:** `free-aim` is intentionally separate from [`mods/weighty-aim/`](../weighty-aim/PORTING.md). Games can adopt `free-aim` standalone using their own raw look inputs, or stack `weighty-aim` (stick curves, deadzones, turn boost, gyro) directly upstream so its output degrees feed `fa_step()`.
+> **Standalone or Composable:** `free-aim` is intentionally separate from [`mods/weighty-aim/`](../weighty-aim/PORTING.md). Games can adopt `free-aim` standalone using their own raw look inputs, or stack `weighty-aim` (stick curves, deadzones, Look Acceleration, gyro) directly upstream so its output degrees feed `fa_step()`.
 
 ---
 
