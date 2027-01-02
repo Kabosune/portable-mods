@@ -2355,10 +2355,10 @@ void SandboxApp::step_fps_aim(const InputFrame& in, float dt_sec, bool active_ga
     last_flick_yaw_deg = wa_process_flick(&wa_player.flick_cfg, &wa_player.flick_state,
                                           raw_x, raw_y, dt_sec, wa_force_original_aim ? 1 : 0);
 
-    // 1. weighty-aim stick response & turn boost (fed a centred stick in flick mode so boost decays),
+    // 1. weighty-aim stick response & look acceleration (fed a centred stick in flick mode so it decays),
     //    times weighty-aim's controller ADS Sensitivity (100% at hip -> ads_sensitivity at full ADS).
     //    That multiplier stacks on the zoom-sens look_scale below; mouse / touch / gyro / Flick Stick skip it.
-    //    While aim assist holds a target the boost is off: it would race past the slowdown.
+    //    While aim assist holds a target, look acceleration is off: it would race past the slowdown.
     wa_stick_cfg_t stick_cfg = wa_player.stick_cfg;
     if (assist.out.target >= 0) stick_cfg.boost_mode = WA_BOOST_OFF;
     float stick_rate[2] = {0.0f, 0.0f};

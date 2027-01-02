@@ -1,5 +1,5 @@
 /*
- * weighty_aim.h - Engine-agnostic pure-C11 stick response, turn boost, and GyroWiki gyro aim.
+ * weighty_aim.h - Engine-agnostic pure-C11 stick response, look acceleration, and GyroWiki gyro aim.
  *
  * Per-player, zero OS or engine dependencies. Compiles cleanly under C11 with strict warnings.
  *
@@ -41,7 +41,7 @@ extern "C" {
 #define WA_SLOPE_STEEP_EDGE 2.6f   /* end_slope above this (or Bezier x2 = 1) sets warn_steep_edge */
 
 typedef enum wa_curve {
-    WA_CURVE_CLASSIC  = 0, /* Host game's native response (sensitivity & boost still apply) */
+    WA_CURVE_CLASSIC  = 0, /* Host game's native response (sensitivity & look acceleration still apply) */
     WA_CURVE_LINEAR   = 1, /* out = n */
     WA_CURVE_BALANCED = 2, /* Cubic Bezier (0.16, 0.00, 1.00, 0.84): ease-in with a steep edge */
     WA_CURVE_CUSTOM1  = 3, /* Cubic Bezier (0,0)->(1,1) slot 1 */
@@ -98,7 +98,7 @@ typedef enum wa_gyro_status {
     WA_GYRO_STATUS_UNCALIBRATED = 3
 } wa_gyro_status_t;
 
-/* Per-player stick response & turn boost configuration */
+/* Per-player stick response & look acceleration configuration */
 typedef struct wa_stick_cfg {
     wa_curve_t curve;                            /* Default: WA_CURVE_CLASSIC */
     float      inner_deadzone;                   /* 0.00..0.40, default 0.01 */
@@ -112,13 +112,13 @@ typedef struct wa_stick_cfg {
     float      ads_sensitivity;                  /* 0.10..2.00, default 0.75: look-stick multiplier while
                                                   * aiming down sights (see wa_stick_ads_multiplier) */
 
-    /* Look acceleration ("turn boost") */
+    /* Look acceleration */
     wa_boost_mode_t boost_mode;                  /* Default: WA_BOOST_RAMPED */
     float           boost_amount;                /* 1.0..4.0, default 2.0 */
     float           boost_threshold;             /* 0.3..1.0, default 0.9 */
     float           boost_delay;                 /* Seconds before ramp starts, default 0.1 */
     float           boost_time;                  /* Seconds to ramp 0->1 (smoothstep), default 0.25 */
-    float           boost_vertical;              /* Vertical share of boost (0..1), default 0.35 */
+    float           boost_vertical;              /* Vertical share of look acceleration (0..1), default 0.35 */
 
     /* Anti-deadzone: 0.00..0.40 of output, default 0.00 (off). Non-Classic curves only: just past
      * the inner deadzone the output jumps to this value and the curve is scaled into
@@ -129,8 +129,8 @@ typedef struct wa_stick_cfg {
 
 /* Per-player persistent stick runtime state */
 typedef struct wa_stick_state {
-    float boost_held;   /* Seconds held at or above boost threshold */
-    float boost_level;  /* Current boost amount 0..1 */
+    float boost_held;   /* Seconds held at or above look acceleration threshold */
+    float boost_level;  /* Current look acceleration level 0..1 */
 } wa_stick_state_t;
 
 /* Gyro acceleration presets (simple mode). NONE = off. LOW/STANDARD/HIGH derive the fast
@@ -344,7 +344,7 @@ int   wa_game_builtin_deadzone_wanted(const wa_stick_cfg_t* cfg, int force_origi
  * Process normalized look stick input (-1..+1 per axis) into turn rates.
  *
  * When force_original_aim != 0: returns 1:1 unmodded pass-through (stick_x, stick_y)
- * without mutating saved settings and clears boost runtime state.
+ * without mutating saved settings and clears look acceleration runtime state.
  * When dt_sec <= 0 or non-finite: returns (0, 0) and preserves runtime state.
  */
 void wa_process_stick(

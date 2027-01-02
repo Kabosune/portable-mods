@@ -39,7 +39,7 @@ camera_pitch += out.turn_deg[1];               /* + up */
 
 ## 3. With other aim mods
 
-- **Stick curves and turn boost** (`weighty-aim`): run them first, then the assist. Hold the boost off while there is a target.
+- **Stick curves and Look Acceleration** (`weighty-aim`): run them first, then the assist. Hold Look Acceleration off while there is a target.
 - **Zoom sensitivity** (`zoom-sens`): scale the stick first, then the assist.
 - **A loose reticle** (`free-aim`): give it `stick_deg`, and add `turn_deg` straight to the camera afterwards. The follow would otherwise push the reticle to its edge, away from the target. The test line is the reticle, not the middle of the screen.
 - **Flick Stick:** never passes through here. Count its turn as pointer movement, and set the stick's `device_strength` to 0 while it is on.
@@ -126,7 +126,7 @@ cfg.cutoff_aim_deg = ls_speed_of(ls.level, 1)->cutoff_deg;
 | Curve | push squared, after a round deadzone of 0.075 | program |
 | Counts as a full push | from 0.98 | our choice; the game uses 0.96 to 0.99 by controller |
 
-It replaces other stick curves and turn boosts, so do not run it together with `weighty-aim`'s stick part. The sandbox has it as an option, off by default. The game's eighth level is left out because it switches the assist off.
+It replaces other stick curves and Look Acceleration, so do not run it together with `weighty-aim`'s stick part. The sandbox has it as an option, off by default. The game's eighth level is left out because it switches the assist off.
 
 ## 7. Player settings
 
